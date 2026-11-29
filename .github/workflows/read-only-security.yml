@@ -28,7 +28,18 @@ jobs:
               raise SystemExit("Active Landlock ABI 1 is required; no fallback")
           PY
       - uses: actions/checkout@v7
-      - run: sudo apt-get update && sudo apt-get install -y bubblewrap libcap-ng-dev libasound2-dev
+      - run: sudo apt-get update && sudo apt-get install -y bubblewrap apparmor-profiles libcap-ng-dev libasound2-dev
+      - name: Check Ubuntu bubblewrap application profile prerequisite
+        run: |
+          if /usr/bin/bwrap --unshare-all --new-session --cap-drop ALL --ro-bind / / --ro-bind /proc /proc /bin/true; then
+            echo 'Before profile: namespace setup succeeds'
+          else
+            echo 'Before profile: namespace setup fails'
+          fi
+          sudo install -m 0644 /usr/share/apparmor/extra-profiles/bwrap-userns-restrict /etc/apparmor.d/bwrap-userns-restrict
+          sudo apparmor_parser -r /etc/apparmor.d/bwrap-userns-restrict
+          /usr/bin/bwrap --unshare-all --new-session --cap-drop ALL --ro-bind / / --ro-bind /proc /proc /bin/true
+          echo 'After profile: namespace setup succeeds'
       - uses: jdx/mise-action@v4
         with:
           version: "2026.11.10"
