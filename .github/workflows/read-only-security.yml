@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     env:
-      MISE_ENABLE_TOOLS: rust,node
+      MISE_ENABLE_TOOLS: rust,node,shellspec
       CARGO_INCREMENTAL: "0"
       CARGO_BUILD_JOBS: "2"
       CARGO_PROFILE_DEV_DEBUG: "0"
@@ -43,7 +43,7 @@ jobs:
       - uses: jdx/mise-action@v4
         with:
           version: "2026.11.10"
-          install_args: rust node
+          install_args: rust node shellspec
           cache: true
       - uses: Swatinem/rust-cache@v2
         with:
@@ -56,9 +56,15 @@ jobs:
           test -x "$test_binary"
           echo "binary=$test_binary" >> "$GITHUB_OUTPUT"
       - name: Exercise production helper on host
-        run: '"${{ steps.build.outputs.binary }}" --ignored --exact foreign_proc_links_cannot_delegate_writes --nocapture'
+        run: |
+          "${{ steps.build.outputs.binary }}" --ignored --exact foreign_proc_links_cannot_delegate_writes --nocapture
+          "${{ steps.build.outputs.binary }}" --nocapture
       - name: Exercise lifecycle reuse and confinement on host
         run: mise exec -- env CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 cargo test -p struo-cli --test javascript_lifecycle -- --test-threads=2
+      - name: Exercise graph-owned JavaScript Shellspec fixtures
+        run: |
+          mise exec -- npm install --prefix "$RUNNER_TEMP/pnpm" --ignore-scripts --no-audit --no-fund pnpm@10.32.1
+          PATH="$RUNNER_TEMP/pnpm/node_modules/.bin:$PATH" STRUO_BIN="$PWD/target/debug/struo" mise exec -- shellspec spec/javascript_build_spec.sh spec/javascript_dependencies_spec.sh
       - name: Prepare disposable nested-container control
         if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |

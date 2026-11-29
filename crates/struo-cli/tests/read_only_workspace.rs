@@ -409,7 +409,7 @@ fn foreign_proc_links_cannot_delegate_writes() {
     )
     .unwrap();
     let payload = r#"
-import errno, json, os, subprocess, sys
+import errno, fcntl, json, os, struct, subprocess, sys, termios
 guard = json.loads(sys.argv[1])
 for base in ('/proc/%d' % guard['pid'], '/proc/%d/task/%d' % (guard['pid'], guard['pid'])):
     assert open(base + '/stat').read().startswith(str(guard['pid']) + ' ('), 'foreign process is hidden'
@@ -435,6 +435,21 @@ for fd, device, inode in guard['inherited']:
         assert (info.st_dev, info.st_ino) != (device, inode), 'inherited writable descriptor'
 assert open('sentinel').read() == 'original'
 subprocess.run(['/bin/sh', '-c', 'test "$(cat sentinel)" = original'], check=True)
+pipe = os.dup(1)
+fcntl.ioctl(pipe, termios.FIONBIO, struct.pack('i', 1))
+assert fcntl.fcntl(pipe, fcntl.F_GETFL) & os.O_NONBLOCK
+fcntl.ioctl(pipe, termios.FIONBIO, struct.pack('i', 0))
+denied(lambda: fcntl.ioctl(pipe, termios.FIONREAD, struct.pack('i', 0)))
+os.close(pipe)
+source = os.open('sentinel', os.O_RDONLY)
+fcntl.ioctl(source, termios.FIONBIO, struct.pack('i', 1))
+try:
+    os.write(source, b'changed')
+except OSError as error:
+    assert error.errno == errno.EBADF
+else:
+    raise AssertionError('nonblocking flag made a read-only file writable')
+os.close(source)
 for path in guard['files']:
     denied(lambda: write(path, b'changed'))
     denied(lambda: os.truncate(path, 0))

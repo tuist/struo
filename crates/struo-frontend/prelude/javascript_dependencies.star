@@ -1281,7 +1281,7 @@ def _javascript_node_modules_impl(ctx):
         "javascript_root": root,
         "javascript_source_root": package,
         "node_modules": _js_join(root, _js_join(_configured_attr(ctx, "member", ""), "node_modules")),
-        "javascript_tools": {"name": executable_name, "executable": executable, "staged_launcher": launcher, "identity": identity},
+        "javascript_tools": {"name": executable_name, "executable": executable, "staged_launcher": launcher, "identity": identity, "ignore_workspace": manager == "pnpm" and not host_file_exists(_js_owner_path(ctx, "pnpm-workspace.yaml"))},
         "javascript_sources": [_js_join(package, path) for path in _configured_attr(ctx, "_workspace_manifests", [])],
         "javascript_workspace_bins": _configured_attr(ctx, "_workspace_bins", []),
         "installation": _configured_attr(ctx, "_installation", "") or ctx["label"]["id"],

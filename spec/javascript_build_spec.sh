@@ -13,14 +13,13 @@ Describe 'JavaScript package builds'
 {"scripts":{"build":"node build.cjs"}}
 EOF
     cat > "$WORKSPACE/package-lock.json" <<'EOF'
-{"lockfileVersion":3,"packages":{"node_modules/react-native":{"version":"0.82.0"}}}
+{"lockfileVersion":3,"packages":{"":{"scripts":{"build":"node build.cjs"}}}}
 EOF
     cat > "$SPEC_ROOT/npm" <<'EOF'
 #!/bin/sh
 case "$1" in
   --version) echo 11.0.0 ;;
   run) node build.cjs ;;
-  ci) mkdir node_modules ;;
   *) exit 1 ;;
 esac
 EOF
@@ -39,15 +38,14 @@ EOF
     cat > "$WORKSPACE/struo.toml" <<'EOF'
 [[target]]
 name = "Dependencies"
-kind = "react_native_dependencies"
+kind = "javascript_dependencies"
 [target.attrs]
-package_manager_executable = "npm"
 resolver_inputs = ["package.json", "package-lock.json"]
 
 [[target]]
 name = "First"
 kind = "javascript_build"
-deps = ["Dependencies"]
+deps = ["node_modules"]
 srcs = ["build.cjs"]
 [target.attrs]
 script = "build"
@@ -56,7 +54,7 @@ outputs = ["dist"]
 [[target]]
 name = "Second"
 kind = "javascript_build"
-deps = ["Dependencies"]
+deps = ["node_modules"]
 srcs = ["build.cjs"]
 [target.attrs]
 script = "build"

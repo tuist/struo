@@ -11,7 +11,7 @@ Describe 'locked JavaScript dependencies'
     ln -s "$WORKSPACE" "$SPEC_ROOT/linked-workspace"
     WORKSPACE="$SPEC_ROOT/linked-workspace"
     cat > "$WORKSPACE/package.json" <<'EOF'
-{"name":"tiny-cli","version":"1.0.0","scripts":{"build":"node build.js"},"dependencies":{"local":"file:./local"}}
+{"name":"tiny-cli","version":"1.0.0","workspaces":["local"],"scripts":{"build":"node build.js"},"dependencies":{"local":"file:./local"}}
 EOF
     mkdir "$WORKSPACE/local"
     printf '%s\n' '{"name":"local","version":"1.0.0"}' > "$WORKSPACE/local/package.json"
@@ -25,20 +25,19 @@ kind = "javascript_dependencies"
 srcs = ["local/**/*"]
 [target.attrs]
 resolver_inputs = ["package.json", "package-lock.json"]
-package_manager_executable = "$NPM_ROOT/npm/bin/npm-cli.js"
-node = "$NODE_EXE"
 
 [[target]]
 name = "cli"
 kind = "javascript_build"
-srcs = ["build.js"]
-deps = ["deps"]
+srcs = ["build.js", "local/index.js"]
+deps = ["node_modules"]
 [target.attrs]
 node = "$NODE_EXE"
 script = "build"
 outputs = ["product.txt"]
 EOF
-    PATH="$(dirname "$NODE_EXE"):$PATH" struo --format json query validate-workspace | jq -e '.valid' >/dev/null || return
+    PATH="$(dirname "$NODE_EXE"):$PATH" struo --format json query validate-workspace > "$SPEC_ROOT/validation.json" || return
+    jq -e '.valid' "$SPEC_ROOT/validation.json" >/dev/null || { cat "$SPEC_ROOT/validation.json" >&2; return 1; }
     PATH="$(dirname "$NODE_EXE"):$PATH" struo --quiet build cli >/dev/null || return
     cat "$WORKSPACE/.struo/out/cli/project/product.txt"
   }
@@ -57,8 +56,22 @@ EOF
     printf '%s\n' '{"name":"test-tool","version":"1.0.0","bin":{"test-tool":"cli.js"}}' > "$SPEC_ROOT/tool/package.json"
     printf '%s\n' '#!/usr/bin/env node' 'console.log("portable bin")' > "$SPEC_ROOT/tool/cli.js"
     (cd "$SPEC_ROOT/tool" && pnpm pack --pack-destination "$WORKSPACE" >/dev/null) || return
-    printf '%s\n' '{"name":"test-app","scripts":{"build":"test-tool > product.txt"},"dependencies":{"test-tool":"file:./test-tool-1.0.0.tgz"}}' > "$WORKSPACE/package.json"
-    (cd "$WORKSPACE" && pnpm install --lockfile-only --offline >/dev/null) || return
+    printf '%s\n' '{"name":"test-app","scripts":{"build":"test-tool > product.txt"},"dependencies":{"test-tool":"1.0.0"}}' > "$WORKSPACE/package.json"
+    local integrity
+    integrity=$("$NODE_EXE" -e 'console.log("sha512-" + require("crypto").createHash("sha512").update(require("fs").readFileSync(process.argv[1])).digest("base64"))' "$WORKSPACE/test-tool-1.0.0.tgz") || return
+    cat > "$WORKSPACE/pnpm-lock.yaml" <<EOF
+lockfileVersion: '9.0'
+importers:
+  .:
+    dependencies:
+      test-tool: {specifier: 1.0.0, version: 1.0.0}
+packages:
+  test-tool@1.0.0:
+    resolution: {integrity: $integrity, tarball: 'file:test-tool-1.0.0.tgz'}
+    hasBin: true
+snapshots:
+  test-tool@1.0.0: {}
+EOF
     cat > "$WORKSPACE/struo.toml" <<EOF
 [[target]]
 name = "deps"
@@ -70,7 +83,7 @@ resolver_inputs = ["package.json", "pnpm-lock.yaml"]
 [[target]]
 name = "cli"
 kind = "javascript_build"
-deps = ["deps"]
+deps = ["node_modules"]
 [target.attrs]
 script = "build"
 outputs = ["product.txt"]
@@ -80,20 +93,20 @@ EOF
     for path in "$WORKSPACE" "$SPEC_ROOT/second"; do
       cache="$path/../$(basename "$path")-cache"
       XDG_CACHE_HOME="$cache" "$STRUO_BIN" -C "$path" --format json build cli > "$path.build.json" || return
-      XDG_CACHE_HOME="$cache" "$STRUO_BIN" -C "$path" --format json build deps > "$path.deps.json" || return
+      XDG_CACHE_HOME="$cache" "$STRUO_BIN" -C "$path" --format json build node_modules > "$path.deps.json" || return
       deps_key=$(jq -er '.action_digest | select(test("^[0-9a-f]{64}$"))' "$path.deps.json") || return
       build_key=$(jq -er '.action_digest | select(test("^[0-9a-f]{64}$"))' "$path.build.json") || return
       test "${first_deps:-$deps_key}" = "$deps_key" && test "${first_build:-$build_key}" = "$build_key" || return
       first_deps=$deps_key first_build=$build_key
-      test -L "$path/.struo/out/deps/javascript/node_modules/.bin/test-tool" || return
+      test -L "$path/.struo/out/node_modules/root/node_modules/.bin/test-tool" || return
       cat "$path/.struo/out/cli/project/product.txt" || return
     done
     rm -rf "$SPEC_ROOT/second/.struo"
     NO_COLOR=1 XDG_CACHE_HOME="$SPEC_ROOT/workspace-cache" "$STRUO_BIN" -C "$SPEC_ROOT/second" -vv --format json build cli > "$SPEC_ROOT/restored.json" 2> "$SPEC_ROOT/restored.log" || return
     jq -e '.cache == "hit"' "$SPEC_ROOT/restored.json" >/dev/null || return
-    grep -q 'identifier=deps:package-install cache="hit"' "$SPEC_ROOT/restored.log" || return
-    XDG_CACHE_HOME="$SPEC_ROOT/workspace-cache" "$STRUO_BIN" -C "$SPEC_ROOT/second" --format json build deps >/dev/null || return
-    "$SPEC_ROOT/second/.struo/out/deps/javascript/node_modules/.bin/test-tool"
+    grep -q 'identifier=node_modules:layout cache="hit"' "$SPEC_ROOT/restored.log" || return
+    XDG_CACHE_HOME="$SPEC_ROOT/workspace-cache" "$STRUO_BIN" -C "$SPEC_ROOT/second" --format json build node_modules >/dev/null || return
+    "$SPEC_ROOT/second/.struo/out/node_modules/root/node_modules/.bin/test-tool"
   }
 
   It 'uses portable pnpm executables across fresh checkout paths'
@@ -122,12 +135,11 @@ kind = "javascript_dependencies"
 srcs = ["packages/*/package.json"]
 [target.attrs]
 resolver_inputs = ["package.json", "pnpm-lock.yaml", "pnpm-workspace.yaml"]
-package_manager_files = ["pnpm-workspace.yaml"]
 
 [[target]]
 name = "cli"
 kind = "javascript_build"
-deps = ["deps"]
+deps = ["packages+cli.node_modules"]
 srcs = ["packages/cli/build.cjs", "packages/library/index.js"]
 [target.attrs]
 script = "build"
@@ -160,7 +172,7 @@ resolver_inputs = ["package.json", "pnpm-lock.yaml"]
 [[target]]
 name = "cli"
 kind = "javascript_build"
-deps = ["deps"]
+deps = ["node_modules"]
 [target.attrs]
 script = "build"
 outputs = ["product.txt"]

@@ -62,6 +62,23 @@ fn instructions(allow_network_bind: bool) -> io::Result<Vec<(u16, u8, u8, u32)>>
         (
             0x15,
             0,
+            4,
+            u32::try_from(libc::SYS_ioctl).expect("syscall fits u32"),
+        ),
+        (0x20, 0, 0, 24),
+        (
+            0x15,
+            0,
+            1,
+            u32::try_from(libc::FIONBIO).expect("ioctl request fits u32"),
+        ),
+        (0x06, 0, 0, 0x7fff_0000),
+        (0x06, 0, 0, 0x0005_0000 | 0x000d),
+    ]);
+    result.extend([
+        (
+            0x15,
+            0,
             7,
             u32::try_from(libc::SYS_socketpair).expect("syscall fits u32"),
         ),
@@ -127,7 +144,6 @@ fn instructions(allow_network_bind: bool) -> io::Result<Vec<(u16, u8, u8, u32)>>
 
 fn denied_syscalls(allow_network_bind: bool) -> Vec<libc::c_long> {
     let mut denied = vec![
-        libc::SYS_ioctl,
         libc::SYS_connect,
         libc::SYS_sendto,
         libc::SYS_sendmmsg,
@@ -205,6 +221,39 @@ mod tests {
                 0x54 => accumulator &= k,
                 0x06 => return k,
                 _ => panic!("unexpected instruction"),
+            }
+        }
+    }
+
+    #[test]
+    #[allow(clippy::decimal_bitwise_operands)]
+    fn nonblocking_stdio_does_not_enable_device_ioctls() {
+        let arch = instructions(false).unwrap()[1].3;
+        let number = u32::try_from(libc::SYS_ioctl).unwrap();
+        for allow_bind in [false, true] {
+            for descriptor in [0, 1, 2, 42] {
+                assert_eq!(
+                    evaluate_policy(
+                        number,
+                        descriptor,
+                        arch,
+                        u32::try_from(libc::FIONBIO).unwrap(),
+                        allow_bind
+                    ),
+                    0x7fff_0000
+                );
+                for request in [
+                    u32::try_from(libc::TIOCSTI).unwrap(),
+                    u32::try_from(libc::FIOASYNC).unwrap(),
+                    u32::try_from(libc::FIONREAD).unwrap(),
+                    0,
+                    u32::MAX,
+                ] {
+                    assert_eq!(
+                        evaluate_policy(number, descriptor, arch, request, allow_bind),
+                        0x0005_0000 | 13
+                    );
+                }
             }
         }
     }

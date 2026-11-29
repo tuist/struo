@@ -130,7 +130,7 @@ def _javascript_build_impl(ctx):
         fail(ctx["label"]["id"] + ": package manager `" + tools["name"] + "` was not found")
     launcher = tools.get("staged_launcher")
     node = _javascript_node(ctx)
-    version_argv = [node, tools["executable"], "--version"] if launcher else [tools["executable"], "--version"]
+    version_argv = [node, tools["executable"], "--version"] if launcher else [tools["executable"]] + (["--ignore-workspace"] if tools.get("ignore_workspace", False) else []) + ["--version"]
     manager_version = tools.get("version") or host_command(version_argv, cwd = workspace_root() + "/" + dependency["javascript_source_root"]).strip()
     tools = dict(tools, version = manager_version)
     dependency = dict(dependency, javascript_tools = tools)
