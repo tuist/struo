@@ -47,12 +47,14 @@ jobs:
       - name: Exercise production helper on host
         run: '"${{ steps.build.outputs.binary }}" --ignored --exact foreign_proc_links_cannot_delegate_writes --nocapture'
       - name: Prepare disposable nested-container control
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           docker build -t struo-read-only-security - <<'DOCKER'
           FROM ubuntu:24.04
           RUN apt-get update && apt-get install -y --no-install-recommends bubblewrap python3 libasound2t64 libcap-ng0 && rm -rf /var/lib/apt/lists/*
           DOCKER
       - name: Require Landlock and exercise nested-container confinement
+        if: ${{ !cancelled() && steps.build.outcome == 'success' }}
         run: |
           docker run --rm --cpus 2 --memory 2g --pids-limit 512 --network none --security-opt seccomp=unconfined --security-opt apparmor=unconfined \
             --mount "type=bind,source=$PWD,target=$PWD" --workdir "$PWD" \
