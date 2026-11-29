@@ -65,6 +65,13 @@ pub fn seal_npm_tree(root: &Path) {
         let mut entry = value.as_object().unwrap().clone();
         entry.insert("resolved".into(), format!("file:{archive_path}").into());
         entry.insert("integrity".into(), integrity.into());
+        if ["preinstall", "install", "postinstall"].iter().any(|hook| {
+            value["scripts"][*hook]
+                .as_str()
+                .is_some_and(|script| !script.is_empty())
+        }) {
+            entry.insert("hasInstallScript".into(), true.into());
+        }
         packages.insert(relative.into(), entry.into());
         if !relative
             .trim_start_matches("node_modules/")
