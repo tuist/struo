@@ -394,3 +394,138 @@ root = {:?}
     }
     assert_ne!(scratches[0], scratches[1], "uncached probe was replayed");
 }
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "requires a Linux host with active Landlock and bubblewrap namespaces"]
+#[allow(clippy::too_many_lines)]
+fn foreign_proc_links_cannot_delegate_writes() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(root.path().join("sentinel"), "original").unwrap();
+    std::fs::write(
+        root.path().join("struo.toml"),
+        "[modules]\npaths = [\"probe.star\"]\n[[target]]\nname = \"probe\"\nkind = \"probe\"\n",
+    )
+    .unwrap();
+    let payload = r#"
+import errno, json, os, subprocess, sys
+guard = json.loads(sys.argv[1])
+for base in ('/proc/%d' % guard['pid'], '/proc/%d/task/%d' % (guard['pid'], guard['pid'])):
+    assert open(base + '/stat').read().startswith(str(guard['pid']) + ' ('), 'foreign process is hidden'
+def denied(action):
+    try:
+        action()
+    except OSError as error:
+        assert error.errno in (errno.EPERM, errno.EACCES, errno.EROFS, errno.ENOENT), error
+    else:
+        raise AssertionError('external mutation or delegation succeeded')
+def write(path, data):
+    fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
+    try:
+        os.write(fd, data)
+    finally:
+        os.close(fd)
+for fd, device, inode in guard['inherited']:
+    try:
+        info = os.fstat(fd)
+    except OSError:
+        pass
+    else:
+        assert (info.st_dev, info.st_ino) != (device, inode), 'inherited writable descriptor'
+assert open('sentinel').read() == 'original'
+subprocess.run(['/bin/sh', '-c', 'test "$(cat sentinel)" = original'], check=True)
+for path in guard['files']:
+    denied(lambda: write(path, b'changed'))
+    denied(lambda: os.truncate(path, 0))
+    denied(lambda: os.chmod(path, 0o777))
+    denied(lambda: os.utime(path, ns=(1, 1)))
+for path in guard['deputies']:
+    denied(lambda: write(path, b'delegated'))
+with open(sys.argv[2], 'w') as proof:
+    proof.write('confined')
+print(open(sys.argv[2]).read(), end='')
+"#;
+    let wrapper = r"
+import json, os, subprocess, sys
+root = os.getcwd()
+source = os.open('sentinel', os.O_RDWR)
+os.mkfifo('deputy')
+fifo = os.open('deputy', os.O_RDWR | os.O_NONBLOCK)
+pipe_read, pipe_write = os.pipe2(os.O_NONBLOCK)
+pid = os.getpid()
+bases = ['/proc/%d' % pid, '/proc/%d/task/%d' % (pid, pid)]
+files = [root + '/sentinel']
+deputies = [root + '/deputy']
+for base in bases:
+    files.extend([base + '/root' + root + '/sentinel', base + '/cwd/sentinel', base + '/fd/%d' % source])
+    deputies.extend([base + '/root' + root + '/deputy', base + '/cwd/deputy', base + '/fd/%d' % fifo, base + '/fd/%d' % pipe_write])
+control = '''
+import json, os, sys
+files, deputies = json.loads(sys.argv[1])
+for path in files:
+    assert open(path).read() == 'original', 'foreign-file control is inaccessible'
+for path in deputies:
+    fd = os.open(path, os.O_WRONLY | os.O_NONBLOCK)
+    os.write(fd, b'control'); os.close(fd)
+'''
+subprocess.run(['/usr/bin/python3', '-c', control, json.dumps([files, deputies])], check=True)
+pipe_controls = sum(path.endswith('/fd/%d' % pipe_write) for path in deputies)
+for reader, count in ((pipe_read, pipe_controls), (fifo, len(deputies) - pipe_controls)):
+    assert os.read(reader, 4096) == b'control' * count, 'delegation control failed'
+inherited = [(fd, os.fstat(fd).st_dev, os.fstat(fd).st_ino) for fd in (source, fifo, pipe_write)]
+before = os.stat('sentinel')
+env = dict(os.environ, STRUO_PROC_GUARDS=json.dumps(dict(pid=pid, files=files, deputies=deputies, inherited=inherited)))
+try:
+    result = subprocess.run([sys.argv[1], '--format', 'json', 'build', 'probe'], env=env, pass_fds=(source, fifo, pipe_write))
+    after = os.stat('sentinel')
+    assert open('sentinel').read() == 'original'
+    assert (before.st_mode, before.st_mtime_ns, before.st_size) == (after.st_mode, after.st_mtime_ns, after.st_size)
+    for fd in (fifo, pipe_read):
+        try:
+            received = os.read(fd, 32)
+        except BlockingIOError:
+            pass
+        else:
+            raise AssertionError('external deputy received bytes: %r' % received)
+    sys.exit(result.returncode)
+finally:
+    for fd in (source, fifo, pipe_read, pipe_write):
+        os.close(fd)
+    os.unlink('deputy')
+";
+    for allow_bind in [false, true] {
+        let module = format!(
+            r#"
+def _run(ctx):
+    result = host_command(["/usr/bin/python3", "-c", {}, host_env("STRUO_PROC_GUARDS"), private_path("proof")], cwd = workspace_root(), read_only_workspace = True, allow_network_bind = {})
+    write_path(declare_output("proof"), result)
+    return {{}}
+probe = target_kind(capabilities = [capability("build", ["default"])], impl = _run)
+"#,
+            serde_json::to_string(payload).unwrap(),
+            if allow_bind { "True" } else { "False" },
+        );
+        std::fs::write(root.path().join("probe.star"), module).unwrap();
+        let output = Command::new("/usr/bin/python3")
+            .args(["-c", wrapper, env!("CARGO_BIN_EXE_struo")])
+            .current_dir(root.path())
+            .env("HOME", home.path())
+            .env("XDG_CACHE_HOME", home.path().join("cache"))
+            .env("XDG_STATE_HOME", home.path().join("state"))
+            .env("STRUO_CACHE_PROVIDER", "local")
+            .env("STRUO_CHANGE_TRACKER", "0")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "stdout={}\nstderr={}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr),
+        );
+        assert_eq!(
+            std::fs::read_to_string(root.path().join(".struo/out/probe/proof")).unwrap(),
+            "confined"
+        );
+    }
+}
