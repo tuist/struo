@@ -67,6 +67,143 @@ fn success(output: &std::process::Output) {
 }
 
 #[test]
+fn no_hook_packages_reuse_and_restore_exact_content() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    write(
+        root.path(),
+        "package.json",
+        r#"{"name":"app","packageManager":"npm@11.0.0"}"#,
+    );
+    write(
+        root.path(),
+        "struo.toml",
+        "[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n",
+    );
+    let run = || {
+        let output = Command::new(env!("CARGO_BIN_EXE_struo"))
+            .arg("-C")
+            .arg(root.path())
+            .args(["--memory-limit", "1GiB", "-vv", "build", "node_modules"])
+            .env("HOME", home.path())
+            .env("XDG_CACHE_HOME", home.path().join("cache"))
+            .env("STRUO_CACHE_PROVIDER", "local")
+            .env("STRUO_CHANGE_TRACKER", "0")
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        success(&output);
+        String::from_utf8(output.stderr).unwrap()
+    };
+    let product = root
+        .path()
+        .join(".struo/out/node_modules/root/node_modules/plain/index.js");
+    for content in ["module.exports = 17\n", "module.exports = 29\n"] {
+        write(
+            root.path(),
+            "node_modules/plain/package.json",
+            r#"{"name":"plain","version":"1.0.0"}"#,
+        );
+        write(root.path(), "node_modules/plain/index.js", content);
+        javascript_packages::seal_npm_tree(root.path());
+        let cold = run();
+        assert!(cold.contains(":lifecycle cache=\"miss\""), "{cold}");
+        assert_eq!(std::fs::read_to_string(&product).unwrap(), content);
+        for restore in [false, true] {
+            if restore {
+                std::fs::remove_dir_all(root.path().join(".struo/out")).unwrap();
+            }
+            let warm = run();
+            assert!(warm.contains(":lifecycle cache=\"hit\""), "{warm}");
+            assert!(
+                !warm.contains("completed uncached declared graph action"),
+                "{warm}"
+            );
+            assert_eq!(std::fs::read_to_string(&product).unwrap(), content);
+        }
+    }
+}
+
+#[test]
+fn warm_materialization_never_skips_transitive_hooks() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let external = home.path().join("external-input");
+    write(
+        root.path(),
+        "package.json",
+        r#"{"name":"app","packageManager":"npm@11.0.0"}"#,
+    );
+    write(
+        root.path(),
+        "struo.toml",
+        "[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n",
+    );
+    write(
+        root.path(),
+        "node_modules/parent/package.json",
+        r#"{"name":"parent","version":"1.0.0","dependencies":{"leaf":"1.0.0"}}"#,
+    );
+    write(
+        root.path(),
+        "node_modules/leaf/package.json",
+        &serde_json::json!({
+            "name":"leaf", "version":"1.0.0",
+            "scripts":{"postinstall":"node build.cjs"}, "hasInstallScript":true
+        })
+        .to_string(),
+    );
+    write(
+        root.path(),
+        "node_modules/leaf/build.cjs",
+        &format!(
+            "const fs=require('fs'); fs.writeFileSync('generated', fs.readFileSync({}));",
+            serde_json::to_string(&external).unwrap()
+        ),
+    );
+    javascript_packages::seal_npm_tree(root.path());
+    let mut manifest: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(root.path().join("package.json")).unwrap())
+            .unwrap();
+    manifest["dependencies"]
+        .as_object_mut()
+        .unwrap()
+        .remove("leaf");
+    write(root.path(), "package.json", &manifest.to_string());
+    let mut lock: serde_json::Value = serde_json::from_str(
+        &std::fs::read_to_string(root.path().join("package-lock.json")).unwrap(),
+    )
+    .unwrap();
+    lock["packages"][""] = manifest;
+    lock["packages"]["node_modules/parent"]["hasInstallScript"] = true.into();
+    write(root.path(), "package-lock.json", &lock.to_string());
+    let product = root
+        .path()
+        .join(".struo/out/node_modules/root/node_modules/leaf/generated");
+    for (index, content) in ["first", "second", "restored"].iter().enumerate() {
+        std::fs::write(&external, content).unwrap();
+        if index == 2 {
+            std::fs::remove_dir_all(root.path().join(".struo/out")).unwrap();
+        }
+        let output = Command::new(env!("CARGO_BIN_EXE_struo"))
+            .arg("-C")
+            .arg(root.path())
+            .args(["--memory-limit", "1GiB", "-vv", "build", "node_modules"])
+            .env("HOME", home.path())
+            .env("XDG_CACHE_HOME", home.path().join("cache"))
+            .env("STRUO_CACHE_PROVIDER", "local")
+            .env("STRUO_CHANGE_TRACKER", "0")
+            .env("NO_COLOR", "1")
+            .output()
+            .unwrap();
+        success(&output);
+        let log = String::from_utf8_lossy(&output.stderr);
+        assert_eq!(log.matches(":lifecycle cache=\"miss\"").count(), 1, "{log}");
+        assert_eq!(std::fs::read_to_string(&product).unwrap(), *content);
+    }
+}
+
+#[test]
 fn unsupported_workspace_entrypoints_fail_before_publishing_a_layout() {
     for (member, hook, manager) in [
         ("", "node-gyp-directory", "pnpm"),

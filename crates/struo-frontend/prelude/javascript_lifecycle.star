@@ -306,7 +306,7 @@ def _javascript_package_build_impl(ctx):
         sandbox = "read-only-workspace" if confined else "off",
         env = {"HOME": private_path("home") if confined else execution_path(home), "PATH": _parent_dir(node) + ":/usr/bin:/bin", "CI": "1"},
         network = "deny",
-        cacheable = False,
+        cacheable = not confined,
         toolchain_identity = "struo.javascript.package-build.v2\x00" + _js_node_identity(node) + "\x00" + host_os() + "\x00" + host_arch() + "\x00" + host_file_sha256(shell) + ("\x00" + tar + "\x00" + host_file_sha256(tar) if confined else ""),
         identifier = ctx["label"]["id"] + ":lifecycle",
     )
