@@ -320,3 +320,102 @@ result = repr([local, remote, explicit, device])
         r#"[["Value.xcframework/ios-arm64-simulator/libValue.a"], ["Value.xcframework/ios-x86_64-simulator/libValue.a"], ["Value.xcframework/ios-arm64-simulator/libValue.a"], ["Value.xcframework/ios-arm64/libValue.a"]]"#
     );
 }
+
+#[test]
+fn clang_compile_uses_framework_headers_without_link_or_swift_module_inputs() {
+    let workspace = TempDir::new().unwrap();
+    for (path, contents) in [
+        ("Seed.swift", "public func seed() -> Int { 1 }\n"),
+        ("Seed.c", "int native_seed(void) { return 1; }\n"),
+        ("Seed.h", "int native_seed(void);\n"),
+        ("Facade.swift", "import Seed\n"),
+        ("Read.c", "#include <Seed/Seed.h>\n"),
+        ("Read.m", "#import <Seed/Seed-Swift.h>\n"),
+        ("ViaFacade.c", "#include <Seed/Seed.h>\n"),
+        ("Link.c", "int link_seed(void) { return 0; }\n"),
+    ] {
+        std::fs::write(workspace.path().join(path), contents).unwrap();
+    }
+    let source = format!(
+        r#"{}
+def host_arch():
+    return "arm64"
+def host_which(name):
+    return "/usr/bin/" + name
+def host_command(argv, env = None, merge_stderr = None):
+    if "--find" in argv:
+        return "/tools/" + argv[-1]
+    if "--version" in argv:
+        return "Swift version 6.0"
+    if "-print-resource-dir" in argv:
+        return "/tools/resource"
+    fail("unexpected host command: " + str(argv))
+def context(name, srcs, deps, attrs = {{}}):
+    settings = {{"platform": "ios", "xcode_developer_dir": "/opt/Xcode/Developer"}}
+    settings.update(attrs)
+    return {{
+        "label": {{"package": "", "name": name, "id": name}},
+        "attr": settings,
+        "deps": deps, "srcs": srcs, "build_dir": ".struo/out/fixture", "capability": "build",
+    }}
+seed = _apple_framework_impl(context("Seed", ["Seed.swift", "Seed.c"], [], {{
+    "exported_headers": ["Seed.h"], "enable_modules": True,
+}}))
+facade = _apple_framework_impl(context("Facade", ["Facade.swift"], [seed]))
+opaque = {{"transitive_framework_files": ["Imported/Opaque.framework"]}}
+result = repr(_apple_library_impl(context("Consumer", ["Read.c", "Read.m"], [seed, opaque])))
+_apple_library_impl(context("Indirect", ["ViaFacade.c"], [facade]))
+_apple_framework_impl(context("Linker", ["Link.c"], [seed]))
+"#,
+        apple_prelude_source(),
+    );
+    let store = AnalysisStore::new(
+        workspace.path().to_path_buf(),
+        String::new(),
+        ".struo/out/fixture".into(),
+    );
+    let (store, result) = with_active_store(store, || eval_prelude_source_to_repr(source));
+    result.unwrap();
+
+    let dylib = "Seed.framework/Seed";
+    let swiftmodule = "Seed.swiftmodule/arm64-apple-ios-simulator.swiftmodule";
+    for source in ["Read.c", "Read.m"] {
+        let compile = action_by_identifier(&store, &format!("clang_compile_Consumer_{source}"));
+        assert!(!action_has_input_suffix(compile, dylib));
+        assert!(!action_has_input_suffix(compile, swiftmodule));
+        for needed in [
+            "Seed.framework/Headers/Seed.h",
+            "Seed.framework/Headers/Seed-Swift.h",
+            "Seed.framework/Modules/module.modulemap",
+            "framework-headers-overlay.yaml",
+            "Imported/Opaque.framework",
+        ] {
+            assert!(action_has_input_suffix(compile, needed), "missing {needed}");
+        }
+        assert!(compile.argv.windows(2).any(|args| {
+            args == [
+                "-isysroot",
+                "/opt/Xcode/Developer/Platforms/iPhoneSimulator.platform/Developer/SDKs/iPhoneSimulator.sdk",
+            ]
+        }));
+    }
+    let indirect = action_by_identifier(&store, "clang_compile_Indirect_ViaFacade.c");
+    assert!(action_has_input_suffix(
+        indirect,
+        "Seed.framework/Headers/Seed.h"
+    ));
+    assert!(!action_has_input_suffix(indirect, dylib));
+    assert!(!action_has_input_suffix(indirect, swiftmodule));
+    let (swift_and_link, link) = (
+        action_by_identifier(&store, "apple_framework_compile_Facade"),
+        action_by_identifier(&store, "apple_framework_link_Linker"),
+    );
+    assert!(action_has_input_suffix(swift_and_link, swiftmodule));
+    for action in [swift_and_link, link] {
+        assert!(action_has_input_suffix(action, dylib));
+        assert!(action
+            .argv
+            .windows(2)
+            .any(|args| args == ["-framework", "Seed"]));
+    }
+}
