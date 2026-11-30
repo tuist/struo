@@ -1291,10 +1291,10 @@ def _apple_binary_swift_plugin_dep(ctx):
         "transitive_plugin_executables": descriptors,
     }
 
-def _apple_native_deps(ctx):
+def _apple_native_deps(ctx, deps = None):
     out = []
     materialized = {}
-    for dep in ctx["deps"]:
+    for dep in ctx["deps"] if deps == None else deps:
         out.append(_apple_materialize_native_dep(ctx, dep, materialized))
     for tool in (ctx.get("deps_by_role") or {}).get("build_tools") or []:
         out.append({
@@ -5842,14 +5842,20 @@ def _apple_application_impl(ctx):
                 identifier = "apple_application_der_entitlements_" + product_name,
             )
 
-    deps = _apple_native_deps(ctx)
-    _validate_apple_native_deps(deps, ctx["label"]["id"])
+    compile_deps = ctx["deps"]
     watch_apps = []
-    if platform == "ios" and not application_extension:
-        watch_ids = [_resolve_dep_ref(ref, ctx["label"]["package"]) for ref in attrs.get("watch_applications") or []]
-        watch_deps = [dep for dep in deps if dep.get("target_kind") == "apple_application" and dep.get("platform") == "watchos" and not dep.get("application_extension")]
-        watch_apps = [dep for dep in watch_deps if dep.get("label_id") in watch_ids and dep.get("app_path")]
-        deps = [dep for dep in deps if dep not in watch_deps]
+    if platform == "ios":
+        # Watch apps are packaging dependencies, never iOS compiler inputs.
+        watch_ids = [] if application_extension else [_resolve_dep_ref(ref, ctx["label"]["package"]) for ref in attrs.get("watch_applications") or []]
+        compile_deps = []
+        for dep in ctx["deps"]:
+            if dep.get("target_kind") == "apple_application" and dep.get("platform") == "watchos" and not dep.get("application_extension"):
+                if dep.get("label_id") in watch_ids and dep.get("app_path"):
+                    watch_apps.append(dep)
+            else:
+                compile_deps.append(dep)
+    deps = _apple_native_deps(ctx, compile_deps)
+    _validate_apple_native_deps(deps, ctx["label"]["id"])
     (
         compile_swiftmodule_dirs,
         compile_header_dirs,
