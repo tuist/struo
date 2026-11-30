@@ -3023,6 +3023,55 @@ result = repr([app["srcs"], _package_relative(target, app["attrs"]["info_plist"]
 }
 
 #[test]
+fn xcode_resolves_ungrouped_source_root_build_files() {
+    let pbxproj = serde_json::json!({
+        "rootObject": "PROJECT",
+        "objects": {
+            "PROJECT": {"isa": "PBXProject", "mainGroup": "MAIN", "buildConfigurationList": "CONFIGS", "targets": ["DEMO"]},
+            "MAIN": {"isa": "PBXGroup", "sourceTree": "<group>", "children": ["GROUPED"]},
+            "GROUPED": {"isa": "PBXGroup", "sourceTree": "<group>", "path": "Grouped", "children": ["ORDINARY", "GROUPED_ROOT"]},
+            "ORDINARY": {"isa": "PBXFileReference", "sourceTree": "<group>", "path": "ordinary.c"},
+            "GROUPED_ROOT": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "grouped_root.c"},
+            "DETACHED": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "Ignored/../detached.c"},
+            "DETACHED_ALIAS": {"isa": "PBXFileReference", "sourceTree": "SRCROOT", "path": "alias.c"},
+            "ORDINARY_BUILD": {"isa": "PBXBuildFile", "fileRef": "ORDINARY"},
+            "DETACHED_BUILD": {"isa": "PBXBuildFile", "fileRef": "DETACHED"},
+            "GROUPED_ROOT_BUILD": {"isa": "PBXBuildFile", "fileRef": "GROUPED_ROOT"},
+            "DETACHED_ALIAS_BUILD": {"isa": "PBXBuildFile", "fileRef": "DETACHED_ALIAS"},
+            "SOURCES": {"isa": "PBXSourcesBuildPhase", "files": ["DETACHED_BUILD", "ORDINARY_BUILD", "GROUPED_ROOT_BUILD", "DETACHED_ALIAS_BUILD"]},
+            "CONFIGS": {"isa": "XCConfigurationList", "buildConfigurations": ["DEBUG"], "defaultConfigurationName": "Debug"},
+            "DEBUG": {"isa": "XCBuildConfiguration", "name": "Debug", "buildSettings": {"SDKROOT": "macosx"}},
+            "DEMO": {"isa": "PBXNativeTarget", "name": "Demo", "productType": "com.apple.product-type.library.static", "buildConfigurationList": "CONFIGS", "buildPhases": ["SOURCES"]},
+        },
+    })
+    .to_string();
+    let prelude = xcode_prelude_source();
+    let source = format!(
+        r#"{prelude}
+def workspace_root():
+    return "/workspace"
+def host_which(name):
+    return name
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    if argv == ["plutil", "-convert", "json", "-o", "-", "/workspace/nested/Demo.xcodeproj/project.pbxproj"]:
+        return {pbxproj:?}
+    if argv == ["xcrun", "--sdk", "macosx", "--show-sdk-path"]:
+        return "/SDK"
+    if argv == ["xcrun", "xcodebuild", "-version"]:
+        return "Xcode 16.0"
+    fail("unexpected host command: " + repr(argv))
+ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "nested/Demo.xcodeproj"}}}}
+demo = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "Demo"][0]
+result = repr(sorted(demo["srcs"]))
+"#
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"["nested/Grouped/ordinary.c", "nested/alias.c", "nested/detached.c", "nested/grouped_root.c"]"#
+    );
+}
+
+#[test]
 fn xcode_remote_package_header_search_paths_follow_srcroot() {
     let project_dir = "app/Tuist/.build/tuist-derived/Projects/CLib";
     let checkout_dir = "app/Tuist/.build/checkouts/CLib";

@@ -1642,6 +1642,17 @@ def _xcode_group_file_paths(objects, root_project, project_dir):
     main_group = root_project.get("mainGroup")
     if main_group:
         _xcode_walk_group(objects, main_group, project_dir, project_dir, files, groups, header_nodes, {})
+    # Build phases can reference files outside the group tree. Only an explicit
+    # project-relative source tree gives us the base without a parent group.
+    for build_file in objects.values():
+        if build_file.get("isa") != "PBXBuildFile":
+            continue
+        ref = build_file.get("fileRef")
+        if ref in files:
+            continue
+        file_ref = objects.get(ref) or {}
+        if file_ref.get("isa") == "PBXFileReference" and file_ref.get("sourceTree") in ["SOURCE_ROOT", "SRCROOT"] and file_ref.get("path"):
+            files[ref] = _xcode_node_dir(project_dir, project_dir, file_ref)
     return {"files": files, "groups": groups, "header_nodes": header_nodes, "additive": _xcode_additive_membership(objects, groups)}
 
 def _xcode_additive_membership(objects, group_dirs):
