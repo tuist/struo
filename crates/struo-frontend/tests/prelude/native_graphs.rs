@@ -2471,6 +2471,35 @@ result = repr(flags[:flags.index("-enable-bare-slash-regex")])
 }
 
 #[test]
+fn xcode_uses_build_setting_defaults_for_missing_and_empty_values() {
+    let source = package_source(
+        r#"
+subs = {
+    "PLATFORM_NAME": "macosx",
+    "EMPTY": "",
+    "PRESENT": "YES",
+    "FALLBACK": "kind:value",
+    "VALUE_macosx_NO": "fallback",
+    "VALUE_macosx_YES": "selected",
+}
+result = repr([
+    _xcode_resolve_vars("$(VALUE_$(PLATFORM_NAME)_$(MISSING:default=NO))", subs),
+    _xcode_resolve_vars("$(VALUE_$(PLATFORM_NAME)_$(EMPTY:default=NO))", subs),
+    _xcode_resolve_vars("$(VALUE_$(PLATFORM_NAME)_$(PRESENT:default=NO))", subs),
+    _xcode_resolve_vars("${MISSING:default=Demo Name:c99extidentifier}", subs),
+    _xcode_resolve_vars("$(MISSING:default=${FALLBACK})", subs),
+    _xcode_resolve_vars("$(MISSING:default=)", subs),
+    _xcode_resolve_vars("$(MISSING)", subs),
+])
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"["fallback", "fallback", "selected", "Demo_Name", "kind:value", "", "$(MISSING)"]"#
+    );
+}
+
+#[test]
 fn prelude_xcode_lowers_list_valued_swift_conditions_after_inheritance() {
     let mut objects = native_target(
         "APP",

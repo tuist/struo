@@ -1234,8 +1234,7 @@ def _xcode_resolve_vars(value, subs):
     # expansion path.
     expanded = text
     for _ in range(16):
-        resolved = _xcode_expand_once(expanded, subs, 0, "${", "}")
-        resolved = _xcode_expand_once(resolved, subs, 0, "$(", ")")
+        resolved = _xcode_expand_once(expanded, subs, 0)
         resolved = _xcode_expand_bare(resolved, subs)
         if resolved == expanded:
             break
@@ -1280,7 +1279,7 @@ def _xcode_identifier_modifier(value, modifier):
         result = "_" + result
     return result
 
-def _xcode_expand_once(text, subs, depth, opening, closing):
+def _xcode_expand_once(text, subs, depth):
     if depth > 16:
         return text
     # Scan left to right so an unknown reference stays in place without
@@ -1288,46 +1287,55 @@ def _xcode_expand_once(text, subs, depth, opening, closing):
     out = []
     pos = 0
     for _ in range(len(text) + 1):
-        start = text.find(opening, pos)
+        start = text.find("$", pos)
         if start < 0:
             break
-        # Find the matching `closing` while accounting for nested `opening`
-        # tokens so `$(A_$(B))` resolves the outer name to `A_<value of B>`.
-        scan = start + len(opening)
-        nesting = 1
+        opening = text[start:start + 2]
+        if opening not in ["$(", "${"]:
+            out.append(text[pos:start + 1])
+            pos = start + 1
+            continue
+        # Find modifiers before expansion so a nested value can contain colons.
+        scan = start + 2
+        part_start = scan
+        parts = []
+        closings = [")" if opening == "$(" else "}"]
         end = -1
         for _ in range(len(text) - scan + 1):
             if scan >= len(text):
                 break
-            if text[scan:scan + len(opening)] == opening:
-                nesting += 1
-                scan += len(opening)
+            nested = text[scan:scan + 2]
+            if nested in ["$(", "${"]:
+                closings.append(")" if nested == "$(" else "}")
+                scan += 2
                 continue
-            if text[scan:scan + len(closing)] == closing:
-                nesting -= 1
-                if nesting == 0:
+            if text[scan] == closings[-1]:
+                closing = closings.pop()
+                if not closings:
                     end = scan
                     break
-                scan += len(closing)
-                continue
+            elif text[scan] == ":" and len(closings) == 1:
+                parts.append(text[part_start:scan])
+                part_start = scan + 1
             scan += 1
         if end < 0:
             break
-        # Recursively expand any inner `$(...)` or `${...}` inside the
-        # captured expression before looking up the resulting name.
-        expression = _xcode_expand_once(text[start + len(opening):end], subs, depth + 1, opening, closing)
-        parts = expression.split(":")
-        name = parts[0]
+        parts.append(text[part_start:end])
+        name = _xcode_expand_once(parts[0], subs, depth + 1)
         out.append(text[pos:start])
+        replacement = None
         if name in subs:
-            replacement = _xcode_expand_once(str(subs[name]), subs, depth + 1, opening, closing)
-            for modifier in parts[1:]:
-                if modifier == "rfc1034identifier" or modifier == "c99extidentifier":
-                    replacement = _xcode_identifier_modifier(replacement, modifier)
-            out.append(replacement)
-        else:
-            out.append(opening + expression + closing)
-        pos = end + len(closing)
+            replacement = _xcode_expand_once(str(subs[name]), subs, depth + 1)
+        for modifier in parts[1:]:
+            if modifier.startswith("default="):
+                if not replacement:
+                    replacement = _xcode_expand_once(modifier[len("default="):], subs, depth + 1)
+            elif replacement != None and modifier in ["rfc1034identifier", "c99extidentifier"]:
+                replacement = _xcode_identifier_modifier(replacement, modifier)
+        if replacement == None:
+            replacement = opening + ":".join([name] + parts[1:]) + closing
+        out.append(replacement)
+        pos = end + 1
     out.append(text[pos:])
     return "".join(out)
 
