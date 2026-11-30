@@ -2,6 +2,39 @@ use struo_frontend::analysis::{DeclaredArgFileFormat, DeclaredCopyPathMode};
 
 use super::super::*;
 
+#[cfg(not(windows))]
+#[tokio::test]
+async fn parallel_index_shards_resolve_pending_blob_paths_once() {
+    use super::super::super::materialization::RESOLUTIONS;
+
+    const SHARDS: usize = 4;
+    let workspace = tempfile::tempdir().unwrap();
+    let cache_root = tempfile::tempdir().unwrap();
+    let cache = CacheProvider::Local(struo_cas::Cas::open(cache_root.path()));
+    let blobs = || (0..SHARDS).map(|shard| write(&format!("blobs/shard-{shard}"), b"blob", false));
+    run(workspace.path(), &cache, blobs().collect()).await;
+    std::fs::remove_dir_all(workspace.path().join("blobs")).unwrap();
+    let index = (0..SHARDS).map(|shard| write(&format!("index/part-{shard}"), b"index", false));
+
+    RESOLUTIONS.set(0);
+    let outcome = run(workspace.path(), &cache, blobs().chain(index).collect()).await;
+    let resolutions = RESOLUTIONS.get();
+
+    assert_eq!(outcome.result.exit_code, 0);
+    assert_eq!(outcome.cached_results.len(), SHARDS);
+    assert!(!workspace.path().join("blobs").exists());
+    for shard in 0..SHARDS {
+        assert_eq!(
+            std::fs::read(workspace.path().join(format!("index/part-{shard}"))).unwrap(),
+            b"index"
+        );
+    }
+    assert!(
+        resolutions <= 2 * SHARDS,
+        "expected at most one resolution per pending path and output, got {resolutions}"
+    );
+}
+
 #[tokio::test]
 async fn a_batched_miss_does_not_mark_its_cached_sibling_materialized() {
     let workspace = tempfile::tempdir().unwrap();

@@ -18,6 +18,11 @@ mod admission;
 mod paths;
 mod window;
 
+pub(super) use paths::PendingFootprint;
+
+#[cfg(all(test, not(windows)))]
+pub(super) use paths::RESOLUTIONS;
+
 #[cfg(test)]
 #[path = "materialization/benchmarks.rs"]
 mod benchmarks;

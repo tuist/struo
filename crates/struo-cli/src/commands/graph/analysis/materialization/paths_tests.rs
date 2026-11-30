@@ -193,3 +193,22 @@ fn directory_creation_does_not_conflict_with_descendants_or_unrelated_outputs() 
         &BTreeSet::from(["out".into()])
     ));
 }
+
+#[cfg(unix)]
+#[test]
+fn pending_footprint_proves_disjointness_only_with_known_aliases() {
+    let workspace = tempfile::tempdir().unwrap();
+    let workspace = workspace.path();
+    std::fs::create_dir(workspace.join("blobs")).unwrap();
+    std::os::unix::fs::symlink("blobs", workspace.join("alias")).unwrap();
+    std::os::unix::fs::symlink("missing", workspace.join("dangling")).unwrap();
+    let footprint = PendingFootprint::new(workspace, ["blobs/shard"].into_iter());
+    assert!(!footprint.is_disjoint(workspace, "alias/shard"));
+    assert!(!footprint.is_disjoint(workspace, "BLOBS/SHARD"));
+    assert!(!footprint.is_disjoint(workspace, "dangling/shard"));
+    assert!(!footprint.allows_creation(workspace, "alias/shard/dir"));
+    assert!(footprint.allows_creation(workspace, "alias"));
+
+    let uncertain = PendingFootprint::new(workspace, ["dangling/shard"].into_iter());
+    assert!(!uncertain.is_disjoint(workspace, "index/part-0"));
+}

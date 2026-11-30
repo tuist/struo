@@ -8,6 +8,7 @@ use struo_cas::ActionResult;
 use struo_cas::CacheProvider;
 use struo_frontend::analysis::DeclaredAction;
 
+use super::super::materialization::PendingFootprint;
 use super::{
     enclosing_available_output, AvailableInput, DeclaredActionsState, PendingResults, Repair,
 };
@@ -78,6 +79,70 @@ pub(super) async fn restore_admitted(
         || !repair.has_repairs(),
     )
     .await
+}
+
+pub(super) async fn restore_batch(
+    repair: &Repair<'_>,
+    state: &mut DeclaredActionsState,
+    batch: &[DeclaredAction],
+) -> Result<()> {
+    let mut footprint = None;
+    for action in batch {
+        let pending = state.pending();
+        if !needs_restore(
+            repair.workspace,
+            pending,
+            &state.available_inputs,
+            action,
+            &mut footprint,
+        ) {
+            continue;
+        }
+        // Restoring a prerequisite can change aliases, and recovery can rerun a producer.
+        footprint = None;
+        let restored = restore_admitted(repair, pending, &state.available_inputs, action).await?;
+        mark_restored(state, &restored);
+    }
+    Ok(())
+}
+
+fn needs_restore(
+    workspace: &Path,
+    pending: PendingResults<'_>,
+    available: &BTreeMap<String, AvailableInput>,
+    action: &DeclaredAction,
+    footprint: &mut Option<PendingFootprint>,
+) -> bool {
+    let required = || {
+        action
+            .inputs
+            .iter()
+            .filter_map(|input| enclosing_available_output(available, input))
+    };
+    if required().any(|(_, input)| !input.materialized) {
+        return true;
+    }
+    if pending.all().next().is_none() {
+        return false;
+    }
+    if action.depends_on_prior_actions {
+        return true;
+    }
+    let footprint = footprint.get_or_insert_with(|| {
+        PendingFootprint::new(
+            workspace,
+            pending
+                .all()
+                .flat_map(|result| result.outputs.keys().map(String::as_str)),
+        )
+    });
+    required().any(|(path, _)| !footprint.is_disjoint(workspace, path))
+        || super::touched_paths(action)
+            .into_iter()
+            .any(|path| match path {
+                super::TouchedPath::Replaced(path) => !footprint.is_disjoint(workspace, &path),
+                super::TouchedPath::Created(path) => !footprint.allows_creation(workspace, &path),
+            })
 }
 
 async fn restore_with<'a, F, W>(
@@ -231,6 +296,9 @@ pub(super) fn mark_restored(state: &mut DeclaredActionsState, restored: &Restora
         if let Some(input) = state.available_inputs.get_mut(path) {
             input.materialized = true;
         }
+    }
+    if restored.paths.is_empty() {
+        return;
     }
     for result in state
         .cached_results

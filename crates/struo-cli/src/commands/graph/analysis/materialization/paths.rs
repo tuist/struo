@@ -1,4 +1,5 @@
 use std::collections::BTreeSet;
+use std::ops::Bound::{Included, Unbounded};
 use std::path::{Path, PathBuf};
 
 use struo_cas::ActionResult;
@@ -25,11 +26,58 @@ pub(super) fn batch_len(results: &[ActionResult], workspace: &Path, limit: usize
 }
 
 fn overlaps(paths: &BTreeSet<PathBuf>, candidate: &Path) -> bool {
-    candidate.ancestors().any(|parent| paths.contains(parent))
+    has_ancestor(paths, candidate)
         || paths
-            .range(candidate.to_path_buf()..)
+            .range::<Path, _>((Included(candidate), Unbounded))
             .next()
             .is_some_and(|path| path.starts_with(candidate))
+}
+
+fn has_ancestor(paths: &BTreeSet<PathBuf>, candidate: &Path) -> bool {
+    candidate.ancestors().any(|parent| paths.contains(parent))
+}
+
+pub(in crate::commands::graph::analysis) struct PendingFootprint(Option<BTreeSet<PathBuf>>);
+
+impl PendingFootprint {
+    pub(in crate::commands::graph::analysis) fn new<'a>(
+        workspace: &Path,
+        paths: impl Iterator<Item = &'a str>,
+    ) -> Self {
+        Self(if cfg!(windows) {
+            None
+        } else {
+            footprint_paths(paths, workspace)
+        })
+    }
+
+    pub(in crate::commands::graph::analysis) fn is_disjoint(
+        &self,
+        workspace: &Path,
+        path: &str,
+    ) -> bool {
+        self.is_clear(workspace, path, overlaps)
+    }
+
+    pub(in crate::commands::graph::analysis) fn allows_creation(
+        &self,
+        workspace: &Path,
+        path: &str,
+    ) -> bool {
+        self.is_clear(workspace, path, has_ancestor)
+    }
+
+    fn is_clear(
+        &self,
+        workspace: &Path,
+        path: &str,
+        conflicts: impl Fn(&BTreeSet<PathBuf>, &Path) -> bool,
+    ) -> bool {
+        self.0.as_ref().is_some_and(|pending| {
+            path_footprint(path, workspace)
+                .is_some_and(|candidate| candidate.iter().all(|path| !conflicts(pending, path)))
+        })
+    }
 }
 
 pub(super) fn disjoint(
@@ -122,9 +170,7 @@ pub(super) fn creation_conflicts(
     let Some(pending) = footprint_paths(pending.iter().map(String::as_str), workspace) else {
         return true;
     };
-    created
-        .iter()
-        .any(|path| path.ancestors().any(|parent| pending.contains(parent)))
+    created.iter().any(|path| has_ancestor(&pending, path))
 }
 
 fn footprint(result: &ActionResult, workspace: &Path) -> Option<BTreeSet<PathBuf>> {
@@ -137,17 +183,23 @@ fn footprint_paths<'a>(
 ) -> Option<BTreeSet<PathBuf>> {
     let mut paths = BTreeSet::new();
     for output in outputs {
-        let logical = WorkspacePath::try_from(output).ok()?.resolve(workspace);
-        let canonical = resolve_existing_ancestors(&logical)?;
-        let logical = logical.to_str()?;
-        let canonical = canonical.to_str()?;
-        if !logical.is_ascii() || !canonical.is_ascii() {
-            return None;
-        }
-        paths.insert(PathBuf::from(logical.to_ascii_lowercase()));
-        paths.insert(PathBuf::from(canonical.to_ascii_lowercase()));
+        paths.extend(path_footprint(output, workspace)?);
     }
     Some(paths)
+}
+
+fn path_footprint(output: &str, workspace: &Path) -> Option<[PathBuf; 2]> {
+    let logical = WorkspacePath::try_from(output).ok()?.resolve(workspace);
+    let canonical = resolve_existing_ancestors(&logical)?;
+    let logical = logical.to_str()?;
+    let canonical = canonical.to_str()?;
+    if !logical.is_ascii() || !canonical.is_ascii() {
+        return None;
+    }
+    Some([
+        PathBuf::from(logical.to_ascii_lowercase()),
+        PathBuf::from(canonical.to_ascii_lowercase()),
+    ])
 }
 
 fn resolve_existing_ancestors(path: &Path) -> Option<PathBuf> {
@@ -178,7 +230,8 @@ fn resolve_existing_ancestors(path: &Path) -> Option<PathBuf> {
 
 #[cfg(test)]
 thread_local! {
-    static RESOLUTIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+    pub(in crate::commands::graph::analysis) static RESOLUTIONS: std::cell::Cell<usize> =
+        const { std::cell::Cell::new(0) };
 }
 
 #[cfg(test)]
