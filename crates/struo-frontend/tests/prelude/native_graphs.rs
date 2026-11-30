@@ -2566,26 +2566,34 @@ fn xcode_preserves_quoted_swift_flags_across_setting_layers() {
         r#"
 def workspace_root():
     return "/repo"
+project = json_decode({pbxproj:?})
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    return {pbxproj:?}
+    return _json_encode(project)
 def host_file_exists(path):
     return path.endswith("/ReproApp.swift") or path.endswith("/Project.xcconfig")
 def host_file_read(path):
-    return "OTHER_CFLAGS = -include '\"Generated Header.h\"'\n" if path.endswith(".xcconfig") else ""
+    return """OTHER_CFLAGS = -include "Generated Header.h" -D$(GCC_PREPROCESSOR_DEFINITIONS)
+GCC_PREPROCESSOR_DEFINITIONS[sdk=macosx*] = "FOO=1"
+""" if path.endswith(".xcconfig") else ""
 ctx = {{"label": {{"package": "app", "name": "xcode", "id": "app/xcode"}}, "attr": {{"project": "Repro.xcodeproj"}}}}
 app = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "ReproApp"][0]
 flags = app["attrs"]["swift_flags"]
+project["objects"]["APP_DEBUG"]["buildSettings"].pop("GCC_PREPROCESSOR_DEFINITIONS[sdk=macosx*]")
+xcconfig_app = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "ReproApp"][0]
 result = repr([
     flags[:flags.index("-enable-bare-slash-regex")],
     app["attrs"]["clang_flags"][:2],
     app["attrs"]["clang_defines"],
     json_decode(app["attrs"]["info_plist_entries"]["CFBundleDisplayName"]),
+    xcconfig_app["attrs"]["clang_flags"],
+    xcconfig_app["attrs"]["clang_defines"],
+    json_decode(xcconfig_app["attrs"]["info_plist_entries"]["CFBundleDisplayName"]),
 ])
 "#,
     ));
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
-        r#"[["-D", "PROJECT", "-I", "Vendor/My Modules", "-enable-experimental-feature", "AvailabilityMacro=ReproOS 1.0: macOS 14.0, iOS 17.0"], ["-include", "Generated Header.h"], ["FIRST=1", "SECOND=2"], "FIRST=1 SECOND=2"]"#
+        r#"[["-D", "PROJECT", "-I", "Vendor/My Modules", "-enable-experimental-feature", "AvailabilityMacro=ReproOS 1.0: macOS 14.0, iOS 17.0"], ["-include", "Generated Header.h"], ["FIRST=1", "SECOND=2"], "FIRST=1 SECOND=2", ["-include", "Generated Header.h", "-DFOO=1"], ["FOO=1"], "FOO=1"]"#
     );
 }
 
@@ -2727,6 +2735,40 @@ result = repr([defines("Debug"), defines("Release")])
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
         r#"[[["SWIFT_BASE", "SWIFT_DEBUG"], ["CLANG_BASE", "CLANG_DEBUG"]], [["SWIFT_BASE"], ["CLANG_BASE"]]]"#
+    );
+}
+
+#[test]
+fn xcode_preserves_quoted_list_settings_across_layers() {
+    let source = package_source(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_file_exists(path):
+    return path == "/repo/Project.xcconfig"
+def host_file_read(path):
+    return """GCC_PREPROCESSOR_DEFINITIONS = 'LABEL="Demo SDK"' PLAIN=1
+HEADER_SEARCH_PATHS = "Success Headers"
+OTHER_CFLAGS = -Wextra ""
+"""
+xcconfig = _xcode_read_xcconfig({"attr": {}}, "Project.xcconfig")
+project = {"GCC_PREPROCESSOR_DEFINITIONS": ["$(inherited)", "PROJECT=3"]}
+target = {
+    "GCC_PREPROCESSOR_DEFINITIONS": ["$(inherited)", "USER=5"],
+    "HEADER_SEARCH_PATHS": ["$(inherited)", "Unquoted"],
+    "OTHER_CFLAGS": ["$(inherited)", '-include "Vendor/My Header.h"'],
+}
+settings = _xcode_merge_setting_layers({}, [xcconfig["settings"], project, target])
+_xcode_resolve_defines(settings, [xcconfig["defines"], _xcode_define_assignments(project), _xcode_define_assignments(target)], {}, [], {})
+result = repr([
+    _xcode_clang_defines(settings),
+    _xcode_clang_flags(settings, {}),
+])
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[["LABEL=\"Demo SDK\"", "PLAIN=1", "PROJECT=3", "USER=5"], ["-Wextra", "-include", "Vendor/My Header.h", "-I", "Success Headers", "-I", "Unquoted"]]"#
     );
 }
 

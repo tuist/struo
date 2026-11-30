@@ -18466,7 +18466,7 @@ fn prelude_xcode_merge_settings_resolves_inherited_lists() {
 lower = {{"OTHER_SWIFT_FLAGS": "-DA -DB", "PRODUCT_NAME": "Base"}}
 higher = {{"OTHER_SWIFT_FLAGS": "$(inherited) -DC", "PRODUCT_NAME": "Override"}}
 merged = _xcode_merge_setting_layers({{}}, [lower, higher])
-result = repr([merged["OTHER_SWIFT_FLAGS"], merged["PRODUCT_NAME"]])
+result = repr([_xcode_swift_flags(merged, {{}}), merged["PRODUCT_NAME"]])
 "#
     );
     assert_eq!(

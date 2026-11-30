@@ -1102,8 +1102,17 @@ def _xcode_parse_setting(line):
     comment = value.find("//")
     if comment >= 0:
         value = value[:comment].strip()
-    if value.startswith('"') and value.endswith('"') and len(value) >= 2:
-        value = value[1:-1]
+    parts = key.split("[", 1)
+    name = parts[0].strip()
+    if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
+        if name not in _XCODE_LIST_SETTINGS and name not in _XCODE_DEFINE_SETTINGS:
+            value = value[1:-1]
+        elif name == _XCODE_CLANG_DEFINITIONS and len(parts) == 2:
+            tokens = _xcode_split_setting(value)
+            if len(tokens) <= 1:
+                # The outer quotes group one token, but aren't part of its
+                # scalar value. Keep multi-token strings for interpolation.
+                value = tuple(tokens)
     if not key:
         return None
     return (key, value)
@@ -1205,15 +1214,8 @@ def _xcode_base_config_xcconfig(ctx, objects, config, path_maps):
 
 def _xcode_apply_setting(settings, key, value):
     if key in _XCODE_LIST_SETTINGS:
-        parts = _xcode_resolve_inherited_list(value, settings.get(key))
-        if key == "OTHER_SWIFT_FLAGS":
-            # Later setting layers and Swift flag lowering tokenize these entries again.
-            parts = [
-                '"' + part.replace("\\", "\\\\").replace('"', '\\"') + '"'
-                if part.strip() != part or any([ch in part for ch in [" ", "\t", "\\", '"', "'"]]) else part
-                for part in parts
-            ]
-        settings[key] = parts
+        # A tuple contains parsed tokens, unlike a raw project array.
+        settings[key] = tuple(_xcode_resolve_inherited_list(value, settings.get(key)))
     elif value == "$(inherited)":
         settings[key] = settings.get(key, "")
     elif type(value) == type("") and "$(inherited)" in value:
