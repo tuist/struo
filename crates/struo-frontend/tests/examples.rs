@@ -213,6 +213,53 @@ struct ExampleTarget {
 }
 
 #[cfg(target_os = "macos")]
+fn swift_package_home() -> TempDir {
+    // Foundation can report system temporary homes through the /var alias,
+    // which the native configuration probe intentionally rejects.
+    let executable = std::env::current_exe().expect("example test executable");
+    let scratch = executable
+        .parent()
+        .unwrap()
+        .canonicalize()
+        .expect("canonical fixture scratch directory");
+    TempDir::new_in(scratch).expect("temporary Swift package home")
+}
+
+#[cfg(target_os = "macos")]
+fn isolate_swift_package_home<'a>(command: &'a mut Command, home: &Path) -> &'a mut Command {
+    command
+        .env("HOME", home)
+        .env("CFFIXED_USER_HOME", home)
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_STATE_HOME", home.join("state"))
+        .env_remove("SWIFTPM_MIRROR_CONFIG")
+}
+
+#[cfg(target_os = "macos")]
+fn rerun_with_isolated_swift_package_home(test: &str) -> bool {
+    const ISOLATED: &str = "STRUO_EXAMPLE_ISOLATED_SWIFT_PACKAGE_TEST";
+    if std::env::var(ISOLATED).as_deref() == Ok(test) {
+        return false;
+    }
+
+    let home = swift_package_home();
+    let mut command = Command::new(std::env::current_exe().expect("example test executable"));
+    let output = isolate_swift_package_home(&mut command, home.path())
+        .args(["--exact", test])
+        .env(ISOLATED, test)
+        .output()
+        .expect("run example test with isolated Swift package configuration");
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+    true
+}
+
+#[cfg(target_os = "macos")]
 #[derive(Default)]
 struct ExampleProjection<'a> {
     srcs: bool,
@@ -266,7 +313,9 @@ fn build_deferred_example_projected(
     for key in projection.attrs {
         command.args(["--graph-inventory-attr", key]);
     }
-    let output = command
+    let home = swift_package_home();
+    let output = isolate_swift_package_home(&mut command, home.path())
+        .env("STRUO_CHANGE_TRACKER", "0")
         .env("STRUO_CACHE_PROVIDER", "local")
         .output()
         .expect("execute Struo for deferred example");
@@ -297,6 +346,11 @@ fn build_deferred_example_projected(
 }
 
 fn every_schema_example_loads_without_diagnostics() {
+    #[cfg(target_os = "macos")]
+    if rerun_with_isolated_swift_package_home("every_schema_example_loads_without_diagnostics") {
+        return;
+    }
+
     let schemas = built_in_target_kind_schemas_result().expect("built-in target kind schemas load");
     for schema in &schemas {
         for example in &schema.examples {
@@ -621,6 +675,12 @@ fn xcode_asset_symbols_setting_preserves_catalog_compilation() {
 
 #[cfg(target_os = "macos")]
 fn swift_package_configuration_resolves_only_the_workspace_alias() {
+    if rerun_with_isolated_swift_package_home(
+        "swift_package_configuration_resolves_only_the_workspace_alias",
+    ) {
+        return;
+    }
+
     let tmp = TempDir::new_in("/var/tmp").expect("tempdir under the macOS /var alias");
     let root = tmp.path().join(".");
     fs::write(
@@ -1109,12 +1169,18 @@ let package = Package(
 }
 
 #[cfg(target_os = "macos")]
+fn fixture_git(directory: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .current_dir(directory);
+    command
+}
+
+#[cfg(target_os = "macos")]
 fn run_git(directory: &Path, args: &[&str]) {
-    let status = Command::new("git")
-        .args(args)
-        .current_dir(directory)
-        .status()
-        .expect("run git");
+    let status = fixture_git(directory).args(args).status().expect("run git");
     assert!(status.success(), "git command failed");
 }
 
@@ -1159,9 +1225,8 @@ let package = Package(
 
 #[cfg(target_os = "macos")]
 fn git_revision(root: &Path, tag: &str) -> String {
-    let output = Command::new("git")
+    let output = fixture_git(root)
         .args(["rev-parse", tag])
-        .current_dir(root)
         .output()
         .expect("read tagged revision");
     assert!(output.status.success(), "resolve tag {tag}");
