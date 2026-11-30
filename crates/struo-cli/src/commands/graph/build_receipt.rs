@@ -1,6 +1,7 @@
 mod path_fingerprint;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
@@ -57,7 +58,7 @@ pub(super) struct BuildReceipt {
 
 pub(super) struct Observations<'a> {
     pub environment: &'a BTreeMap<String, Option<String>>,
-    pub host_paths: &'a BTreeSet<PathBuf>,
+    pub host_paths: &'a BTreeSet<OsString>,
     pub source_digests: &'a BTreeMap<String, Digest>,
     pub produced: &'a BTreeMap<String, Digest>,
     pub deferred: &'a BTreeSet<String>,
@@ -642,7 +643,7 @@ mod tests {
         let host_tool = temporary.path().join("tool");
         tokio::fs::write(&host_tool, b"one").await.unwrap();
         tokio::time::sleep(struo_host_tree::SETTLE_WINDOW * 2).await;
-        let host_paths = BTreeSet::from([host_tool.clone()]);
+        let host_paths = BTreeSet::from([host_tool.clone().into_os_string()]);
         store(
             temporary.path(),
             "app",

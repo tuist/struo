@@ -61,7 +61,9 @@ fn persisted_host_content_observations_invalidate_without_workspace_changes() {
                     )
                 },
             );
-            assert!(analyzer.observed_host_paths().contains(observed_path));
+            assert!(analyzer
+                .observed_host_paths()
+                .contains(observed_path.as_os_str()));
             outcome
         };
         assert!(reuse().is_some());

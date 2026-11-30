@@ -1,5 +1,6 @@
 use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -555,7 +556,7 @@ impl AnalysisEngine {
         self.host_cache.observed_environment()
     }
 
-    pub fn observed_host_paths(&self) -> BTreeSet<PathBuf> {
+    pub fn observed_host_paths(&self) -> BTreeSet<OsString> {
         self.host_cache.observed_paths()
     }
 

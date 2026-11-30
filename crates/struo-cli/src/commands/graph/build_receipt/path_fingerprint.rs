@@ -1,5 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::ffi::OsString;
+use std::io::ErrorKind;
+use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
@@ -30,14 +32,14 @@ pub(super) struct PathFingerprint {
 }
 
 pub(super) fn capture(
-    paths: &BTreeSet<PathBuf>,
+    paths: &BTreeSet<OsString>,
 ) -> Option<BTreeMap<String, Option<PathFingerprint>>> {
     paths
         .iter()
         .map(|path| {
-            PathFingerprint::capture(path)
-                .ok()
-                .map(|fingerprint| (path.to_string_lossy().into_owned(), fingerprint))
+            let key = path.to_str()?;
+            let fingerprint = PathFingerprint::capture(Path::new(path)).ok()?;
+            Some((key.to_owned(), fingerprint))
         })
         .collect()
 }
@@ -63,7 +65,9 @@ impl PathFingerprint {
     fn capture(path: &Path) -> std::io::Result<Option<Self>> {
         let metadata = match std::fs::symlink_metadata(path) {
             Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+            Err(e) if matches!(e.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) => {
+                return Ok(None);
+            }
             Err(error) => return Err(error),
         };
         let is_symlink = metadata.file_type().is_symlink();
@@ -131,10 +135,52 @@ mod tests {
     use std::collections::BTreeSet;
 
     #[test]
+    fn absent_path_fingerprints_track_new_entries_below_a_non_directory() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let entry = directory.path().join("entry");
+        let child = entry.join("child");
+        let directory_probe = entry.join(".");
+        let paths = BTreeSet::from([
+            child.clone().into_os_string(),
+            directory_probe.clone().into_os_string(),
+        ]);
+        let missing = capture(&paths).unwrap();
+        assert!(missing.values().all(Option::is_none));
+        std::fs::write(&entry, b"initial file").unwrap();
+        assert!(changed(&missing).is_empty());
+        let obstructed = capture(&paths).unwrap();
+        assert_eq!(obstructed, missing);
+        assert!(changed(&obstructed).is_empty());
+
+        std::fs::remove_file(&entry).unwrap();
+        std::fs::create_dir(&entry).unwrap();
+        std::fs::write(&child, b"new file").unwrap();
+        assert_eq!(
+            changed(&obstructed),
+            [
+                directory_probe.to_str().unwrap().to_owned(),
+                child.to_str().unwrap().to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn unresolved_symlink_loop_is_not_an_absent_path() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let link = directory.path().join("loop");
+        let child = link.join("child");
+        let paths = BTreeSet::from([child.clone().into_os_string()]);
+        let missing = capture(&paths).unwrap();
+        std::os::unix::fs::symlink("loop", &link).unwrap();
+        assert!(capture(&paths).is_none());
+        assert_eq!(changed(&missing), [child.to_str().unwrap().to_owned()]);
+    }
+
+    #[test]
     fn failed_tree_traversal_is_not_a_missing_path_or_a_reusable_fingerprint() {
         let directory = tempfile::TempDir::new().unwrap();
         let root = directory.path().join("observed");
-        let paths = BTreeSet::from([root.clone()]);
+        let paths = BTreeSet::from([root.clone().into_os_string()]);
         let missing = capture(&paths).unwrap();
         assert!(changed(&missing).is_empty());
         std::fs::create_dir(&root).unwrap();
@@ -160,7 +206,7 @@ mod tests {
         let file = nested.join("source.rs");
         std::fs::write(&file, b"before").unwrap();
         std::thread::sleep(struo_host_tree::SETTLE_WINDOW * 2);
-        let paths = BTreeSet::from([directory.path().to_path_buf()]);
+        let paths = BTreeSet::from([directory.path().as_os_str().to_owned()]);
         let baseline = capture(&paths).unwrap();
         assert!(changed(&baseline).is_empty());
         std::fs::write(&file, b"after!").unwrap();
@@ -181,7 +227,7 @@ mod tests {
         std::fs::write(&target, b"compiler one").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
 
-        let observed = BTreeSet::from([link.clone()]);
+        let observed = BTreeSet::from([link.clone().into_os_string()]);
         let baseline = capture(&observed).unwrap();
         // The link itself is untouched; only the resolved binary is replaced in
         // place. Without binding the resolved target this would look unchanged.
