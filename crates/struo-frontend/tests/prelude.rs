@@ -20231,7 +20231,7 @@ fn prelude_apple_module_scan_argv_drops_static_framework_binaries() {
 
     assert_eq!(
         out,
-        r#"["swiftc", "-scan-dependencies", "-wmo", "-F", "out/Kit.xcframework/ios-arm64-simulator", "App.swift", "-disable-bridging-pch", "-module-cache-path", "cache"]"#
+        r#"["swiftc", "-scan-dependencies", "-wmo", "-F", "out/Kit.xcframework/ios-arm64-simulator", "App.swift", "-num-threads", "0", "-disable-bridging-pch", "-module-cache-path", "cache"]"#
     );
 }
 
