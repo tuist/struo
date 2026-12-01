@@ -14,7 +14,7 @@ Append `--cli-only` after the pair count for an orchestration-only change.
 This checks that both executables generate identical adapters, skips the
 adapter microbenchmarks, and still pairs both Struo executables with native.
 
-The lockfile pins Jest 30.5.2, Vitest 4.1.11, and their dependencies. Two Struo
+The lockfile pins Jest 30.5.2, Vitest 4.1.12, and their dependencies. Two Struo
 workspaces and a native workspace have independent installations, homes, and
 caches. The harness seeds each once outside the summaries. It alternates
 adapter pairs and rotates CLI order. Each command gets the same corresponding

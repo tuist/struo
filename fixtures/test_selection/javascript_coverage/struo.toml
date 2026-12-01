@@ -4,6 +4,7 @@ kind = "jest_test"
 srcs = ["product.test.cjs"]
 
 [target.attrs]
+data = ["product.cjs", "unused.cjs"]
 coverage_per_test = true
 coverage_sources = ["product.cjs", "unused.cjs"]
 batching = "target"
@@ -14,6 +15,7 @@ kind = "vitest_test"
 srcs = ["product.test.cjs"]
 
 [target.attrs]
+data = ["product.cjs", "unused.cjs"]
 coverage_per_test = true
 coverage_sources = ["product.cjs", "unused.cjs"]
 args = ["--globals"]
