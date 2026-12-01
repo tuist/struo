@@ -90,9 +90,8 @@ impl Client {
         timeout: Option<u64>,
         marker: Option<&Marker>,
     ) -> Result<Sandbox> {
-        let metadata = marker
-            .map(|marker| BTreeMap::from([(MARKER_KEY, marker.nonce.as_str())]))
-            .unwrap_or_default();
+        let metadata =
+            marker.map_or_default(|marker| BTreeMap::from([(MARKER_KEY, marker.nonce.as_str())]));
         let memory = if resources.memory_bytes == 0 {
             crate::resources::DEFAULT_ACTION_MEMORY_BYTES
         } else {

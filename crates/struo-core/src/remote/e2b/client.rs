@@ -117,9 +117,8 @@ impl Client {
     ) -> Result<Sandbox> {
         let template = template.unwrap_or(&self.config.default_template);
         let timeout = lifetime(timeout_ms).as_secs();
-        let metadata = marker
-            .map(|marker| BTreeMap::from([(MARKER_KEY, marker.nonce.as_str())]))
-            .unwrap_or_default();
+        let metadata =
+            marker.map_or_default(|marker| BTreeMap::from([(MARKER_KEY, marker.nonce.as_str())]));
         let response = self
             .http
             .post(format!(

@@ -92,9 +92,7 @@ impl Client {
         lifetime: Duration,
         marker: Option<&Marker>,
     ) -> Result<Sandbox> {
-        let metadata = marker
-            .map(|m| BTreeMap::from([(MARKER_KEY, m.nonce.as_str())]))
-            .unwrap_or_default();
+        let metadata = marker.map_or_default(|m| BTreeMap::from([(MARKER_KEY, m.nonce.as_str())]));
         let body = super::super::http::encode(
             &serde_json::json!({
                 "blueprint_id": blueprint,

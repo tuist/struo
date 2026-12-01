@@ -139,7 +139,6 @@ pub const CLI_VERSION: &str = match option_env!("STRUO_VERSION") {
 /// of `128 + signo` since we don't have the signal number on stable
 /// Rust without `std::os::unix`-specific code, and pretending otherwise
 /// would be misleading.
-#[must_use]
 pub fn exit_from(code: i32) -> ExitCode {
     let clamped = u8::try_from(code & 0xff).unwrap_or(1);
     ExitCode::from(clamped)

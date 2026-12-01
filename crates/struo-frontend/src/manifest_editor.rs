@@ -411,14 +411,12 @@ fn dependencies_from_item(item: Option<&Item>) -> BTreeMap<String, Vec<String>> 
 }
 
 fn string_vec_from_item(item: Option<&Item>) -> Vec<String> {
-    item.and_then(Item::as_array)
-        .map(|array| {
-            array
-                .iter()
-                .filter_map(|value| value.as_str().map(ToString::to_string))
-                .collect()
-        })
-        .unwrap_or_default()
+    item.and_then(Item::as_array).map_or_default(|array| {
+        array
+            .iter()
+            .filter_map(|value| value.as_str().map(ToString::to_string))
+            .collect()
+    })
 }
 
 fn dependency_select_branches(item: Option<&Item>) -> Option<Vec<Vec<String>>> {
@@ -438,15 +436,12 @@ fn dependency_select_branches(item: Option<&Item>) -> Option<Vec<Vec<String>>> {
                 branches
                     .iter()
                     .map(|(_, value)| {
-                        value
-                            .as_array()
-                            .map(|array| {
-                                array
-                                    .iter()
-                                    .filter_map(|value| value.as_str().map(ToString::to_string))
-                                    .collect()
-                            })
-                            .unwrap_or_default()
+                        value.as_array().map_or_default(|array| {
+                            array
+                                .iter()
+                                .filter_map(|value| value.as_str().map(ToString::to_string))
+                                .collect()
+                        })
                     })
                     .collect(),
             )

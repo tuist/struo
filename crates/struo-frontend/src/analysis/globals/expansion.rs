@@ -620,8 +620,7 @@ fn check_glob_symlink_paths(
                     path: path.to_string_lossy().into_owned(),
                     target: target
                         .as_ref()
-                        .map(|target| target.to_string_lossy().into_owned())
-                        .unwrap_or_default(),
+                        .map_or_default(|target| target.to_string_lossy().into_owned()),
                 });
             }
             if reject

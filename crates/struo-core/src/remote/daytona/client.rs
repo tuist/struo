@@ -111,9 +111,8 @@ impl Client {
         marker: Option<&Marker>,
     ) -> Result<Sandbox> {
         let auto_stop_interval = auto_stop_minutes(timeout_ms);
-        let labels = marker
-            .map(|marker| BTreeMap::from([(MARKER_KEY, marker.nonce.clone())]))
-            .unwrap_or_default();
+        let labels =
+            marker.map_or_default(|marker| BTreeMap::from([(MARKER_KEY, marker.nonce.clone())]));
         let memory = (resources.memory_bytes > 0)
             .then(|| resources.memory_bytes.div_ceil(1024 * 1024 * 1024));
         if let Some(image) = image {

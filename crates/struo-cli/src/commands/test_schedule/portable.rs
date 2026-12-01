@@ -28,8 +28,7 @@ impl Invocation {
             .map(uuid::Uuid::parse_str)
             .transpose()
             .context("external test group must be a UUID")?
-            .map(|id| id.to_string())
-            .unwrap_or_default();
+            .map_or_default(|id| id.to_string());
         Ok(TestRunContext {
             external_group_id,
             partition_index: self.partition_index.unwrap_or(0),

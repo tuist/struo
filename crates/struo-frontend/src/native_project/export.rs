@@ -608,13 +608,12 @@ fn export_filtered_links(
 fn workspace_manifests(workspace: &Path) -> Vec<String> {
     let mut paths = crate::workspace::load_workspace_scan(workspace)
         .and_then(|scan| crate::workspace::manifest_entries(workspace, &scan))
-        .map(|entries| {
+        .map_or_default(|entries| {
             entries
                 .into_iter()
                 .map(|(_, path)| slash_path(path.strip_prefix(workspace).unwrap_or(&path)))
                 .collect::<Vec<_>>()
-        })
-        .unwrap_or_default();
+        });
     if workspace.join(crate::TOML_BUILD_FILE_NAME).is_file() {
         paths.push(crate::TOML_BUILD_FILE_NAME.to_string());
     }

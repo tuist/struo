@@ -205,8 +205,7 @@ impl ContentAddressableStorage for FaultServer {
                         RpcOk::code(Code::NotFound)
                     }),
                     data: found
-                        .map(|data| state.read_replacement.clone().unwrap_or(data))
-                        .unwrap_or_default(),
+                        .map_or_default(|data| state.read_replacement.clone().unwrap_or(data)),
                     compressor: reapi::compressor::Value::Identity as i32,
                 }
             })

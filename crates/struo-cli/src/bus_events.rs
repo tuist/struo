@@ -617,8 +617,7 @@ impl ActionOutputObserver for BusOutputObserver {
 fn now_epoch_ms() -> i64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)
-        .map(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or_default()
+        .map_or_default(|d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX))
 }
 
 pub fn now_ms() -> i64 {

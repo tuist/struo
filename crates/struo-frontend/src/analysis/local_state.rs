@@ -42,11 +42,7 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
             estimated_growth_bytes > 0,
             "local_execution_state estimated_growth_bytes must be positive"
         );
-        let build_dir = with_store(|store| {
-            store
-                .map(|store| store.build_dir.clone())
-                .unwrap_or_default()
-        });
+        let build_dir = with_store(|store| store.map_or_default(|store| store.build_dir.clone()));
         let family = serde_json::to_vec(&(namespace, key.to_json_value()?, build_dir))?;
         let compatibility = serde_json::to_vec(&compatibility.to_json_value()?)?;
         ensure!(

@@ -158,9 +158,8 @@ async fn run_command(
                 resolved.loading.merge(&invocation.loading)?;
             }
             resolved.native_targets = native.map(|invocation| invocation.targets.clone());
-            resolved.native_deferred_targets = native
-                .map(|invocation| invocation.deferred_targets.clone())
-                .unwrap_or_default();
+            resolved.native_deferred_targets =
+                native.map_or_default(|invocation| invocation.deferred_targets.clone());
             Ok(resolved)
         };
     if command_runs_actions(&command) {
@@ -559,7 +558,7 @@ async fn dispatch_build(
     for target in
         &without_targets_built_by_selected_resolvers(workspace, targets.clone(), &resolved)
     {
-        Box::pin(commands::graph::build(
+        let _ = Box::pin(commands::graph::build(
             workspace,
             &cache,
             output,
@@ -1014,7 +1013,7 @@ async fn run_query_command(
         }
         Some(cli::QueryCmd::Verification { id }) => {
             let report = commands::verification::load(workspace, &id)?;
-            commands::verification::write(&report, output).await?;
+            let _ = commands::verification::write(&report, output).await?;
             Ok(ExitCode::SUCCESS)
         }
         Some(cli::QueryCmd::ValidateTarget { file }) => {

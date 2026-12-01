@@ -111,10 +111,7 @@ fn decode_stored(
         stored.root.is_some() == (stored.count != 0),
         "invalid fingerprint root/count"
     );
-    let mut pending = stored
-        .root
-        .map(|root| vec![Visit::Read(root)])
-        .unwrap_or_default();
+    let mut pending = stored.root.map_or_default(|root| vec![Visit::Read(root)]);
     let mut components = Vec::new();
     let mut reads = 0;
     let mut remaining = MAX_TREE_BYTES;

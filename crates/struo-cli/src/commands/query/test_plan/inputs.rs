@@ -42,14 +42,13 @@ pub(super) fn target_input_patterns(
                 })
                 .collect::<Vec<_>>();
             let provider_inputs = metadata_provider(analyzer.as_ref(), workspace, target)
-                .map(|provider| {
+                .map_or_default(|provider| {
                     provider_string_list(&provider, "affected_inputs")
                         .into_iter()
                         .chain(provider_string_list(&provider, "affected_input_patterns"))
                         .filter_map(|pattern| InputPattern::workspace_relative(&pattern))
                         .collect()
-                })
-                .unwrap_or_default();
+                });
             let affected_srcs = target
                 .attrs
                 .contains_key("_affected_srcs")
@@ -362,12 +361,11 @@ fn provider_string_list(provider: &serde_json::Value, key: &str) -> Vec<String> 
     provider
         .get(key)
         .and_then(serde_json::Value::as_array)
-        .map(|values| {
+        .map_or_default(|values| {
             values
                 .iter()
                 .filter_map(serde_json::Value::as_str)
                 .map(str::to_string)
                 .collect()
         })
-        .unwrap_or_default()
 }

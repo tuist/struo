@@ -236,11 +236,11 @@ Prefer fields over string interpolation so logs stay queryable.
 
 ## Toolchain
 
-The repo pins `rust = "1.99.0"` in `mise.toml` and the workspace
-`rust-version`. Bumping the toolchain affects the user-facing MSRV;
-do it deliberately, not as a side effect of adding a dependency. The
-Windows CI job reads the workspace `rust-version` so it stays aligned
-with the same pin.
+The mise Rust pin, workspace `rust-version`, and web builder's Rust image
+version must match. Update them together with the source-build compatibility
+docs when deliberately raising the MSRV. CI checks the three pins and passes
+the workspace version to Windows build and CAS test jobs. The Windows
+release graph job uses mise.
 
 ## Native Dependencies
 

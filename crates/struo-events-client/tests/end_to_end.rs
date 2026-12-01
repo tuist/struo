@@ -201,7 +201,7 @@ impl RunEventService for TestServer {
                         state.expected_next_seq = gap.last_dropped_seq + 1;
                     }
                 }
-                let last_event_seq = batch.events.last().map(|e| e.seq).unwrap_or_default();
+                let last_event_seq = batch.events.last().map_or_default(|e| e.seq);
                 let acked_seq = if last_event_seq > 0 {
                     assert!(batch.seq_from <= state.expected_next_seq);
                     state.expected_next_seq = state.expected_next_seq.max(last_event_seq + 1);
@@ -485,8 +485,7 @@ async fn delivers_run_lifecycle_and_target_events() {
     let last_batch_events: Vec<u64> = state
         .batches
         .last()
-        .map(|b| b.events.iter().map(|e| e.seq).collect())
-        .unwrap_or_default();
+        .map_or_default(|b| b.events.iter().map(|e| e.seq).collect());
     assert!(
         all_seqs.contains(&1) && all_seqs.contains(&2) && all_seqs.contains(&3),
         "missing events; observed {all_seqs:?} across {batch_count} batches; last batch events {last_batch_events:?}; last_expected={last_expected}"

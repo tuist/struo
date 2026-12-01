@@ -318,9 +318,8 @@ fn validate_attr_value(
             .iter()
             .any(|allowed| allowed == value)
     {
-        let location = select_branch
-            .map(|branch| format!(" in select branch `{branch}`"))
-            .unwrap_or_default();
+        let location =
+            select_branch.map_or_default(|branch| format!(" in select branch `{branch}`"));
         diagnostics.push(
             Diagnostic::new(
                 "attr_value_not_allowed",
@@ -343,9 +342,8 @@ fn validate_attr_value(
         .iter()
         .any(|disallowed| disallowed == value.trim())
     {
-        let location = select_branch
-            .map(|branch| format!(" in select branch `{branch}`"))
-            .unwrap_or_default();
+        let location =
+            select_branch.map_or_default(|branch| format!(" in select branch `{branch}`"));
         diagnostics.push(
             Diagnostic::new(
                 "attr_value_disallowed",

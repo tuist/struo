@@ -54,8 +54,7 @@ impl TargetKindSchemaSource {
 
 pub(super) fn parent_dir(path: &str) -> String {
     path.rsplit_once('/')
-        .map(|(parent, _)| parent.to_string())
-        .unwrap_or_default()
+        .map_or_default(|(parent, _)| parent.to_string())
 }
 
 pub(super) fn starlark_prelude_target_kind_schemas() -> Result<Vec<TargetKindSchema>> {

@@ -1535,14 +1535,13 @@ fn test_records(workspace: &Path, graph: &[struo_frontend::GraphTarget]) -> Vec<
                     .as_ref()
                     .and_then(|info| info.get("labels"))
                     .and_then(serde_json::Value::as_array)
-                    .map(|labels| {
+                    .map_or_default(|labels| {
                         labels
                             .iter()
                             .filter_map(serde_json::Value::as_str)
                             .map(str::to_string)
                             .collect()
-                    })
-                    .unwrap_or_default(),
+                    }),
                 results_path: test_info
                     .as_ref()
                     .and_then(|info| info.pointer("/outputs/results"))

@@ -8,7 +8,8 @@ command line. See the [SDK overview](/guide/sdk/) to compare languages.
 
 ## Installation
 
-Add the crate and an async runtime to your `Cargo.toml`:
+The SDK requires Rust 1.100.1 or later. Add the crate and an async runtime to
+your `Cargo.toml`:
 
 ```toml
 [dependencies]

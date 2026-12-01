@@ -48,8 +48,7 @@ fn main() -> std::process::ExitCode {
         .get_matches();
     let filters = matches
         .remove_many::<String>("filter")
-        .map(Iterator::collect::<Vec<_>>)
-        .unwrap_or_default();
+        .map_or_default(Iterator::collect::<Vec<_>>);
     let mut arguments =
         libtest_mimic::Arguments::from_arg_matches(&matches).unwrap_or_else(|error| error.exit());
     let tests = cases![

@@ -432,8 +432,7 @@ fn workspace_disclosure_enabled(workspace: &Path) -> bool {
 fn new_run_id() -> String {
     let now_ms = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
-        .unwrap_or_default();
+        .map_or_default(|d| d.as_millis());
     let non_negative = u64::try_from(now_ms).unwrap_or(u64::MAX);
     let uuid = uuid::Uuid::new_v7(uuid::Timestamp::from_unix(
         uuid::NoContext,

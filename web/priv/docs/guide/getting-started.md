@@ -21,9 +21,9 @@ pin its own Struo version in `mise.toml`.
 ### Build From Source
 
 Building from source is how you try unreleased changes, such as when testing
-Struo on your own project to find gaps. It needs Rust 1.99.0, the version the
-repository pins in `mise.toml`, and on Linux `pkg-config` plus the development
-files for `libcap-ng` and ALSA:
+Struo on your own project to find gaps. The minimum supported Rust version is
+1.100.1, which is also the repository's mise pin. On Linux, install `pkg-config`
+and the development files for `libcap-ng` and ALSA:
 
 ```sh
 sudo apt-get update && sudo apt-get install -y pkg-config libcap-ng-dev libasound2-dev

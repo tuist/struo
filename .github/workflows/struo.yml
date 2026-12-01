@@ -18,6 +18,7 @@ jobs:
     name: changes
     runs-on: tuist-linux
     outputs:
+      rust_version: ${{ steps.rust.outputs.version }}
       rust_ci: ${{ steps.filter.outputs.rust_ci }}
       runners: ${{ steps.runners.outputs.runners }}
       macos: ${{ steps.runners.outputs.macos }}
@@ -25,6 +26,28 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+      - id: rust
+        name: check Rust version pins
+        shell: python3 {0}
+        run: |
+          import os
+          import re
+          import tomllib
+          from pathlib import Path
+
+          workspace = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["rust-version"]
+          mise = tomllib.loads(Path("mise.toml").read_text())["tools"]["rust"]
+          dockerfile = Path("web/Dockerfile").read_text()
+          web = re.findall(r"^ARG RUST_VERSION=(\S+)$", dockerfile, re.MULTILINE)
+          if not re.fullmatch(r"\d+\.\d+\.\d+", workspace) or workspace != mise or web != [workspace]:
+              raise SystemExit(f"Rust pins must match: workspace={workspace!r}, mise={mise!r}, web={web!r}")
+          if not re.search(r"^FROM rust:\$\{RUST_VERSION\}-slim-bookworm AS struo-builder$", dockerfile, re.MULTILINE):
+              raise SystemExit("The web Rust builder must use the RUST_VERSION pin")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              print(f"version={workspace}", file=output)
       - id: filter
         name: classify changed files
         shell: bash
@@ -583,11 +606,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: install pinned rust
+        env:
+          RUST_VERSION: ${{ needs.changes.outputs.rust_version }}
         shell: bash
         run: |
-          rust_version="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)"
-          rustup toolchain install "$rust_version" --profile minimal --no-self-update
-          rustup default "$rust_version"
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: windows-build
@@ -628,10 +652,10 @@ jobs:
           version: ${{ env.MISE_VERSION }}
           install_args: "rust jq"
       - name: Add Rust target
-        run: rustup target add x86_64-pc-windows-msvc
+        run: mise exec -- rustup target add x86_64-pc-windows-msvc
       - name: Check Rust toolchain
         run: mise exec -- rustc -vV
-      - uses: Swatinem/rust-cache@e18b497796c12c097a38f9edb9d0641fb99eee32
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
         with:
           shared-key: release-graph-build-windows
           cache-on-failure: true
@@ -670,11 +694,12 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: install pinned rust
+        env:
+          RUST_VERSION: ${{ needs.changes.outputs.rust_version }}
         shell: bash
         run: |
-          rust_version="$(sed -n 's/^rust-version = "\(.*\)"/\1/p' Cargo.toml)"
-          rustup toolchain install "$rust_version" --profile minimal --no-self-update
-          rustup default "$rust_version"
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: windows-cas-test

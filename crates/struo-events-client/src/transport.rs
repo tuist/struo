@@ -419,8 +419,7 @@ impl EventClient {
             .into_inner();
         let now_ms = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
-            .map(|duration| duration.as_millis())
-            .unwrap_or_default();
+            .map_or_default(|duration| duration.as_millis());
         if key.key_bytes.len() != 32
             || key.key_id.is_empty()
             || i128::from(key.expires_at_epoch_ms) <= i128::try_from(now_ms).unwrap_or(i128::MAX)
@@ -819,8 +818,7 @@ async fn prime_stream(
 fn now_epoch_ms() -> i64 {
     std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX))
-        .unwrap_or_default()
+        .map_or_default(|duration| i64::try_from(duration.as_millis()).unwrap_or(i64::MAX))
 }
 
 fn complete_abandoned_run(

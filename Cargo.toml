@@ -16,12 +16,11 @@ members = [
 [workspace.package]
 version = "0.0.0"
 edition = "2021"
-rust-version = "1.99.0"
+rust-version = "1.100.1"
 license = "MIT"
 repository = "https://github.com/tuist/struo"
 
 [workspace.dependencies]
-struo = { version = "0.0.0", path = "crates/struo" }
 struo-cache-core = { version = "0.0.0", path = "crates/struo-cache-core" }
 struo-core = { version = "0.0.0", path = "crates/struo-core", default-features = false }
 struo-cas = { version = "0.0.0", path = "crates/struo-cas" }

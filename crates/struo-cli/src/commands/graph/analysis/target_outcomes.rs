@@ -225,8 +225,7 @@ impl TargetOutcomes {
             .and_then(|raw| serde_json::from_slice::<Index>(&raw).ok())
             .filter(|index| index.schema == SCHEMA)
             .filter(|index| window_from == Some(&index.position))
-            .map(|index| index.targets)
-            .unwrap_or_default();
+            .map_or_default(|index| index.targets);
         let marks_use = claim_use_marking(&directory, SystemTime::now());
         Self {
             workspace: workspace.to_path_buf(),

@@ -15,8 +15,7 @@ pub(super) async fn revision(workspace: &Path) -> String {
     git_output(workspace, &["rev-parse", "--verify", "HEAD"], 128)
         .await
         .and_then(|bytes| String::from_utf8(bytes).ok())
-        .map(|revision| revision.trim().to_string())
-        .unwrap_or_default()
+        .map_or_default(|revision| revision.trim().to_string())
 }
 
 /// The branch the run was built from, or an empty string when there is none,
@@ -36,8 +35,7 @@ async fn checked_out_branch(workspace: &Path) -> String {
     )
     .await
     .and_then(|bytes| String::from_utf8(bytes).ok())
-    .map(|branch| branch.trim().to_string())
-    .unwrap_or_default()
+    .map_or_default(|branch| branch.trim().to_string())
 }
 
 pub(super) async fn collect(workspace: &Path, revision: &str) -> SourceFileSnapshot {
