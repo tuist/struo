@@ -1,0 +1,103 @@
+name: Qualify Python 3.15.2 (#508)
+
+on:
+  push:
+    branches: [qualification/python-508]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qualify-python-508
+  cancel-in-progress: false
+
+env:
+  MISE_GITHUB_ATTESTATIONS: 0
+  MISE_AUTO_INSTALL: 'false'
+  MISE_TASK_RUN_AUTO_INSTALL: 'false'
+  MISE_NOT_FOUND_AUTO_INSTALL: 'false'
+  MISE_EXEC_AUTO_INSTALL: 'false'
+  STRUO_BOOTSTRAP_SOURCE: source
+  STRUO_CACHE_PROVIDER: local
+  CARGO_BUILD_JOBS: 2
+  CARGO_NET_RETRY: 10
+  RUSTUP_MAX_RETRIES: 10
+
+jobs:
+  release-helpers:
+    name: Release helpers (${{ matrix.runner }})
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 70
+    strategy:
+      fail-fast: false
+      max-parallel: 1
+      matrix:
+        runner: [ubuntu-22.04, ubuntu-22.04-arm, tuist-macos, windows-latest]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v7
+      - name: Set HOME for mise templates
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: '"HOME=$env:USERPROFILE" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append'
+      - uses: jdx/mise-action@1648a7812b9aeae629881980618f079932869151
+        with:
+          version: '2026.4.18'
+          install_args: 'rust jq'
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y binutils build-essential libcap-ng-dev libasound2-dev bubblewrap
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.15'
+      - name: Verify the selected interpreter and cold release helpers
+        run: |
+          set -euo pipefail
+          probe='import os, pathlib, platform, ssl, sys, tomllib; print(sys.executable, sys.version, platform.machine(), ssl.OPENSSL_VERSION); assert sys.version_info[:3] == (3, 15, 2); root = pathlib.Path(os.environ["pythonLocation"]); exe = pathlib.Path(sys.executable).resolve(); assert any(p.is_file() and p.resolve() == exe for p in (root / "python.exe", root / "bin/python", root / "bin/python3"))'
+          python -c "$probe"
+          python3 -c "$probe"
+          host=$(mise exec -- rustc -vV | sed -n 's/^host: //p')
+          test -n "$host"
+          test ! -e third_party/rust/.prepared
+          test ! -e third_party/rust/vendor
+          test ! -e target/bootstrap
+          bootstrap=$(./mise/tasks/release/bootstrap-struo.sh)
+          "$bootstrap" --version
+          targets=("$host")
+          if [[ "$RUNNER_OS" == macOS ]]; then targets+=(aarch64-apple-ios); fi
+          for target in "${targets[@]}"; do
+            test ! -e third_party/rust/.prepared
+            ./mise/tasks/release/prepare-rust-graph-deps.sh --target "$target"
+            for kind in metadata host-metadata; do
+              jq -e --arg target "$target" '.struo_snapshot.selection.target == $target and (.packages | length > 0) and (.resolve.nodes | length > 0)' "third_party/rust/src/$kind-$target.json"
+            done
+            test -s third_party/rust/.prepared
+            rm -rf third_party/rust
+          done
+
+  bazel-python:
+    name: Bazel starter interpreter (Tuist Linux)
+    needs: release-helpers
+    if: ${{ always() && !cancelled() }}
+    runs-on: tuist-linux-large
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v4
+        with:
+          version: '2026.12.0'
+          install_args: 'github:bazelbuild/bazelisk jq python@3.13.18'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: '3.15.2'
+      - name: Verify Bazel starter interpreter and driver import
+        shell: bash
+        run: |
+          set -euo pipefail
+          python="$pythonLocation/bin/python3"
+          "$python" -c 'import os, platform, runpy, ssl, sys; print(sys.executable, sys.version, platform.machine(), ssl.OPENSSL_VERSION); assert sys.version_info[:3] == (3, 15, 2); assert os.path.samefile(sys.executable, os.path.join(os.environ["pythonLocation"], "bin/python3")); runpy.run_path("packages/bazel/driver.py")'
