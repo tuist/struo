@@ -1232,40 +1232,7 @@ def _xcode_resolve_vars(value, subs):
     # especially common in generated configuration files, including build
     # dependency integrations, so normalize both through the same recursive
     # expansion path.
-    expanded = text
-    for _ in range(16):
-        resolved = _xcode_expand_once(expanded, subs, 0)
-        resolved = _xcode_expand_bare(resolved, subs)
-        if resolved == expanded:
-            break
-        expanded = resolved
-    return expanded
-
-def _xcode_expand_bare(text, subs):
-    out = []
-    index = 0
-    for _ in range(len(text) + 1):
-        if index >= len(text):
-            break
-        if text[index] != "$" or index + 1 >= len(text) or text[index + 1] in ["(", "{"]:
-            out.append(text[index])
-            index += 1
-            continue
-        end = index + 1
-        for _ in range(len(text) - index):
-            if end >= len(text):
-                break
-            ch = text[end]
-            if not ((ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9") or ch == "_"):
-                break
-            end += 1
-        name = text[index + 1:end]
-        if name in subs:
-            out.append(str(subs[name]))
-        else:
-            out.append(text[index:end])
-        index = end
-    return "".join(out)
+    return _xcode_expand_once(text, subs, 0)
 
 def _xcode_identifier_modifier(value, modifier):
     replacement = "-" if modifier == "rfc1034identifier" else "_"
@@ -1292,8 +1259,16 @@ def _xcode_expand_once(text, subs, depth):
             break
         opening = text[start:start + 2]
         if opening not in ["$(", "${"]:
-            out.append(text[pos:start + 1])
-            pos = start + 1
+            end = start + 1
+            for index in range(end, len(text)):
+                ch = text[index]
+                if not ((ch >= "a" and ch <= "z") or (ch >= "A" and ch <= "Z") or (ch >= "0" and ch <= "9") or ch == "_"):
+                    break
+                end = index + 1
+            name = text[start + 1:end]
+            out.append(text[pos:start])
+            out.append(_xcode_expand_once(str(subs[name]), subs, depth + 1) if name and name in subs else text[start:end])
+            pos = end
             continue
         # Find modifiers before expansion so a nested value can contain colons.
         scan = start + 2
@@ -1322,18 +1297,26 @@ def _xcode_expand_once(text, subs, depth):
             break
         parts.append(text[part_start:end])
         name = _xcode_expand_once(parts[0], subs, depth + 1)
+        modifiers = parts[1:]
+        # Struo also accepts computed identifier modifiers, but not computed defaults.
+        if ":" in name and name not in subs:
+            computed = name.split(":")
+            if all([modifier in ["rfc1034identifier", "c99extidentifier"] for modifier in computed[1:]]):
+                name = computed[0]
+                modifiers = computed[1:] + modifiers
         out.append(text[pos:start])
         replacement = None
         if name in subs:
             replacement = _xcode_expand_once(str(subs[name]), subs, depth + 1)
-        for modifier in parts[1:]:
+        for modifier in modifiers:
             if modifier.startswith("default="):
                 if not replacement:
                     replacement = _xcode_expand_once(modifier[len("default="):], subs, depth + 1)
             elif replacement != None and modifier in ["rfc1034identifier", "c99extidentifier"]:
                 replacement = _xcode_identifier_modifier(replacement, modifier)
         if replacement == None:
-            replacement = opening + ":".join([name] + parts[1:]) + closing
+            # Keep unresolved syntax authored so later consumers cannot reparse computed operators.
+            replacement = text[start:end + 1]
         out.append(replacement)
         pos = end + 1
     out.append(text[pos:])
@@ -4701,7 +4684,7 @@ def _xcode_header_search_dirs(settings, subs):
     for key in ["HEADER_SEARCH_PATHS", "USER_HEADER_SEARCH_PATHS"]:
         for path in _xcode_setting_to_list(settings.get(key)):
             resolved = _xcode_resolve_vars(path, subs).replace('"', "")
-            if resolved and resolved != "$(inherited)" and not resolved.startswith("$("):
+            if resolved and "$(" not in resolved and "${" not in resolved:
                 if not resolved.startswith("/") and project_dir and resolved != project_dir and not resolved.startswith(project_dir + "/"):
                     resolved = _xcode_join(project_dir, resolved)
                 resolved = _xcode_normalize_path(resolved)

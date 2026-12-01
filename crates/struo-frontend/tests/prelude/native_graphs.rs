@@ -2781,6 +2781,158 @@ result = _json_encode([lib["srcs"], lib["attrs"]["clang_flags"], lib["attrs"]["p
     }
 }
 
+fn xcode_setting_path_fixture(
+    product_type: &str,
+    settings: serde_json::Value,
+    script_phase: Option<serde_json::Value>,
+    observation: &str,
+) -> String {
+    let mut objects = native_target("APP", "ReproApp", product_type, &[], &[]);
+    let debug = objects["APP_DEBUG"]["buildSettings"]
+        .as_object_mut()
+        .unwrap();
+    debug.insert("SDKROOT".into(), "macosx".into());
+    let serde_json::Value::Object(settings) = settings else {
+        unreachable!("fixture settings must be an object");
+    };
+    debug.extend(settings);
+    objects.insert(
+        "ROOT".into(),
+        serde_json::json!({"isa": "PBXProject", "targets": ["APP"]}),
+    );
+    if let Some(script_phase) = script_phase {
+        objects.insert("STAMP".into(), script_phase);
+        objects["APP"]["buildPhases"] = serde_json::json!(["STAMP", "APP_SOURCES"]);
+    }
+    let pbxproj = serde_json::json!({"rootObject": "ROOT", "objects": objects}).to_string();
+    let source = package_source(&format!(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_command(argv, env = None, **kwargs):
+    if argv[0] == "plutil":
+        return {pbxproj:?}
+    return "/sdk" if argv[-1] == "--show-sdk-path" else ""
+def host_which(name):
+    return name
+def host_file_exists(path):
+    return path == "/repo/app/ReproApp.swift"
+ctx = {{"label": {{"package": "app", "name": "xcode", "id": "app/xcode"}}, "attr": {{"project": "Repro.xcodeproj"}}}}
+attrs = _xcode_workspace_resolver(ctx)["targets"][0]["attrs"]
+def bridging_header():
+    path = attrs.get("bridging_header")
+    return _package_relative(ctx, path) if path else None
+result = repr({observation})
+"#,
+    ));
+    eval_prelude_source_to_repr(source).unwrap()
+}
+
+fn xcode_application_setting_path_fixture(
+    settings: serde_json::Value,
+    observation: &str,
+) -> String {
+    xcode_setting_path_fixture(
+        "com.apple.product-type.application",
+        settings,
+        None,
+        observation,
+    )
+}
+
+#[test]
+fn xcode_header_search_paths_require_a_resolved_srcroot() {
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "SRCROOT": "$(UNSET$(OPERATOR))",
+                "OPERATOR": ":default=Generated",
+                "HEADER_SEARCH_PATHS": ["$(SRCROOT)/include", "LocalHeaders"],
+            }),
+            "attrs.get(\"clang_flags\")",
+        ),
+        r#"["-I", "app/LocalHeaders"]"#
+    );
+}
+
+#[test]
+fn xcode_bridging_header_requires_a_resolved_wrapper_name() {
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "PRODUCT_NAME": "Real$(UNSET$(OPERATOR))",
+                "OPERATOR": ":default=Generated",
+                "SWIFT_OBJC_BRIDGING_HEADER": "$(WRAPPER_NAME)/Bridge.h",
+            }),
+            "bridging_header()",
+        ),
+        "None"
+    );
+}
+
+#[test]
+fn xcode_mutual_product_name_and_srcroot_references() {
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "PRODUCT_NAME": "$(SRCROOT)",
+                "SRCROOT": "$(PRODUCT_NAME)",
+                "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/Bridge.h",
+            }),
+            "[attrs[\"product_name\"], bridging_header()]",
+        ),
+        r#"["app/ReproApp", "app/ReproApp/Bridge.h"]"#
+    );
+}
+
+#[test]
+fn xcode_self_referencing_srcroot() {
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "SRCROOT": "$(SRCROOT)/Nested",
+                "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/Bridge.h",
+            }),
+            "bridging_header()",
+        ),
+        r#""app/Nested/Bridge.h""#
+    );
+}
+
+#[test]
+fn xcode_product_name_uses_the_resolved_srcroot() {
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "PRODUCT_NAME": "$(SRCROOT$(IDENTIFIER_MODIFIER))",
+                "IDENTIFIER_MODIFIER": ":c99extidentifier",
+                "SRCROOT": "Nested",
+            }),
+            "attrs[\"product_name\"]",
+        ),
+        r#""app_Nested""#
+    );
+}
+
+#[test]
+fn xcode_tool_script_output_uses_authored_executable_folder_path() {
+    assert_eq!(
+        xcode_setting_path_fixture(
+            "com.apple.product-type.tool",
+            serde_json::json!({
+                "EXECUTABLE_FOLDER_PATH": "$(TARGET_BUILD_DIR)/Generated",
+            }),
+            Some(serde_json::json!({
+                "isa": "PBXShellScriptBuildPhase",
+                "shellScript": "touch \"$SCRIPT_OUTPUT_FILE_0\"",
+                "outputPaths": ["$(EXECUTABLE_FOLDER_PATH)/stamp.txt"],
+            })),
+            "json_decode(attrs[\"prebuild_actions\"][0])[\"outputs\"]",
+        ),
+        r#"[".struo/out/app/ReproApp/Generated/stamp.txt"]"#
+    );
+}
+
 #[test]
 fn apple_inputs_outside_the_workspace_are_snapshotted_into_the_build_directory() {
     let root = TempDir::new().unwrap();
