@@ -2,11 +2,10 @@
   "name": "hello-world",
   "projectType": "application",
   "sourceRoot": "apps/hello-world/src",
-  "implicitDependencies": ["greeter"],
   "targets": {
     "build": {
       "executor": "nx:run-commands",
-      "outputs": ["{workspaceRoot}/dist/apps/hello-world"],
+      "outputs": ["{options.outputPath ?? dist/{projectRoot}}"],
       "dependsOn": ["^build"],
       "options": {
         "commands": [
@@ -18,6 +17,7 @@
     },
     "test": {
       "executor": "nx:run-commands",
+      "inputs": ["default", "^default"],
       "options": {
         "command": "node apps/hello-world/src/index.js"
       }

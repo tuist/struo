@@ -110,6 +110,11 @@ Swift modules use the architecture and platform-qualified framework layout
 produced by Xcode. Downstream Swift compilation discovers the binary module
 through the framework search path.
 
+Standalone Clang compilation uses the framework's headers and Clang module
+metadata without depending on its dylib or Swift module files. An imported
+framework exposed only as a directory remains a directory input. Link actions
+still depend on the framework binary.
+
 Static framework imports keep their framework search path and module metadata
 for compilation, but their binary is linked once as a static archive. They are
 not also passed as a named framework or placed in the runtime framework closure.
@@ -147,6 +152,9 @@ Swift symbols.
 | `transitive_link_framework_bundles` | list&lt;record&gt; | Framework bundles a downstream link action must link directly |
 | `transitive_framework_bundles` | list&lt;record&gt; | De-duplicated runtime framework closure with paths, module names, files, and owning targets |
 | `transitive_frameworks` | list&lt;string&gt; | Compatibility view of runtime framework paths |
+
+Source-built bundle records may include `binary`, the exact separately
+declared framework binary. Opaque imports omit this field.
 
 ## Capabilities
 

@@ -1353,18 +1353,34 @@ JS
   It 'discovers and schedules Vitest files as parallel batches'
     create_vitest_workspace
     struo --format json test tests >/dev/null
-    struo --format json test --jobs 2 tests >/dev/null
+    struo --format json query test-manifest tests > "$SPEC_ROOT/manifest.json"
+    struo --format json test --jobs 2 tests > "$SPEC_ROOT/first.json"
+    rm -rf "$WORKSPACE/.struo/out/tests/test/batches"
 
-    When call struo --format json test --jobs 2 tests
+    check_vitest_batches() {
+      struo --format json test --jobs 2 tests > "$SPEC_ROOT/replay.json" || return
+      jq -e '[.units[].id] | sort == [
+        "tests::%5B%22tests%2Fmath.test.js%22%2C%22adds%20values%22%5D",
+        "tests::%5B%22tests%2Fstring.test.js%22%2C%22converts%20text%20to%20uppercase%22%5D"
+      ]' "$SPEC_ROOT/manifest.json" >/dev/null || return
+      jq -es '.[0] as $first | .[1] as $replay |
+        ($replay.schedule.workers == 2) and
+        all($first.runs[]; .success and .record.cache == "miss") and
+        all($replay.runs[]; .success and .record.cache == "hit" and (.results.cases | length) == 1) and
+        ([$first.runs[] | [.batch_id, .record.action_digest]] | sort) ==
+        ([$replay.runs[] | [.batch_id, .record.action_digest]] | sort) and
+        ([$replay.runs[].results.cases[].id] | sort) == (.[2].units | map(.id) | sort)
+      ' "$SPEC_ROOT/first.json" "$SPEC_ROOT/replay.json" "$SPEC_ROOT/manifest.json" >/dev/null || return
+      jq -r '.runs[] | [.record.test_results, .results.artifacts.native_results[0], .results.cases[0].id, .results.cases[0].name] | @tsv' "$SPEC_ROOT/replay.json" |
+        while IFS="$(printf '\t')" read -r result native id name; do
+          jq -e --arg id "$id" '[.cases[] | [.id, .status]] == [[$id, "passed"]]' "$WORKSPACE/$result" >/dev/null || return
+          jq -e --arg name "$name" '.success and .numPassedTests == 1 and .numTotalTests == 1 and
+            [.testResults[].assertionResults[] | [.fullName, .status]] == [[$name, "passed"]]' "$WORKSPACE/$native" >/dev/null || return
+        done
+    }
+
+    When call check_vitest_batches
     The status should be success
-    The stdout should include '"workers":2'
-    The stdout should include '"cache":"hit"'
-    The stdout should include 'tests%2Fmath.test.js'
-    The stdout should include 'tests%2Fstring.test.js'
-    The stdout should include '/test/batches/'
-    The contents of file "$WORKSPACE/.struo/out/tests/test/test_results.json" should include '"total":2'
-    The contents of file "$WORKSPACE/.struo/out/tests/test/test_results.json" should include 'tests/math.test.js'
-    The contents of file "$WORKSPACE/.struo/out/tests/test/test_results.json" should include 'tests/string.test.js'
   End
 
   It 'discovers and schedules Jest files as parallel batches'
@@ -1409,6 +1425,8 @@ JS
       The status should be success
       The stdout should include 'true'
       The contents of file "$WORKSPACE/.struo/out/tests/test/test_results.json" should include '"selection_supported":false'
+      The contents of file "$WORKSPACE/.struo/out/tests/test/test_results.json" should include 'duplicate full test names cannot be filtered exactly'
+      The contents of file "$WORKSPACE/.struo/out/tests/test/$1-results.json" should include '"numPassedTests":4'
     End
   End
 

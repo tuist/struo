@@ -22,6 +22,39 @@ SH
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/swift-package-workspace-native-project/." "$WORKSPACE/"
   }
 
+  check_native_configuration_aliases() {
+    copy_native_package
+    rm "$WORKSPACE/struo.toml"
+    local CFFIXED_USER_HOME="$SPEC_ROOT/native-home"
+    ln -s "$HOME" "$CFFIXED_USER_HOME"
+    export CFFIXED_USER_HOME
+    struo build --quiet > "$SPEC_ROOT/alias-build.log" 2>&1 || { cat "$SPEC_ROOT/alias-build.log" >&2; return 1; }
+    mkdir -p "$SPEC_ROOT/configuration" "$WORKSPACE/.swiftpm"
+    for suffix in .swiftpm .swiftpm/configuration .swiftpm/configuration/registries.json; do
+      rm -rf "$WORKSPACE/.swiftpm"
+      mkdir -p "$(dirname "$WORKSPACE/$suffix")"
+      if [ "$suffix" = .swiftpm/configuration/registries.json ]; then
+        printf '{"version":1,"registries":{}}\n' > "$SPEC_ROOT/registry.json"
+        ln -s "$SPEC_ROOT/registry.json" "$WORKSPACE/$suffix"
+      else
+        ln -s "$SPEC_ROOT/configuration" "$WORKSPACE/$suffix"
+      fi
+      if struo build --quiet > "$SPEC_ROOT/alias-rejection.log" 2>&1; then
+        printf 'accepted configuration alias: %s\n' "$suffix" >&2
+        return 1
+      fi
+      grep -F "native configuration aliases are unsupported:" "$SPEC_ROOT/alias-rejection.log" >/dev/null &&
+        grep -F "/$suffix" "$SPEC_ROOT/alias-rejection.log" >/dev/null || { cat "$SPEC_ROOT/alias-rejection.log" >&2; return 1; }
+    done
+  }
+
+  It 'accepts native system anchors but rejects configuration aliases below them'
+    Skip if 'Apple Swift toolchain unavailable on this host' swift_package_tools_unavailable
+    When call check_native_configuration_aliases
+    The status should be success
+    The output should equal ''
+  End
+
   check_versioned_manifest_inputs() {
     copy_native_package
     rm "$WORKSPACE/struo.toml"
@@ -358,16 +391,93 @@ SWIFT
     The stderr should include 'Done'
   End
 
+  check_graph_owned_compatibility() {
+    copy_native_package
+    rm "$WORKSPACE/struo.toml"
+    local dependency="$SPEC_ROOT/RemoteDependency"
+    mkdir -p "$dependency/Sources/RemoteDependency" "$dependency/Tests/RemoteDependencyTests"
+    cat > "$dependency/Package.swift" <<'SWIFT'
+// swift-tools-version: 6.0
+import PackageDescription
+let package = Package(name: "RemoteDependency", products: [
+    .library(name: "RemoteDependency", targets: ["RemoteDependency"]),
+], targets: [
+    .target(name: "RemoteDependency"),
+    .testTarget(name: "RemoteDependencyTests", dependencies: ["RemoteDependency"]),
+])
+SWIFT
+    printf 'public func remoteGreeting() -> String { "Hello from Struo" }\n' > "$dependency/Sources/RemoteDependency/Remote.swift"
+    cat > "$dependency/Tests/RemoteDependencyTests/RemoteTests.swift" <<'SWIFT'
+import XCTest
+final class RemoteTests: XCTestCase {
+    func testMustNotRun() { XCTFail("dependency tests must not run") }
+}
+SWIFT
+    git -C "$dependency" init -q &&
+      git -C "$dependency" add . &&
+      git -C "$dependency" -c user.name=Fixture -c user.email=fixture@example.invalid -c commit.gpgsign=false commit -qm fixture &&
+      git -C "$dependency" tag 1.0.0 || return
+    sed -e "/^    targets: \[/i\\
+    dependencies: [.package(url: \"file://$dependency\", from: \"1.0.0\")],
+" -e 's/\.target(name: "StruoNativeSwiftPackage"),/.target(name: "StruoNativeSwiftPackage", dependencies: [.product(name: "RemoteDependency", package: "remotedependency")]),/' \
+      "$WORKSPACE/Package.swift" > "$SPEC_ROOT/Package.swift"
+    mv "$SPEC_ROOT/Package.swift" "$WORKSPACE/Package.swift"
+    printf 'import RemoteDependency\npublic func greeting() -> String { remoteGreeting() }\n' > "$WORKSPACE/Sources/StruoNativeSwiftPackage/Greeting.swift"
+    install_system_swift
+    local run=0
+    for command in build test test; do
+      run=$((run + 1))
+      if [ "$command" = test ]; then
+        find "$WORKSPACE/.struo/out" -name test_results.json -delete
+      fi
+      env SWIFT_EXIT_CODE=77 STRUO_SWIFT_PATH="$WORKSPACE/tools/swift" \
+        "$STRUO_BIN" -C "$WORKSPACE" swift -- "$command" --quiet \
+        > "$SPEC_ROOT/compatibility-$run.log" 2>&1 || { cat "$SPEC_ROOT/compatibility-$run.log" >&2; return 1; }
+      if [ "$command" = test ]; then
+        jq -e '.status == "passed" and .summary.total == 1 and .summary.passed == 1' \
+          "$WORKSPACE"/.struo/out/SwiftPackageGraph_*_StruoNativeSwiftPackage_StruoNativeSwiftPackageTests/test/test_results.json >/dev/null || return
+      fi
+    done
+    mkdir -p "$WORKSPACE/Sources/FreshProduct"
+    printf 'public func freshProduct() -> Int { 42 }\n' > "$WORKSPACE/Sources/FreshProduct/Fresh.swift"
+    sed -e '/\.testTarget(name: "StruoNativeSwiftPackageTests"/d' \
+      -e '/^    products: \[/a\
+        .library(name: "FreshProduct", targets: ["FreshProduct"]),
+' -e '/^    targets: \[/a\
+        .target(name: "FreshProduct"),
+' "$WORKSPACE/Package.swift" > "$SPEC_ROOT/Package.swift"
+    mv "$SPEC_ROOT/Package.swift" "$WORKSPACE/Package.swift"
+    env SWIFT_EXIT_CODE=77 STRUO_SWIFT_PATH="$WORKSPACE/tools/swift" \
+      "$STRUO_BIN" -C "$WORKSPACE" swift -- test --quiet \
+      > "$SPEC_ROOT/no-tests.log" 2>&1 || { cat "$SPEC_ROOT/no-tests.log" >&2; return 1; }
+    [ -f "$WORKSPACE"/.struo/out/SwiftPackageGraph_*_StruoNativeSwiftPackage_FreshProduct/FreshProduct.a ] || return
+    printf '\nthis is not valid Swift\n' >> "$WORKSPACE/Package.swift"
+    local status=0
+    env SWIFT_EXIT_CODE=77 STRUO_SWIFT_PATH="$WORKSPACE/tools/swift" \
+      "$STRUO_BIN" -C "$WORKSPACE" swift -- test --quiet \
+      > "$SPEC_ROOT/invalid-manifest.log" 2>&1 || status=$?
+    [ "$status" -ne 0 ] && [ "$status" -ne 77 ]
+  }
+
+  It 'resolves unlocked dependencies and schedules only first-party tests without native fallback'
+    Skip if 'Apple Swift toolchain unavailable on this host' swift_package_tools_unavailable
+    When call check_graph_owned_compatibility
+    The status should be success
+    The output should equal ''
+  End
+
   It 'routes a compatible debug test through Struo'
     Skip if 'Apple Swift toolchain unavailable on this host' swift_package_tools_unavailable
     copy_native_package
 
-    When call struo swift -- test
+    When call /bin/sh -c '
+      "$1" -C "$2" swift -- test &&
+        jq -e '\''.status == "passed" and .summary.total == 1 and .summary.passed == 1'\'' \
+          "$2"/.struo/out/SwiftPackageGraph_*_StruoNativeSwiftPackage_StruoNativeSwiftPackageTests/test/test_results.json
+    ' sh "$STRUO_BIN" "$WORKSPACE"
     The status should be success
-    The stdout should include 'struo: test SwiftPackage_StruoNativeSwiftPackage_StruoNativeSwiftPackageTests (apple_test_bundle)'
-    The stderr should include 'struo  test SwiftPackage_StruoNativeSwiftPackage_StruoNativeSwiftPackageTests'
-    The stderr should include 'Done'
-    The path "$WORKSPACE/.struo/out/SwiftPackage_StruoNativeSwiftPackage_StruoNativeSwiftPackageTests/test/test_results.json" should be file
+    The stdout should include 'ran 1 test batches'
+    The stdout should include '1 passed, 0 failed'
   End
 
   transitive_testing_frameworks() {
@@ -567,12 +677,15 @@ SWIFT
     copy_native_package
     rm "$WORKSPACE/struo.toml"
 
-    When call /bin/sh -c '"$1" -C "$2" build --quiet && "$1" -C "$2" test --quiet' sh "$STRUO_BIN" "$WORKSPACE"
+    When call /bin/sh -c '
+      "$1" -C "$2" build --quiet && "$1" -C "$2" test --quiet &&
+        jq -e '\''.status == "passed" and .summary.total == 1 and .summary.passed == 1 and (.cases | length == 1) and .cases[0].status == "passed"'\'' \
+          "$2"/.struo/out/SwiftPackageGraph_*_StruoNativeSwiftPackage_StruoNativeSwiftPackageTests/test/test_results.json
+    ' sh "$STRUO_BIN" "$WORKSPACE"
     The status should be success
     The stdout should include 'struo: build swift_package (swift_package_workspace)'
     The stdout should include 'test batches'
     The path "$WORKSPACE/struo.toml" should not be exist
-    The path "$WORKSPACE/.struo/out/SwiftPackage_StruoNativeSwiftPackage_StruoNativeSwiftPackageTests/test/test_results.json" should be file
   End
 
   It 'tracks versioned Swift package manifests in fingerprints and test selection'

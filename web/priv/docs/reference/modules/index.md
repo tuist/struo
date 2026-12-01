@@ -1831,6 +1831,10 @@ checks manifest compatibility; `tools_version` selects the root lock schema.
 `previous_lock`, `origin_hash` and `mirrors` control native lock preservation.
 The selection target emits `selection.json` and, when needed, immutable
 `Package.resolved` bytes. It does not modify the source lockfile.
+In the generated selection, workspace-contained local package and filesystem
+dependency paths are relative to the workspace root (`.` for the root itself).
+The source map lists only selected packages with source records. Native package
+identities, selected Git locations, lock bytes, and publication guards are unchanged.
 
 `swift_package_metadata(operation = "source_snapshot")` captures an explicit
 `source_inputs` file inventory below the package-relative `source` directory.

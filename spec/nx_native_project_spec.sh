@@ -27,6 +27,10 @@ Describe 'nx native project'
     (cd "$WORKSPACE" && npm install --no-audit --no-fund --loglevel=error >/dev/null 2>&1)
   }
 
+  with_locked_fixture() {
+    (cd "$WORKSPACE" && npm ci --ignore-scripts --no-audit --no-fund --no-update-notifier --loglevel=error >/dev/null) && "$@"
+  }
+
   target_ids() {
     struo --format json query targets | jq -r '.[] | "\(.kind) \(.id)"' | sort
   }
@@ -85,9 +89,8 @@ Describe 'nx native project'
   It 'derives Nx tasks with no struo.toml present'
     Skip if 'node and npm are required' nx_toolchain_unavailable
     copy_fixture nx_hello
-    Skip if 'npm install failed; skipping (offline?)' fixture_install_failed
 
-    When call target_ids
+    When call with_locked_fixture target_ids
     The status should be success
     The stdout should include 'nx_workspace nx'
     The stdout should include 'nx_task hello_world__build'
@@ -96,12 +99,41 @@ Describe 'nx native project'
     The path "$WORKSPACE/struo.toml" should not be exist
   End
 
+  It 'restores Nx output fallbacks and runs the same workspace-linked test as native Nx'
+    Skip if 'node and npm are required' nx_toolchain_unavailable
+    copy_fixture nx_hello
+
+    workspace_linked_tasks() (
+      export NX_DAEMON=false NX_NO_CLOUD=true NX_TUI=false
+      cd "$WORKSPACE" || return
+      project=apps/hello-world/project.json
+      jq '.targets.build.outputs = ["{options.outputPath ?? dist/{projectRoot}/**.js}"]' "$project" > "$SPEC_ROOT/project.json" || return
+      mv "$SPEC_ROOT/project.json" "$project" || return
+      struo --format json test greeter__test > "$SPEC_ROOT/greeter.json" || return
+      struo --format json build hello_world__build > "$SPEC_ROOT/build.json" || return
+      jq -e '.cache == "miss"' "$SPEC_ROOT/build.json" >/dev/null || return
+      rm -rf dist || return
+      struo --format json build hello_world__build > "$SPEC_ROOT/build.json" || return
+      jq -e '.cache == "hit"' "$SPEC_ROOT/build.json" >/dev/null || return
+      cmp apps/hello-world/src/index.js dist/apps/hello-world/index.js || return
+      node_modules/.bin/nx run hello-world:test --outputStyle=static > "$SPEC_ROOT/native.log" || return
+      struo --format json test hello_world__test > "$SPEC_ROOT/struo.json" || return
+      jq -e '.status == "passed" and .summary.passed == 1' "$(jq -r '.test_results' "$SPEC_ROOT/struo.json")" >/dev/null || return
+      grep -Fxq 'Hello, Struo!' "$SPEC_ROOT/native.log" || return
+      grep -Fx 'Hello, Struo!' .struo/out/hello_world__test/test/nx.log
+    )
+
+    When call with_locked_fixture workspace_linked_tasks
+    The status should be success
+    The stderr should be blank
+    The stdout should equal 'Hello, Struo!'
+  End
+
   It 'refreshes the daemonless project graph on project changes and reports invalid edits'
     Skip if 'node and npm are required' nx_toolchain_unavailable
     copy_fixture nx_hello
-    Skip if 'npm install failed; skipping (offline?)' fixture_install_failed
 
-    When call daemonless_graph_project_changes
+    When call with_locked_fixture daemonless_graph_project_changes
     The status should be success
     The stdout should equal 'removed, added, and edited project seen; duplicate rejected'
   End
@@ -352,7 +384,7 @@ TOML
 
   It 'passes native JSONC configuration to plugin executors without a direct Devkit install'
     Skip if 'node and npm are required' nx_toolchain_unavailable
-    printf '%s\n' '{"private":true,"devDependencies":{"nx":"23.1.0"}}' > "$WORKSPACE/package.json"
+    printf '%s\n' '{"private":true,"devDependencies":{"nx":"24.1.0"}}' > "$WORKSPACE/package.json"
     Skip if 'npm install failed; skipping (offline?)' fixture_install_failed
     printf '%s\n' '{/* native Nx accepts comments */ "parallel":1,}' > "$WORKSPACE/nx.json"
     mkdir -p "$WORKSPACE/node_modules/probe-plugin" "$WORKSPACE/app"

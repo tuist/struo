@@ -89,9 +89,17 @@ swift build
 swift test
 ```
 
-`swift build` builds the package and its resolved products. `swift test` runs
-each first-party test bundle once. `-q` or `--quiet`, `-c debug` or
-`--configuration debug`, and `--package-path .` are also supported.
+`swift build` builds the package and its resolved products. `swift test`
+discovers first-party tests and schedules them through the same test planner
+as `struo test`, with one worker. If the package declares no tests, it builds
+the products instead. `-q` or `--quiet`, `-c debug` or `--configuration debug`,
+and `--package-path .` are also supported.
+
+Supported build and test forms resolve dependencies through the Struo graph,
+including packages without an existing lockfile. A graph loading or resolution
+error fails the command instead of falling back to the native package manager.
+An ambiguous package selection requires an explicit `struo build` or
+`struo test` target.
 
 Every other request, including release builds, filters, package subcommands,
 plugins, and a package path outside the current directory, invokes the system

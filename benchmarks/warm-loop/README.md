@@ -2,10 +2,10 @@
 
 Measures Struo's per-build overhead when every action already has a local
 cache hit. Catches regressions like a change tracker leak that adds
-seconds per build without changing any output. Runs in CI on `pull_request`
-on Tuist's Linux and macOS runners; macOS coverage matters
-because the filesystem-watching backend differs per platform and some
-overheads (FSEvents, in particular) show up only there.
+seconds per build without changing any output. CI uses Tuist's Linux and
+macOS runners, except that Renovate pull requests run on Linux only. macOS
+coverage matters because the filesystem-watching backend differs per platform
+and some overheads (FSEvents, in particular) show up only there.
 
 ## Fixture
 
@@ -31,8 +31,7 @@ overrides the catastrophic ceiling.
 
 The first build populates the local cache and is not timed. The
 measured runs are all warm no-ops; a healthy Struo completes each of
-them in well under a second. CI publishes median, min, and max on
-every PR, and fails only when the median exceeds a loose ceiling
-(default 10 seconds) that catches "something is very wrong" without
-gating on normal variance. Tighten the ceiling once trend data on
-main gives an honest baseline.
+them in well under a second. The gate requires the requested number of
+successful Hyperfine 2 wall-clock samples in seconds. CI reports the median,
+min, and max from those samples and fails when the median exceeds a loose
+ceiling (default 10 seconds) without gating on normal variance.

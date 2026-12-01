@@ -19,6 +19,16 @@ override is resolved from that directory, while `$(PROJECT_DIR)` still names
 the project directory. Relative Objective-C bridging header paths resolve
 from the project directory as well.
 
+In build setting references, `$(NAME:default=value)` and
+`${NAME:default=value}` use the fallback when `NAME` is undefined or evaluates
+to an empty value. Both setting names and fallbacks can contain nested
+references. Expanded values do not introduce new `:default=` operators.
+
+If a shell script phase has unresolved input or output paths, Struo can still
+load the project but refuses to run that phase. This prevents a later path
+from taking the unresolved path's numbered `SCRIPT_INPUT_FILE_*` or
+`SCRIPT_OUTPUT_FILE_*` slot.
+
 `SWIFT_ACTIVE_COMPILATION_CONDITIONS` accepts strings and arrays whose entries
 can contain multiple conditions. Struo keeps quoted text together in Swift and
 Clang definitions. It evaluates matching definitions at each project, target,
@@ -32,7 +42,13 @@ editing the Xcode project.
 
 Each `OTHER_SWIFT_FLAGS` list entry can contain multiple compiler arguments.
 Whitespace inside double quotes stays in a single argument, and Struo removes
-the grouping quotes before passing the argument to the compiler.
+the grouping quotes before passing the argument to the compiler. An unquoted
+reference to a list setting can contribute multiple arguments without splitting
+quoted paths inside its value, including values from an `.xcconfig` file.
+Scalar settings such as `EXPORTED_SYMBOLS_FILE` stay in one argument even when
+their values contain spaces. Quoting a list reference also contributes its
+string value as one argument.
+
 When an explicit Clang module-map flag refers to a linked XCFramework's
 framework under `$(BUILT_PRODUCTS_DIR)`, Struo points it at the selected
 slice's module map. Other module-map flags keep their original expansion.
@@ -95,6 +111,9 @@ Projects with multiple destination platforms receive separate package and
 binary-framework targets per platform. Generated target names include the
 platform when the workspace has more than one destination. Native consumers
 depend on the matching variant, while package manifest parsing is shared.
+If a target explicitly links an XCFramework whose selected slice provides an
+imported module, Struo does not also infer a dependency on a same-named source
+target. Other targets can still infer their own dependency on that source module.
 
 Swift package traits requested by dependencies are combined across the package
 graph and applied to compilation, compiler settings, and optional target

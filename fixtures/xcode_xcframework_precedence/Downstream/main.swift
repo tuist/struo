@@ -1,0 +1,3 @@
+import Facade
+
+print(facadeValue())

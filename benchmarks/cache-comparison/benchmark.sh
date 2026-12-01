@@ -4,8 +4,9 @@ set -eu
 
 root="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
 runs="${RUNS:-5}"
-results="$root/results"
+results="$root/.state/results"
 
+cd "$root"
 mkdir -p "$results"
 "$root/verify-fixtures.sh"
 "$root/server.sh" start
@@ -20,21 +21,23 @@ trap '"$root/server.sh" stop' EXIT INT TERM
 "$root/reset-clients.sh" all
 
 mise exec -- hyperfine \
+  --shell=sh \
   --runs "$runs" \
   --warmup 0 \
   --export-json "$results/remote-hit-clean-client.json" \
-  --prepare "$root/reset-clients.sh all" \
-  --command-name Bazel "$root/run-bazel.sh" \
-  --command-name Buck2 "$root/run-buck2.sh" \
-  --command-name Struo "$root/run-struo.sh"
+  --prepare './reset-clients.sh all' \
+  --command-name Bazel './run-bazel.sh' \
+  --command-name Buck2 './run-buck2.sh' \
+  --command-name Struo './run-struo.sh'
 
 mise exec -- hyperfine \
+  --shell=sh \
   --runs "$runs" \
   --warmup 1 \
   --export-json "$results/local-hit.json" \
-  --command-name Bazel "$root/run-bazel.sh" \
-  --command-name Buck2 "$root/run-buck2.sh" \
-  --command-name Struo "$root/run-struo.sh"
+  --command-name Bazel './run-bazel.sh' \
+  --command-name Buck2 './run-buck2.sh' \
+  --command-name Struo './run-struo.sh'
 
 curl -fsS http://127.0.0.1:18080/status >"$results/cache-status.json"
 curl -fsS http://127.0.0.1:18080/metrics >"$results/cache-metrics.txt"

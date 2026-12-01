@@ -25,15 +25,22 @@ if ! "$benchmark/run-struo.sh" >/dev/null 2>&1; then
 fi
 
 mise exec -- hyperfine \
+  --shell=sh \
   --runs 40 \
   --warmup 5 \
   --export-json "$result" \
-  "$benchmark/run-struo.sh" \
+  './benchmarks/cache-comparison/run-struo.sh' \
   >/dev/null
 
-mise exec -- jq -r '
-  .results[0] |
-  "METRIC local_hit_ms=\(.median * 1000)",
-  "METRIC mean_ms=\(.mean * 1000)",
-  "METRIC stddev_ms=\(.stddev * 1000)"
+mise exec -- jq -ers '
+  select(length == 1) | .[0]
+  | select(.schema_version == 2 and (.results | type == "array" and length == 1))
+  | .results[0].summary.time_wall_clock
+  | select(.unit == "second" and .count == 40)
+  | [.median, .mean, .stddev]
+  | select(all(type == "number" and (isnan | not) and . >= 0))
+  | map(. * 1000) | select(all(isfinite))
+  | "METRIC local_hit_ms=\(.[0])",
+    "METRIC mean_ms=\(.[1])",
+    "METRIC stddev_ms=\(.[2])"
 ' "$result"

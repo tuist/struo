@@ -33,6 +33,11 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::from(u8::try_from(code).unwrap_or(126));
     }
 
+    #[cfg(target_os = "macos")]
+    if let Some(code) = run_isolated_swift_fixture() {
+        return code;
+    }
+
     macro_rules! cases {
         ($($case:ident),* $(,)?) => {
             vec![$(libtest_mimic::Trial::test(stringify!($case), || {
@@ -212,6 +217,64 @@ struct ExampleTarget {
 }
 
 #[cfg(target_os = "macos")]
+fn swift_package_home() -> TempDir {
+    // Foundation abbreviates even canonical system temp paths to /var or /tmp,
+    // which the native configuration probe rejects as aliases.
+    TempDir::new_in("/Users/Shared").expect("temporary Swift package home")
+}
+
+#[cfg(target_os = "macos")]
+fn isolate_swift_package_home<'a>(command: &'a mut Command, home: &Path) -> &'a mut Command {
+    command
+        .env("HOME", home)
+        .env("CFFIXED_USER_HOME", home)
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_STATE_HOME", home.join("state"))
+        .env_remove("SWIFTPM_MIRROR_CONFIG")
+}
+
+#[cfg(target_os = "macos")]
+fn run_isolated_swift_fixture() -> Option<std::process::ExitCode> {
+    let mut args = std::env::args_os().skip(1);
+    if args.next()?.to_str()? != "--isolated-swift-fixture" {
+        return None;
+    }
+    let args = args.collect::<Vec<_>>();
+    match args.as_slice() {
+        [case] if case == "workspace-alias" => check_swift_package_workspace_alias(),
+        [case, root, slug, kind, entrypoint] if case == "schema-example" => {
+            let entrypoint = entrypoint.to_str().expect("example entrypoint");
+            check_example_graph(
+                Path::new(root),
+                slug.to_str().expect("example slug"),
+                kind.to_str().expect("example target kind"),
+                (!entrypoint.is_empty()).then_some(entrypoint),
+            );
+        }
+        _ => panic!("unknown isolated Swift fixture: {args:?}"),
+    }
+    Some(std::process::ExitCode::SUCCESS)
+}
+
+#[cfg(target_os = "macos")]
+fn run_with_isolated_swift_package_home(args: &[&std::ffi::OsStr]) {
+    let home = swift_package_home();
+    let mut command = Command::new(std::env::current_exe().expect("example test executable"));
+    let output = isolate_swift_package_home(&mut command, home.path())
+        .arg("--isolated-swift-fixture")
+        .args(args)
+        .output()
+        .expect("run example test with isolated Swift package configuration");
+    assert!(
+        output.status.success(),
+        "{}\n{}",
+        String::from_utf8_lossy(&output.stdout),
+        String::from_utf8_lossy(&output.stderr),
+    );
+}
+
+#[cfg(target_os = "macos")]
 #[derive(Default)]
 struct ExampleProjection<'a> {
     srcs: bool,
@@ -265,7 +328,9 @@ fn build_deferred_example_projected(
     for key in projection.attrs {
         command.args(["--graph-inventory-attr", key]);
     }
-    let output = command
+    let home = swift_package_home();
+    let output = isolate_swift_package_home(&mut command, home.path())
+        .env("STRUO_CHANGE_TRACKER", "0")
         .env("STRUO_CACHE_PROVIDER", "local")
         .output()
         .expect("execute Struo for deferred example");
@@ -321,65 +386,76 @@ fn every_schema_example_loads_without_diagnostics() {
             let tmp = TempDir::new().expect("tempdir");
             let root = tmp.path().canonicalize().expect("canonical tempdir");
             materialize(&root, &bundle);
-            let graph = struo_frontend::load_graph_workspace(&root).unwrap_or_else(|err| {
-                panic!(
-                    "example `{}` (target kind `{}`) failed to load: {err}",
-                    example.slug, schema.kind
-                )
-            });
-            assert!(
-                !graph.is_empty(),
-                "example `{}` (target kind `{}`) declared no targets",
-                example.slug,
-                schema.kind
-            );
-            for target in &graph {
-                assert!(
-                    target.diagnostics.is_empty(),
-                    "example `{}` target `{}` emitted diagnostics: {:?}",
-                    example.slug,
-                    target.label.id,
-                    target.diagnostics
-                );
+            #[cfg(target_os = "macos")]
+            if bundle.files.iter().any(|file| {
+                Path::new(&file.path).file_name() == Some("Package.swift".as_ref())
+                    || (file.path.ends_with("/project.pbxproj")
+                        && (file.contents.contains("XCRemoteSwiftPackageReference")
+                            || file.contents.contains("XCLocalSwiftPackageReference")))
+            }) {
+                run_with_isolated_swift_package_home(&[
+                    "schema-example".as_ref(),
+                    root.as_os_str(),
+                    example.slug.as_ref(),
+                    schema.kind.as_ref(),
+                    example.entrypoint.as_deref().unwrap_or_default().as_ref(),
+                ]);
+                continue;
             }
-            let diagnostics = validate_workspace(&root).unwrap_or_else(|err| {
-                panic!(
-                    "example `{}` (target kind `{}`) failed workspace validation: {err}",
-                    example.slug, schema.kind
-                )
-            });
-            assert!(
-                diagnostics.is_empty(),
-                "example `{}` (target kind `{}`) failed workspace validation: {diagnostics:?}",
-                example.slug,
-                schema.kind
+            check_example_graph(
+                &root,
+                &example.slug,
+                &schema.kind,
+                example.entrypoint.as_deref(),
             );
-            if let Some(entrypoint) = &example.entrypoint {
-                assert!(
-                    graph.iter().any(|target| target.kind == entrypoint.as_str()
-                        && target.deferred.is_none()
-                        && target
-                            .capabilities
-                            .iter()
-                            .any(|capability| capability.name == "build")
-                        && graph.iter().any(|promised| promised
-                            .deferred
-                            .as_ref()
-                            .is_some_and(|expansion| expansion.owner == target.label))),
-                    "example `{}` has no `{entrypoint}` target that owns a deferred expansion",
-                    example.slug,
-                );
-            } else {
-                assert!(
-                    graph
-                        .iter()
-                        .any(|target| target.kind == schema.kind && target.deferred.is_none()),
-                    "example `{}` declares no target of target kind `{}`",
-                    example.slug,
-                    schema.kind
-                );
-            }
         }
+    }
+}
+
+fn check_example_graph(root: &Path, slug: &str, kind: &str, entrypoint: Option<&str>) {
+    let graph = struo_frontend::load_graph_workspace(root).unwrap_or_else(|err| {
+        panic!("example `{slug}` (target kind `{kind}`) failed to load: {err}")
+    });
+    assert!(
+        !graph.is_empty(),
+        "example `{slug}` (target kind `{kind}`) declared no targets"
+    );
+    for target in &graph {
+        assert!(
+            target.diagnostics.is_empty(),
+            "example `{slug}` target `{}` emitted diagnostics: {:?}",
+            target.label.id,
+            target.diagnostics
+        );
+    }
+    let diagnostics = validate_workspace(root).unwrap_or_else(|err| {
+        panic!("example `{slug}` (target kind `{kind}`) failed workspace validation: {err}")
+    });
+    assert!(
+        diagnostics.is_empty(),
+        "example `{slug}` (target kind `{kind}`) failed workspace validation: {diagnostics:?}"
+    );
+    if let Some(entrypoint) = entrypoint {
+        assert!(
+            graph.iter().any(|target| target.kind == entrypoint
+                && target.deferred.is_none()
+                && target
+                    .capabilities
+                    .iter()
+                    .any(|capability| capability.name == "build")
+                && graph.iter().any(|promised| promised
+                    .deferred
+                    .as_ref()
+                    .is_some_and(|expansion| expansion.owner == target.label))),
+            "example `{slug}` has no `{entrypoint}` target that owns a deferred expansion",
+        );
+    } else {
+        assert!(
+            graph
+                .iter()
+                .any(|target| target.kind == kind && target.deferred.is_none()),
+            "example `{slug}` declares no target of target kind `{kind}`",
+        );
     }
 }
 
@@ -620,6 +696,11 @@ fn xcode_asset_symbols_setting_preserves_catalog_compilation() {
 
 #[cfg(target_os = "macos")]
 fn swift_package_configuration_resolves_only_the_workspace_alias() {
+    run_with_isolated_swift_package_home(&["workspace-alias".as_ref()]);
+}
+
+#[cfg(target_os = "macos")]
+fn check_swift_package_workspace_alias() {
     let tmp = TempDir::new_in("/var/tmp").expect("tempdir under the macOS /var alias");
     let root = tmp.path().join(".");
     fs::write(
@@ -1108,12 +1189,20 @@ let package = Package(
 }
 
 #[cfg(target_os = "macos")]
+fn fixture_git(directory: &Path) -> Command {
+    let mut command = Command::new("git");
+    command
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_CONFIG_PARAMETERS")
+        .current_dir(directory);
+    command
+}
+
+#[cfg(target_os = "macos")]
 fn run_git(directory: &Path, args: &[&str]) {
-    let status = Command::new("git")
-        .args(args)
-        .current_dir(directory)
-        .status()
-        .expect("run git");
+    let status = fixture_git(directory).args(args).status().expect("run git");
     assert!(status.success(), "git command failed");
 }
 
@@ -1158,9 +1247,8 @@ let package = Package(
 
 #[cfg(target_os = "macos")]
 fn git_revision(root: &Path, tag: &str) -> String {
-    let output = Command::new("git")
+    let output = fixture_git(root)
         .args(["rev-parse", tag])
-        .current_dir(root)
         .output()
         .expect("read tagged revision");
     assert!(output.status.success(), "resolve tag {tag}");

@@ -9,33 +9,36 @@
 set -eu
 
 file="${1:?path to hyperfine json required}"
+expected_runs="${2:-}"
 ceiling_seconds="${CEILING_SECONDS:-10}"
 
-# Guard the gate against silent no-ops: a missing key or empty array
-# would make jq return "null" and the comparison below would pass with
-# nothing actually measured. Bail before we lie about a green bench.
 case "$ceiling_seconds" in
   ''|*[!0-9]*)
-    printf 'FAIL: CEILING_SECONDS must be a positive integer (got %s).\n' \
+    printf 'FAIL: CEILING_SECONDS must be a nonnegative integer (got %s).\n' \
       "$ceiling_seconds" >&2
     exit 2
     ;;
 esac
 
-median="$(mise exec -- jq -r '.results[0].median // "null"' "$file")"
-min="$(mise exec -- jq -r '.results[0].min // "null"' "$file")"
-max="$(mise exec -- jq -r '.results[0].max // "null"' "$file")"
-
-for label in median min max; do
-  eval "value=\$$label"
-  case "$value" in
-    ''|null)
-      printf 'FAIL: hyperfine JSON is missing .results[0].%s (%s).\n' \
-        "$label" "$file" >&2
-      exit 2
-      ;;
-  esac
-done
+if ! stats="$(mise exec -- jq -ers --argjson ceiling "$ceiling_seconds" --arg runs "$expected_runs" '
+    select(length == 1) | .[0]
+    | select(.schema_version == 2 and (.results | type == "array" and length == 1))
+    | .results[0].measurements
+    | select(type == "array" and length > 0)
+    | select($runs == "" or length == ($runs | tonumber))
+    | select(all(.exit_code == 0 and .time_wall_clock.unit == "second" and
+        (.time_wall_clock.value | type == "number" and isfinite and (isnan | not) and . >= 0)))
+    | map(.time_wall_clock.value) | sort
+    | (length / 2 | floor) as $mid
+    | (if length % 2 == 1 then .[$mid] else .[$mid - 1] + (.[$mid] - .[$mid - 1]) / 2 end) as $median
+    | [$median, .[0], .[-1], ($median > $ceiling)] | @tsv
+  ' "$file")"; then
+  printf 'FAIL: expected successful Hyperfine 2 wall-clock samples in seconds (%s).\n' "$file" >&2
+  exit 2
+fi
+read -r median min max exceeded <<EOF
+$stats
+EOF
 
 printf 'warm-loop median: %ss  min: %ss  max: %ss  ceiling: %ss\n' \
   "$median" "$min" "$max" "$ceiling_seconds"
@@ -49,8 +52,7 @@ if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
   } >> "$GITHUB_STEP_SUMMARY"
 fi
 
-if mise exec -- jq -e --argjson ceiling "$ceiling_seconds" \
-    '.results[0].median > $ceiling' "$file" >/dev/null; then
+if [ "$exceeded" = true ]; then
   printf 'FAIL: warm-loop median (%ss) exceeded catastrophic ceiling (%ss).\n' \
     "$median" "$ceiling_seconds" >&2
   exit 1

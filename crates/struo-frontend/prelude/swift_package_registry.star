@@ -63,14 +63,20 @@ def _swiftpm_registry_configuration_at(path, context):
     local = path + "/.swiftpm/configuration"
     local_legacy = path + "/.swiftpm/config"
     common_files = [local + "/registries.json", environment.get("SWIFTPM_MIRROR_CONFIG", local + "/mirrors.json"), local_legacy]
+    fallback = _swiftpm_registry_paths(path, environment, "\x00home", None)[-1]
+    if "XDG_CONFIG_HOME" in environment:
+        xdg = environment["XDG_CONFIG_HOME"].rstrip("/")
+        fallback = {kind: ["\x00xdg" + entry[len(xdg):] if entry.startswith(xdg + "/") else entry for entry in entries] for kind, entries in fallback.items()}
     observation = _swiftpm_native_observation(context["swift"], environment, {
         "operation": "registry",
         "common_files": common_files,
         "library": _swiftpm_registry_paths(path, environment, "\x00home", "\x00library")[-1],
-        "fallback": _swiftpm_registry_paths(path, environment, "\x00home", None)[-1],
+        "fallback": fallback,
     })
     locations = observation["locations"]
     _swiftpm_validate_locations(locations)
+    if locations.get("xdg_config_home") != None:
+        environment = dict(environment, XDG_CONFIG_HOME = locations["xdg_config_home"])
     modern, legacy, local, local_legacy, mirror, candidates, security, plan = _swiftpm_registry_paths(path, environment, locations["home"], locations["library"])
     captured = _swiftpm_guard_configuration(observation, plan["files"] + common_files, plan["directories"])
     guards = context["guards"] + captured["guards"]

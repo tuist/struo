@@ -155,6 +155,47 @@ def _swiftpm_source_key(pin):
         identity["path"] = _xcode_normalize_path(identity["path"]) or "."
     return content_sha256(_json_encode(identity))
 
+def _swiftpm_selection_path(path):
+    if not path.startswith("/"):
+        return path
+    relative = _xcode_workspace_relative(_xcode_normalize_path(path))
+    return path if relative.startswith("/") else relative or "."
+
+def _swiftpm_portable_selection(solution, sources):
+    selected = {pin["identity"]: True for pin in solution["pins"]}
+    selected_sources = {}
+    pins = []
+    for pin in solution["pins"]:
+        source = sources.get(_swiftpm_source_key(pin))
+        if pin.get("path"):
+            pin = dict(pin, path = _swiftpm_selection_path(pin["path"]))
+        manifest = pin.get("manifest")
+        if manifest:
+            kind = manifest.get("packageKind") or {}
+            for field in ["root", "fileSystem"]:
+                if kind.get(field):
+                    manifest = dict(manifest, packageKind = dict(kind, **{field: [_swiftpm_selection_path(path) for path in kind[field]]}))
+            if manifest.get("dependencies"):
+                dependencies = []
+                for dependency in manifest["dependencies"]:
+                    if dependency.get("fileSystem"):
+                        dependency = dict(dependency, fileSystem = [dict(entry, path = _swiftpm_selection_path(entry["path"])) for entry in dependency["fileSystem"]])
+                    elif dependency.get("sourceControl"):
+                        entries = []
+                        for entry in dependency["sourceControl"]:
+                            location = entry.get("location") or {}
+                            if location.get("local") and entry["identity"].lower() not in selected:
+                                entry = dict(entry, location = dict(location, local = [_swiftpm_selection_path(path) for path in location["local"]]))
+                            entries.append(entry)
+                        dependency = dict(dependency, sourceControl = entries)
+                    dependencies.append(dependency)
+                manifest = dict(manifest, dependencies = dependencies)
+            pin = dict(pin, manifest = manifest)
+        if source != None:
+            selected_sources[_swiftpm_source_key(pin)] = source
+        pins.append(pin)
+    return dict(solution, pins = pins, sources = selected_sources)
+
 def _swiftpm_resolution_accept(packages, request, content, tools_version):
     packages = dict(packages)
     identity = request["identity"]
@@ -291,11 +332,12 @@ def swift_package_resolution_round(ctx):
     if solution["status"] == "resolved":
         lock_pins = [dict(pin, package_name = pin["manifest"]["name"]) for pin in solution["pins"]] if state.get("static_declarations") else solution["pins"]
         lock = _swiftpm_lock_update(lock_pins, previous = state.get("previous_lock"), tools_version = state["tools_version"], origin_hash = state.get("origin_hash"), mirrors = state.get("mirrors") or {})
+        selection = _swiftpm_portable_selection(solution, sources)
         return {"targets": [{
             "name": state["selection_name"],
             "kind": "swift_package_metadata",
             "deps": producers,
-            "attrs": {"operation": "selection", "selection": _json_encode(dict(solution, lock = lock, sources = sources, **({"publication": state["publication"]} if state.get("publication") else {})))},
+            "attrs": {"operation": "selection", "selection": _json_encode(dict(selection, lock = lock, **({"publication": state["publication"]} if state.get("publication") else {})))},
         }]}
     if solution["status"] != "metadata":
         fail("Swift package resolution " + solution["status"] + ": " + _json_encode(solution))

@@ -1,0 +1,51 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ objectVersion = 56;
+ objects = {
+  PROJECT = {isa = PBXProject; mainGroup = ROOT; productRefGroup = PRODUCTS; buildConfigurationList = PROJECT_CONFIGS; targets = (VENDOR, LOCAL, SHARED, FACADE, DOWNSTREAM); };
+  ROOT = {isa = PBXGroup; sourceTree = "<group>"; children = (VENDOR_SWIFT, LOCAL_SWIFT, SHARED_SWIFT, FACADE_SWIFT, DOWNSTREAM_SWIFT, BINARY, PRODUCTS); };
+  PRODUCTS = {isa = PBXGroup; sourceTree = "<group>"; name = Products; children = (VENDOR_PRODUCT, LOCAL_PRODUCT, SHARED_PRODUCT, FACADE_PRODUCT, DOWNSTREAM_PRODUCT); };
+  PROJECT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (PROJECT_DEBUG); defaultConfigurationName = Debug; };
+  PROJECT_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 13.0; SWIFT_VERSION = 5.0; CODE_SIGNING_ALLOWED = NO; PRODUCT_NAME = "$(TARGET_NAME)"; }; };
+
+  VENDOR_SWIFT = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Vendor/main.swift; sourceTree = "<group>"; };
+  VENDOR_INPUT = {isa = PBXBuildFile; fileRef = VENDOR_SWIFT; };
+  VENDOR_SOURCES = {isa = PBXSourcesBuildPhase; files = (VENDOR_INPUT); };
+  BINARY = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Shared.xcframework; sourceTree = "<group>"; };
+  BINARY_LINK = {isa = PBXBuildFile; fileRef = BINARY; };
+  VENDOR_LINK = {isa = PBXFrameworksBuildPhase; files = (BINARY_LINK); };
+  VENDOR_PRODUCT = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; path = VendorConsumer; sourceTree = BUILT_PRODUCTS_DIR; };
+  VENDOR = {isa = PBXNativeTarget; name = VendorConsumer; productType = "com.apple.product-type.tool"; productReference = VENDOR_PRODUCT; buildConfigurationList = TARGET_CONFIGS; buildPhases = (VENDOR_SOURCES, VENDOR_LINK); dependencies = (); };
+
+  LOCAL_SWIFT = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Local/main.swift; sourceTree = "<group>"; };
+  LOCAL_INPUT = {isa = PBXBuildFile; fileRef = LOCAL_SWIFT; };
+  LOCAL_SOURCES = {isa = PBXSourcesBuildPhase; files = (LOCAL_INPUT); };
+  LOCAL_PRODUCT = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; path = LocalConsumer; sourceTree = BUILT_PRODUCTS_DIR; };
+  LOCAL = {isa = PBXNativeTarget; name = LocalConsumer; productType = "com.apple.product-type.tool"; productReference = LOCAL_PRODUCT; buildConfigurationList = TARGET_CONFIGS; buildPhases = (LOCAL_SOURCES); dependencies = (); };
+
+  SHARED_SWIFT = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared.swift; sourceTree = "<group>"; };
+  SHARED_INPUT = {isa = PBXBuildFile; fileRef = SHARED_SWIFT; };
+  SHARED_SOURCES = {isa = PBXSourcesBuildPhase; files = (SHARED_INPUT); };
+  SHARED_PRODUCT = {isa = PBXFileReference; explicitFileType = archive.ar; path = libShared.a; sourceTree = BUILT_PRODUCTS_DIR; };
+  SHARED = {isa = PBXNativeTarget; name = Shared; productType = "com.apple.product-type.library.static"; productReference = SHARED_PRODUCT; buildConfigurationList = TARGET_CONFIGS; buildPhases = (SHARED_SOURCES); dependencies = (); };
+
+  FACADE_SWIFT = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Facade/Facade.swift; sourceTree = "<group>"; };
+  FACADE_INPUT = {isa = PBXBuildFile; fileRef = FACADE_SWIFT; };
+  FACADE_SOURCES = {isa = PBXSourcesBuildPhase; files = (FACADE_INPUT); };
+  FACADE_LINK = {isa = PBXFrameworksBuildPhase; files = (BINARY_LINK); };
+  FACADE_PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = Facade.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+  FACADE = {isa = PBXNativeTarget; name = Facade; productType = "com.apple.product-type.framework"; productReference = FACADE_PRODUCT; buildConfigurationList = TARGET_CONFIGS; buildPhases = (FACADE_SOURCES, FACADE_LINK); dependencies = (); };
+
+  DOWNSTREAM_SWIFT = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Downstream/main.swift; sourceTree = "<group>"; };
+  DOWNSTREAM_INPUT = {isa = PBXBuildFile; fileRef = DOWNSTREAM_SWIFT; };
+  DOWNSTREAM_SOURCES = {isa = PBXSourcesBuildPhase; files = (DOWNSTREAM_INPUT); };
+  DOWNSTREAM_DEP = {isa = PBXTargetDependency; target = FACADE; };
+  DOWNSTREAM_PRODUCT = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; path = Downstream; sourceTree = BUILT_PRODUCTS_DIR; };
+  DOWNSTREAM = {isa = PBXNativeTarget; name = Downstream; productType = "com.apple.product-type.tool"; productReference = DOWNSTREAM_PRODUCT; buildConfigurationList = TARGET_CONFIGS; buildPhases = (DOWNSTREAM_SOURCES); dependencies = (DOWNSTREAM_DEP); };
+
+  TARGET_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (TARGET_DEBUG); defaultConfigurationName = Debug; };
+  TARGET_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {}; };
+ };
+ rootObject = PROJECT;
+}

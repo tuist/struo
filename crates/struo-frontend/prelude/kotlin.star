@@ -126,6 +126,7 @@ def _kotlin_apple_framework_impl(ctx):
         "path": framework_path,
         "module_name": module_name,
         "files": framework_files,
+        "binary": framework_binary,
         "label_id": ctx["label"]["id"],
     }
 

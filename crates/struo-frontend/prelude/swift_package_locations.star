@@ -33,20 +33,39 @@ func inspect(_ path: String) throws -> [FileAttributeKey: Any]? {
 var result: [String: Any] = [:]
 var plan = request
 var roots: [String: String] = [:]
-if request["operation"] as? String == "registry" {
-    let home = NSHomeDirectory()
-    let library = manager.urls(for: .libraryDirectory, in: .userDomainMask).first?.path
-    let cache = manager.urls(for: .cachesDirectory, in: .userDomainMask).first?.path
-    for path in [home, library, cache].compactMap({ $0 }) {
-        let bytes = path.utf8
-        guard bytes.first == 47, bytes.count == 1 || bytes.dropFirst().split(separator: 47, omittingEmptySubsequences: false).allSatisfy({ !$0.isEmpty && !$0.elementsEqual([46]) && !$0.elementsEqual([46, 46]) }) else {
-            throw CocoaError(.fileReadInvalidFileName)
-        }
+var anchors: [[String: Any]] = []
+func nativeAnchor(_ raw: String) throws -> String {
+    guard raw.hasPrefix("/"), !raw.unicodeScalars.contains(where: { $0.value == 0 }), raw == "/" || raw.dropFirst().split(separator: "/", omittingEmptySubsequences: false).allSatisfy({ !$0.isEmpty && $0 != "." && $0 != ".." }) else { throw CocoaError(.fileReadInvalidFileName) }
+    var existing = raw
+    var suffix = ""
+    var missing: [String] = []
+    while try attributes(existing) == nil {
+        missing.append(existing)
+        let separator = existing.lastIndex(of: "/")!
+        suffix = String(existing[separator...]) + suffix
+        existing = separator == existing.startIndex ? "/" : String(existing[..<separator])
     }
+    guard let canonical = realpath(existing, nil) else { throw NSError(domain: NSPOSIXErrorDomain, code: Int(errno)) }
+    defer { free(canonical) }
+    guard let resolved = String(validatingCString: canonical) else { throw CocoaError(.fileReadInapplicableStringEncoding) }
+    anchors.append(["path": existing, "resolved": resolved, "missing": missing])
+    return suffix.isEmpty ? resolved : (resolved == "/" ? "" : resolved) + suffix
+}
+if request["operation"] as? String == "registry" {
+    let home = try nativeAnchor(NSHomeDirectory())
+    let library = try manager.urls(for: .libraryDirectory, in: .userDomainMask).first.map { try nativeAnchor($0.path) }
+    let cache = try manager.urls(for: .cachesDirectory, in: .userDomainMask).first.map { try nativeAnchor($0.path) }
     roots["\\0home"] = home == "/" ? "" : home
     if let library { roots["\\0library"] = library == "/" ? "" : library }
     plan = request[library == nil ? "fallback" : "library"] as! [String: Any]
-    result["locations"] = ["schema": 1, "home": home, "library": library.map { $0 as Any } ?? NSNull(), "cache": cache.map { $0 as Any } ?? NSNull()]
+    var locations: [String: Any] = ["schema": 1, "home": home, "library": library.map { $0 as Any } ?? NSNull(), "cache": cache.map { $0 as Any } ?? NSNull()]
+    if library == nil, let raw = ProcessInfo.processInfo.environment["XDG_CONFIG_HOME"] {
+        let xdg = try nativeAnchor(raw)
+        roots["\\0xdg"] = xdg == "/" ? "" : xdg
+        locations["xdg_config_home"] = xdg
+    }
+    result["locations"] = locations
+    result["anchor_observations"] = anchors
 }
 func paths(_ kind: String) throws -> [String] {
     let common = plan["files"] != nil && kind == "files" ? request["common_files"] as? [String] ?? [] : []
@@ -110,11 +129,18 @@ FileHandle.standardOutput.write(encoded)
 """
 
 def _swiftpm_native_observation(swift, environment, request):
-    return json_decode(host_command(
+    result = json_decode(host_command(
         [swift, "-module-cache-path", private_path("module-cache"), "-e", _SWIFTPM_NATIVE_OBSERVATION],
         env = dict(environment, STRUO_SWIFT_NATIVE_OBSERVATION_REQUEST = _json_encode(request)), read_only_workspace = True, max_output_bytes = 2 * 1024 * 1024,
         cwd = private_path("native-observation"),
     ))
+    for anchor in result.get("anchor_observations") or []:
+        if host_path_canonicalize(anchor["path"]) != anchor["resolved"]:
+            fail("Swift native location changed during configuration capture")
+        for path in anchor["missing"]:
+            if host_path_exists(path):
+                fail("Swift native location appeared during configuration capture")
+    return result
 
 def _swiftpm_native_context(swift, environment):
     environment = dict(environment)

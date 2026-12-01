@@ -21,14 +21,16 @@ pub async fn run(
     let Some(invocation) = invocation::Invocation::parse(&argv) else {
         return passthrough::run(&argv);
     };
-    if invocation::has_unlocked_remote_dependencies(workspace, &passthrough::system_swift()?)? {
-        return passthrough::run(&argv);
-    }
     let graph = struo_frontend::load_graph_workspace(workspace)?;
     let Some(package) = invocation::Invocation::package(&graph) else {
-        return passthrough::run(&argv);
+        anyhow::bail!("supported package commands require one unambiguous graph workspace; use `struo build` or `struo test` to select targets explicitly");
     };
-    let resolved = crate::commands::graph::resolve_invocation_configuration(workspace, &[])?;
+    let resolver_kinds = graph
+        .iter()
+        .filter(|target| target.label.id == package.build_target)
+        .map(|target| target.kind.clone())
+        .collect();
+    let mut resolved = crate::commands::graph::resolve_invocation_configuration(workspace, &[])?;
     let output = Output::new(output.format, output.quiet || invocation.quiet)
         .with_color(output.color)
         .with_terminal_controls(output.terminal_controls)
@@ -48,36 +50,54 @@ pub async fn run(
             ))
             .await
         }
-        invocation::Command::Test if package.test_targets.is_empty() => {
-            Box::pin(crate::commands::graph::build(
+        invocation::Command::Test => {
+            let (graph, loading, observations) =
+                resolved.load_graph_with_observations(workspace)?;
+            resolved.loading = loading;
+            resolved.resolution_observations = observations;
+            let (graph, handoff) = crate::commands::graph::resolve_definitions(
                 workspace,
                 &cache,
-                output,
-                &package.build_target,
+                graph,
                 SandboxMode::Off,
-                resource_limits,
+                resource_limits.clone(),
                 &resolved,
-                None,
-            ))
-            .await
-        }
-        invocation::Command::Test => {
-            for target in package.test_targets {
-                let status = crate::commands::graph::test(
+                crate::commands::graph::DefinitionScope::Explicit(&package.build_target),
+            )
+            .await?;
+            resolved.discovery = handoff.clone();
+            let plan = crate::commands::query::default_test_plan_with_graph(
+                workspace,
+                &graph,
+                &resolver_kinds,
+            )?;
+            if plan.batches.is_empty() {
+                return Box::pin(crate::commands::graph::build(
                     workspace,
                     &cache,
                     output,
-                    &target,
+                    &package.build_target,
                     SandboxMode::Off,
-                    resource_limits.clone(),
-                    resolved.clone(),
-                )
-                .await?;
-                if status != ExitCode::SUCCESS {
-                    return Ok(status);
-                }
+                    resource_limits,
+                    &resolved,
+                    None,
+                ))
+                .await;
             }
-            Ok(ExitCode::SUCCESS)
+            Box::pin(crate::commands::test_schedule::run(
+                workspace,
+                Some(graph),
+                output,
+                plan,
+                Some(1),
+                SandboxMode::Off,
+                resource_limits,
+                crate::commands::test_schedule::Configuration {
+                    discovery: handoff,
+                    ..Default::default()
+                },
+            ))
+            .await
         }
     }
 }

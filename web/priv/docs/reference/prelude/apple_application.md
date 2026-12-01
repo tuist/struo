@@ -71,6 +71,8 @@ The extension's `info_plist` supplies its `NSExtension` metadata.
 An iOS application can list direct watchOS app dependencies in
 `watch_applications` to copy their complete bundles into `Watch` before host
 signing. Declaring a watchOS app only in `deps` builds it without embedding it.
+Neither an iOS application nor an iOS application extension uses a watchOS app
+dependency as a compiler or linker input.
 
 Linux builds use Swift, xtool's Darwin SDK, and `rcodesign`. iOS device builds
 use ARM64 even on x86_64 Linux hosts. Ad-hoc signed output must be re-signed

@@ -154,7 +154,7 @@ fn plugin_outputs_resolve_nested_default_configuration_options() {
             "configurations": {"production": {"outputPath": {"base": "dist/release"}}},
             "inputs": [{"env": "BUILD_MODE"}],
             "outputs": ["{options.outputPath.base}"]
-        }}
+        }, "lint": {"outputs": ["{workspaceRoot}/dist/{workspaceRoot??,index}.js"]}}
     }}}, "dependencies": {}});
     fs::write(workspace.path().join("graph.json"), graph.to_string()).unwrap();
     let targets = struo_frontend::load_graph_workspace(workspace.path()).unwrap();

@@ -37,19 +37,22 @@ fi
 rm -rf "$state" "$results"
 mkdir -p "$state/cache" "$state/config" "$results"
 
-build_cmd="cd '$fixture' && \
+export BENCH_FIXTURE="$fixture" BENCH_STATE="$state" BENCH_BINARY="$binary"
+build_cmd='cd "$BENCH_FIXTURE" && \
   STRUO_CACHE_PROVIDER=local \
-  XDG_CACHE_HOME='$state/cache' \
-  XDG_CONFIG_HOME='$state/config' \
-  '$binary' build distribution --format json --quiet"
+  XDG_CACHE_HOME="$BENCH_STATE/cache" \
+  XDG_CONFIG_HOME="$BENCH_STATE/config" \
+  "$BENCH_BINARY" build distribution --format json --quiet'
 
+cd "$repository"
 sh -c "$build_cmd" >/dev/null
 
 mise exec -- hyperfine \
+  --shell=sh \
   --runs "$runs" \
   --warmup 0 \
   --export-json "$results/warm-loop.json" \
   --command-name struo-warm-loop \
   "$build_cmd"
 
-"$root/check.sh" "$results/warm-loop.json"
+"$root/check.sh" "$results/warm-loop.json" "$runs"

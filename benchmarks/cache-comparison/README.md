@@ -40,10 +40,16 @@ Set `RUNS` to change the default five measured runs:
 RUNS=10 benchmarks/cache-comparison/benchmark.sh
 ```
 
-The harness first fills one isolated remote namespace per build system. Every
-timed run starts with no client action cache and no materialized output, while
-preserving the shared remote server. Results include hyperfine data, final
-server status, and request counters.
+The harness seeds the shared remote cache with all three build systems. The
+remote-hit phase resets client state before each sample. The local-hit phase
+retains client state and warms each command before measuring. Fresh outputs in
+`.state/results/` include Hyperfine data, final server status, and request
+counters.
+
+New runs use Hyperfine 2 JSON: the wall-clock summary in seconds is under
+`results[].summary.time_wall_clock`, and `metadata.hyperfine_version` records
+the version that produced the export. The checked-in report and raw results
+are historical Hyperfine 1.20.0 data, not measurements from the current pin.
 
 The controlled graph is intentionally not a compiler throughput benchmark.
 Dependency fetching and tool installation happen before measurement. Its

@@ -26,6 +26,9 @@ def host_file_exists(path):
 def host_file_read(path):
     return _HOST_FILES[path]
 
+def _apple_module_toolchain_identity(swiftc):
+    return "compiler-and-development-kit"
+
 def host_which(name):
     return "/usr/bin/" + name
 
@@ -41,7 +44,7 @@ def host_command(argv, env = None, merge_stderr = None):
     fail("unexpected host_command: " + str(argv))
 "#;
 
-fn build_application(attrs: &str, template: Option<&str>) -> AnalysisStore {
+fn build_application(attrs: &str, template: Option<&str>, deps: &str) -> AnalysisStore {
     let workspace = TempDir::new().unwrap();
     std::fs::create_dir_all(workspace.path().join("app/Sources")).unwrap();
     std::fs::write(workspace.path().join("app/Sources/App.swift"), "").unwrap();
@@ -56,7 +59,7 @@ fn build_application(attrs: &str, template: Option<&str>) -> AnalysisStore {
 _apple_application_impl({{
     "label": {{"package": "app", "name": "App", "id": "app/App"}},
     "attr": dict({{"bundle_id": "dev.struo.App", "minimum_os": "17.0", "families": ["iphone"]}}, **{attrs}),
-    "deps": [],
+    "deps": {deps},
     "srcs": ["Sources/*.swift"],
     "build_dir": ".struo/out/app/App",
     "capability": "build",
@@ -115,7 +118,11 @@ fn assert_xcode_build_keys(plist: &str, sdk_name: &str, sdk_version: &str, sdk_b
 
 #[test]
 fn ios_application_bundle_matches_xcode_pkginfo_and_build_keys() {
-    let store = build_application(r#"{"platform": "ios", "sdk_variant": "simulator"}"#, None);
+    let store = build_application(
+        r#"{"platform": "ios", "sdk_variant": "simulator"}"#,
+        None,
+        "[]",
+    );
 
     assert_eq!(
         written(&store, ".struo/out/app/App.app/PkgInfo").as_deref(),
@@ -145,6 +152,7 @@ fn macos_application_template_gets_xcode_build_keys_and_contents_pkginfo() {
     let store = build_application(
         r#"{"platform": "macos", "info_plist": "Info.plist"}"#,
         Some(template),
+        "[]",
     );
 
     assert_eq!(
@@ -161,6 +169,7 @@ fn application_extension_has_no_pkginfo() {
     let store = build_application(
         r#"{"platform": "ios", "sdk_variant": "simulator", "application_extension": True}"#,
         None,
+        "[]",
     );
 
     assert!(store.actions.iter().all(|action| action
@@ -169,4 +178,116 @@ fn application_extension_has_no_pkginfo() {
         .all(|output| !output.ends_with("PkgInfo"))));
     let plist = written(&store, ".struo/out/app/App.appex/Info.plist").unwrap();
     assert_xcode_build_keys(&plist, "iphonesimulator", "18.2", "22C146");
+}
+
+const IOS_WATCH_DEPENDENCIES: &str = r#"[
+    {
+        "label_id": "app/Companion",
+        "target_kind": "apple_application",
+        "platform": "watchos",
+        "module_name": "Companion",
+        "app_path": ".struo/out/app/Companion.app",
+        "transitive_swiftmodule_dirs": [".struo/out/app/Companion"],
+        "transitive_swiftmodule_inputs": [".struo/out/app/Companion/Companion.swiftmodule"],
+        "transitive_framework_search_dirs": [".struo/out/app/WatchSupport"],
+        "transitive_framework_files": [".struo/out/app/WatchSupport/WatchSupport.framework/WatchSupport"],
+        "transitive_plugin_resource_inputs": [".struo/out/app/WatchSupport/WatchPlugin.bundle"],
+    },
+    {
+        "label_id": "app/PhoneSupport",
+        "target_kind": "apple_framework",
+        "platform": "ios",
+        "module_name": "PhoneSupport",
+        "transitive_framework_search_dirs": [".struo/out/app/PhoneSupport"],
+        "transitive_framework_files": [".struo/out/app/PhoneSupport/PhoneSupport.framework/PhoneSupport"],
+    },
+    {
+        "label_id": "app/Widget",
+        "target_kind": "apple_application",
+        "platform": "ios",
+        "application_extension": True,
+        "app_path": ".struo/out/app/Widget.appex",
+        "app_files": [".struo/out/app/Widget.appex/Info.plist"],
+    },
+]"#;
+
+#[test]
+fn ios_application_does_not_consume_watch_application_compile_inputs() {
+    for (extension, explicit, dependency_check) in [
+        ("False", "False", "off"),
+        ("True", "False", "off"),
+        ("True", "True", "error"),
+    ] {
+        let store = build_application(
+            &format!(
+                r#"{{"platform": "ios", "sdk_variant": "simulator", "enable_testing": True, "application_extension": {extension}, "explicit_modules": {explicit}, "dependency_check": "{dependency_check}"}}"#
+            ),
+            None,
+            IOS_WATCH_DEPENDENCIES,
+        );
+        for identifier in [
+            "apple_application_compile_App",
+            "apple_application_module_App",
+        ] {
+            let scan_identifier = format!("module_scan_{identifier}");
+            let action = if explicit == "True" {
+                let plan = store
+                    .actions
+                    .iter()
+                    .find_map(|action| match &action.operation {
+                        Some(DeclaredActionOperation::ExpandActions {
+                            implementation,
+                            args,
+                            ..
+                        }) if implementation == "apple_explicit_module_plan"
+                            && args["action"]["identifier"] == identifier =>
+                        {
+                            Some(args)
+                        }
+                        _ => None,
+                    })
+                    .expect(identifier);
+                assert_eq!(plan["direct_modules"]["PhoneSupport"], "app/PhoneSupport");
+                assert!(plan["direct_modules"].get("Companion").is_none());
+                for field in ["argv", "inputs"] {
+                    let values = plan["action"][field].as_array().unwrap();
+                    assert!(
+                        values.iter().all(|value| {
+                            let value = value.as_str().unwrap();
+                            !value.contains("/Companion") && !value.contains("/WatchSupport")
+                        }),
+                        "deferred {identifier} {field}: {values:?}"
+                    );
+                }
+                action_by_identifier(&store, &scan_identifier)
+            } else {
+                action_by_identifier(&store, identifier)
+            };
+            assert!(action
+                .argv
+                .windows(2)
+                .any(|args| args == ["-F", ".struo/out/app/PhoneSupport"]));
+            assert!(action
+                .inputs
+                .iter()
+                .any(|path| path.ends_with("PhoneSupport.framework/PhoneSupport")));
+            let watch_inputs: Vec<_> = action
+                .argv
+                .iter()
+                .chain(&action.inputs)
+                .filter(|arg| arg.contains("/Companion") || arg.contains("/WatchSupport"))
+                .collect();
+            assert!(
+                watch_inputs.is_empty(),
+                "extension={extension}, explicit={explicit}, {identifier}: {watch_inputs:?}"
+            );
+        }
+        if extension == "False" {
+            let codesign = action_by_identifier(&store, "apple_application_codesign_App");
+            assert!(codesign
+                .inputs
+                .iter()
+                .any(|path| path.ends_with("App.app/PlugIns/Widget.appex")));
+        }
+    }
 }

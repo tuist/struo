@@ -110,6 +110,7 @@ def main():
     settings = {
         "CI": "1",
         "NX_NO_CLOUD": "true", "NX_TUI": "false", "NO_COLOR": "1",
+        "NX_CACHE_DIRECTORY": ".nx/cache", "NX_WORKSPACE_DATA_DIRECTORY": ".nx/workspace-data",
         "STRUO_CACHE_PROVIDER": "local",
         "STRUO_ANALYSIS_MEMO": "1", "STRUO_TARGET_OUTCOMES": "1", "STRUO_LOG": "debug",
     }
@@ -123,7 +124,8 @@ def main():
         "binaries": {name: {"sha256": digests[name],
                             "version": subprocess.check_output([path, "--version"], text=True).strip()}
                      for name, path in binaries.items()},
-        "fixture_projects": PROJECTS + 1, "node": node, "npm": npm, "nx": "22.6.5",
+        "fixture_projects": PROJECTS + 1, "node": node, "npm": npm,
+        "nx": json.loads((HERE / "package-lock.json").read_text())["packages"]["node_modules/nx"]["version"],
         "pairs": args.pairs, "cpu_count": os.cpu_count(), "system": list(os.uname()),
         "environments": {name: env | (compile_cache if name == "candidate" else {})
                          for name, env in environments.items()},
@@ -154,7 +156,7 @@ def main():
         daemon_offset = daemon_log.stat().st_size if daemon_log.exists() else 0
         if phase != "noop":
             (root / "projects/lib00/value.txt").write_text(f"{edit}\n")
-        argv = (["node", "node_modules/nx/bin/nx.js", "run", "app:build", "--parallel=1"]
+        argv = (["node_modules/.bin/nx", "run", "app:build", "--parallel=1", "--outputStyle=static"]
                 if name == "native" else [binaries[name], "--format", "json", *BUILD])
         label = f"{name}-{phase}-{edit:02d}"
         if trace:

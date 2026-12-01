@@ -4,8 +4,37 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
 use std::process::Command;
 
+fn swift_package_home() -> tempfile::TempDir {
+    // Foundation abbreviates even canonical system temp paths to /var or /tmp,
+    // which the native configuration probe rejects as aliases.
+    tempfile::tempdir_in("/Users/Shared").unwrap()
+}
+
+fn isolate_swift_package_home<'a>(command: &'a mut Command, home: &Path) -> &'a mut Command {
+    command
+        .env("HOME", home)
+        .env("CFFIXED_USER_HOME", home)
+        .env("XDG_CONFIG_HOME", home.join("config"))
+        .env("XDG_CACHE_HOME", home.join("cache"))
+        .env("XDG_STATE_HOME", home.join("state"))
+        .env_remove("SWIFTPM_MIRROR_CONFIG")
+}
+
+fn struo_command(home: &Path) -> Command {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_struo"));
+    isolate_swift_package_home(&mut command, home)
+        .env("STRUO_CHANGE_TRACKER", "0")
+        .env("STRUO_CACHE_PROVIDER", "local")
+        .env_remove("TUIST_TOKEN");
+    command
+}
+
 fn git(repository: &Path, arguments: &[&str]) -> String {
     let output = Command::new("git")
+        .env("GIT_CONFIG_GLOBAL", "/dev/null")
+        .env("GIT_CONFIG_NOSYSTEM", "1")
+        .env_remove("GIT_CONFIG_COUNT")
+        .env_remove("GIT_CONFIG_PARAMETERS")
         .current_dir(repository)
         .args(arguments)
         .output()
@@ -85,7 +114,7 @@ fn check_registered_workspace(dependency: &str) {
     };
     let remote = dependency == "remote";
     let workspace = tempfile::tempdir().unwrap();
-    let home = tempfile::tempdir().unwrap();
+    let home = swift_package_home();
     let origin = tempfile::tempdir().unwrap();
     let repository = origin.path().join("Library");
     std::fs::create_dir_all(repository.join("Sources/Library")).unwrap();
@@ -308,7 +337,7 @@ fn check_registered_workspace(dependency: &str) {
     if dependency == "none" {
         std::fs::rename(&repository, origin.path().join("unavailable")).unwrap();
     }
-    let output = Command::new(env!("CARGO_BIN_EXE_struo"))
+    let output = struo_command(home.path())
         .args([
             "-C",
             workspace.path().to_str().unwrap(),
@@ -317,12 +346,6 @@ fn check_registered_workspace(dependency: &str) {
             "build",
             if nested { "App/app" } else { "app" },
         ])
-        .env("HOME", home.path())
-        .env("XDG_CACHE_HOME", home.path().join("cache"))
-        .env("XDG_STATE_HOME", home.path().join("state"))
-        .env("STRUO_CHANGE_TRACKER", "0")
-        .env("STRUO_CACHE_PROVIDER", "local")
-        .env_remove("TUIST_TOKEN")
         .output()
         .unwrap();
     assert_eq!(std::fs::read_to_string(&lock).unwrap(), previous);
@@ -379,15 +402,9 @@ fn check_registered_workspace(dependency: &str) {
             vec!["query", "targets"],
             vec!["query", "affected-tests", "--changed-path", "Package.swift"],
         ] {
-            let output = Command::new(env!("CARGO_BIN_EXE_struo"))
+            let output = struo_command(home.path())
                 .args(["-C", workspace.path().to_str().unwrap(), "--format", "json"])
                 .args(query)
-                .env("HOME", home.path())
-                .env("XDG_CACHE_HOME", home.path().join("cache"))
-                .env("XDG_STATE_HOME", home.path().join("state"))
-                .env("STRUO_CHANGE_TRACKER", "0")
-                .env("STRUO_CACHE_PROVIDER", "local")
-                .env_remove("TUIST_TOKEN")
                 .output()
                 .unwrap();
             assert!(!output.status.success());
@@ -401,7 +418,9 @@ fn check_registered_workspace(dependency: &str) {
 #[test]
 fn independent_registered_workspace_compiles_while_another_manifest_is_waiting() {
     let workspace = tempfile::tempdir().unwrap();
-    let home = tempfile::tempdir().unwrap();
+    let home = swift_package_home();
+    let scratch = home.path().join("tmp");
+    std::fs::create_dir(&scratch).unwrap();
     let root = workspace.path();
     for name in ["Fast", "Slow"] {
         let package = root.join(name);
@@ -435,10 +454,7 @@ fn independent_registered_workspace_compiles_while_another_manifest_is_waiting()
         .unwrap();
     assert!(python.status.success());
     let python = String::from_utf8(python.stdout).unwrap().trim().to_owned();
-    let marker = format!(
-        "swiftpm-component-started-{}",
-        root.file_name().unwrap().to_str().unwrap()
-    );
+    let marker = "swiftpm-component-started";
     let wrapper = root.join("manifest-evaluator");
     std::fs::write(&wrapper, format!(r#"#!{python}
 import os, pathlib, sys, time
@@ -455,7 +471,7 @@ if 'dump-package' in sys.argv:
    time.sleep(.01)
   else: raise RuntimeError('independent native workspaces acquired a global readiness barrier')
 os.execv({swift:?}, [{swift:?}] + sys.argv[1:])
-"#, root = root.to_str().unwrap(), temporary = std::env::temp_dir().canonicalize().unwrap().to_str().unwrap())).unwrap();
+"#, root = root.to_str().unwrap(), temporary = scratch.to_str().unwrap())).unwrap();
     std::fs::set_permissions(&wrapper, std::fs::Permissions::from_mode(0o755)).unwrap();
     let targets = ["Fast", "Slow"].map(|name| format!("[[target]]\nname = {name:?}\nkind = \"swift_package_workspace\"\nsrcs = [\"{name}/**/*\"]\n[target.attrs]\npackage_path = {name:?}\nswift = {}\n", serde_json::to_string(wrapper.to_str().unwrap()).unwrap())).join("\n");
     std::fs::create_dir(root.join("modules")).unwrap();
@@ -464,7 +480,7 @@ os.execv({swift:?}, [{swift:?}] + sys.argv[1:])
         "def _aggregate(ctx):\n    return {}\naggregate = target_kind(deps = [dep(\"deps\", [\"swift_package_workspace\"])], capabilities = [capability(\"build\", [\"default\"])], impl = _aggregate)\n",
     ).unwrap();
     std::fs::write(root.join("struo.toml"), format!("[modules]\npaths = [\"modules/*.star\"]\n{targets}\n[[target]]\nname = \"Both\"\nkind = \"aggregate\"\ndeps = [\"./Fast\", \"./Slow\"]\n")).unwrap();
-    let output = Command::new(env!("CARGO_BIN_EXE_struo"))
+    let output = struo_command(home.path())
         .args([
             "-C",
             root.to_str().unwrap(),
@@ -473,12 +489,7 @@ os.execv({swift:?}, [{swift:?}] + sys.argv[1:])
             "build",
             "Both",
         ])
-        .env("HOME", home.path())
-        .env("XDG_CACHE_HOME", home.path().join("cache"))
-        .env("XDG_STATE_HOME", home.path().join("state"))
-        .env("STRUO_CHANGE_TRACKER", "0")
-        .env("STRUO_CACHE_PROVIDER", "local")
-        .env_remove("TUIST_TOKEN")
+        .env("TMPDIR", scratch)
         .output()
         .unwrap();
     assert!(
@@ -500,6 +511,7 @@ os.execv({swift:?}, [{swift:?}] + sys.argv[1:])
 #[test]
 fn identical_executable_manifests_can_select_different_dependencies_from_other_source_files() {
     let root = tempfile::tempdir().unwrap();
+    let home = swift_package_home();
     let manifest = "// swift-tools-version: 6.4\nimport Foundation\nimport PackageDescription\nlet file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(\"selection.txt\")\nlet version = (try? String(contentsOf: file, encoding: .utf8).trimmingCharacters(in: .whitespacesAndNewlines)) ?? \"1.0.0\"\nlet package = Package(name: \"Root\", dependencies: [.package(url: \"https://example.invalid/library\", exact: Version(stringLiteral: version))])\n";
     let mut versions = Vec::new();
     for complete in [false, true] {
@@ -513,7 +525,7 @@ fn identical_executable_manifests_can_select_different_dependencies_from_other_s
         if complete {
             std::fs::write(package.join("selection.txt"), "2.0.0\n").unwrap();
         }
-        let output = Command::new("xcrun")
+        let output = isolate_swift_package_home(&mut Command::new("xcrun"), home.path())
             .args([
                 "swift",
                 "package",

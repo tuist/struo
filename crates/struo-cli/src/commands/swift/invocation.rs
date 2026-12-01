@@ -1,9 +1,4 @@
-use std::path::Path;
-use std::process::Command as ProcessCommand;
-
-use anyhow::{bail, Context, Result};
-use serde_json::Value;
-use struo_frontend::{AttrValue, GraphTarget};
+use struo_frontend::GraphTarget;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Command {
@@ -19,7 +14,6 @@ pub(super) struct Invocation {
 
 pub(super) struct NativePackage {
     pub(super) build_target: String,
-    pub(super) test_targets: Vec<String>,
 }
 
 impl Invocation {
@@ -62,47 +56,10 @@ impl Invocation {
         let [workspace] = workspaces.as_slice() else {
             return None;
         };
-        let test_targets = default_test_roots(workspace).unwrap_or_else(|| {
-            graph
-                .iter()
-                .filter(|target| {
-                    has_capability(target, "test") && is_first_party_target(target, workspace)
-                })
-                .map(|target| target.label.id.clone())
-                .collect()
-        });
         Some(NativePackage {
             build_target: workspace.label.id.clone(),
-            test_targets,
         })
     }
-}
-
-pub(super) fn has_unlocked_remote_dependencies(workspace: &Path, swift: &Path) -> Result<bool> {
-    if workspace.join("Package.resolved").is_file() {
-        return Ok(false);
-    }
-    let output = ProcessCommand::new(swift)
-        .args(["package", "dump-package", "--package-path"])
-        .arg(workspace)
-        .output()
-        .with_context(|| format!("reading Swift package metadata with {}", swift.display()))?;
-    if !output.status.success() {
-        bail!(
-            "Swift Package Manager could not read {}",
-            workspace.join("Package.swift").display()
-        );
-    }
-    let package: Value = serde_json::from_slice(&output.stdout)
-        .context("decoding Swift Package Manager package metadata")?;
-    Ok(package
-        .get("dependencies")
-        .and_then(Value::as_array)
-        .is_some_and(|dependencies| dependencies.iter().any(is_remote_dependency)))
-}
-
-fn is_remote_dependency(dependency: &Value) -> bool {
-    dependency.get("sourceControl").is_some() || dependency.get("registry").is_some()
 }
 
 #[derive(Default)]
@@ -156,39 +113,12 @@ fn uses_executable(target: &GraphTarget, executable: &str) -> bool {
     })
 }
 
-fn default_test_roots(target: &GraphTarget) -> Option<Vec<String>> {
-    match target.attrs.get("_default_test_roots")? {
-        AttrValue::List(values) => values
-            .iter()
-            .map(|value| match value {
-                AttrValue::String(value) => Some(value.clone()),
-                _ => None,
-            })
-            .collect(),
-        _ => None,
-    }
-}
-
-fn is_first_party_target(target: &GraphTarget, workspace: &GraphTarget) -> bool {
-    let package_prefix = if workspace.label.package.is_empty() {
-        String::new()
-    } else {
-        format!("{}/", workspace.label.package)
-    };
-    target.srcs.iter().any(|source| {
-        source
-            .strip_prefix(&package_prefix)
-            .is_some_and(|source| !source.starts_with(".struo/"))
-    })
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    use serde_json::json;
-    use struo_frontend::{Capability, TargetLabel};
+    use struo_frontend::{AttrValue, Capability, TargetLabel};
 
     fn target(
         id: &str,
@@ -278,7 +208,7 @@ mod tests {
     }
 
     #[test]
-    fn selects_only_first_party_tests_from_one_native_package() {
+    fn selects_one_declared_native_workspace() {
         let mut workspace = target(
             "swift_package",
             "",
@@ -313,7 +243,7 @@ mod tests {
         assert!(Invocation::parse(&arguments(&["test"])).is_some());
         let package = Invocation::package(&graph);
 
-        assert_eq!(package.unwrap().test_targets, ["SwiftPackage_NIO_NIOTests"]);
+        assert_eq!(package.unwrap().build_target, "swift_package");
     }
 
     #[test]
@@ -325,18 +255,5 @@ mod tests {
 
         assert!(Invocation::parse(&arguments(&["build"])).is_some());
         assert!(Invocation::package(&graph).is_none());
-    }
-
-    #[test]
-    fn recognizes_remote_package_metadata() {
-        assert!(is_remote_dependency(&json!({
-            "sourceControl": [{"identity": "swift-collections"}]
-        })));
-        assert!(is_remote_dependency(&json!({
-            "registry": [{"identity": "swift-collections"}]
-        })));
-        assert!(!is_remote_dependency(&json!({
-            "fileSystem": [{"identity": "local-support"}]
-        })));
     }
 }

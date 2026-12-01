@@ -678,24 +678,27 @@ result = repr(_swiftpm_native_context("/selected/swift", {{"HOME": "/evaluator/h
 
 #[test]
 fn registry_native_security_capture_uses_xdg_and_macos_roots_without_aliases() {
-    for (platform, directory) in [
-        ("linux", "/native/home/.swiftpm"),
-        ("macos", "/native/library/org.swift.swiftpm"),
+    for (platform, directory, xdg) in [
+        ("linux", "/native/home/.swiftpm", false),
+        ("macos", "/native/library/org.swift.swiftpm", false),
+        ("linux", "/native/xdg/swiftpm", true),
     ] {
+        let xdg = if xdg { "True" } else { "False" };
         let source = format!(
             r#"{}
 def host_os():
     return "{platform}"
 def host_env(name):
     fail("selection must not infer native locations from the analysis environment")
+environment = dict({{"HOME": "/unrelated/evaluator-home"}}, **({{"XDG_CONFIG_HOME": "/aliased/xdg"}} if {xdg} else {{}}))
 def _swiftpm_native_observation(swift, environment, request):
-    if swift != "/selected/swift" or environment != {{"HOME": "/unrelated/evaluator-home"}}:
+    if swift != "/selected/swift" or environment != dict({{"HOME": "/unrelated/evaluator-home"}}, **({{"XDG_CONFIG_HOME": "/aliased/xdg"}} if {xdg} else {{}})):
         fail("configuration capture changed the evaluator context")
-    locations = {{"schema": 1, "home": "/native/home", "library": "/native/library" if "{platform}" == "macos" else None, "cache": None}}
+    locations = {{"schema": 1, "home": "/native/home", "library": "/native/library" if "{platform}" == "macos" else None, "cache": None, "xdg_config_home": "/native/xdg" if {xdg} else None}}
     combined = request["operation"] == "registry"
     if combined:
         plan = request["library" if locations["library"] else "fallback"]
-        request = {{kind: [path.replace("\x00home", locations["home"]).replace("\x00library", locations["library"] or "") for path in plan[kind] + (request["common_files"] if kind == "files" else [])] for kind in ["files", "directories"]}}
+        request = {{kind: [path.replace("\x00home", locations["home"]).replace("\x00library", locations["library"] or "").replace("\x00xdg", locations["xdg_config_home"] or "") for path in plan[kind] + (request["common_files"] if kind == "files" else [])] for kind in ["files", "directories"]}}
     files = {{path: None for path in request["files"]}}
     for path in request["files"]:
         if path == "{directory}/configuration/registries.json":
@@ -707,7 +710,7 @@ def _swiftpm_native_observation(swift, environment, request):
         if path in ["{directory}/security/fingerprints", "{directory}/security/signing-entities"]:
             directories[path] = {{"entries": [{{"name": "vendor.logging.json", "kind": "NSFileTypeRegular"}}], "mode": 493}}
     return {{"files": files, "directories": directories, "locations": locations if combined else None}}
-context = {{"swift": "/selected/swift", "environment": {{"HOME": "/unrelated/evaluator-home"}}, "guards": []}}
+context = {{"swift": "/selected/swift", "environment": environment, "guards": []}}
 config = _swiftpm_registry_configuration_at("/workspace", context)
 result = repr([_swiftpm_registry_endpoint(config, "vendor.logging"), _swiftpm_registry_signing(config, "vendor.logging", "https://registry.example/vendor/logging")["onUnsigned"], config["fingerprints"], config["signing_entities"]])
 "#,
@@ -927,6 +930,36 @@ result = repr([discover(["/workspace/Packages/Local", "/workspace/Packages/Local
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
         r#"[[1, "Packages/Local"], [1, "."], True]"#
+    );
+}
+
+#[test]
+fn swift_package_settled_selection_is_relocatable() {
+    let source = package_source(
+        r#"
+def workspace_root():
+    return root[0]
+def settle(checkout, dependency):
+    root[0] = checkout
+    app = {"path": checkout, "root": True, "package_name": "App", "manifest": {"name": "App", "packageKind": {"root": [checkout]}, "dependencies": [{"fileSystem": [{"identity": "library", "path": checkout + "/" + dependency}]}]}}
+    library = {"path": checkout + "/" + dependency, "manifest": {"name": "Library", "packageKind": {"fileSystem": [checkout + "/" + dependency]}, "dependencies": [{"sourceControl": [{"identity": "unused", "location": {"local": [checkout + "/Unused"]}}]}]}}
+    rejected = {"path": checkout + "/Rejected"}
+    sources = {_swiftpm_source_key(app): {"path": "", "local": True}, _swiftpm_source_key(library): {"path": dependency, "local": True}, _swiftpm_source_key(rejected): {"path": "Rejected", "local": True}}
+    state = {"roots": [{"identity": "app", "requirement": {"unversioned": checkout}}], "packages": {"app": [app], "library": [library], "rejected": [dict(rejected, available = False)]}, "sources": sources, "selection_name": "selection", "tools_version": "6.4.0"}
+    payload = swift_package_resolution_round({"args": state, "label": {"package": ""}, "after": [], "inputs": {}})["targets"][0]["attrs"]["selection"]
+    selection = json_decode(payload)
+    pins = selection["pins"]
+    return (payload, [pin["path"] for pin in pins], [pin["manifest"]["packageKind"] for pin in pins], pins[0]["manifest"]["dependencies"][0]["fileSystem"][0]["path"], pins[1]["manifest"]["dependencies"][0]["sourceControl"][0]["location"]["local"], [package["path"] for package in _swiftpm_selected_package_infos(selection, selection["sources"], "Fixture")], len(selection["sources"]))
+root = [""]
+left = settle("/first/App", "A/Library")
+right = settle("/elsewhere/App", "A/Library")
+other = settle("/elsewhere/App", "B/Library")
+result = repr([left[0] == right[0], right[0] != other[0], left[1:], other[1:]])
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[True, True, ([".", "A/Library"], [{"root": ["."]}, {"fileSystem": ["A/Library"]}], "A/Library", ["Unused"], ["", "A/Library"], 2), ([".", "B/Library"], [{"root": ["."]}, {"fileSystem": ["B/Library"]}], "B/Library", ["Unused"], ["", "B/Library"], 2)]"#
     );
 }
 
@@ -2532,23 +2565,48 @@ result = repr([app["deps"], app["attrs"].get("watch_applications") or []])
     }
 }
 
-#[test]
-fn xcode_preserves_quoted_swift_flags_across_setting_layers() {
-    let mut objects = native_target(
-        "APP",
-        "ReproApp",
-        "com.apple.product-type.application",
-        &[],
-        &[],
-    );
+fn quoted_swift_flag_project() -> String {
+    let kind = "com.apple.product-type.application";
+    let mut objects = native_target("APP", "ReproApp", kind, &[], &[]);
     let macro_flag =
         r#"-enable-experimental-feature "AvailabilityMacro=ReproOS 1.0: macOS 14.0, iOS 17.0""#;
-    objects["APP_DEBUG"]["buildSettings"]["OTHER_SWIFT_FLAGS"] =
-        serde_json::json!(["$(inherited)", macro_flag]);
-    objects["APP_DEBUG"]["buildSettings"]["GCC_PREPROCESSOR_DEFINITIONS[sdk=macosx*]"] =
-        serde_json::json!("FIRST=1 SECOND=2");
-    objects["APP_DEBUG"]["buildSettings"]["INFOPLIST_KEY_CFBundleDisplayName"] =
-        serde_json::json!("$(GCC_PREPROCESSOR_DEFINITIONS)");
+    let settings = serde_json::json!({
+        "GCC_PREPROCESSOR_DEFINITIONS[sdk=macosx*]": "FIRST=1 SECOND=2",
+        "INFOPLIST_KEY_CFBundleDisplayName": "$(GCC_PREPROCESSOR_DEFINITIONS)",
+        "PRODUCT_NAME": "My App",
+        "GCC_PREFIX_HEADER": "Support/My Header.pch",
+        "MODULEMAP_FILE": "Support/My Modules/module.modulemap",
+        "EXPORTED_SYMBOLS_FILE": "Support/My Symbols.txt",
+        "LD_MAP_FILE_PATH": "Support/Link Map.txt",
+        "MODULE_DIRECTORY": "Demo Modules",
+        "TEST_HOST": "Host App.app/Contents/MacOS/Host App",
+        "WORDS": "Hello World",
+        "OTHER_CPLUSPLUSFLAGS": r#""-DMSG=$(WORDS)""#,
+        "VENDOR_HEADERS": r#""Vendor/My Headers" "Vendor/Other Headers""#,
+        "HEADER_SEARCH_PATHS": r#""Local Headers" $(VENDOR_HEADERS)"#,
+        "EXTRA_FLAGS": ["-D", "FIRST", "-I", r#""Demo Modules""#],
+        "UNQUOTED_DIRS": ["Vendor/My Modules"],
+        "EMPTY_FLAGS": [],
+        "SINGLE_DIR": ["Solo"],
+        "DIRECTORIES": r#""Demo Modules" -I "Other Modules""#,
+        "OTHER_SWIFT_FLAGS": [
+            "$(inherited)", r#""$(inherited)""#, macro_flag,
+            "$(EXTRA_FLAGS)", "$(EMPTY_FLAGS)", "-I", "$(SINGLE_DIR)", "-D", "LAST",
+            "prefix_$(DIRECTORIES)_suffix", r#""$(DIRECTORIES)""#,
+            "-I $(PRODUCT_NAME)/Includes", r"-I Vendor\  -D NEXT",
+            "-Xcc -include -Xcc $(GCC_PREFIX_HEADER)", "$(HEADER_SEARCH_PATHS)",
+            "-Xcc -fmodule-map-file=$(MODULEMAP_FILE)",
+            "-Xlinker -exported_symbols_list -Xlinker $(EXPORTED_SYMBOLS_FILE)",
+            "-Xlinker -map -Xlinker $(LD_MAP_FILE_PATH)",
+            "-I $(MODULE_DIRS)", "-F $(FRAMEWORK_SEARCH_PATHS)", "-I $(UNQUOTED_DIRS)",
+            "-Xlinker -bundle_loader -Xlinker $(TEST_HOST)", "-Xcc $(OTHER_CPLUSPLUSFLAGS)",
+            r#"-Xcc "-DINHERITED_MESSAGE=$(MESSAGE)""#,
+        ],
+    });
+    objects["APP_DEBUG"]["buildSettings"]
+        .as_object_mut()
+        .unwrap()
+        .extend(settings.as_object().unwrap().clone());
     objects.insert("ROOT".into(), serde_json::json!({"isa": "PBXProject", "buildConfigurationList": "PROJECT_CONFIGS", "targets": ["APP"]}));
     objects.insert(
         "PROJECT_CONFIGS".into(),
@@ -2559,8 +2617,206 @@ fn xcode_preserves_quoted_swift_flags_across_setting_layers() {
         serde_json::json!({"isa": "PBXFileReference", "path": "Project.xcconfig"}),
     );
     objects.insert("PROJECT_DEBUG".into(), serde_json::json!({"isa": "XCBuildConfiguration", "name": "Debug", "buildSettings": {
-        "SDKROOT": "macosx", "MACOSX_DEPLOYMENT_TARGET": "14.0", "OTHER_SWIFT_FLAGS": r#"-D PROJECT -I "Vendor/My Modules""#,
+        "SDKROOT": "macosx", "MACOSX_DEPLOYMENT_TARGET": "14.0", "OTHER_SWIFT_FLAGS": [r#"-D PROJECT -I "Vendor/My Modules""#, "$(inherited)"],
     }, "baseConfigurationReference": "XCCONFIG"}));
+    serde_json::json!({"rootObject": "ROOT", "objects": objects}).to_string()
+}
+
+#[test]
+fn xcode_preserves_quoted_swift_flags_across_setting_layers() {
+    let pbxproj = quoted_swift_flag_project();
+    let source = package_source(&format!(
+        r#"
+def workspace_root():
+    return "/repo"
+project = json_decode({pbxproj:?})
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    return _json_encode(project)
+def host_file_exists(path):
+    return path.endswith("/ReproApp.swift") or path.endswith(".xcconfig")
+def host_file_read(path):
+    if path.endswith("/Flags.xcconfig"):
+        return "MODULE_DIRS = \"Demo Modules\"\nFRAMEWORK_SEARCH_PATHS = \"Vendor/My Frameworks\"\nMESSAGE = One  Two\n" + "MESSAGE = $(inherited)X\n" * 15 + "MESSAGE = $(inherited)-End\n"
+    return '''#include "Flags.xcconfig"
+OTHER_CFLAGS = -include "Generated Header.h" -D$(GCC_PREPROCESSOR_DEFINITIONS)
+GCC_PREPROCESSOR_DEFINITIONS[sdk=macosx*] = "FOO=1"
+OTHER_SWIFT_FLAGS = "-I$(MODULE_DIRECTORY)"
+''' if path.endswith("/Project.xcconfig") else ""
+ctx = {{"label": {{"package": "app", "name": "xcode", "id": "app/xcode"}}, "attr": {{"project": "Repro.xcodeproj"}}}}
+app = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "ReproApp"][0]
+flags = app["attrs"]["swift_flags"]
+target_settings = project["objects"]["APP_DEBUG"]["buildSettings"]
+target_settings.pop("GCC_PREPROCESSOR_DEFINITIONS[sdk=macosx*]")
+target_settings.pop("OTHER_CPLUSPLUSFLAGS")
+target_settings.pop("HEADER_SEARCH_PATHS")
+xcconfig_app = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "ReproApp"][0]
+settings = {{"OTHER_SWIFT_FLAGS": ["-Xcc -D$(GCC_PREPROCESSOR_DEFINITIONS)"]}}
+_xcode_apply_definition(settings, {{"name": "GCC_PREPROCESSOR_DEFINITIONS", "conditions": []}}, '"MESSAGE=hello world"')
+list_settings = {{}}
+subs = _xcode_setting_subs(ctx, "ReproApp", "ReproApp", "macosx", settings, swift_list_settings = list_settings)
+result = repr([
+    flags[:flags.index("-enable-bare-slash-regex")],
+    app["attrs"]["clang_flags"][:2],
+    app["attrs"]["clang_defines"],
+    json_decode(app["attrs"]["info_plist_entries"]["CFBundleDisplayName"]),
+    xcconfig_app["attrs"]["clang_flags"],
+    xcconfig_app["attrs"]["clang_defines"],
+    json_decode(xcconfig_app["attrs"]["info_plist_entries"]["CFBundleDisplayName"]),
+    _xcode_swift_flags(settings, subs, list_settings),
+    _xcode_clang_defines(settings, subs),
+])
+"#,
+    ));
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        concat!(
+            r#"[["-D", "PROJECT", "-I", "Vendor/My Modules", "-IDemo Modules", "-D PROJECT -I \"Vendor/My Modules\" \"-IDemo Modules\"", "#,
+            r#""-enable-experimental-feature", "AvailabilityMacro=ReproOS 1.0: macOS 14.0, iOS 17.0", "#,
+            r#""-D", "FIRST", "-I", "Demo Modules", "-I", "Solo", "-D", "LAST", "#,
+            r#""prefix_Demo Modules", "-I", "Other Modules_suffix", "\"Demo Modules\" -I \"Other Modules\"", "#,
+            r#""-I", "My App/Includes", "-I", "Vendor ", "-D", "NEXT", "#,
+            r#""-Xcc", "-include", "-Xcc", "Support/My Header.pch", "Local Headers", "Vendor/My Headers", "Vendor/Other Headers", "#,
+            r#""-Xcc", "-fmodule-map-file=Support/My Modules/module.modulemap", "#,
+            r#""-Xlinker", "-exported_symbols_list", "-Xlinker", "Support/My Symbols.txt", "#,
+            r#""-Xlinker", "-map", "-Xlinker", "Support/Link Map.txt", "#,
+            r#""-I", "Demo Modules", "-F", "Vendor/My Frameworks", "-I", "Vendor/My", "Modules", "#,
+            r#""-Xlinker", "-bundle_loader", "-Xlinker", "Host App.app/Contents/MacOS/Host App", "-Xcc", "-DMSG=Hello World", "-Xcc", "-DINHERITED_MESSAGE=One  TwoXXXXXXXXXXXXXXX-End"], "#,
+            r#"["-include", "Generated Header.h"], ["FIRST=1", "SECOND=2"], "FIRST=1 SECOND=2", "#,
+            r#"["-include", "Generated Header.h", "-DFOO=1"], ["FOO=1"], "FOO=1", ["-Xcc", "-DMESSAGE=hello world"], ["MESSAGE=hello world"]]"#,
+        )
+    );
+}
+
+#[test]
+fn xcode_referenced_swift_list_keeps_empty_reference_boundaries() {
+    let source = package_source(
+        r#"
+settings = {"EMPTY_FLAGS": "", "LEFT": "$(EMPTY_FLAGS) -I./foo", "RIGHT": "-Xcc $(EMPTY_FLAGS)", "EXPLICIT_EMPTY": '\"\" -I./Vendor'}
+flags = ["-Xcc$(LEFT)", "$(RIGHT)-I./foo", "-DDEBUG$(EXPLICIT_EMPTY)"]
+result = repr(_xcode_swift_flags({"OTHER_SWIFT_FLAGS": flags}, {}, settings))
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"["-Xcc-I./foo", "-Xcc-I./foo", "-DDEBUG", "-I./Vendor"]"#
+    );
+}
+
+#[test]
+fn xcode_included_swift_list_keeps_parent_custom_assignment() {
+    let source = package_source(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_file_exists(path):
+    return path.endswith(".xcconfig")
+def host_file_read(path):
+    if path.endswith("/Child.xcconfig"):
+        return "EXTRA_FLAGS = $(inherited) -DCHILD\n"
+    return 'EXTRA_FLAGS = -DPARENT\n#include "Child.xcconfig"\nEXTRA_FLAGS = $(EXTRA_FLAGS) -DNEXT\nOTHER_SWIFT_FLAGS = $(EXTRA_FLAGS)\n'
+settings = _xcode_read_xcconfig({}, "Parent.xcconfig")["settings"]
+result = repr(_xcode_swift_flags(settings, {}, settings))
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"["-DPARENT", "-DCHILD", "-DNEXT"]"#
+    );
+}
+
+#[test]
+fn xcode_inherited_swift_list_appends_named_settings_in_order() {
+    let source = package_source(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_file_exists(path):
+    return path.endswith(".xcconfig")
+def host_file_read(path):
+    return "MODE = DEBUG\nOTHER_SWIFT_FLAGS_DEBUG = -DREPEATED\nOTHER_SWIFT_FLAGS = -DBASE\n" + "OTHER_SWIFT_FLAGS = $(inherited) $(OTHER_SWIFT_FLAGS_$(MODE))\n" * 19
+settings = _xcode_read_xcconfig({}, "Flags.xcconfig")["settings"]
+result = repr(_xcode_swift_flags(settings, {"MODE": "DEBUG"}, settings) == ["-DBASE"] + ["-DREPEATED"] * 19)
+"#,
+    );
+    assert_eq!(eval_prelude_source_to_repr(source).unwrap(), "True");
+}
+
+#[test]
+fn xcode_swift_flag_inheritance_keeps_deep_path_suffixes() {
+    let source = package_source(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_file_exists(path):
+    return path.endswith(".xcconfig")
+def host_file_read(path):
+    return "SUFFIX = /Headers\nEXTRA_FLAGS = -I./Vendor\n" + "EXTRA_FLAGS = $(inherited)/Headers\nEXTRA_FLAGS = $(inherited)$(SUFFIX)\n" * 32 + "OTHER_SWIFT_FLAGS = $(EXTRA_FLAGS)\n"
+settings = _xcode_read_xcconfig({}, "Flags.xcconfig")["settings"]
+result = repr(_xcode_swift_flags(settings, {}, settings) == ["-I./Vendor" + "/Headers" * 64])
+"#,
+    );
+    assert_eq!(eval_prelude_source_to_repr(source).unwrap(), "True");
+}
+
+#[test]
+fn xcode_quoted_swift_list_preserves_empty_inherited_array_elements() {
+    let source = package_source(
+        r#"
+def flags(parts):
+    settings = _xcode_merge_setting_layers({}, [{"EXTRA_FLAGS": []}, {"EXTRA_FLAGS": parts, "OTHER_SWIFT_FLAGS": '\"$(EXTRA_FLAGS)\"'}])
+    return _xcode_swift_flags(settings, {}, settings)
+result = repr([flags(["-DLEFT", "$(inherited)", "-DRIGHT"]), flags(["-DLEFT", "$(inherited) -DRIGHT"])])
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[["-DLEFT  -DRIGHT"], ["-DLEFT  -DRIGHT"]]"#
+    );
+}
+
+#[test]
+fn xcode_swift_inheritance_uses_the_resolved_setting_name() {
+    let source = package_source(
+        r#"
+def flags(value, lower):
+    settings = _xcode_merge_setting_layers({}, [lower, {"OTHER_SWIFT_FLAGS": value}])
+    return _xcode_swift_flags(settings, {"SUFFIX": "ited"}, settings)
+base = {"OTHER_SWIFT_FLAGS": "-DBASE"}
+result = repr([
+    flags("$(inher$(SUFFIX)) -DNEXT", base),
+    flags("$(OTHER_SWIFT_FLAGS) -DNEXT", base),
+    flags("-I$(inherited)/foo $(inherited)-DZERO", {}),
+])
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[["-DBASE", "-DNEXT"], ["-DBASE", "-DNEXT"], ["-I/foo", "-DZERO"]]"#
+    );
+}
+
+#[test]
+fn xcode_preserves_swift_flag_quotes_in_clang_definition_references() {
+    let kind = "com.apple.product-type.application";
+    let mut objects = native_target("APP", "ReproApp", kind, &[], &[]);
+    objects["APP_DEBUG"]["buildSettings"]["SDKROOT"] = serde_json::json!("macosx");
+    objects["APP_DEBUG"]["buildSettings"]["OTHER_SWIFT_FLAGS"] = serde_json::json!("$(inherited)");
+    objects["APP_DEBUG"]["buildSettings"]["GCC_PREPROCESSOR_DEFINITIONS[sdk=macosx*]"] =
+        serde_json::json!("SWIFT_INCLUDE_FLAG=$(OTHER_SWIFT_FLAGS)");
+    objects.insert(
+        "ROOT".into(),
+        serde_json::json!({"isa": "PBXProject", "buildConfigurationList": "PROJECT_CONFIGS", "targets": ["APP"]}),
+    );
+    objects.insert(
+        "PROJECT_CONFIGS".into(),
+        serde_json::json!({"isa": "XCConfigurationList", "buildConfigurations": ["PROJECT_DEBUG"]}),
+    );
+    objects.insert(
+        "PROJECT_DEBUG".into(),
+        serde_json::json!({"isa": "XCBuildConfiguration", "name": "Debug", "buildSettings": {
+            "OTHER_SWIFT_FLAGS": r#""-IVendor Modules""#,
+        }}),
+    );
     let pbxproj = serde_json::json!({"rootObject": "ROOT", "objects": objects}).to_string();
     let source = package_source(&format!(
         r#"
@@ -2569,23 +2825,76 @@ def workspace_root():
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     return {pbxproj:?}
 def host_file_exists(path):
-    return path.endswith("/ReproApp.swift") or path.endswith("/Project.xcconfig")
-def host_file_read(path):
-    return "OTHER_CFLAGS = -include '\"Generated Header.h\"'\n" if path.endswith(".xcconfig") else ""
+    return path.endswith("/ReproApp.swift")
 ctx = {{"label": {{"package": "app", "name": "xcode", "id": "app/xcode"}}, "attr": {{"project": "Repro.xcodeproj"}}}}
-app = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "ReproApp"][0]
-flags = app["attrs"]["swift_flags"]
-result = repr([
-    flags[:flags.index("-enable-bare-slash-regex")],
-    app["attrs"]["clang_flags"][:2],
-    app["attrs"]["clang_defines"],
-    json_decode(app["attrs"]["info_plist_entries"]["CFBundleDisplayName"]),
-])
+attrs = _xcode_workspace_resolver(ctx)["targets"][0]["attrs"]
+result = repr([attrs["swift_flags"][0], attrs["clang_defines"]])
 "#,
     ));
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
-        r#"[["-D", "PROJECT", "-I", "Vendor/My Modules", "-enable-experimental-feature", "AvailabilityMacro=ReproOS 1.0: macOS 14.0, iOS 17.0"], ["-include", "Generated Header.h"], ["FIRST=1", "SECOND=2"], "FIRST=1 SECOND=2"]"#
+        r#"["-IVendor Modules", ["SWIFT_INCLUDE_FLAG=\"-IVendor Modules\""]]"#,
+    );
+}
+
+#[test]
+fn xcode_preserves_xcconfig_swift_flag_quotes_in_scalar_references() {
+    let source = package_source(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_file_exists(path):
+    return path.endswith(".xcconfig")
+def host_file_read(path):
+    return 'OTHER_SWIFT_FLAGS = "-IVendor Modules"\n'
+settings = _xcode_read_xcconfig({}, "Project.xcconfig")["settings"]
+ctx = {"label": {"package": "", "name": "xcode", "id": "xcode"}, "attr": {}}
+subs = _xcode_setting_subs(ctx, "Repro", "Repro", "macosx", settings)
+result = repr(_xcode_resolve_vars("$(OTHER_SWIFT_FLAGS)", subs))
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#""\"-IVendor Modules\"""#
+    );
+}
+
+#[test]
+fn xcode_host_tool_expands_list_valued_macro_modules() {
+    let mut objects = native_target(
+        "TOOL",
+        "MacroTool",
+        "com.apple.product-type.tool.host-build",
+        &[],
+        &[],
+    );
+    let settings = &mut objects["TOOL_DEBUG"]["buildSettings"];
+    settings["SDKROOT"] = "macosx".into();
+    settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] =
+        serde_json::json!(["DemoMacros", "AnotherModule"]);
+    settings["SWIFT_IMPLEMENTS_MACROS_FOR_MODULE_NAMES"] =
+        "$(SWIFT_ACTIVE_COMPILATION_CONDITIONS)".into();
+    objects.insert(
+        "ROOT".into(),
+        serde_json::json!({"isa": "PBXProject", "targets": ["TOOL"]}),
+    );
+    let pbxproj = serde_json::json!({"rootObject": "ROOT", "objects": objects}).to_string();
+    let source = package_source(&format!(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    return {pbxproj:?}
+def host_file_exists(path):
+    return path.endswith("/MacroTool.swift")
+ctx = {{"label": {{"package": "app", "name": "xcode", "id": "app/xcode"}}, "attr": {{"project": "Repro.xcodeproj"}}}}
+tool = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "MacroTool"][0]
+result = repr(tool["attrs"]["_xcode_macro_modules"])
+"#,
+    ));
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"["DemoMacros", "AnotherModule"]"#,
     );
 }
 
@@ -2727,6 +3036,93 @@ result = repr([defines("Debug"), defines("Release")])
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
         r#"[[["SWIFT_BASE", "SWIFT_DEBUG"], ["CLANG_BASE", "CLANG_DEBUG"]], [["SWIFT_BASE"], ["CLANG_BASE"]]]"#
+    );
+}
+
+#[test]
+fn xcode_preserves_quoted_list_settings_across_layers() {
+    let source = package_source(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_file_exists(path):
+    return path == "/repo/Project.xcconfig"
+def host_file_read(path):
+    return """GCC_PREPROCESSOR_DEFINITIONS = 'LABEL="Demo SDK"' PLAIN=1
+HEADER_SEARCH_PATHS = "Success Headers"
+OTHER_CFLAGS = -Wextra ""
+"""
+xcconfig = _xcode_read_xcconfig({"attr": {}}, "Project.xcconfig")
+project = {"GCC_PREPROCESSOR_DEFINITIONS": ["$(inherited)", "PROJECT=3"]}
+target = {
+    "GCC_PREPROCESSOR_DEFINITIONS": ["$(inherited)", "USER=5"],
+    "HEADER_SEARCH_PATHS": ["$(inherited)", "Unquoted"],
+    "OTHER_CFLAGS": ["$(inherited)", '-include "Vendor/My Header.h"'],
+}
+settings = _xcode_merge_setting_layers({}, [xcconfig["settings"], project, target])
+_xcode_resolve_defines(settings, [xcconfig["defines"], _xcode_define_assignments(project), _xcode_define_assignments(target)], {}, [], {})
+result = repr([
+    _xcode_clang_defines(settings),
+    _xcode_clang_flags(settings, {}),
+])
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[["LABEL=\"Demo SDK\"", "PLAIN=1", "PROJECT=3", "USER=5"], ["-Wextra", "-include", "Vendor/My Header.h", "-I", "Success Headers", "-I", "Unquoted"]]"#
+    );
+}
+
+#[test]
+fn xcode_uses_build_setting_defaults_for_missing_and_empty_values() {
+    let source = package_source(
+        r#"
+subs = {
+    "PLATFORM_NAME": "macosx",
+    "EMPTY": "",
+    "PRESENT": "YES",
+    "FALLBACK": "kind:value",
+    "VALUE_macosx_NO": "fallback",
+    "VALUE_macosx_YES": "selected",
+}
+result = repr([
+    _xcode_resolve_vars("$(VALUE_$(PLATFORM_NAME)_$(MISSING:default=NO))", subs),
+    _xcode_resolve_vars("$(VALUE_$(PLATFORM_NAME)_$(EMPTY:default=NO))", subs),
+    _xcode_resolve_vars("$(VALUE_$(PLATFORM_NAME)_$(PRESENT:default=NO))", subs),
+    _xcode_resolve_vars("${MISSING:default=Demo Name:c99extidentifier}", subs),
+    _xcode_resolve_vars("$(MISSING:default=${FALLBACK})", subs),
+    _xcode_resolve_vars("$(MISSING:default=)", subs),
+    _xcode_resolve_vars("$(MISSING)", subs),
+])
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"["fallback", "fallback", "selected", "Demo_Name", "kind:value", "", "$(MISSING)"]"#
+    );
+}
+
+#[test]
+fn xcode_expands_authored_references_without_reparsing_rendered_fragments() {
+    let source = package_source(
+        r#"
+subs = {"VALUE": "A B", "MODIFIER": "c99extidentifier", "DOLLAR": "$", "OPERATOR": ":default=Generated", "CYCLE": "$(CYCLE)$(CYCLE)"}
+subs.update({"ALIAS_" + str(i): "$ALIAS_" + str(i + 1) for i in range(40)})
+subs["ALIAS_40"] = ""
+result = repr([
+    _xcode_resolve_vars("$(not closed ${VALUE}", subs),
+    _xcode_resolve_vars("$(VALUE:$MODIFIER)", subs),
+    _xcode_resolve_vars("$(ALIAS_0:default=Fallback)", subs),
+    _xcode_resolve_vars("$(UNSET$(OPERATOR))", subs),
+    _xcode_resolve_vars("$(DOLLAR)(VALUE)", subs),
+    _xcode_resolve_vars("$(CYCLE)", subs),
+    _xcode_resolve_vars("$(LOOP:c99extidentifier)", {"LOOP": "$LOOP"}),
+])
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"["$(not closed A B", "A_B", "Fallback", "$(UNSET$(OPERATOR))", "$(VALUE)", "$(CYCLE)$(CYCLE)", "_LOOP"]"#
     );
 }
 
@@ -2884,7 +3280,22 @@ fn test_configuration_project(
     linked_import: bool,
     archive: Option<(&str, &str)>,
 ) -> String {
-    let objects = test_configuration_objects(linked_import);
+    let mut objects = test_configuration_objects(linked_import);
+    if linked_import {
+        objects["OTHER_TEST"]["baseConfigurationReference"] = "MAP_CONFIG".into();
+        objects["OTHER_TEST"]["buildSettings"]["EXTRA_FLAGS"] =
+            serde_json::json!(["-DDEBUG", "-Onone"]);
+        for target in ["Other", "Other_Test"] {
+            objects["OTHER_TEST"]["buildSettings"][format!("FLAG__struo_out_{target}")] =
+                "-DCOMPUTED".into();
+        }
+        objects["OTHER_TEST"]["buildSettings"]["OTHER_SWIFT_FLAGS"] =
+            "$(EXTRA_FLAGS) $(FLAG_$(BUILT_PRODUCTS_DIR:c99extidentifier)) -Xcc -fmodule-map-file=$(MAP_PATH) $(inherited)ored.framework/Modules/module.modulemap -Xcc -DMSG=$$(inherited)".into();
+        objects.insert(
+            "MAP_CONFIG".into(),
+            serde_json::json!({"isa": "PBXFileReference", "path": "ModuleMap.xcconfig", "sourceTree": "SOURCE_ROOT"}),
+        );
+    }
     let pbxproj = serde_json::json!({"rootObject": "ROOT", "objects": objects}).to_string();
     let (archive_map, archive_import) = archive.unwrap_or_default();
     let attrs = match explicit_configuration {
@@ -2911,7 +3322,14 @@ def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True
     return {pbxproj:?}
 def _xcode_scheme_paths(ctx):
     return ["Reader.xcscheme"]
-SOURCES = {{"/repo/Reader.swift": "import Util\n", "/repo/ReaderTests.swift": "import XCTest\n@testable import Reader\n", "/repo/Other.swift": {archive_import:?} if ARCHIVE_MAP else ("import Authored\n" if {linked} else ""), ARCHIVE_MAP_PATH: ARCHIVE_MAP}}
+SOURCES = {{
+    "/repo/Reader.swift": "import Util\n",
+    "/repo/ReaderTests.swift": "import XCTest\n@testable import Reader\n",
+    "/repo/Other.swift": {archive_import:?} if ARCHIVE_MAP else ("import Authored\n" if {linked} else ""),
+    ARCHIVE_MAP_PATH: ARCHIVE_MAP,
+    "/repo/ModuleMap.xcconfig": 'MAP_PATH = "$(BUILT_PRODUCTS_DIR)"\nMAP_PATH = $(inherited)/Authored.framework/Modules/module.modulemap\nFRAMEWORK_STEM = Auth\nOTHER_SWIFT_FLAGS = -DPARENT\nOTHER_CFLAGS = -DC_PARENT\n#include "Child.xcconfig"\n',
+    "/repo/Child.xcconfig": 'OTHER_SWIFT_FLAGS = $(inherited) -DCHILD\n' * 19 + 'OTHER_SWIFT_FLAGS = $(inherited) -DFIRST\nOTHER_SWIFT_FLAGS = $(inherited) -Xcc -fmodule-map-file=$(BUILT_PRODUCTS_DIR)/$FRAMEWORK_STEM\n' + 'OTHER_CFLAGS = $(inherited) -DC_CHILD\n' * 51,
+}}
 def host_file_exists(path):
     return path in SOURCES or path.endswith(".swift") or path in ["/repo/Vendor.xcframework/Info.plist", "/repo/Vendor.xcframework/macos/Authored.framework/Modules/module.modulemap"]
 def host_path_exists(path):
@@ -2934,10 +3352,11 @@ def inspect(resolved):
     return [
         "./Other_Test" in targets["ReaderTests"]["deps"],
         [flag for flag in targets["Other"]["attrs"]["swift_flags"] if flag.startswith("-fmodule-map-file=")],
-        [flag for flag in targets.get("Other_Test", {{}}).get("attrs", {{}}).get("swift_flags", []) if flag.startswith("-fmodule-map-file=")],
+        [flag for flag in targets["Other_Test"]["attrs"]["swift_flags"][:30] if flag != "-DCHILD"],
         [targets[dep[2:]]["kind"] for dep in targets["Other"]["deps"]],
         targets["Other"].get("dependencies", {{}}).get("build_tools"),
         [targets[dep[2:]]["kind"] for dep in targets["Other"]["attrs"].get("exported_deps", [])],
+        targets["Other_Test"]["attrs"]["swift_flags"][6:25] == ["-DCHILD"] * 19,
     ]
 result = repr(inspect(_xcode_workspace_resolver(ctx)))
 "#,
@@ -2966,8 +3385,127 @@ fn an_explicit_configuration_applies_to_tests() {
 fn scheme_configuration_copies_targets_with_different_resolved_module_maps() {
     assert_eq!(
         test_configuration_project(None, true, None),
-        r#"[True, ["-fmodule-map-file=.struo/out/Other/Authored.framework/Modules/module.modulemap"], ["-fmodule-map-file=Vendor.xcframework/macos/Authored.framework/Modules/module.modulemap"], ["apple_xcframework_import"], ["./Authored"], ["apple_xcframework_import"]]"#
+        r#"[True, ["-fmodule-map-file=.struo/out/Other/Authored.framework/Modules/module.modulemap"], ["-DDEBUG", "-Onone", "-DCOMPUTED", "-Xcc", "-fmodule-map-file=Vendor.xcframework/macos/Authored.framework/Modules/module.modulemap", "-DPARENT", "-DFIRST", "-Xcc", "-fmodule-map-file=Vendor.xcframework/macos/Authored.framework/Modules/module.modulemap", "-Xcc", "-DMSG=$(inherited)"], ["apple_xcframework_import"], ["./Authored"], ["apple_xcframework_import"], True]"#
     );
+}
+
+fn binary_precedence_configuration_project(excluded_source: bool, explicit_source: bool) -> String {
+    let mut objects = test_configuration_objects(true);
+    objects["OTHER_TEST"]["buildSettings"]["SWIFT_ACTIVE_COMPILATION_CONDITIONS"] = "TEST".into();
+    objects.extend(native_target(
+        "SHARED",
+        "Shared",
+        "com.apple.product-type.framework",
+        &[],
+        &[("PRODUCT_MODULE_NAME", "Shared")],
+    ));
+    objects["SHARED_DEBUG"]["buildSettings"]["PRODUCT_NAME"] = "OtherModule".into();
+    if excluded_source {
+        objects["SHARED_TEST"]["buildSettings"]["EXCLUDED_SOURCE_FILE_NAMES"] =
+            "Shared.swift".into();
+    }
+    if explicit_source {
+        objects.insert(
+            "OTHER_DEP_SHARED".into(),
+            serde_json::json!({"isa": "PBXTargetDependency", "target": "SHARED"}),
+        );
+        objects["OTHER"]["dependencies"] = serde_json::json!(["OTHER_DEP_SHARED"]);
+    }
+    objects["ROOT"]["targets"]
+        .as_array_mut()
+        .unwrap()
+        .push("SHARED".into());
+    objects["GROUP"]["children"]
+        .as_array_mut()
+        .unwrap()
+        .push("SHARED_FILE".into());
+    let pbxproj = serde_json::json!({"rootObject": "ROOT", "objects": objects}).to_string();
+    let source = package_source(&format!(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_arch():
+    return "arm64"
+def host_which(name):
+    return name
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    if argv[0] == "plutil" and argv[-1].endswith(".xcframework/Info.plist"):
+        return _json_encode({{"AvailableLibraries": [{{"SupportedPlatform": "macos", "SupportedArchitectures": ["arm64"], "LibraryIdentifier": "macos", "LibraryPath": "libVendor.a", "HeadersPath": "Headers"}}]}})
+    return {pbxproj:?}
+def _xcode_scheme_paths(ctx):
+    return ["Reader.xcscheme"]
+def _xcode_xcframework_provided_modules(spec):
+    return ["Shared"]
+def host_file_exists(path):
+    return path.endswith(".swift") or path.endswith("Vendor.xcframework/Info.plist")
+def host_file_read(path):
+    if path == "Reader.xcscheme":
+        return '<TestAction buildConfiguration="Test"><Testables><TestableReference><BuildableReference BlueprintName="ReaderTests"/></TestableReference></Testables></TestAction>'
+    if path.endswith("/Reader.swift"):
+        return "import Util\n"
+    return "import Shared\n" if path.endswith("/Other.swift") else ""
+ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "Reader.xcodeproj"}}}}
+graph = _xcode_workspace_resolver(ctx)
+targets = {{spec["name"]: spec for spec in graph["targets"]}}
+result = repr([sorted([targets[dep[2:]]["kind"] for dep in targets["Other_Test"]["deps"]]), "Shared_Test" in targets, "./Other_Test" in targets["ReaderTests"]["deps"]])
+"#,
+    ));
+    eval_prelude_source_to_repr(source).unwrap()
+}
+
+#[test]
+fn scheme_configuration_keeps_binary_precedence_after_filtering_reachability() {
+    for excluded_source in [false, true] {
+        assert_eq!(
+            binary_precedence_configuration_project(excluded_source, false),
+            r#"[["apple_xcframework_import"], False, True]"#,
+        );
+    }
+}
+
+#[test]
+fn binary_precedence_preserves_explicit_native_dependencies() {
+    assert_eq!(
+        binary_precedence_configuration_project(false, true),
+        r#"[["apple_framework", "apple_xcframework_import"], True, True]"#,
+    );
+}
+
+#[test]
+#[cfg(unix)]
+fn xcframework_discovery_observes_an_existing_file_becoming_a_directory() {
+    use struo_frontend::analysis::{AnalysisEngine, CommandPolicy, UnchangedWorkspace};
+
+    let workspace = TempDir::new().unwrap();
+    let generated = workspace
+        .path()
+        .join("Vendor.xcframework/macos/Headers/Generated");
+    std::fs::create_dir_all(generated.parent().unwrap()).unwrap();
+    std::fs::write(&generated, "not a module directory").unwrap();
+    let source = package_source(
+        r#"
+def _xcode_xcframework_selected_library(spec):
+    return {"LibraryIdentifier": "macos", "LibraryPath": "libVendor.a", "HeadersPath": "Headers"}
+result = repr(_xcode_xcframework_provided_modules({"attrs": {"bundle": "Vendor.xcframework"}}))
+"#,
+    );
+    let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
+        eval_prelude_source_to_repr(source)
+    });
+    assert_eq!(result.unwrap(), "[]");
+    let observations_hold = || {
+        AnalysisEngine::new().unwrap().observations_hold(
+            workspace.path(),
+            &store.observations,
+            CommandPolicy::TrustDeclaredInputs,
+            &UnchangedWorkspace::Unknown,
+        )
+    };
+    assert!(observations_hold());
+    std::fs::remove_file(&generated).unwrap();
+    std::fs::create_dir(&generated).unwrap();
+    std::fs::write(generated.join("module.modulemap"), "module Shared {}").unwrap();
+    assert!(!observations_hold());
 }
 
 #[test]
@@ -3207,6 +3745,187 @@ result = repr([app["srcs"], _package_relative(target, app["attrs"]["info_plist"]
     );
 }
 
+const UNGROUPED_SOURCE_ROOT_PBXPROJ: &str = r#"{
+        "rootObject": "PROJECT",
+        "objects": {
+            "PROJECT": {"isa": "PBXProject", "mainGroup": "MAIN", "buildConfigurationList": "CONFIGS", "targets": ["DEMO", "OTHER", "ASSETS"]},
+            "MAIN": {"isa": "PBXGroup", "sourceTree": "<group>", "children": ["GROUPED"]},
+            "GROUPED": {"isa": "PBXGroup", "sourceTree": "<group>", "path": "Grouped", "children": ["ORDINARY", "GROUPED_ROOT", "PUBLIC_HEADER"]},
+            "ORDINARY": {"isa": "PBXFileReference", "sourceTree": "<group>", "path": "ordinary.c"},
+            "GROUPED_ROOT": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "grouped_root.c"},
+            "DETACHED": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "Ignored/../detached.c"},
+            "DETACHED_ALIAS": {"isa": "PBXFileReference", "sourceTree": "SRCROOT", "path": "alias.c"},
+            "VARIABLE_ROOT": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "$(PROJECT_DIR)/../Sibling/a.c", "explicitFileType": "sourcecode.c.objc"},
+            "GENERATED": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "$(GEN_DIR)/Generated.c"},
+            "GENERATED_DOT": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "$(DOT_DIR)/Demo/FromDot.c"},
+            "GENERATED_LITERAL": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": ".struo/out/Demo/Generated.swift"},
+            "COMPOSED": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "$(SRCROOT)/$(DOT_DIR)/Composed.c"},
+            "SKIP_SOURCE": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "Sources/Skip.c"},
+            "KEEP_SOURCE": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "Sources/Keep.c"},
+            "GROUP_FALLBACK": {"isa": "PBXFileReference", "sourceTree": "<group>", "path": "unanchored.c"},
+            "MAC_HEADER": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "$(SRCROOT)/Mac/Flags.h"},
+            "PRIVATE_HEADER": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "Grouped/Shadow.h"},
+            "PUBLIC_HEADER": {"isa": "PBXFileReference", "sourceTree": "<group>", "path": "Shadow.h"},
+            "ARCHIVE": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "Vendor/libFoo.a"},
+            "IOS_HEADER": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "Extra/Flags.h"},
+            "EXTERNAL": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "$(SRCROOT)/../../Shared/icon.png"},
+            "EXCLUDED": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "$(SRCROOT)/Assets/Skip.bundle"},
+            "REENTERED": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "$(ASSET_DIR)/icon.png"},
+            "LINKED": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "/workspace/nested/Link/../Foo.bundle"},
+            "CATALOG": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "$(CATALOG_PATH)"},
+            "ICON": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "AppIcon.icon"},
+            "FOLDER": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "$(PAYLOAD)", "explicitFileType": "folder"},
+            "ORDINARY_BUILD": {"isa": "PBXBuildFile", "fileRef": "ORDINARY"},
+            "DETACHED_BUILD": {"isa": "PBXBuildFile", "fileRef": "DETACHED"},
+            "GROUPED_ROOT_BUILD": {"isa": "PBXBuildFile", "fileRef": "GROUPED_ROOT"},
+            "DETACHED_ALIAS_BUILD": {"isa": "PBXBuildFile", "fileRef": "DETACHED_ALIAS"},
+            "VARIABLE_BUILD": {"isa": "PBXBuildFile", "fileRef": "VARIABLE_ROOT", "settings": {"COMPILER_FLAGS": "-DLOCAL"}},
+            "GENERATED_BUILD": {"isa": "PBXBuildFile", "fileRef": "GENERATED"},
+            "GENERATED_DOT_BUILD": {"isa": "PBXBuildFile", "fileRef": "GENERATED_DOT"},
+            "GENERATED_LITERAL_BUILD": {"isa": "PBXBuildFile", "fileRef": "GENERATED_LITERAL"},
+            "COMPOSED_BUILD": {"isa": "PBXBuildFile", "fileRef": "COMPOSED"},
+            "SKIP_SOURCE_BUILD": {"isa": "PBXBuildFile", "fileRef": "SKIP_SOURCE"},
+            "KEEP_SOURCE_BUILD": {"isa": "PBXBuildFile", "fileRef": "KEEP_SOURCE"},
+            "FALLBACK_BUILD": {"isa": "PBXBuildFile", "fileRef": "GROUP_FALLBACK"},
+            "MAC_HEADER_BUILD": {"isa": "PBXBuildFile", "fileRef": "MAC_HEADER", "platformFilters": ["macos"]},
+            "PRIVATE_HEADER_BUILD": {"isa": "PBXBuildFile", "fileRef": "PRIVATE_HEADER", "settings": {"ATTRIBUTES": ["Private"]}},
+            "PUBLIC_HEADER_BUILD": {"isa": "PBXBuildFile", "fileRef": "PUBLIC_HEADER", "settings": {"ATTRIBUTES": ["Public"]}},
+            "ARCHIVE_BUILD": {"isa": "PBXBuildFile", "fileRef": "ARCHIVE"},
+            "IOS_HEADER_BUILD": {"isa": "PBXBuildFile", "fileRef": "IOS_HEADER", "platformFilters": ["ios"]},
+            "EXTERNAL_BUILD": {"isa": "PBXBuildFile", "fileRef": "EXTERNAL"},
+            "EXCLUDED_BUILD": {"isa": "PBXBuildFile", "fileRef": "EXCLUDED"},
+            "REENTERED_BUILD": {"isa": "PBXBuildFile", "fileRef": "REENTERED"},
+            "LINKED_BUILD": {"isa": "PBXBuildFile", "fileRef": "LINKED"},
+            "CATALOG_BUILD": {"isa": "PBXBuildFile", "fileRef": "CATALOG"},
+            "ICON_BUILD": {"isa": "PBXBuildFile", "fileRef": "ICON"},
+            "FOLDER_BUILD": {"isa": "PBXBuildFile", "fileRef": "FOLDER"},
+            "GENERATOR": {"isa": "PBXShellScriptBuildPhase", "shellScript": "generate", "outputPaths": ["$(DERIVED_FILE_DIR)/Generated.swift", "$(SRCROOT)/$(DOT_DIR)/Composed.c"]},
+            "SOURCES": {"isa": "PBXSourcesBuildPhase", "files": ["DETACHED_BUILD", "ORDINARY_BUILD", "GROUPED_ROOT_BUILD", "DETACHED_ALIAS_BUILD", "VARIABLE_BUILD", "GENERATED_BUILD", "GENERATED_DOT_BUILD", "GENERATED_LITERAL_BUILD", "COMPOSED_BUILD", "FALLBACK_BUILD", "SKIP_SOURCE_BUILD", "KEEP_SOURCE_BUILD"]},
+            "OTHER_SOURCES": {"isa": "PBXSourcesBuildPhase", "files": ["ORDINARY_BUILD"]},
+            "HEADERS": {"isa": "PBXHeadersBuildPhase", "files": ["IOS_HEADER_BUILD", "MAC_HEADER_BUILD", "PRIVATE_HEADER_BUILD", "PUBLIC_HEADER_BUILD"]},
+            "FRAMEWORKS": {"isa": "PBXFrameworksBuildPhase", "files": ["ARCHIVE_BUILD"]},
+            "RESOURCES": {"isa": "PBXResourcesBuildPhase", "files": ["EXTERNAL_BUILD", "EXCLUDED_BUILD", "REENTERED_BUILD", "LINKED_BUILD", "CATALOG_BUILD", "ICON_BUILD", "FOLDER_BUILD"]},
+            "CONFIGS": {"isa": "XCConfigurationList", "buildConfigurations": ["DEBUG"], "defaultConfigurationName": "Debug"},
+            "DEBUG": {"isa": "XCBuildConfiguration", "name": "Debug", "buildSettings": {"SDKROOT": "macosx", "GEN_DIR": "$(DERIVED_FILE_DIR)", "DOT_DIR": "./.struo/out", "ASSET_DIR": "/workspace/nested/../../workspace/Assets", "CATALOG_PATH": "$(SRCROOT)/Assets.xcassets", "PAYLOAD": "$(SRCROOT)/Payload.xcassets", "EXCLUDED_SOURCE_FILE_NAMES": "nested/Assets/Skip.bundle Assets/icon.png Sources/Skip.c Keep.c nested/Grouped/Shadow.h", "INCLUDED_SOURCE_FILE_NAMES": "Sources/Keep.c"}},
+            "DEMO": {"isa": "PBXNativeTarget", "name": "Demo", "productType": "com.apple.product-type.library.static", "buildConfigurationList": "CONFIGS", "buildPhases": ["GENERATOR", "SOURCES", "HEADERS", "FRAMEWORKS"]},
+            "OTHER": {"isa": "PBXNativeTarget", "name": "Other", "productType": "com.apple.product-type.library.static", "buildConfigurationList": "CONFIGS", "buildPhases": ["OTHER_SOURCES"]},
+            "ASSETS": {"isa": "PBXNativeTarget", "name": "Assets", "productType": "com.apple.product-type.bundle", "buildConfigurationList": "CONFIGS", "buildPhases": ["RESOURCES"]}
+        }
+    }"#;
+
+#[test]
+fn xcode_resolves_ungrouped_source_root_build_files() {
+    let prelude = xcode_prelude_source();
+    let source = format!(
+        r#"{prelude}
+project = json_decode({UNGROUPED_SOURCE_ROOT_PBXPROJ:?})
+def workspace_root():
+    return "/workspace"
+def host_which(name):
+    return name
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    if argv == ["plutil", "-convert", "json", "-o", "-", "/workspace/nested/Demo.xcodeproj/project.pbxproj"]:
+        return _json_encode(project)
+    if argv == ["xcrun", "--sdk", "macosx", "--show-sdk-path"]:
+        return "/SDK"
+    if argv == ["xcrun", "xcodebuild", "-version"]:
+        return "Xcode 16.0"
+    fail("unexpected host command: " + repr(argv))
+def host_path_exists(path):
+    return path == "/workspace/nested/Link/../Foo.bundle"
+def host_file_exists(path):
+    return path in ["/workspace/Vendor/libFoo.a", "/workspace/nested/Vendor/libFoo.a"]
+def host_path_canonicalize(path):
+    if path == "/workspace/nested/Link/../Foo.bundle":
+        return "/workspace/real/Foo.bundle"
+    return path
+ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "nested/Demo.xcodeproj"}}}}
+specs = {{spec["name"]: spec for spec in _xcode_workspace_resolver(ctx)["targets"]}}
+demo = specs["Demo"]
+attrs = demo["attrs"]
+flags = {{path: json_decode(value) for path, value in attrs["per_source_clang_flags"].items()}}
+generated = json_decode(attrs["prebuild_actions"][0])["outputs"]
+bundle = specs["Assets"]["attrs"]
+project["objects"]["PROJECT"]["targets"] = ["ASSETS"]
+project["objects"]["RESOURCES"]["files"] = ["CATALOG_BUILD"]
+project["objects"]["DEBUG"]["buildSettings"].update({{"SRCROOT": "/", "CATALOG_PATH": "workspace/Shared/Assets.xcassets"}})
+overridden = _xcode_workspace_resolver(ctx)["targets"][0]["attrs"]["resources"]
+result = repr([sorted(demo["srcs"]), sorted(attrs["private_headers"]), sorted(attrs["private_header_dirs"]), flags, attrs["per_source_language"], specs["Other"]["attrs"]["private_header_dirs"], sorted(bundle["resources"]), attrs.get("exported_headers"), attrs["linkopts"], generated, bundle["structured_resources"], overridden])
+"#
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[[".struo/out/Demo/FromDot.c", ".struo/out/Demo/Generated.c", ".struo/out/Demo/Generated.swift", "Sibling/a.c", "nested/.struo/out/Composed.c", "nested/Grouped/ordinary.c", "nested/Sources/Keep.c", "nested/alias.c", "nested/detached.c", "nested/grouped_root.c", "unanchored.c"], ["nested/Grouped/Shadow.h", "nested/Mac/Flags.h"], [".struo/out/Demo", "Sibling", "nested", "nested/.struo/out", "nested/Grouped", "nested/Mac", "nested/Sources"], {"Sibling/a.c": ["-DLOCAL"]}, {"Sibling/a.c": "objective-c"}, ["nested/Grouped"], ["../Shared/icon.png", "nested/Assets.xcassets", "nested/Payload.xcassets", "real/Foo.bundle"], None, ["Vendor/libFoo.a"], [".struo/out/Demo/Generated.swift", "nested/.struo/out/Composed.c"], ["nested/Payload.xcassets"], ["Shared/Assets.xcassets"]]"#
+    );
+}
+
+#[test]
+fn xcode_detached_external_resources_keep_legacy_package_relative_lookup() {
+    let root = TempDir::new().unwrap();
+    let workspace = root.path().join("repo");
+    let index = workspace.join("App/Demo.xcworkspace");
+    std::fs::create_dir_all(&index).unwrap();
+    std::fs::write(
+        index.join("contents.xcworkspacedata"),
+        format!(
+            "<Workspace>\n<FileRef location=\"absolute:{}/App/Demo.xcodeproj\"/>\n</Workspace>\n",
+            workspace.display()
+        ),
+    )
+    .unwrap();
+    for (dir, contents) in [
+        (root.path().join("Shared"), "external"),
+        (workspace.join("Shared"), "in-workspace"),
+    ] {
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("icon.png"), contents).unwrap();
+    }
+    let pbxproj = serde_json::json!({
+        "rootObject": "PROJECT",
+        "objects": {
+            "PROJECT": {"isa": "PBXProject", "buildConfigurationList": "CONFIGS", "targets": ["BUNDLE"]},
+            "BUNDLE": {"isa": "PBXNativeTarget", "name": "Assets", "productType": "com.apple.product-type.bundle", "buildConfigurationList": "CONFIGS", "buildPhases": ["RESOURCES"]},
+            "CONFIGS": {"isa": "XCConfigurationList", "buildConfigurations": ["DEBUG"], "defaultConfigurationName": "Debug"},
+            "DEBUG": {"isa": "XCBuildConfiguration", "name": "Debug", "buildSettings": {"SDKROOT": "macosx"}},
+            "RESOURCES": {"isa": "PBXResourcesBuildPhase", "files": ["BUILD_FILE"]},
+            "BUILD_FILE": {"isa": "PBXBuildFile", "fileRef": "ICON"},
+            "ICON": {"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "../../Shared/icon.png"},
+        },
+    })
+    .to_string();
+    let project = workspace.join("App/Demo.xcodeproj");
+    std::fs::create_dir_all(&project).unwrap();
+    std::fs::write(project.join("project.pbxproj"), &pbxproj).unwrap();
+    let prelude = xcode_prelude_source();
+    let source = format!(
+        r#"{prelude}
+def host_which(name):
+    return name
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    if argv == ["plutil", "-convert", "json", "-o", "-", workspace_root() + "/App/Demo.xcodeproj/project.pbxproj"]:
+        return {pbxproj:?}
+    if argv == ["xcrun", "--sdk", "macosx", "--show-sdk-path"]:
+        return "/SDK"
+    if argv == ["xcrun", "xcodebuild", "-version"]:
+        return "Xcode 16.0"
+    fail("unexpected host command: " + repr(argv))
+def resolve(project):
+    ctx = {{"label": {{"package": "App", "name": "xcode", "id": "App/xcode"}}, "attr": {{"project": project}}}}
+    bundle = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "Assets"][0]
+    resources = bundle["attrs"]["resources"]
+    return [resources, [host_file_read(_apple_workspace_absolute(_apple_resource_path(ctx, path))) for path in resources if path]]
+result = repr([resolve("Demo.xcodeproj"), resolve("Demo.xcworkspace")])
+"#
+    );
+    let (_, result) = with_active_store(store_for(&workspace, ""), || {
+        eval_prelude_source_to_repr(source)
+    });
+    assert_eq!(
+        result.unwrap(),
+        r#"[[["../../Shared/icon.png"], ["external"]], [["../../Shared/icon.png"], ["external"]]]"#
+    );
+}
+
 #[test]
 fn xcode_remote_package_header_search_paths_follow_srcroot() {
     let project_dir = "app/Tuist/.build/tuist-derived/Projects/CLib";
@@ -3274,6 +3993,250 @@ result = _json_encode([lib["srcs"], lib["attrs"]["clang_flags"], lib["attrs"]["p
             "SRCROOT = {srcroot:?}"
         );
     }
+}
+
+fn xcode_setting_path_fixture(
+    product_type: &str,
+    settings: serde_json::Value,
+    script_phase: Option<serde_json::Value>,
+    observation: &str,
+) -> String {
+    let mut objects = native_target("APP", "ReproApp", product_type, &[], &[]);
+    let debug = objects["APP_DEBUG"]["buildSettings"]
+        .as_object_mut()
+        .unwrap();
+    debug.insert("SDKROOT".into(), "macosx".into());
+    let serde_json::Value::Object(settings) = settings else {
+        unreachable!("fixture settings must be an object");
+    };
+    debug.extend(settings);
+    objects.insert(
+        "ROOT".into(),
+        serde_json::json!({"isa": "PBXProject", "targets": ["APP"]}),
+    );
+    if let Some(script_phase) = script_phase {
+        objects.insert("STAMP".into(), script_phase);
+        objects["APP"]["buildPhases"] = serde_json::json!(["STAMP", "APP_SOURCES"]);
+    }
+    let pbxproj = serde_json::json!({"rootObject": "ROOT", "objects": objects}).to_string();
+    let source = package_source(&format!(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_command(argv, env = None, **kwargs):
+    if argv[0] == "plutil":
+        return {pbxproj:?}
+    return "/sdk" if argv[-1] == "--show-sdk-path" else ""
+def host_which(name):
+    return name
+def host_file_exists(path):
+    return path == "/repo/app/ReproApp.swift"
+ctx = {{"label": {{"package": "app", "name": "xcode", "id": "app/xcode"}}, "attr": {{"project": "Repro.xcodeproj"}}}}
+attrs = _xcode_workspace_resolver(ctx)["targets"][0]["attrs"]
+def bridging_header():
+    path = attrs.get("bridging_header")
+    return _package_relative(ctx, path) if path else None
+result = repr({observation})
+"#,
+    ));
+    eval_prelude_source_to_repr(source).unwrap()
+}
+
+fn xcode_application_setting_path_fixture(
+    settings: serde_json::Value,
+    observation: &str,
+) -> String {
+    xcode_setting_path_fixture(
+        "com.apple.product-type.application",
+        settings,
+        None,
+        observation,
+    )
+}
+
+#[test]
+fn xcode_header_search_paths_require_a_resolved_srcroot() {
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "SRCROOT": "$(UNSET$(OPERATOR))",
+                "OPERATOR": ":default=Generated",
+                "HEADER_SEARCH_PATHS": ["$(SRCROOT)/include", "LocalHeaders"],
+            }),
+            "attrs.get(\"clang_flags\")",
+        ),
+        r#"["-I", "app/LocalHeaders"]"#
+    );
+}
+
+#[test]
+fn xcode_bridging_header_requires_a_resolved_wrapper_name() {
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "PRODUCT_NAME": "Real$(UNSET$(OPERATOR))",
+                "OPERATOR": ":default=Generated",
+                "SWIFT_OBJC_BRIDGING_HEADER": "$(WRAPPER_NAME)/Bridge.h",
+            }),
+            "bridging_header()",
+        ),
+        "None"
+    );
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "PRODUCT_NAME": "Real$(DOLLAR)(UNSET:default=Generated)",
+                "DOLLAR": "$",
+                "SWIFT_OBJC_BRIDGING_HEADER": "$(WRAPPER_NAME)/Bridge.h",
+            }),
+            "bridging_header()",
+        ),
+        "None"
+    );
+}
+
+#[test]
+fn xcode_product_paths_use_the_same_resolved_product_as_the_target() {
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "PRODUCT_NAME": "$(PRODUCT_$(FLAG:default=NO))",
+                "PRODUCT_NO": "Real",
+                "SRCROOT": "$(PRODUCT_NAME)",
+                "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/$(WRAPPER_NAME)/Bridge.h",
+            }),
+            "[attrs[\"product_name\"], bridging_header()]",
+        ),
+        r#"["Real", "app/Real/Real.app/Bridge.h"]"#
+    );
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "PRODUCT_NAME": "$(BRAND:$(MODIFIER))", "BRAND": "Real",
+                "MODIFIER": "$(PRODUCT_NAME)", "SRCROOT": "$(PRODUCT_NAME)/Sources",
+                "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/Bridge.h",
+            }),
+            "[attrs[\"product_name\"], bridging_header()]",
+        ),
+        r#"["Real", "app/Real/Sources/Bridge.h"]"#
+    );
+}
+
+#[test]
+fn xcode_does_not_accept_a_partial_script_path_contract_for_caching() {
+    assert_eq!(
+        xcode_setting_path_fixture(
+            "com.apple.product-type.application",
+            serde_json::json!({"PRODUCT_NAME": "$(BRAND)", "BRAND": "Real$(DOLLAR)(CHANNEL:default=Debug)", "DOLLAR": "$"}),
+            Some(serde_json::json!({
+                "isa": "PBXShellScriptBuildPhase", "shellScript": "touch \"$SCRIPT_OUTPUT_FILE_0\"",
+                "inputPaths": ["$(PROJECT_DIR)/seed"],
+                "outputPaths": ["$(WRAPPER_NAME)/config", "$(DERIVED_FILE_DIR)/stamp"],
+            })),
+            "[json_decode(attrs[\"prebuild_actions\"][0])[name] for name in [\"cacheable\", \"unresolved_paths\"]]",
+        ),
+        r#"[False, ["$(WRAPPER_NAME)/config"]]"#
+    );
+}
+
+#[test]
+fn xcode_mutual_product_name_and_srcroot_references() {
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "PRODUCT_NAME": "$(SRCROOT)",
+                "SRCROOT": "$(PRODUCT_NAME)",
+                "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/Bridge.h",
+            }),
+            "[attrs[\"product_name\"], bridging_header()]",
+        ),
+        r#"["app/ReproApp", "app/ReproApp/Bridge.h"]"#
+    );
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "PRODUCT_NAME": "$(SRCROOT:c99extidentifier)",
+                "SRCROOT": "$(PRODUCT_MODULE_NAME)/Nested",
+                "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/Bridge.h",
+            }),
+            "[attrs[\"product_name\"], bridging_header()]",
+        ),
+        r#"["app_ReproApp_Nested", "app/ReproApp/Nested/Bridge.h"]"#
+    );
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "PRODUCT_NAME": "$(EXECUTABLE_PATH:rfc1034identifier)",
+                "SWIFT_OBJC_BRIDGING_HEADER": "$(WRAPPER_NAME)/Bridge.h",
+            }),
+            "[attrs[\"product_name\"], bridging_header()]",
+        ),
+        r#"["ReproApp.app-Contents-MacOS-ReproApp", "app/ReproApp.app-Contents-MacOS-ReproApp.app/Bridge.h"]"#
+    );
+}
+
+#[test]
+fn xcode_does_not_reparse_a_rendered_swift_module_name_as_a_header_expression() {
+    assert_eq!(
+        xcode_setting_path_fixture(
+            "com.apple.product-type.framework",
+            serde_json::json!({
+                "SWIFT_MODULE_NAME": "Core$(DOLLAR)(CHANNEL:default=Debug)",
+                "DOLLAR": "$",
+            }),
+            None,
+            "attrs.get(\"swift_objc_header_name\")",
+        ),
+        r#""""#
+    );
+}
+
+#[test]
+fn xcode_self_referencing_srcroot() {
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "SRCROOT": "$(SRCROOT)/Nested",
+                "SWIFT_OBJC_BRIDGING_HEADER": "$(SRCROOT)/Bridge.h",
+            }),
+            "bridging_header()",
+        ),
+        r#""app/Nested/Bridge.h""#
+    );
+}
+
+#[test]
+fn xcode_product_name_uses_the_resolved_srcroot() {
+    assert_eq!(
+        xcode_application_setting_path_fixture(
+            serde_json::json!({
+                "PRODUCT_NAME": "$(SRCROOT$(IDENTIFIER_MODIFIER))",
+                "IDENTIFIER_MODIFIER": ":c99extidentifier",
+                "SRCROOT": "Nested",
+            }),
+            "attrs[\"product_name\"]",
+        ),
+        r#""app_Nested""#
+    );
+}
+
+#[test]
+fn xcode_tool_script_output_uses_authored_executable_folder_path() {
+    assert_eq!(
+        xcode_setting_path_fixture(
+            "com.apple.product-type.tool",
+            serde_json::json!({
+                "EXECUTABLE_FOLDER_PATH": "$(TARGET_BUILD_DIR)/Generated",
+            }),
+            Some(serde_json::json!({
+                "isa": "PBXShellScriptBuildPhase",
+                "shellScript": "touch \"$SCRIPT_OUTPUT_FILE_0\"",
+                "outputPaths": ["$(EXECUTABLE_FOLDER_PATH)/stamp.txt"],
+            })),
+            "json_decode(attrs[\"prebuild_actions\"][0])[\"outputs\"]",
+        ),
+        r#"[".struo/out/app/ReproApp/Generated/stamp.txt"]"#
+    );
 }
 
 #[test]

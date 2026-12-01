@@ -67,11 +67,13 @@ def _nx_env_with_path(env, node, cwd = ".", host_path = False):
     return merged
 
 _NX_GRAPH_OUTPUT = ".nx/struo-workspace-graph.json"
+_NX_OUTPUT_TOKEN_NAMES = ["options", "project", "projectName", "projectRoot"]
 
 _NX_PROJECT_GRAPH = """
 const fs = require('node:fs');
 const path = require('node:path');
 const nxPath = fs.realpathSync(process.argv[1]);
+const outputTokenNames = JSON.parse(process.argv[3]);
 const nxRequire = require('node:module').createRequire(nxPath);
 const dotenvLoader = path.join(path.dirname(nxPath), '../src/utils/dotenv.js');
 if (fs.existsSync(dotenvLoader)) {
@@ -84,7 +86,22 @@ if (fs.existsSync(dotenvLoader)) {
 nxRequire('../src/project-graph/project-graph').createProjectGraphAsync({ exitOnError: true }).then(graph => {
   fs.mkdirSync(path.dirname(process.argv[2]), { recursive: true });
   const { readNxJson } = nxRequire('../src/config/nx-json');
-  fs.writeFileSync(process.argv[2], JSON.stringify({ graph, namedInputs: readNxJson(process.cwd())?.namedInputs ?? {} }));
+  const resolvedOutputs = Object.create(null);
+  let getOutputs;
+  for (const [project, node] of Object.entries(graph.nodes)) {
+    for (const [target, config] of Object.entries(node.data.targets ?? {})) {
+      if (!config.outputs?.some(output => typeof output === 'string' && output.includes('??') &&
+        output.split('{').slice(1).some(part => {
+          const [head, ...fallbacks] = part.split('}', 1)[0].split('??');
+          return fallbacks.length && outputTokenNames.includes(head.trim().split('.', 1)[0]);
+        }))) continue;
+      getOutputs ??= nxRequire('../src/tasks-runner/utils').getOutputsForTargetAndConfiguration;
+      (resolvedOutputs[project] ??= Object.create(null))[target] = getOutputs(
+        { project, target, configuration: config.defaultConfiguration }, {}, node,
+      );
+    }
+  }
+  fs.writeFileSync(process.argv[2], JSON.stringify({ graph, namedInputs: readNxJson(process.cwd())?.namedInputs ?? {}, resolvedOutputs }));
   // Nx plugin workers can keep the graph process alive after it completes.
   process.exit(0);
 }).catch(error => { console.error(error); process.exit(1); });
@@ -102,7 +119,7 @@ def _nx_load_graph(ctx):
     node = _nx_node(ctx)
     nx_binary = _nx_binary(ctx)
     # The display graph prunes external nodes needed by plugin executors.
-    argv = [node, "-e", _NX_PROJECT_GRAPH, nx_binary, _NX_GRAPH_OUTPUT]
+    argv = [node, "-e", _NX_PROJECT_GRAPH, nx_binary, _NX_GRAPH_OUTPUT, _json_encode(_NX_OUTPUT_TOKEN_NAMES)]
     host_command(
         argv,
         env = _nx_env_with_path(_nx_env(), node, host_path = True),
@@ -353,6 +370,7 @@ def _nx_workspace_resolver(ctx):
     graph_root = _nx_load_graph(ctx)
     graph = graph_root.get("graph") or graph_root
     nodes = graph.get("nodes") or {}
+    resolved_outputs = graph_root.get("resolvedOutputs") or {}
     project_dependencies = _nx_project_dependencies(graph_root)
     graph_file = _nx_attr(ctx, "graph_file", "")
     global_inputs = ["nx.json", "package-lock.json", "pnpm-lock.yaml", "pnpm-workspace.yaml", "yarn.lock", "bun.lock", "bun.lockb", "tsconfig.json", "tsconfig.base.json", "struo.toml", "**/package.json", "**/project.json"] + ([graph_file] if graph_file else [])
@@ -376,15 +394,23 @@ def _nx_workspace_resolver(ctx):
         data = node_entry.get("data") or {}
         project_root = data.get("root") or ""
         node_type = node_entry.get("type") or ""
+        project_outputs = resolved_outputs.get(project_name) or {}
         for task_name, task_config in (data.get("targets") or {}).items():
             deps = _nx_dependencies_for_target(project_name, task_name, data, project_dependencies, nodes)
-            outputs = []
             options = dict(task_config.get("options") or {})
             options.update((task_config.get("configurations") or {}).get(task_config.get("defaultConfiguration")) or {})
-            for template in task_config.get("outputs") or []:
-                expanded = _nx_expand_output(project_root, project_name, template, options)
-                if expanded and "{" not in expanded:
-                    outputs.append(expanded)
+            outputs = project_outputs.get(task_name)
+            if outputs == None:
+                outputs = []
+                for template in task_config.get("outputs") or []:
+                    if graph_file and "??" in template and any([
+                        "??" in body and body.split("??")[0].strip().split(".")[0] in _NX_OUTPUT_TOKEN_NAMES
+                        for body in [segment.split("}")[0] for segment in template.split("{")[1:]]
+                    ]):
+                        fail(project_name + ":" + task_name + ": resolve Nx output fallbacks before saving a graph snapshot: " + template)
+                    expanded = _nx_expand_output(project_root, project_name, template, options)
+                    if expanded and "{" not in expanded:
+                        outputs.append(expanded)
             workspace_outputs.extend(outputs)
             srcs = []
             if project_root:
@@ -627,6 +653,18 @@ def _nx_node_modules_state(path):
 def _nx_output_has_pattern(path):
     return any([token in path for token in ["*", "?", "{", "}", "[", "\\", "!"]])
 
+def _nx_source_glob(path):
+    if "**" not in path:
+        return path
+    parts = []
+    for component in path.split("/"):
+        if "**" in component and component != "**":
+            # Nx treats consecutive stars within a path component as one star.
+            nonempty = [part for part in component.split("*") if part]
+            component = ("*" if component.startswith("*") else "") + "*".join(nonempty) + ("*" if nonempty and component.endswith("*") else "")
+        parts.append(component)
+    return "/".join(parts)
+
 def _nx_install_output_excludes(outputs, installs):
     roots = [pattern.removeprefix("./").removesuffix("/**/*") for pattern in installs]
     if any([_nx_output_has_pattern(root) for root in roots]):
@@ -664,7 +702,7 @@ def _nx_task_impl(ctx, is_test = False):
         fail(ctx["label"]["id"] + ": nx executor `" + executor + "` has no resolved commands or executor graph")
 
     all_outputs = _nx_attr(ctx, "workspace_outputs", []) or outputs
-    generated = [output for output in all_outputs if not output.startswith("!")]
+    generated = [_nx_source_glob(output) for output in all_outputs if not output.startswith("!")]
     output_patterns = generated + [output + "/**/*" for output in generated]
     cwd = _nx_attr(ctx, "command_cwd", "") or "."
     install_patterns = _nx_attr(ctx, "dependencies", ["node_modules/**/*"])
@@ -687,7 +725,7 @@ def _nx_task_impl(ctx, is_test = False):
             exclude = output_patterns + ["node_modules/**/*", ".git/**/*", ".nx/**/*", ".struo/**/*", "dist/**/*", "tmp/**/*"],
             ignore_files = [".nxignore", ".gitignore"],
         ) +
-        _file_globs([output[1:] for output in all_outputs if output.startswith("!")]) +
+        _file_globs([_nx_source_glob(output[1:]) for output in all_outputs if output.startswith("!")]) +
         _file_globs(_nx_attr(ctx, "config", ["nx.json", "package.json", "pnpm-lock.yaml", "yarn.lock", "package-lock.json"])) +
         _file_globs(
             _unique(install_patterns),

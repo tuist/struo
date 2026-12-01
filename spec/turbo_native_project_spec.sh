@@ -113,12 +113,14 @@ Describe 'turborepo pnpm monorepo'
     # Reuse the caller's package caches; the spec isolates HOME.
     npm_config_cache="${SPEC_ORIGINAL_HOME:-$HOME}/.npm"
     export npm_config_cache
+    package_manager=$(node -p 'require(process.argv[1]).packageManager' "$WORKSPACE/package.json") || return 1
     if command -v pnpm >/dev/null 2>&1; then
       set -- pnpm
     else
-      set -- npx -y pnpm@10.19.0
+      set -- npx -y "$package_manager"
     fi
-    (cd "$WORKSPACE" && "$@" install --frozen-lockfile --store-dir "${SPEC_ORIGINAL_HOME:-$HOME}/.local/share/pnpm/store" >/dev/null 2>&1)
+    (cd "$WORKSPACE" && [ "$("$@" --version)" = "${package_manager#pnpm@}" ] &&
+      "$@" install --frozen-lockfile --store-dir "${SPEC_ORIGINAL_HOME:-$HOME}/.local/share/pnpm/store") >/dev/null 2>&1
   }
 
   # Runs in a subshell, as `Skip if` conditions do; the copied fixture and

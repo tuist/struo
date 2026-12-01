@@ -45,7 +45,10 @@ dependencies, excluding declared outputs and runtime caches. Dependency output
 snapshots are explicit action inputs, including transitive snapshots, so generated
 content changes invalidate consumers even when workspace sources are unchanged. Default
 configuration options resolve output tokens, including nested tokens such as
-`{options.outputPath.base}`.
+`{options.outputPath.base}`. For live graphs, Nx 24 resolves output fallbacks
+such as `{options.outputPath ?? dist/{projectRoot}}`. Replace
+fallback expressions with their resolved paths or patterns in an offline graph
+snapshot.
 
 Tasks named `test` are emitted as [`nx_test`](/docs/reference/prelude/nx_test)
 targets with the same attributes and both build and test capabilities, so test

@@ -370,9 +370,10 @@ def _swiftpm_native_observation(swift, environment, request):
 
 fn xcode_prelude_source() -> String {
     format!(
-        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{SWIFT_NATIVE_OBSERVATION_FIXTURE}",
+        "{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{}\n{SWIFT_NATIVE_OBSERVATION_FIXTURE}",
         apple_prelude_source(),
         include_str!("../prelude/swift_package_traits.star"),
+        include_str!("../prelude/xcode_setting_types.star"),
         include_str!("../prelude/xcode.star"),
         include_str!("../prelude/swift_package_resolution_manifests.star"),
         include_str!("../prelude/swift_package_resolution.star"),
@@ -17379,18 +17380,32 @@ objects = {{
     "FR": {{"isa": "PBXFileReference", "name": "fr", "path": "fr.lproj/Actions.intentdefinition"}},
     "BASE": {{"isa": "PBXFileReference", "name": "Base", "path": "Base.lproj/Actions.intentdefinition"}},
 }}
+target = {{"buildPhases": ["SOURCES"]}}
 files = _xcode_classic_phase_files(
     {{}},
     objects,
-    {{"buildPhases": ["SOURCES"]}},
+    target,
     {{"FR": "App/fr.lproj/Actions.intentdefinition", "BASE": "App/Base.lproj/Actions.intentdefinition"}},
 )
-result = repr(files["intent_definitions"])
+objects["BASE"].update({{"sourceTree": "SOURCE_ROOT", "path": "$(BASE_INTENT)"}})
+subs = {{"BASE_INTENT": "App/Base.lproj/Actions.intentdefinition"}}
+phase_filter = {{"subs": subs, "excluded": ["App/Base.lproj/Actions.intentdefinition"], "included": []}}
+fallback = _xcode_classic_phase_files(
+    {{}}, objects, target, {{"FR": "App/fr.lproj/Actions.intentdefinition"}},
+    subs = subs,
+    phase_filter = phase_filter,
+)
+excluded_grouped_base = _xcode_classic_phase_files(
+    {{}}, objects, target,
+    {{"FR": "App/fr.lproj/Actions.intentdefinition", "BASE": "App/Base.lproj/Actions.intentdefinition"}},
+    phase_filter = phase_filter,
+)
+result = repr([files["intent_definitions"], fallback["intent_definitions"], excluded_grouped_base["intent_definitions"]])
 "#
     );
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
-        r#"["App/Base.lproj/Actions.intentdefinition"]"#
+        r#"[["App/Base.lproj/Actions.intentdefinition"], ["App/fr.lproj/Actions.intentdefinition"], []]"#
     );
 }
 
@@ -18466,7 +18481,7 @@ fn prelude_xcode_merge_settings_resolves_inherited_lists() {
 lower = {{"OTHER_SWIFT_FLAGS": "-DA -DB", "PRODUCT_NAME": "Base"}}
 higher = {{"OTHER_SWIFT_FLAGS": "$(inherited) -DC", "PRODUCT_NAME": "Override"}}
 merged = _xcode_merge_setting_layers({{}}, [lower, higher])
-result = repr([merged["OTHER_SWIFT_FLAGS"], merged["PRODUCT_NAME"]])
+result = repr([_xcode_swift_flags(merged, {{}}), merged["PRODUCT_NAME"]])
 "#
     );
     assert_eq!(
@@ -18618,7 +18633,7 @@ def host_file_read(path):
     return ""
 
 flat = _xcode_read_xcconfig({{}}, "Base.xcconfig")["settings"]
-result = repr([list(flat.keys()), flat["PRODUCT_NAME"], flat["SWIFT_VERSION"], _xcode_setting_to_list(flat["OTHER_SWIFT_FLAGS"]), flat["FEATURE[sdk=macosx*]"]])
+result = repr([list(flat.keys()), _xcode_scalar(flat["PRODUCT_NAME"]), flat["SWIFT_VERSION"], _xcode_setting_to_list(flat["OTHER_SWIFT_FLAGS"]), _xcode_scalar(flat["FEATURE[sdk=macosx*]"])])
 "##
     );
     assert_eq!(
@@ -18650,7 +18665,7 @@ first = _xcode_read_xcconfig(ctx, "A.xcconfig")
 again = _xcode_read_xcconfig(ctx, "A.xcconfig")
 other_root = _xcode_read_xcconfig(ctx, "B.xcconfig")
 fresh = _xcode_read_xcconfig({{"_xcconfig_cache": {{}}}}, "A.xcconfig")
-result = repr([first["settings"]["VALUE"], again["settings"]["VALUE"], other_root["settings"]["VALUE"], fresh["settings"]["VALUE"], reads])
+result = repr([_xcode_scalar(config["settings"]["VALUE"]) for config in [first, again, other_root, fresh]] + [reads])
 "##
     );
     assert_eq!(
@@ -19338,6 +19353,85 @@ result = repr([
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
         r#"["XCFramework_Dependency_Module", None]"#
+    );
+}
+
+#[test]
+fn prelude_xcode_reads_module_names_from_the_selected_xcframework_slice() {
+    let prelude = xcode_prelude_source();
+    let source = format!(
+        r#"{prelude}
+def workspace_root():
+    return "/workspace"
+
+def host_file_sha256(path):
+    return "digest"
+
+def host_file_exists(path):
+    if "IncompatibleSwiftWrapper" in path:
+        return path.endswith("Info.plist") or path.endswith("Binary.swiftmodule/x86_64-apple-macos.swiftinterface")
+    if path.endswith("Shared.map") or path.endswith("é.map") or path.endswith("a" + chr(27) + "b.map"):
+        return "Delegated" in path or "Cycle" in path or "WrongDeclaration" in path
+    return path.endswith("Info.plist") or path.endswith("/Headers/module.modulemap") or path.endswith("/Unused/module.modulemap") or path.endswith("Binary.swiftmodule/arm64-apple-macos.swiftinterface")
+
+def host_path_exists(path):
+    return path.endswith("/macos-arm64")
+
+def host_which(name):
+    return name
+
+def host_read_dir(path):
+    return []
+
+def host_command(argv):
+    if argv[0] == "plutil":
+        if "WrongVariant" in argv[-1]:
+            return '{{"AvailableLibraries": [{{"LibraryIdentifier": "macos-arm64", "LibraryPath": "libBinary.a", "HeadersPath": "Headers", "SupportedPlatform": "macos", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64"]}}]}}'
+        library = "Binary.framework" if "SwiftWrapper" in argv[-1] else "libBinary.a"
+        return '{{"AvailableLibraries": [{{"LibraryIdentifier": "macos-x86_64", "LibraryPath": "Wrong.framework", "SupportedPlatform": "macos", "SupportedArchitectures": ["x86_64"]}}, {{"LibraryIdentifier": "macos-arm64", "LibraryPath": "' + library + '", "HeadersPath": "Headers", "SupportedPlatform": "macos", "SupportedArchitectures": ["arm64"]}}]}}'
+    if argv[0] == "find" and argv[2].endswith("/macos-arm64"):
+        root = argv[2]
+        return "\n".join([root, root + "/Headers", root + "/Headers/module.modulemap", root + "/Unused", root + "/Unused/module.modulemap"])
+    fail("unexpected host command: " + str(argv))
+
+def host_file_read(path):
+    if path.endswith("Shared.map") or path.endswith("é.map") or path.endswith("a" + chr(27) + "b.map"):
+        if "Cycle" in path:
+            return 'extern module Shared "module.modulemap"'
+        if "WrongDeclaration" in path:
+            return 'module Other {{ header "value.h" export * }}'
+        return 'extern module Shared "module.modulemap"\nmodule Shared {{ header "value.h" export * }}'
+    if path.endswith("/macos-arm64/Headers/module.modulemap"):
+        if "HexDelegated" in path:
+            return 'extern module Shared "\\x53hared.map"'
+        if "OctalDelegated" in path:
+            return 'extern module Shared "\\123hared.map"'
+        if "UcnDelegated" in path:
+            return 'extern module Shared "\\u00e9.map"'
+        if "LongUniversalDelegated" in path:
+            return 'extern module Shared "\\U000000e9.map"'
+        if "CrlfDelegated" in path:
+            return 'extern module Shared "Sha' + chr(92) + chr(13) + chr(10) + 'red.map"'
+        if "BareCrDelegated" in path:
+            return 'extern module Shared "Sha' + chr(92) + chr(13) + 'red.map"'
+        if "CapsEscapeDelegated" in path:
+            return 'extern module Shared "a\\Eb.map"'
+        if "EscapeDelegated" in path:
+            return 'extern module Shared "a\\eb.map"'
+        if "Delegated" in path or "Missing" in path or "Cycle" in path or "WrongDeclaration" in path:
+            return 'extern module Shared "Shared.map"'
+        return "/*\nmodule Ghost {{}}\n*/\nmodule First {{ module Nested {{}} }}\nmodule Selected {{ header \"value.h\" export * }}"
+    fail("unexpected file read: " + path)
+
+result = repr([
+    _xcode_xcframework_provided_modules({{"attrs": {{"bundle": wrapper + ".xcframework", "platform": "macos", "arch": "arm64"}}}})
+    for wrapper in ["ClangWrapper", "SwiftWrapper", "WrongVariant", "IncompatibleSwiftWrapper", "Delegated", "Missing", "Cycle", "WrongDeclaration", "HexDelegated", "OctalDelegated", "UcnDelegated", "LongUniversalDelegated", "CrlfDelegated", "BareCrDelegated", "EscapeDelegated", "CapsEscapeDelegated"]
+])
+"#
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[["First", "Selected"], ["Binary"], [], [], ["Shared"], [], [], [], ["Shared"], ["Shared"], ["Shared"], ["Shared"], ["Shared"], ["Shared"], ["Shared"], ["Shared"]]"#
     );
 }
 
