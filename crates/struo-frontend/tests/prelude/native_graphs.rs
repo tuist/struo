@@ -3579,6 +3579,73 @@ fn framework_exports_a_linked_archive_that_declares_its_import_after_another_mod
 }
 
 #[test]
+fn swift_framework_imports_survive_long_unicode_block_comments() {
+    let comment = format!(
+        "/* café 🦉 {}\n/*/ nested 🐢 */\npublic import VendorUI\n*/",
+        "é🦉".repeat(4096)
+    );
+    let modulemap = "module VendorUI {}";
+    for (import, expected) in [
+        ("public import VendorUI", r#"["apple_xcframework_import"]"#),
+        ("import VendorUI", r#"["apple_xcframework_import"]"#),
+        ("private import VendorUI", "[]"),
+    ] {
+        let source = format!(
+            "let 🐢 = \"/* not a comment */\"\n{comment}\nlet note = #\"\"\"\npublic import VendorUI\n\"\"\"#\n{import}"
+        );
+        assert_eq!(
+            test_configuration_project(None, true, Some((modulemap, &source))),
+            expected,
+            "{import}"
+        );
+    }
+}
+
+#[test]
+fn swift_framework_imports_survive_long_unicode_strings() {
+    let prefix = format!(
+        r##"let hint = #"""
+{}
+public import VendorUI
+\#("🦉")
+"""#
+let pattern = /é+/
+"##,
+        "é🦉".repeat(4096)
+    );
+    for (import, expected) in [
+        (
+            "public import VendorUI // 🐢",
+            r#"["apple_xcframework_import"]"#,
+        ),
+        ("private import VendorUI // 🐢", "[]"),
+    ] {
+        let source = format!("{prefix}{import}");
+        assert_eq!(
+            test_configuration_project(None, true, Some(("module VendorUI {}", &source))),
+            expected,
+            "{import}"
+        );
+    }
+}
+
+#[test]
+fn swift_framework_imports_survive_multibyte_module_names() {
+    let source = package_source(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_file_exists(path):
+    return path == "/repo/Source.swift"
+def host_file_read(path):
+    return '/* 🦉 */ public import Café // 🐢\n@_exported import 子猫'
+result = "\n".join(_xcode_swift_imports(["Source.swift"], public_only = True))
+"#,
+    );
+    assert_eq!(eval_prelude_source_to_repr(source).unwrap(), "Café\n子猫");
+}
+
+#[test]
 fn scheme_configuration_keeps_the_declared_swift_module_instead_of_its_namesake() {
     let mut objects = serde_json::Map::new();
     objects.insert("ROOT".into(), serde_json::json!({"isa": "PBXProject", "buildConfigurationList": "CONFIGS", "targets": ["KIT", "MODELS", "SHADOW", "TESTS"], "mainGroup": "GROUP"}));

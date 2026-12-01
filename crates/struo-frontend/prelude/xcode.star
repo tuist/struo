@@ -3905,135 +3905,160 @@ def _xcode_swift_package_depends_on_macro(target, identity, target_ids, product_
     return False
 
 def _xcode_swift_bare_regex_end(source, start):
-    if start > 0 and source[start - 1] not in " \t\r\n([{=,:;" and source[start - 2:start] != "*/":
+    if start > 0 and source[start - 1] not in b" \t\r\n([{=,:;" and source[start - 2:start] != b"*/":
         return 0
-    if source[start + 1:start + 2] in ["", " ", "\t", "\n", "\r", "/", "*"]:
+    if start + 1 == len(source) or source[start + 1] in b" \t\r\n/*":
         return 0
+    slash, backslash = ord("/"), ord("\\")
+    open_class, close_class = ord("["), ord("]")
+    open_group, close_group = ord("("), ord(")")
     escaped = False
     classes = 0
     groups = 0
     trailing_space = False
     for index in range(start + 1, len(source)):
         ch = source[index]
-        if ch in "\r\n":
+        if ch in b"\r\n":
             return 0
         if escaped:
             escaped = False
             trailing_space = False
-        elif ch == "/":
-            return index + 1 if not classes and not groups and not trailing_space and source[index + 1:index + 2] not in ["/", "*"] else 0
+        elif ch == slash:
+            return index + 1 if not classes and not groups and not trailing_space and (index + 1 == len(source) or source[index + 1] not in b"/*") else 0
         else:
-            if ch == "[":
+            if ch == open_class:
                 classes += 1
-            elif ch == "]" and classes:
+            elif ch == close_class and classes:
                 classes -= 1
-            elif not classes and ch == "(":
+            elif not classes and ch == open_group:
                 groups += 1
-            elif not classes and ch == ")":
+            elif not classes and ch == close_group:
                 groups -= 1
                 if groups < 0:
                     return 0
-            escaped = ch == "\\"
-            trailing_space = ch in " \t"
+            escaped = ch == backslash
+            trailing_space = ch in b" \t"
     return 0
+
+def _xcode_swift_delimiter_suffix_matches(source, cursor, delimiter):
+    if cursor + len(delimiter) > len(source):
+        return False
+    for offset in range(1, len(delimiter)):
+        if source[cursor + offset] != delimiter[offset]:
+            return False
+    return True
 
 def _xcode_swift_import_source(source):
     if "/" not in source and '"""' not in source:
         return source
+    # Swift's delimiters are ASCII. Byte offsets avoid rescanning the prefix
+    # for every lookup, and retained spans still start and end at UTF-8 boundaries.
+    source = bytes(source)
+    length = len(source)
+    newline, slash, star, quote, hash_sign, backslash = ord("\n"), ord("/"), ord("*"), ord('"'), ord("#"), ord("\\")
+    open_group, close_group = ord("("), ord(")")
     parts = []
     start = 0
     cursor = 0
     block_depth = 0
-    closing_quote = ""
-    escape = ""
-    hashes = ""
+    line_comment = False
+    closing_quote = b""
+    escape = b""
+    hashes = 0
     interpolations = []
-    for _ in range(len(source)):
-        if cursor >= len(source):
+    for _ in range(length):
+        if cursor >= length:
             break
         ch = source[cursor]
-        pair = source[cursor:cursor + 2]
         if block_depth:
-            if pair in ["/*", "*/"]:
-                block_depth += 1 if pair == "/*" else -1
-                cursor += 2
-                if block_depth == 0 and not interpolations:
-                    start = cursor
-                continue
-            if ch == "\n":
-                parts.append(ch)
-        elif closing_quote:
-            if source.startswith(closing_quote, cursor):
-                cursor += len(closing_quote)
-                closing_quote = ""
-                if not interpolations:
-                    start = cursor
-                continue
-            if source.startswith(escape, cursor):
-                cursor += len(escape)
-                if not closing_quote.startswith("/") and source[cursor:cursor + 1] == "(":
-                    interpolations.append([closing_quote, escape, 1])
-                    closing_quote = ""
-                cursor += 1
-                continue
-            if ch == "\n":
-                parts.append(ch)
-        elif ch == "#":
-            hashes += ch
-        else:
-            regex_end = _xcode_swift_bare_regex_end(source, cursor) if ch == "/" and not hashes else 0
-            if regex_end:
-                if not interpolations:
-                    parts.extend([source[start:cursor], " "])
-                    start = regex_end
-                cursor = regex_end
-                continue
-            if ch == "/" and hashes:
-                if not interpolations:
-                    parts.extend([source[start:cursor - len(hashes)], " "])
-                closing_quote = "/" + hashes
-                escape = "\\"
-                hashes = ""
-            elif pair == "//":
-                if not interpolations:
-                    parts.append(source[start:cursor])
-                cursor = source.find("\n", cursor)
-                if cursor < 0:
-                    return "".join(parts)
+            if ch == newline:
+                parts.append("\n")
+            elif ch in b"/*" and cursor + 1 < length:
+                following = source[cursor + 1]
+                if ch == slash and following == star:
+                    block_depth += 1
+                    cursor += 2
+                    continue
+                if ch == star and following == slash:
+                    block_depth -= 1
+                    cursor += 2
+                    if block_depth == 0 and not interpolations:
+                        start = cursor
+                    continue
+        elif line_comment:
+            if ch == newline:
+                line_comment = False
                 if interpolations:
                     parts.append("\n")
                 else:
                     start = cursor
-                hashes = ""
-            elif pair == "/*":
+        elif closing_quote:
+            if ch == closing_quote[0] and _xcode_swift_delimiter_suffix_matches(source, cursor, closing_quote):
+                cursor += len(closing_quote)
+                closing_quote = b""
                 if not interpolations:
-                    parts.extend([source[start:cursor], " "])
-                block_depth = 1
-                cursor += 2
-                hashes = ""
+                    start = cursor
                 continue
-            elif ch == '"':
+            if ch == backslash and _xcode_swift_delimiter_suffix_matches(source, cursor, escape):
+                cursor += len(escape)
+                if closing_quote[0] != slash and cursor < length and source[cursor] == open_group:
+                    interpolations.append([closing_quote, escape, 1])
+                    closing_quote = b""
+                cursor += 1
+                continue
+            if ch == newline:
+                parts.append("\n")
+        elif ch == hash_sign:
+            hashes += 1
+        else:
+            if ch == slash:
+                if hashes:
+                    if not interpolations:
+                        parts.extend([str(source[start:cursor - hashes]), " "])
+                    closing_quote = b"/" + b"#" * hashes
+                    escape = b"\\"
+                else:
+                    following = source[cursor + 1] if cursor + 1 < length else 0
+                    if following == slash:
+                        if not interpolations:
+                            parts.append(str(source[start:cursor]))
+                        line_comment = True
+                    elif following == star:
+                        if not interpolations:
+                            parts.extend([str(source[start:cursor]), " "])
+                        block_depth = 1
+                        cursor += 2
+                        continue
+                    else:
+                        regex_end = _xcode_swift_bare_regex_end(source, cursor)
+                        if regex_end:
+                            if not interpolations:
+                                parts.extend([str(source[start:cursor]), " "])
+                                start = regex_end
+                            cursor = regex_end
+                            continue
+            elif ch == quote:
                 if not interpolations:
-                    parts.extend([source[start:cursor - len(hashes)], " "])
-                quote = '"""' if source.startswith('"""', cursor) else '"'
-                closing_quote = quote + hashes
-                escape = "\\" + hashes
-                cursor += len(quote)
-                hashes = ""
+                    parts.extend([str(source[start:cursor - hashes]), " "])
+                delimiter = b'"""' if source[cursor:cursor + 3] == b'"""' else b'"'
+                closing_quote = delimiter + b"#" * hashes
+                escape = b"\\" + b"#" * hashes
+                cursor += len(delimiter)
+                hashes = 0
                 continue
             elif interpolations:
-                if ch == "(":
+                if ch == open_group:
                     interpolations[-1][2] += 1
-                elif ch == ")":
+                elif ch == close_group:
                     interpolations[-1][2] -= 1
                     if interpolations[-1][2] == 0:
                         closing_quote, escape, _depth = interpolations.pop()
-                elif ch == "\n":
-                    parts.append(ch)
-            hashes = ""
+                elif ch == newline:
+                    parts.append("\n")
+            hashes = 0
         cursor += 1
-    if not block_depth and not closing_quote and not interpolations:
-        parts.append(source[start:])
+    if not block_depth and not line_comment and not closing_quote and not interpolations:
+        parts.append(str(source[start:]))
     return "".join(parts)
 
 def _xcode_swift_imports(sources, public_only = False):
