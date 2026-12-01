@@ -3647,6 +3647,108 @@ result = repr([[spec["deps"], spec["attrs"].get("exported_deps")] for spec in gr
 }
 
 #[test]
+fn xcode_linked_xcframework_displaces_only_the_consumers_inferred_package_module() {
+    let framework = "com.apple.product-type.framework";
+    let mut objects = native_target("LINKED", "Linked", framework, &[], &[]);
+    objects.extend(native_target("NEIGHBOR", "Neighbor", framework, &[], &[]));
+    objects.extend(serde_json::Map::from_iter([
+        ("ROOT".into(), serde_json::json!({"isa": "PBXProject", "buildConfigurationList": "CONFIGS", "targets": ["LINKED", "NEIGHBOR"], "mainGroup": "GROUP", "packageReferences": ["PACKAGE"]})),
+        ("CONFIGS".into(), serde_json::json!({"isa": "XCConfigurationList", "buildConfigurations": ["DEBUG"], "defaultConfigurationName": "Debug"})),
+        ("DEBUG".into(), serde_json::json!({"isa": "XCBuildConfiguration", "name": "Debug", "buildSettings": {"SDKROOT": "macosx"}})),
+        ("GROUP".into(), serde_json::json!({"isa": "PBXGroup", "sourceTree": "<group>", "children": ["LINKED_FILE", "NEIGHBOR_FILE", "BINARY"]})),
+        ("PACKAGE".into(), serde_json::json!({"isa": "XCLocalSwiftPackageReference", "relativePath": "Package"})),
+        ("BINARY".into(), serde_json::json!({"isa": "PBXFileReference", "sourceTree": "<group>", "path": "Shared.xcframework"})),
+        ("BINARY_FILE".into(), serde_json::json!({"isa": "PBXBuildFile", "fileRef": "BINARY"})),
+        ("LINK".into(), serde_json::json!({"isa": "PBXFrameworksBuildPhase", "files": ["BINARY_FILE"]})),
+        ("COPY".into(), serde_json::json!({"isa": "PBXCopyFilesBuildPhase", "files": ["BINARY_FILE"]})),
+    ]));
+    objects["LINKED"]["buildPhases"] = serde_json::json!(["LINKED_SOURCES", "LINK"]);
+    objects["NEIGHBOR"]["buildPhases"] = serde_json::json!(["NEIGHBOR_SOURCES", "COPY"]);
+    let pbxproj = serde_json::json!({"rootObject": "ROOT", "objects": objects}).to_string();
+    let source = package_source(&format!(
+        r#"
+def workspace_root():
+    return "/repo"
+slice = {{"library": "", "deferred": False}}
+def host_arch():
+    return "arm64"
+def host_which(name):
+    return name
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    if slice["deferred"]:
+        fail("deferred graph callbacks cannot run host processes: " + repr(argv))
+    if argv[-1].endswith(".xcframework/Info.plist"):
+        return _json_encode({{"AvailableLibraries": [{{"SupportedPlatform": "macos", "SupportedArchitectures": ["arm64"], "LibraryIdentifier": "macos", "LibraryPath": slice["library"], "HeadersPath": "Headers"}}]}})
+    if argv[0] == "find":
+        return "/repo/Shared.xcframework/macos/Headers/module.modulemap"
+    if argv[-1] == "--version":
+        return "Swift version 6.2"
+    return {pbxproj:?}
+def _resolve_swiftc(*args):
+    return {{"swiftc_path": "swiftc", "identity": "swift", "env": {{}}}}
+def _swiftpm_native_context(*args):
+    return {{"environment": {{}}}}
+def _swiftpm_registry_configuration_at(*args):
+    return {{}}
+def _xcode_scheme_paths(ctx):
+    return []
+def host_file_exists(path):
+    return any([path.endswith(suffix) for suffix in [".swift", ".modulemap", ".a", ".dylib", "Shared.framework/Shared", "Shared.xcframework/Info.plist"]])
+def host_path_exists(path):
+    return path == "/repo/Shared.xcframework/macos" or host_file_exists(path)
+def host_file_sha256(path):
+    return "a" * 64
+def host_file_read(path):
+    if path.endswith(".modulemap"):
+        return "framework module Shared {{}}"
+    if path.endswith("Linked.swift"):
+        return "public import Shared\n"
+    if path.endswith("Neighbor.swift"):
+        return "public import Shared\npublic import LocalShared\n"
+    return ""
+def walk_workspace_files(path):
+    return ["Package/Sources/Shared/Shared.swift", "Package/Sources/LocalShared/LocalShared.swift"]
+def resolve(module, library):
+    slice["library"] = library
+    slice["deferred"] = False
+    label = {{"package": "", "id": "xcode", "name": "xcode"}}
+    seed = _xcode_workspace_resolver({{"label": label, "attr": {{"project": "Example.xcodeproj"}}}})
+    request = [request for request in seed["deferred"] if request["implementation"] == "xcode_package_workspace_selected"][0]
+    state = request["args"]
+    pin = {{"identity": "package", "path": "Package", "manifest": {{"name": "Package", "targets": [{{"name": module, "type": "regular"}}]}}}}
+    selection = {{"status": "resolved", "pins": [pin], "traits": {{"package": []}}, "sources": {{_swiftpm_source_key(pin): {{"local": True, "path": "Package"}}}}}}
+    selected = xcode_package_workspace_selected({{"label": label, "args": state, "inputs": {{state["selection_name"]: [{{"files": {{"selection.json": _json_encode(selection)}}}}]}}}})
+    slice["deferred"] = True
+    expanded = xcode_package_workspace_lower({{"label": label, "args": selected["deferred"][0]["args"]}})
+    specs = {{"./" + spec["name"]: spec for spec in seed["targets"] + expanded["targets"]}}
+    def deps(name, field):
+        spec = specs["./" + name]
+        refs = spec["deps"] if field == "deps" else spec["attrs"].get(field) or []
+        return sorted([specs[ref]["attrs"].get("module_name") if specs[ref]["kind"] == "apple_library" else specs[ref]["kind"] for ref in refs])
+    return [deps(name, field) for name in ["Linked", "Neighbor"] for field in ["deps", "exported_deps"]] + [
+        sorted(specs["./" + state["catalog"]]["deps"]),
+        sorted([spec["attrs"]["module_name"] for spec in expanded["targets"] if spec["kind"] == "apple_library"]),
+    ]
+result = repr([resolve(module, library) for module, library in [
+    ("Shared", "Shared.framework"),
+    ("Shared", "libShared.a"),
+    ("Shared", "libShared.dylib"),
+    ("LocalShared", "libShared.dylib"),
+]])
+"#
+    ));
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        concat!(
+            r#"[[["apple_xcframework_import"], ["apple_xcframework_import"], ["Shared", "apple_xcframework_import"], ["Shared", "apple_xcframework_import"], ["./Linked", "./Neighbor"], ["Shared", "Shared"]], "#,
+            r#"[["apple_xcframework_import"], ["apple_xcframework_import"], ["Shared", "apple_xcframework_import"], ["Shared", "apple_xcframework_import"], ["./Linked", "./Neighbor"], ["Shared", "Shared"]], "#,
+            r#"[["Shared", "apple_xcframework_import"], ["Shared", "apple_xcframework_import"], ["Shared", "apple_xcframework_import"], ["Shared", "apple_xcframework_import"], ["./Linked", "./Neighbor"], ["Shared", "Shared"]], "#,
+            r#"[["apple_xcframework_import"], ["apple_xcframework_import"], ["LocalShared", "apple_xcframework_import"], ["LocalShared", "apple_xcframework_import"], ["./Linked", "./Neighbor"], ["LocalShared", "LocalShared"]]]"#
+        ),
+    );
+}
+
+#[test]
 fn xcode_settled_package_module_replaces_a_native_target_name_fallback() {
     let source = package_source(
         r#"

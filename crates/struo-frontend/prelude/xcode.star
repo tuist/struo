@@ -4642,7 +4642,7 @@ def _xcode_watch_application_dependencies(ctx, objects, target, native_by_name, 
             names.append(name)
     return names
 
-def _xcode_xcframework_dependencies(objects, target, file_paths, xcframework_names, platform):
+def _xcode_xcframework_dependencies(objects, target, file_paths, xcframework_names, platform, linked = None):
     # A prebuilt XCFramework has no PBXTargetDependency. Its ownership is
     # expressed by a build phase, including custom Copy Files phases used for
     # static XCFramework dependencies, so recover the graph edge from the
@@ -4665,6 +4665,8 @@ def _xcode_xcframework_dependencies(objects, target, file_paths, xcframework_nam
             dependency = xcframework_names.get(bundle) or xcframework_names.get(_xcode_realpath(bundle)) or ""
             if dependency and dependency not in dependencies:
                 dependencies.append(dependency)
+            if linked != None and dependency and phase["isa"] == "PBXFrameworksBuildPhase" and dependency not in linked:
+                linked.append(dependency)
     return dependencies
 
 def _xcode_xcframework_module_map(objects, file_paths, xcframework_names):
@@ -4850,7 +4852,7 @@ def _xcode_modulemap_provided_names(modulemap):
         frontier = following
     fail("external module-map references exceed 1024 levels: " + modulemap)
 
-def _xcode_xcframework_provided_modules(spec):
+def _xcode_xcframework_provided_modules(spec, require_link_input = False):
     library = _xcode_xcframework_selected_library(spec)
     if library == None:
         return []
@@ -4860,6 +4862,17 @@ def _xcode_xcframework_provided_modules(spec):
     if not library_path or any([path.startswith("/") or ".." in path.split("/") for path in [identifier, library_path, headers]]):
         return []
     slice_path = spec["attrs"]["bundle"] + "/" + identifier
+    if require_link_input:
+        # A standalone dynamic library can expose a module map without
+        # contributing a link input in the Apple graph.
+        is_framework = library_path.endswith(".framework")
+        if not is_framework and not library_path.endswith(".a"):
+            return []
+        binary_path = library.get("BinaryPath") or (library_path + "/" + _basename(library_path)[:-len(".framework")] if is_framework else library_path)
+        if binary_path.startswith("/") or ".." in binary_path.split("/") or not host_file_exists(_xcode_abs(slice_path + "/" + binary_path)):
+            return []
+        if not is_framework and binary_path != library_path and not host_file_exists(_xcode_abs(slice_path + "/" + library_path)):
+            return []
     if library_path.endswith(".framework"):
         name = _basename(library_path)[:-len(".framework")]
         modules = slice_path + "/" + library_path + "/Modules"
@@ -6434,10 +6447,10 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
         path_maps["synced_project_headers"] = _xcode_synced_project_headers(objects, path_maps, group_walk_cache)
         project_bundle = _parent_dir(project_path) if _ends_with(project_path, "/project.pbxproj") or _ends_with(project_path, "/project.xcproj") else project_path
         project_name = _basename(project_bundle)[:-len(".xcodeproj")]
-        def explicit_frameworks(target, spec):
+        def explicit_frameworks(target, spec, linked = None):
             platform = spec["attrs"].get("platform") or project["platforms"][0]
             graph = framework_graphs[platform]
-            return _xcode_xcframework_dependencies(objects, target, file_paths, graph["names"], platform)
+            return _xcode_xcframework_dependencies(objects, target, file_paths, graph["names"], platform, linked = linked)
 
         def inferred_modules(platform, frameworks, imports, source_specs):
             if not frameworks or not any([module in name_to_id for module in imports]):
@@ -6464,7 +6477,8 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
             package_platform = spec["attrs"].get("platform") or project["platforms"][0]
             package_graph = package_graphs[package_platform]
             xcframework_modules = framework_graphs[package_platform]["modules"]
-            direct_imports = explicit_frameworks(target, spec)
+            linked = []
+            direct_imports = explicit_frameworks(target, spec, linked = linked)
             if spec.get("_build_products_modulemap_flags"):
                 spec["_direct_xcframework_imports"] = direct_imports
             for dependency in direct_imports:
@@ -6478,11 +6492,17 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
                     spec["deps"] = _unique(spec["deps"] + ["./" + dep_id])
             if ctx["attr"].get("dependency_check") == "error":
                 spec["attrs"]["_declared_deps"] = list(spec["deps"])
-            imports = _xcode_swift_imports(spec["srcs"]) + _xcode_disabled_autolink_modules(spec["attrs"].get("swift_flags") or [])
-            dependency_modules = inferred_modules(package_platform, direct_imports, imports, source_specs)
+            source_imports = _xcode_swift_imports(spec["srcs"])
+            autolink_modules = _xcode_disabled_autolink_modules(spec["attrs"].get("swift_flags") or [])
+            dependency_modules = inferred_modules(package_platform, direct_imports, source_imports + autolink_modules, source_specs)
             public_modules = _xcode_swift_imports(spec["srcs"], public_only = True) if spec["kind"] == "apple_framework" else []
             public_name_fallbacks = {}
-            package_edges.append({"name": spec["name"], "scope": package_graph["scope"], "products": per_target_products[target.get("name") or ""], "imports": [module for module in dependency_modules if module not in name_to_id], "public_imports": public_modules, "public_name_fallbacks": public_name_fallbacks})
+            package_imports = [module for module in dependency_modules if module not in name_to_id]
+            package_edge = {"name": spec["name"], "scope": package_graph["scope"], "products": per_target_products[target.get("name") or ""], "imports": package_imports, "public_imports": public_modules, "public_name_fallbacks": public_name_fallbacks}
+            if linked and package_imports:
+                package_edge["linked_xcframeworks"] = linked
+                package_edge["source_imports"] = [module for module in package_imports if module in source_imports and module not in autolink_modules]
+            package_edges.append(package_edge)
             public_linked_imports = []
             if public_modules:
                 for dependency in direct_imports:
