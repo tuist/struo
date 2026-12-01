@@ -154,6 +154,63 @@ second:new,stable:found'
     The stderr should include 'reason="host path"'
   End
 
+  exercise_non_directory_host_probes() (
+    entry="$SPEC_ROOT/entry"
+    mkdir -p "$WORKSPACE/modules" || return
+    printf 'first' > "$entry" || return
+    cat > "$WORKSPACE/struo.toml" <<TOML
+[modules]
+paths = ["modules/*.star"]
+[[target]]
+name = "entries"
+kind = "host_entry"
+[target.attrs]
+entry = "$entry"
+TOML
+    cat > "$WORKSPACE/modules/entry.star" <<'STAR'
+def _entry(ctx):
+    out = declare_output("entries.txt")
+    entry = ctx["attr"]["entry"]
+    directory = "directory" if host_path_exists(entry + "/.") else "not a directory"
+    child = "present" if host_path_exists(entry + "/child") else "missing"
+    payload = host_file_read(entry) if host_file_exists(entry) else "not a file"
+    write_path(out, directory + ":" + child + ":" + payload)
+    return {"out": out}
+
+host_entry = target_kind(
+    attrs = [attr("entry", "string", required = True)],
+    capabilities = [capability("build", ["default"])],
+    impl = _entry,
+)
+STAR
+    # Let the file's metadata settle even on a whole-second filesystem.
+    sleep 3
+    export STRUO_CACHE_PROVIDER=local STRUO_CHANGE_TRACKER=1
+    export RUST_LOG=struo::commands::graph::build_receipt=debug,struo::commands::change_tracker=debug
+    struo build entries --quiet >/dev/null 2> "$SPEC_ROOT/build.log" || {
+      cat "$SPEC_ROOT/build.log" >&2
+      return 1
+    }
+    check_receipt 'unchanged file' || return
+    printf 'second' > "$entry" || return
+    check_receipt 'changed file' || return
+    rm "$entry" && mkdir "$entry" && touch "$entry/child" || return
+    check_receipt 'new directory'
+  )
+
+  It 'reuses absent non-directory probes without losing the file observation'
+    Skip if 'filesystem change tracker unavailable on this host' change_tracker_unavailable
+    When call exercise_non_directory_host_probes
+    The status should be success
+    The stdout should equal 'unchanged file: reused
+not a directory:missing:first
+changed file: rebuilt
+not a directory:missing:second
+new directory: rebuilt
+directory:present:not a file'
+    The stderr should include 'reason="host path"'
+  End
+
   exercise_resolver_host_answers() (
     mkdir -p "$WORKSPACE/modules" || return
     cat > "$WORKSPACE/struo.toml" <<'TOML'

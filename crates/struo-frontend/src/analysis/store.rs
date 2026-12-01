@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
@@ -840,7 +841,8 @@ pub(super) struct HostCache {
     last_tool_failure: Arc<Mutex<Option<HostToolFailure>>>,
     commands: Arc<SingleFlight<CommandKey, String>>,
     environment: Arc<Mutex<BTreeMap<String, Option<String>>>>,
-    paths: Arc<Mutex<BTreeSet<PathBuf>>>,
+    // Filesystem probes distinguish spellings that `Path` equality folds, such as `file/.` and `file`.
+    paths: Arc<Mutex<BTreeSet<OsString>>>,
     pub(super) receipt_observations: Arc<Mutex<ReceiptHostObservations>>,
     globs: Arc<SingleFlight<GlobKey, Arc<Vec<String>>>>,
     host_file_digests: Arc<SingleFlight<PathBuf, String>>,
@@ -1039,7 +1041,7 @@ impl HostCache {
         self.paths
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(path);
+            .insert(path.into_os_string());
     }
 
     /// Expand a glob through a per-run memo.
@@ -1107,7 +1109,7 @@ impl HostCache {
             .get_or_compute(path.to_path_buf(), hash)
     }
 
-    pub(super) fn observed_paths(&self) -> BTreeSet<PathBuf> {
+    pub(super) fn observed_paths(&self) -> BTreeSet<OsString> {
         self.paths
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)

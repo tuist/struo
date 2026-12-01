@@ -31,6 +31,7 @@ mod source_digest_cache;
 mod target_outcomes;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -1300,9 +1301,9 @@ impl BuildSession {
         environment
     }
 
-    pub(super) fn observed_host_paths(&self) -> BTreeSet<PathBuf> {
+    pub(super) fn observed_host_paths(&self) -> BTreeSet<OsString> {
         let mut paths = self.analyzer.observed_host_paths();
-        paths.extend(self.tool_paths.values().map(PathBuf::from));
+        paths.extend(self.tool_paths.values().map(OsString::from));
         paths
     }
 
