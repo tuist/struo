@@ -1,5 +1,5 @@
 [versions]
-guava = "33.4.8-jre"
+guava = "33.7.2-jre"
 
 [libraries]
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
