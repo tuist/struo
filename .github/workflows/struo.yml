@@ -35,17 +35,24 @@ jobs:
         run: |
           import os
           import re
+          import shlex
           import tomllib
           from pathlib import Path
 
           workspace = tomllib.loads(Path("Cargo.toml").read_text())["workspace"]["package"]["rust-version"]
           mise = tomllib.loads(Path("mise.toml").read_text())["tools"]["rust"]
-          dockerfile = Path("web/Dockerfile").read_text()
-          web = re.findall(r"^ARG RUST_VERSION=(\S+)$", dockerfile, re.MULTILINE)
-          if not re.fullmatch(r"\d+\.\d+\.\d+", workspace) or workspace != mise or web != [workspace]:
+          dockerfile = Path("web/Dockerfile").read_bytes().decode("utf-8-sig").replace("\r\n", "\n")
+          first_stage = re.search(r"^[^\S\n]*(?i:FROM)[^\S\n]+(.+)$", dockerfile, re.MULTILINE)
+          if not first_stage or first_stage[1].split() != ["rust:${RUST_VERSION}-slim-bookworm", "AS", "struo-builder"]:
+              raise SystemExit("The first web build stage must use the RUST_VERSION pin")
+          preamble = dockerfile[:first_stage.start()]
+          args = re.findall(r"^[^\S\n]*(?i:ARG)[^\S\n]+(.+)$", preamble, re.MULTILINE)
+          if any(re.search(r"[^\t\x20-\x7e]|[\\`]", line) for line in args):
+              raise SystemExit("The web build preamble must use printable ASCII global arguments without escapes or continuations")
+          web = [arg for line in args
+                 for arg in shlex.split(line) if arg.partition("=")[0] == "RUST_VERSION"]
+          if not re.fullmatch(r"\d+\.\d+\.\d+", workspace) or workspace != mise or web != [f"RUST_VERSION={workspace}"]:
               raise SystemExit(f"Rust pins must match: workspace={workspace!r}, mise={mise!r}, web={web!r}")
-          if not re.search(r"^FROM rust:\$\{RUST_VERSION\}-slim-bookworm AS struo-builder$", dockerfile, re.MULTILINE):
-              raise SystemExit("The web Rust builder must use the RUST_VERSION pin")
           with open(os.environ["GITHUB_OUTPUT"], "a") as output:
               print(f"version={workspace}", file=output)
       - id: filter
