@@ -573,9 +573,7 @@ fn host_observations_keep_distinct_path_spellings() {
         serde_json::to_string(directory_probe.to_str().unwrap()).unwrap(),
         serde_json::to_string(file.to_str().unwrap()).unwrap(),
     );
-    let (store, _) = with_active_store(store_for(workspace.path(), ""), || {
-        run(&source).unwrap()
-    });
+    let (store, _) = with_active_store(store_for(workspace.path(), ""), || run(&source).unwrap());
     let paths = store.host_cache.observed_paths();
     assert!(paths.contains(directory_probe.as_os_str()));
     assert!(paths.contains(file.as_os_str()));

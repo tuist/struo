@@ -79,7 +79,8 @@ impl PathFingerprint {
         };
         let mut fingerprint = Self::from_metadata(&metadata)?;
         let is_dir = if metadata.file_type().is_symlink() {
-            fingerprint.link_target = Some(std::fs::read_link(path)?.to_string_lossy().into_owned());
+            fingerprint.link_target =
+                Some(std::fs::read_link(path)?.to_string_lossy().into_owned());
             // Bind the destination's identity as well as the link's, so an
             // in-place change to a tool reached through a symlink is visible.
             if let Some(resolved) = metadata_or_absent(std::fs::metadata(path))? {
