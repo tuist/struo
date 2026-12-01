@@ -31,9 +31,11 @@ git clone https://github.com/tuist/struo.git
 cd struo
 mise trust
 mise install rust
-mise exec -- cargo build --locked --release --package struo-cli
+mise exec rust -- cargo build --locked --release --package struo-cli
 ./target/release/struo --version
 ```
+
+Naming `rust` keeps mise from installing the other contributor tools.
 
 The binary lands at `target/release/struo`. A source build reports version
 `0.0.0`. The release build takes several minutes; on 4 vCPU it took about seven

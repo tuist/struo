@@ -338,6 +338,72 @@ SWIFT
     [ "$("$WORKSPACE/.struo/out/SwiftPackage_VaporGraph_Development/Development.app/Contents/MacOS/Development")" = 21 ] || return 1
   }
 
+  exercise_synced_project_headers() {
+    cp -R "$REPO_ROOT/fixtures/native_graphs/xcode-synced-headers/." "$WORKSPACE/" || return
+    local archive="$WORKSPACE/.struo/out/Consumer/Consumer.a"
+    local header="$WORKSPACE/Producer/include/nested/ProbeValue.h"
+    local value
+    cat > "$SPEC_ROOT/check.c" <<'C'
+#include <stdio.h>
+int consumer_value(void);
+int main(void) { printf("%d\n", consumer_value()); }
+C
+    for value in 17 43; do
+      printf '#define PROBE_VALUE %s\n' "$value" > "$header"
+      graph_build Consumer || return
+      [ ! -e "$WORKSPACE/.struo/out/Producer" ] || return 1
+      xcrun clang "$SPEC_ROOT/check.c" "$archive" -o "$SPEC_ROOT/check" || return
+      [ "$("$SPEC_ROOT/check")" = "$value" ] || return 1
+    done
+
+    cp "$WORKSPACE/Consumer.c" "$SPEC_ROOT/Consumer.c" || return
+    perl -pi -e 's/"ProbeValue.h"/<ProbeValue.h>/' "$WORKSPACE/Consumer.c" || return
+    if graph_struo build Consumer > "$WORKSPACE/build.json" 2> "$WORKSPACE/build.err"; then
+      return 1
+    fi
+    grep -F "'ProbeValue.h' file not found" "$WORKSPACE/build.err" >/dev/null || return
+    mv "$SPEC_ROOT/Consumer.c" "$WORKSPACE/Consumer.c" || return
+
+    perl -pi -e 's/(CONSUMER_DEBUG = .*buildSettings = \{)/$1 USE_HEADERMAP = NO;/' "$WORKSPACE/Probe.xcodeproj/project.pbxproj" || return
+    if graph_struo build Consumer > "$WORKSPACE/build.json" 2> "$WORKSPACE/build.err"; then
+      return 1
+    fi
+    grep -F "'ProbeValue.h' file not found" "$WORKSPACE/build.err" >/dev/null || return
+
+    mkdir -p "$WORKSPACE/Groups/Legacy" || return
+    mv "$WORKSPACE/Producer" "$WORKSPACE/Groups/Próducer [Shared]" || return
+    printf '#define PROBE_VALUE 59\n' > "$WORKSPACE/Groups/Legacy/ProbeValue.h"
+    local project="$WORKSPACE/Probe.xcodeproj/project.pbxproj"
+    perl -pi -e 's/ USE_HEADERMAP = NO;//; s/children = \(SYNCED, /children = (NESTED, /; s/path = Producer;/path = "Próducer [Shared]";/; s/objects = \{/objects = { NESTED = {isa = PBXGroup; children = (SYNCED, LEGACY); path = Groups; sourceTree = "<group>"; }; LEGACY = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Legacy\/ProbeValue.h; sourceTree = "<group>"; };/;' "$project" || return
+    for value in 43 59; do
+      graph_build Consumer || return
+      xcrun clang "$SPEC_ROOT/check.c" "$archive" -o "$SPEC_ROOT/check" || return
+      [ "$("$SPEC_ROOT/check")" = "$value" ] || return 1
+      perl -pi -e 's/\(SYNCED, LEGACY\)/(LEGACY, SYNCED)/' "$project" || return
+    done
+
+    local nested="$WORKSPACE/Groups/Próducer [Shared]/include/nested"
+    printf '#include "ProbeValue.h"\n' > "$nested/Indirect.h"
+    perl -pi -e 's/"ProbeValue.h"/"Indirect.h"/' "$WORKSPACE/Consumer.c" || return
+    printf '#include "Value.inc"\n' > "$nested/ProbeValue.h"
+    for value in 43 71; do
+      printf '#define PROBE_VALUE %s\n' "$value" > "$nested/Value.inc"
+      graph_build Consumer || return
+      xcrun clang "$SPEC_ROOT/check.c" "$archive" -o "$SPEC_ROOT/check" || return
+      [ "$("$SPEC_ROOT/check")" = "$value" ] || return 1
+    done
+
+    perl -pi -e 's/path = "Próducer \[Shared\]"; sourceTree = "<group>"/path = "."; sourceTree = SOURCE_ROOT/; ' "$project" || return
+    perl -pi -e 's/"Indirect.h"/"RootProbe.h"/' "$WORKSPACE/Consumer.c" || return
+    printf '#include "RootValue.inc"\n' > "$WORKSPACE/RootProbe.h"
+    for value in 83 97; do
+      printf '#define PROBE_VALUE %s\n' "$value" > "$WORKSPACE/RootValue.inc"
+      graph_build Consumer || return
+      xcrun clang "$SPEC_ROOT/check.c" "$archive" -o "$SPEC_ROOT/check" || return
+      [ "$("$SPEC_ROOT/check")" = "$value" ] || return 1
+    done
+  }
+
   exercise_synced_shell_resources() {
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/xcode-generated-source-e2e/." "$WORKSPACE/" || return
     mkdir -p "$WORKSPACE/Scripts" || return
@@ -667,6 +733,13 @@ JSON
   It 'discovers shell script resources in an Xcode synchronized group'
     Skip if 'requires Xcode' native_graph_toolchain_unavailable
     When call exercise_synced_shell_resources
+    The status should be success
+    The output should equal ''
+  End
+
+  It 'resolves sibling Xcode synchronized headers by basename and recompiles after edits'
+    Skip if 'requires Xcode' native_graph_toolchain_unavailable
+    When call exercise_synced_project_headers
     The status should be success
     The output should equal ''
   End

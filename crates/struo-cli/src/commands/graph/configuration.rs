@@ -78,6 +78,27 @@ impl ResolvedConfiguration {
         Ok(self.load_graph_recorded(workspace)?.0)
     }
 
+    pub(crate) fn load_graph_with_native_seeds(
+        &self,
+        workspace: &Path,
+    ) -> Result<(
+        Vec<struo_frontend::GraphTarget>,
+        std::collections::BTreeSet<String>,
+    )> {
+        if let Some(seeds) = &self.native_targets {
+            let graph = self.load_graph(workspace)?;
+            return Ok((
+                graph,
+                seeds.iter().map(struo_frontend::Target::id).collect(),
+            ));
+        }
+        Ok(struo_frontend::load_graph_workspace_with_native_seeds(
+            workspace,
+            &self.configuration,
+            self.loading.clone(),
+        )?)
+    }
+
     pub fn load_graph_recorded(
         &self,
         workspace: &Path,

@@ -171,36 +171,59 @@ def _js_child_dirs(ctx, directory):
     return [
         _js_join(directory, name)
         for name in _js_read_dir(ctx, directory)
-        if name != "node_modules" and not name.startswith(".") and _js_read_dir(ctx, _js_join(directory, name))
+        if name not in ["node_modules", "bower_components"] and not name.startswith(".") and not host_symlink_target(_js_owner_path(ctx, _js_join(directory, name))) and _js_read_dir(ctx, _js_join(directory, name))
     ]
+
+def _js_workspace_globs(pattern):
+    if any([operator + "(" in pattern for operator in ["@", "!", "+", "?", "*"]]):
+        _diagnostic_fail("javascript.workspace_pattern", "lockfile", "Extglobs are not supported in workspace pattern `" + pattern + "`.", ["Use separate workspace patterns instead"])
+    pending = [pattern.removeprefix("!").rstrip("/").removeprefix("./")]
+    result = []
+    for index in range(256):
+        if index == len(pending):
+            return result
+        item = pending[index]
+        if "{" not in item and "}" not in item:
+            result.append(item)
+            continue
+        before, middle = item.rsplit("{", 1) if "{" in item else (item, "")
+        if "}" not in middle:
+            break
+        alternatives, after = middle.split("}", 1)
+        if ".." in alternatives and "," not in alternatives:
+            break
+        pending.extend([before + part + after for part in alternatives.split(",")])
+    _diagnostic_fail("javascript.workspace_pattern", "lockfile", "Unsupported, invalid or excessive brace alternatives in workspace pattern `" + pattern + "`.", ["Use separate workspace patterns instead"])
 
 def _js_expand_member_globs(ctx, patterns):
     """Workspace member directories matched by `workspaces`-style patterns."""
-    excluded = [pattern[1:].rstrip("/").removeprefix("./") for pattern in patterns if pattern.startswith("!")]
-    out = []
+    excluded = []
+    included = []
     for pattern in patterns:
-        if pattern.startswith("!"):
+        (excluded if pattern.startswith("!") else included).extend(_js_workspace_globs(pattern))
+    out = []
+    for pattern in included:
+        if not pattern or pattern == ".":
             continue
-        if any([character in pattern for character in ["?", "[", "]", "{", "}"]]) or any(["*" in segment and segment not in ["*", "**"] for segment in pattern.split("/")]) or any(["*" in value for value in excluded]):
-            _diagnostic_fail("javascript.workspace_pattern", "lockfile", "Workspace patterns currently support whole-segment `*`/`**` and literal exclusions only.", ["Use literal workspace directories or whole-segment globs"])
+        _js_check_path(ctx, pattern)
         candidates = [""]
-        for segment in pattern.rstrip("/").removeprefix("./").split("/"):
+        for segment in pattern.split("/"):
             next = []
             for candidate in candidates:
-                if segment == "*":
-                    next.extend(_js_child_dirs(ctx, candidate))
-                elif segment == "**":
+                if segment == "**":
                     found = [candidate]
                     for index in range(_JS_FOREVER):
                         if index >= len(found) or len(found) > 10000:
                             break
                         found.extend(_js_child_dirs(ctx, found[index]))
                     next.extend(found)
+                elif any([char in segment for char in ["*", "?", "["]]):
+                    next.extend([child for child in _js_child_dirs(ctx, candidate) if glob_matches(segment, _basename(child))])
                 else:
                     next.append(_js_join(candidate, segment))
             candidates = next
         for candidate in candidates:
-            if candidate and candidate not in excluded and candidate not in out:
+            if candidate and candidate not in out and not any([glob_matches(pattern + "/package.json", candidate + "/package.json") for pattern in excluded]):
                 path = candidate + "/package.json"
                 if host_file_exists(_js_owner_path(ctx, path)):
                     out.append(candidate)
@@ -213,7 +236,11 @@ def _js_workspace_patterns(ctx, manifest, manager):
         text = (ctx.get("files") or {}).get("pnpm-workspace.yaml")
         if text == None:
             return []
-        return (yaml_decode(text) or {}).get("packages") or []
+        packages = (yaml_decode(text) or {}).get("packages")
+        if packages != None:
+            return packages
+        major = (manifest.get("packageManager") or "").removeprefix("pnpm@").split(".")[0]
+        return ["**"] if major.isdigit() and int(major) < 11 else ["."]
     workspaces = manifest.get("workspaces") or []
     if type(workspaces) == type({}):
         workspaces = workspaces.get("packages") or []
@@ -340,7 +367,7 @@ def _js_check_workspace_link(ctx, manager, member, alias, spec, target):
 def _js_read_pnpm(ctx, text, registries, platform):
     lock = yaml_decode(text) or {}
     workspace_config = yaml_decode((ctx.get("files") or {}).get("pnpm-workspace.yaml") or "{}") or {}
-    unsupported = ["nodeLinker", "hoistPattern", "publicHoistPattern", "shamefullyHoist", "packageExtensions", "overrides", "patchedDependencies", "injectWorkspacePackages", "pnpmfile", "globalPnpmfile", "supportedArchitectures"]
+    unsupported = ["nodeLinker", "hoistPattern", "publicHoistPattern", "shamefullyHoist", "packageExtensions", "overrides", "patchedDependencies", "injectWorkspacePackages", "pnpmfile", "globalPnpmfile", "supportedArchitectures", "configDependencies"]
     policies = [key for key in unsupported if key in workspace_config]
     manifest_config = (_js_read_manifest(ctx, "") or {}).get("pnpm") or {}
     policies.extend(["package.json#pnpm." + key for key in unsupported if key in manifest_config])
@@ -391,19 +418,27 @@ def _js_read_pnpm(ctx, text, registries, platform):
                 if ref:
                     deps[alias] = ref
         model["nodes"][key] = {"package": package_key, "name": _js_split_name(package_key)[0], "deps": deps, "optional": (entry or {}).get("optionalDependencies") or {}}
+    model["importers"] = _js_pnpm_importers(lock, model)
+    model["auto_install_peers"] = (lock.get("settings") or {}).get("autoInstallPeers", True)
+    return model
+
+def _js_pnpm_importers(lock, model = None):
+    importers = {}
     for member, entry in (lock.get("importers") or {}).items():
         member = "" if member == "." else member
         deps = {}
         specifiers = {}
         for field in _JS_DEP_FIELDS:
             for alias, item in ((entry or {}).get(field) or {}).items():
-                ref = _js_pnpm_ref(model, alias, str(item.get("version") or ""), member)
+                version = str(item.get("version") or "") if type(item) == "dict" else ""
+                ref = _js_pnpm_ref(model, alias, version, member) if model != None or version.startswith("link:") else ""
+                if type(item) != "dict":
+                    continue
                 specifiers[alias] = str(item.get("specifier") or "")
                 if ref:
                     deps[alias] = ref
-        model["importers"][member] = {"deps": deps, "locked_specifiers": specifiers, "optional": (entry or {}).get("optionalDependencies") or {}, "declared": entry or {}}
-    model["auto_install_peers"] = (lock.get("settings") or {}).get("autoInstallPeers", True)
-    return model
+        importers[member] = {"deps": deps, "locked_specifiers": specifiers, "optional": (entry or {}).get("optionalDependencies") or {}, "declared": entry or {}}
+    return importers
 
 def _js_check_pnpm(ctx, model):
     for member, importer in model["importers"].items():
@@ -1035,6 +1070,8 @@ def _js_package_target(model, key):
 
 def _javascript_dependencies_resolver(ctx):
     graph, _ = _js_resolve_dependencies(ctx)
+    if ctx["attrs"].get("_default_build") == False:
+        graph["roots"] = []
     return graph
 
 def _js_resolve_dependencies(ctx):
@@ -1165,7 +1202,7 @@ def _js_dependency_targets(ctx, model, lockfile, only_member = None):
                 "_plan": plan,
                 "_copy_nodes": copy_nodes,
                 "_affected_srcs": [lockfile, ".npmrc", ".yarnrc", ".yarnrc.yml", "pnpm-workspace.yaml", "bunfig.toml"] + [_js_join(path, "package.json") for path in members],
-                "_workspace_bins": sorted(_unique([_js_join(path, file) for path in members for file in _js_bin_entries(_js_read_manifest(ctx, path) or {}).values()])),
+                "_workspace_bins": sorted(_unique([_js_normalize(_js_join(path, file)) for path in members for file in _js_bin_entries(_js_read_manifest(ctx, path) or {}).values()])),
                 "_workspace_manifests": [_js_join(path, "package.json") for path in members],
                 "_yarn_launcher": _js_yarn_launcher(ctx) if model["manager"] in ["yarn", "berry"] else "",
             },
@@ -1246,6 +1283,9 @@ def _javascript_package_impl(ctx):
 
 def _javascript_node_modules_impl(ctx):
     package = ctx["label"]["package"]
+    owner = _configured_attr(ctx, "_unavailable_owner", "")
+    if owner:
+        _diagnostic_fail("javascript.layout_unavailable", "deps", "Could not materialize the locked dependency layout.", ["Run `struo query validate-workspace` and fix the lockfile diagnostics for `" + _js_join(package, owner) + "`"])
     lines, inputs = _js_materialization_lines(ctx)
     inputs.extend([dep["javascript_lockfile"] for dep in ctx["deps_by_role"].get("resolution", [])])
     node = _js_node(ctx)
@@ -1388,6 +1428,8 @@ javascript_dependencies = target_kind(
         attr("resolver_inputs", "list<string>", default = "[\"package.json\", \"pnpm-lock.yaml\", \"pnpm-workspace.yaml\", \".pnpmfile.cjs\", \".pnpmfile.mjs\", \"package-lock.json\", \"bun.lock\", \"yarn.lock\", \".yarnrc\", \".yarnrc.yml\", \".npmrc\", \"bunfig.toml\"]", docs = "Root manifest, lockfile, and package manager configuration read by the resolver. Workspace member manifests are read from the members the lockfile and workspace patterns name.", configurable = False),
         attr("_package_manager", "string", default = "\"\"", docs = "Resolver-owned package manager.", configurable = False),
         attr("_lockfile", "string", default = "\"\"", docs = "Resolver-owned lockfile path.", configurable = False),
+        attr("_default_build", "bool", default = "true", docs = "Whether this resolver owns default dependency builds.", configurable = False),
+        attr("_optional_resolution", "bool", default = "false", docs = "Keep discovery available when this auxiliary resolver fails. Workspace validation still reports its diagnostics.", configurable = False),
     ] + [attr(name, value_type, docs = "Unsupported native-installer attribute. Remove it from javascript_dependencies; the graph reads the root manifest, native lockfile and supported configuration directly. No native-install fallback is used.", configurable = False) for name, value_type in _JS_NATIVE_INSTALL_ATTRS.items()],
     deps = [dep("deps", ["javascript_dependency_set", "javascript_resolution"], "Per-member node_modules targets and proposed lock emitted by the resolver.")],
     capabilities = [capability("build", ["default"])],
@@ -1429,6 +1471,7 @@ javascript_node_modules = target_kind(
         attr("node", "string", default = "\"node\"", docs = "Node.js executable that runs the linker.", configurable = False),
         attr("_plan", "list<string>", default = "[]", docs = "Resolver-owned layout plan.", configurable = False),
         attr("_installation", "string", default = "\"\"", docs = "Resolver-owned dependency graph identity shared by compatible member layouts for build-product staging.", configurable = False),
+        attr("_unavailable_owner", "string", default = "\"\"", docs = "Owner of diagnostics when dependency resolution failed before generating this layout.", configurable = False),
         attr("_affected_srcs", "list<string>", default = "[]", docs = "Resolver-owned native manifest and configuration paths used for conservative affected-test selection, separate from fetch action inputs.", configurable = False),
         attr("_workspace_bins", "list<string>", default = "[]", docs = "Resolver-owned workspace bin files made executable after source staging.", configurable = False),
         attr("_workspace_manifests", "list<string>", default = "[]", docs = "Resolver-owned manifests required by scripts in this member's closure.", configurable = False),

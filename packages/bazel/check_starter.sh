@@ -10,6 +10,29 @@ workspace=$(mktemp -d)
 workspace=$(cd "$workspace" && pwd -P)
 trap 'rm -rf "$workspace"' EXIT
 export STRUO_CACHE_PROVIDER=local
+python_lib=${2:-}
+if [[ -n "$python_lib" ]]; then
+  if env -i "$STRUO_BAZEL_PYTHON" --version > "$workspace/loader.log" 2>&1; then
+    echo 'Expected the CI Python to require its declared library directory' >&2
+    exit 1
+  fi
+  grep -F 'libpython' "$workspace/loader.log"
+  env -i LD_LIBRARY_PATH="$python_lib" "$STRUO_BAZEL_PYTHON" --version
+  {
+    cat <<'PY'
+import json, os, sys
+
+if "STRUO_BAZEL_STARTER_PARENT" in os.environ:
+    raise RuntimeError("native launcher inherited an unrelated parent variable")
+with open(sys.argv[1]) as request:
+    if "LD_LIBRARY_PATH" in json.load(request)["client_env"]:
+        raise RuntimeError("launcher configuration leaked into Bazel client_env")
+PY
+    cat "$STRUO_BAZEL_DRIVER"
+  } > "$workspace/probe_driver.py"
+  export STRUO_BAZEL_DRIVER="$workspace/probe_driver.py"
+  export STRUO_BAZEL_STARTER_PARENT=must_not_leak
+fi
 
 for kind in bazel_workspace bazel_resolved_graph bazel_target bazel_binary bazel_test; do
   root="$workspace/$kind"
@@ -22,7 +45,24 @@ for kind in bazel_workspace bazel_resolved_graph bazel_target bazel_binary bazel
     printf '{"lockFileVersion":28,"registryFileHashes":{}}\n' > "$workspace/expected.lock"
     cp "$workspace/expected.lock" "$root/MODULE.bazel.lock"
   fi
-  "$struo" -C "$root" --format json build bazel --graph-inventory > "$workspace/build.json"
+  if [[ -n "$python_lib" ]]; then
+    if [[ "$kind" == bazel_workspace ]]; then
+      if LD_LIBRARY_PATH="$python_lib" "$struo" -C "$root" --format json build bazel > "$workspace/undeclared.log" 2>&1; then
+        echo 'Native launcher unexpectedly used the ambient library directory' >&2
+        exit 1
+      fi
+      if ! grep -F 'bazel_query_0:native' "$workspace/undeclared.log" | grep -F 'exit code 127'; then
+        cat "$workspace/undeclared.log" >&2
+        exit 1
+      fi
+    fi
+    printf '\n[target.attrs.native_tool_env]\nLD_LIBRARY_PATH = %s\n' "$(jq -n --arg path "$python_lib" '$path')" >> "$root/struo.toml"
+  fi
+  if [[ -n "$python_lib" && "$kind" == bazel_workspace ]]; then
+    LD_LIBRARY_PATH="$workspace/nonexistent" "$struo" -C "$root" --format json build bazel --graph-inventory > "$workspace/build.json"
+  else
+    env -u LD_LIBRARY_PATH "$struo" -C "$root" --format json build bazel --graph-inventory > "$workspace/build.json"
+  fi
 
   jq -e '.lockFileVersion == 28' "$root/.struo/out/bazel_selected/MODULE.bazel.lock"
   jq -e '.updates | any(.destination == "MODULE.bazel.lock")' "$root/.struo/out/bazel_selected/source_transaction.json"

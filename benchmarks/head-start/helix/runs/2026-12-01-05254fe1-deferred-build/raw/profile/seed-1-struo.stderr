@@ -1,0 +1,6 @@
+helix-profile:solve-start
+helix-profile:solve-end
+2026-12-01T08:23:24.949105Z ERROR struo: session failed session_id=01a230b1-5467-735a-83c5-e9ff53498061 error=evaluation error in struo//modules/all.star:
+deferred graph for `cargo`: deferred graph continuation argument budget exceeded
+struo: evaluation error in struo//modules/all.star:
+deferred graph for `cargo`: deferred graph continuation argument budget exceeded

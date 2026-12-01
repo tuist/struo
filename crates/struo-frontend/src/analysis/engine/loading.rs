@@ -73,6 +73,7 @@ mod tests {
                     request: crate::deferred_graph::DeferredGraph {
                         key: "expansion".into(),
                         after: Vec::new(),
+                        after_any: false,
                         implementation: "expand_fixture".into(),
                         promises: BTreeMap::new(),
                         build_deps: BTreeMap::new(),

@@ -6,14 +6,19 @@ use serde::{Deserialize, Serialize};
 use crate::{GraphTarget, TargetLabel};
 
 mod build_deps;
+mod payload;
 mod selectors;
 pub use selectors::selector_anchor;
+
+pub const MAX_CONTINUATION_BYTES: usize = 64 * 1024 * 1024;
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
 pub struct DeferredGraph {
     pub key: String,
     pub after: Vec<String>,
+    #[serde(default)]
+    pub after_any: bool,
     pub implementation: String,
     pub promises: BTreeMap<String, String>,
     #[serde(default)]
@@ -30,6 +35,12 @@ pub struct DeferredGraph {
 pub struct DeferredExpansion {
     pub owner: TargetLabel,
     pub request: DeferredGraph,
+}
+
+impl DeferredGraph {
+    pub fn argument_bytes(&self) -> anyhow::Result<usize> {
+        payload::argument_bytes(&self.args, MAX_CONTINUATION_BYTES)
+    }
 }
 
 pub(crate) type DeferredExpansions = BTreeMap<String, Arc<DeferredExpansion>>;
@@ -60,6 +71,12 @@ pub(crate) fn lower(
                 "implementation and promises must not be empty".into(),
             ));
         }
+        if request.after_any && request.after.is_empty() {
+            return Err(invalid("after_any requires at least one producer".into()));
+        }
+        request
+            .argument_bytes()
+            .map_err(|error| invalid(error.to_string()))?;
         request
             .normalize_selectors()
             .map_err(|error| invalid(error.to_string()))?;
@@ -181,5 +198,16 @@ mod tests {
         )
         .unwrap();
         assert!(Arc::ptr_eq(&expansions["first"], &expansions["second"]));
+        let mut oversized = expansions["first"].request.clone();
+        oversized.args = serde_json::Value::String("x".repeat(MAX_CONTINUATION_BYTES));
+        let error = lower(
+            &owner,
+            vec![oversized],
+            &crate::graph::built_in_target_kind_schemas(),
+        )
+        .unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("continuation argument budget exceeded"));
     }
 }

@@ -111,7 +111,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
     /// `kind = "executable_file"` copies one file and marks the copy
     /// executable. `kind = "tree"`
     /// copies directory contents and preserves their symlink layout. Tree
-    /// copies accept one source string or a list of source directories.
+    /// copies accept files or directories; an empty list makes an empty tree.
     /// `kind = "files"` copies a list of files into the `destination`
     /// directory as one action, each at its path below `strip_prefix`.
     #[allow(clippy::too_many_arguments)]
@@ -419,7 +419,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
     }
 
     /// Declare an uncached portable path preparation action. `kind`
-    /// must be `"remove"` or `"directory"`.
+    /// must be `"remove"`, `"directory"`, or `"unlink"`.
     fn prepare_path<'v>(
         path: &str,
         kind: &str,
@@ -433,7 +433,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
         }
         let mode = parse_prepare_path_mode(kind)?;
         let outputs = match mode {
-            DeclaredPreparePathMode::Remove => Vec::new(),
+            DeclaredPreparePathMode::Remove | DeclaredPreparePathMode::Unlink => Vec::new(),
             DeclaredPreparePathMode::Directory => vec![path.to_string()],
         };
         let action = DeclaredAction {

@@ -80,7 +80,7 @@ fn a_nested_starter_relocates_internal_target_references() {
 }
 
 #[test]
-fn suggested_execution_calls_exclude_helper_target_kinds() {
+fn suggested_execution_calls_use_the_declared_entrypoint() {
     let temporary = TempDir::new().unwrap();
 
     let result = materialize_example_value(
@@ -95,12 +95,9 @@ fn suggested_execution_calls_exclude_helper_target_kinds() {
         .suggested_calls
         .iter()
         .filter(|call| call.tool == "struo_build_target" || call.tool == "struo_run_target")
-        .map(|call| call.arguments["target"].as_str().unwrap())
+        .map(|call| (call.tool, call.arguments["target"].as_str().unwrap()))
         .collect::<Vec<_>>();
-    assert_eq!(
-        execution_targets,
-        ["cargo_hello_bin_hello", "cargo_hello_bin_hello"]
-    );
+    assert_eq!(execution_targets, [("struo_build_target", "cargo")]);
 }
 
 #[test]

@@ -27,15 +27,154 @@ def _dockerfile_workspace_path(ctx, value):
     return package + "/" + value if package else value
 
 def _dockerfile_existing_ignore(ctx, dockerfile, context):
-    specific = dockerfile + ".dockerignore"
-    specific_workspace_path = _dockerfile_workspace_path(ctx, specific)
-    if host_file_exists(workspace_root() + "/" + specific_workspace_path):
+    specific = _dockerfile_workspace_path(ctx, dockerfile) + ".dockerignore"
+    if host_file_exists(workspace_root() + "/" + specific):
         return specific
     context_ignore = ".dockerignore" if context == "." else context + "/.dockerignore"
-    context_workspace_path = _dockerfile_workspace_path(ctx, context_ignore)
-    if host_file_exists(workspace_root() + "/" + context_workspace_path):
+    if host_file_exists(workspace_root() + "/" + context_ignore):
         return context_ignore
     return None
+
+def _dockerfile_is_local_literal(path):
+    return type(path) == "string" and bool(path) and not path.startswith("/") and not path.startswith("~") and not any([c in path for c in ["$", "%{", ":", "\\"]])
+
+def _dockerfile_project_path(base, path):
+    if not _dockerfile_is_local_literal(path):
+        return None
+    parts = []
+    for part in (base + "/" + path).split("/"):
+        if part == "..":
+            if not parts:
+                return None
+            parts.pop()
+        elif part not in ["", "."]:
+            parts.append(part)
+    return "/".join(parts) or "."
+
+def _dockerfile_bake_targets(source):
+    document = json_decode(source, capture_errors = True)["value"]
+    if document == None:
+        document = hcl_decode(source)
+    targets = document.get("target") if type(document) == "dict" else None
+    return targets if type(targets) == "dict" else {}
+
+def _dockerfile_bake_builds(files):
+    targets = {}
+    for name in _DOCKERFILE_BAKE_NAMES:
+        if name in files:
+            for target, spec in _dockerfile_bake_targets(files[name]).items():
+                if type(spec) == "dict":
+                    targets.setdefault(target, {}).update({key: value for key, value in spec.items() if value != None})
+    return [spec for spec in targets.values() if not spec.get("inherits") and not spec.get("matrix")]
+
+def _dockerfile_context_source(path):
+    return host_file_read(workspace_root() + "/" + path, capture_errors = True, optional = True)["value"] or ""
+
+def _dockerfile_compose_builds(source):
+    document = yaml_decode(source, capture_errors = True)["value"] if source else None
+    services = document.get("services") if type(document) == "dict" else None
+    if type(services) != "dict":
+        return []
+    return [service.get("build") for service in services.values() if type(service) == "dict"]
+
+def _dockerfile_export_paths(spec):
+    return {key: spec[key] if _dockerfile_is_local_literal(spec[key]) else "" for key in ["context", "dockerfile"] if key in spec and spec[key] != None}
+
+def _dockerfile_dirname(path):
+    return "/".join(path.split("/")[:-1]) or "."
+
+def dockerfile_export_manifest(path, source, markers, manifests):
+    if type(path) == "list":
+        builds = _dockerfile_declared_builds(manifests)
+        ancestors = {}
+        for recipe in markers:
+            for context in _dockerfile_declared_contexts(recipe, builds):
+                prefix = ""
+                for part in context.split("/"):
+                    prefix = prefix + "/" + part if prefix else part
+                    ancestors[prefix] = True
+        return [link for link in path if link in ancestors]
+    name = _basename(path)
+    if manifests != None:
+        if not name.endswith(".dockerignore"):
+            return None
+        builds = _dockerfile_declared_builds(manifests)
+        effective = {}
+        for recipe in markers:
+            specific = recipe + ".dockerignore"
+            if specific in manifests or specific == path:
+                effective[specific] = True
+                continue
+            contexts = _dockerfile_declared_contexts(recipe, builds)
+            for context in contexts or [_dockerfile_dirname(recipe)]:
+                effective[".dockerignore" if context == "." else context + "/.dockerignore"] = True
+        if path not in effective:
+            return None
+    if name in _DOCKERFILE_BAKE_NAMES:
+        targets = {}
+        for target, spec in _dockerfile_bake_targets(source or "").items():
+            if type(spec) == "dict":
+                targets[target] = _dockerfile_export_paths(spec)
+                for key in ["inherits", "matrix", "dockerfile-inline"]:
+                    if key in spec and spec[key] != None:
+                        targets[target][key] = bool(spec[key])
+        # JSON is valid in Bake's .hcl files too.
+        return _json_encode({"target": targets})
+    if name in _DOCKERFILE_COMPOSE_NAMES:
+        services = {}
+        for i, spec in enumerate(_dockerfile_compose_builds(source)):
+            if type(spec) == "string":
+                spec = {"context": spec}
+            if type(spec) == "dict" and "dockerfile_inline" not in spec:
+                paths = _dockerfile_export_paths(spec)
+                paths.update({key: "" for key in ["context", "dockerfile"] if key in spec and spec[key] == None})
+                services["build_" + str(i)] = {"build": paths}
+        return _json_encode({"services": services})
+    if manifests == None:
+        return None
+    if source == None:
+        fail("Cannot export effective ignore file " + path + ": it points outside the workspace or cannot be read as bounded UTF-8 text. Use a readable in-workspace ignore file before exporting.")
+    return "\n".join([line for line in source.split("\n") if not line.startswith("#")])
+
+def _dockerfile_declared_builds(sources):
+    bake_files = {}
+    builds = []
+    for path, source in sources.items():
+        directory = _dockerfile_dirname(path)
+        if any([part in _DOCKERFILE_DISCOVERY_EXCLUDE for part in directory.split("/")]):
+            continue
+        name = _basename(path)
+        if name in _DOCKERFILE_BAKE_NAMES:
+            bake_files.setdefault(directory, {})[name] = source
+        elif name in _DOCKERFILE_COMPOSE_NAMES:
+            builds.append((directory, _dockerfile_compose_builds(source)))
+    for directory, files in bake_files.items():
+        builds.append((directory, _dockerfile_bake_builds(files)))
+    return builds
+
+def _dockerfile_declared_contexts(recipe, builds):
+    contexts = {}
+    for directory, entries in builds:
+        for entry in entries:
+            build = {"context": entry} if type(entry) == "string" else entry
+            if type(build) != "dict" or "dockerfile_inline" in build or build.get("dockerfile-inline"):
+                continue
+            candidate = _dockerfile_project_path(directory, build.get("context", "."))
+            if candidate != None and _dockerfile_project_path(candidate, build.get("dockerfile", "Dockerfile")) == recipe:
+                contexts[candidate] = True
+    return contexts.keys()
+
+def _dockerfile_context(ctx, dockerfile):
+    configured = _dockerfile_attr(ctx, "context", None)
+    fallback = _dockerfile_workspace_path(ctx, _dockerfile_local_path("." if configured == None else configured, "context"))
+    if configured != None or not _dockerfile_attr(ctx, "resolver_inputs", []):
+        return fallback
+    recipe = _dockerfile_workspace_path(ctx, dockerfile)
+    paths = glob(_DOCKERFILE_CONTEXT_MANIFESTS, exclude = ["**/" + name + "/**" for name in _DOCKERFILE_DISCOVERY_EXCLUDE], ignore_symlinks = True, workspace_relative = True)
+    contexts = _dockerfile_declared_contexts(recipe, _dockerfile_declared_builds({path: _dockerfile_context_source(path) for path in paths}))
+    if len(contexts) > 1:
+        _dockerfile_fail("dockerfile_ambiguous_context", "context", recipe + " is declared with multiple build contexts: " + ", ".join(sorted(contexts)), "Declare a dockerfile_image target with the intended dockerfile and context in a common parent directory")
+    return contexts[0] if contexts else fallback
 
 def _dockerfile_literal_excludes(source):
     lines = []
@@ -104,9 +243,8 @@ def _dockerfile_inputs(ctx, dockerfile, context):
     else:
         excludes = {"paths": [], "names": []}
         if ignore:
-            ignore_workspace_path = _dockerfile_workspace_path(ctx, ignore)
             excludes = _dockerfile_literal_excludes(
-                host_file_read(workspace_root() + "/" + ignore_workspace_path),
+                host_file_read(workspace_root() + "/" + ignore),
             )
         excluded_names = _unique(excludes["names"] + [".struo"])
         inputs = walk_files(
@@ -114,14 +252,15 @@ def _dockerfile_inputs(ctx, dockerfile, context):
             excluded_paths = excludes["paths"],
             excluded_names = excluded_names,
             include_empty_directories = True,
+            workspace_relative = True,
         )
-        for entry in walk_symlinks(context, excluded_paths = excludes["paths"], excluded_names = excluded_names):
+        for entry in walk_symlinks(context, excluded_paths = excludes["paths"], excluded_names = excluded_names, workspace_relative = True):
             link, target = entry.split("\x00", 1)
             symlinks[link] = target
         discovery = "context"
     inputs.append(_dockerfile_workspace_path(ctx, dockerfile))
     if ignore:
-        inputs.append(_dockerfile_workspace_path(ctx, ignore))
+        inputs.append(ignore)
     return (sorted(_unique(inputs)), discovery, symlinks)
 
 def _dockerfile_default_tag(ctx):
@@ -222,15 +361,14 @@ def _dockerfile_build_args(ctx, source_date_epoch):
     configured["SOURCE_DATE_EPOCH"] = str(source_date_epoch)
     return configured
 
-def _dockerfile_cached_context_definition(ctx, dockerfile, context):
+def _dockerfile_staged_context_definition(ctx, dockerfile, effective_ignore):
     recipe = declare_output("build-definition/" + dockerfile.split("/")[-1])
     ignore = recipe + ".dockerignore"
     source = _dockerfile_workspace_path(ctx, dockerfile)
     copy_path(source, recipe, inputs = [source], identifier = ctx["label"]["id"] + ":build-definition", source_files = _action_source_files([source]))
-    effective_ignore = _dockerfile_existing_ignore(ctx, dockerfile, context)
     rules = ""
     if effective_ignore:
-        rules = host_file_read(workspace_root() + "/" + _dockerfile_workspace_path(ctx, effective_ignore))
+        rules = host_file_read(workspace_root() + "/" + effective_ignore)
     write_path(ignore, rules + "\n**/.struo\n")
     return (recipe, ignore)
 
@@ -252,14 +390,17 @@ def _dockerfile_path(ctx):
     discovered = _dockerfile_attr(ctx, "resolver_inputs", [])
     return _dockerfile_local_path(_dockerfile_attr(ctx, "dockerfile", discovered[0] if discovered else "Dockerfile"), "dockerfile")
 
-def _dockerfile_load(ctx):
-    dockerfile = _dockerfile_path(ctx)
-    context = _dockerfile_local_path(_dockerfile_attr(ctx, "context", "."), "context")
-    context_target = host_symlink_target(workspace_root() + "/" + _dockerfile_workspace_path(ctx, context)) if context != "." else ""
-    if context_target:
-        _dockerfile_fail("dockerfile_context_is_symlink", "context", ctx["label"]["id"] + ": the build context " + context + " is a symbolic link to " + context_target, "Set context to the directory the link points to, " + context_target)
+def _dockerfile_validate_context(ctx, context):
+    prefix = ""
+    for component in context.split("/") if context != "." else []:
+        prefix = prefix + "/" + component if prefix else component
+        target = host_symlink_target(workspace_root() + "/" + prefix)
+        if target:
+            _dockerfile_fail("dockerfile_context_is_symlink", "context", ctx["label"]["id"] + ": build context " + context + " traverses symbolic link " + prefix, "Set the build context to its real directory without symbolic links")
+
+def _dockerfile_load(ctx, dockerfile, context):
     source = host_file_read(workspace_root() + "/" + _dockerfile_workspace_path(ctx, dockerfile))
-    return (dockerfile, context, source, _dockerfile_annotate(ctx, _dockerfile_instructions(source)))
+    return _dockerfile_annotate(ctx, _dockerfile_instructions(source))
 
 def _dockerfile_fallback_reason(ctx, instructions):
     if _dockerfile_attr(ctx, "execution_mode", "auto") != "auto":
@@ -272,8 +413,8 @@ def _dockerfile_fallback_reason(ctx, instructions):
         return ("line " + str(unsupported["line"]) + " uses " + unsupported["unsupported"], unsupported["line"])
     return (None, 1)
 
-def _dockerfile_lint_impl(ctx):
-    dockerfile, context, _, instructions = _dockerfile_load(ctx)
+def _dockerfile_lint_impl(ctx, dockerfile, context):
+    instructions = _dockerfile_load(ctx, dockerfile, context)
     findings = _dockerfile_findings(ctx, instructions)
     findings.extend(_dockerfile_missing_sources(ctx, instructions, context, _dockerfile_inputs(ctx, dockerfile, context)[0]))
     reason, line = _dockerfile_fallback_reason(ctx, instructions)
@@ -282,26 +423,24 @@ def _dockerfile_lint_impl(ctx):
     return _dockerfile_lint(ctx, dockerfile, findings)
 
 def _dockerfile_image_impl(ctx):
+    dockerfile = _dockerfile_path(ctx)
+    context = _dockerfile_context(ctx, dockerfile)
+    _dockerfile_validate_context(ctx, context)
     if ctx["capability"] == "lint":
-        return _dockerfile_lint_impl(ctx)
+        return _dockerfile_lint_impl(ctx, dockerfile, context)
     mode = _dockerfile_attr(ctx, "execution_mode", "auto")
     if mode == "buildkit":
-        return _dockerfile_buildkit_impl(ctx)
+        return _dockerfile_buildkit_impl(ctx, dockerfile, context)
     if mode == "instructions":
-        return _dockerfile_instruction_impl(ctx)
+        return _dockerfile_instruction_impl(ctx, dockerfile, context)
     if _dockerfile_buildkit_only_attrs(ctx):
-        return _dockerfile_buildkit_impl(ctx, _dockerfile_fallback_reason(ctx, [])[0])
-    reason = _dockerfile_fallback_reason(ctx, _dockerfile_load(ctx)[3])[0]
+        return _dockerfile_buildkit_impl(ctx, dockerfile, context, _dockerfile_fallback_reason(ctx, [])[0])
+    reason = _dockerfile_fallback_reason(ctx, _dockerfile_load(ctx, dockerfile, context))[0]
     if reason:
-        return _dockerfile_buildkit_impl(ctx, reason)
-    return _dockerfile_instruction_impl(ctx, True)
+        return _dockerfile_buildkit_impl(ctx, dockerfile, context, reason)
+    return _dockerfile_instruction_impl(ctx, dockerfile, context, True)
 
-def _dockerfile_buildkit_impl(ctx, fallback_reason = None, inherits_onbuild = False):
-    dockerfile = _dockerfile_path(ctx)
-    context = _dockerfile_local_path(
-        _dockerfile_attr(ctx, "context", "."),
-        "context",
-    )
+def _dockerfile_buildkit_impl(ctx, dockerfile, context, fallback_reason = None, inherits_onbuild = False):
     inputs, input_discovery, _ = _dockerfile_inputs(ctx, dockerfile, context)
     if ctx["capability"] == "metadata":
         return {
@@ -320,7 +459,7 @@ def _dockerfile_buildkit_impl(ctx, fallback_reason = None, inherits_onbuild = Fa
     if cacheable and pull:
         _dockerfile_fail("dockerfile_cacheable_requirements", "cacheable", "cacheable image export requires pull = false", "Set pull = false, or set cacheable = false")
     if cacheable:
-        instructions = _dockerfile_load(ctx)[3]
+        instructions = _dockerfile_load(ctx, dockerfile, context)
         _dockerfile_require_pinned_bases(ctx, instructions, _dockerfile_selected_stages(ctx, instructions)[0])
     source_date_epoch = _dockerfile_attr(ctx, "source_date_epoch", 0)
     if source_date_epoch < 0:
@@ -342,8 +481,9 @@ def _dockerfile_buildkit_impl(ctx, fallback_reason = None, inherits_onbuild = Fa
     layer_cache = declare_output("layer-cache") if _dockerfile_attr(ctx, "export_cache", False) else None
     caches = (ctx.get("deps_by_role") or {}).get("caches", [])
     build_definition = dockerfile
-    if caches:
-        recipe, ignore = _dockerfile_cached_context_definition(ctx, dockerfile, context)
+    effective_ignore = _dockerfile_existing_ignore(ctx, dockerfile, context)
+    if caches or (effective_ignore and host_symlink_target(workspace_root() + "/" + effective_ignore)):
+        recipe, ignore = _dockerfile_staged_context_definition(ctx, dockerfile, effective_ignore)
         inputs.extend([recipe, ignore])
         build_definition = execution_path(recipe)
     argv = [
@@ -420,7 +560,10 @@ def _dockerfile_buildkit_impl(ctx, fallback_reason = None, inherits_onbuild = Fa
     for entry in named.values():
         inputs.extend(entry["inputs"])
     argv.extend(_dockerfile_context_flags({name: {"path": execution_path(entry["path"]), "layout": entry["layout"], "ref": entry.get("ref", "")} for name, entry in named.items()}))
-    argv.append(context)
+    package = ctx["label"]["package"]
+    context_arg = context if not package else "." if context == package else context[len(package) + 1:] if context.startswith(package + "/") else execution_path(context)
+    argv.append("./" + context_arg if context_arg.startswith("-") else context_arg)
+    empty_context = context != "." and not any([path == context or path.startswith(context + "/") for path in inputs]) and host_path_exists(workspace_root() + "/" + context)
 
     build_outputs = [metadata] if output_format == "docker" and not direct_export else [archive, metadata]
     if layout:
@@ -435,6 +578,7 @@ def _dockerfile_buildkit_impl(ctx, fallback_reason = None, inherits_onbuild = Fa
         inputs = inputs,
         outputs = build_outputs,
         clean_paths = build_outputs,
+        create_dirs = [context] if empty_context else [],
         cwd = ctx["label"]["package"] or None,
         env = _dockerfile_environment(),
         sandbox = "copied-inputs",
@@ -476,7 +620,7 @@ def _dockerfile_buildkit_impl(ctx, fallback_reason = None, inherits_onbuild = Fa
         "platform": _dockerfile_platform(platform),
         "execution_mode": "buildkit",
         "fallback_reason": fallback_reason,
-        "onbuild": inherits_onbuild or _dockerfile_has_onbuild(_dockerfile_load(ctx)[3]),
+        "onbuild": inherits_onbuild or _dockerfile_has_onbuild(_dockerfile_load(ctx, dockerfile, context)),
         "input_discovery": input_discovery,
         "affected_inputs": inputs,
         "default_output": archive,
@@ -558,7 +702,10 @@ dockerfile_image = target_kind(
 )
 
 _DOCKERFILE_DISCOVERY_EXCLUDE = _native_project_generated_dirs() + [".git", ".struo", "node_modules", ".build"]
-_DOCKERFILE_MANIFESTS = [pattern for marker in ["Dockerfile", "dockerfile", "Dockerfile.*", "dockerfile.*", "*.Dockerfile", "*.dockerfile", ".dockerignore", "*.dockerignore"] for pattern in [marker, "**/" + marker]]
+_DOCKERFILE_BAKE_NAMES = ["docker-bake.json", "docker-bake.hcl", "docker-bake.override.json", "docker-bake.override.hcl"]
+_DOCKERFILE_COMPOSE_NAMES = ["compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"]
+_DOCKERFILE_CONTEXT_MANIFESTS = [pattern for name in _DOCKERFILE_COMPOSE_NAMES + _DOCKERFILE_BAKE_NAMES for pattern in [name, "**/" + name]]
+_DOCKERFILE_MANIFESTS = ["*.dockerignore", "**/*.dockerignore"] + _DOCKERFILE_CONTEXT_MANIFESTS
 
 def _default_dockerfile_native_project(marker):
     return native_project(
@@ -568,6 +715,8 @@ def _default_dockerfile_native_project(marker):
         target_name = "image",
         exclude = _DOCKERFILE_DISCOVERY_EXCLUDE,
         manifests = _DOCKERFILE_MANIFESTS,
+        export_workspace = True,
+        export_manifest_filter = "dockerfile_export_manifest",
     )
 
 dockerfile = _default_dockerfile_native_project("Dockerfile")
@@ -576,12 +725,14 @@ dockerfile_lowercase = _default_dockerfile_native_project("dockerfile")
 def _named_dockerfile_native_project(marker, marker_exclude = []):
     return native_project(
         target_kind = "dockerfile_image",
-        docs = "Recognizes each `" + marker.replace("*", "<name>") + "` and exposes it as `<name>_image` without struo.toml, with the Dockerfile's directory as the build context.",
+        docs = "Recognizes each `" + marker.replace("*", "<name>") + "` and exposes it as `<name>_image` without struo.toml, using a declared Compose or Bake context when available.",
         markers = [marker],
         marker_exclude = ["*.dockerignore"] + marker_exclude,
         target_name = "*_image",
         exclude = _DOCKERFILE_DISCOVERY_EXCLUDE,
         manifests = _DOCKERFILE_MANIFESTS,
+        export_workspace = True,
+        export_manifest_filter = "dockerfile_export_manifest",
     )
 
 dockerfile_prefixed = _named_dockerfile_native_project("Dockerfile.*")

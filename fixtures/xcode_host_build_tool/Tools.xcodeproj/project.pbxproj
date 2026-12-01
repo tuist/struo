@@ -1,0 +1,38 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ objectVersion = 77;
+ objects = {
+  ROOT = {isa = PBXProject; mainGroup = GROUP; productRefGroup = PRODUCTS; buildConfigurationList = CONFIGS; targets = (HOST, ORDINARY, PLUGIN, CLIENT); };
+  GROUP = {isa = PBXGroup; sourceTree = "<group>"; children = (MAIN, PLUGIN_FILE, CLIENT_FILE, HEADERS, PRODUCTS); };
+  HEADERS = {isa = PBXFileSystemSynchronizedRootGroup; path = Headers; sourceTree = "<group>"; };
+  PRODUCTS = {isa = PBXGroup; name = Products; sourceTree = "<group>"; children = (HOST_PRODUCT, ORDINARY_PRODUCT, PLUGIN_PRODUCT, CLIENT_PRODUCT); };
+  MAIN = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = main.c; sourceTree = "<group>"; };
+  HOST = {isa = PBXNativeTarget; name = HostTool; productName = HostTool; productType = "com.apple.product-type.tool.host-build"; productReference = HOST_PRODUCT; buildConfigurationList = CONFIGS; buildPhases = (HOST_SOURCES); dependencies = (); fileSystemSynchronizedGroups = (HEADERS); };
+  ORDINARY = {isa = PBXNativeTarget; name = Ordinary; productName = Ordinary; productType = "com.apple.product-type.tool"; productReference = ORDINARY_PRODUCT; buildConfigurationList = CONFIGS; buildPhases = (ORDINARY_SOURCES); dependencies = (); fileSystemSynchronizedGroups = (HEADERS); };
+  HOST_PRODUCT = {isa = PBXFileReference; explicitFileType = compiled.mach-o.executable; path = HostTool; sourceTree = BUILT_PRODUCTS_DIR; };
+  ORDINARY_PRODUCT = {isa = PBXFileReference; explicitFileType = compiled.mach-o.executable; path = Ordinary; sourceTree = BUILT_PRODUCTS_DIR; };
+  HOST_SOURCES = {isa = PBXSourcesBuildPhase; files = (HOST_MAIN); };
+  ORDINARY_SOURCES = {isa = PBXSourcesBuildPhase; files = (ORDINARY_MAIN); };
+  HOST_MAIN = {isa = PBXBuildFile; fileRef = MAIN; };
+  ORDINARY_MAIN = {isa = PBXBuildFile; fileRef = MAIN; };
+  CONFIGS = {isa = XCConfigurationList; buildConfigurations = (DEBUG); defaultConfigurationName = Debug; };
+  DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 13.0; CODE_SIGNING_ALLOWED = NO; PRODUCT_NAME = "$(TARGET_NAME)"; SWIFT_VERSION = 5.0; }; };
+  PLUGIN = {isa = PBXNativeTarget; name = HostPlugin; productType = "com.apple.product-type.tool.host-build"; productReference = PLUGIN_PRODUCT; buildConfigurationList = PLUGIN_CONFIGS; buildPhases = (PLUGIN_SOURCES); dependencies = (); };
+  PLUGIN_PRODUCT = {isa = PBXFileReference; explicitFileType = compiled.mach-o.executable; path = HostPlugin; sourceTree = BUILT_PRODUCTS_DIR; };
+  PLUGIN_SOURCES = {isa = PBXSourcesBuildPhase; files = (PLUGIN_SOURCE); };
+  PLUGIN_SOURCE = {isa = PBXBuildFile; fileRef = PLUGIN_FILE; };
+  PLUGIN_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Plugin.swift; sourceTree = "<group>"; };
+  PLUGIN_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (PLUGIN_DEBUG); defaultConfigurationName = Debug; };
+  PLUGIN_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {MACRO_MODULES = (DemoMacros, AnotherModule); SWIFT_IMPLEMENTS_MACROS_FOR_MODULE_NAMES = "$(MACRO_MODULES)"; }; };
+  CLIENT = {isa = PBXNativeTarget; name = Client; productType = "com.apple.product-type.tool"; productReference = CLIENT_PRODUCT; buildConfigurationList = CONFIGS; buildPhases = (RUN_TOOL, CLIENT_SOURCES); dependencies = (CLIENT_PLUGIN, CLIENT_TOOL); };
+  RUN_TOOL = {isa = PBXShellScriptBuildPhase; name = "Run HostTool"; files = (); inputPaths = ("$(BUILT_PRODUCTS_DIR)/HostTool"); outputPaths = ("$(DERIVED_FILE_DIR)/host-ran.txt"); shellPath = /bin/sh; shellScript = "\"$SCRIPT_INPUT_FILE_0\" && printf ran > \"$SCRIPT_OUTPUT_FILE_0\""; };
+  CLIENT_PRODUCT = {isa = PBXFileReference; explicitFileType = compiled.mach-o.executable; path = Client; sourceTree = BUILT_PRODUCTS_DIR; };
+  CLIENT_SOURCES = {isa = PBXSourcesBuildPhase; files = (CLIENT_SOURCE); };
+  CLIENT_SOURCE = {isa = PBXBuildFile; fileRef = CLIENT_FILE; };
+  CLIENT_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Client.swift; sourceTree = "<group>"; };
+  CLIENT_PLUGIN = {isa = PBXTargetDependency; target = PLUGIN; };
+  CLIENT_TOOL = {isa = PBXTargetDependency; target = HOST; };
+ };
+ rootObject = ROOT;
+}

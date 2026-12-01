@@ -7,7 +7,7 @@ use starlark::values::Value;
 
 use super::expansion::pattern_matches;
 use super::ignore_files::IGNORE_FILE_TAG;
-use super::observation::{observed_paths, observed_paths_anchored};
+use super::observation::observed_paths_anchored;
 use crate::analysis::store::analysis_active;
 use crate::analysis::values::unpack_string_list;
 
@@ -68,6 +68,7 @@ pub(super) fn path_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] symlinks: Option<&str>,
         #[starlark(require = named)] ignore_files: Option<Value<'v>>,
         #[starlark(require = named)] ignore_symlinks: Option<bool>,
+        #[starlark(require = named)] workspace_relative: Option<bool>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         let kind = match symlinks {
@@ -98,13 +99,14 @@ pub(super) fn path_globals(builder: &mut GlobalsBuilder) {
             symlinks.is_none() || ignore_files.is_empty(),
             "glob symlinks = \"reject\" cannot be combined with ignore_files"
         );
+        let anchor = workspace_relative.unwrap_or(false).then_some("");
         if ignore_files.is_empty() {
             let kind = if ignore_symlinks.unwrap_or(false) {
                 "glob_regular_files"
             } else {
                 kind
             };
-            let resolved = observed_paths(kind, &patterns, &excludes)?;
+            let resolved = observed_paths_anchored(kind, anchor, &patterns, &excludes)?;
             return Ok(heap.alloc(resolved.as_ref().clone()));
         }
         if let Some(name) = ignore_files
@@ -126,7 +128,7 @@ pub(super) fn path_globals(builder: &mut GlobalsBuilder) {
         } else {
             "glob_ignoring"
         };
-        let resolved = observed_paths(kind, &tagged, &excludes)?;
+        let resolved = observed_paths_anchored(kind, anchor, &tagged, &excludes)?;
         Ok(heap.alloc(resolved.as_ref().clone()))
     }
 
@@ -140,6 +142,7 @@ pub(super) fn path_globals(builder: &mut GlobalsBuilder) {
         excluded_paths: Option<Value<'v>>,
         excluded_names: Option<Value<'v>>,
         include_empty_directories: Option<bool>,
+        #[starlark(require = named)] workspace_relative: Option<bool>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         let heap = eval.heap();
@@ -169,7 +172,9 @@ pub(super) fn path_globals(builder: &mut GlobalsBuilder) {
                     .then(|| "empty-dirs".to_string()),
             )
             .collect::<Vec<_>>();
-        let resolved = observed_paths("walk_files", &[root.to_string()], &excludes)?;
+        let anchor = workspace_relative.unwrap_or(false).then_some("");
+        let resolved =
+            observed_paths_anchored("walk_files", anchor, &[root.to_string()], &excludes)?;
         Ok(heap.alloc(resolved.as_ref().clone()))
     }
 
@@ -181,6 +186,7 @@ pub(super) fn path_globals(builder: &mut GlobalsBuilder) {
         root: &str,
         excluded_paths: Option<Value<'v>>,
         excluded_names: Option<Value<'v>>,
+        #[starlark(require = named)] workspace_relative: Option<bool>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         let heap = eval.heap();
@@ -200,7 +206,9 @@ pub(super) fn path_globals(builder: &mut GlobalsBuilder) {
             .map(|path| format!("path:{path}"))
             .chain(excluded_names.iter().map(|name| format!("name:{name}")))
             .collect::<Vec<_>>();
-        let resolved = observed_paths("walk_symlinks", &[root.to_string()], &excludes)?;
+        let anchor = workspace_relative.unwrap_or(false).then_some("");
+        let resolved =
+            observed_paths_anchored("walk_symlinks", anchor, &[root.to_string()], &excludes)?;
         Ok(heap.alloc(resolved.as_ref().clone()))
     }
 

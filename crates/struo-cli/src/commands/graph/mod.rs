@@ -357,6 +357,7 @@ pub async fn build(
                 build_receipt::Observations {
                     environment: &environment,
                     host_paths: &host_paths,
+                    host_answers: session.receipt_host_observations().as_ref(),
                     source_digests: &source_digests,
                     produced: &produced,
                     deferred: &deferred,

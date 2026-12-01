@@ -194,6 +194,7 @@ bazel_module_metadata = target_kind(
         attr("_native_repository", "string", default = "\"\"", docs = "Resolver-owned canonical repository identity.", configurable = False),
         attr("_native_result_path", "string", default = "\"\"", docs = "Resolver-owned validated native producer result path.", configurable = False),
         attr("_native_tool", "map<string,string>", default = "{}", docs = "Resolver-owned pinned native evaluation tool paths.", configurable = False),
+        attr("_native_tool_env", "map<string,string>", default = "{}", docs = "Resolver-owned native evaluation launcher environment.", configurable = False),
         attr("_native_request", "map<string,any>", default = "{}", docs = "Resolver-owned selected native operation, never native module selection.", configurable = False),
         attr("_native_files", "map<string,string>", default = "{}", docs = "Resolver-owned normalized main-workspace relative destinations and package-relative source paths.", configurable = False),
         attr("_native_trees", "map<string,string>", default = "{}", docs = "Resolver-owned ready-tree relative destinations and producer output paths.", configurable = False),

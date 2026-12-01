@@ -66,6 +66,79 @@ def _apple_module_toolchain_identity(swiftc):
             identities.append(host_file_sha256(executable))
     return "struo.apple.modules.v1\x00" + content_sha256(_json_encode(identities))
 
+# SwiftDriver 6.3's Options.swift: swiftc options that consume one separate operand.
+# For joined-or-separate options, only the bare spelling consumes the next token.
+_APPLE_SWIFT_DRIVER_ONE_OPERAND = {flag: True for flag in ("""
+-D -F -Fsystem -I -Isystem -L -Werror -Wwarning -Xcc -Xclang-linker -Xfrontend -Xlinker -Xlinker-driver
+-Xllvm -access-notes-path -allow-availability-platforms -allowable-client -api-diff-data-dir
+-api-diff-data-file -assert-config -block-availability-platforms -build-id -cas-fs-escape -cas-path
+-cas-plugin-option -cas-plugin-path -clang-build-session-file -clang-scanner-module-cache-path
+-clang-target -clang-target-variant -compare-to-baseline-path -const-gather-protocols-list
+-coverage-prefix-map -debug-module-path -debug-prefix-map -default-isolation
+-define-always-enabled-availability-domain -define-availability -define-disabled-availability-domain
+-define-dynamic-availability-domain -define-enabled-availability-domain
+-dependency-scan-serialize-diagnostics-path -diagnostic-style -digester-breakage-allowlist-path
+-digester-mode -disable-experimental-feature -disable-upcoming-feature -driver-batch-count
+-driver-batch-seed -driver-batch-size-limit -driver-filelist-threshold -driver-use-frontend-path
+-dump-ast-format -dump-migration-states-dir -dump-scope-maps -e -embed-tbd-for-module
+-emit-api-descriptor-path -emit-clang-header-min-access -emit-clang-header-path -emit-const-values-path
+-emit-digester-baseline-path -emit-loaded-module-trace-path -emit-module-dependencies-path
+-emit-module-interface-path -emit-module-path -emit-module-serialize-diagnostics-path
+-emit-module-source-info-path -emit-module-summary-path -emit-objc-header-path
+-emit-package-module-interface-path -emit-parseable-module-interface-path
+-emit-private-module-interface-path -emit-symbol-graph-dir -emit-tbd-path
+-emit-variant-api-descriptor-path -emit-variant-module-interface-path -emit-variant-module-path
+-emit-variant-module-source-info-path -emit-variant-package-module-interface-path
+-emit-variant-private-module-interface-path -enable-experimental-feature -enable-upcoming-feature
+-explain-module-dependency -explain-module-dependency-detailed -export-as -external-plugin-path
+-file-compilation-dir -file-prefix-map -framework -gcc-toolchain
+-generated-header-underlying-module-include-base -import-bridging-header -import-objc-header -import-pch
+-in-process-plugin-server-path -incremental-dependency-scan-cache-path -indent-width -index-file-path
+-index-store-path -index-unit-output-path -interface-compiler-version -internal-import-bridging-header
+-internal-import-pch -ipi-clang-module -ir-output-dir -l -language-mode -libc -library-level
+-line-range -load-plugin-executable -load-plugin-library -load-resolved-plugin -locale -localization-path
+-lto-library -min-runtime-version -min-swift-runtime-version -module-abi-name -module-alias
+-module-cache-path -module-link-name -module-name -num-threads -o -output-file-map
+-package-description-version -package-name -pch-output-dir -plugin-path -project-name -public-module-name
+-register-module-dependency -require-explicit-availability-target -resource-dir
+-runtime-compatibility-version -save-optimization-record-passes -save-optimization-record-path
+-scanner-cas-fs -scanner-prefix-map -scanner-prefix-map-sdk -scanner-prefix-map-toolchain -sdk
+-sdk-module-cache-path -serialize-breaking-changes-path -serialize-diagnostics-path -sil-output-dir
+-solver-shrink-unsolved-threshold -stats-output-dir -swift-version
+-symbol-graph-allow-availability-platforms -symbol-graph-block-availability-platforms
+-symbol-graph-minimum-access-level -sysroot -tab-width -target -target-arch-variant -target-cpu
+-target-min-inlining-version -target-variant -tools-directory -typo-correction-limit -user-module-version
+-value-recursion-threshold -vfsoverlay -visualc-tools-root -visualc-tools-version -windows-sdk-root
+-windows-sdk-version -working-directory
+""").replace("\n", " ").split(" ") if flag}
+
+def _apple_swift_driver_jobs(argv):
+    # SwiftDriver defines -j as joined-or-separate and reads its last value.
+    value = ""
+    skip = 0
+    for i in range(1, len(argv)):
+        arg = argv[i]
+        if skip:
+            skip -= 1
+        elif arg == "--":
+            break
+        elif arg in _APPLE_SWIFT_DRIVER_ONE_OPERAND:
+            skip = 1
+        elif arg == "-scanner-prefix-map-paths":
+            skip = 2
+        elif arg == "-j":
+            value = argv[i + 1] if i + 1 < len(argv) else ""
+            skip = 1
+        elif arg.startswith("-j"):
+            value = arg[2:]
+    if value.startswith("+"):
+        value = value[1:]
+    if not value or not all([digit in "0123456789" for digit in value.elems()]):
+        return 1
+    jobs = int(value)
+    # Let swiftc diagnose out-of-range or nonpositive job counts itself.
+    return jobs if 1 <= jobs and jobs <= 9223372036854775807 else 1
+
 def _apple_swift_action(ctx, attrs, swiftc, deps, **action):
     if attrs.get("dependency_check") not in [None, "off", "error"]:
         fail("dependency_check must be off or error")
@@ -88,6 +161,12 @@ def _apple_swift_action(ctx, attrs, swiftc, deps, **action):
     if "-profile-coverage-mapping" in action["argv"]:
         action["argv"] = action["argv"] + ["-coverage-prefix-map", execution_path("") + "=."]
     action["inputs"] = _unique(action["inputs"] + _collect_transitive(deps, "transitive_plugin_resource_inputs", []))
+    if not (action.get("env") or {}).get("SWIFTC_MAXIMUM_DETERMINISM"):
+        jobs = _apple_swift_driver_jobs(argv)
+        if jobs > 1:
+            resources = dict(action.get("resources") or {})
+            resources["cpu_slots"] = jobs
+            action["resources"] = resources
     if not attrs.get("explicit_modules"):
         action = _apple_incremental_action(ctx, attrs, swiftc, action)
         run_action(**action)
@@ -295,6 +374,8 @@ def apple_explicit_module_plan(ctx):
     bridging_modules = (_apple_module_record_details(main).get("bridgingHeader") or {}).get("moduleDependencies") or []
     descriptions = []
     module_inputs = []
+    parent_inputs = {path: True for path in args["action"]["inputs"]}
+    hmap_dirs = {_parent_dir(path): True for path in parent_inputs if path.endswith(".hmap")}
     for _ in range(len(remaining) + 1):
         ready = []
         for key, entry in remaining.items():
@@ -325,6 +406,19 @@ def apple_explicit_module_plan(ctx):
                     source_identities.append([local, host_file_sha256(workspace_root() + "/" + local)])
             command = details.get("commandLine") or []
             if kind in ["swift", "clang"] and command:
+                command = list(command)
+                for index in range(len(command) - 1):
+                    if command[index] == "-iquote":
+                        value_index = index + (2 if command[index + 1] == "-Xcc" else 1)
+                        if value_index == len(command):
+                            continue
+                        search_path = command[value_index]
+                        local = _apple_module_input(search_path) if search_path.startswith("/") else search_path
+                        if local and (local in parent_inputs or local in hmap_dirs):
+                            command[value_index] = local
+                        if local in parent_inputs and local not in inputs:
+                            inputs.append(local)
+                            source_identities.append([local, host_file_sha256(workspace_prefix + local)])
                 path = _apple_module_input(path)
                 if not path.startswith(scan_cache + "/"):
                     fail("compiler module output escaped its declared cache directory: " + path)

@@ -262,6 +262,8 @@ mod tests {
             exclude: Vec::new(),
             input_exclude: Vec::new(),
             export_roots: Vec::new(),
+            export_workspace: false,
+            export_manifest_filter: None,
             on_match: "stop".to_string(),
             max_depth: 16,
             requires_tools: Vec::new(),

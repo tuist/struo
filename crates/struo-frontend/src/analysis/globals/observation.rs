@@ -69,22 +69,34 @@ pub(super) fn observed_which(name: &str, caller: &str) -> Result<Option<String>>
     Ok(resolved)
 }
 
-pub(super) fn read_host_dir_names(path: &str) -> Vec<String> {
-    let mut names = match std::fs::read_dir(path) {
-        Ok(entries) => entries
-            .filter_map(std::result::Result::ok)
-            .map(|entry| entry.file_name().to_string_lossy().into_owned())
-            .collect::<Vec<_>>(),
-        Err(_) => Vec::new(),
+pub(super) fn read_host_dir_names(path: &str) -> (Vec<String>, bool) {
+    use std::io::ErrorKind;
+    let mut names = Vec::new();
+    let entries = match std::fs::read_dir(path) {
+        Ok(entries) => entries,
+        Err(error) => {
+            return (
+                names,
+                matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory),
+            )
+        }
     };
+    let mut complete = true;
+    for entry in entries {
+        match entry {
+            Ok(entry) => names.push(entry.file_name().to_string_lossy().into_owned()),
+            Err(_) => complete = false,
+        }
+    }
     names.sort();
-    names
+    (names, complete)
 }
 
 /// Expand a set of patterns through the shared memo and record the answer.
 ///
 /// `kind` selects the expansion rule and keeps two kinds of answer from being
 /// mistaken for one another, both in the memo and in the record.
+#[cfg(test)]
 pub(super) fn observed_paths(
     kind: &'static str,
     patterns: &[String],
@@ -93,8 +105,7 @@ pub(super) fn observed_paths(
     observed_paths_anchored(kind, None, patterns, excludes)
 }
 
-/// As [`observed_paths`], for an expansion anchored somewhere other than the
-/// package of the target that ran it.
+/// Expand and record paths, optionally anchored outside the caller's package.
 ///
 /// A walk over the whole workspace gives the same answer to every target, so it
 /// is keyed and recorded at the root. Anchoring it under the calling package
@@ -307,8 +318,11 @@ pub fn expansion_could_differ(
         match &compiled {
             Some(patterns) => patterns.iter().any(|p| pattern_matches(p, relative)),
             None => patterns.iter().any(|root| {
-                let root = root.strip_prefix("./").unwrap_or(root);
-                relative == root || relative.starts_with(&format!("{root}/"))
+                let root = root.trim_start_matches("./").trim_end_matches('/');
+                root.is_empty()
+                    || root == "."
+                    || relative == root
+                    || relative.starts_with(&format!("{root}/"))
             }),
         }
     })
@@ -342,12 +356,15 @@ pub(in crate::analysis) fn validate_observations<'a>(
     if !observations.is_complete() {
         return Err(StaleObservation::Incomplete);
     }
-    match observations.entries().iter().find(|observation| {
+    if let Some(observation) = observations.entries().iter().find(|observation| {
         !observation_holds(workspace_root, host_cache, observation, policy, unchanged)
     }) {
-        Some(observation) => Err(StaleObservation::Changed(observation)),
-        None => Ok(()),
+        return Err(StaleObservation::Changed(observation));
     }
+    for observation in observations.entries() {
+        host_cache.record_receipt_observation(observation);
+    }
+    Ok(())
 }
 
 pub(super) fn host_is_file(path: &str, no_follow: bool) -> bool {
@@ -423,7 +440,10 @@ pub(super) fn command_observation_holds(
     }
 }
 
-fn observe_recorded_paths(host_cache: &HostCache, observation: &Observation) {
+pub(in crate::analysis) fn observe_recorded_paths(
+    host_cache: &HostCache,
+    observation: &Observation,
+) {
     match observation {
         Observation::FileDigest { path, .. }
         | Observation::FileMode { path, .. }
@@ -436,7 +456,10 @@ fn observe_recorded_paths(host_cache: &HostCache, observation: &Observation) {
         | Observation::FileText { path, .. }
         | Observation::FileContains { path, .. }
         | Observation::PathMode { path, .. }
-        | Observation::ReadDir { path, .. } => host_cache.observe_path(Path::new(path)),
+        | Observation::Which {
+            resolved: Some(path),
+            ..
+        } => host_cache.observe_path(Path::new(path)),
         Observation::PathWithin { path, root, .. } => {
             host_cache.observe_path(Path::new(path));
             host_cache.observe_path(Path::new(root));
@@ -445,7 +468,50 @@ fn observe_recorded_paths(host_cache: &HostCache, observation: &Observation) {
             host_cache.observe_path(Path::new(path));
             host_cache.observe_path(Path::new(resolved));
         }
+        Observation::PathExecutable {
+            cwd,
+            resolved: Some(path),
+            ..
+        } => host_cache.observe_path(&Path::new(cwd).join(path)),
         _ => {}
+    }
+}
+
+pub fn receipt_observation_holds(observation: &Observation) -> bool {
+    use crate::analysis::store::which_on_path;
+    match observation {
+        Observation::ReadDir { path, names } => {
+            let (actual, complete) = read_host_dir_names(path);
+            complete && &actual == names
+        }
+        Observation::Which { name, resolved } => {
+            which_on_path(name, None).map(|path| path.display().to_string()) == *resolved
+        }
+        Observation::PathExecutable {
+            name,
+            cwd,
+            resolved,
+        } => {
+            let cwd = Path::new(cwd);
+            let actual = which_on_path(name, Some(cwd));
+            cfg!(unix)
+                && cwd.is_dir()
+                && match actual {
+                    Some(path) => path
+                        .to_str()
+                        .is_some_and(|actual| Some(actual) == resolved.as_deref()),
+                    None => resolved.is_none(),
+                }
+        }
+        Observation::EnvState { name, state } => {
+            std::env::var_os(name)
+                .as_ref()
+                .map_or(struo_core::SourceState::Absent, |value| {
+                    struo_core::SourceState::of_bytes(value.as_encoded_bytes())
+                })
+                == *state
+        }
+        _ => false,
     }
 }
 
@@ -529,7 +595,7 @@ pub(super) fn observation_holds(
                         && struo_host_tree::host_file_mode(&metadata) == *mode
                 })
         }
-        Observation::ReadDir { path, names } => &read_host_dir_names(path) == names,
+        Observation::ReadDir { .. } => receipt_observation_holds(observation),
         Observation::Paths {
             expansion,
             package,
@@ -717,6 +783,9 @@ mod tests {
         for expansion in ["walk_files", "walk_symlinks"] {
             assert!(changed.expansion_could_differ(expansion, "", &patterns(&["assets"])));
             assert!(!changed.expansion_could_differ(expansion, "", &patterns(&["docs"])));
+            assert!(changed.expansion_could_differ(expansion, "", &patterns(&["."])));
+            assert!(changed.expansion_could_differ(expansion, "assets", &patterns(&["."])));
+            assert!(!changed.expansion_could_differ(expansion, "docs", &patterns(&["."])));
         }
     }
 

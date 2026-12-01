@@ -102,32 +102,28 @@ def _cargo_graph_index_path(name):
         return "3/" + name[0] + "/" + name
     return name[:2] + "/" + name[2:4] + "/" + name
 
-def _cargo_graph_requests(args):
+def _cargo_graph_round(args):
+    original = args["ctx"]
+    seen = args["seen"]
+    packages = args["packages"] + _cargo_registry_candidates(args.get("registry_packages", []))
     available = {}
-    for key in args["seen"]:
+    for key in seen:
         source, name = json_decode(key)
         available[(None if source.startswith("git+") else name, source)] = True
-    answer = _cargo_graph_solve(args, args["packages"], metadata_available = available)
+    answer = _cargo_graph_solve(args, packages, metadata_available = available)
     if answer["status"] == "resolved":
-        return {}
+        return _cargo_graph_acquire(dict(args, packages = packages, registry_packages = []), answer)
     request = answer["request"]
     source = request["source"]
     if source.startswith("git+"):
         key = _json_encode([source, "git"])
-        return {key: dict(request, git = True, key = key)}
-    requests = {}
-    for name in ["", request["name"]]:
-        key = _json_encode([source, name])
-        if key not in args["seen"]:
-            requests[key] = {"source": source, "name": name}
-    return requests
-
-def _cargo_graph_round(args):
-    original = args["ctx"]
-    seen = args["seen"]
-    requests = _cargo_graph_requests(args)
-    if not requests:
-        return _cargo_graph_acquire(args)
+        requests = {key: dict(request, git = True, key = key)}
+    else:
+        requests = {}
+        for name in ["", request["name"]]:
+            key = _json_encode([source, name])
+            if key not in seen:
+                requests[key] = {"source": source, "name": name}
     if len(seen) + len(requests) > 512:
         fail("Cargo registry discovery exceeds 512 metadata observations")
     for key in sorted(requests):
@@ -160,7 +156,7 @@ def cargo_graph_metadata(ctx):
             continue
         text = output["files"]["body"]
         if request["name"]:
-            args["packages"].extend(_cargo_registry_packages(text, request["source"], request["name"], max_work = 2000000))
+            args["registry_packages"].extend(_cargo_registry_packages(text, request["source"], request["name"], max_work = 2000000, compact = True))
         else:
             args["registries"][request["source"]] = json_decode(text)
     return _cargo_graph_round(args)
@@ -245,12 +241,11 @@ def _cargo_graph_consumer_lowering(args, answer):
     deferred.append(defer_graph(key = args["definitions"], after = completed, implementation = "cargo_graph_definitions_complete", promises = {args["definitions"]: "cargo_graph_definitions"}, args = {"definitions": args["definitions"]}))
     return deferred
 
-def _cargo_graph_acquire(args):
-    answer = _cargo_graph_solve(args, args["packages"])
+def _cargo_graph_acquire(args, answer):
     if args.get("publication") != None:
         return _cargo_graph_lock_output(args, answer)
     selected = {_cargo_solver_identity(package): True for package in answer["selection"]["packages"]}
-    packages = [package for package in args["packages"] if _cargo_solver_identity(package) in selected]
+    packages = [_cargo_registry_unpack(package) for package in args["packages"] if _cargo_solver_identity(package) in selected]
     targets = []
     acquisitions = []
     locked = {_cargo_solver_identity(package): package for package in args["locked"]}
@@ -370,6 +365,7 @@ def _cargo_graph_resolver(ctx, publish = False):
         resolver = "3" if edition == "2024" else ("2" if edition == "2021" else "1")
     lock = (ctx.get("files") or {}).get(_rust_attr(ctx, "lockfile", "Cargo.lock"))
     args = {"ctx": ctx, "local": local, "packages": packages, "roots": roots, "resolver": resolver, "host": host, "target": host if not _rust_target(ctx) or _rust_target(ctx) == host_triple else _cargo_local_platform(rustc, _rust_target(ctx)), "split_host": _cargo_requires_host_variants(ctx, _rust_target(ctx), host_triple), "rustc_version": version.split(" ")[1], "rust_policy": (_cargo_config_document(ctx).get("resolver") or {}).get("incompatible-rust-versions"), "locked": _cargo_lock_packages(toml_decode(lock), retain_replacements = True) if lock != None else [], "seen": {}, "registries": {}, "round": 0, "promises": {target["name"]: target["kind"] for target in seed["targets"]}}
+    args["registry_packages"] = []
     args["consumers"] = [{"identity": list(_cargo_solver_identity(package)), "name": package["name"], "promises": {target["name"]: target["kind"] for target in seed["targets"] if target["attrs"].get("cargo_package") == package["name"]}} for package in packages if package["workspace_member"]]
     args["definitions"] = _cargo_graph_name(ctx, ["definitions"])
     if publish:

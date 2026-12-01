@@ -1,0 +1,4 @@
+scenario	round	tool	order	wall_s	user_s	sys_s	status
+seed	1	cargo	1	25.287	110.886	24.404	0
+seed	1	struo	2	76.905	114.546	27.417	2
+resume	1	struo	1	44.535	51.184	9.878	2

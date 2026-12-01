@@ -1,7 +1,7 @@
 defmodule StruoSiteWeb.SitemapController do
   @moduledoc """
-  Serves `/sitemap.xml`: the home page, every documentation page, the blog and
-  its posts, and the changelog and its entries.
+  Serves `/sitemap.xml`: the home page, the productivity guide, every
+  documentation page, the blog and its posts, and the changelog and its entries.
   """
   use StruoSiteWeb, :controller
 
@@ -18,7 +18,7 @@ defmodule StruoSiteWeb.SitemapController do
 
   # Each page is its path and, when the content carries a date, when it last changed.
   defp pages do
-    [{"/", nil}, {"/docs", nil}] ++
+    [{"/", nil}, {"/productivity", ~D[2026-11-30]}, {"/docs", nil}] ++
       Enum.map(Docs.paths(), &{&1, nil}) ++
       [{"/blog", Blog.last_updated()}] ++
       Enum.map(Blog.all_posts(), &{"/blog/" <> &1.slug, &1.date}) ++

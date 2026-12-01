@@ -1,0 +1,1 @@
+ 09:40:41 up 48 min,  0 user,  load average: 5.45, 3.71, 3.57

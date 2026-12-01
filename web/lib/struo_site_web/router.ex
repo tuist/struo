@@ -44,6 +44,7 @@ defmodule StruoSiteWeb.Router do
     pipe_through :browser
 
     get "/", PageController, :home
+    get "/productivity", PageController, :productivity
 
     get "/changelog", ChangelogController, :index
     get "/changelog/:slug", ChangelogController, :show

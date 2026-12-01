@@ -897,11 +897,26 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
     fn host_file_read<'v>(
         path: &str,
         #[starlark(require = named, default = false)] capture_errors: bool,
+        #[starlark(require = named, default = false)] optional: bool,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         let bytes = if analysis_active() {
             observe_host_path(Path::new(path))?;
-            let bytes = read_bounded_host_file(path)?;
+            let bytes = match read_bounded_host_file(path) {
+                Ok(bytes) => bytes,
+                Err(_) if optional => {
+                    observe_unrecordable();
+                    return Ok(if capture_errors {
+                        json_to_value(
+                            eval.heap(),
+                            &serde_json::json!({"value": null, "error": "could not read bounded host file"}),
+                        )
+                    } else {
+                        Value::new_none()
+                    });
+                }
+                Err(error) => return Err(error),
+            };
             observe(Observation::FileText {
                 path: path.to_string(),
                 sha256: sha256_hex(&bytes),
@@ -967,6 +982,7 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
     /// non-directory paths (and schema parsing) return an empty list.
     /// Names are bare file names, letting rules enumerate host toolchains
     /// (for example SDK version directories) without a host shell.
+    #[allow(clippy::unnecessary_wraps)]
     fn host_read_dir<'v>(
         path: &str,
         eval: &mut Evaluator<'v, '_, '_>,
@@ -975,8 +991,10 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         if !analysis_active() {
             return Ok(heap.alloc(Vec::<String>::new()));
         }
-        observe_host_path(Path::new(path))?;
-        let names = read_host_dir_names(path);
+        let (names, complete) = read_host_dir_names(path);
+        if !complete {
+            observe_unrecordable();
+        }
         observe(Observation::ReadDir {
             path: path.to_string(),
             names: names.clone(),

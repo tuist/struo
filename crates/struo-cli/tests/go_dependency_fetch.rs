@@ -1741,7 +1741,39 @@ fn go_workspace_resolves_from_cold_metadata_without_native_graph_selection() {
     write(
         &wrapper,
         &format!(
-            "#!/bin/sh\nif [ \"$1\" = mod ] && [ \"$2\" = graph ]; then exit 91; fi\nif [ \"$1\" = list ] && [ \"$2\" = -m ]; then\n  case \"$*\" in *@*) ;; *) exit 92 ;; esac\nfi\nexec '{}' \"$@\"\n",
+            r#"#!/bin/sh
+case "$1:$2" in
+  mod:download)
+    [ "$#" = 3 ] || exit 92
+    case "$3" in
+      example.com/alpha@v1.0.0|example.com/beta@v1.0.0) ;;
+      *) exit 92 ;;
+    esac ;;
+  list:-mod=mod)
+    [ "$#" = 5 ] && [ "$3" = -m ] && [ "$4" = -json ] || exit 92
+    case "$5" in
+      example.com/alpha@v1.0.0|example.com/beta@v1.0.0) ;;
+      *) exit 92 ;;
+    esac ;;
+  list:*)
+    for arg do
+      case "$arg" in
+        list|-mod=readonly|-e|-deps|-test|-json=*|./...|./greet|example.com/app/greet) ;;
+        *) printf 'unexpected Go package list argument: %s\n' "$arg" >&2; exit 92 ;;
+      esac
+    done ;;
+  build:-mod=readonly)
+    for arg do
+      case "$arg" in
+        -mod=readonly) ;;
+        -mod|--mod|-mod=*|--mod=*) exit 92 ;;
+      esac
+    done ;;
+  env:*|version:) ;;
+  *) printf 'unexpected Go command: %s\n' "$1" >&2; exit 91 ;;
+esac
+exec '{}' "$@"
+"#,
             go.display()
         ),
     );
@@ -1766,6 +1798,76 @@ fn go_workspace_resolves_from_cold_metadata_without_native_graph_selection() {
         .join(".struo/out/go_greet/libgo_greet.a")
         .is_file());
     assert_eq!(std::fs::read(workspace.join("go.mod")).unwrap(), before);
+}
+
+#[test]
+fn go_module_metadata_accepts_only_canonical_exact_versions() {
+    let Some(go) = go() else { return };
+    let fixture = fixture(&go);
+    let root = fixture.root.path().join("metadata");
+    let pseudoversion = "v0.0.0-20250101000000-abcdef123456";
+    let proxy = fixture.proxy.join("example.com/alpha/@v");
+    write(
+        &proxy.join(format!("{pseudoversion}.mod")),
+        "module example.com/alpha\n\ngo 1.17\n",
+    );
+    write(
+        &proxy.join(format!("{pseudoversion}.info")),
+        &format!(r#"{{"Version":"{pseudoversion}","Time":"2025-01-01T00:00:00Z"}}"#),
+    );
+    let incompatible = "v2.0.0+incompatible";
+    write(
+        &proxy.join(format!("{incompatible}.mod")),
+        "module example.com/alpha\n",
+    );
+    write(
+        &proxy.join(format!("{incompatible}.info")),
+        &format!(r#"{{"Version":"{incompatible}","Time":"2025-01-01T00:00:00Z"}}"#),
+    );
+    let path = "example.com/alpha";
+    let version_error = "Go module metadata requires a canonical exact version";
+    let path_error = "Go module metadata requires a module path without a selector";
+    for (path, version, expected_error) in [
+        (path, "latest", Some(version_error)),
+        (path, "main", Some(version_error)),
+        (path, ">=v1.0.0", Some(version_error)),
+        (path, "v1.0", Some(version_error)),
+        (path, "v2.0.0", Some(version_error)),
+        ("example.com/alpha@main", "v1.0.0", Some(path_error)),
+        ("-x", "v1.0.0", Some(path_error)),
+        (path, "v1.0.0", None),
+        (path, pseudoversion, None),
+        (path, incompatible, None),
+    ] {
+        let tool = if expected_error.is_some() {
+            "nonexistent-go-for-metadata-test"
+        } else {
+            go.to_str().unwrap()
+        };
+        write(
+            &root.join("struo.toml"),
+            &format!("[[target]]\nname = 'meta'\nkind = 'go_module_metadata'\n[target.attrs]\nmodule_path = '{path}'\nversion = '{version}'\nchecksums = []\nsource_checksum = false\ngo = '{tool}'\n"),
+        );
+        let output = struo_command(&root, &["build", "--sandbox", "inputs", "meta"])
+            .env("GOPROXY", format!("file://{}", fixture.proxy.display()))
+            .output()
+            .unwrap();
+        if let Some(error) = expected_error {
+            assert!(
+                !output.status.success(),
+                "unexpected success for {path}@{version}"
+            );
+            assert!(
+                combined(&output).contains(error),
+                "{path}@{version}: {}",
+                combined(&output)
+            );
+        } else {
+            success(&output);
+        }
+    }
+    assert!(!root.join("go.mod").exists());
+    assert!(!root.join("go.sum").exists());
 }
 
 #[test]

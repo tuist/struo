@@ -1,0 +1,1 @@
+module Authored { header "Authored.h" export * }

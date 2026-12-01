@@ -1607,7 +1607,7 @@ ctx = {{
     "scratch_dir": ".struo/tmp/analysis/containers/demo/image",
     "capability": "build",
 }}
-provider = _dockerfile_buildkit_impl(ctx)
+provider = _dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx)))
 result = repr(provider)
 "#,
         dockerfile_prelude_source()
@@ -1701,7 +1701,7 @@ ctx = {{
     "scratch_dir": ".struo/tmp/analysis/containers/demo/image",
     "capability": "build",
 }}
-provider = _dockerfile_buildkit_impl(ctx)
+provider = _dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx)))
 result = repr(provider)
 "#,
         dockerfile_prelude_source()
@@ -1771,7 +1771,7 @@ ctx = {{
     "scratch_dir": ".struo/tmp/analysis/image",
     "capability": "build",
 }}
-result = repr(_dockerfile_buildkit_impl(ctx))
+result = repr(_dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx))))
 "#,
         dockerfile_prelude_source()
     );
@@ -1819,7 +1819,7 @@ ctx = {{
     "scratch_dir": ".struo/tmp/analysis/image",
     "capability": "metadata",
 }}
-result = repr(_dockerfile_buildkit_impl(ctx))
+result = repr(_dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx))))
 "#,
         dockerfile_prelude_source()
     );
@@ -1888,7 +1888,7 @@ ctx = {{
     "scratch_dir": ".struo/tmp/analysis/containers/demo/image",
     "capability": "build",
 }}
-result = repr(_dockerfile_buildkit_impl(ctx))
+result = repr(_dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx))))
 "#,
         dockerfile_prelude_source()
     );
@@ -1955,7 +1955,7 @@ ctx = {{
     "scratch_dir": ".struo/tmp/analysis/containers/demo/image",
     "capability": "build",
 }}
-result = repr(_dockerfile_buildkit_impl(ctx))
+result = repr(_dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx))))
 "#,
         dockerfile_prelude_source()
     );
@@ -2010,7 +2010,7 @@ ctx = {{
     "scratch_dir": ".struo/tmp/analysis/containers/demo/image",
     "capability": "build",
 }}
-result = repr(_dockerfile_buildkit_impl(ctx))
+result = repr(_dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx))))
 "#,
         dockerfile_prelude_source()
     );
@@ -2072,7 +2072,7 @@ ctx = {{
     "deps_by_role": {{"caches": [{{"layer_cache": ".struo/out/base/layer-cache"}}]}},
     "srcs": [], "capability": "build",
 }}
-result = repr(_dockerfile_buildkit_impl(ctx))
+result = repr(_dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx))))
 "#,
         dockerfile_prelude_source()
     );
@@ -2156,7 +2156,7 @@ def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True
         return "buildx v1"
     return "Driver: {driver}\nBuildKit version: v0.29.0\n"
 ctx = {{"label": {{"package": "", "name": "image", "id": "image"}}, "attr": {attrs}, "srcs": [], "capability": "build"}}
-result = repr(_dockerfile_buildkit_impl(ctx))
+result = repr(_dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx))))
 "#,
             dockerfile_prelude_source()
         );
@@ -7724,6 +7724,11 @@ result = repr(provider["transitive_data"])
 fn prelude_apple_application_embeds_framework_self_path_output() {
     let prelude = macos_prelude_source();
     let workspace = TempDir::new().unwrap();
+    std::fs::write(
+        workspace.path().join("link.rsp"),
+        "@rpath/PrivateFrameworks -output-file-map custom.json\n",
+    )
+    .unwrap();
     let package_dir = workspace.path().join("app/Sources");
     std::fs::create_dir_all(&package_dir).unwrap();
     std::fs::write(package_dir.join("App.swift"), "import Shared\n").unwrap();
@@ -7778,6 +7783,8 @@ ctx = {{
         "sdk_variant": "simulator",
         "families": ["iphone"],
         "enable_testing": True,
+        "swift_flags": ["-enable-batch-mode", "-j1"],
+        "linkopts": ["-Xlinker", "-rpath", "-Xlinker", "@loader_path/../PrivateFrameworks"],
         "defines": ["DEBUG"],
         "private_header_dirs": ["Sources"],
         "entitlements": "App.entitlements",
@@ -7828,6 +7835,7 @@ ctx = {{
 }}
 provider = _apple_application_impl(ctx)
 result = repr([
+    _apple_swift_link_has_response_file(["-Xlinker", "-rpath", "-Xlinker", "@loader_path/../link.rsp"]),
     provider["app_path"],
     provider["transitive_exported_header_dirs"],
     provider["transitive_modulemaps"],
@@ -7841,6 +7849,10 @@ result = repr([
     let (store, out) = with_active_store(store, || eval_prelude_source_to_repr(source));
 
     let out = out.unwrap();
+    assert!(
+        out.starts_with("[True,"),
+        "Swift response file hidden behind a Darwin runpath token: {out}"
+    );
     assert!(out.contains("App.app"), "{out}");
     assert!(out.contains("app/Sources"), "{out}");
     assert!(out.contains(".struo/out/shared/module.modulemap"), "{out}");
@@ -7862,6 +7874,30 @@ result = repr([
     let generated_header = ".struo/out/shared/Headers/Shared/Shared-Swift.h";
     let compile = action_by_identifier(&store, "apple_application_compile_App");
     assert!(!compile.depends_on_prior_actions);
+    assert!(
+        compile.argv.iter().any(|arg| arg == "-enable-batch-mode"),
+        "application compilation dropped the explicitly requested Swift batch mode"
+    );
+    assert!(compile.argv.iter().any(|arg| arg.ends_with("Legacy.m.o")));
+    let link_map = ".struo/out/app/Objects/output-file-map.json";
+    let swift_objects = ".struo/out/app/Objects/Swift";
+    assert!(compile
+        .argv
+        .windows(2)
+        .any(|args| args == ["-output-file-map", link_map]));
+    assert!(compile.inputs.iter().any(|input| input == link_map));
+    assert!(compile.outputs.iter().any(|output| output == swift_objects));
+    let map_action = action_by_identifier(&store, &format!("write_path:{link_map}"));
+    let Some(DeclaredActionOperation::WriteFile { bytes, .. }) = &map_action.operation else {
+        panic!("application object map must be a file action");
+    };
+    assert_eq!(
+        serde_json::from_slice::<serde_json::Value>(bytes).unwrap(),
+        serde_json::json!({"app/Sources/App.swift": {
+            "object": format!("{swift_objects}/0.o"),
+            "llvm-bc": format!("{swift_objects}/0.bc"),
+        }})
+    );
     assert!(!compile.argv.iter().any(|arg| arg.contains("WidgetOnly")));
     assert!(compile.inputs.iter().any(|input| input == generated_header));
     assert!(compile
@@ -8089,8 +8125,20 @@ result = repr([
         .inputs
         .iter()
         .any(|input| input.ends_with("/SharedResources.bundle")));
-    // The launch finds or creates the simulator in the same action, so it
-    // holds the slot test batches take before they create one.
+    std::fs::create_dir(workspace.path().join("executable_path")).unwrap();
+    std::fs::copy(
+        workspace.path().join("link.rsp"),
+        workspace.path().join("executable_path/Frameworks"),
+    )
+    .unwrap();
+    let store = store_for(workspace.path(), "app");
+    let (store, out) = with_active_store(store, || eval_prelude_source_to_repr(run_source.clone()));
+    out.unwrap();
+    let compile = action_by_identifier(&store, "apple_application_compile_App");
+    assert!(
+        !compile.argv.iter().any(|arg| arg == "-output-file-map"),
+        "application replaced an output map hidden behind its built-in runpath"
+    );
     let run_source = format!(
         "{}ctx[\"capability\"] = \"run\"\nprovider = _apple_application_impl(ctx)\nresult = repr(provider[\"app_path\"])\n",
         run_source.split("provider = _apple_application_impl(ctx)").next().unwrap()
@@ -8098,6 +8146,8 @@ result = repr([
     let store = store_for(workspace.path(), "app");
     let (store, out) = with_active_store(store, || eval_prelude_source_to_repr(run_source));
     out.unwrap();
+    // The launch finds or creates the simulator in the same action, so it
+    // holds the slot test batches take before they create one.
     let launch = action_by_identifier(&store, "apple_application_run_App");
     assert!(
         launch.argv.last().unwrap().contains("simctl create"),
@@ -8583,10 +8633,11 @@ ctx = {{
     }},
     "deps": [{{
         "label_id": "vendor/Binary",
+        "transitive_archives": [".struo/vendor/Binary.framework/Versions/A/Binary"],
         "transitive_link_framework_bundles": [{{
             "path": ".struo/vendor/Binary.framework",
             "module_name": "Binary",
-            "files": [".struo/vendor/Binary.framework/Binary"],
+            "files": [".struo/vendor/Binary.framework/Binary", ".struo/vendor/Binary.framework/Versions/A/Binary"],
             "label_id": "vendor/Binary",
             "linkage": "static",
         }}],
@@ -8613,6 +8664,13 @@ result = repr([
         r#"[".struo/out/framework/Plugin/Plugin.framework", [".struo/vendor"], [".struo/vendor/Binary.framework/Binary"]]"#
     );
     let compile = action_by_identifier(&store, "apple_framework_compile_Plugin");
+    let archive = ".struo/vendor/Binary.framework/Versions/A/Binary";
+    assert!(compile.inputs.iter().any(|input| input == archive));
+    assert!(compile
+        .argv
+        .windows(2)
+        .any(|pair| pair == ["-Xlinker", archive]));
+    assert!(!compile.argv.iter().any(|arg| arg == "-force_load"));
     assert!(compile
         .argv
         .windows(4)
@@ -10391,6 +10449,31 @@ result = repr([
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
         "[True, True, False, False]"
+    );
+}
+
+#[test]
+fn prelude_apple_swift_batch_outputs_follow_driver_modes() {
+    let prelude = apple_prelude_source();
+    let source = format!(
+        r#"{prelude}
+result = repr([
+    _apple_swift_needs_batch_map(["-enable-batch-mode", "-disable-batch-mode"]),
+    _apple_swift_needs_batch_map(["-disable-batch-mode", "-enable-batch-mode"]),
+    _apple_swift_needs_batch_map(["-enable-batch-mode", "-force-single-frontend-invocation"]),
+    _apple_swift_needs_batch_map(["-enable-batch-mode", "-wmo", "-num-threads", "2"]),
+    _apple_swift_needs_batch_map(["-enable-batch-mode", "-wmo", "-no-whole-module-optimization"]),
+    _apple_swift_needs_batch_map(["-enable-batch-mode", "-file-compilation-dir", "-wmo"]),
+    _apple_swift_needs_batch_map(["-enable-batch-mode", "-Xfrontend", "-disable-batch-mode"]),
+    _apple_swift_needs_batch_map(["-enable-batch-mode", "-I", "-lto=llvm-thin"]),
+    _apple_swift_needs_batch_map(["-enable-batch-mode", "-output-file-map=custom.json"]),
+    _apple_swift_needs_batch_map(["-enable-batch-mode", "-save-temps"]),
+])
+"#
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        "[False, True, False, False, True, True, True, True, False, False]"
     );
 }
 
@@ -17601,25 +17684,30 @@ result = repr(None)
 }
 
 #[test]
-fn prelude_xcode_asset_catalog_dir_recovers_catalog() {
-    // A synchronized glob yields files inside a `.xcassets`; the catalog is
-    // recovered as the directory up to `.xcassets`, and non-catalog paths yield
-    // nothing.
+fn prelude_xcode_synced_group_recovers_asset_catalog_roots() {
     let prelude = xcode_prelude_source();
     let source = format!(
         r#"{prelude}
-result = repr([
-    _xcode_asset_catalog_dir("App/Assets.xcassets/AppIcon.appiconset/icon.png"),
-    _xcode_asset_catalog_dir("App/Assets.xcassets"),
-    _xcode_asset_catalog_dir("App/AppIcon.icon/icon.json"),
-    _xcode_asset_catalog_dir("App/AppIcon.icon"),
-    _xcode_asset_catalog_dir("App/Sources/View.swift"),
-])
+def classify():
+    buckets = {{"asset_catalogs": [], "resources": [], "sources": []}}
+    for path in [
+        "App/Assets.xcassets/AppIcon.appiconset/icon.png",
+        "App/Assets.xcassets",
+        "App/AppIcon.icon/icon.json",
+        "App/AppIcon.icon",
+        "App/Resources.bundle/Nested.xcassets/Contents.json",
+        "App/Contents.docc/Excluded.xcassets/Contents.json",
+        "App/Sources/View.swift",
+    ]:
+        _xcode_classify_synced_path(path, "App", buckets, [])
+    return [_unique(buckets["asset_catalogs"]), buckets["resources"], buckets["sources"]]
+
+result = repr(classify())
 "#
     );
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
-        r#"["App/Assets.xcassets", "App/Assets.xcassets", "App/AppIcon.icon", "App/AppIcon.icon", ""]"#
+        r#"[["App/Assets.xcassets", "App/AppIcon.icon"], ["App/Resources.bundle"], ["App/Sources/View.swift"]]"#
     );
 }
 
@@ -18377,7 +18465,7 @@ fn prelude_xcode_merge_settings_resolves_inherited_lists() {
         r#"{prelude}
 lower = {{"OTHER_SWIFT_FLAGS": "-DA -DB", "PRODUCT_NAME": "Base"}}
 higher = {{"OTHER_SWIFT_FLAGS": "$(inherited) -DC", "PRODUCT_NAME": "Override"}}
-merged = _xcode_merge_settings(lower, higher)
+merged = _xcode_merge_setting_layers({{}}, [lower, higher])
 result = repr([merged["OTHER_SWIFT_FLAGS"], merged["PRODUCT_NAME"]])
 "#
     );
@@ -18529,7 +18617,7 @@ def host_file_read(path):
         return "OTHER_SWIFT_FLAGS = $(inherited) -no-warnings-as-errors\nFEATURE[sdk=macosx*] = $(inherited)-User\n"
     return ""
 
-flat = _xcode_read_xcconfig({{}}, "Base.xcconfig")
+flat = _xcode_read_xcconfig({{}}, "Base.xcconfig")["settings"]
 result = repr([list(flat.keys()), flat["PRODUCT_NAME"], flat["SWIFT_VERSION"], _xcode_setting_to_list(flat["OTHER_SWIFT_FLAGS"]), flat["FEATURE[sdk=macosx*]"]])
 "##
     );
@@ -18562,7 +18650,7 @@ first = _xcode_read_xcconfig(ctx, "A.xcconfig")
 again = _xcode_read_xcconfig(ctx, "A.xcconfig")
 other_root = _xcode_read_xcconfig(ctx, "B.xcconfig")
 fresh = _xcode_read_xcconfig({{"_xcconfig_cache": {{}}}}, "A.xcconfig")
-result = repr([first["VALUE"], again["VALUE"], other_root["VALUE"], fresh["VALUE"], reads])
+result = repr([first["settings"]["VALUE"], again["settings"]["VALUE"], other_root["settings"]["VALUE"], fresh["settings"]["VALUE"], reads])
 "##
     );
     assert_eq!(
@@ -19111,6 +19199,7 @@ result = repr(_xcode_xcframework_dependencies(
     objects["FEATURE"],
     {{"DEPENDENCY": "Vendor/DependencyModule.xcframework"}},
     {{"Vendor/DependencyModule.xcframework": "XCFramework_Vendor_DependencyModule.xcframework"}},
+    "macos",
 ))
 "#
     );
@@ -19147,6 +19236,7 @@ result = repr(_xcode_xcframework_dependencies(
     objects["FEATURE"],
     {{"DEPENDENCY": "Vendor/DependencyModule.xcframework"}},
     {{"Vendor/DependencyModule.xcframework": "XCFramework_Vendor_DependencyModule.xcframework"}},
+    "macos",
 ))
 "#
     );
@@ -19203,6 +19293,7 @@ result = repr(_xcode_xcframework_dependencies(
     objects["FEATURE"],
     {{"DEPENDENCY": "/cache/hash/DependencyModule.xcframework"}},
     _xcode_xcframework_name_map(specs),
+    "macos",
 ))
 "#
     );
@@ -19608,6 +19699,7 @@ result = repr(_xcode_xcframework_dependencies(
     objects["FEATURE"],
     {{"DEPENDENCY": "Vendor/DependencyModule.xcframework"}},
     {{"Vendor/DependencyModule.xcframework": "XCFramework_Vendor_DependencyModule.xcframework"}},
+    "macos",
 ))
 "#
     );
@@ -19782,17 +19874,29 @@ fn prelude_xcode_synced_group_honors_membership_exceptions() {
         r#"{prelude}
 objects = json_decode({objects:?})
 
-def glob(patterns):
+def workspace_root():
+    return "/workspace"
+
+def glob(patterns, workspace_relative = False):
+    if not workspace_relative or patterns != ["App/**"]:
+        fail("synchronized group paths are workspace-relative")
     return ["App/Main.swift", "App/Widget/WidgetData.swift", "App/Info.plist", "App/Assets.xcassets", "App/Localizable.xcstrings", "App/mul.lproj/Main.xcstrings", "App/Guide.help/Contents/Info.plist", "App/Guide.help/Contents/Resources/fr.lproj/InfoPlist.strings", "App/Data.bundle/Resource.swift", "App/core.css", "App/template.html", "App/main.js", "App/Templates/Helper.swift", "App/Templates/theme.custom", "App/Excluded/image.png"]
 
-path_maps = {{"files": {{}}, "groups": {{"G": "App"}}, "additive": {{}}}}
+def host_path_exists(path):
+    return path == "/workspace/Shared.framework/shared.datprobe"
+
+path_maps = {{
+    "files": {{}},
+    "groups": {{"G": "/workspace/App"}},
+    "additive": {{"App": [{{"group_id": "SHARED", "base": "/workspace/Shared.framework", "relatives": ["shared.datprobe"]}}]}},
+}}
 files = _xcode_synced_group_files({{}}, objects, objects["APPTGT"], "", path_maps)
 result = repr([files["sources"], files["asset_catalogs"], files["resources"], files["structured_resources"]])
 "#
     );
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
-        r#"[["App/Main.swift"], ["App/Assets.xcassets"], ["App/Templates", "App/Localizable.xcstrings", "App/mul.lproj/Main.xcstrings", "App/Guide.help", "App/Data.bundle", "App/core.css", "App/template.html", "App/main.js"], ["App/Templates"]]"#
+        r#"[["App/Main.swift"], ["App/Assets.xcassets"], ["App/Templates", "App/Localizable.xcstrings", "App/mul.lproj/Main.xcstrings", "App/Guide.help", "App/Data.bundle", "App/core.css", "App/template.html", "App/main.js", "Shared.framework/shared.datprobe"], ["App/Templates"]]"#
     );
 }
 

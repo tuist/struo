@@ -11,6 +11,7 @@ pub(super) fn deferred_graph_globals(builder: &mut GlobalsBuilder) {
     fn defer_graph<'v>(
         #[starlark(require = named)] key: &str,
         #[starlark(require = named)] after: Value<'v>,
+        #[starlark(require = named, default = false)] after_any: bool,
         #[starlark(require = named)] implementation: &str,
         #[starlark(require = named)] promises: Value<'v>,
         #[starlark(require = named)] args: Option<Value<'v>>,
@@ -22,6 +23,7 @@ pub(super) fn deferred_graph_globals(builder: &mut GlobalsBuilder) {
         let value = serde_json::json!({
             "key": key,
             "after": after.to_json_value()?,
+            "after_any": after_any,
             "implementation": implementation,
             "promises": promises.to_json_value()?,
             "args": args.map(starlark::values::Value::to_json_value).transpose()?,

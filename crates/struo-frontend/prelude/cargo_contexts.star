@@ -6,6 +6,9 @@ def _cargo_selection_packages(packages, budget):
         dependencies = package.get("dependencies") or []
         if not _cargo_solver_spend(budget, len(package) + len(dependencies)):
             return None
+        if "_registry_payload" in package:
+            result.append(package)
+            continue
         requests = []
         inactive_aliases = []
         for dependency in dependencies:
@@ -174,9 +177,21 @@ def _cargo_resolve_manifest_graph(packages, roots, locked = [], resolver = "2", 
             rust_versions = [rustc_version]
         elif any([p.get("rust_version") != None for p in prepared]):
             return _cargo_solver_failure("missing_rust_version", {}, "Cargo Rust-version fallback requires an observed compiler version when no workspace member declares rust-version")
-    selection = _cargo_resolve_versions(selection_roots, prepared, locked = locked, local_packages = [p for p in packages if p["source"].startswith("path+")], activate_features = True, budget = budget, rust_versions = rust_versions, metadata_available = metadata_available, validated_registry = validated_registry)
+    prepared_registry = {}
+    def prepare_candidate(package):
+        if "_registry_payload" not in package:
+            return package
+        normalized = _cargo_selection_packages([_cargo_registry_unpack(package)], budget)
+        if normalized == None:
+            return None
+        prepared_registry[_cargo_solver_identity(package)] = normalized[0]
+        return normalized[0]
+
+    selection = _cargo_resolve_versions(selection_roots, prepared, locked = locked, local_packages = [p for p in packages if p["source"].startswith("path+")], activate_features = True, budget = budget, rust_versions = rust_versions, metadata_available = metadata_available, validated_registry = validated_registry, prepare_candidate = prepare_candidate)
     if selection["status"] != "resolved":
         return selection
+    if prepared_registry:
+        prepared = [prepared_registry.get(_cargo_solver_identity(package), package) for package in prepared]
     units = _cargo_compile_contexts(prepared, selection, roots, resolver, host, target, dev_units, budget)
     if units == None:
         return _cargo_solver_failure("limit", {}, "Cargo context activation exhausted its work budget")

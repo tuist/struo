@@ -160,6 +160,11 @@ pub(super) fn record_action_once(action: DeclaredAction) {
 }
 
 pub(super) fn record_action(mut action: DeclaredAction) {
+    if action.inherit_parent_env {
+        super::store::observe(super::Observation::EnvironmentDigest {
+            sha256: super::inherited_environment_sha256(),
+        });
+    }
     action.display_name = normalize_display_name(action.display_name);
     with_store_mut(|store| {
         if let Some(store) = store {

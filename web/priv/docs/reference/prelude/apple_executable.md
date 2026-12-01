@@ -1,7 +1,7 @@
 # `apple_executable`
 
 Builds an Apple command-line executable without an application bundle. Use it
-for a Swift tool, or for a native Xcode target whose product type is a tool.
+for a Swift-only or C-only tool, or for a native Xcode tool target.
 The binary is ad-hoc codesigned in place.
 
 Linux builds use Swift, xtool's Darwin SDK, and `rcodesign`. The existing
@@ -12,15 +12,21 @@ The `run` capability requires macOS; Apple binaries do not execute on Linux.
 
 ## Sources and dependencies
 
-Set the required `platform` and declare Swift sources with `srcs`. Deployment
+Set the required `platform` and declare Swift or C sources with `srcs`. Deployment
 version, SDK variant, developer directory, module name, compiler options, and
 linker options follow the [Apple target model](/guide/graph/apple).
 
 The `deps` role accepts `apple_linkable`, `apple_framework`,
 `apple_swift_plugin`, and `native_linkable` providers. Runtime frameworks and
-resource bundles are staged beside the executable. Mixed-language tool
-targets lowered from Xcode are not currently supported; put their Objective-C,
-C, or C++ code in an `apple_library` dependency.
+resource bundles are staged beside the executable. For mixed-language tools,
+put the non-Swift code in an `apple_library` dependency.
+
+Struo imports Xcode `com.apple.product-type.tool.host-build` targets as macOS
+executables for the build host. These tools require macOS execution and link
+dependencies that already target macOS. The `build_tools` role builds an
+`apple_executable` before its consumer without linking it into that consumer.
+If the host target declares `SWIFT_IMPLEMENTS_MACROS_FOR_MODULE_NAMES`, Struo
+passes it to the dependent target's Swift compiler as a plug-in.
 
 ## Capabilities
 

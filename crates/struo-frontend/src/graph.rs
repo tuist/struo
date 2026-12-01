@@ -1,6 +1,6 @@
 //! Typed build graph model and built-in target kind metadata.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -335,19 +335,29 @@ pub struct DepSchema {
 pub fn load_graph_workspace(root: &Path) -> Result<Vec<GraphTarget>> {
     let mut loading = crate::LoadingInputs::default();
     let configuration = crate::load_workspace_configuration_recorded(root, &mut loading)?;
-    let targets =
-        crate::load_workspace_with_configuration_recorded(root, &configuration, &mut loading)?;
+    Ok(load_graph_workspace_with_native_seeds(root, &configuration, loading)?.0)
+}
+
+/// Load the expanded graph and the IDs of seeds admitted by native discovery
+/// before resolver expansion.
+pub fn load_graph_workspace_with_native_seeds(
+    root: &Path,
+    configuration: &BuildConfiguration,
+    mut loading: crate::LoadingInputs,
+) -> Result<(Vec<GraphTarget>, BTreeSet<String>)> {
+    let (targets, native_seeds) =
+        crate::workspace::load_workspace_with_native_seeds(root, configuration, &mut loading)?;
     let schemas = target_kind_schemas_for_workspace_recorded(root, &mut loading)?;
-    Ok(load_graph_workspace_recorded_with_context(
+    let (graph, _) = load_graph_workspace_recorded_with_context(
         root,
         targets,
         Vec::new(),
         &schemas,
         &crate::analysis::AnalysisOptions::default(),
-        &configuration,
+        configuration,
         Some(loading),
-    )?
-    .0)
+    )?;
+    Ok((graph, native_seeds))
 }
 
 /// Load the graph using an explicit configuration, layered over the

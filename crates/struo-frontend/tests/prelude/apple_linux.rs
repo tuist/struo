@@ -567,6 +567,56 @@ result = _apple_application_impl(ctx)
 }
 
 #[test]
+fn watch_app_bundle_is_a_signing_input_not_a_phone_link_input() {
+    let workspace = TempDir::new().unwrap();
+    let (store, result) = development_application_store(
+        workspace.path(),
+        r#"
+watch_app = ".struo/out/CompanionTarget/Companion.app"
+ctx["deps"].append({"label_id": "test/CompanionTarget", "target_kind": "apple_application", "platform": "watchos", "module_name": "Companion", "app_path": watch_app, "app_files": [watch_app + "/Companion", watch_app + "/Info.plist", watch_app + "/_CodeSignature/CodeResources"], "transitive_modulemaps": ["WatchOnly.modulemap"]})
+ctx["attr"]["watch_applications"] = ["./CompanionTarget"]
+ctx["attr"]["explicit_modules"] = True
+ctx["attr"]["dependency_check"] = "error"
+"#,
+    );
+    result.unwrap();
+    let nested = ".struo/out/test/Hello.app/Watch/Companion.app";
+    let copy = store
+        .actions
+        .iter()
+        .find(|action| action.outputs.iter().any(|path| path == nested))
+        .expect("embedded companion tree");
+    assert!(action_has_input_suffix(copy, "Companion.app/Companion"));
+    assert!(action_has_input_suffix(copy, "Companion.app/Info.plist"));
+    assert!(action_has_input_suffix(
+        copy,
+        "Companion.app/_CodeSignature/CodeResources"
+    ));
+    let sign = action_by_identifier(&store, "apple_application_codesign_Hello");
+    assert!(sign.inputs.iter().any(|input| input == nested));
+    let direct_modules = store
+        .actions
+        .iter()
+        .find_map(|action| match &action.operation {
+            Some(DeclaredActionOperation::ExpandActions {
+                implementation,
+                args,
+                ..
+            }) if implementation == "apple_explicit_module_plan" => args.get("direct_modules"),
+            _ => None,
+        })
+        .expect("explicit Swift module plan");
+    assert!(direct_modules.get("Companion").is_none());
+    assert!(store.actions.iter().all(|action| {
+        !action_has_input_suffix(action, "WatchOnly.modulemap")
+            && !action
+                .argv
+                .iter()
+                .any(|arg| arg.ends_with("WatchOnly.modulemap"))
+    }));
+}
+
+#[test]
 fn development_signing_embeds_the_profile_and_signs_nested_code_with_one_identity() {
     let workspace = TempDir::new().unwrap();
     let (store, result) = development_application_store(

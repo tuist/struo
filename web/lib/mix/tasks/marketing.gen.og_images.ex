@@ -27,6 +27,11 @@ defmodule Mix.Tasks.Marketing.Gen.OgImages do
         "Cacheable, remotely executable, reusable repository automation across every language."
     },
     %{
+      file: "productivity.jpg",
+      title: "You might not need more compute",
+      description: "A field guide to productivity in the age of agents."
+    },
+    %{
       file: "changelog.jpg",
       title: "Changelog",
       subtitle: "Changelog"

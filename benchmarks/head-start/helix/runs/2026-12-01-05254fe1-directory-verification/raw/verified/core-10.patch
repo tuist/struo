@@ -1,0 +1,98 @@
+diff --git a/.cargo/config.toml b/.cargo/config.toml
+index af4312dc..e3e1229f 100644
+--- a/.cargo/config.toml
++++ b/.cargo/config.toml
+@@ -15,3 +15,6 @@ rustflags = ["--cfg", "tokio_unstable", "-C", "target-feature=-crt-static"]
+ xtask = "run --package xtask --"
+ integration-test = "test --features integration --profile integration --workspace --test integration"
+ 
++
++[env]
++HELIX_DISABLE_AUTO_GRAMMAR_BUILD = "1"
+diff --git a/Cargo.toml b/Cargo.toml
+index 3a8bfd9a..6056bf4a 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -72,3 +72,6 @@ repository = "https://github.com/helix-editor/helix"
+ homepage = "https://helix-editor.com"
+ license = "MPL-2.0"
+ rust-version = "1.90"
++
++[profile.dev]
++debug = 0
+diff --git a/helix-core/src/lib.rs b/helix-core/src/lib.rs
+index 09865ca4..58386f6c 100644
+--- a/helix-core/src/lib.rs
++++ b/helix-core/src/lib.rs
+@@ -75,3 +75,23 @@ pub mod unicode {
+ pub use uri::Uri;
+ 
+ pub use tree_house::Language;
++
++// Paired deferred-build core 1
++
++// Paired deferred-build core 2
++
++// Paired deferred-build core 3
++
++// Paired deferred-build core 4
++
++// Paired deferred-build core 5
++
++// Paired deferred-build core 6
++
++// Paired deferred-build core 7
++
++// Paired deferred-build core 8
++
++// Paired deferred-build core 9
++
++// Paired deferred-build core 10
+diff --git a/helix-term/src/commands.rs b/helix-term/src/commands.rs
+index aa539203..833e6f1a 100644
+--- a/helix-term/src/commands.rs
++++ b/helix-term/src/commands.rs
+@@ -7269,3 +7269,43 @@ fn lsp_or_syntax_workspace_symbol_picker(cx: &mut Context) {
+         syntax_workspace_symbol_picker(cx);
+     }
+ }
++
++// Paired deferred-build leaf 1
++
++// Paired deferred-build leaf 2
++
++// Paired deferred-build leaf 3
++
++// Paired deferred-build leaf 4
++
++// Paired deferred-build leaf 5
++
++// Paired deferred-build leaf 6
++
++// Paired deferred-build leaf 7
++
++// Paired deferred-build leaf 8
++
++// Paired deferred-build leaf 9
++
++// Paired deferred-build leaf 10
++
++// Paired deferred-build leaf 11
++
++// Paired deferred-build leaf 12
++
++// Paired deferred-build leaf 13
++
++// Paired deferred-build leaf 14
++
++// Paired deferred-build leaf 15
++
++// Paired deferred-build leaf 16
++
++// Paired deferred-build leaf 17
++
++// Paired deferred-build leaf 18
++
++// Paired deferred-build leaf 19
++
++// Paired deferred-build leaf 20

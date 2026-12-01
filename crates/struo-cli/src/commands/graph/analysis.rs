@@ -31,6 +31,7 @@ mod source_digest_cache;
 mod target_outcomes;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -204,6 +205,7 @@ pub(super) struct BuildSession {
     targets: HashMap<String, Arc<GraphTarget>>,
     resolved_targets: Arc<Mutex<HashMap<String, Arc<GraphTarget>>>>,
     completed_expansions: Arc<Mutex<HashMap<String, Digest>>>,
+    expansion_budget: Arc<Mutex<scheduler::ExpansionBudget>>,
     replay: Option<Arc<deferred_replay::ReplayState>>,
     discovery_outcomes: Mutex<HashMap<String, BuildOutcome>>,
     discovery_memory: crate::commands::test_schedule::DiscoveryHandoff,
@@ -212,6 +214,7 @@ pub(super) struct BuildSession {
     module_source_digest: Digest,
     tool_paths: Arc<BTreeMap<String, String>>,
     tool_cache_fingerprint: Option<Digest>,
+    tool_resolution_incomplete: bool,
     cached_tool_commands: Arc<[CachedToolCommand]>,
     resources: Arc<ResourcePool>,
     source_digest_cache: SourceDigestCache,
@@ -383,6 +386,7 @@ impl BuildSession {
             &struo_frontend::analysis::analysis_resource_pool(),
             &loading,
         )?;
+        analyzer.retain_resolver_observations(&resolution_observations);
         let resolved_tools = resolve_graph_tools(workspace, &graph).await?;
         let analyzer = analyzer.with_tool_cache(
             resolved_tools.paths.clone(),
@@ -400,6 +404,7 @@ impl BuildSession {
         }
         session.tool_paths = Arc::new(resolved_tools.paths);
         session.tool_cache_fingerprint = resolved_tools.fingerprint;
+        session.tool_resolution_incomplete = resolved_tools.incomplete;
         session.cached_tool_commands = resolved_tools.commands.into();
         session.resolution = Some(Resolution {
             cache: resolution_cache,
@@ -496,6 +501,7 @@ impl BuildSession {
         }
         session.tool_paths = Arc::new(resolved_tools.paths);
         session.tool_cache_fingerprint = resolved_tools.fingerprint;
+        session.tool_resolution_incomplete = resolved_tools.incomplete;
         session.cached_tool_commands = resolved_tools.commands.into();
         session.configure_local_reuse(local_state).await?;
         if let Some((discovery_outcomes, fingerprints)) = discovery_outcomes {
@@ -595,6 +601,7 @@ impl BuildSession {
             analyzer,
             resolved_targets: Arc::new(Mutex::new(HashMap::new())),
             completed_expansions: Arc::new(Mutex::new(HashMap::new())),
+            expansion_budget: Arc::new(Mutex::new(scheduler::ExpansionBudget::default())),
             replay,
             discovery_outcomes: Mutex::new(HashMap::new()),
             discovery_memory: crate::commands::test_schedule::DiscoveryHandoff::default(),
@@ -602,6 +609,7 @@ impl BuildSession {
             module_source_digest,
             tool_paths: Arc::new(BTreeMap::new()),
             tool_cache_fingerprint: None,
+            tool_resolution_incomplete: false,
             cached_tool_commands: Arc::from([]),
             resources: struo_frontend::analysis::analysis_resource_pool(),
             source_digest_cache,
@@ -1258,6 +1266,7 @@ impl BuildSession {
             producers: self.producers.clone(),
             resolved_targets: self.resolved_targets.clone(),
             completed_expansions: self.completed_expansions.clone(),
+            expansion_budget: self.expansion_budget.clone(),
             replay: self.replay.clone(),
             pipeline: None,
         }
@@ -1280,18 +1289,34 @@ impl BuildSession {
 
     pub(super) fn observed_environment(&self) -> BTreeMap<String, Option<String>> {
         let mut environment = self.analyzer.observed_host_environment();
-        for key in GRAPH_TOOL_ENVIRONMENT_KEYS {
+        for key in GRAPH_TOOL_ENVIRONMENT_KEYS
+            .iter()
+            .copied()
+            .chain(["XDG_CACHE_HOME", "XDG_DATA_HOME"])
+        {
             environment
-                .entry((*key).to_string())
+                .entry(key.to_string())
                 .or_insert_with(|| std::env::var(key).ok());
         }
         environment
     }
 
-    pub(super) fn observed_host_paths(&self) -> BTreeSet<PathBuf> {
+    pub(super) fn observed_host_paths(&self) -> BTreeSet<OsString> {
         let mut paths = self.analyzer.observed_host_paths();
-        paths.extend(self.tool_paths.values().map(PathBuf::from));
+        paths.extend(self.tool_paths.values().map(OsString::from));
         paths
+    }
+
+    pub(super) fn receipt_host_observations(
+        &self,
+    ) -> Option<struo_frontend::analysis::ReceiptHostObservations> {
+        if self.tool_resolution_incomplete {
+            return None;
+        }
+        let mut observations = self.analyzer.receipt_host_observations();
+        observations.full_environment |=
+            self.tool_cache_fingerprint.is_some() || self.discovery_memory.is_present();
+        Some(observations)
     }
 
     pub(super) fn observed_source_digests(
@@ -1387,6 +1412,7 @@ struct BuildContext {
     pub producers: Producers,
     pub resolved_targets: Arc<Mutex<HashMap<String, Arc<GraphTarget>>>>,
     pub completed_expansions: Arc<Mutex<HashMap<String, Digest>>>,
+    pub expansion_budget: Arc<Mutex<scheduler::ExpansionBudget>>,
     pub replay: Option<Arc<deferred_replay::ReplayState>>,
     pub pipeline: Option<Arc<pipeline::Pipeline>>,
 }
@@ -1501,6 +1527,7 @@ async fn build_one(
         producers,
         resolved_targets: _,
         completed_expansions: _,
+        expansion_budget: _,
         replay,
         pipeline,
     } = context;

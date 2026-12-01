@@ -11,6 +11,9 @@ resource processing pipeline as application and framework resources.
 
 Processed asset catalogs are compiled together into `Assets.car`, rather than
 copied as raw catalog files. Empty catalogs do not produce a compiled output.
+WatchKit storyboards in watchOS resource bundles are compiled and linked
+together. The bundle includes the files emitted by the linker, preserving
+localization directories, rather than the intermediate `.storyboardc` bundles.
 Structured resource directories are copied intact without processing their
 contents, preserving explicit Swift Package Manager `copy` rules.
 

@@ -20,6 +20,11 @@ def _go_graph_metadata_impl(ctx):
     else:
         path = ctx["attr"]["module_path"]
         version = ctx["attr"]["version"]
+        if not path or "@" in path or path.startswith("-"):
+            _diagnostic_fail("go_metadata_module_path", "module_path", "Go module metadata requires a module path without a selector: " + repr(path), "Set the bare module path, and put the exact module version in version.")
+        _, error = _go_state_parse_semver(version)
+        if error or _go_state_canonical_version(version, "Go module metadata") != version or not _go_state_matches_path_major(path, version, "Go module metadata"):
+            _diagnostic_fail("go_metadata_version", "version", "Go module metadata requires a canonical exact version matching the module path: " + repr(version), "Use a full module version such as v1.2.3 or a canonical pseudoversion with a matching module path major.")
         scratch = ctx["scratch_dir"] + "/metadata"
         manifest = scratch + "/go.mod"
         sums = scratch + "/go.sum"

@@ -8,9 +8,13 @@ def history(name):
     old = [{"name": "historical-" + str(i), "req": "^2.13"} for i in range(67)]
     rows = [_json_encode({"name": name, "vers": "1." + str(i) + ".0", "deps": [{"name": "leaf", "req": "1"}] if i == 37 else old, "cksum": "a" * 64}) for i in range(260)]
     rows.append(_json_encode({"name": name, "vers": "1.999.0", "deps": [{"name": "invalid", "req": "^oops"}], "cksum": "a" * 64}))
-    observed = _cargo_registry_packages("\n".join(rows), source, name, max_work = 2000000)
+    text = "\n".join(rows)
+    observed = _cargo_registry_candidates(_cargo_registry_packages(text, source, name, max_work = 2000000, compact = True))
     if len(observed) != 260 or any([p["version"] == "1.999.0" for p in observed]):
         fail("invalid historical index record was admitted")
+    full = _cargo_registry_packages(text, source, name, max_work = 2000000)
+    if any([_cargo_registry_unpack(observed[i]) != full[i] for i in [0, 37, 259]]):
+        fail("compact history lost registry metadata")
     return observed
 
 source = _CARGO_CRATES_IO_SOURCES[0]
@@ -20,7 +24,14 @@ root = {"name": "root", "version": "1.0.0", "source": "path+root", "workspace_me
 packages = [root, leaf] + [p for name in names for p in history(name)]
 locked = [{"name": name, "version": "1.37.0", "source": source, "dependencies": [["leaf", "1.0.0", source]]} for name in names] + [leaf]
 args = {"roots": [root], "locked": locked, "resolver": "2", "host": {}, "target": {}, "rust_policy": None, "rustc_version": "1.99.0"}
-answer = _cargo_graph_solve(args, packages)
+def solve_history():
+    answer = _cargo_graph_solve(args, packages)
+    unpacked = _cargo_graph_solve(args, [_cargo_registry_unpack(p) for p in packages])
+    if answer["selection"] != unpacked["selection"] or answer["units"] != unpacked["units"]:
+        fail("compact history changed version selection or compilation contexts")
+    return answer
+
+answer = solve_history()
 result = _json_encode([[p["name"], p["version"], [d[0] for d in p["dependencies"]]] for p in answer["selection"]["packages"]])
 "#;
     let answer: serde_json::Value = serde_json::from_str(

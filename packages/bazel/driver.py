@@ -76,17 +76,19 @@ def native_command(request, output_base, scratch):
                 for name in ("java.lang", "java.lang.invoke")]
     command += [f"--add-exports=java.base/{name}=ALL-UNNAMED"
                 for name in ("jdk.internal.misc", "jdk.internal.vm", "sun.nio.ch")]
+    # Bazel's network profiler can crash when the sandbox denies socket creation.
     command += ["-cp", str(Path(request["bridge"]).resolve(strict=True)) + os.pathsep + str(install / "A-server.jar"),
                 "dev.struo.bazel.SelectedMain", "--batch", f"--install_base={install}",
                 f"--install_md5={key}", f"--output_base={output_base}",
                 f"--output_user_root={scratch / 'user'}", f"--failure_detail_out={scratch / 'failure.rawproto'}",
                 f"--workspace_directory={workspace}", f"--struo_selected_graph={selected}",
                 verb, expression, "--repo_contents_cache=", "--noshow_progress",
+                "--noexperimental_collect_system_network_usage",
                 "--loading_phase_threads=2", *flags]
     return command, workspace
 
 
-def capture(command, workspace, destination):
+def capture(command, workspace, destination, env):
     process = None
     readers = []
     failures = []
@@ -122,7 +124,7 @@ def capture(command, workspace, destination):
                 if callable(handler):
                     handlers[signum] = handler
                     signal.signal(signum, lambda number, frame: pending.append((number, frame)))
-            process = subprocess.Popen(command, cwd=workspace, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+            process = subprocess.Popen(command, cwd=workspace, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                                        start_new_session=True)
         finally:
             for signum, handler in handlers.items():
@@ -216,7 +218,13 @@ def run(request, destination):
                 not isinstance(name, str) or not name or name in (".", "..") or "/" in name or "\\" in name):
             raise ValueError("invalid Bazel repository canonical name")
         command, workspace = native_command(request, output_base, scratch)
-        code = capture(command, workspace, destination)
+        # Java uses the native locale to encode filesystem paths and argv.
+        java_env = {"LANG": "en_US.UTF-8" if sys.platform == "darwin" else "C.UTF-8"}
+        if sys.platform == "darwin":
+            # HotSpot requires HOME when sandboxing blocks the account lookup.
+            java_env["HOME"] = str(scratch)
+        java_env.update(request.get("client_env", {}))
+        code = capture(command, workspace, destination, java_env)
         try:
             outcome = read_json(output_base / "struo-outcome.json")
         except FileNotFoundError as error:
@@ -231,10 +239,13 @@ def run(request, destination):
         if outcome.get("configured_outputs_version") == 1:
             outcome["configured_outputs"] = True
         if code == 0 and request["operation"] == "aquery":
+            # Native SourceSymlinkManifest spells filesystem bytes as Latin-1.
             outcome["analysis_paths"] = {
-                "execution_root": str(output_base / "execroot" / "_main"),
-                "output_base": str(output_base),
-                "workspace": str(workspace),
+                name: os.fsencode(path).decode("latin-1") for name, path in {
+                    "execution_root": output_base / "execroot" / "_main",
+                    "output_base": output_base,
+                    "workspace": workspace,
+                }.items()
             }
             outputs = output_base / "struo-configured-outputs.json"
             if outcome.get("projection_error"):

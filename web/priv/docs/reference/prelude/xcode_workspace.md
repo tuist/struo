@@ -20,9 +20,10 @@ the project directory. Relative Objective-C bridging header paths resolve
 from the project directory as well.
 
 `SWIFT_ACTIVE_COMPILATION_CONDITIONS` accepts strings and arrays whose entries
-can contain multiple conditions. Struo keeps quoted text together and resolves
-configuration-specific project conditions before expanding `$(inherited)` in
-target settings.
+can contain multiple conditions. Struo keeps quoted text together in Swift and
+Clang definitions. It evaluates matching definitions at each project, target,
+and xcconfig layer before expanding `$(inherited)`. A simulator-only target
+assignment can append to the project definitions without changing device builds.
 
 `build_settings` supplies native command-line overrides after project, target,
 and xcconfig settings. For example, `build_settings = { MACOSX_DEPLOYMENT_TARGET = "13.0" }`
@@ -32,6 +33,9 @@ editing the Xcode project.
 Each `OTHER_SWIFT_FLAGS` list entry can contain multiple compiler arguments.
 Whitespace inside double quotes stays in a single argument, and Struo removes
 the grouping quotes before passing the argument to the compiler.
+When an explicit Clang module-map flag refers to a linked XCFramework's
+framework under `$(BUILT_PRODUCTS_DIR)`, Struo points it at the selected
+slice's module map. Other module-map flags keep their original expansion.
 
 For Swift 6 targets, Struo omits `SWIFT_UPCOMING_FEATURE_*` flags for features
 that Xcode considers part of the language mode. Features that still require
@@ -50,6 +54,24 @@ script phases as prebuild actions, and lowers Swift package dependencies into
 Apple libraries.
 Synchronized groups include WAV and CAF audio and OpenType and TrueType fonts
 as bundle resources unless target membership excludes them.
+An absolute `.bundle` reference outside the workspace is copied with its
+directory structure intact when a target includes it in its Resources phase.
+Listing it in the project navigator alone does not copy it.
+
+Quoted includes can find headers from synchronized groups in the same Xcode
+project by basename, even when the consuming target does not depend on the
+target that owns the group. Struo tracks those headers as compiler inputs.
+It does not add their directories to the search path. `USE_HEADERMAP = NO`
+disables this lookup for the consuming target.
+The resolver supplies `project_quote_headers` to the lowered Apple target as
+an ordered list of workspace-relative header paths for this compile-only map.
+`SWIFT_DISABLE_HEADERMAPS = YES` leaves the map enabled for C-family sources
+but omits it from Swift compilation via `project_quote_headers_clang_only`.
+
+For classic Xcode projects, an iOS app's Copy Files phase can embed a same-project
+watchOS app product under `$(CONTENTS_FOLDER_PATH)/Watch` using the Products
+Directory destination. The phase name does not matter. An explicit target
+dependency alone builds the watchOS app without embedding it.
 
 Pointing `project` at an `.xcworkspace` resolves every `.xcodeproj` the
 workspace references and merges their targets into one graph, so dependencies
@@ -122,8 +144,8 @@ repositories, downloaded artifacts, and compiled-output caches.
 
 | Xcode product type | Emitted target kind |
 | --- | --- |
-| Application, iMessage app, App Clip | [`apple_application`](/reference/prelude/apple_application) |
-| App extension, embedded watch app | [`apple_application`](/reference/prelude/apple_application) with `application_extension` |
+| Application, iMessage app, App Clip, watch app | [`apple_application`](/reference/prelude/apple_application) |
+| App extension | [`apple_application`](/reference/prelude/apple_application) with `application_extension` |
 | Framework | [`apple_framework`](/reference/prelude/apple_framework) |
 | Static framework, static or dynamic library | [`apple_library`](/reference/prelude/apple_library) |
 | Unit test and interface test bundle | [`apple_test_bundle`](/reference/prelude/apple_test_bundle) |
@@ -164,8 +186,11 @@ be in place before the build.
 
 App extensions build as `.appex` bundles and are embedded in their host
 application's `PlugIns` directory, or `Contents/PlugIns` on macOS. Extension-point
-metadata comes from the extension's `Info.plist`. Embedded watch applications
-still build as application bundles without their native embedded layout.
+metadata comes from the extension's `Info.plist`.
+
+If the host has packaging scripts, Struo preserves undeclared bundle entries
+that may belong to those scripts. Use a clean build to verify that a removed
+copy phase no longer contributes to such a host's bundle.
 
 Targets without compilable sources are skipped, and dependency edges to targets
 that were not emitted are dropped so the remaining graph stays loadable.

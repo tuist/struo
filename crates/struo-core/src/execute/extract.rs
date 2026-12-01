@@ -9,6 +9,14 @@ impl crate::Action {
     /// Validate filesystem relationships before execution or cache restoration.
     /// Missing generated inputs are allowed here and checked at execution.
     pub fn validate_workspace_paths(&self, workspace_root: &Path) -> Result<()> {
+        if let Self::CopyPath {
+            destination,
+            mode: crate::CopyPathMode::Tree,
+            ..
+        } = self
+        {
+            super::validate_tree_copy_destination(destination, workspace_root)?;
+        }
         if let Self::FetchResponse {
             url, destination, ..
         } = self

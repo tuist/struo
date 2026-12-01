@@ -374,7 +374,7 @@ async fn historical_observations_use_the_remote_object_format() {
     );
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_vendor = "apple")))]
 #[tokio::test]
 async fn historical_observations_ignore_unrelated_non_utf8_ref_names() {
     use std::os::unix::ffi::OsStringExt;

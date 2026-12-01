@@ -21,6 +21,7 @@ struo-presentation.workspace = true
 plist = { version = "1.10", default-features = false }
 percent-encoding = "2.3"
 quick-xml = "0.42"
+hcl-rs = "0.20"
 hex.workspace = true
 serde.workspace = true
 serde_json.workspace = true

@@ -1,0 +1,7 @@
+[[target]]
+name = "consumer_workspace"
+kind = "xcode_workspace"
+srcs = ["Consumer.xcodeproj/project.pbxproj", "Consumer.swift", "Authored.h", "Authored.modulemap", "Vendor/Prebuilt.xcframework/Info.plist"]
+
+[target.attrs]
+project = "Consumer.xcodeproj"

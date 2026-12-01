@@ -43,7 +43,9 @@ mod output_locks;
 pub use output_locks::action_output_lock_paths;
 mod outputs;
 pub use outputs::capture_admitted as capture_outputs_admitted;
-pub use outputs::{digest_output_file, existing_output_matches_digest};
+pub use outputs::{
+    digest_output_file, existing_directory_output_matches_digest, existing_output_matches_digest,
+};
 mod path;
 pub mod persistent_worker;
 mod plan;

@@ -90,6 +90,9 @@ pub(super) async fn resolve_graph_tools(
         .collect::<BTreeSet<_>>();
     let tool_names = tool_names.into_iter().collect::<Vec<_>>();
     let executable_names = executable_names.into_iter().collect::<Vec<_>>();
+    if tool_names.is_empty() && executable_names.is_empty() {
+        return Ok(ResolvedGraphTools::default());
+    }
     let fingerprint = graph_tool_cache_fingerprint(workspace, &tool_names, &executable_names)?;
     if let Some(cached) = read_graph_tool_cache(workspace, fingerprint) {
         tracing::debug!(
@@ -101,6 +104,7 @@ pub(super) async fn resolve_graph_tools(
             paths: cached.paths,
             fingerprint: Some(fingerprint),
             commands: cached.commands,
+            incomplete: false,
         });
     }
 
@@ -148,6 +152,7 @@ pub(super) async fn resolve_graph_tools(
         paths,
         fingerprint: cacheable.then_some(fingerprint),
         commands: Vec::new(),
+        incomplete: !cacheable,
     })
 }
 
@@ -212,6 +217,7 @@ pub(super) struct ResolvedGraphTools {
     pub(super) paths: BTreeMap<String, String>,
     pub(super) fingerprint: Option<Digest>,
     pub(super) commands: Vec<CachedToolCommand>,
+    pub(super) incomplete: bool,
 }
 
 pub(super) fn graph_tool_cache_fingerprint(

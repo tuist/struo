@@ -22,8 +22,10 @@ fn default_build_target_falls_back_to_the_lone_native_project_resolver() {
     std::fs::create_dir(&project).unwrap();
     std::fs::write(project.join("project.pbxproj"), "not a project").unwrap();
 
+    let resolved =
+        commands::graph::resolve_invocation_configuration(temporary.path(), &[]).unwrap();
     assert_eq!(
-        resolve_build_targets(temporary.path(), None, false).unwrap(),
+        resolve_capability_targets(temporary.path(), None, false, "build", &resolved).unwrap(),
         vec!["xcode".to_string()]
     );
 }
@@ -35,14 +37,21 @@ fn explicit_target_bypasses_default_selection_for_build_and_lint() {
     std::fs::create_dir(&project).unwrap();
     std::fs::write(project.join("project.pbxproj"), "not a project").unwrap();
 
-    assert_eq!(
-        resolve_build_targets(temporary.path(), Some("xcode".to_string()), false).unwrap(),
-        vec!["xcode".to_string()]
-    );
-    assert_eq!(
-        resolve_lint_targets(temporary.path(), Some("xcode".to_string()), false).unwrap(),
-        vec!["xcode".to_string()]
-    );
+    let resolved =
+        commands::graph::resolve_invocation_configuration(temporary.path(), &[]).unwrap();
+    for capability in ["build", "lint"] {
+        assert_eq!(
+            resolve_capability_targets(
+                temporary.path(),
+                Some("xcode".to_string()),
+                false,
+                capability,
+                &resolved
+            )
+            .unwrap(),
+            vec!["xcode".to_string()]
+        );
+    }
 }
 
 #[test]
@@ -56,6 +65,8 @@ fn targetless_lint_errors_when_no_lint_target_is_declared() {
     // so targetless lint has nothing to fall back to and errors either
     // with the workspace-owned message or by surfacing the graph load
     // failure. What matters is that it fails cleanly instead of panicking.
-    resolve_lint_targets(temporary.path(), None, false)
+    let resolved =
+        commands::graph::resolve_invocation_configuration(temporary.path(), &[]).unwrap();
+    resolve_capability_targets(temporary.path(), None, false, "lint", &resolved)
         .expect_err("bare xcode fixture has no lint-capable target");
 }

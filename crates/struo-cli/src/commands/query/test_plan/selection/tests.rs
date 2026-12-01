@@ -918,6 +918,7 @@ fn promised(id: &str) -> GraphTarget {
             request: struo_frontend::deferred_graph::DeferredGraph {
                 key: "discover".to_string(),
                 after: Vec::new(),
+                after_any: false,
                 implementation: "expand".to_string(),
                 promises: BTreeMap::from([(id.to_string(), "check".to_string())]),
                 build_deps: BTreeMap::new(),

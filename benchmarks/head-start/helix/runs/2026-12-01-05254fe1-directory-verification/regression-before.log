@@ -1,0 +1,35 @@
+[1m[92m   Compiling[0m struo-cli v0.0.0 (/workspace/amp/repo/crates/struo-cli)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 1m 27s
+[1m[33mwarning[0m: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+[1m[92mnote[0m: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+[1m[92m     Running[0m unittests src/main.rs (/var/tmp/helix-05254fe1-build/release/deps/struo-d60ad2982f6befe4)
+
+running 1 test
+test commands::graph::analysis::source_digest_cache::tests::verifies_directory_outputs_with_separately_declared_children ... FAILED
+
+failures:
+
+---- commands::graph::analysis::source_digest_cache::tests::verifies_directory_outputs_with_separately_declared_children stdout ----
+
+thread 'commands::graph::analysis::source_digest_cache::tests::verifies_directory_outputs_with_separately_declared_children' (28913) panicked at crates/struo-cli/src/commands/graph/analysis/source_digest_cache/tests.rs:329:5:
+assertion failed: cache.verify_output(workspace.path(), directory, expected)
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: core::panicking::panic
+   3: struo::commands::graph::analysis::source_digest_cache::tests::verifies_directory_outputs_with_separately_declared_children::{closure#0}
+   4: <tokio::runtime::context::scoped::Scoped<tokio::runtime::scheduler::Context>>::set::<<tokio::runtime::scheduler::current_thread::CoreGuard>::enter<<tokio::runtime::scheduler::current_thread::CoreGuard>::block_on<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>>::{closure#0}, core::option::Option<()>>::{closure#0}, (alloc::boxed::Box<tokio::runtime::scheduler::current_thread::Core>, core::option::Option<()>)>
+   5: <tokio::runtime::scheduler::current_thread::CoreGuard>::block_on::<core::pin::Pin<&mut core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>>
+   6: tokio::runtime::context::runtime::enter_runtime::<<tokio::runtime::scheduler::current_thread::CurrentThread>::block_on<core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>::{closure#0}, ()>
+   7: <tokio::runtime::runtime::Runtime>::block_on::<core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>
+   8: struo::commands::graph::analysis::source_digest_cache::tests::verifies_directory_outputs_with_separately_declared_children
+   9: <struo::commands::graph::analysis::source_digest_cache::tests::verifies_directory_outputs_with_separately_declared_children::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    commands::graph::analysis::source_digest_cache::tests::verifies_directory_outputs_with_separately_declared_children
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 809 filtered out; finished in 0.01s
+
+[1m[91merror[0m: test failed, to rerun pass `-p struo-cli --bin struo`

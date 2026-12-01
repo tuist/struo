@@ -164,8 +164,26 @@ pub(super) fn codec_globals(builder: &mut GlobalsBuilder) {
 
     /// Decode a YAML document into Starlark dictionaries/lists/scalars.
     /// Mapping keys that are not strings become their scalar text.
-    fn yaml_decode<'v>(src: &str, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        Ok(json_to_value(eval.heap(), &yaml_to_json(src)?))
+    fn yaml_decode<'v>(
+        src: &str,
+        #[starlark(require = named, default = false)] capture_errors: bool,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<Value<'v>> {
+        let parsed = yaml_to_json(src);
+        if !capture_errors {
+            return Ok(json_to_value(eval.heap(), &parsed?));
+        }
+        let (value, error) = match parsed {
+            Ok(value) => (json_to_value(eval.heap(), &value), Value::new_none()),
+            Err(_) => (
+                Value::new_none(),
+                eval.heap().alloc("could not decode YAML"),
+            ),
+        };
+        Ok(eval.heap().alloc(starlark::values::dict::AllocDict([
+            ("value", value),
+            ("error", error),
+        ])))
     }
 
     /// Decode an XML property list into Starlark dictionaries/lists/scalars.
@@ -173,6 +191,16 @@ pub(super) fn codec_globals(builder: &mut GlobalsBuilder) {
     fn plist_decode<'v>(src: &str, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
         let value = crate::analysis::property_list::plist_to_json(src)?;
         Ok(json_to_value(eval.heap(), &value))
+    }
+
+    /// Read HCL data without evaluating expressions or invoking functions.
+    /// Returns None for invalid HCL. Expressions remain interpolation strings.
+    fn hcl_decode<'v>(src: &str, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        anyhow::ensure!(src.len() <= 16 * 1024 * 1024, "HCL source exceeds 16 MiB");
+        Ok(match hcl::from_str::<JsonValue>(src) {
+            Ok(value) => json_to_value(eval.heap(), &value),
+            Err(_) => Value::new_none(),
+        })
     }
 
     /// Encode Starlark dictionaries/lists/scalars as an XML property list,

@@ -225,7 +225,7 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
             ),
             entry(
                 "claimed_by",
-                "Authored target kinds without a resolver that already describe the project. An authored target of one of these kinds whose srcs cover the first marker suppresses the discovered seed.",
+                "Target kinds that already describe the project. A target of one of these kinds whose sources or resolver inputs cover the first marker suppresses the discovered seed. Same-package native seeds can make this claim regardless of discovery order.",
             ),
             entry(
                 "package_claimed_by",

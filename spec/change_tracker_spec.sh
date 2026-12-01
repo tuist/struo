@@ -182,4 +182,152 @@ PY
     The status should be success
     The stdout should include 'daemon startup, inherited pipe EOF, read-only stability, mutations and barriers verified'
   End
+
+  inspect_slow_tracker_startup() {
+    "$SPEC_PYTHON3" - "$STRUO_BIN" "$SPEC_ROOT" <<'PY'
+import fcntl, os, pathlib, shutil, subprocess, sys, tempfile, time
+
+binary, spec_root = sys.argv[1:]
+root = pathlib.Path(spec_root)
+# The fallback socket path must also fit sun_path when the spec runs under macOS's long TMPDIR.
+runtime = tempfile.TemporaryDirectory(dir='/tmp', prefix='struo-ct-')
+tracker_root = pathlib.Path(runtime.name)
+env = {**os.environ, 'TMPDIR': runtime.name, 'XDG_RUNTIME_DIR': runtime.name, 'STRUO_CHANGE_TRACKER': '1',
+       'STRUO_CACHE_PROVIDER': 'local', 'RUST_LOG': 'struo::commands::change_tracker::client=debug',
+       'STRUO_CHANGE_TRACKER_WATCH_TIMEOUT_SECS': '10', 'STRUO_CHANGE_TRACKER_FENCE_TIMEOUT_SECS': '9'}
+
+def workspace(name):
+    path = root / name
+    (path / 'modules').mkdir(parents=True)
+    (path / 'modules/probe.star').write_text('''
+def _impl(ctx):
+    out = declare_output("product")
+    write_path(out, "constant")
+    return {}
+probe = target_kind(impl = _impl, capabilities = [capability("build", ["default"])])
+''')
+    (path / 'struo.toml').write_text('[modules]\npaths = ["modules/*.star"]\n[[target]]\nname = "app"\nkind = "probe"\n')
+    return path
+
+def build(path, mode='normal'):
+    start = time.monotonic()
+    result = subprocess.run([binary, '-C', str(path), '--memory-limit', '1GiB', '--format', 'json', 'build', 'app'],
+                            env={**env, 'TRACKER_TEST_MODE': mode}, text=True, capture_output=True, timeout=40)
+    assert result.returncode == 0, (result.stdout, result.stderr)
+    assert (path / '.struo/out/app/product').read_text() == 'constant'
+    return time.monotonic() - start, result.stderr
+
+def receipts(path):
+    return list((path / '.struo/build-receipts').glob('*.json'))
+
+def markers():
+    return set(tracker_root.rglob('*.startup-failed'))
+
+prime, slow, duplicate, unavailable = map(workspace, ('prime', 'slow', 'duplicate', 'unavailable'))
+try:
+    build(prime)
+    assert receipts(prime), 'undelayed first build did not save a receipt'
+    launcher, = tracker_root.rglob('tracker-*')
+    original = launcher.with_name('original-tracker')
+    launcher.rename(original)
+    env['TRACKER_TEST_REAL'] = str(original)
+    launcher.write_text('''#!/bin/sh
+case "$TRACKER_TEST_MODE" in
+    slow) sleep 1.6 ;;
+    duplicate)
+        (sleep 0.8; exec "$TRACKER_TEST_REAL" "$@") &
+        exit 0 ;;
+    unavailable) exit 42 ;;
+    contender|failing-contender)
+        : > "$TMPDIR/contender-started"
+        while [ ! -e "$TMPDIR/contender-release" ]; do sleep 0.01; done
+        [ "$TRACKER_TEST_MODE" != failing-contender ] || exit 42
+        exit 0 ;;
+esac
+exec "$TRACKER_TEST_REAL" "$@"
+''')
+    launcher.chmod(0o755)
+
+    elapsed, stderr = build(slow, 'slow')
+    if not receipts(slow):
+        failed = markers()
+        deadline = time.monotonic() + 12
+        while len(list(tracker_root.rglob('*.sock'))) < 2 and time.monotonic() < deadline:
+            time.sleep(0.02)
+        build(slow, 'unavailable')
+        raise AssertionError(f'slow first build saved no receipt in {elapsed:.2f}s; '
+                             f'startup-failed={bool(failed)}; retry saved receipt={bool(receipts(slow))}\n{stderr}')
+    assert not markers(), 'slow but healthy tracker was marked failed'
+    print(f'slow first build saved a receipt in {elapsed:.2f}s')
+
+    _, stderr = build(duplicate, 'duplicate')
+    assert receipts(duplicate) and not markers(), f'successful launcher exit hid the later tracker\n{stderr}'
+
+    elapsed, stderr = build(unavailable, 'unavailable')
+    assert 'launcher exited before the tracker became ready' in stderr, stderr
+    marker, = markers()
+    modified = marker.stat().st_mtime_ns
+    assert not receipts(unavailable), 'unavailable tracker did not fall back'
+    _, retry_stderr = build(unavailable)
+    assert 'skipping filesystem change tracker startup after a recent failure' in retry_stderr, retry_stderr
+    assert marker.stat().st_mtime_ns == modified and not receipts(unavailable), 'cooldown was refreshed'
+    print(f'exited launcher fell back in {elapsed:.2f}s')
+
+    expired = time.time_ns() - 61 * 1_000_000_000
+    os.utime(marker, ns=(expired, expired))
+    with open(str(marker) + '.lock', 'a') as publication_lock:
+        fcntl.flock(publication_lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        _, diagnostics = build(unavailable, 'unavailable')
+        assert 'launcher exited before the tracker became ready' in diagnostics, diagnostics
+        assert marker.stat().st_mtime_ns == expired, 'publisher ignored the cooldown publication lock'
+    build(unavailable, 'unavailable')
+    assert marker.stat().st_mtime_ns > expired, 'expired cooldown never retried after lock release'
+
+    for mode in ('contender', 'failing-contender'):
+        marker.unlink()
+        (tracker_root / 'contender-started').unlink(missing_ok=True)
+        (tracker_root / 'contender-release').unlink(missing_ok=True)
+        with tempfile.TemporaryFile(mode='w+') as output:
+            contender = subprocess.Popen([binary, '-C', str(unavailable), '--memory-limit', '1GiB',
+                                          '--format', 'json', 'build', 'app'],
+                                         env={**env, 'TRACKER_TEST_MODE': mode}, stdout=output, stderr=output)
+            try:
+                deadline = time.monotonic() + 5
+                while not (tracker_root / 'contender-started').exists():
+                    assert contender.poll() is None and time.monotonic() < deadline, 'contender did not launch'
+                    time.sleep(0.01)
+                build(unavailable, 'unavailable')
+                modified = marker.stat().st_mtime_ns
+                assert contender.poll() is None, 'contender escaped the release gate'
+                (tracker_root / 'contender-release').touch()
+                assert contender.wait(timeout=20) == 0
+                output.seek(0)
+                diagnostics = output.read()
+                assert marker.stat().st_mtime_ns == modified, f'{mode} refreshed cooldown after owner failure\n{diagnostics}'
+                if mode == 'contender':
+                    assert 'skipping filesystem change tracker startup after a recent failure' in diagnostics, diagnostics
+                else:
+                    assert 'launcher exited before the tracker became ready' in diagnostics, diagnostics
+            finally:
+                (tracker_root / 'contender-release').touch()
+                if contender.poll() is None:
+                    contender.kill()
+                    contender.wait()
+finally:
+    for path in (prime, slow, duplicate, unavailable):
+        shutil.rmtree(path)
+    deadline = time.monotonic() + 3
+    while list(tracker_root.rglob('*.sock')) and time.monotonic() < deadline:
+        time.sleep(0.02)
+    runtime.cleanup()
+PY
+  }
+
+  It 'saves a first build receipt with a slow tracker and falls back if the launcher exits'
+    Skip if 'requires Unix descriptors and filesystem notifications' test "$(uname -s)" = "Windows_NT"
+    When call inspect_slow_tracker_startup
+    The status should be success
+    The stdout should include 'slow first build saved a receipt'
+    The stdout should include 'exited launcher fell back'
+  End
 End

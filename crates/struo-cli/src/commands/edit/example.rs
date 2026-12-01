@@ -148,12 +148,7 @@ pub(super) fn materialize_example_value(
         "target_count": graph.len(),
         "diagnostics": diagnostics,
     });
-    let execution_kind = if targets.iter().any(|target| target.kind == kind) {
-        kind
-    } else {
-        entrypoint.as_deref().unwrap_or(kind)
-    };
-    let suggested_calls = suggested_calls(execution_kind, &targets);
+    let suggested_calls = suggested_calls(entrypoint.as_deref().unwrap_or(kind), &targets);
 
     Ok(MaterializeExampleResult {
         materialized: true,

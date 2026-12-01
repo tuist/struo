@@ -1,6 +1,53 @@
 use super::download::extract_zip_archive;
 use super::fs::{copy_tree_contents_blocking, file_sha256_hex, tree_digest_bytes};
 
+#[test]
+fn tree_copy_rejects_the_workspace_root_before_restoration() {
+    let workspace = tempfile::tempdir().unwrap();
+    for destination in ["", "."] {
+        let action = crate::Action::CopyPath {
+            sources: Vec::new(),
+            destination: destination.try_into().unwrap(),
+            mode: crate::CopyPathMode::Tree,
+            input_digest: None,
+        };
+        assert!(matches!(
+            action.validate_workspace_paths(workspace.path()),
+            Err(crate::Error::InvalidCopyPath { .. })
+        ));
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn tree_copy_rejects_internal_and_external_destination_parent_symlinks() {
+    let tmp = tempfile::tempdir().unwrap();
+    let workspace = tmp.path().join("workspace");
+    std::fs::create_dir(&workspace).unwrap();
+    let sentinel = workspace.join("keep");
+    std::fs::write(&sentinel, b"keep").unwrap();
+    std::os::unix::fs::symlink(tmp.path(), workspace.join("alias")).unwrap();
+    std::os::unix::fs::symlink(&workspace, workspace.join("internal")).unwrap();
+    for path in ["alias/workspace", "internal/Headers"] {
+        let destination: crate::WorkspacePath = path.try_into().unwrap();
+        let action = crate::Action::CopyPath {
+            sources: Vec::new(),
+            destination: destination.clone(),
+            mode: crate::CopyPathMode::Tree,
+            input_digest: None,
+        };
+        assert!(matches!(
+            action.validate_workspace_paths(&workspace),
+            Err(crate::Error::InvalidCopyPath { .. })
+        ));
+        assert!(matches!(
+            super::copy_tree(&[], &destination, &workspace, None).await,
+            Err(crate::Error::InvalidCopyPath { .. })
+        ));
+    }
+    assert_eq!(std::fs::read(sentinel).unwrap(), b"keep");
+}
+
 enum ZipFixtureEntry<'a> {
     File(&'a str, &'a str),
     Symlink(&'a str, &'a str),

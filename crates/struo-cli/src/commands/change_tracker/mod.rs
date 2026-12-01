@@ -11,6 +11,7 @@ use std::process::ExitCode;
 
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
 use struo_cas::Digest;
 use struo_core::Xdg;
 
@@ -35,6 +36,11 @@ pub struct ChangeSnapshot {
 /// startup cost with no payer. Setting this to `0` or `false` skips it, and the
 /// fast path validates from what the receipt recorded instead.
 const TRACKER_ENV: &str = "STRUO_CHANGE_TRACKER";
+
+// Older daemons do not take the lifetime lock. Leave their addresses alone
+// on upgrade and rollback, even if both versions run in the same workspace.
+#[cfg(unix)]
+const TRACKER_DIRECTORY: &str = "change-trackv2";
 
 #[cfg(unix)]
 pub fn close_inherited_descriptors() -> std::io::Result<()> {
@@ -135,7 +141,7 @@ pub async fn serve(_workspace: &Path, _xdg: &Xdg) -> Result<ExitCode> {
 /// while the helper runs. Shares the change tracker's copy.
 #[cfg(unix)]
 pub(crate) fn helper_launcher(xdg: &Xdg) -> std::io::Result<PathBuf> {
-    client::private_launcher(&xdg.struo_runtime().join("change-tracker"))
+    client::private_launcher(&xdg.struo_runtime().join(TRACKER_DIRECTORY))
 }
 
 #[cfg(not(unix))]
@@ -143,20 +149,55 @@ pub(crate) fn helper_launcher(_xdg: &Xdg) -> std::io::Result<PathBuf> {
     std::env::current_exe()
 }
 
+#[cfg(unix)]
 fn socket_path(workspace: &Path, xdg: &Xdg) -> PathBuf {
     let workspace = std::fs::canonicalize(workspace).unwrap_or_else(|_| workspace.to_path_buf());
     let workspace_id = Digest::of_bytes(workspace.to_string_lossy().as_bytes());
     let socket = xdg
         .struo_runtime()
-        .join("change-tracker")
+        .join(TRACKER_DIRECTORY)
         .join(format!("{workspace_id}.sock"));
     if socket.as_os_str().len() < 100 {
         return socket;
     }
     let runtime_id = Digest::of_bytes(xdg.struo_runtime().to_string_lossy().as_bytes()).to_string();
     std::env::temp_dir().join(format!(
-        "struo-ct-{}-{}.sock",
+        "struo-c2-{}-{}.sock",
         &runtime_id[..12],
         &workspace_id.to_string()[..24]
     ))
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn socket_paths_stay_separate_from_legacy_daemons_without_growing() {
+        let workspace = Path::new("/workspace");
+        let mut xdg = Xdg {
+            runtime_dir: PathBuf::from("/r"),
+            ..Xdg::from_env()
+        };
+        let workspace_id = Digest::of_bytes(workspace.to_string_lossy().as_bytes());
+        let legacy = xdg
+            .struo_runtime()
+            .join("change-tracker")
+            .join(format!("{workspace_id}.sock"));
+        let current = socket_path(workspace, &xdg);
+        assert_eq!(
+            current.parent().unwrap().parent(),
+            legacy.parent().unwrap().parent()
+        );
+        assert_ne!(current.parent(), legacy.parent());
+        assert_eq!(current.as_os_str().len(), legacy.as_os_str().len());
+
+        xdg.runtime_dir.push("r".repeat(100));
+        let legacy = "struo-ct-0123456789ab-0123456789abcdef01234567.sock";
+        let current = socket_path(workspace, &xdg);
+        assert_eq!(current.parent(), Some(std::env::temp_dir().as_path()));
+        let current = current.file_name().unwrap().to_str().unwrap();
+        assert!(!current.starts_with("struo-ct-"));
+        assert_eq!(current.len(), legacy.len());
+    }
 }

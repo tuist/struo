@@ -27,7 +27,9 @@ pub use resources::{
     analysis_resource_pool, with_analysis_resources, with_analysis_resources_blocking,
 };
 
-pub use globals::{flush_host_tree_digest_caches, inherited_environment_sha256};
+pub use globals::{
+    flush_host_tree_digest_caches, inherited_environment_sha256, receipt_observation_holds,
+};
 mod store;
 mod transitive_set;
 mod values;
@@ -55,7 +57,7 @@ pub use store::{
     DeclaredAction, DeclaredActionOperation, DeclaredArchiveEntry, DeclaredArchiveEntryKind,
     DeclaredArchiveFormat, DeclaredArgFile, DeclaredArgFileFormat, DeclaredCopyPathMode,
     DeclaredInputDiscovery, DeclaredLocalState, DeclaredPreparePathMode, DeclaredReadyOutput,
-    Observation,
+    Observation, ReceiptHostObservations,
 };
 pub use transitive_set::{transitive_sets_available, Node, TransitiveSets};
 /// If `value` is the canonical select-shape Map (`{ "select": { ... }

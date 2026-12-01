@@ -22,6 +22,33 @@ execute the portable starter set against the release command-line interface.
 Platform-specific starters remain covered by their dedicated toolchain setup
 and action tests.
 
+## Dependency resolution stages
+
+These target kinds cover dependency resolution entry points and intermediate
+stages you may see when inspecting a resolved graph. Use the workspace or
+dependency guide for your ecosystem to choose which target to declare.
+
+- Bazel: [module metadata](/reference/prelude/bazel_module_metadata),
+  [module resolution](/reference/prelude/bazel_module_resolution),
+  [repository content](/reference/prelude/bazel_repository_content), and
+  [resolved graph](/reference/prelude/bazel_resolved_graph).
+- Cargo: [compile unit](/reference/prelude/cargo_compile_unit),
+  [graph definitions](/reference/prelude/cargo_graph_definitions),
+  [lock output](/reference/prelude/cargo_lock_output),
+  [lockfile](/reference/prelude/cargo_lockfile),
+  [registry metadata](/reference/prelude/cargo_registry_metadata), and
+  [source](/reference/prelude/cargo_source).
+- Gradle: [declarations](/reference/prelude/gradle_declarations).
+- Mix: [Hex metadata](/reference/prelude/mix_hex_metadata),
+  [Hex source](/reference/prelude/mix_hex_source),
+  [repository metadata](/reference/prelude/mix_repository_metadata),
+  [resolved dependencies](/reference/prelude/mix_resolved_dependencies), and
+  [source metadata](/reference/prelude/mix_source_metadata).
+- SwiftPM: [package catalog](/reference/prelude/swift_package_catalog),
+  [lock update](/reference/prelude/swift_package_lock_update), and
+  [package metadata](/reference/prelude/swift_package_metadata).
+- Xcode: [package catalog](/reference/prelude/xcode_package_catalog).
+
 ## Artifact target kinds
 
 - [`artifact`](/reference/prelude/artifact): package explicitly selected files
@@ -185,6 +212,9 @@ you already have.
   frozen package-manager installations for JavaScript builds
 - [`javascript_build`](/reference/prelude/javascript_build): package scripts
   with locked workspace dependencies and declared build products
+- [`pnpm_workspace`](/reference/prelude/pnpm_workspace): discovery for plain
+  pnpm workspaces, with [`pnpm_build`](/reference/prelude/pnpm_build) and
+  [`pnpm_test`](/reference/prelude/pnpm_test) script targets
 - [`vitest_test`](/reference/prelude/vitest_test): Vitest suites with exact
   case execution and automatic batching
 - [`jest_test`](/reference/prelude/jest_test): Jest suites with exact case

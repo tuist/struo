@@ -157,6 +157,6 @@ def cargo_git_metadata(ctx):
         else:
             path = _cargo_graph_index_path(request["name"])
             if path in files:
-                args["packages"].extend(_cargo_registry_packages(files[path], request["source"], request["name"], max_work = 2000000))
+                args["registry_packages"].extend(_cargo_registry_packages(files[path], request["source"], request["name"], max_work = 2000000, compact = True))
     args["seen"][request["key"]] = True
     return _cargo_graph_round(args)

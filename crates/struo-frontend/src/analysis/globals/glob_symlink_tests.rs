@@ -340,7 +340,7 @@ fn selected_link_and_ancestor_paths_are_reported_as_host_observations() {
     assert!(result.is_err());
     assert!(cache
         .observed_paths()
-        .contains(&workspace.path().join("linked")));
+        .contains(workspace.path().join("linked").as_os_str()));
 }
 
 #[test]

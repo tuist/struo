@@ -1,4 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{File, OpenOptions, TryLockError};
+use std::io::ErrorKind;
+use std::os::unix::fs::{FileTypeExt, OpenOptionsExt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
@@ -79,7 +82,7 @@ impl WatchdogTimer {
     }
 }
 
-fn watch_registration_timeout() -> Duration {
+pub(super) fn watch_registration_timeout() -> Duration {
     std::env::var(WATCH_REGISTRATION_TIMEOUT_ENV)
         .ok()
         .and_then(|raw| raw.trim().parse::<u64>().ok())
@@ -116,6 +119,10 @@ struct TrackerState {
 
 pub(super) async fn serve(workspace: &Path, socket: &Path) -> Result<()> {
     let workspace = std::fs::canonicalize(workspace).context("resolving tracked workspace")?;
+    let Some(mut owner) = SocketOwner::acquire(socket)? else {
+        tracing::debug!("filesystem change tracker already owns the socket");
+        return Ok(());
+    };
     let root_fingerprint = root_fingerprint(&workspace)?;
     let state = Arc::new(TrackerState {
         workspace,
@@ -154,7 +161,7 @@ pub(super) async fn serve(workspace: &Path, socket: &Path) -> Result<()> {
         .source_watcher
         .lock()
         .expect("change tracker watcher lock poisoned") = Some(source_watcher);
-    let listener = bind_listener(socket).await?;
+    let listener = owner.bind().await?;
     let mut workspace_check = tokio::time::interval(Duration::from_millis(100));
     workspace_check.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
     workspace_check.tick().await;
@@ -176,27 +183,90 @@ pub(super) async fn serve(workspace: &Path, socket: &Path) -> Result<()> {
             }
         }
     }
-    drop(listener);
-    let _ = tokio::fs::remove_file(socket).await;
     Ok(())
 }
 
-async fn bind_listener(socket: &Path) -> Result<UnixListener> {
-    if let Some(parent) = socket.parent() {
-        tokio::fs::create_dir_all(parent)
-            .await
-            .with_context(|| format!("creating change tracker directory {}", parent.display()))?;
-    }
-    if tokio::fs::try_exists(socket).await.unwrap_or(false) {
-        if UnixStream::connect(socket).await.is_ok() {
-            anyhow::bail!("filesystem change tracker is already running");
+#[cfg(test)]
+type StaleUnlinkGate = (oneshot::Sender<()>, oneshot::Receiver<()>);
+
+#[cfg(test)]
+tokio::task_local! {
+    static BEFORE_STALE_UNLINK: Mutex<Option<StaleUnlinkGate>>;
+}
+
+struct SocketOwner<'a> {
+    socket: &'a Path,
+    _lock: File,
+    bound: bool,
+}
+
+impl<'a> SocketOwner<'a> {
+    fn acquire(socket: &'a Path) -> Result<Option<Self>> {
+        if let Some(parent) = socket.parent() {
+            std::fs::create_dir_all(parent).with_context(|| {
+                format!("creating change tracker directory {}", parent.display())
+            })?;
         }
-        tokio::fs::remove_file(socket)
-            .await
-            .with_context(|| format!("removing stale tracker socket {}", socket.display()))?;
+        let path = socket.with_extension("lock");
+        // Keep the lock inode across restarts so contenders cannot lock different files.
+        let lock = OpenOptions::new()
+            .write(true)
+            .create(true)
+            .truncate(false)
+            .mode(0o600)
+            .custom_flags(libc::O_NOFOLLOW)
+            .open(&path)
+            .with_context(|| format!("opening change tracker lock {}", path.display()))?;
+        match lock.try_lock() {
+            Ok(()) => Ok(Some(Self {
+                socket,
+                _lock: lock,
+                bound: false,
+            })),
+            Err(TryLockError::WouldBlock) => Ok(None),
+            Err(TryLockError::Error(error)) => Err(error)
+                .with_context(|| format!("locking change tracker socket {}", socket.display())),
+        }
     }
-    UnixListener::bind(socket)
-        .with_context(|| format!("binding change tracker socket {}", socket.display()))
+
+    async fn bind(&mut self) -> Result<UnixListener> {
+        let socket = self.socket;
+        // Only lock-aware daemons use this address. A socket left by a prior
+        // owner is stale once we hold the lock, even if a connect would race.
+        match tokio::fs::symlink_metadata(socket).await {
+            Ok(metadata) if metadata.file_type().is_socket() => {
+                #[cfg(test)]
+                if let Ok(Some((ready, resume))) =
+                    BEFORE_STALE_UNLINK.try_with(|gate| gate.lock().unwrap().take())
+                {
+                    ready.send(()).unwrap();
+                    resume.await.unwrap();
+                }
+                std::fs::remove_file(socket).with_context(|| {
+                    format!("removing stale tracker socket {}", socket.display())
+                })?;
+            }
+            Ok(_) => anyhow::bail!("change tracker path is not a socket: {}", socket.display()),
+            Err(error) if error.kind() == ErrorKind::NotFound => {}
+            Err(error) => {
+                return Err(error).with_context(|| {
+                    format!("inspecting change tracker socket {}", socket.display())
+                })
+            }
+        }
+        let listener = UnixListener::bind(socket)
+            .with_context(|| format!("binding change tracker socket {}", socket.display()))?;
+        self.bound = true;
+        Ok(listener)
+    }
+}
+
+impl Drop for SocketOwner<'_> {
+    fn drop(&mut self) {
+        if self.bound {
+            let _ = std::fs::remove_file(self.socket);
+        }
+    }
 }
 
 async fn handle_client(stream: UnixStream, state: Arc<TrackerState>) -> Result<()> {
@@ -986,6 +1056,80 @@ mod tests {
         .await;
         let _ = edited;
         task.abort();
+    }
+
+    #[tokio::test]
+    async fn concurrent_restarts_cannot_replace_a_published_tracker() {
+        async fn instance(socket: &Path) -> String {
+            let (read, mut write) = UnixStream::connect(socket).await.unwrap().into_split();
+            write
+                .write_all(b"{\"command\":\"position\",\"outputs\":[]}\n")
+                .await
+                .unwrap();
+            let mut line = String::new();
+            BufReader::new(read).read_line(&mut line).await.unwrap();
+            serde_json::from_str::<Response>(&line)
+                .unwrap()
+                .snapshot
+                .unwrap()
+                .position
+                .instance_id
+        }
+
+        tokio::time::timeout(Duration::from_secs(5), async {
+            let temporary = TempDir::new().unwrap();
+            let socket = temporary.path().join("tracker.sock");
+            let workspace = temporary.path().join("workspace");
+            tokio::fs::create_dir(&workspace).await.unwrap();
+            drop(UnixListener::bind(&socket).unwrap());
+
+            let (ready, paused) = oneshot::channel();
+            let (resume, resumed) = oneshot::channel();
+            let mut first = tokio::spawn(BEFORE_STALE_UNLINK.scope(Mutex::new(Some((ready, resumed))), {
+                let workspace = workspace.clone();
+                let socket = socket.clone();
+                async move { serve(&workspace, &socket).await }
+            }));
+            paused.await.unwrap();
+            let mut second = tokio::spawn({
+                let workspace = workspace.clone();
+                let socket = socket.clone();
+                async move { serve(&workspace, &socket).await }
+            });
+            let published = tokio::select! {
+                result = &mut second => {
+                    result.unwrap().unwrap();
+                    None
+                }
+                () = wait_until_listening(&socket) => Some(instance(&socket).await),
+            };
+            let metadata = std::fs::symlink_metadata(&socket).unwrap();
+            resume.send(()).unwrap();
+            if let Some(published) = published {
+                use std::os::unix::fs::MetadataExt;
+                loop {
+                    tokio::select! {
+                        result = &mut first => {
+                            assert!(result.unwrap().is_err());
+                            break;
+                        }
+                        () = tokio::time::sleep(Duration::from_millis(1)) => {
+                            if std::fs::symlink_metadata(&socket).is_ok_and(|new| new.ino() != metadata.ino()) {
+                                let current = instance(&socket).await;
+                                assert_eq!(published, current, "published tracker instance changed while its owner was still serving");
+                            }
+                        }
+                    }
+                }
+            }
+            wait_until_listening(&socket).await;
+            let published = instance(&socket).await;
+            serve(&workspace, &socket).await.unwrap();
+            assert_eq!(instance(&socket).await, published);
+            tokio::fs::remove_dir_all(&workspace).await.unwrap();
+            first.await.unwrap().unwrap();
+            assert!(!socket.exists());
+        }).await.expect("concurrent tracker restarts did not settle");
     }
 
     #[tokio::test]

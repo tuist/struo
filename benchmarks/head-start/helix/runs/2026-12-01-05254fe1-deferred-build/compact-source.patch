@@ -1,0 +1,178 @@
+diff --git a/crates/struo-frontend/prelude/cargo_contexts.star b/crates/struo-frontend/prelude/cargo_contexts.star
+index 96320587..c3408e1c 100644
+--- a/crates/struo-frontend/prelude/cargo_contexts.star
++++ b/crates/struo-frontend/prelude/cargo_contexts.star
+@@ -6,6 +6,9 @@ def _cargo_selection_packages(packages, budget):
+         dependencies = package.get("dependencies") or []
+         if not _cargo_solver_spend(budget, len(package) + len(dependencies)):
+             return None
++        if "_registry_payload" in package:
++            result.append(package)
++            continue
+         requests = []
+         inactive_aliases = []
+         for dependency in dependencies:
+@@ -174,9 +177,12 @@ def _cargo_resolve_manifest_graph(packages, roots, locked = [], resolver = "2",
+             rust_versions = [rustc_version]
+         elif any([p.get("rust_version") != None for p in prepared]):
+             return _cargo_solver_failure("missing_rust_version", {}, "Cargo Rust-version fallback requires an observed compiler version when no workspace member declares rust-version")
+-    selection = _cargo_resolve_versions(selection_roots, prepared, locked = locked, local_packages = [p for p in packages if p["source"].startswith("path+")], activate_features = True, budget = budget, rust_versions = rust_versions, metadata_available = metadata_available, validated_registry = validated_registry)
++    prepared_registry = {}
++    selection = _cargo_resolve_versions(selection_roots, prepared, locked = locked, local_packages = [p for p in packages if p["source"].startswith("path+")], activate_features = True, budget = budget, rust_versions = rust_versions, metadata_available = metadata_available, validated_registry = validated_registry, prepared_registry = prepared_registry)
+     if selection["status"] != "resolved":
+         return selection
++    if prepared_registry:
++        prepared = [prepared_registry.get(_cargo_solver_identity(package), package) for package in prepared]
+     units = _cargo_compile_contexts(prepared, selection, roots, resolver, host, target, dev_units, budget)
+     if units == None:
+         return _cargo_solver_failure("limit", {}, "Cargo context activation exhausted its work budget")
+diff --git a/crates/struo-frontend/prelude/cargo_git.star b/crates/struo-frontend/prelude/cargo_git.star
+index ab4b8c6b..1d67b4f1 100644
+--- a/crates/struo-frontend/prelude/cargo_git.star
++++ b/crates/struo-frontend/prelude/cargo_git.star
+@@ -148,7 +148,7 @@ def cargo_git_metadata(ctx):
+                 dependencies.append(dependency)
+             targets = _cargo_manifest_targets(package, document, layout)
+             packages.append(dict(package, source = source, dependencies = dependencies, targets = targets, workspace_member = False, proc_macro = any(["proc-macro" in target["kind"] for target in targets]), _graph_source_root = output["output"] + ("/" + prefix.rstrip("/") if prefix else ""), _graph_producer = args["git_producer"]))
+-        packages = [dict(package, dependencies = [dict(dependency, source = sources.get(dependency.get("source"), dependency.get("source"))) for dependency in package["dependencies"]]) for package in packages]
++        packages = [dict(package, dependencies = [dict(dependency, source = sources.get(dependency.get("source"), dependency.get("source"))) for dependency in package["dependencies"]]) if "_registry_payload" not in package else package for package in packages]
+         args = dict(args, packages = packages, git_sources = sources)
+         args["seen"][_json_encode([source, "git"])] = True
+     else:
+@@ -157,6 +157,6 @@ def cargo_git_metadata(ctx):
+         else:
+             path = _cargo_graph_index_path(request["name"])
+             if path in files:
+-                args["packages"].extend(_cargo_registry_packages(files[path], request["source"], request["name"], max_work = 2000000))
++                args["packages"].extend(_cargo_registry_packages(files[path], request["source"], request["name"], max_work = 2000000, compact = True))
+     args["seen"][request["key"]] = True
+     return _cargo_graph_round(args)
+diff --git a/crates/struo-frontend/prelude/cargo_graph.star b/crates/struo-frontend/prelude/cargo_graph.star
+index 2c85733a..599119b8 100644
+--- a/crates/struo-frontend/prelude/cargo_graph.star
++++ b/crates/struo-frontend/prelude/cargo_graph.star
+@@ -160,7 +160,7 @@ def cargo_graph_metadata(ctx):
+             continue
+         text = output["files"]["body"]
+         if request["name"]:
+-            args["packages"].extend(_cargo_registry_packages(text, request["source"], request["name"], max_work = 2000000))
++            args["packages"].extend(_cargo_registry_packages(text, request["source"], request["name"], max_work = 2000000, compact = True))
+         else:
+             args["registries"][request["source"]] = json_decode(text)
+     return _cargo_graph_round(args)
+@@ -250,7 +250,7 @@ def _cargo_graph_acquire(args):
+     if args.get("publication") != None:
+         return _cargo_graph_lock_output(args, answer)
+     selected = {_cargo_solver_identity(package): True for package in answer["selection"]["packages"]}
+-    packages = [package for package in args["packages"] if _cargo_solver_identity(package) in selected]
++    packages = [_cargo_registry_unpack(package) for package in args["packages"] if _cargo_solver_identity(package) in selected]
+     targets = []
+     acquisitions = []
+     locked = {_cargo_solver_identity(package): package for package in args["locked"]}
+diff --git a/crates/struo-frontend/prelude/cargo_registry.star b/crates/struo-frontend/prelude/cargo_registry.star
+index 6b20b277..b3582d7b 100644
+--- a/crates/struo-frontend/prelude/cargo_registry.star
++++ b/crates/struo-frontend/prelude/cargo_registry.star
+@@ -145,7 +145,14 @@ def _cargo_registry_entry(entry, source, name, budget, duplicates, feature_cache
+         "rust_version": rust_version,
+     }
+ 
+-def _cargo_registry_packages(text, source, name, max_work = 100000):
++def _cargo_registry_unpack(package):
++    if "_registry_payload" not in package:
++        return package
++    metadata = dict(package)
++    dependencies, features = json_decode(metadata.pop("_registry_payload"))
++    return dict(metadata, dependencies = dependencies, features = features)
++
++def _cargo_registry_packages(text, source, name, max_work = 100000, compact = False):
+     budget = [max_work]
+     _cargo_manifest_spend(budget, len(text) + len(source) + len(name))
+     source = _cargo_registry_source(source)
+@@ -183,5 +190,8 @@ def _cargo_registry_packages(text, source, name, max_work = 100000):
+         if version in versions:
+             fail("Cargo registry index repeats version `" + version + "` for `" + name + "`")
+         versions[version] = True
++        if compact:
++            # Keep unchosen versions available without carrying their nested data through every callback.
++            package["_registry_payload"] = _json_encode([package.pop("dependencies"), package.pop("features")])
+         packages.append(package)
+     return sorted(packages, key = lambda package: _cargo_version_key(_cargo_version_parse(package["version"])))
+diff --git a/crates/struo-frontend/prelude/cargo_solver.star b/crates/struo-frontend/prelude/cargo_solver.star
+index 87b70295..86734627 100644
+--- a/crates/struo-frontend/prelude/cargo_solver.star
++++ b/crates/struo-frontend/prelude/cargo_solver.star
+@@ -127,7 +127,7 @@ def _cargo_solver_result(state, budget):
+ def _cargo_solver_failure(status, request, message):
+     return {"status": status, "diagnostic": {"code": "cargo.resolve." + status, "target": request.get("name", ""), "attribute": "dependencies", "message": message, "repairs": []}}
+ 
+-def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max_work = 100000, activate_features = False, local_packages = None, dev_deps = True, budget = None, rust_versions = [], metadata_available = None, validated_registry = False):
++def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max_work = 100000, activate_features = False, local_packages = None, dev_deps = True, budget = None, rust_versions = [], metadata_available = None, validated_registry = False, prepared_registry = None):
+     budget = [max_work] if budget == None else budget
+     if not _cargo_solver_spend(budget, len(packages) + len(roots) + len(locked) + len(rust_versions)):
+         return _cargo_solver_failure("limit", {}, "Cargo version selection exhausted max_work=" + str(max_work))
+@@ -158,10 +158,10 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
+             return _cargo_solver_failure("limit", {}, "Cargo version selection exhausted max_work=" + str(max_work))
+         if identity in identities:
+             fail("duplicate Cargo solver package `" + str(identity) + "`")
+-        identities[identity] = package.get("dependencies", [])
++        identities[identity] = package
+         dependencies = None
+         if not validated_registry or not package["source"].startswith(("registry+", "sparse+")):
+-            dependencies = _cargo_solver_dependencies(identities[identity], budget, activate_features, max_work)
++            dependencies = _cargo_solver_dependencies(package.get("dependencies", []), budget, activate_features, max_work)
+             if budget[0] < 0:
+                 return dependencies
+         candidate = dict(package, identity = identity, parsed = _cargo_version_parse(package["version"]), locked = identity in pins, dependencies = dependencies)
+@@ -228,7 +228,17 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
+             frames.append({"key": key, "remaining": [p["identity"] for p in reversed(candidates)]})
+             bindings[key] = package["identity"]
+         if package["dependencies"] == None:
+-            dependencies = _cargo_solver_dependencies(identities[package["identity"]], budget, activate_features, max_work)
++            identity = package["identity"]
++            metadata = identities[identity]
++            if "_registry_payload" in package:
++                normalized = _cargo_selection_packages([_cargo_registry_unpack(metadata)], budget)
++                if normalized == None:
++                    return _cargo_solver_failure("limit", last_request, "Cargo manifest adaptation exhausted its work budget")
++                metadata = normalized[0]
++                prepared_registry[identity] = metadata
++                package["features"] = metadata["features"]
++                package["inactive_dependency_aliases"] = metadata["inactive_dependency_aliases"]
++            dependencies = _cargo_solver_dependencies(metadata.get("dependencies", []), budget, activate_features, max_work)
+             if budget[0] < 0:
+                 return dependencies
+             package["dependencies"] = dependencies
+diff --git a/crates/struo-frontend/tests/prelude/cargo_solver/lock_policy.rs b/crates/struo-frontend/tests/prelude/cargo_solver/lock_policy.rs
+index a92eda3a..c082e04e 100644
+--- a/crates/struo-frontend/tests/prelude/cargo_solver/lock_policy.rs
++++ b/crates/struo-frontend/tests/prelude/cargo_solver/lock_policy.rs
+@@ -4,11 +4,11 @@ use serde_json::json;
+ #[test]
+ fn cargo_graph_resolves_retained_pins_from_sparse_registry_history() {
+     let fixture = r#"
+-def history(name):
++def history(name, compact):
+     old = [{"name": "historical-" + str(i), "req": "^2.13"} for i in range(67)]
+     rows = [_json_encode({"name": name, "vers": "1." + str(i) + ".0", "deps": [{"name": "leaf", "req": "1"}] if i == 37 else old, "cksum": "a" * 64}) for i in range(260)]
+     rows.append(_json_encode({"name": name, "vers": "1.999.0", "deps": [{"name": "invalid", "req": "^oops"}], "cksum": "a" * 64}))
+-    observed = _cargo_registry_packages("\n".join(rows), source, name, max_work = 2000000)
++    observed = _cargo_registry_packages("\n".join(rows), source, name, max_work = 2000000, compact = compact)
+     if len(observed) != 260 or any([p["version"] == "1.999.0" for p in observed]):
+         fail("invalid historical index record was admitted")
+     return observed
+@@ -17,10 +17,13 @@ source = _CARGO_CRATES_IO_SOURCES[0]
+ names = ["driver-a", "driver-b", "driver-c", "driver-d"]
+ leaf = _cargo_registry_packages(_json_encode({"name": "leaf", "vers": "1.0.0", "deps": [], "cksum": "b" * 64}), source, "leaf")[0]
+ root = {"name": "root", "version": "1.0.0", "source": "path+root", "workspace_member": True, "dependencies": [{"name": name, "req": "1", "source": source} for name in names]}
+-packages = [root, leaf] + [p for name in names for p in history(name)]
++packages = [root, leaf] + [p for name in names for p in history(name, True)]
+ locked = [{"name": name, "version": "1.37.0", "source": source, "dependencies": [["leaf", "1.0.0", source]]} for name in names] + [leaf]
+ args = {"roots": [root], "locked": locked, "resolver": "2", "host": {}, "target": {}, "rust_policy": None, "rustc_version": "1.99.0"}
+ answer = _cargo_graph_solve(args, packages)
++unpacked = _cargo_graph_solve(args, [_cargo_registry_unpack(p) for p in packages])
++if answer["selection"] != unpacked["selection"] or answer["units"] != unpacked["units"]:
++    fail("compact history changed version selection or compilation contexts")
+ result = _json_encode([[p["name"], p["version"], [d[0] for d in p["dependencies"]]] for p in answer["selection"]["packages"]])
+ "#;
+     let answer: serde_json::Value = serde_json::from_str(

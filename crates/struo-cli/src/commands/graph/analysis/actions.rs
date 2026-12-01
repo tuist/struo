@@ -659,7 +659,7 @@ fn touched_paths(declared: &DeclaredAction) -> Vec<TouchedPath> {
     match &declared.operation {
         Some(DeclaredActionOperation::PreparePath {
             path,
-            mode: DeclaredPreparePathMode::Remove,
+            mode: DeclaredPreparePathMode::Remove | DeclaredPreparePathMode::Unlink,
         }) => paths.push(TouchedPath::Replaced(path.clone())),
         Some(DeclaredActionOperation::PreparePath {
             path,

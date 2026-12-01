@@ -149,19 +149,36 @@ def xcode_package_workspace_lower(ctx):
             module_aliases = _swiftpm_module_alias_plan(packages, selection["traits"], settings["platform"]),
             host_module_aliases = _swiftpm_module_alias_plan(packages, selection["traits"], "macos"),
         )
+        modules_by_ref = {"./" + spec["name"]: _apple_swift_module_name(spec["attrs"]["module_name"]) for spec in graph["specs"] if spec["attrs"].get("module_name")}
         for edge in state["native"]["package_edges"]:
             if edge["scope"] != scope:
                 continue
             spec = native[edge["name"]]
+            product_refs = []
             for product in edge["products"]:
                 identity = product.get("package_identity") or ""
                 deps = graph["products"].get(identity + "\x1f" + product["name"]) if identity else graph["products"].get(product["name"])
                 if not deps:
                     fail("Xcode package product `" + product["name"] + "` is missing or ambiguous in the settled dependency selection")
-                spec["deps"] = _unique(spec["deps"] + ["./" + name for name in (deps if type(deps) == "list" else [deps])])
+                product_refs.extend(["./" + name for name in (deps if type(deps) == "list" else [deps])])
+            spec["deps"] = _unique(spec["deps"] + product_refs)
+            declared_modules = {}
+            if spec["kind"] == "apple_framework":
+                for ref in product_refs:
+                    module = modules_by_ref.get(ref)
+                    if module and module in (edge.get("public_imports") or []):
+                        declared_modules[module] = True
+                        fallback = (edge.get("public_name_fallbacks") or {}).get(module)
+                        spec["deps"] = [dep for dep in spec["deps"] if dep != fallback]
+                        spec["attrs"]["exported_deps"] = _unique((spec["attrs"].get("exported_deps") or []) + [ref])
             for module in edge["imports"]:
-                deps = graph["products"].get(module) or graph["modules"].get(module) or []
-                spec["deps"] = _unique(spec["deps"] + ["./" + name for name in (deps if type(deps) == "list" else [deps])])
+                if module in declared_modules:
+                    continue
+                deps = graph["modules"].get(module) or graph["products"].get(module) or []
+                refs = ["./" + name for name in (deps if type(deps) == "list" else [deps])]
+                spec["deps"] = _unique(spec["deps"] + refs)
+                if spec["kind"] == "apple_framework" and module in (edge.get("public_imports") or []):
+                    spec["attrs"]["exported_deps"] = _unique((spec["attrs"].get("exported_deps") or []) + refs)
             if spec["kind"] == "apple_library":
                 spec["attrs"]["exported_deps"] = list(spec["deps"])
             if attrs.get("dependency_check") == "error":

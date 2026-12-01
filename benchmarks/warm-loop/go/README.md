@@ -557,3 +557,290 @@ behavior; no speedup is claimed.
 See [paired summary](rebaseline-2e89f141/summary.json), [raw timings and
 traces](rebaseline-2e89f141/evidence.tar.gz), and [profile samples,
 instrumentation and raw spans](rebaseline-2e89f141/profile.tar.gz).
+
+### Published host-tree baseline on `495c68bc`
+
+This run uses the Linux CLI artifact from [Struo CI run 46578397611](https://github.com/tuist/struo/actions/runs/46578397611)
+at `495c68bc8b00bf97219389d409ac7f324f5597cc`, not a local trial binary.
+The Linux x86-64 orb exposes 16 AMD EPYC CPUs. The same pinned `hey` fixture
+and Go 1.27.3 ran in 20 alternating pairs with `--native --deferred before
+--runs 20 --trace`. The harness checked executable behavior, settled graph
+output, and the expected stale-graph diagnostic after edits. Numbers are
+median / exploratory nearest-rank p95 in milliseconds.
+
+| Scenario | Struo | Native Go |
+| --- | ---: | ---: |
+| Warm no-op build | 10.3 / 11.1 | 32.6 / 34.0 |
+| Warm edit build | 411.7 / 420.7 | 210.6 / 217.0 |
+| Settled discovery | 141.6 / 144.4 | 22.4 / 23.3 |
+| Discovery after edit | 110.0 / 112.4 | 21.3 / 23.3 |
+
+Separate execution traces show no Go command in either Struo discovery
+scenario or in the build no-op. The traced warm edit still runs three
+package lists before `go build`; both build paths then compile and link the
+root package. Native discovery lists packages rather than producing a Struo
+graph. These are baseline observations, not an estimate of the host-tree
+change's effect or a measured speedup from a Go change.
+
+See [metadata](rebaseline-495c68bc/meta.json), [summary](rebaseline-495c68bc/summary.json),
+and the [raw samples, logs, traces and harness](rebaseline-495c68bc/evidence.tar.gz).
+
+### Discovery phase attribution on `495c68bc`
+
+Two local builds of the same pinned revision used the same release profile
+(`LTO=false`, `codegen-units=16`, `debug=0`, incremental off). Both contain
+diagnostic timers, not product changes. The detailed build adds timers around
+Starlark, host file reads, and workspace globs. Timings are medians from 20
+rotated rounds with the same fixture and Go toolchain. The separate `strace`
+rounds are not included.
+
+| Scenario | Coarse timers, median / exploratory p95 | Detailed timers | Native Go |
+| --- | ---: | ---: | ---: |
+| Warm no-op build | 9.4 / 10.0 ms | 9.3 / 10.0 ms | 33.2 / 35.1 ms |
+| Warm edit build | 399.3 / 414.5 ms | 401.2 / 417.2 ms | 207.4 / 214.3 ms |
+| Settled discovery | 142.5 / 145.5 ms | 142.9 / 144.6 ms | 18.3 / 20.4 ms |
+| Discovery after edit | 110.4 / 113.1 ms | 110.2 / 111.0 ms | 19.4 / 22.5 ms |
+
+| Detailed phase | Settled | After edit |
+| --- | ---: | ---: |
+| SDK tree validation in the resolver | 27.16 ms | 27.01 ms |
+| SDK tree validation in replay | 26.79 ms | Not reached |
+| Command-input file hashing in the resolver | 28.90 ms | 28.93 ms |
+| Starlark resolver parsing and module evaluation | 10.51 ms | 10.45 ms |
+| Starlark resolver callback excluding measured host phases | 3.36 ms | 3.35 ms |
+| Workspace glob walks in the callback | 0.87 ms | 0.87 ms |
+| Host text reads in the callback | 1.34 ms | 1.34 ms |
+| Analysis engine setup | 15.35 ms | 15.32 ms |
+
+These spans do not account for every part of the invocation. The callback
+remainder includes uninstrumented host operations and timer overhead, not
+just Starlark execution. SDK tree validation uses separate observation caches
+in seed resolution and replay. Discovery after an edit does not reach replay
+host validation. Native Go lists packages and does not produce a Struo graph.
+
+See the [profile evidence](rebaseline-495c68bc/discovery-phase.tar.gz) for the
+instrumentation diffs, build logs, phase samples, harness, command traces,
+and checksums. The detailed timers reproduce the same graph and edit
+diagnostic; these timings do not establish a product speedup.
+
+### Rejected trial: memoize command-input file digests
+
+A prototype tried to skip repeated byte hashing by matching a regular file's
+metadata on the opened descriptor. The ordinary-file tests covered same-size
+rewrites with restored mtime and symlink retargeting. Those checks are not
+sufficient: `/proc/uptime` changes bytes while reporting stable regular-file
+metadata. Restricting the cache to known local filesystems would not fix the
+second counterexample. On the orb's ext-family filesystem, a writer kept a
+shared writable mapping open, let the file settle for 250 ms, and then wrote
+through the same dirty page. The open descriptor read `other` before the
+second write and `third` after it, with identical device, inode, mode, size,
+mtime and ctime. Even a fresh stat on each lookup cannot distinguish them.
+
+The [rejected prototype and raw correctness controls](rebaseline-495c68bc/rejected-file-memo.tar.gz)
+record the failing test and a reproducible mapped-write check. No performance
+claim or product change is based on this trial.
+
+### Narrow package-list reuse control
+
+The existing root `go list -deps` result for the pinned `hey` fixture has
+214 records. Following `Imports` from `requester` finds 209 of them. Their
+map by import path matches a standalone requester probe after normalizing
+`DepOnly`, but the ordered streams differ. In particular the root probe
+visits `encoding` first and the standalone requester probe visits
+`internal/goarch` first. The root probe cannot replace the standalone
+stream as-is. This control emits no extra handoff, but it does not resolve
+Go's context-sensitive PGO and diagnostics or separately owned deferred
+target promises. See the [two native streams and comparison](rebaseline-495c68bc/narrow-projection.tar.gz).
+
+### Rejected trial: request fewer fields from deferred Go probes
+
+The [native fixture matrix](rebaseline-495c68bc/check_narrow_reuse.py) and
+[raw results](rebaseline-495c68bc/narrow-reuse-matrix.tar.gz) compare standalone
+and caller dependency records across build tags, GOFLAGS, GOOS/GOARCH, cgo,
+tests, automatic PGO, and a missing dependency. A missing dependency reports
+different import stacks, and the caller test probe does not include the
+library's standalone test variants. The plain projection is also incomplete
+for implicit cgo imports. The independent probe results are not interchangeable.
+
+A trial dropped only `Standard`, `ForTest`, and `IgnoredOtherFiles` from
+`go_package_probe` JSON. The legacy resolver still requests all three. The
+deferred lowerer does not consume them. The reduced native field list left
+the order, retained fields, and stderr unchanged in the tested fixture
+matrix. The Struo trace assertion failed on the baseline and passed on the
+trial; all three build probes still ran in their original order. The paired
+harness checked executable behavior, the settled graph, and the discovery
+diagnostic after an edit. The trial changes probe cache keys and had no
+useful warm-build gain on this fixture. No change is proposed.
+
+| Scenario | Before, median / exploratory p95 | Trial | Native Go |
+| --- | ---: | ---: | ---: |
+| Warm no-op build | 9.2 / 9.6 ms | 9.4 / 9.7 ms | 33.2 / 34.3 ms |
+| Warm edit build | 389.5 / 418.6 ms | 389.3 / 414.3 ms | 204.2 / 218.1 ms |
+| Settled discovery | 142.8 / 143.7 ms | 142.4 / 145.3 ms | 19.4 / 21.3 ms |
+| Discovery after edit | 109.7 / 110.5 ms | 110.0 / 113.8 ms | 20.4 / 22.0 ms |
+
+Both Struo binaries used the same local release build settings from the
+phase attribution run. There were 20 rotated samples per scenario and mode,
+plus untimed traces. The [paired evidence](rebaseline-495c68bc/field-projection-paired.tar.gz)
+contains the patch, exact binary hashes, raw samples, checks, and harness.
+The native matrix does not establish equivalence for every Go SDK, readonly
+module-cache round, or multi-main automatic PGO configuration.
+
+### Warm-edit action timeline on `495c68bc`
+
+Twelve paired diagnostic rounds used the clean local release build with
+debug logging enabled, the same pinned fixture, and native Go as control.
+End-to-end medians were 416.8 ms for Struo and 214.8 ms for native Go. The
+extra traced round is excluded. These results locate costs, not production
+tail latency.
+
+| Struo warm-edit phase | Median |
+| --- | ---: |
+| Session start to seed command preparation | 106.7 ms |
+| Receipt validation marker to seed command preparation (within the above) | 100.6 ms |
+| Three Go package-list commands combined | 57.5 ms |
+| Seed exit to root probe preparation | 5.3 ms |
+| Root exit to requester probe preparation | 2.9 ms |
+| Requester exit to build preparation | 3.9 ms |
+| Final `go build` command | 213.0 ms |
+| Final command exit to session finish | 18.2 ms |
+| Binary capture (within the above) | 12.0 ms |
+
+The preparation timestamps are existing log boundaries, not isolated
+measurements of Starlark execution. Medians need not add up. The largest
+remaining gap is before the first package probe; the gaps between probes
+and binary capture are smaller. The [raw profile](rebaseline-495c68bc/warm-action-profile.tar.gz)
+contains every warm-edit Struo session log, the paired timings, the untimed
+exec traces, harness, and checksums.
+
+### Warm-edit work before the first probe
+
+Another 12 paired diagnostic rounds on `495c68bc` added timing spans in a
+detached release build. Struo's warm-edit median was 392.9 ms, versus
+209.7 ms for native Go. Each phase below ran exactly once per timed Struo
+edit, and all 12 derived-graph cache lookups missed.
+
+| Phase | Median |
+| --- | ---: |
+| Execution prelude initialization | 16.10 ms |
+| Derived-graph cache decision | 0.11 ms |
+| Graph derivation | 80.75 ms |
+| Resolver source assembly (within derivation) | 0.05 ms |
+| Resolver parse (within derivation) | 3.29 ms |
+| Resolver module evaluation (within derivation) | 6.98 ms |
+| Resolver callback (within derivation, includes host observations) | 61.86 ms |
+| Graph-tool discovery | 0.007 ms |
+
+The two prelude sources had the same length (292,617 bytes) and SHA-256 in
+all 12 samples. That identifies repeated source, not interchangeable
+evaluation: resolver callbacks share a fresh mutable module, while the
+execution prelude is frozen. Neither AST reuse nor frozen-module reuse was
+implemented or timed. The [raw profile](rebaseline-495c68bc/preprobe-profile.tar.gz)
+contains the detached instrumentation patch, all measured phases and counts,
+session logs, exact source fingerprints, harness, traces, and checksums.
+
+### Resolver host reads by operation
+
+Twelve more rotated diagnostic pairs on `495c68bc` measured Struo at
+390.2 ms per warm edit versus 203.7 ms for native Go. The resolver callback
+itself took 62.48 ms on a warm edit, 62.49 ms in settled discovery, and
+62.08 ms in discovery immediately after an edit.
+
+| Operation inside resolver callback | Calls / bytes per warm edit | Median warm edit |
+| --- | ---: | ---: |
+| Full SHA-256 of the Go driver | 4 / 68,656,888 | 29.46 ms |
+| SDK `src` tree | 1 / no content hash | 21.49 ms |
+| SDK `test` tree | 1 / no content hash | 5.47 ms |
+| Other SDK trees | 6 / no content hash | Under 0.25 ms combined |
+| Read vendor text | 67 / 1,774,445 | 1.24 ms |
+| Read other workspace text | 9 / 34,742 | 0.07 ms |
+| Read or hash `go.env` | 7 / 3,535 | 0.02 ms |
+| Workspace globs | 2 / not a byte read | 0.88 ms |
+
+Each of the four configuration commands hit its cached result (748 total
+serialized bytes per invocation), but its key still required a full driver
+hash. The timed driver, `src`, and `test` costs differed by less than 0.2 ms
+between either discovery case and warm edits. The SDK `src` and `test`
+trees contain 13,401 and 3,841 entries, respectively; no full tree content
+hash ran in the measured samples. Settled discovery performed separate
+replay validation, including another 21.22 ms for `src` and 5.38 ms for
+`test`. Edited discovery did not reach that step.
+
+All 12 warm-edit graph-cache misses occurred before reading or comparing
+the stored derivation: the change-tracker snapshot did not supply the
+complete source-and-output change window required by the lookup. That
+observation does not identify why the tracker lacked the window, or show
+that a complete window would make a source edit eligible for reuse.
+
+The [resolver-read evidence](rebaseline-495c68bc/resolver-host-reads.tar.gz)
+contains the timing patch, per-path counts and bytes, cache branch markers,
+logs, traces, harness, and checksums. No validation was bypassed.
+
+### Rejected hypothesis: derive download policy without the native probe
+
+The [policy differential](rebaseline-495c68bc/download-policy-differential.tar.gz)
+compares a policy-only calculator with the actual Go 1.27.3 executable under
+the current synthetic policy environment, Struo's normalized environment
+without synthesis, and the ambient test environment. It models the Starlark
+branch, not the Rust command cache or filesystem replay. The 33 cases record
+all seven JSON fields, stderr and raw exit status; seven additional native
+controls cover offline, vendor and module download behavior. This is a
+correctness experiment, not a measurement of time saved.
+
+Of 29 cases on the modeled snapshot branch, 22 matched on all three outputs.
+Invalid `GOEXPERIMENT` (process and user file) and relative `GOPATH` failed
+when all seven policy fields were explicit. An SDK-shaped wrapper changed
+`GOPROXY` or exited 42; stable and retargeted symlinks showed why the driver
+path shape cannot certify its behavior. Relative `GOENV`, a newline in a
+process policy value, nonempty `GODEBUG`, and a mismatched installation
+remained on the native fallback. The normalized probe intentionally pins
+`GOTOOLCHAIN=local` and sets a blank `GOFLAGS`; ambient invalid toolchain
+selection failed even when the normalized probe did not.
+
+The stock proxy and checksum endpoints come from the installation's `go.env`,
+not compiled defaults in the seven-field response. With those defaults removed
+and no user or process settings, all seven fields were empty. The Go binary
+does implement the empty `GONOPROXY` and `GONOSUMDB` fallback to `GOPRIVATE`.
+An empty `GOVCS` reports empty, even though Go applies built-in VCS rules
+when fetching; the checksum service's built-in key mapping is also fetch-time
+behavior. Malformed proxy, checksum and VCS values were returned by `go env`
+but failed the appropriate downstream downloads. Offline vendor listing
+still worked. Keep the native probe: no equivalent skip predicate was found.
+
+### Why the benchmark's warm edits lose the change window
+
+The [tracker-window capture](rebaseline-495c68bc/tracker-window.tar.gz) uses
+the same published Linux binary and pinned fixture with no instrumentation
+changes. It records the build's actual timestamped barrier request and
+response on the same socket, persisted receipt and digest positions, and
+separately labeled follow-up requests. All seven warm requests used the
+same instance, and their `since` matched both persisted positions.
+
+| Warm control | Initial source window | Initial output window |
+| --- | --- | --- |
+| Three no-ops | Empty | Empty |
+| Nested source edit | `requester/requester.go` | Empty |
+| Root source edit, same length | Absent | Empty |
+| Root source edit, changed length | Absent | Empty |
+| Root source edit, same length and restored mtime | `hey.go` | Empty |
+
+The ordinary root edits changed the root fingerprint, which includes each
+immediate entry's size and mtime. The barrier refreshes the source watches
+when that fingerprint changes and writes an unknown source journal record.
+The preceding saved source generation is then outside the valid window.
+In this capture the daemon did not restart; the output journal remained
+available. The later position requests registered the same output path and
+subsequent replies accounted for output events. The trace did not inspect
+kernel watch registrations or expose a distinct journal eviction counter.
+The mtime restoration is only a diagnostic control, not a workaround or a
+proof that any edit with a complete window qualifies for graph reuse.
+
+A Linux [inotify control](rebaseline-495c68bc/inotify-silent-write.tar.gz)
+rules out replacing the current size and mtime check with watch identity
+alone. A single-link file changed through a live writable mapping and kept
+the same device, inode and size. Its mtime advanced, but neither the file
+watch nor its parent-directory watch reported the write. An ordinary write
+on the same file produced events on both. Keeping the existing metadata
+guard is necessary even with a root topology watch and a correctly fenced
+backend epoch. The archive includes the unlanded actual-daemon positive
+test patch, not a candidate implementation or a graph-reuse result.

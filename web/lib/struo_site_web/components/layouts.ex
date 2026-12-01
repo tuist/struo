@@ -151,28 +151,57 @@ defmodule StruoSiteWeb.Layouts do
       </main>
 
       <footer data-part="site-footer">
-        <div data-part="footer-brand">
-          <img
-            data-part="brand-logo"
-            src={~p"/images/struo-mark.webp"}
-            width="213"
-            height="208"
-            alt=""
-          />
-          <span>Struo</span>
-        </div>
-        <p>
-          Remote cache &amp; execution, for the rest of us. <br /> Built with
-          <span data-part="heart">♥</span>
-          by <a href="https://tuist.dev" target="_blank" rel="noopener">Tuist</a>.
-        </p>
         <nav data-part="footer-nav" aria-label="Footer navigation">
-          <a href="/docs">Documentation</a>
-          <a href={~p"/blog"}>Blog</a>
-          <a href={~p"/changelog"}>Changelog</a>
-          <a href="https://github.com/tuist/struo">GitHub</a>
-          <a href="https://discord.gg/fTpB5e3rRp" target="_blank" rel="noopener">Discord</a>
+          <section data-part="footer-column">
+            <h2>Resources</h2>
+            <ul>
+              <li><a href="/docs">Documentation</a></li>
+              <li><a href={~p"/blog"}>Blog</a></li>
+              <li><a href={~p"/changelog"}>Changelog</a></li>
+              <li><a href={~p"/productivity"}>Productivity guide</a></li>
+            </ul>
+          </section>
+          <section data-part="footer-column">
+            <h2>Community</h2>
+            <ul>
+              <li>
+                <a href="https://github.com/tuist/struo" target="_blank" rel="noopener">GitHub</a>
+              </li>
+              <li>
+                <a href="https://github.com/tuist/struo/issues" target="_blank" rel="noopener">Issues</a>
+              </li>
+              <li>
+                <a href="https://discord.gg/fTpB5e3rRp" target="_blank" rel="noopener">Discord</a>
+              </li>
+            </ul>
+          </section>
+          <section data-part="footer-column">
+            <h2>Socials</h2>
+            <ul>
+              <li><a href="https://x.com/runstruo" target="_blank" rel="noopener">X</a></li>
+              <li>
+                <a href="https://www.linkedin.com/company/runstruo" target="_blank" rel="noopener">LinkedIn</a>
+              </li>
+            </ul>
+          </section>
         </nav>
+        <div data-part="footer-bottom">
+          <a href={~p"/"} data-part="footer-brand" aria-label="Struo home">
+            <img
+              data-part="brand-logo"
+              src={~p"/images/struo-mark.webp"}
+              width="213"
+              height="208"
+              alt=""
+            />
+            <span>Struo</span>
+          </a>
+          <p>Remote cache &amp; execution, for the rest of us.</p>
+          <p>
+            Built with <span data-part="heart">♥</span>
+            by <a href="https://tuist.dev" target="_blank" rel="noopener">Tuist</a>.
+          </p>
+        </div>
       </footer>
 
       <.flash_group flash={@flash} />

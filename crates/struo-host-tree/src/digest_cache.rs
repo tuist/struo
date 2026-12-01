@@ -35,7 +35,7 @@ use std::sync::Mutex;
 use sha2::Digest as _;
 
 #[cfg(unix)]
-use crate::digest::{hex_lower, host_file_mode, portable_path, utf8_path};
+use crate::digest::{escaping_symlink_target, hex_lower, host_file_mode, utf8_path};
 
 const SCHEMA: &str = "struo.tree_digests.v4";
 
@@ -250,17 +250,30 @@ pub fn tree_stat_fingerprint(root: &Path) -> std::io::Result<String> {
     #[cfg(unix)]
     {
         let mut hasher = sha2::Sha256::new();
-        hasher.update(b"struo.tree_stat.v3\0");
         let mut unsettled = None;
         let metadata = std::fs::metadata(root)?;
         if metadata.is_file() {
-            hasher.update(b"file\0");
+            hasher.update(b"struo.tree_stat.v3\0file\0");
             hasher.update(host_file_mode(&metadata).to_le_bytes());
             hasher.update(metadata.len().to_le_bytes());
             hasher.update(stat_change_marker(&metadata));
             unsettled = crate::unsettled_stamp(&metadata);
         } else {
-            hash_stat_directory(root, root, &mut hasher, 0, &mut unsettled)?;
+            hasher.update(b"struo.tree_stat.v4\0");
+            let started_at = std::time::SystemTime::now();
+            let canonical = root.canonicalize().ok();
+            if canonical.is_none() {
+                unsettled = Some(crate::settled::unique_stamp(started_at));
+            }
+            hash_stat_directory(
+                root,
+                canonical.as_deref(),
+                &mut String::new(),
+                &mut hasher,
+                0,
+                started_at,
+                &mut unsettled,
+            )?;
         }
         if let Some(stamp) = unsettled {
             hasher.update(stamp.to_le_bytes());
@@ -285,29 +298,37 @@ const MAX_DEPTH: u32 = 64;
 
 #[cfg(unix)]
 fn hash_stat_directory(
-    root: &Path,
     directory: &Path,
+    root_canonical: Option<&Path>,
+    relative: &mut String,
     hasher: &mut sha2::Sha256,
     depth: u32,
+    started_at: std::time::SystemTime,
     unsettled: &mut Option<u128>,
 ) -> std::io::Result<()> {
     if depth > MAX_DEPTH {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             format!(
-                "tree `{}` is nested deeper than {MAX_DEPTH}",
-                root.display()
+                "tree is nested deeper than {MAX_DEPTH} at `{}`",
+                directory.display()
             ),
         ));
     }
-    let mut children = std::fs::read_dir(directory)?.collect::<std::io::Result<Vec<_>>>()?;
-    children.sort_by_cached_key(std::fs::DirEntry::file_name);
-    for child in children {
-        let path = child.path();
+    let mut children = std::fs::read_dir(directory)?
+        .map(|child| child.map(|entry| entry.file_name()))
+        .collect::<std::io::Result<Vec<_>>>()?;
+    children.sort_unstable();
+    let prefix_len = relative.len();
+    for name in children {
+        let path = directory.join(&name);
         let metadata = std::fs::symlink_metadata(&path)?;
-        let relative = portable_path(path.strip_prefix(root).map_err(std::io::Error::other)?)?;
+        if prefix_len != 0 {
+            relative.push('/');
+        }
+        relative.push_str(utf8_path(Path::new(&name))?);
         if unsettled.is_none() {
-            *unsettled = crate::unsettled_stamp(&metadata);
+            *unsettled = crate::settled::unsettled_stamp_at(&metadata, started_at);
         }
         hasher.update(relative.as_bytes());
         hasher.update([0]);
@@ -317,17 +338,59 @@ fn hash_stat_directory(
         if metadata.file_type().is_symlink() {
             // The link's own text is cheap and is what the content digest
             // records, so include it rather than trusting its metadata alone.
-            hasher.update(utf8_path(&std::fs::read_link(&path)?)?.as_bytes());
-            // A link whose target leaves the tree is hashed as that target, so
-            // the target's own metadata has to move this description too.
-            if let Ok(target) = std::fs::metadata(&path) {
+            let target_text = std::fs::read_link(&path)?;
+            hasher.update(utf8_path(&target_text)?.as_bytes());
+            let external = match root_canonical
+                .map(|root| escaping_symlink_target(root, &path, &target_text))
+            {
+                Some(Ok(external)) => external,
+                Some(Err(_)) => {
+                    *unsettled = Some(crate::settled::unique_stamp(started_at));
+                    None
+                }
+                None => None,
+            };
+            // The same inode can be reached inside or outside the tree via
+            // hard links, but those two cases have different content hashes.
+            hasher.update([0, u8::from(external.is_some())]);
+            let target = std::fs::metadata(&path);
+            if let Some(external) = external {
+                match std::fs::metadata(external) {
+                    Ok(canonical) => {
+                        hasher.update(host_file_mode(&canonical).to_le_bytes());
+                        hasher.update(canonical.len().to_le_bytes());
+                        hasher.update(stat_change_marker(&canonical));
+                        if unsettled.is_none() {
+                            *unsettled = crate::settled::unsettled_stamp_at(&canonical, started_at);
+                        }
+                    }
+                    Err(_) => {
+                        *unsettled = Some(crate::settled::unique_stamp(started_at));
+                    }
+                }
+            }
+            hasher.update([u8::from(target.is_ok())]);
+            if let Ok(target) = target {
+                hasher.update(host_file_mode(&target).to_le_bytes());
                 hasher.update(target.len().to_le_bytes());
                 hasher.update(stat_change_marker(&target));
+                if unsettled.is_none() {
+                    *unsettled = crate::settled::unsettled_stamp_at(&target, started_at);
+                }
             }
         } else if metadata.is_dir() {
-            hash_stat_directory(root, &path, hasher, depth + 1, unsettled)?;
+            hash_stat_directory(
+                &path,
+                root_canonical,
+                relative,
+                hasher,
+                depth + 1,
+                started_at,
+                unsettled,
+            )?;
         }
         hasher.update([0]);
+        relative.truncate(prefix_len);
     }
     Ok(())
 }
@@ -599,8 +662,88 @@ mod tests {
         assert_eq!(after, "computed-2");
     }
 
+    #[cfg(unix)]
     #[test]
-    fn recomputes_after_a_file_appears() {
+    fn unresolved_symlink_does_not_produce_a_reusable_fingerprint() {
+        let tree = tempfile::tempdir().unwrap();
+        std::os::unix::fs::symlink("missing", tree.path().join("link")).unwrap();
+        std::thread::sleep(crate::SETTLE_WINDOW * 2);
+
+        let first = tree_stat_fingerprint(tree.path()).unwrap();
+        assert_ne!(first, tree_stat_fingerprint(tree.path()).unwrap());
+        assert!(crate::host_tree_sha256_hex(tree.path()).is_ok());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn revalidates_when_a_symlink_chain_crosses_the_tree_boundary() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let tree = tmp.path().join("tree");
+        let outside = tmp.path().join("outside");
+        let redirect = tmp.path().join("redirect");
+        std::fs::create_dir(&tree).unwrap();
+        std::fs::create_dir(&outside).unwrap();
+        std::fs::write(tree.join("payload"), b"same inode").unwrap();
+        std::fs::hard_link(tree.join("payload"), outside.join("payload")).unwrap();
+        symlink(&tree, &redirect).unwrap();
+        symlink(redirect.join("payload"), tree.join("link")).unwrap();
+        std::thread::sleep(crate::SETTLE_WINDOW * 2);
+        let path = tmp.path().join("cache");
+        let cache = TreeDigestCache::open(path.clone());
+        let hash = || crate::host_tree_sha256_hex(&tree);
+        let before = cache.digest("host-tree", &tree, hash).unwrap();
+
+        std::fs::remove_file(&redirect).unwrap();
+        symlink(&outside, &redirect).unwrap();
+        let after = hash().unwrap();
+        assert_ne!(before, after);
+        assert_eq!(
+            next_run(cache, &path)
+                .digest("host-tree", &tree, hash)
+                .unwrap(),
+            after
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn revalidates_when_retargeting_the_root_makes_a_link_external() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let first = tmp.path().join("first");
+        let second = tmp.path().join("second");
+        let root = tmp.path().join("root");
+        std::fs::create_dir(&first).unwrap();
+        std::fs::create_dir(&second).unwrap();
+        std::fs::write(first.join("payload"), b"same inode").unwrap();
+        symlink(first.join("payload"), first.join("link")).unwrap();
+        for name in ["payload", "link"] {
+            std::fs::hard_link(first.join(name), second.join(name)).unwrap();
+        }
+        symlink(&first, &root).unwrap();
+        std::thread::sleep(crate::SETTLE_WINDOW * 2);
+        let path = tmp.path().join("cache");
+        let cache = TreeDigestCache::open(path.clone());
+        let hash = || crate::host_tree_sha256_hex(&root);
+        let before = cache.digest("host-tree", &root, hash).unwrap();
+
+        std::fs::remove_file(&root).unwrap();
+        symlink(&second, &root).unwrap();
+        let after = hash().unwrap();
+        assert_ne!(before, after);
+        assert_eq!(
+            next_run(cache, &path)
+                .digest("host-tree", &root, hash)
+                .unwrap(),
+            after
+        );
+    }
+
+    #[test]
+    fn recomputes_after_a_file_appears_or_disappears() {
         let tmp = tempfile::TempDir::new().unwrap();
         let tree = tmp.path().join("tree");
         std::fs::create_dir_all(&tree).unwrap();
@@ -612,11 +755,18 @@ mod tests {
             .unwrap();
 
         std::fs::write(tree.join("b.txt"), b"b").unwrap();
-        let after = next_run(cache, &path)
+        let cache = next_run(cache, &path);
+        let after = cache
             .digest("test", &tree, || Ok("computed-2".to_string()))
             .unwrap();
 
         assert_eq!(after, "computed-2");
+
+        std::fs::remove_file(tree.join("a.txt")).unwrap();
+        let after = next_run(cache, &path)
+            .digest("test", &tree, || Ok("computed-3".to_string()))
+            .unwrap();
+        assert_eq!(after, "computed-3");
     }
 
     /// The cost of asking struo: a tree rewritten while a build is reading it

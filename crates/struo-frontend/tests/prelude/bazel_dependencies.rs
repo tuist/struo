@@ -123,7 +123,8 @@ fn bazel_native_stage_declares_pipe_only_uncached_confined_execution() {
 ctx = {{"label": {{"package": "app", "name": "native", "id": "app/native"}}, "attr": {{
     "_phase": "native",
     "_native_tool": {{"install_base": "/native/install", "bridge": "/native/bridge.jar", "driver": "/native/driver.py", "python": "/usr/bin/python3"}},
-    "_native_request": {{"operation": "query", "expression": "deps(//:fast)", "selected": {{"format": 1}}, "flags": ["--keep_going"]}},
+    "_native_tool_env": {{"LD_LIBRARY_PATH": "/tools/python/lib", "SHARED": "launcher"}},
+    "_native_request": {{"operation": "query", "expression": "deps(//:fast)", "selected": {{"format": 1}}, "flags": ["--keep_going"], "env": {{"SHARED": "client"}}}},
     "_native_files": {{"BUILD.bazel": "BUILD.bazel", ".bazelrc": ".bazelrc"}},
     "_native_trees": {{"repos/lib+": ".struo/out/fetch_lib/result/repository"}},
 }}, "deps": [], "scratch_dir": ".struo/tmp/analysis/native"}}
@@ -146,6 +147,9 @@ result = repr(_bazel_module_resolution_impl(ctx))
     assert_eq!(command.sandbox.as_deref(), Some("read-only-workspace"));
     assert_eq!(command.network.as_deref(), Some("deny"));
     assert!(!command.cacheable);
+    assert!(!command.inherit_parent_env);
+    assert_eq!(command.env["LD_LIBRARY_PATH"], "/tools/python/lib");
+    assert_eq!(command.env["SHARED"], "launcher");
     assert!(!command.intermediate);
     assert_eq!(command.outputs.len(), 2);
     assert!(command.stdout.as_ref().unwrap().ends_with("result.zip"));

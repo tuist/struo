@@ -70,6 +70,27 @@ result = check()
 }
 
 #[test]
+fn hcl_decode_limits_utf8_bytes_before_parsing() {
+    const LIMIT: usize = 16 * 1024 * 1024;
+    for (prefix, expected) in [
+        ("answer = 42\n# ascii", "{\"answer\": 42}"),
+        ("answer = 42\n# café", "{\"answer\": 42}"),
+        ("answer = ?\n# ascii", "None"),
+        ("answer = ?\n# café", "None"),
+    ] {
+        let decode = |bytes| {
+            let padding = bytes - prefix.len();
+            eval_prelude_source_to_repr(format!(
+                "result = repr(hcl_decode({prefix:?} + ' ' * {padding}))"
+            ))
+        };
+        assert_eq!(decode(LIMIT).as_deref(), Ok(expected), "{prefix:?}");
+        let error = decode(LIMIT + 1).unwrap_err();
+        assert!(error.contains("HCL source exceeds 16 MiB"), "{error}");
+    }
+}
+
+#[test]
 fn unicode_identifier_properties_distinguish_start_and_continuation() {
     let source = r#"
 def check():

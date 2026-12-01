@@ -1,0 +1,27 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 77;
+    objects = {
+        ROOT = {isa = PBXProject; buildConfigurationList = PROJECT_CONFIGS; mainGroup = GROUP; productRefGroup = PRODUCTS; targets = (Producer, Consumer); };
+        PROJECT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (PROJECT_DEBUG); defaultConfigurationName = Debug; };
+        PROJECT_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 14.0; CODE_SIGNING_ALLOWED = NO; }; };
+        GROUP = {isa = PBXGroup; children = (SYNCED, CONSUMER_FILE, PRODUCTS); sourceTree = "<group>"; };
+        SYNCED = {isa = PBXFileSystemSynchronizedRootGroup; path = Producer; sourceTree = "<group>"; };
+        PRODUCTS = {isa = PBXGroup; children = (PRODUCER_PRODUCT, CONSUMER_PRODUCT); name = Products; sourceTree = "<group>"; };
+        PRODUCER_PRODUCT = {isa = PBXFileReference; explicitFileType = archive.ar; path = libProducer.a; sourceTree = BUILT_PRODUCTS_DIR; };
+        CONSUMER_PRODUCT = {isa = PBXFileReference; explicitFileType = archive.ar; path = libConsumer.a; sourceTree = BUILT_PRODUCTS_DIR; };
+        PRODUCER_SOURCES = {isa = PBXSourcesBuildPhase; files = (); };
+        CONSUMER_SOURCES = {isa = PBXSourcesBuildPhase; files = (CONSUMER_BUILD); };
+        CONSUMER_BUILD = {isa = PBXBuildFile; fileRef = CONSUMER_FILE; };
+        CONSUMER_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = Consumer.c; sourceTree = "<group>"; };
+        Producer = {isa = PBXNativeTarget; buildConfigurationList = PRODUCER_CONFIGS; buildPhases = (PRODUCER_SOURCES); dependencies = (); fileSystemSynchronizedGroups = (SYNCED); name = Producer; productReference = PRODUCER_PRODUCT; productType = "com.apple.product-type.library.static"; };
+        Consumer = {isa = PBXNativeTarget; buildConfigurationList = CONSUMER_CONFIGS; buildPhases = (CONSUMER_SOURCES); dependencies = (); name = Consumer; productReference = CONSUMER_PRODUCT; productType = "com.apple.product-type.library.static"; };
+        PRODUCER_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (PRODUCER_DEBUG); defaultConfigurationName = Debug; };
+        CONSUMER_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (CONSUMER_DEBUG); defaultConfigurationName = Debug; };
+        PRODUCER_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; }; };
+        CONSUMER_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; }; };
+    };
+    rootObject = ROOT;
+}

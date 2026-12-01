@@ -830,7 +830,7 @@ fn resolver_files_recorded(
 ///
 /// A name becomes a pattern for that directory both directly under the package
 /// and at any depth below it, matching where discovery looks for the same names.
-fn resolver_exclude_patterns(target: &Target) -> Vec<String> {
+pub(crate) fn resolver_exclude_patterns(target: &Target) -> Vec<String> {
     target
         .resolver_input_exclude
         .iter()

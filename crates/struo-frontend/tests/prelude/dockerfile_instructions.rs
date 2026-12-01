@@ -281,9 +281,8 @@ fn dockerfile_parser_handles_tabs_and_global_stage_arguments() {
 fn dockerfile_copy_json_retains_paths_with_spaces() {
     let source = format!(
         r#"{}
-ctx = {{"label": {{"package": "app", "name": "image", "id": "app/image"}}}}
 instruction = {{"opcode": "COPY", "argument": "[\"some file.txt\", \"/file.txt\"]"}}
-result = repr(_dockerfile_copy_inputs(ctx, instruction, ".", ["app/some file.txt", "app/unrelated.txt"]))
+result = repr(_dockerfile_copy_inputs(instruction, "app", ["app/some file.txt", "app/unrelated.txt"]))
 "#,
         dockerfile_prelude_source()
     );

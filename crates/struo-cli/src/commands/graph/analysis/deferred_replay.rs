@@ -137,7 +137,7 @@ impl ReplayState {
 
     pub(super) fn expanded(
         &self,
-        target: &GraphTarget,
+        producers: &[String],
         observations: AnalysisObservations,
         targets: &HashMap<String, Arc<GraphTarget>>,
         outcomes: &HashMap<String, BuildOutcome>,
@@ -154,13 +154,7 @@ impl ReplayState {
             .extractions
             .lock()
             .expect("definition extractions lock");
-        let mut pending = target
-            .deferred
-            .as_ref()
-            .expect("deferred target")
-            .request
-            .after
-            .clone();
+        let mut pending = producers.to_vec();
         record.observations.push(observations);
         while let Some(id) = pending.pop() {
             if !record.producers.insert(id.clone()) {

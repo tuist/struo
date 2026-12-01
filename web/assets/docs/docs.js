@@ -6,6 +6,7 @@ import Noora from "noora";
 import DocsContentHook from "./hooks/docs-content-hook.js";
 import DocsSearchHook from "./hooks/docs-search-hook.js";
 import { setupCopyPage } from "./copy-page.js";
+import { initPageviews } from "../js/pageviews.js";
 
 import "./docs.css";
 
@@ -41,6 +42,7 @@ window.addEventListener("phx:page-loading-stop", (info) => {
 });
 
 liveSocket.connect();
+initPageviews();
 window.liveSocket = liveSocket;
 
 setupCopyPage();

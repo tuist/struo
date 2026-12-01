@@ -31,7 +31,10 @@ static COUNTER: AtomicU32 = AtomicU32::new(0);
 /// from `metadata` so that description cannot match a later one.
 #[must_use]
 pub fn unsettled_stamp(metadata: &std::fs::Metadata) -> Option<u128> {
-    let now = SystemTime::now();
+    unsettled_stamp_at(metadata, SystemTime::now())
+}
+
+pub(crate) fn unsettled_stamp_at(metadata: &std::fs::Metadata, now: SystemTime) -> Option<u128> {
     if let Some(newest) = newest_change(metadata) {
         let since_epoch = newest.duration_since(UNIX_EPOCH).unwrap_or_default();
         let window = if since_epoch.subsec_nanos() == 0 {
@@ -46,15 +49,17 @@ pub fn unsettled_stamp(metadata: &std::fs::Metadata) -> Option<u128> {
             return None;
         }
     }
+    Some(unique_stamp(now))
+}
+
+pub(crate) fn unique_stamp(now: SystemTime) -> u128 {
     let nanos = now
         .duration_since(UNIX_EPOCH)
         .unwrap_or_default()
         .as_nanos();
-    Some(
-        (nanos << 64)
-            | (u128::from(std::process::id()) << 32)
-            | u128::from(COUNTER.fetch_add(1, Ordering::Relaxed)),
-    )
+    (nanos << 64)
+        | (u128::from(std::process::id()) << 32)
+        | u128::from(COUNTER.fetch_add(1, Ordering::Relaxed))
 }
 
 fn newest_change(metadata: &std::fs::Metadata) -> Option<SystemTime> {

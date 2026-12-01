@@ -312,9 +312,14 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             ~w(apple_library apple_system_module swift_macro apple_framework apple_application
                 apple_executable apple_resource_bundle apple_thinned_package apple_test_bundle
                 apple_xcframework_import apple_artifact_bundle_import swift_package_workspace
-                swift_package_dependencies swift_package_pin swift_package_build_tools)
+                swift_package_dependencies swift_package_pin swift_package_build_tools
+                swift_package_catalog swift_package_lock_update swift_package_metadata)
           ),
-          target_group("Bazel", ~w(bazel_workspace bazel_target bazel_test bazel_binary)),
+          target_group(
+            "Bazel",
+            ~w(bazel_workspace bazel_target bazel_test bazel_binary
+                bazel_module_metadata bazel_module_resolution bazel_repository_content bazel_resolved_graph)
+          ),
           target_group("C and C++", ~w(c_library)),
           target_group(
             "CMake",
@@ -324,7 +329,8 @@ defmodule StruoSiteWeb.Docs.Sidebar do
                 oci_pull oci_import oci_load oci_push)),
           target_group("Cross-platform", ~w(swift_android_library kotlin_apple_framework)),
           target_group("Elixir", ~w(mix_workspace mix_dependencies mix_package mix_project
-                mix_release elixir_library elixir_test)),
+                mix_release elixir_library elixir_test mix_hex_metadata mix_hex_source
+                mix_repository_metadata mix_resolved_dependencies mix_source_metadata)),
           target_group(
             "Go",
             ~w(go_workspace go_dependencies go_module go_module_resolution go_module_metadata
@@ -341,13 +347,14 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           target_group(
             "Kotlin",
             ~w(kotlin_jvm_library kotlin_jvm_binary kotlin_jvm_test java_import
-               gradle_workspace gradle_java_compile gradle_dependencies maven_artifact gradle_classpath gradle_metadata_response gradle_lock_update)
+               gradle_workspace gradle_java_compile gradle_dependencies maven_artifact gradle_classpath gradle_metadata_response gradle_lock_update gradle_declarations)
           ),
           target_group(
             "Linting",
             ~w(ruff_lint eslint_lint golangci_lint swiftlint_lint detekt_lint credo_lint rubocop_lint)
           ),
           target_group("Nx", ~w(nx_workspace nx_task nx_test)),
+          target_group("pnpm", ~w(pnpm_workspace pnpm_build pnpm_test)),
           target_group("Python", ~w(pytest_test)),
           target_group(
             "React Native",
@@ -359,11 +366,12 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           target_group(
             "Rust",
             ~w(cargo_workspace cargo_dependencies rust_library rust_mobile_library
-                rust_binary rust_test rust_crate rust_proc_macro)
+                rust_binary rust_test rust_crate rust_proc_macro cargo_compile_unit
+                cargo_graph_definitions cargo_lock_output cargo_lockfile cargo_registry_metadata cargo_source)
           ),
           target_group("Shell", ~w(shellspec_test)),
           target_group("Turborepo", ~w(turbo_workspace turbo_task turbo_test)),
-          target_group("Xcode", ~w(xcode_workspace)),
+          target_group("Xcode", ~w(xcode_workspace xcode_package_catalog)),
           target_group(
             "Zig",
             ~w(zig_dependencies zig_dependency_update zig_package_source zig_package_probe zig_manifest_proposal

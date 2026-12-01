@@ -109,6 +109,7 @@ PRELUDE_SOURCES = [
     "javascript.star",
     "nx.star",
     "turbo.star",
+    "pnpm.star",
     "react_native.star",
     "oci.star",
     "dockerfile_parser.star",
@@ -165,6 +166,7 @@ PRELUDE_DEPENDENCIES = {
     "javascript.star": ["test_coverage.star", "javascript_coverage.star"],
     "nx.star": ["test_coverage.star", "javascript_coverage.star", "javascript.star"],
     "turbo.star": ["test_coverage.star", "javascript_coverage.star", "javascript.star"],
+    "pnpm.star": ["javascript.star", "javascript_dependencies.star"],
     "dockerfile.star": ["dockerfile_parser.star", "dockerfile_actions.star", "lint.star"],
     "oci_registry.star": ["oci.star"],
     "apple.star": ["test_coverage.star", "llvm_coverage.star", "apple_coverage.star", "apple_incremental.star", "apple_modules.star", "apple_execution.star", "apple_linux.star", "apple_signing.star", "apple_artifacts.star", "apple_build_tools.star"],
@@ -334,6 +336,7 @@ PRELUDE_TARGET_KINDS = {
         "turbo_task",
         "turbo_test",
     ],
+    "pnpm.star": ["pnpm_workspace", "pnpm_build", "pnpm_test"],
     "react_native.star": [
         "react_native_workspace",
         "react_native_dependencies",

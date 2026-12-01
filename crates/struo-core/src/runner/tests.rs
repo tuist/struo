@@ -1187,6 +1187,35 @@ async fn cancelled_private_artifact_capture_keeps_execroot_until_co_output_finis
     assert_cancelled_private_artifact_capture("out").await;
 }
 
+#[cfg(any(target_os = "linux", target_vendor = "apple"))]
+#[tokio::test]
+async fn unlink_removes_a_leaf_without_following_symlinks() {
+    let (tmp, cas) = fresh_cas();
+    let cache = CacheProvider::Local(cas);
+    let shared = tempfile::tempdir().unwrap();
+    let shared_file = shared.path().join("file");
+    std::fs::write(&shared_file, "keep").unwrap();
+    std::os::unix::fs::symlink(shared.path(), tmp.path().join("alias")).unwrap();
+    std::os::unix::fs::symlink(&shared_file, tmp.path().join("leaf")).unwrap();
+    let unlink = |path| Action::PreparePath {
+        path: WorkspacePath::try_from(path).unwrap(),
+        mode: PreparePathMode::Unlink,
+        input_digest: None,
+    };
+
+    assert!(
+        run_uncached(&unlink("alias/file"), tmp.path(), &cache, false)
+            .await
+            .is_err()
+    );
+    run_uncached(&unlink("leaf"), tmp.path(), &cache, false)
+        .await
+        .unwrap();
+
+    assert!(tmp.path().join("leaf").symlink_metadata().is_err());
+    assert_eq!(std::fs::read_to_string(shared_file).unwrap(), "keep");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn cancelled_private_artifact_capture_keeps_admission_through_receipt_storage() {

@@ -1,23 +1,68 @@
 #shellcheck shell=bash
-# End-to-end specs for the graph Struo derives from a Bazel workspace.
 
 Describe 'bazel native project'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
 
-  setup_bazel_workspace() {
+  setup_bazel_seed() {
     cp -R "$REPO_ROOT/fixtures/bazel_rules_rust/." "$WORKSPACE/"
-    chmod +x "$WORKSPACE/tools/bazel" "$WORKSPACE/tools/bazelisk"
+    export STRUO_CACHE_PROVIDER=local STRUO_CHANGE_TRACKER=0
+    for command in bazel bazelisk; do
+      printf '#!/bin/sh\necho LEGACY_BAZEL_MUST_NOT_RUN >&2\nexit 97\n' > "$WORKSPACE/tools/$command"
+      chmod +x "$WORKSPACE/tools/$command"
+    done
+    export PATH="$WORKSPACE/tools:$PATH"
+  }
+
+  setup_bazel_workspace() {
+    setup_bazel_seed
+    export STRUO_BAZEL_DRIVER="${STRUO_BAZEL_DRIVER:-$REPO_ROOT/packages/bazel/driver.py}"
+    export STRUO_BAZEL_PYTHON="${STRUO_BAZEL_PYTHON:-$SPEC_PYTHON3}"
+    : "${STRUO_BAZEL_INSTALL_BASE:?see packages/bazel/README.md for ShellSpec setup}"
+    : "${STRUO_BAZEL_BRIDGE_CLASSPATH:?see packages/bazel/README.md for ShellSpec setup}"
+    local test_tools="$STRUO_BAZEL_INSTALL_BASE/embedded_tools/tools/test"
+    cp "$test_tools/"{test-setup.sh,generate-xml.sh,dummy.sh,collect_coverage.sh} "$WORKSPACE/tools/tools/test/" || return
+  }
+
+  configure_bazel() {
+    cat > "$WORKSPACE/struo.toml" <<'TOML'
+[[target]]
+name = "bazel"
+kind = "bazel_workspace"
+[target.attrs]
+bazel = "/LEGACY_BAZEL_MUST_NOT_RUN"
+resolver_inputs = ["MODULE.bazel", "tools/MODULE.bazel"]
+native_flags = ["--host_platform=//:host", "--platforms=//:host"]
+toolchain_inputs = ["/bin/sh", "/bin/cat"]
+TOML
+  }
+
+  struo_bazel() {
+    "$STRUO_BIN" -C "$WORKSPACE" "$@"
+  }
+
+  build_bazel() {
+    struo_bazel build --quiet "$@" > "$SPEC_ROOT/build.log" 2>&1 || { cat "$SPEC_ROOT/build.log" >&2; return 1; }
+  }
+
+  bazel_output() {
+    local root="$WORKSPACE/.struo/out/$1/execroot/bazel-out"
+    local matches
+    matches=$(find "$root" -type f -name "$2") || return
+    [ -n "$matches" ] && [ "$(printf '%s\n' "$matches" | wc -l | tr -d ' ')" = 1 ] || return 1
+    cat "$matches"
   }
 
   target_ids() {
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" --format json query targets |
-      jq -r '.[] | "\(.kind) \(.id)"' |
-      sort
+    local targets
+    targets=$(struo_bazel --format json build bazel --quiet --graph-inventory) || return
+    jq -er '.graph_inventory | select(.complete) | .targets[] | "\(.kind) \(.id)"' <<< "$targets" | sort
   }
 
   It 'lets an owning Bazel root suppress nested ecosystem examples'
     setup_bazel_workspace
+    configure_bazel
+    printf '%s\n' "query = \"kind('compat_.* rule', //:*)\"" >> "$WORKSPACE/struo.toml"
 
     When call target_ids
     The status should be success
@@ -26,293 +71,158 @@ Describe 'bazel native project'
     The stdout should include 'bazel_test bz_support_test'
     The stdout should not include 'cargo_workspace'
     The stdout should not include 'swift_package_workspace'
-    The path "$WORKSPACE/struo.toml" should not be exist
   End
 
-  It 'builds and tests the complete workspace without a Struo manifest'
+  default_test_rejection() {
+    local report status=0
+    report=$(struo_bazel --format json test) || status=$?
+    [ "$status" = 1 ] || return 2
+    jq -er '
+      (.plan.batches[] | select(.target == "bz_support_test") | .id) as $batch
+      | .runs[] | select(.batch_id == $batch and .exit_code == 2 and .record == null and .results == null)
+      | .stderr | split("\n")[] | fromjson? | .error.code
+    ' <<< "$report"
+  }
+
+  It 'reports the unsupported graph-owned test in the default schedule'
     setup_bazel_workspace
 
-    When call env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" test --quiet
+    When call default_test_rejection
     The status should be success
-    The stdout should include 'test batches'
-    The contents of file "$WORKSPACE/.struo/out/bz_support_test/test/test_results.json" should include '"status":"passed"'
+    The stdout should equal 'bazel_graph_capability_pending'
+    The stderr should be blank
     The path "$WORKSPACE/struo.toml" should not be exist
   End
+
+  build_detected_root() {
+    build_bazel || return
+    bazel_output bz_support support.txt
+  }
 
   It 'builds the complete workspace through the detected root'
     setup_bazel_workspace
 
-    When call env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" build --quiet
+    When call build_detected_root
     The status should be success
-    The stdout should include 'struo: build bazel (bazel_workspace)'
+    The stdout should equal "$(cat "$WORKSPACE/support.cc")"
     The path "$WORKSPACE/struo.toml" should not be exist
   End
 
-  It 'recognizes a WORKSPACE.bazel-only repository'
+  compile_cpp() {
+    build_bazel bz_compiled || return
+    local object
+    object=$(find "$WORKSPACE/.struo/out/bz_compiled/execroot/bazel-out" -name support.o -type f) || return
+    [ -s "$object" ] || return 1
+    nm "$object"
+  }
+
+  It 'executes a real C++ compile action lowered from Bazel analysis'
     setup_bazel_workspace
+    local compiler
+    compiler=$(command -v c++)
+    cat >> "$WORKSPACE/compatibility.bzl" <<'BZL'
+
+def _compile(ctx):
+    obj = ctx.actions.declare_file("support.o")
+    ctx.actions.run(
+        executable = ctx.attr.compiler,
+        arguments = ["-c", ctx.file.src.path, "-o", obj.path],
+        inputs = [ctx.file.src],
+        outputs = [obj],
+        env = {"PATH": "/usr/bin:/bin"},
+        mnemonic = "CppCompile",
+    )
+    return [DefaultInfo(files = depset([obj]))]
+
+compat_compile = rule(implementation = _compile, attrs = {
+    "compiler": attr.string(),
+    "src": attr.label(allow_single_file = True),
+})
+BZL
+    cat > "$WORKSPACE/BUILD.bazel" <<BZL
+load(":compatibility.bzl", "compat_compile")
+platform(name = "host")
+compat_compile(name = "compiled", compiler = "$compiler", src = "support.cc")
+BZL
+
+    When call compile_cpp
+    The status should be success
+    The stdout should include 'support_answer'
+  End
+
+  It 'rejects WORKSPACE.bazel-only resolution without native solving'
+    setup_bazel_seed
     mv "$WORKSPACE/MODULE.bazel" "$WORKSPACE/WORKSPACE.bazel"
 
-    When call env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" --format json query targets
-    The status should be success
-    The stdout should include '"id":"bazel"'
-    The stdout should include '"id":"bz_support"'
-    The stdout should include '"id":"bz_support_test"'
+    When call struo_bazel --format json query targets
+    The status should be failure
+    The stderr should include '"code":"bazel_workspace_resolution_unsupported"'
+    The stderr should not include 'LEGACY_BAZEL_MUST_NOT_RUN'
+    The stdout should be blank
     The path "$WORKSPACE/struo.toml" should not be exist
   End
 
-  It 'uses the native test strategy when TestRunner argv cannot run on its own'
+  It 'does not delegate an unsupported graph-owned test to native Bazel'
     setup_bazel_workspace
-    cat > "$WORKSPACE/tools/bazelisk" <<'SH'
-#!/bin/sh
-case "$1" in
-  --version) printf 'bazel 8.4.2\n' ;;
-  query) printf 'sh_test rule //:support_test\n' ;;
-  aquery) printf '%s\n' '{"actions":[{"mnemonic":"TestRunner","arguments":["/bin/sh","-c","exit 42"]}]}' ;;
-  info) printf '%s\n' "${TMPDIR:-/tmp}/struo-bazel-output-base" ;;
-  fetch|test) exit 0 ;;
-  *) exit 2 ;;
-esac
-SH
+    configure_bazel
 
-    When call env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" --format json test bz_support_test
-    The status should be success
-    The stderr should be blank
-    The stdout should include '"status":"completed"'
-    The stdout should include '"cache":"bypass"'
+    When call struo_bazel --format json test bz_support_test
+    The status should equal 2
+    The stderr should include '"code":"bazel_graph_capability_pending"'
+    The stderr should not include 'LEGACY_BAZEL_MUST_NOT_RUN'
+  End
+
+  It 'rejects running a graph-owned Bazel binary'
+    setup_bazel_workspace
+    configure_bazel
+    cat >> "$WORKSPACE/compatibility.bzl" <<'BZL'
+
+def _binary(ctx):
+    executable = ctx.actions.declare_file(ctx.label.name + ".sh")
+    ctx.actions.write(executable, "#!/bin/sh\necho NATIVE_BINARY_MUST_NOT_RUN\n", is_executable = True)
+    return [DefaultInfo(executable = executable)]
+
+compat_binary = rule(implementation = _binary, executable = True)
+BZL
+    cat > "$WORKSPACE/BUILD.bazel" <<'BZL'
+load(":compatibility.bzl", "compat_binary")
+platform(name = "host")
+compat_binary(name = "app")
+BZL
+
+    When call struo_bazel --format json run bz_app
+    The status should equal 2
+    The stderr should include '"code":"bazel_graph_capability_pending"'
+    The stdout should not include 'NATIVE_BINARY_MUST_NOT_RUN'
   End
 
   owned_cache_roundtrip() {
     printf alpha > "$WORKSPACE/value.txt"
-    cat > "$WORKSPACE/tools/copy" <<SH
-#!/bin/sh
-printf x >> "$WORKSPACE/executions"
-/bin/cat "\$1" >> "\$2"
-SH
-    chmod +x "$WORKSPACE/tools/copy"
-    cat > "$WORKSPACE/struo.toml" <<TOML
-[[target]]
-name = "bazel"
-kind = "bazel_workspace"
-srcs = ["MODULE.bazel"]
-[target.attrs]
-toolchain_inputs = ["$WORKSPACE/tools/copy", "/bin/sh", "/bin/cat"]
-TOML
-    cat > "$WORKSPACE/tools/bazelisk" <<SH
-#!/bin/sh
-case "\$1" in
-  --version) printf 'bazel 9\n' ;;
-  query) printf 'cc_library rule //:support\n' ;;
-  info) printf '%s\n' "$WORKSPACE/native" ;;
-  cquery) printf 'bazel-out/alias.txt\n' ;;
-  aquery) cat <<'JSON'
-{"pathFragments":[{"id":1,"label":"value.txt"},{"id":2,"label":"bazel-out/value.txt"},{"id":3,"label":"bazel-out/alias.txt"},{"id":4,"label":"bazel-out/unused"}],"artifacts":[{"id":1,"pathFragmentId":1},{"id":2,"pathFragmentId":2},{"id":3,"pathFragmentId":3},{"id":4,"pathFragmentId":4}],"depSetOfFiles":[{"id":1,"directArtifactIds":[1]},{"id":2,"directArtifactIds":[2]}],"actions":[{"mnemonic":"Copy","arguments":["$WORKSPACE/tools/copy","value.txt","bazel-out/value.txt"],"inputDepSetIds":[1],"outputIds":[2]},{"mnemonic":"SolibSymlink","inputDepSetIds":[2],"outputIds":[3]},{"mnemonic":"FileWrite","outputIds":[4]}]}
-JSON
-    ;;
-  *) exit 42 ;;
-esac
-SH
-    local output="$WORKSPACE/.struo/bazel-actions/bazel-out/alias.txt"
-    mkdir -p "$WORKSPACE/.struo/bazel-actions/bazel-out"
-    printf unrelated > "$WORKSPACE/.struo/bazel-actions/bazel-out/private"
-    chmod 000 "$WORKSPACE/.struo/bazel-actions/bazel-out/private"
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" build bz_support --quiet > "$WORKSPACE/run.log" || return
-    [ "$(cat "$output")" = alpha ] || return 1
-    [ "$(cat "$WORKSPACE/executions")" = x ] || return 1
-    [ ! -e "$WORKSPACE/.struo/bazel-actions/bazel-out/unused" ] || return 1
-    rm -rf "$WORKSPACE/.struo/bazel-actions"
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" build bz_support --quiet > "$WORKSPACE/run.log" || return
-    [ "$(cat "$output")" = alpha ] || return 1
-    [ "$(cat "$WORKSPACE/executions")" = x ] || return 1
+    cat >> "$WORKSPACE/BUILD.bazel" <<BZL
+compat_copy(name = "cached", src = "value.txt", alias = True, counter = "$SPEC_ROOT/executions")
+BZL
+    local shadow="$WORKSPACE/.struo/out/bz_cached/execroot"
+    mkdir -p "$shadow/bazel-out"
+    printf unrelated > "$shadow/bazel-out/private"
+    chmod 000 "$shadow/bazel-out/private"
+    build_bazel bz_cached || return
+    [ "$(bazel_output bz_cached alias.txt)" = alpha ] || return 1
+    [ "$(cat "$SPEC_ROOT/executions")" = x ] || return 1
+    [ -z "$(find "$shadow/bazel-out" -name unused)" ] || return 1
+    rm -rf "$shadow"
+    build_bazel bz_cached || return
+    [ "$(bazel_output bz_cached alias.txt)" = alpha ] || return 1
+    [ "$(cat "$SPEC_ROOT/executions")" = x ] || return 1
     printf beta > "$WORKSPACE/value.txt"
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" build bz_support --quiet > "$WORKSPACE/run.log" || return
-    [ "$(cat "$output")" = beta ] || return 1
-    [ "$(cat "$WORKSPACE/executions")" = xx ] || return 1
+    build_bazel bz_cached || return
+    [ "$(bazel_output bz_cached alias.txt)" = beta ] || return 1
+    [ "$(cat "$SPEC_ROOT/executions")" = xx ] || return 1
     printf 'restored without execution; invalidated changed input\n'
   }
 
-  shared_producer_build() {
-    cat > "$WORKSPACE/tools/produce" <<SH
-#!/bin/sh
-printf x >> "$WORKSPACE/executions"
-sleep 1
-printf shared > "\$1"
-SH
-    cat > "$WORKSPACE/tools/consume" <<'SH'
-#!/bin/sh
-/bin/cat "$1" > "$2"
-SH
-    chmod +x "$WORKSPACE/tools/produce" "$WORKSPACE/tools/consume"
-    cat > "$WORKSPACE/tools/bazelisk" <<SH
-#!/bin/sh
-case "\$1" in
-  --version) printf 'bazel 9\n' ;;
-  query) case "\$2" in *manual*) ;; *) printf 'genrule rule //:a\ngenrule rule //:b\n' ;; esac ;;
-  info) printf '%s\n' "$WORKSPACE/native" ;;
-  cquery) printf 'bazel-out/%s.txt\n' "\${2#//:}" ;;
-  aquery)
-    name="\${2#deps(//:}"
-    name="\${name%)}"
-    cat <<JSON
-{"pathFragments":[{"id":1,"label":"bazel-out/shared.txt"},{"id":2,"label":"bazel-out/\$name.txt"}],"artifacts":[{"id":1,"pathFragmentId":1},{"id":2,"pathFragmentId":2}],"depSetOfFiles":[{"id":1,"directArtifactIds":[1]}],"actions":[{"mnemonic":"Genrule","arguments":["$WORKSPACE/tools/consume","bazel-out/shared.txt","bazel-out/\$name.txt"],"inputDepSetIds":[1],"outputIds":[2]},{"mnemonic":"Genrule","arguments":["$WORKSPACE/tools/produce","bazel-out/shared.txt"],"outputIds":[1]}]}
-JSON
-    ;;
-  *) exit 42 ;;
-esac
-SH
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" build --quiet > "$WORKSPACE/run.log" 2>&1 || { cat "$WORKSPACE/run.log"; return 1; }
-    local out="$WORKSPACE/.struo/bazel-actions/bazel-out"
-    [ "$(cat "$out/a.txt")" = shared ] && [ "$(cat "$out/b.txt")" = shared ] || return 1
-    printf 'producer ran %s time(s)\n' "$(wc -c < "$WORKSPACE/executions" | tr -d ' ')"
-  }
-
-  It 'runs an action shared by several targets once per build'
-    setup_bazel_workspace
-
-    When call shared_producer_build
-    The status should be success
-    The stdout should equal 'producer ran 1 time(s)'
-  End
-
-  manual_targets_build() {
-    cat > "$WORKSPACE/tools/bazelisk" <<SH
-#!/bin/sh
-case "\$1" in
-  --version) printf 'bazel 9\n' ;;
-  query)
-    case "\$2" in
-      *manual*) printf 'genrule rule //:subject\nsh_test rule //:manual_test\n' ;;
-      *) printf 'genrule rule //:subject\nsh_test rule //:manual_test\ngenrule rule //:kept\nsh_test rule //:kept_test\n' ;;
-    esac ;;
-  info) printf '%s\n' "$WORKSPACE/native" ;;
-  cquery) ;;
-  aquery)
-    case "\$2" in
-      *kept*) printf '{}\n' ;;
-      *) printf 'ERROR: analysis of a manual target\n' >&2; exit 1 ;;
-    esac ;;
-  *) exit 42 ;;
-esac
-SH
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" build --quiet > "$WORKSPACE/run.log" 2>&1 || { cat "$WORKSPACE/run.log"; return 1; }
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" --format json query target bazel |
-      jq -c '[.attrs._default_test_roots, .deps]'
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" --format json query targets |
-      jq -r '.[].id' | sort | tr '\n' ' '
-  }
-
-  It 'builds and tests the rules a Bazel wildcard selects, skipping manual tags'
-    setup_bazel_workspace
-
-    When call manual_targets_build
-    The status should be success
-    The line 1 of stdout should equal '[["bz_kept_test"],["bz_kept","bz_kept_test"]]'
-    The line 2 of stdout should equal 'bazel bz_kept bz_kept_test bz_manual_test bz_subject '
-  End
-
-  executable_symlink_build() {
-    cat > "$WORKSPACE/tools/write" <<'SH'
-#!/bin/sh
-printf '#!/bin/sh\necho ran\n' > "$1"
-SH
-    chmod +x "$WORKSPACE/tools/write"
-    cat > "$WORKSPACE/tools/bazelisk" <<SH
-#!/bin/sh
-case "\$1" in
-  --version) printf 'bazel 9\n' ;;
-  query) case "\$2" in *manual*) ;; *) printf 'genrule rule //:out\n' ;; esac ;;
-  info) printf '%s\n' "$WORKSPACE/native" ;;
-  cquery) printf 'bazel-out/out.txt\n' ;;
-  aquery) cat <<'JSON'
-{"pathFragments":[{"id":1,"label":"bazel-out/gen.sh"},{"id":2,"label":"bazel-out/tool"},{"id":3,"label":"bazel-out/out.txt"}],"artifacts":[{"id":1,"pathFragmentId":1},{"id":2,"pathFragmentId":2},{"id":3,"pathFragmentId":3}],"depSetOfFiles":[{"id":1,"directArtifactIds":[1]},{"id":2,"directArtifactIds":[2]}],"actions":[{"mnemonic":"Genrule","arguments":["$WORKSPACE/tools/write","bazel-out/gen.sh"],"outputIds":[1]},{"mnemonic":"ExecutableSymlink","inputDepSetIds":[1],"outputIds":[2]},{"mnemonic":"Genrule","arguments":["/bin/sh","-c","bazel-out/tool > bazel-out/out.txt"],"inputDepSetIds":[2],"outputIds":[3]}]}
-JSON
-    ;;
-  *) exit 42 ;;
-esac
-SH
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" build bz_out --quiet > "$WORKSPACE/run.log" 2>&1 || { cat "$WORKSPACE/run.log"; return 1; }
-    cat "$WORKSPACE/.struo/bazel-actions/bazel-out/out.txt"
-    rm -rf "$WORKSPACE/.struo/bazel-actions"
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" build bz_out --quiet > "$WORKSPACE/run.log" 2>&1 || { cat "$WORKSPACE/run.log"; return 1; }
-    cat "$WORKSPACE/.struo/bazel-actions/bazel-out/out.txt"
-  }
-
-  It 'makes an executable symlink of a generated file executable like Bazel'
-    setup_bazel_workspace
-
-    When call executable_symlink_build
-    The status should be success
-    The line 1 of stdout should equal 'ran'
-    The line 2 of stdout should equal 'ran'
-  End
-
-  executable_write_build() {
-    cat > "$WORKSPACE/tools/bazelisk" <<SH
-#!/bin/sh
-case "\$1" in
-  --version) printf 'bazel 9\n' ;;
-  query) case "\$2" in *manual*) ;; *) printf 'genrule rule //:out\n' ;; esac ;;
-  info) printf '%s\n' "$WORKSPACE/native" ;;
-  cquery) printf 'bazel-out/out.txt\n' ;;
-  aquery) cat <<'JSON'
-{"pathFragments":[{"id":1,"label":"bazel-out/tool"},{"id":2,"label":"bazel-out/out.txt"}],"artifacts":[{"id":1,"pathFragmentId":1},{"id":2,"pathFragmentId":2}],"depSetOfFiles":[{"id":1,"directArtifactIds":[1]}],"actions":[{"mnemonic":"FileWrite","outputIds":[1],"fileContents":"#!/bin/sh\\necho written\\n","isExecutable":true},{"mnemonic":"Genrule","arguments":["/bin/sh","-c","bazel-out/tool > bazel-out/out.txt"],"inputDepSetIds":[1],"outputIds":[2]}]}
-JSON
-    ;;
-  *) exit 42 ;;
-esac
-SH
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" build bz_out --quiet > "$WORKSPACE/run.log" 2>&1 || { cat "$WORKSPACE/run.log"; return 1; }
-    cat "$WORKSPACE/.struo/bazel-actions/bazel-out/out.txt"
-  }
-
-  It 'writes an executable file write with its executable mode'
-    setup_bazel_workspace
-
-    When call executable_write_build
-    The status should be success
-    The stdout should equal 'written'
-  End
-
-  external_copy_digest() {
-    local root="$1"
-    mkdir -p "$root/tools" "$root/native/external/repo"
-    cp "$REPO_ROOT/fixtures/bazel_rules_rust/MODULE.bazel" "$root/"
-    printf 'printf ok > "$1"\n' > "$root/native/external/repo/tool.sh"
-    cat > "$root/tools/bazelisk" <<SH
-#!/bin/sh
-case "\$1" in
-  --version) printf 'bazel 9\n' ;;
-  query) case "\$2" in *manual*) ;; *) printf 'genrule rule //:out\n' ;; esac ;;
-  info) printf '%s\n' "$root/native" ;;
-  cquery) printf 'bazel-out/out.txt\n' ;;
-  aquery) cat <<'JSON'
-{"pathFragments":[{"id":1,"label":"external/repo/tool.sh"},{"id":2,"label":"bazel-out/out.txt"}],"artifacts":[{"id":1,"pathFragmentId":1},{"id":2,"pathFragmentId":2}],"depSetOfFiles":[{"id":1,"directArtifactIds":[1]}],"actions":[{"mnemonic":"Genrule","arguments":["/bin/sh","external/repo/tool.sh","bazel-out/out.txt"],"inputDepSetIds":[1],"outputIds":[2]}]}
-JSON
-    ;;
-  *) exit 42 ;;
-esac
-SH
-    chmod +x "$root/tools/bazelisk"
-    env PATH="$root/tools:$PATH" XDG_CACHE_HOME="$root/xdg" "$STRUO_BIN" -C "$root" build bz_out --quiet > "$root/run.log" 2>&1 || { cat "$root/run.log"; return 1; }
-    env PATH="$root/tools:$PATH" XDG_CACHE_HOME="$root/xdg" "$STRUO_BIN" -C "$root" --format json query evidence |
-      jq -r '.[] | select(.kind == "action_result" and ((.outputs // {}) | keys | any(endswith("external/repo/tool.sh")))) | .action_digest' | sort -u
-  }
-
-  external_copies_across_checkouts() {
-    local first second
-    first="$(external_copy_digest "$WORKSPACE/one")" || return 1
-    second="$(external_copy_digest "$WORKSPACE/two/nested/deeper")" || return 1
-    [ -n "$first" ] || { echo 'no external copy recorded'; return 1; }
-    [ "$first" = "$second" ] && echo 'same key' || echo "different keys: $first vs $second"
-  }
-
-  It 'keys external repository files by content, not by the checkout-specific output base'
-    When call external_copies_across_checkouts
-    The status should be success
-    The stdout should equal 'same key'
-  End
-
   It 'restores owned outputs from cache and invalidates changed sources'
     setup_bazel_workspace
+    configure_bazel
 
     When call owned_cache_roundtrip
     The status should be success
@@ -320,143 +230,179 @@ SH
     The stderr should be blank
   End
 
-  owned_test_runfiles() {
-    mkdir -p "$WORKSPACE/hidden"
-    printf payload > "$WORKSPACE/hidden/source.txt"
-    cat > "$WORKSPACE/launcher.sh" <<'SH'
-#!/bin/sh
-test_binary="$1"
-shift
-exec "$TEST_SRCDIR/_main/$test_binary" "$@"
-SH
-    cat > "$WORKSPACE/test.sh" <<SH
-#!/bin/sh
-[ "\$#" = 1 ] && [ "\$1" = expected ] && [ "\$DECLARED" = runtime ] &&
-[ "\$TEST_TOTAL_SHARDS" = 2 ] &&
-[ "\$(cat "\$TEST_SRCDIR/_main/data/renamed.txt")" = payload ] &&
-[ -f "\$TEST_SRCDIR/_main/empty" ] || exit 1
-printf '%s\n' "\$TEST_SHARD_INDEX" >> "$WORKSPACE/shards"
-SH
-    chmod +x "$WORKSPACE/launcher.sh" "$WORKSPACE/test.sh"
-    cat > "$WORKSPACE/struo.toml" <<'TOML'
-[[target]]
-name = "bazel"
-kind = "bazel_workspace"
-srcs = ["MODULE.bazel"]
-[target.attrs.test_env]
-DECLARED = "runtime"
-TOML
-    # Bazel reports paths under the physical directory it runs in, which on
-    # macOS is /private/var/... for a /var/... temporary workspace.
-    local physical
-    physical="$(cd "$WORKSPACE" && pwd -P)"
-    cat > "$WORKSPACE/tools/bazelisk" <<SH
-#!/bin/sh
-case "\$1" in
-  --version) printf 'bazel 9\n' ;;
-  query)
-    case "\$*" in
-      *streamed_jsonproto*) printf '%s\n' '{"rule":{"attribute":[{"name":"shard_count","intValue":2},{"name":"args","stringListValue":["expected"]}]}}' ;;
-      *) printf 'sh_test rule //:support_test\n' ;;
-    esac ;;
-  info) printf '%s\n' "$physical/native" ;;
-  cquery) case "\$*" in *RunEnvironmentInfo*) printf '{}\n' ;; *) printf 'bazel-out/test.runfiles\n' ;; esac ;;
-  aquery) cat <<JSON
-{"pathFragments":[{"id":1,"label":"launcher.sh"},{"id":2,"label":"test.sh"},{"id":3,"label":"hidden/source.txt"},{"id":4,"label":"bazel-out/test.runfiles_manifest"},{"id":5,"label":"bazel-out/test.runfiles/MANIFEST"},{"id":6,"label":"bazel-out/test.runfiles"},{"id":7,"label":"bazel-out/testlogs/shard_1/test.log"},{"id":8,"label":"bazel-out/testlogs/shard_2/test.log"}],
-"artifacts":[{"id":1,"pathFragmentId":1},{"id":2,"pathFragmentId":2},{"id":3,"pathFragmentId":3},{"id":4,"pathFragmentId":4},{"id":5,"pathFragmentId":5},{"id":6,"pathFragmentId":6},{"id":7,"pathFragmentId":7},{"id":8,"pathFragmentId":8}],
-"depSetOfFiles":[{"id":1,"directArtifactIds":[4]},{"id":2,"directArtifactIds":[5,2,3]},{"id":3,"directArtifactIds":[1,6]}],
-"actions":[
-{"mnemonic":"SourceSymlinkManifest","outputIds":[4],"fileContents":"_main/bin/test.sh $physical/test.sh\\n_main/data/renamed.txt $physical/hidden/source.txt\\n_main/empty \\n"},
-{"mnemonic":"SymlinkTree","inputDepSetIds":[1],"outputIds":[5]},
-{"mnemonic":"RunfilesTree","inputDepSetIds":[2],"outputIds":[6]},
-{"mnemonic":"TestRunner","arguments":["./launcher.sh","bin/test.sh","expected"],"inputDepSetIds":[3],"outputIds":[7]},
-{"mnemonic":"TestRunner","arguments":["./launcher.sh","bin/test.sh","expected"],"inputDepSetIds":[3],"outputIds":[8]}]}
-JSON
-    ;;
-  *) exit 42 ;;
-esac
-SH
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" test bz_support_test --quiet > "$WORKSPACE/run.log" || return
-    [ "$(sort "$WORKSPACE/shards" | tr '\n' ',')" = '0,1,' ] || return 1
-    local tree="$WORKSPACE/.struo/bazel-actions/bazel-out/test.runfiles"
-    printf stale > "$tree/stale"
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" build bz_support_test --quiet > "$WORKSPACE/run.log" || return
-    [ ! -e "$tree/stale" ] || return 1
-    rm "$WORKSPACE/shards"
-    rm -rf "$WORKSPACE/.struo/bazel-actions"
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" test bz_support_test --quiet > "$WORKSPACE/run.log" || return
-    [ "$(sort "$WORKSPACE/shards" | tr '\n' ',')" = '0,1,' ] || return 1
-    printf 'ran both shards with mapped runfiles after restore\n'
+  shared_producer_build() {
+    printf shared > "$WORKSPACE/shared.src"
+    cat > "$WORKSPACE/BUILD.bazel" <<BZL
+load(":compatibility.bzl", "compat_copy")
+platform(name = "host", tags = ["manual"])
+compat_copy(name = "producer", src = "shared.src", counter = "$SPEC_ROOT/executions", tags = ["manual"])
+compat_copy(name = "a", src = ":producer")
+compat_copy(name = "b", src = ":producer")
+filegroup(name = "both", srcs = [":a", ":b"])
+BZL
+    build_bazel bz_both || return
+    [ "$(bazel_output bz_both a.txt)" = shared ] && [ "$(bazel_output bz_both b.txt)" = shared ] || return 1
+    printf 'producer ran %s time(s)\n' "$(wc -c < "$SPEC_ROOT/executions" | tr -d ' ')"
   }
 
-  bazel8_test_runfiles() {
-    mkdir -p "$WORKSPACE/hidden"
-    printf payload > "$WORKSPACE/hidden/source.txt"
-    cat > "$WORKSPACE/launcher.sh" <<'SH'
-#!/bin/sh
-exec "$TEST_SRCDIR/_main/$1"
-SH
-    cat > "$WORKSPACE/test.sh" <<SH
-#!/bin/sh
-[ "\$(cat "\$TEST_SRCDIR/_main/data/renamed.txt")" = payload ] || exit 1
-[ "\$MESSAGE" = 'Hello, foo' ] || exit 1
-[ "\$(cat "\$TEST_SRCDIR/_main/data/gen.txt")" = generated ] || exit 1
-printf ran >> "$WORKSPACE/ran"
-SH
-    chmod +x "$WORKSPACE/launcher.sh" "$WORKSPACE/test.sh"
-    local physical
-    physical="$(cd "$WORKSPACE" && pwd -P)"
-    cat > "$WORKSPACE/tools/bazelisk" <<SH
-#!/bin/sh
-case "\$1" in
-  --version) printf 'bazel 8\n' ;;
-  query)
-    case "\$*" in
-      *streamed_jsonproto*) printf '%s\n' '{"rule":{"attribute":[{"name":"env","stringDictValue":[{"key":"MESSAGE","value":"Hello, \$(NAME)"}]}]}}' ;;
-      *manual*) ;;
-      *) printf 'sh_test rule //:support_test\n' ;;
-    esac ;;
-  info) printf '%s\n' "$physical/native" ;;
-  cquery)
-    case "\$*" in
-      *RunEnvironmentInfo*) printf '%s\n' '{"environment":{"MESSAGE":"Hello, foo"},"inherited":[]}' ;;
-      *) printf 'bazel-out/test.sh\n' ;;
-    esac ;;
-  aquery) cat <<JSON
-{"pathFragments":[{"id":1,"label":"launcher.sh"},{"id":2,"label":"test.sh"},{"id":3,"label":"hidden/source.txt"},{"id":4,"label":"bazel-out/test.sh.runfiles_manifest"},{"id":5,"label":"bazel-out/test.sh.runfiles/MANIFEST"},{"id":6,"label":"bazel-out/_middlemen/test.sh-runfiles"},{"id":7,"label":"bazel-out/testlogs/test.log"},{"id":8,"label":"bazel-out/test.sh"},{"id":9,"label":"bazel-out/gen.txt"},{"id":10,"label":"bazel-out/pre.txt"}],
-"artifacts":[{"id":1,"pathFragmentId":1},{"id":2,"pathFragmentId":2},{"id":3,"pathFragmentId":3},{"id":4,"pathFragmentId":4},{"id":5,"pathFragmentId":5},{"id":6,"pathFragmentId":6},{"id":7,"pathFragmentId":7},{"id":8,"pathFragmentId":8},{"id":9,"pathFragmentId":9},{"id":10,"pathFragmentId":10}],
-"depSetOfFiles":[{"id":1,"directArtifactIds":[4]},{"id":2,"directArtifactIds":[8,5,3,9]},{"id":3,"directArtifactIds":[1,6]},{"id":4,"directArtifactIds":[2]},{"id":5,"directArtifactIds":[10]}],
-"actions":[
-{"mnemonic":"ExecutableSymlink","inputDepSetIds":[4],"outputIds":[8]},
-{"mnemonic":"SourceSymlinkManifest","outputIds":[4],"fileContents":"_main/bin/test.sh $physical/test.sh\\n_main/data/renamed.txt $physical/hidden/source.txt\\n_main/data/gen.txt $physical/native/bazel-out/gen.txt\\n"},
-{"mnemonic":"SymlinkTree","inputDepSetIds":[1],"outputIds":[5]},
-{"mnemonic":"Middleman","inputDepSetIds":[2],"outputIds":[6]},
-{"mnemonic":"TestRunner","arguments":["./launcher.sh","bin/test.sh"],"inputDepSetIds":[3],"outputIds":[7]},
-{"mnemonic":"Genrule","arguments":["/bin/sh","-c","printf generated > bazel-out/pre.txt"],"outputIds":[10]},
-{"mnemonic":"Genrule","arguments":["/bin/cp","bazel-out/pre.txt","bazel-out/gen.txt"],"inputDepSetIds":[5],"outputIds":[9]}]}
-JSON
-    ;;
-  *) exit 42 ;;
-esac
-SH
-    env PATH="$WORKSPACE/tools:$PATH" "$STRUO_BIN" -C "$WORKSPACE" test bz_support_test --quiet > "$WORKSPACE/run.log" 2>&1 || { cat "$WORKSPACE/run.log"; return 1; }
-    cat "$WORKSPACE/ran"
-  }
-
-  It 'runs an owned Bazel 8 test with runfiles behind a middleman and its analyzed environment'
+  It 'runs a producer once when two actions share it in one selected closure'
     setup_bazel_workspace
+    configure_bazel
 
-    When call bazel8_test_runfiles
+    When call shared_producer_build
     The status should be success
-    The stdout should equal 'ran'
+    The stdout should equal 'producer ran 1 time(s)'
   End
 
-  It 'runs owned test shards with manifest-mapped runfiles and explicit environment'
+  manual_targets_build() {
+    cat > "$WORKSPACE/BUILD.bazel" <<'BZL'
+load(":compatibility.bzl", "compat_copy", "compat_test")
+platform(name = "host", tags = ["manual"])
+compat_copy(name = "kept", src = "support.cc")
+compat_test(name = "kept_test")
+compat_test(name = "manual_test", poison = True, tags = ["manual"])
+compat_copy(name = "subject", src = "missing", tags = ["manual"])
+BZL
+    build_bazel || return
+    [ -x "$(find "$WORKSPACE/.struo/out/bz_kept_test/execroot" -name kept_test.sh -type f)" ] || return 1
+    [ ! -e "$WORKSPACE/.struo/out/bz_manual_test/execroot" ] || return 1
+    [ ! -e "$WORKSPACE/.struo/out/bz_subject/execroot" ] || return 1
+    bazel_output bz_kept kept.txt
+  }
+
+  It 'builds non-manual wildcard roots without analyzing poisoned manual targets'
+    setup_bazel_workspace
+    configure_bazel
+
+    When call manual_targets_build
+    The status should be success
+    The stdout should equal "$(cat "$WORKSPACE/support.cc")"
+  End
+
+  executable_build() {
+    cat > "$WORKSPACE/BUILD.bazel" <<BZL
+load(":compatibility.bzl", "compat_executable")
+platform(name = "host")
+compat_executable(name = "out", use_symlink = $1)
+BZL
+    build_bazel bz_out || return
+    bazel_output bz_out out.txt || return
+    if [ "$1" = True ]; then
+      rm -rf "$WORKSPACE/.struo/out/bz_out/execroot"
+      build_bazel bz_out || return
+      bazel_output bz_out out.txt
+    fi
+  }
+
+  It 'makes an executable symlink of a generated file executable like Bazel'
+    setup_bazel_workspace
+    configure_bazel
+
+    When call executable_build True
+    The status should be success
+    The line 1 of stdout should equal 'ran'
+    The line 2 of stdout should equal 'ran'
+  End
+
+  It 'writes an executable file write with its executable mode'
+    setup_bazel_workspace
+    configure_bazel
+
+    When call executable_build False
+    The status should be success
+    The stdout should equal 'written'
+  End
+
+  external_copy_digest() (
+    local source="$WORKSPACE"
+    WORKSPACE="$1"
+    mkdir -p "$WORKSPACE/repo" "$WORKSPACE/tools"
+    cp "$source/compatibility.bzl" "$WORKSPACE/"
+    cp -R "$source/tools/." "$WORKSPACE/tools/"
+    cat > "$WORKSPACE/MODULE.bazel" <<'BZL'
+module(name = "app")
+bazel_dep(name = "repo", version = "1")
+local_path_override(module_name = "repo", path = "repo")
+local_path_override(module_name = "bazel_tools", path = "tools")
+BZL
+    printf 'module(name = "repo")\n' > "$WORKSPACE/repo/MODULE.bazel"
+    printf 'exports_files(["tool.sh"])\n' > "$WORKSPACE/repo/BUILD.bazel"
+    printf '%s\n' "$2" > "$WORKSPACE/repo/tool.sh"
+    cat > "$WORKSPACE/BUILD.bazel" <<'BZL'
+load(":compatibility.bzl", "compat_copy")
+platform(name = "host")
+compat_copy(name = "out", src = "@repo//:tool.sh")
+BZL
+    configure_bazel
+    printf '\n' >> "$WORKSPACE/struo.toml"
+    sed 's/"tools\/MODULE.bazel"/"tools\/MODULE.bazel", "repo\/MODULE.bazel"/' "$WORKSPACE/struo.toml" > "$SPEC_ROOT/external.toml"
+    mv "$SPEC_ROOT/external.toml" "$WORKSPACE/struo.toml"
+    build_bazel bz_out || return
+    [ "$(bazel_output bz_out out.txt)" = "$2" ] || return 1
+    struo_bazel --format json query evidence --limit 100 |
+      jq -r '.[] | select(.kind == "action_result" and ((.outputs // {}) | keys | any(endswith("/external/repo+/tool.sh")))) | .action_digest' | sort -u
+  )
+
+  external_copies_across_checkouts() {
+    local first second changed
+    first=$(external_copy_digest "$SPEC_ROOT/one" same) || return
+    second=$(external_copy_digest "$SPEC_ROOT/two/nested/deeper" same) || return
+    changed=$(external_copy_digest "$SPEC_ROOT/three" different) || return
+    [ -n "$first" ] && [ -n "$changed" ] || { echo 'no external copy recorded' >&2; return 1; }
+    [ "$first" = "$second" ] && [ "$first" != "$changed" ] || return 1
+    echo 'same key for same content only'
+  }
+
+  It 'keys external repository files by content, not by the checkout-specific output base'
     setup_bazel_workspace
 
-    When call owned_test_runfiles
+    When call external_copies_across_checkouts
     The status should be success
-    The stdout should equal 'ran both shards with mapped runfiles after restore'
+    The stdout should equal 'same key for same content only'
+  End
+
+  write_runfiles_build() {
+    cat > "$WORKSPACE/BUILD.bazel" <<BZL
+load(":compatibility.bzl", "compat_test")
+platform(name = "host")
+compat_test(name = "support_test", payload = "$1", empty = "empty.txt", generated = True)
+BZL
+  }
+
+  check_runfiles_build() {
+    local physical shadow tree
+    physical=$(cd "$WORKSPACE" && pwd -P) || return
+    shadow="$physical/.struo/out/bz_support_test/execroot"
+    build_bazel bz_support_test || return
+    tree=$(find "$shadow/bazel-out" -type d -name '*.runfiles') || return
+    [ "$(cat "$tree/_main/data/renamed.txt")" = "$1" ] &&
+    [ "$(cat "$tree/_main/data/gen.txt")" = generated ] &&
+    [ -f "$tree/_main/empty" ] && [ ! -s "$tree/_main/empty" ] &&
+    [ ! -e "$tree/stale" ] &&
+    grep -Fqx "_main/data/renamed.txt $shadow/$2" "$tree/MANIFEST"
+  }
+
+  runfiles_rebuild() {
+    printf payload > "$WORKSPACE/payload.txt"
+    printf changed > "$WORKSPACE/alternate.txt"
+    : > "$WORKSPACE/empty.txt"
+    write_runfiles_build payload.txt
+    check_runfiles_build payload payload.txt || return
+    find "$WORKSPACE/.struo/out/bz_support_test/execroot/bazel-out" -type d -name '*.runfiles' -exec touch '{}/stale' \;
+    write_runfiles_build alternate.txt
+    check_runfiles_build changed alternate.txt || return
+    rm -rf "$WORKSPACE/.struo/out/bz_support_test/execroot"
+    check_runfiles_build changed alternate.txt || return
+    printf 'reconstructed generated, renamed, and empty runfiles\n'
+  }
+
+  It 'reconstructs generated, renamed, and empty test runfiles after removal'
+    setup_bazel_workspace
+    configure_bazel
+
+    When call runfiles_rebuild
+    The status should be success
+    The stdout should equal 'reconstructed generated, renamed, and empty runfiles'
     The stderr should be blank
   End
 End

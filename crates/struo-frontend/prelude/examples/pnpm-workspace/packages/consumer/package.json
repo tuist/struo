@@ -1,0 +1,1 @@
+{"name":"consumer","version":"1.0.0","scripts":{"build":"workspace-provider && node build.cjs","test":"node --test test.cjs"},"dependencies":{"relay":"workspace:*"}}

@@ -12,14 +12,25 @@ use super::{
     GraphTarget, JoinSet, Ordering, Result, Reverse,
 };
 
+mod partial_readiness;
+
+#[cfg(test)]
+mod publication_tests;
+
+#[cfg(test)]
+mod readiness_tests;
+
+use partial_readiness::PartialReadiness;
+
 enum Completion {
     Built(String, Box<BuildOutcome>),
-    Expanded(Arc<GraphTarget>, ExpandedGraph, ResourcePermit),
+    Expanded(Arc<GraphTarget>, ExpandedGraph, ResourcePermit, Vec<String>),
 }
 
 struct DeferredState {
     targets: HashMap<String, Arc<GraphTarget>>,
     reachable: HashSet<String>,
+    partial_requests: PartialReadiness,
     builds: BuildState,
     active: HashSet<String>,
     expanded: HashMap<String, Digest>,
@@ -42,6 +53,7 @@ impl BuildScheduler<'_> {
         }
         let mut running = JoinSet::<Result<Completion>>::new();
         let mut state = DeferredState {
+            partial_requests: PartialReadiness::new(&targets, &reachable, &builds.outcomes),
             targets,
             reachable,
             builds,
@@ -81,10 +93,10 @@ impl BuildScheduler<'_> {
                     ) {
                         self.uncached_work.store(true, Ordering::Relaxed);
                     }
-                    state.builds.record_completion(&id, *outcome)?;
+                    state.record_completion(&id, *outcome)?;
                 }
-                Completion::Expanded(target, result, permit) => {
-                    state.apply_expansion(&self, &target, result)?;
+                Completion::Expanded(target, result, permit, producers) => {
+                    state.apply_expansion(&self, &target, result, &producers)?;
                     drop(permit);
                     if let Some(replay) = &self.context.replay {
                         replay.store(&self.context.workspace, &state.targets);
@@ -96,11 +108,33 @@ impl BuildScheduler<'_> {
 }
 
 impl DeferredState {
+    fn record_completion(&mut self, id: &str, outcome: BuildOutcome) -> Result<()> {
+        self.builds.record_completion(id, outcome)?;
+        self.partial_requests.complete(id);
+        Ok(())
+    }
+
     fn schedule_ready(
         &mut self,
         scheduler: &BuildScheduler<'_>,
         running: &mut JoinSet<Result<Completion>>,
     ) -> Result<()> {
+        while running.len() < scheduler.max_in_flight
+            && scheduler
+                .context
+                .expansion_budget
+                .lock()
+                .expect("expansion budget lock")
+                .partial_available()
+        {
+            let Some((target, partial)) = self.partial_requests.pop() else {
+                break;
+            };
+            let key = target.deferred.as_ref().expect("deferred request").id();
+            if !self.expanding.contains(&key) && !self.expanded.contains_key(&key) {
+                self.schedule_expansion(scheduler, target, partial, running)?;
+            }
+        }
         while running.len() < scheduler.max_in_flight {
             let Some((_, Reverse(target_id))) = self.builds.ready.pop() else {
                 break;
@@ -114,7 +148,7 @@ impl DeferredState {
                     .context("missing deferred target")?,
             );
             if target.deferred.is_some() {
-                self.schedule_expansion(scheduler, target, running)?;
+                self.schedule_expansion(scheduler, target, false, running)?;
                 continue;
             }
             let inputs = self.builds.dependency_inputs(&target, &self.reachable)?;
@@ -133,6 +167,7 @@ impl DeferredState {
         &mut self,
         scheduler: &BuildScheduler<'_>,
         target: Arc<GraphTarget>,
+        partial: bool,
         running: &mut JoinSet<Result<Completion>>,
     ) -> Result<()> {
         let expansion = target
@@ -140,22 +175,27 @@ impl DeferredState {
             .as_ref()
             .context("missing deferred request")?;
         let key = expansion.id();
-        if !self.expanding.insert(key.clone()) {
+        if self.expanding.contains(&key) {
             return Ok(());
         }
-        anyhow::ensure!(
-            self.expanded.len() + self.expanding.len() <= 1024,
-            "deferred graph exceeds its budget of 1024 total expansion requests (completed and in flight), not recursion depth"
-        );
         anyhow::ensure!(
             !self.expanded.contains_key(&key),
             "deferred expansion `{key}` repeated without fulfilling its promises; use a new key for a convergence round"
         );
-        validate_keys(&self.targets)?;
+        if !scheduler
+            .context
+            .expansion_budget
+            .lock()
+            .expect("expansion budget lock")
+            .try_reserve(partial)?
+        {
+            return Ok(());
+        }
         let outputs = expansion
             .request
             .after
             .iter()
+            .filter(|id| !expansion.request.after_any || self.builds.outcomes.contains_key(*id))
             .map(|id| {
                 let outcome = self
                     .builds
@@ -165,15 +205,15 @@ impl DeferredState {
                 Ok((id.clone(), outcome.outputs.clone()))
             })
             .collect::<Result<BTreeMap<_, _>>>()?;
-        let digests = expansion
-            .request
-            .after
-            .iter()
+        self.expanding.insert(key);
+        let digests = outputs
+            .keys()
             .map(|id| {
                 let outcome = &self.builds.outcomes[id];
                 (id.clone(), outcome.result.outputs.clone())
             })
             .collect::<BTreeMap<_, _>>();
+        let completed = outputs.keys().cloned().collect();
         let engine = scheduler.context.analyzer.clone();
         let memo = scheduler.context.analysis_memo.clone();
         let workspace = scheduler.context.workspace.clone();
@@ -205,7 +245,7 @@ impl DeferredState {
                 Ok((result, permit))
             })
             .await??;
-            Ok(Completion::Expanded(target, result, permit))
+            Ok(Completion::Expanded(target, result, permit, completed))
         });
         Ok(())
     }
@@ -215,6 +255,7 @@ impl DeferredState {
         scheduler: &BuildScheduler<'_>,
         target: &GraphTarget,
         result: ExpandedGraph,
+        producers: &[String],
     ) -> Result<()> {
         let expansion = target
             .deferred
@@ -225,14 +266,15 @@ impl DeferredState {
         self.expanding.remove(&key);
         if let Some(replay) = &scheduler.context.replay {
             replay.expanded(
-                target,
+                producers,
                 result.observations,
                 &self.targets,
                 &self.builds.outcomes,
             );
         }
         let mut candidate = self.targets.clone();
-        let additions = self.expansion_additions(target, result.targets, &mut candidate)?;
+        let additions =
+            self.expansion_additions(target, result.targets, producers, &mut candidate)?;
         let mut next_reachable = self.reachable.clone();
         extend_reachable(
             &candidate,
@@ -271,6 +313,8 @@ impl DeferredState {
         for (id, outcome) in previous {
             self.builds.record_completion(&id, outcome)?;
         }
+        self.partial_requests =
+            PartialReadiness::new(&self.targets, &self.reachable, &self.builds.outcomes);
         scheduler
             .context
             .resolved_targets
@@ -290,6 +334,7 @@ impl DeferredState {
         &self,
         target: &GraphTarget,
         emitted_targets: Vec<GraphTarget>,
+        producers: &[String],
         candidate: &mut HashMap<String, Arc<GraphTarget>>,
     ) -> Result<HashMap<String, Arc<GraphTarget>>> {
         let expansion = target
@@ -339,11 +384,7 @@ impl DeferredState {
                     "deferred expansion `{key}` cannot change started target `{id}`"
                 );
             }
-            for dependency in target
-                .definition_deps
-                .iter()
-                .chain(&expansion.request.after)
-            {
+            for dependency in target.definition_deps.iter().chain(producers) {
                 if !emitted.dependency_ids().any(|id| id == dependency) {
                     emitted.definition_deps.push(dependency.clone());
                 }
@@ -397,6 +438,7 @@ fn expansion_fingerprint(expansion: &DeferredExpansion) -> Result<Digest> {
     let struo_frontend::deferred_graph::DeferredGraph {
         key,
         after,
+        after_any,
         implementation,
         promises,
         build_deps,
@@ -410,6 +452,7 @@ fn expansion_fingerprint(expansion: &DeferredExpansion) -> Result<Digest> {
         &expansion.owner,
         key,
         after,
+        after_any,
         implementation,
         promises,
         build_deps,
@@ -483,6 +526,186 @@ fn extend_reachable(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn scheduled_snapshots_keep_provenance_and_cancelled_admission_charges() {
+        use crate::commands::graph::analysis::BuildSession;
+        use struo_cas::CacheProvider;
+        use struo_frontend::analysis::AnalysisOptions;
+
+        let resources = Arc::new(struo_core::ResourcePool::new(
+            struo_core::ResourceLimits::new(1, 2 << 30),
+        ));
+        Box::pin(struo_frontend::analysis::with_analysis_resources(resources, async {
+        let workspace = tempfile::tempdir().unwrap();
+        std::fs::write(workspace.path().join("module.star"), r#"
+def _seed(ctx):
+    return {"targets": [{"name": "left", "kind": "record"}, {"name": "right", "kind": "record"}], "deferred": [defer_graph(key = "shared", after = ["./left", "./right"], after_any = True, implementation = "complete", promises = {"first": "product", "alias": "product"})]}
+def _record(ctx):
+    return {}
+def complete(ctx):
+    ready = ",".join(sorted(ctx["inputs"].keys()))
+    return {"targets": [{"name": "first", "kind": "product", "attrs": {"ready": ready}}, {"name": "alias", "kind": "product", "attrs": {"ready": ready}}]}
+record = target_kind(capabilities = [capability("build", [])], impl = _record)
+product = target_kind(attrs = [attr("ready", "string")])
+project = target_kind(resolver = _seed)
+"#).unwrap();
+        std::fs::write(workspace.path().join("struo.toml"), "[modules]\npaths = [\"module.star\"]\n[[target]]\nname = \"root\"\nkind = \"project\"\n").unwrap();
+        let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+        let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
+        let session = BuildSession::new_with_options(
+            workspace.path(),
+            &cache,
+            graph,
+            AnalysisOptions::default(),
+            struo_core::SandboxMode::default(),
+        )
+        .await
+        .unwrap();
+        let targets = session.graph_targets();
+        let left = session
+            .build_with_analysis(&targets["left"])
+            .await
+            .unwrap()
+            .unwrap();
+        let right = session
+            .build_with_analysis(&targets["right"])
+            .await
+            .unwrap()
+            .unwrap();
+        assert!(left.outputs.is_empty());
+        assert!(right.outputs.is_empty());
+        let reachable: HashSet<String> = ["left", "right", "first", "alias"]
+            .into_iter()
+            .map(String::from)
+            .collect();
+        let mut builds = BuildState::new(&targets, &reachable, &reachable).unwrap();
+        builds.record_completion("left", left).unwrap();
+        let mut state = DeferredState {
+            partial_requests: PartialReadiness::new(&targets, &reachable, &builds.outcomes),
+            targets: targets.clone(),
+            reachable: reachable.clone(),
+            builds,
+            active: HashSet::from(["right".into()]),
+            expanded: HashMap::new(),
+            expanding: HashSet::new(),
+        };
+        let mut scheduler = BuildScheduler::new(
+            "first",
+            session.build_context(),
+            &targets,
+            &reachable,
+            &reachable,
+            &session.uncached_work,
+        );
+        scheduler.max_in_flight = 1;
+        let mut running = JoinSet::new();
+        state.schedule_ready(&scheduler, &mut running).unwrap();
+        assert_eq!(running.len(), 1);
+        state.record_completion("right", right).unwrap();
+        state.schedule_ready(&scheduler, &mut running).unwrap();
+        let Completion::Expanded(target, result, permit, producers) =
+            running.join_next().await.unwrap().unwrap().unwrap()
+        else {
+            panic!("expected the shared expansion");
+        };
+        assert_eq!(target.label.id, "alias");
+        assert_eq!(producers, ["left"]);
+        state
+            .apply_expansion(&scheduler, &target, result, &producers)
+            .unwrap();
+        drop(permit);
+        for name in ["first", "alias"] {
+            assert_eq!(state.targets[name].definition_deps, ["left"]);
+            assert_eq!(
+                state.targets[name].attrs["ready"],
+                struo_frontend::AttrValue::String("left".into())
+            );
+        }
+        state.targets = targets.clone();
+        state.expanded.clear();
+        {
+            let mut budget = session.expansion_budget.lock().unwrap();
+            for _ in 0..1024 {
+                assert!(budget.try_reserve(false).unwrap());
+            }
+        }
+        let error = state
+            .schedule_expansion(&scheduler, targets["first"].clone(), false, &mut running)
+            .unwrap_err();
+        assert!(error.to_string().contains("1024 full-snapshot"));
+        {
+            let mut budget = session.expansion_budget.lock().unwrap();
+            for _ in 0..1022 {
+                assert!(budget.try_reserve(true).unwrap());
+            }
+        }
+        state.builds.outcomes.remove("right");
+        let memory = super::super::deferred_inputs::MEMORY_BYTES;
+        let resources = session.resources.clone();
+        assert!(resources.limits().memory_bytes > 0);
+        let mut held = Vec::new();
+        while let Some(permit) = resources.try_reserve_memory(memory) {
+            held.push(permit);
+        }
+        state
+            .schedule_expansion(&scheduler, targets["first"].clone(), true, &mut running)
+            .unwrap();
+        tokio::time::timeout(std::time::Duration::from_secs(5), async {
+            while !resources.has_queued_memory_pressure() {
+                if let Some(result) = running.try_join_next() {
+                    match result {
+                        Ok(Err(error)) => panic!("expansion failed before admission: {error:#}"),
+                        Ok(Ok(_)) => panic!("expansion bypassed held memory"),
+                        Err(error) => panic!("expansion task failed: {error}"),
+                    }
+                }
+                tokio::task::yield_now().await;
+            }
+        })
+        .await
+        .expect("the expansion must wait on memory admission");
+        let probe = workspace.path().to_owned();
+        std::thread::spawn(move || struo_frontend::load_graph_workspace(&probe))
+            .join()
+            .unwrap()
+            .unwrap();
+        running.shutdown().await;
+        drop(held);
+        assert!(!resources.has_queued_memory_pressure());
+        state.expanding.clear();
+        drop(scheduler);
+        let scheduler = BuildScheduler::new(
+            "first",
+            session.build_context(),
+            &targets,
+            &reachable,
+            &reachable,
+            &session.uncached_work,
+        );
+        state
+            .schedule_expansion(&scheduler, targets["first"].clone(), true, &mut running)
+            .unwrap();
+        assert!(
+            running.is_empty(),
+            "cancellation refunded a partial attempt"
+        );
+        assert!(!session
+            .expansion_budget
+            .lock()
+            .unwrap()
+            .try_reserve(true)
+            .unwrap());
+        drop(scheduler);
+        drop(state);
+        drop(session);
+        assert!(resources
+            .try_reserve_memory(resources.limits().memory_bytes - 1024)
+            .is_some());
+        }))
+        .await;
+    }
 
     #[test]
     fn matching_expansion_keys_allow_shared_or_equal_requests_but_reject_conflicts() {

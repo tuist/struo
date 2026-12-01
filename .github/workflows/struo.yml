@@ -358,14 +358,15 @@ jobs:
       - uses: jdx/mise-action@v4
         with:
           version: "2026.11.10"
-          install_args: "github:bazelbuild/bazelisk jq"
+          install_args: "github:bazelbuild/bazelisk jq python@3.13.18"
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "21"
       - uses: actions/setup-python@v6
+        if: runner.os == 'Linux'
         with:
-          python-version: "3.13"
+          python-version: "3.13.18"
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev libasound2-dev bubblewrap
       - uses: actions/download-artifact@v8
@@ -382,11 +383,23 @@ jobs:
           export STRUO_BAZEL_INSTALL_BASE="$scratch/install"
           export STRUO_BAZEL_BRIDGE_CLASSPATH="$scratch/bridge.jar"
           export STRUO_BAZEL_DRIVER="$PWD/packages/bazel/driver.py"
-          export STRUO_BAZEL_PYTHON="$(command -v python3)"
-          USE_BAZEL_VERSION=9.3.3 mise exec -- bazelisk --batch --install_base="$STRUO_BAZEL_INSTALL_BASE" --output_base="$scratch/output" version
+          bridge_test_python=$(mise which --tool python@3.13.18 python3)
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            STRUO_BAZEL_PYTHON="$pythonLocation/bin/python3"
+          else
+            STRUO_BAZEL_PYTHON="$bridge_test_python"
+          fi
+          export STRUO_BAZEL_PYTHON
+          USE_BAZEL_VERSION=9.3.3 mise exec github:bazelbuild/bazelisk -- bazelisk --batch --install_base="$STRUO_BAZEL_INSTALL_BASE" --output_base="$scratch/output" version
           "$STRUO_BAZEL_PYTHON" packages/bazel/build.py --install-base "$STRUO_BAZEL_INSTALL_BASE" --javac "$JAVA_HOME/bin/javac" --output "$STRUO_BAZEL_BRIDGE_CLASSPATH"
-          mise exec -- bash packages/bazel/check_starter.sh "$PWD/target/release/struo"
+          if [[ "$RUNNER_OS" == Linux ]]; then
+            mise exec jq -- bash packages/bazel/check_starter.sh "$PWD/target/release/struo" "$pythonLocation/lib"
+          else
+            mise exec jq -- bash packages/bazel/check_starter.sh "$PWD/target/release/struo"
+          fi
           "$STRUO_BAZEL_PYTHON" packages/bazel/check_runfiles.py "$PWD/target/release/struo"
+          # Mock native processes use sys.executable without the launcher environment.
+          env -u LD_LIBRARY_PATH "$bridge_test_python" -m unittest discover -s packages/bazel/tests
 
   tuist-cache-smoke:
     name: tuist cache smoke
@@ -522,7 +535,24 @@ jobs:
       - run: mise exec -- mix local.hex --force
       # The Rebar compile-hook specs skip without Mix's local Rebar 3.
       - run: mise exec -- mix local.rebar --force
-      - run: mise exec -- shellspec
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Run ShellSpec with the pinned Bazel bridge
+        shell: bash
+        run: |
+          set -euo pipefail
+          scratch=$(mktemp -d)
+          trap 'rm -rf "$scratch"' EXIT
+          export STRUO_BAZEL_INSTALL_BASE="$scratch/install"
+          export STRUO_BAZEL_BRIDGE_CLASSPATH="$scratch/bridge.jar"
+          export STRUO_BAZEL_DRIVER="$PWD/packages/bazel/driver.py"
+          export STRUO_BAZEL_PYTHON="$(mise exec python@3.13.18 -- python3 -c 'import sys; print(sys.executable)')"
+          env -i "$STRUO_BAZEL_PYTHON" --version
+          USE_BAZEL_VERSION=9.3.3 mise exec -- bazelisk --batch --install_base="$STRUO_BAZEL_INSTALL_BASE" --output_base="$scratch/output" version
+          "$STRUO_BAZEL_PYTHON" packages/bazel/build.py --install-base "$STRUO_BAZEL_INSTALL_BASE" --javac "$JAVA_HOME/bin/javac" --output "$STRUO_BAZEL_BRIDGE_CLASSPATH"
+          mise exec -- shellspec
 
   ios-sdk-check:
     name: iOS SDK check

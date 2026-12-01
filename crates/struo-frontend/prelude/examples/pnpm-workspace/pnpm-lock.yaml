@@ -1,0 +1,18 @@
+lockfileVersion: '9.0'
+importers:
+  .:
+    devDependencies:
+      provider:
+        specifier: workspace:*
+        version: link:packages/provider
+  packages/consumer:
+    dependencies:
+      relay:
+        specifier: workspace:*
+        version: link:../relay
+  packages/provider: {}
+  packages/relay:
+    dependencies:
+      provider:
+        specifier: workspace:*
+        version: link:../provider

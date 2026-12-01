@@ -244,7 +244,8 @@ async fn run_command(
                 )?;
             }
             if verify_reproducible {
-                let targets = resolve_build_targets(workspace, target, all)?;
+                let targets =
+                    resolve_capability_targets(workspace, target, all, "build", &resolved)?;
                 for target in targets {
                     let status = commands::graph::verify_build(
                         workspace,
@@ -547,7 +548,7 @@ async fn dispatch_build(
     resolved: commands::graph::ResolvedConfiguration,
     graph_inventory: Option<commands::graph::InventoryProjection>,
 ) -> Result<ExitCode> {
-    let targets = resolve_build_targets(workspace, target, all)?;
+    let targets = resolve_capability_targets(workspace, target, all, "build", &resolved)?;
     let cache = crate::cache_provider::resolve(workspace, xdg)?;
     // `commands::graph::build` currently signals failure exclusively through
     // `Err`; a `?` here fails the fan-out fast. If that contract ever weakens
@@ -555,7 +556,9 @@ async fn dispatch_build(
     // the exit code and short-circuit on the first non-success value.
     // Publishing still covers every requested target, including those the
     // resolver roots build.
-    for target in &without_targets_built_by_selected_resolvers(workspace, targets.clone()) {
+    for target in
+        &without_targets_built_by_selected_resolvers(workspace, targets.clone(), &resolved)
+    {
         Box::pin(commands::graph::build(
             workspace,
             &cache,
@@ -593,7 +596,7 @@ async fn dispatch_lint(
     resource_limits: &ResourceLimits,
     resolved: commands::graph::ResolvedConfiguration,
 ) -> Result<ExitCode> {
-    let targets = resolve_lint_targets(workspace, target, all)?;
+    let targets = resolve_capability_targets(workspace, target, all, "lint", &resolved)?;
     let cache = crate::cache_provider::resolve(workspace, xdg)?;
     let mut any_failed = false;
     for target in &targets {
@@ -1411,25 +1414,18 @@ fn resolve_required_target(workspace: &Path, target: Option<String>) -> Result<S
     resolve_target_arg(workspace, &raw)
 }
 
-fn resolve_build_targets(
-    workspace: &Path,
-    target: Option<String>,
-    all: bool,
-) -> Result<Vec<String>> {
-    resolve_capability_targets(workspace, target, all, "build")
-}
-
 /// Building a resolver root builds every target it materialized, so building
 /// those targets again on their own only repeats their uncached actions.
 fn without_targets_built_by_selected_resolvers(
     workspace: &Path,
     targets: Vec<String>,
+    resolved: &commands::graph::ResolvedConfiguration,
 ) -> Vec<String> {
     if targets.len() < 2 {
         return targets;
     }
     let (Ok(graph), Ok(schemas)) = (
-        struo_frontend::load_graph_workspace(workspace),
+        resolved.load_graph(workspace),
         struo_frontend::target_kind_schemas_for_workspace(workspace),
     ) else {
         return targets;
@@ -1456,19 +1452,12 @@ fn without_targets_built_by_selected_resolvers(
         .collect()
 }
 
-fn resolve_lint_targets(
-    workspace: &Path,
-    target: Option<String>,
-    all: bool,
-) -> Result<Vec<String>> {
-    resolve_capability_targets(workspace, target, all, "lint")
-}
-
 fn resolve_capability_targets(
     workspace: &Path,
     target: Option<String>,
     all: bool,
     capability: &str,
+    resolved: &commands::graph::ResolvedConfiguration,
 ) -> Result<Vec<String>> {
     if let Some(target) = target {
         return Ok(vec![resolve_target_arg(workspace, &target)?]);
@@ -1483,7 +1472,7 @@ fn resolve_capability_targets(
         }
         return Ok(targets);
     }
-    let selection = select_workspace_owned(workspace, capability)?;
+    let selection = select_workspace_owned(workspace, capability, resolved)?;
     if !selection.targets.is_empty() {
         return Ok(selection.targets);
     }
@@ -1516,11 +1505,10 @@ struct WorkspaceOwnedSelection {
 /// Targets that count as workspace-owned for the given capability, plus any
 /// resolver-kind candidates the caller can surface in an error.
 ///
-/// Owned means declared by a manifest Struo loaded from the project root, not
-/// synthesized by transitive dependency resolution. Struo does not yet carry an
-/// explicit origin marker on `GraphTarget`, so the primary rule is heuristic:
-/// "any target whose dependency chain reaches one of the resolver-declared
-/// anchor points". Anchor points are the direct dependencies of every
+/// Standalone seeds admitted by native discovery are workspace-owned directly.
+/// For resolver-produced targets, ownership is still inferred from whether the
+/// target's dependency chain reaches a resolver-declared anchor point. Anchor
+/// points are the direct dependencies of every
 /// resolver-kind root plus the entries the resolver lists under its
 /// `_default_test_roots` attribute (filtered to ones that actually expose the
 /// `test` capability, to reduce the risk of a vendored id sneaking through
@@ -1529,14 +1517,18 @@ struct WorkspaceOwnedSelection {
 /// heuristic still leaks when an anchor id itself points at vendored code;
 /// replacing it with a modeled origin marker is tracked as a follow-up.
 ///
-/// The single-resolver fallback kicks in when the primary rule finds nothing,
+/// The single-resolver fallback kicks in when primary selection finds nothing,
 /// or when the resolver itself refuses to load: if exactly one
 /// manifest-declared target is of a resolver kind whose schema exposes the
-/// capability, that target is returned as the sole selection. This preserves
+/// capability, that target is added to the selection. This preserves
 /// the bare-native-project shape where the resolver itself is the buildable
 /// thing. Multi-candidate graphs are returned via `resolver_candidates` for
 /// the caller to render as an actionable error.
-fn select_workspace_owned(workspace: &Path, capability: &str) -> Result<WorkspaceOwnedSelection> {
+fn select_workspace_owned(
+    workspace: &Path,
+    capability: &str,
+    resolved: &commands::graph::ResolvedConfiguration,
+) -> Result<WorkspaceOwnedSelection> {
     let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)?;
     let resolver_kinds = schemas
         .iter()
@@ -1558,8 +1550,9 @@ fn select_workspace_owned(workspace: &Path, capability: &str) -> Result<Workspac
         capability != "build"
             || target.attrs.get("_default_build") != Some(&struo_frontend::AttrValue::Bool(false))
     };
-    let graph_result = struo_frontend::load_graph_workspace(workspace);
-    if let Ok(graph) = graph_result.as_ref() {
+    let graph_result = resolved.load_graph_with_native_seeds(workspace);
+    if let Ok((graph, native_seeds)) = graph_result.as_ref() {
+        let mut selected = std::collections::BTreeSet::new();
         let has_capability = |target: &struo_frontend::GraphTarget| {
             target
                 .capabilities
@@ -1576,30 +1569,34 @@ fn select_workspace_owned(workspace: &Path, capability: &str) -> Result<Workspac
             .flat_map(|root| root.dependency_ids().map(String::as_str))
             .collect::<std::collections::BTreeSet<_>>();
         enrich_seed_with_declared_test_roots(graph, &resolver_kinds, &by_id, &mut root_seed);
-        let mut selected = graph
+        for target in graph
             .iter()
-            .filter(|target| has_capability(target))
-            .filter(|target| eligible(target))
-            .filter(|target| reaches_any_root(target, &by_id, &root_seed))
-            .map(|target| target.label.id.clone())
-            .collect::<Vec<_>>();
-        selected.sort();
-        selected.dedup();
+            .filter(|target| has_capability(target) && eligible(target))
+        {
+            let id = &target.label.id;
+            if reaches_any_root(target, &by_id, &root_seed)
+                || (native_seeds.contains(id) && !resolver_kinds.contains(&target.kind))
+            {
+                selected.insert(id.clone());
+            }
+        }
         if !selected.is_empty() {
             return Ok(WorkspaceOwnedSelection {
-                targets: selected,
+                targets: selected.into_iter().collect(),
                 resolver_candidates: Vec::new(),
             });
         }
     }
     let mut resolver_candidates = match graph_result.as_ref() {
-        Ok(graph) => graph
+        Ok((graph, _)) => graph
             .iter()
             .filter(|target| eligible(target))
             .filter(|target| capable_resolver_kinds.contains(&target.kind))
             .map(|target| target.label.id.clone())
             .collect::<Vec<_>>(),
-        Err(_) => struo_frontend::load_workspace(workspace)?
+        Err(_) => resolved
+            .workspace_targets_recorded(workspace)?
+            .0
             .iter()
             .filter(|target| capable_resolver_kinds.contains(&target.kind))
             .map(struo_frontend::Target::id)
@@ -1607,18 +1604,14 @@ fn select_workspace_owned(workspace: &Path, capability: &str) -> Result<Workspac
     };
     resolver_candidates.sort();
     resolver_candidates.dedup();
+    if resolver_candidates.is_empty() {
+        graph_result.context("loading graph")?;
+    }
     if resolver_candidates.len() == 1 {
         return Ok(WorkspaceOwnedSelection {
             targets: resolver_candidates,
             resolver_candidates: Vec::new(),
         });
-    }
-    if resolver_candidates.is_empty() {
-        // Nothing usable. If the graph itself failed to load, surface the
-        // original error so the targetless invocation does not disappear.
-        if let Err(error) = graph_result {
-            return Err(anyhow::Error::new(error).context("loading graph"));
-        }
     }
     Ok(WorkspaceOwnedSelection {
         targets: Vec::new(),

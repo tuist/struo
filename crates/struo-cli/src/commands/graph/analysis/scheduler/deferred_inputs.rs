@@ -6,7 +6,7 @@ use anyhow::{Context, Result};
 use struo_frontend::GraphTarget;
 
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
-const MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_TOTAL_BYTES: u64 = struo_frontend::deferred_graph::MAX_CONTINUATION_BYTES as u64;
 const MAX_PATH_BYTES: usize = 16 * 1024 * 1024;
 pub(super) const MEMORY_BYTES: u64 = 8 * (MAX_TOTAL_BYTES + MAX_PATH_BYTES as u64);
 
@@ -18,7 +18,7 @@ pub(super) fn gather(
     let expansion = target.deferred.as_ref().context("missing expansion")?;
     let workspace = std::fs::canonicalize(workspace)?;
     let mut inputs = BTreeMap::new();
-    let mut total_bytes = 0_u64;
+    let mut total_bytes = expansion.request.argument_bytes()? as u64;
     let mut total_entries = 0;
     let mut path_bytes = 0;
     for (producer, roots) in outputs {
@@ -191,7 +191,7 @@ fn read_metadata_file(path: &Path, total_bytes: &mut u64) -> Result<String> {
     *total_bytes = total_bytes.saturating_add(length);
     anyhow::ensure!(
         *total_bytes <= MAX_TOTAL_BYTES,
-        "deferred graph inputs exceed 64 MiB"
+        "deferred graph inputs and continuation arguments exceed 64 MiB"
     );
     let mut text = String::new();
     std::fs::File::open(path)?
@@ -216,4 +216,47 @@ fn admit_path(path: &Path, entries: &mut usize, bytes: &mut usize) -> Result<()>
         "deferred graph input path metadata exceeds 16 MiB"
     );
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retained_arguments_and_new_metadata_share_the_exact_input_boundary() {
+        let workspace = tempfile::tempdir().unwrap();
+        let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
+            "label": {"package": "", "name": "product", "id": "product"},
+            "kind": "product", "capabilities": []
+        }))
+        .unwrap();
+        let mut expansion: struo_frontend::deferred_graph::DeferredExpansion =
+            serde_json::from_value(serde_json::json!({
+                "owner": {"package": "", "name": "owner", "id": "owner"},
+                "request": {"key": "discover", "after": ["metadata"],
+                    "implementation": "discover", "promises": {"product": "product"},
+                    "read": {"metadata": ["record"]}}
+            }))
+            .unwrap();
+        expansion.request.args = serde_json::Value::String(
+            "x".repeat(struo_frontend::deferred_graph::MAX_CONTINUATION_BYTES - 512 - 8),
+        );
+        assert_eq!(
+            expansion.request.argument_bytes().unwrap() as u64,
+            MAX_TOTAL_BYTES - 8
+        );
+        target.deferred = Some(std::sync::Arc::new(expansion));
+        let outputs = BTreeMap::from([("metadata".into(), vec!["record".into()])]);
+        std::fs::write(workspace.path().join("record"), "12345678").unwrap();
+        let inputs = gather(workspace.path(), &target, &outputs).unwrap();
+        assert_eq!(
+            inputs["inputs"]["metadata"][0]["files"]["record"],
+            "12345678"
+        );
+        std::fs::write(workspace.path().join("record"), "123456789").unwrap();
+        let error = gather(workspace.path(), &target, &outputs).unwrap_err();
+        assert!(error
+            .to_string()
+            .contains("inputs and continuation arguments exceed 64 MiB"));
+    }
 }

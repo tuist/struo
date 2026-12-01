@@ -153,6 +153,229 @@ fn zig_manifest_graph_reader_ignores_unknown_native_values() {
     assert!(graph.iter().any(|target| target.kind == "zig_package"));
 }
 
+#[test]
+fn zig_manifest_publishes_complete_lazy_free_packages_before_unrelated_sources() {
+    let temp = tempfile::tempdir().unwrap();
+    for (name, dependencies) in [
+        ("fast", ".leaf = .{ .path = \"../leaf\" }"),
+        ("leaf", ""),
+        (
+            "cautious",
+            ".optional = .{ .path = \"../leaf\", .lazy = true }",
+        ),
+        ("parent", ".cautious = .{ .path = \"../cautious\" }"),
+        (
+            "data_user",
+            ".data = .{ .url = \"https://invalid.example/data.tar.gz\", .hash = \"N-V-data\" }",
+        ),
+        ("data_parent", ".data_user = .{ .path = \"../data_user\" }"),
+    ] {
+        std::fs::create_dir_all(temp.path().join(format!("{name}/src"))).unwrap();
+        std::fs::write(
+            temp.path().join(format!("{name}/src/root.zig")),
+            "pub const value = 7;",
+        )
+        .unwrap();
+        std::fs::write(
+            temp.path().join(format!("{name}/build.zig.zon")),
+            format!(".{{ .name = .{name}, .dependencies = .{{ {dependencies} }} }}"),
+        )
+        .unwrap();
+    }
+    std::fs::write(
+        temp.path().join("build.zig.zon"),
+        r#".{ .dependencies = .{
+        .fast = .{ .path = "fast" },
+        .cautious = .{ .path = "cautious" },
+        .parent = .{ .path = "parent" },
+        .data_user = .{ .path = "data_user" },
+        .data_parent = .{ .path = "data_parent" },
+        .slow = .{ .url = "https://invalid.example/slow.tar.gz", .hash = "slow-pin" },
+    } }"#,
+    )
+    .unwrap();
+    std::fs::write(temp.path().join("struo.toml"), "[[target]]\nname = \"dependencies\"\nkind = \"zig_dependencies\"\nsrcs = [\"build.zig.zon\"]\n").unwrap();
+    let graph = struo_frontend::load_graph_workspace(temp.path()).unwrap();
+    for name in ["fast", "leaf"] {
+        let target = graph
+            .iter()
+            .find(|target| {
+                target
+                    .label
+                    .name
+                    .starts_with(&format!("zig-package-{name}_x45_{name}-"))
+            })
+            .unwrap();
+        assert!(
+            target.deferred.is_none(),
+            "{name} waited for unrelated sources"
+        );
+    }
+    for (name, encoded) in [
+        ("cautious", "cautious"),
+        ("parent", "parent"),
+        ("data_user", "data_uuser"),
+        ("data_parent", "data_uparent"),
+        ("slow", "slow"),
+    ] {
+        let target = graph
+            .iter()
+            .find(|target| {
+                target
+                    .label
+                    .name
+                    .starts_with(&format!("zig-package-{encoded}_x45_"))
+            })
+            .unwrap();
+        assert!(
+            target.deferred.is_some(),
+            "{name} published before convergence"
+        );
+    }
+}
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn lazy_diamonds_wait_for_later_eager_discovery_and_share_verified_sources() {
+    let temp = tempfile::tempdir().unwrap();
+    std::fs::write(temp.path().join("struo.toml"), "[[target]]\nname = \"dependencies\"\nkind = \"zig_dependencies\"\nsrcs = [\"build.zig.zon\"]\n").unwrap();
+    std::fs::write(
+        temp.path().join("build.zig.zon"),
+        r#".{ .dependencies = .{
+        .a = .{ .url = "https://invalid.example/a.tar.gz", .hash = "eager-pin" },
+        .b = .{ .url = "https://invalid.example/b.tar.gz", .hash = "lazy-pin" },
+        .stable = .{ .url = "https://invalid.example/stable.tar.gz", .hash = "stable-pin" },
+    } }"#,
+    )
+    .unwrap();
+    let graph = struo_frontend::load_graph_workspace(temp.path()).unwrap();
+    let engine = struo_frontend::analysis::AnalysisEngine::for_workspace(temp.path()).unwrap();
+    let lazy = (
+        "lazy-pin",
+        r#".{ .name = .b, .dependencies = .{ .renamed = .{ .url = "https://invalid.example/unused.tar.gz", .hash = "leaf-pin", .lazy = true } } }"#,
+    );
+    let eager = (
+        "eager-pin",
+        r#".{ .name = .a, .dependencies = .{ .leaf = .{ .url = "https://invalid.example/leaf.tar.gz", .hash = "leaf-pin" } } }"#,
+    );
+    let stable = ("stable-pin", ".{ .name = .stable }");
+    let leaf = ("leaf-pin", ".{ .name = .leaf }");
+    let mut expected = None;
+    for snapshots in [
+        vec![vec![lazy, stable], vec![eager], vec![leaf]],
+        vec![vec![eager, stable], vec![lazy], vec![leaf]],
+        vec![vec![lazy, eager, stable], vec![leaf]],
+    ] {
+        let mut current = graph
+            .iter()
+            .find(|target| target.deferred.is_some())
+            .unwrap()
+            .clone();
+        let mut settled = std::collections::BTreeMap::new();
+        for (index, snapshot) in snapshots.iter().enumerate() {
+            let request = &current.deferred.as_ref().unwrap().request;
+            let mut inputs = serde_json::Map::new();
+            for (pin, manifest) in snapshot {
+                let producer = request.args["pending"]
+                    .as_object()
+                    .unwrap()
+                    .iter()
+                    .find(|(_, value)| value.as_str() == Some(*pin))
+                    .unwrap()
+                    .0;
+                inputs.insert(
+                    producer.clone(),
+                    serde_json::json!([{
+                        "output": format!(".struo/out/{producer}/zig-pkg/{pin}"),
+                        "kind": "tree",
+                        "entries": ["build.zig.zon", "src/root.zig"],
+                        "files": {"build.zig.zon": manifest},
+                    }]),
+                );
+            }
+            let inputs = serde_json::json!({"inputs": inputs});
+            let result = engine.expand_graph(temp.path(), &current, &inputs).unwrap();
+            for target in result
+                .targets
+                .iter()
+                .filter(|target| target.kind == "zig_package" && target.deferred.is_none())
+            {
+                settled.insert(
+                    target.label.id.clone(),
+                    serde_json::to_value((&target.attrs, &target.deps)).unwrap(),
+                );
+            }
+            if index + 1 < snapshots.len() {
+                assert_eq!(
+                    result
+                        .targets
+                        .iter()
+                        .filter(|target| target.kind == "zig_package" && target.deferred.is_some())
+                        .count(),
+                    2,
+                    "a lazy-containing package or its unfinished eager sibling published early"
+                );
+                if index == 0 {
+                    let stable = result
+                        .targets
+                        .iter()
+                        .find(|target| {
+                            serde_json::to_value(&target.attrs).unwrap()["import_name"] == "stable"
+                        })
+                        .unwrap();
+                    assert!(stable.deferred.is_none());
+                }
+                current = result
+                    .targets
+                    .into_iter()
+                    .find(|target| target.deferred.is_some())
+                    .unwrap();
+            } else {
+                assert!(result
+                    .targets
+                    .iter()
+                    .all(|target| target.deferred.is_none()));
+                let attrs = |target: &struo_frontend::GraphTarget| {
+                    serde_json::to_value(&target.attrs).unwrap()
+                };
+                let branch = result
+                    .targets
+                    .iter()
+                    .find(|target| attrs(target)["import_name"] == "b")
+                    .unwrap();
+                let names = attrs(branch)["import_names"].as_object().unwrap().clone();
+                let renamed = names
+                    .iter()
+                    .find(|(_, alias)| *alias == "renamed")
+                    .unwrap()
+                    .0;
+                let lazy_leaf = result
+                    .targets
+                    .iter()
+                    .find(|target| &target.label.id == renamed)
+                    .unwrap();
+                let eager_leaf = result
+                    .targets
+                    .iter()
+                    .find(|target| attrs(target)["import_name"] == "leaf")
+                    .unwrap();
+                assert_eq!(attrs(lazy_leaf)["_verified_identity"], "leaf-pin");
+                assert_eq!(
+                    attrs(lazy_leaf)["source_root"],
+                    attrs(eager_leaf)["source_root"]
+                );
+            }
+        }
+        if let Some(expected) = &expected {
+            assert_eq!(
+                &settled, expected,
+                "arrival order changed settled package semantics"
+            );
+        }
+        expected = Some(settled);
+    }
+}
+
 #[cfg(unix)]
 #[test]
 #[ignore = "requires SPEC_ZIG pointing to native Zig 0.16 and tar"]

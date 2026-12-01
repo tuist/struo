@@ -11,11 +11,13 @@ use super::{build_one, materialize_cached_outputs, AvailableInput, BuildContext,
 use state::BuildState;
 
 mod deferred;
+mod deferred_budget;
 mod deferred_cache;
 mod deferred_inputs;
 mod ranking;
 mod state;
 
+pub(super) use deferred_budget::ExpansionBudget;
 pub(super) use state::DependencyInputs;
 
 pub(super) struct BuildScheduler<'a> {

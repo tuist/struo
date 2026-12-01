@@ -93,6 +93,7 @@ for mapped build settings and file-list variables.
 | Edge | Accepts | Description |
 | --- | --- | --- |
 | `deps` | `apple_linkable`, `apple_resource`, `apple_swift_plugin`, `native_linkable`, `apple_generated_files` | Libraries, resources, native linkables, compiler plugins, or generated package files consumed by this library |
+| `build_tools` | `apple_executable` | Host executables built before the library without being linked into it |
 
 A dependency that exposes a compiler-plugin executable (see
 [`swift_macro`](/reference/prelude/swift_macro)) is auto-detected and loaded
@@ -127,6 +128,11 @@ Each source extension routes to a different driver:
 - **ObjC, C, and C++** sources each become an independent `xcrun --sdk <sdk> clang -c` action that writes one `.o` per source. The clang invocation pulls the SDK sysroot from `xcrun --show-sdk-path`, targets the active triple, and enables ARC for ObjC.
 - **Mixed-language libraries** combine the Swift archive and per-source Clang objects with the platform archive tool. Swift-only libraries use their Swift archive directly, while Clang-only libraries archive their objects once.
 - **Multi-arch** targets repeat the swift + clang + libtool chain per architecture, then run `xcrun lipo -create` on the per-arch archives to produce the final universal archive. Single-arch targets skip lipo entirely.
+
+Swift compile actions use the last `-jN` or `-j N` in `swift_flags` as their
+CPU-slot estimate, including when `explicit_modules` defers the compile.
+Without a job count, the estimate is one slot. Dependency scans still
+reserve one slot.
 
 Dep `swiftmodule` directories are forwarded as `-I` search paths so
 `import` statements resolve. With `enable_modules = true` the impl

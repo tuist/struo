@@ -617,6 +617,8 @@ pub enum PreparePathMode {
     Remove,
     /// Ensure a directory exists there.
     Directory,
+    /// Unlink a non-directory entry without following symbolic links.
+    Unlink,
 }
 
 impl Action {
@@ -1277,6 +1279,21 @@ mod tests {
             *success_exit_codes = vec![0, 1];
         }
         assert_ne!(base.digest(), accepts_findings.digest());
+    }
+
+    #[test]
+    fn declared_environment_value_changes_action_digest() {
+        let mut first = action(OutputSymlinkMode::default());
+        let Action::RunCommand { env, .. } = &mut first else {
+            unreachable!();
+        };
+        env.insert("TOOL_LIBRARY_PATH".into(), "/tools/v1/lib".into());
+        let mut second = first.clone();
+        let Action::RunCommand { env, .. } = &mut second else {
+            unreachable!();
+        };
+        env.insert("TOOL_LIBRARY_PATH".into(), "/tools/v2/lib".into());
+        assert_ne!(first.digest(), second.digest());
     }
 
     #[test]

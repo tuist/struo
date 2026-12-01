@@ -1,19 +1,24 @@
 mod path_fingerprint;
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use serde::{Deserialize, Serialize};
 use struo_cas::{CacheProvider, Digest};
 use struo_core::SandboxMode;
+use struo_frontend::analysis::{
+    inherited_environment_sha256, receipt_observation_holds, AnalysisObservations, Observation,
+    ReceiptHostObservations,
+};
 
 use super::capability::CapabilityRunRecord;
 use crate::commands::change_tracker::{ChangePosition, ChangeSnapshot};
 
 use self::path_fingerprint::PathFingerprint;
 
-const SCHEMA: &str = "struo.build-receipt.v8";
+const SCHEMA: &str = "struo.build-receipt.v9";
 
 #[derive(Debug, Deserialize, Serialize)]
 pub(super) struct BuildReceipt {
@@ -27,8 +32,12 @@ pub(super) struct BuildReceipt {
     configuration: String,
     environment: BTreeMap<String, Option<String>>,
     #[serde(default)]
-    inherited_environment_sha256: String,
+    inherited_environment_sha256: Option<String>,
     host_paths: BTreeMap<String, Option<PathFingerprint>>,
+    #[serde(default)]
+    allow_not_a_directory: bool,
+    host_answers: AnalysisObservations,
+    invocation_directory: PathBuf,
     source_digests: BTreeMap<String, Digest>,
     /// What this build produced, by content.
     ///
@@ -57,7 +66,8 @@ pub(super) struct BuildReceipt {
 
 pub(super) struct Observations<'a> {
     pub environment: &'a BTreeMap<String, Option<String>>,
-    pub host_paths: &'a BTreeSet<PathBuf>,
+    pub host_paths: &'a BTreeSet<OsString>,
+    pub host_answers: Option<&'a ReceiptHostObservations>,
     pub source_digests: &'a BTreeMap<String, Digest>,
     pub produced: &'a BTreeMap<String, Digest>,
     pub deferred: &'a BTreeSet<String>,
@@ -93,6 +103,9 @@ pub(super) async fn load(
         return None;
     }
     let (snapshot, mut receipt) = (snapshot?, receipt?);
+    if receipt.invocation_directory != std::env::current_dir().ok()? {
+        return None;
+    }
     let changed_environment = changed_environment(&receipt.environment);
     let miss = if receipt.schema != SCHEMA {
         Some("schema")
@@ -122,16 +135,13 @@ pub(super) async fn load(
         None
     };
     let changed_host_paths = if miss.is_none() {
-        path_fingerprint::changed(&receipt.host_paths)
+        changed_host_paths(&receipt)
     } else {
         Vec::new()
     };
     let miss = if miss.is_some() {
         miss
-    } else if !changed_environment.is_empty()
-        || receipt.inherited_environment_sha256
-            != struo_frontend::analysis::inherited_environment_sha256()
-    {
+    } else if !changed_environment.is_empty() || inherited_environment_changed(&receipt) {
         Some("environment")
     } else if !changed_host_paths.is_empty() {
         Some("host path")
@@ -203,10 +213,35 @@ pub(super) async fn store(
     if !cfg!(unix) {
         return;
     }
+    let Some((host_answers, invocation_directory)) = observations
+        .host_answers
+        .filter(|host| host.answers.is_complete())
+        .zip(std::env::current_dir().ok())
+    else {
+        clear(workspace, target, sandbox, configuration_path_suffix).await;
+        return;
+    };
     let Some(executable_fingerprint) = executable_fingerprint() else {
         return;
     };
-    let Some(host_paths) = path_fingerprint::capture(observations.host_paths) else {
+    let mut paths = std::borrow::Cow::Borrowed(observations.host_paths);
+    if host_answers.opaque_command {
+        paths.to_mut().extend(
+            host_answers
+                .answers
+                .entries()
+                .iter()
+                .filter_map(|observation| match observation {
+                    Observation::ReadDir { path, .. } => {
+                        Some(invocation_directory.join(path).into_os_string())
+                    }
+                    _ => None,
+                }),
+        );
+    }
+    // An opaque command can distinguish ENOTDIR from ENOENT even when a recorded answer cannot.
+    let allow_not_a_directory = !host_answers.opaque_command;
+    let Some(host_paths) = path_fingerprint::capture(&paths, allow_not_a_directory) else {
         tracing::debug!(
             target,
             "host path fingerprint failed; build receipt not stored"
@@ -220,8 +255,13 @@ pub(super) async fn store(
         sandbox: sandbox_key(sandbox),
         configuration: configuration_digest.to_hex(),
         environment: observations.environment.clone(),
-        inherited_environment_sha256: struo_frontend::analysis::inherited_environment_sha256(),
+        inherited_environment_sha256: host_answers
+            .full_environment
+            .then(inherited_environment_sha256),
         host_paths,
+        allow_not_a_directory,
+        host_answers: host_answers.answers.clone(),
+        invocation_directory,
         source_digests: observations.source_digests.clone(),
         produced: observations.produced.clone(),
         deferred: observations.deferred.clone(),
@@ -314,12 +354,42 @@ fn sandbox_key(sandbox: SandboxMode) -> String {
     format!("{sandbox:?}")
 }
 
+fn inherited_environment_changed(receipt: &BuildReceipt) -> bool {
+    receipt
+        .inherited_environment_sha256
+        .as_ref()
+        .is_some_and(|expected| *expected != inherited_environment_sha256())
+}
+
 fn changed_environment(expected: &BTreeMap<String, Option<String>>) -> Vec<String> {
     expected
         .iter()
-        .filter(|(name, expected)| std::env::var(name).ok() != **expected)
+        .filter(|(name, expected)| match std::env::var(name) {
+            Ok(value) => expected.as_ref() != Some(&value),
+            Err(std::env::VarError::NotPresent) => expected.is_some(),
+            Err(std::env::VarError::NotUnicode(_)) => true,
+        })
         .map(|(name, _)| name.clone())
         .collect()
+}
+
+fn changed_host_paths(receipt: &BuildReceipt) -> Vec<String> {
+    let mut paths = path_fingerprint::changed(&receipt.host_paths, receipt.allow_not_a_directory);
+    paths.extend(
+        receipt
+            .host_answers
+            .entries()
+            .iter()
+            .filter(|observation| !receipt_observation_holds(observation))
+            .map(|observation| match observation {
+                Observation::ReadDir { path, .. } => path.clone(),
+                Observation::Which { name, .. }
+                | Observation::PathExecutable { name, .. }
+                | Observation::EnvState { name, .. } => name.clone(),
+                _ => "unknown host observation".to_owned(),
+            }),
+    );
+    paths
 }
 
 /// Whether every reported output change is one this receipt's own build made.
@@ -482,6 +552,7 @@ mod tests {
                     Observations {
                         environment: &environment,
                         host_paths: &no_host_paths,
+                        host_answers: Some(&ReceiptHostObservations::default()),
                         source_digests: &source_digests,
                         produced: &BTreeMap::new(),
                         deferred: &deferred,
@@ -542,6 +613,7 @@ mod tests {
             Observations {
                 environment: &environment,
                 host_paths: &no_host_paths,
+                host_answers: Some(&ReceiptHostObservations::default()),
                 source_digests: &source_digests,
                 produced: &BTreeMap::new(),
                 deferred: &BTreeSet::new(),
@@ -599,7 +671,7 @@ mod tests {
         )
         .await
         .unwrap();
-        changed_environment.inherited_environment_sha256 = "previous environment".to_owned();
+        changed_environment.inherited_environment_sha256 = Some("previous environment".to_owned());
         assert!(load(
             &CacheProvider::open_local(temporary.path().join("cas")),
             temporary.path(),
@@ -642,7 +714,7 @@ mod tests {
         let host_tool = temporary.path().join("tool");
         tokio::fs::write(&host_tool, b"one").await.unwrap();
         tokio::time::sleep(struo_host_tree::SETTLE_WINDOW * 2).await;
-        let host_paths = BTreeSet::from([host_tool.clone()]);
+        let host_paths = BTreeSet::from([host_tool.clone().into_os_string()]);
         store(
             temporary.path(),
             "app",
@@ -653,6 +725,7 @@ mod tests {
             Observations {
                 environment: &environment,
                 host_paths: &host_paths,
+                host_answers: Some(&ReceiptHostObservations::default()),
                 source_digests: &source_digests,
                 produced: &BTreeMap::new(),
                 deferred: &BTreeSet::new(),
@@ -720,6 +793,7 @@ mod tests {
             Observations {
                 environment: &environment,
                 host_paths: &no_host_paths,
+                host_answers: Some(&ReceiptHostObservations::default()),
                 source_digests: &source_digests,
                 produced: &BTreeMap::new(),
                 deferred: &BTreeSet::new(),
@@ -802,6 +876,7 @@ mod tests {
             Observations {
                 environment: &BTreeMap::new(),
                 host_paths: &BTreeSet::new(),
+                host_answers: Some(&ReceiptHostObservations::default()),
                 source_digests: &source_digests,
                 produced: &BTreeMap::new(),
                 deferred: &BTreeSet::new(),
@@ -894,6 +969,7 @@ mod tests {
             Observations {
                 environment: &environment,
                 host_paths: &host_paths,
+                host_answers: Some(&ReceiptHostObservations::default()),
                 source_digests: &source_digests,
                 produced: &BTreeMap::new(),
                 deferred: &BTreeSet::new(),

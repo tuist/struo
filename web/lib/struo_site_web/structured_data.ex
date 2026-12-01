@@ -68,7 +68,7 @@ defmodule StruoSiteWeb.StructuredData do
 
     [
       %{
-        "@type" => "BlogPosting",
+        "@type" => assigns[:schema_type] || "BlogPosting",
         "@id" => url <> "#article",
         "url" => url,
         "headline" => assigns[:page_title],

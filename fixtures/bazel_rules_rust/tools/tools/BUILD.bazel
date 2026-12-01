@@ -1,0 +1,4 @@
+package(default_visibility = ["//visibility:public"])
+
+platform(name = "host_platform")
+platform(name = "internal_platform")

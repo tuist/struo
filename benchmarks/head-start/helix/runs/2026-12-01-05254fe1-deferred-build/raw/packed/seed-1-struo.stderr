@@ -1,0 +1,3 @@
+2026-12-01T08:33:15.754538Z ERROR struo: session failed session_id=01a230ba-eb53-7514-8023-b306817f011c error=running action 0 for cargo_helix_stdx (cargo_helix_stdx:rustc)
+struo: generated input .struo/out/libc-0.2.186/build changed during workspace action cargo_helix_stdx:rustc; run the build again
+  while running action 0 for cargo_helix_stdx (cargo_helix_stdx:rustc)

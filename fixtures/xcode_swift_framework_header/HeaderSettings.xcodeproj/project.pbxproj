@@ -1,0 +1,46 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ objectVersion = 56;
+ objects = {
+  ROOT = {isa = PBXProject; mainGroup = GROUP; buildConfigurationList = PROJECT_CONFIGS; targets = (KIT, MODELS, CONSUMER, SHADOW); };
+  GROUP = {isa = PBXGroup; sourceTree = "<group>"; children = (SWIFT_FILE, MODELS_FILE, CONSUMER_FILE, RESOURCE_FILE); };
+  SWIFT_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Toy.swift; sourceTree = "<group>"; };
+  SWIFT_SOURCE = {isa = PBXBuildFile; fileRef = SWIFT_FILE; };
+  SOURCES = {isa = PBXSourcesBuildPhase; files = (SWIFT_SOURCE); };
+  RESOURCE_FILE = {isa = PBXFileReference; lastKnownFileType = text; path = Data.txt; sourceTree = "<group>"; };
+  RESOURCE = {isa = PBXBuildFile; fileRef = RESOURCE_FILE; };
+  RESOURCES = {isa = PBXResourcesBuildPhase; files = (RESOURCE); };
+  PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = InventedFramework.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+  PROJECT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (PROJECT_DEBUG); defaultConfigurationName = Debug; };
+  PROJECT_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 13.0; SWIFT_VERSION = 5.0; CODE_SIGNING_ALLOWED = NO; }; };
+  KIT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (KIT_DEBUG); defaultConfigurationName = Debug; };
+  KIT_DEBUG = {isa = XCBuildConfiguration; name = Debug; baseConfigurationReference = HEADER_SETTINGS; buildSettings = {DEFINES_MODULE = YES; GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = dev.struo.InventedFramework; PRODUCT_NAME = InventedFramework; }; };
+  HEADER_SETTINGS = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = HeaderSettings.xcconfig; sourceTree = SOURCE_ROOT; };
+  KIT = {isa = PBXNativeTarget; name = InventedFramework; productType = "com.apple.product-type.framework"; productReference = PRODUCT; buildConfigurationList = KIT_CONFIGS; buildPhases = (SOURCES, RESOURCES); dependencies = (MODELS_DEP); };
+  MODELS_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Models.swift; sourceTree = "<group>"; };
+  MODELS_SOURCE = {isa = PBXBuildFile; fileRef = MODELS_FILE; };
+  MODELS_SOURCES = {isa = PBXSourcesBuildPhase; files = (MODELS_SOURCE); };
+  MODELS_PRODUCT = {isa = PBXFileReference; explicitFileType = archive.ar; path = libModels.a; sourceTree = BUILT_PRODUCTS_DIR; };
+  MODELS_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (MODELS_DEBUG); defaultConfigurationName = Debug; };
+  MODELS_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {DEFINES_MODULE = YES; PRODUCT_NAME = Models; }; };
+  MODELS = {isa = PBXNativeTarget; name = ModelsTarget; productType = "com.apple.product-type.library.static"; productReference = MODELS_PRODUCT; buildConfigurationList = MODELS_CONFIGS; buildPhases = (MODELS_SOURCES); dependencies = (); };
+  MODELS_DEP = {isa = PBXTargetDependency; target = MODELS; };
+  SHADOW_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Unrelated.swift; sourceTree = SOURCE_ROOT; };
+  SHADOW_SOURCE = {isa = PBXBuildFile; fileRef = SHADOW_FILE; };
+  SHADOW_SOURCES = {isa = PBXSourcesBuildPhase; files = (SHADOW_SOURCE); };
+  SHADOW_PRODUCT = {isa = PBXFileReference; explicitFileType = archive.ar; path = libUnrelated.a; sourceTree = BUILT_PRODUCTS_DIR; };
+  SHADOW_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (SHADOW_DEBUG); defaultConfigurationName = Debug; };
+  SHADOW_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = Unrelated; }; };
+  SHADOW = {isa = PBXNativeTarget; name = Models; productType = "com.apple.product-type.library.static"; productReference = SHADOW_PRODUCT; buildConfigurationList = SHADOW_CONFIGS; buildPhases = (SHADOW_SOURCES); dependencies = (); };
+  CONSUMER_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = Consumer.m; sourceTree = "<group>"; };
+  CONSUMER_SOURCE = {isa = PBXBuildFile; fileRef = CONSUMER_FILE; };
+  CONSUMER_SOURCES = {isa = PBXSourcesBuildPhase; files = (CONSUMER_SOURCE); };
+  CONSUMER_PRODUCT = {isa = PBXFileReference; explicitFileType = archive.ar; path = libConsumer.a; sourceTree = BUILT_PRODUCTS_DIR; };
+  CONSUMER_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (CONSUMER_DEBUG); defaultConfigurationName = Debug; };
+  CONSUMER_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {CLANG_ENABLE_MODULES = YES; PRODUCT_NAME = Consumer; }; };
+  CONSUMER = {isa = PBXNativeTarget; name = Consumer; productType = "com.apple.product-type.library.static"; productReference = CONSUMER_PRODUCT; buildConfigurationList = CONSUMER_CONFIGS; buildPhases = (CONSUMER_SOURCES); dependencies = (KIT_DEP); };
+  KIT_DEP = {isa = PBXTargetDependency; target = KIT; };
+ };
+ rootObject = ROOT;
+}

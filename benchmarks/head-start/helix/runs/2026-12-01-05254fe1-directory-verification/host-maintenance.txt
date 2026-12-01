@@ -1,0 +1,9 @@
+Reclaimed only prior failed-run generated outputs; all retained run evidence and current trial state untouched.
+2026-12-01T09:53:50.793397075Z
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-directory-verification/raw/verified/leaf-9-struo.start
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vdb        9.8G  8.7G  630M  94% /workspace
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vdb        9.8G  6.1G  3.2G  66% /workspace
+2026-12-01T09:53:51.135421210Z
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-directory-verification/raw/verified/leaf-9-struo.start

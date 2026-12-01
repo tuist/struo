@@ -145,7 +145,23 @@ def _cargo_registry_entry(entry, source, name, budget, duplicates, feature_cache
         "rust_version": rust_version,
     }
 
-def _cargo_registry_packages(text, source, name, max_work = 100000):
+def _cargo_registry_unpack(package):
+    if "_registry_payload" not in package:
+        return package
+    metadata = dict(package)
+    dependencies, features = json_decode(metadata.pop("_registry_payload"))
+    dependencies = [{"name": name, "rename": rename, "source": source or package["source"], "req": req, "kind": kind, "target": target, "registry": registry, "path": None, "optional": optional, "uses_default_features": defaults, "features": requested} for name, rename, source, req, kind, target, registry, optional, defaults, requested in dependencies]
+    return dict(metadata, dependencies = dependencies, features = features)
+
+def _cargo_registry_candidates(packages):
+    candidates = []
+    for package in packages:
+        header, _, payload = package.partition("\n")
+        name, version, source, checksum, yanked, links, rust_version = json_decode(header)
+        candidates.append({"name": name, "version": version, "source": source, "checksum": checksum, "yanked": yanked, "links": links, "rust_version": rust_version, "_registry_payload": payload})
+    return candidates
+
+def _cargo_registry_packages(text, source, name, max_work = 100000, compact = False):
     budget = [max_work]
     _cargo_manifest_spend(budget, len(text) + len(source) + len(name))
     source = _cargo_registry_source(source)
@@ -184,4 +200,12 @@ def _cargo_registry_packages(text, source, name, max_work = 100000):
             fail("Cargo registry index repeats version `" + version + "` for `" + name + "`")
         versions[version] = True
         packages.append(package)
-    return sorted(packages, key = lambda package: _cargo_version_key(_cargo_version_parse(package["version"])))
+    packages = sorted(packages, key = lambda package: _cargo_version_key(_cargo_version_parse(package["version"])))
+    if compact:
+        # Keep the complete validated index, but materialize dependencies and features only when a version is tried.
+        candidates = []
+        for p in packages:
+            dependencies = [[d["name"], d["rename"], None if d["source"] == source else d["source"], d["req"], d["kind"], d["target"], d["registry"], d["optional"], d["uses_default_features"], d["features"]] for d in p["dependencies"]]
+            candidates.append(_json_encode([p["name"], p["version"], p["source"], p["checksum"], p["yanked"], p["links"], p["rust_version"]]) + "\n" + _json_encode([dependencies, p["features"]]))
+        return candidates
+    return packages

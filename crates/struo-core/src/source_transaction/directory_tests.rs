@@ -170,7 +170,8 @@ fn membership_is_rechecked_after_staging() {
 #[tokio::test]
 async fn missing_retyped_symlink_and_non_utf8_directories_fail_closed() {
     use std::os::unix::{ffi::OsStringExt, fs::symlink};
-    for variant in 0..4 {
+    let variants = if cfg!(target_vendor = "apple") { 3 } else { 4 };
+    for variant in 0..variants {
         let (workspace, outputs, transaction) = fixture();
         let member = workspace.path().join("packages/one");
         if variant < 3 {

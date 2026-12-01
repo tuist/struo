@@ -1,5 +1,8 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::{Path, PathBuf};
+use std::ffi::OsString;
+use std::fs::Metadata;
+use std::io::ErrorKind;
+use std::path::Path;
 use std::time::UNIX_EPOCH;
 
 use serde::{Deserialize, Serialize};
@@ -30,77 +33,93 @@ pub(super) struct PathFingerprint {
 }
 
 pub(super) fn capture(
-    paths: &BTreeSet<PathBuf>,
+    paths: &BTreeSet<OsString>,
+    allow_not_a_directory: bool,
 ) -> Option<BTreeMap<String, Option<PathFingerprint>>> {
     paths
         .iter()
         .map(|path| {
-            PathFingerprint::capture(path)
-                .ok()
-                .map(|fingerprint| (path.to_string_lossy().into_owned(), fingerprint))
+            let key = path.to_str()?;
+            let fingerprint =
+                PathFingerprint::capture(Path::new(path), allow_not_a_directory).ok()?;
+            Some((key.to_owned(), fingerprint))
         })
         .collect()
 }
 
-pub(super) fn changed(expected: &BTreeMap<String, Option<PathFingerprint>>) -> Vec<String> {
+pub(super) fn changed(
+    expected: &BTreeMap<String, Option<PathFingerprint>>,
+    allow_not_a_directory: bool,
+) -> Vec<String> {
     expected
         .iter()
-        .filter(
-            |(path, fingerprint)| match PathFingerprint::capture(Path::new(path)) {
+        .filter(|(path, fingerprint)| {
+            match PathFingerprint::capture(Path::new(path), allow_not_a_directory) {
                 Ok(actual) => actual != **fingerprint,
                 Err(_) => true,
-            },
-        )
+            }
+        })
         .map(|(path, _)| path.clone())
         .collect()
 }
 
 pub(super) fn fingerprint(path: &Path) -> Option<PathFingerprint> {
-    PathFingerprint::capture(path).ok().flatten()
+    PathFingerprint::capture(path, false).ok().flatten()
+}
+
+fn metadata_or_absent(
+    result: std::io::Result<Metadata>,
+    allow_not_a_directory: bool,
+) -> std::io::Result<Option<Metadata>> {
+    match result {
+        Ok(metadata) => Ok(Some(metadata)),
+        Err(error)
+            if error.kind() == ErrorKind::NotFound
+                || (allow_not_a_directory && error.kind() == ErrorKind::NotADirectory) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(error),
+    }
 }
 
 impl PathFingerprint {
-    fn capture(path: &Path) -> std::io::Result<Option<Self>> {
-        let metadata = match std::fs::symlink_metadata(path) {
-            Ok(metadata) => metadata,
-            Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error),
+    fn capture(path: &Path, allow_not_a_directory: bool) -> std::io::Result<Option<Self>> {
+        let Some(metadata) =
+            metadata_or_absent(std::fs::symlink_metadata(path), allow_not_a_directory)?
+        else {
+            return Ok(None);
         };
-        let is_symlink = metadata.file_type().is_symlink();
-        let link_target = is_symlink
-            .then(|| std::fs::read_link(path).ok())
-            .flatten()
-            .map(|target| target.to_string_lossy().into_owned());
-        // When the observed path is a symlink (for example /usr/bin/cc), the
-        // link's own metadata and the recorded target path stay constant if the
-        // destination binary is replaced in place. Follow the link and bind the
-        // resolved target's identity so such an in-place tool change still
-        // invalidates the receipt, while the link's own identity is retained.
-        let resolved = is_symlink
-            .then(|| {
-                std::fs::metadata(path)
-                    .ok()
-                    .and_then(|resolved| Self::from_metadata(&resolved))
-            })
-            .flatten()
-            .map(Box::new);
-        let mut fingerprint = Self::from_metadata(&metadata)
-            .ok_or_else(|| std::io::Error::other("path modification time unavailable"))?;
-        fingerprint.link_target = link_target;
-        fingerprint.resolved = resolved;
-        if path.is_dir() {
+        let mut fingerprint = Self::from_metadata(&metadata)?;
+        let is_dir = if metadata.file_type().is_symlink() {
+            fingerprint.link_target =
+                Some(std::fs::read_link(path)?.to_string_lossy().into_owned());
+            // Bind the destination's identity as well as the link's, so an
+            // in-place change to a tool reached through a symlink is visible.
+            if let Some(resolved) =
+                metadata_or_absent(std::fs::metadata(path), allow_not_a_directory)?
+            {
+                let is_dir = resolved.is_dir();
+                fingerprint.resolved = Some(Box::new(Self::from_metadata(&resolved)?));
+                is_dir
+            } else {
+                false
+            }
+        } else {
+            metadata.is_dir()
+        };
+        if is_dir {
             fingerprint.tree = Some(struo_host_tree::tree_stat_fingerprint(path)?);
         }
         Ok(Some(fingerprint))
     }
 
-    fn from_metadata(metadata: &std::fs::Metadata) -> Option<Self> {
+    fn from_metadata(metadata: &Metadata) -> std::io::Result<Self> {
         let modified = metadata
-            .modified()
-            .ok()?
+            .modified()?
             .duration_since(UNIX_EPOCH)
             .unwrap_or_default();
-        Some(Self {
+        Ok(Self {
             len: metadata.len(),
             modified_seconds: modified.as_secs(),
             modified_nanos: modified.subsec_nanos(),
@@ -127,14 +146,70 @@ impl PathFingerprint {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::*;
-    use std::collections::BTreeSet;
+    use super::{BTreeMap, BTreeSet, OsString, PathFingerprint};
+
+    fn capture(paths: &BTreeSet<OsString>) -> Option<BTreeMap<String, Option<PathFingerprint>>> {
+        super::capture(paths, true)
+    }
+
+    fn changed(expected: &BTreeMap<String, Option<PathFingerprint>>) -> Vec<String> {
+        super::changed(expected, true)
+    }
+
+    #[test]
+    fn absent_path_fingerprints_track_new_entries_below_a_non_directory() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let entry = directory.path().join("entry");
+        let child = entry.join("child");
+        let directory_probe = entry.join(".");
+        let paths = BTreeSet::from([
+            child.clone().into_os_string(),
+            directory_probe.clone().into_os_string(),
+        ]);
+        let missing = capture(&paths).unwrap();
+        assert!(missing.values().all(Option::is_none));
+        std::fs::write(&entry, b"initial file").unwrap();
+        assert!(changed(&missing).is_empty());
+        let obstructed = capture(&paths).unwrap();
+        assert_eq!(obstructed, missing);
+        assert!(changed(&obstructed).is_empty());
+
+        std::fs::remove_file(&entry).unwrap();
+        std::fs::create_dir(&entry).unwrap();
+        std::fs::write(&child, b"new file").unwrap();
+        assert_eq!(
+            changed(&obstructed),
+            [
+                directory_probe.to_str().unwrap().to_owned(),
+                child.to_str().unwrap().to_owned(),
+            ]
+        );
+    }
+
+    #[test]
+    fn unresolved_symlink_loop_is_not_an_absent_path() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let target = directory.path().join("target");
+        let link = directory.path().join("link");
+        let child = link.join("child");
+        std::os::unix::fs::symlink(&target, &link).unwrap();
+        let link_paths = BTreeSet::from([link.clone().into_os_string()]);
+        let child_paths = BTreeSet::from([child.clone().into_os_string()]);
+        let dangling = capture(&link_paths).unwrap();
+        let missing = capture(&child_paths).unwrap();
+
+        std::os::unix::fs::symlink(&target, &target).unwrap();
+        assert!(capture(&link_paths).is_none());
+        assert!(capture(&child_paths).is_none());
+        assert_eq!(changed(&dangling), [link.to_str().unwrap().to_owned()]);
+        assert_eq!(changed(&missing), [child.to_str().unwrap().to_owned()]);
+    }
 
     #[test]
     fn failed_tree_traversal_is_not_a_missing_path_or_a_reusable_fingerprint() {
         let directory = tempfile::TempDir::new().unwrap();
         let root = directory.path().join("observed");
-        let paths = BTreeSet::from([root.clone()]);
+        let paths = BTreeSet::from([root.clone().into_os_string()]);
         let missing = capture(&paths).unwrap();
         assert!(changed(&missing).is_empty());
         std::fs::create_dir(&root).unwrap();
@@ -160,7 +235,7 @@ mod tests {
         let file = nested.join("source.rs");
         std::fs::write(&file, b"before").unwrap();
         std::thread::sleep(struo_host_tree::SETTLE_WINDOW * 2);
-        let paths = BTreeSet::from([directory.path().to_path_buf()]);
+        let paths = BTreeSet::from([directory.path().as_os_str().to_owned()]);
         let baseline = capture(&paths).unwrap();
         assert!(changed(&baseline).is_empty());
         std::fs::write(&file, b"after!").unwrap();
@@ -181,7 +256,7 @@ mod tests {
         std::fs::write(&target, b"compiler one").unwrap();
         std::os::unix::fs::symlink(&target, &link).unwrap();
 
-        let observed = BTreeSet::from([link.clone()]);
+        let observed = BTreeSet::from([link.clone().into_os_string()]);
         let baseline = capture(&observed).unwrap();
         // The link itself is untouched; only the resolved binary is replaced in
         // place. Without binding the resolved target this would look unchanged.

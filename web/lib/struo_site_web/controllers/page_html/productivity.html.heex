@@ -1,0 +1,645 @@
+<Layouts.app flash={@flash}>
+  <article data-part="guide">
+    <header data-part="guide-hero">
+      <p data-part="guide-kicker">A field guide to productivity in the age of agents</p>
+      <h1>You might not need more compute</h1>
+      <p data-part="guide-subtitle">Use the compute you have smarter first.</p>
+      <p data-part="guide-lede">
+        Agents write code faster than most teams can build and test it. When CI slows down, the
+        usual reaction is to buy bigger runners and more cores, or to add a cache step. We've
+        worked on build infrastructure at Tuist for years, and we keep seeing teams pay for
+        compute their builds and tests can't use. These are the guidelines we'd follow, in the
+        order we'd follow them.
+      </p>
+    </header>
+
+    <nav data-part="guide-shelf" aria-label="The guidelines">
+      <ol>
+        <li :for={
+          {id, number, title} <- [
+            {"more-cores", "01", "More cores, same wait"},
+            {"the-meter", "02", "The meter isn't on your side"},
+            {"cache-keys", "03", "One changed file, one rebuilt world"},
+            {"cache-network", "04", "A cache is a network problem"},
+            {"cold-agents", "05", "Every agent starts cold"},
+            {"tests", "06", "Not every test needs to run"},
+            {"moving-bytes", "07", "Remote execution moves bytes, not only work"},
+            {"keep-your-build", "08", "Keep the build you already have"}
+          ]
+        }>
+          <a href={"#" <> id} data-part="guide-book">
+            <span data-part="guide-book-number">{number}</span>
+            <span data-part="guide-book-title">{title}</span>
+            <svg viewBox="0 0 100 64" aria-hidden="true" data-part="guide-book-art">
+              <g :if={number == "01"}>
+                <line x1="4" x2="96" y1="8" y2="8" data-tone="accent" />
+                <line
+                  :for={
+                    {{x1, x2}, lane} <-
+                      Enum.with_index(
+                        [{4, 22}, {4, 14}, {30, 40}, {4, 10}, {56, 64}, {30, 36}],
+                        1
+                      )
+                  }
+                  x1={x1}
+                  x2={x2}
+                  y1={8 + lane * 8}
+                  y2={8 + lane * 8}
+                />
+              </g>
+              <g :if={number == "02"}>
+                <path d="M14 54 A36 36 0 0 1 86 54" />
+                <path d="M14 54 H20 M24.5 28.5 L28.8 32.8 M50 18 V24 M75.5 28.5 L71.2 32.8 M86 54 H80" />
+                <line x1="50" y1="54" x2="77" y2="41" data-tone="accent" />
+                <circle cx="50" cy="54" r="2.5" data-tone="accent-fill" />
+              </g>
+              <g :if={number == "03"}>
+                <rect
+                  :for={i <- 0..23}
+                  x={13 + rem(i, 6) * 13}
+                  y={8 + div(i, 6) * 13}
+                  width="9"
+                  height="9"
+                  data-tone={if i == 9, do: "accent-fill", else: "faint"}
+                />
+              </g>
+              <g :if={number == "04"}>
+                <path d="M12 52 Q50 0 88 40" stroke-dasharray="3 4" />
+                <circle cx="12" cy="52" r="3" data-tone="accent-fill" />
+                <circle cx="88" cy="40" r="3" data-tone="fill" />
+              </g>
+              <g :if={number == "05"}>
+                <g
+                  :for={angle <- [0, 60, 120, 180, 240, 300]}
+                  transform={"rotate(#{angle} 50 32)"}
+                >
+                  <line x1="50" y1="32" x2="50" y2="6" />
+                  <path d="M44.5 13 L50 18.5 L55.5 13" />
+                </g>
+              </g>
+              <g :if={number == "06"}>
+                <g :for={{run, row} <- Enum.with_index([true, false, false, true, false])}>
+                  <rect
+                    x="18"
+                    y={4 + row * 12}
+                    width="6"
+                    height="6"
+                    data-tone={if run, do: "accent-fill", else: "faint"}
+                  />
+                  <line
+                    x1="30"
+                    x2={if run, do: 80, else: 66}
+                    y1={7 + row * 12}
+                    y2={7 + row * 12}
+                    data-tone={if !run, do: "faint"}
+                  />
+                </g>
+              </g>
+              <g :if={number == "07"}>
+                <rect x="8" y="18" width="20" height="28" />
+                <rect x="72" y="18" width="20" height="28" />
+                <path d="M34 27 H66 M61 22 L66 27 L61 32" data-tone="accent" />
+                <path d="M66 37 H34 M39 32 L34 37 L39 42" />
+              </g>
+              <g :if={number == "08"}>
+                <rect
+                  :for={i <- 0..39}
+                  x={11.5 + rem(i, 10) * 8}
+                  y={6 + div(i, 10) * 13}
+                  width="5"
+                  height="10"
+                  data-tone={if i == 22, do: "accent-fill", else: "faint"}
+                />
+              </g>
+            </svg>
+          </a>
+        </li>
+      </ol>
+      <div data-part="guide-shelf-controls">
+        <button type="button" data-direction="-1" aria-label="Scroll the shelf back">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path d="M15 6l-6 6l6 6" />
+          </svg>
+        </button>
+        <button type="button" data-direction="1" aria-label="Scroll the shelf forward">
+          <svg viewBox="0 0 24 24" width="20" height="20" aria-hidden="true">
+            <path d="M9 6l6 6l-6 6" />
+          </svg>
+        </button>
+      </div>
+    </nav>
+
+    <section data-part="guide-entry" id="more-cores">
+      <header data-part="guide-entry-header">
+        <span data-part="guide-number" aria-hidden="true">01</span>
+        <h2>More cores, same wait</h2>
+      </header>
+      <p data-part="guide-myth">
+        <span>You might think</span> A machine with twice the cores builds twice as fast.
+      </p>
+      <div data-part="guide-body">
+        <p>
+          A build is a graph, not a queue. Its wall time is bounded by the longest chain of
+          work that has to happen in order, the critical path. Extra cores only help when the
+          graph has enough independent work to keep them busy.
+        </p>
+        <p>
+          Many graphs don't have it. One large module that everything depends on, a test target
+          that bundles the whole suite, or a CI script that runs steps one after another leaves
+          most of the machine idle while a single chain finishes. You pay for every core and
+          keep two or three of them busy.
+        </p>
+        <figure data-part="guide-figure">
+          <svg
+            viewBox="0 24 640 226"
+            width="100%"
+            role="img"
+            aria-label="Eight cores over the length of a build. Core 1 is busy the whole time with the critical path. The other seven cores do a few short actions early on and sit idle for the rest of the build."
+          >
+            <g data-part="gantt-labels" font-size="11" fill="currentColor" fill-opacity="0.55">
+              <text :for={lane <- 0..7} x="0" y={44 + lane * 24}>core {lane + 1}</text>
+            </g>
+            <g data-part="gantt-lanes">
+              <rect
+                :for={lane <- 0..7}
+                x="56"
+                y={32 + lane * 24}
+                width="576"
+                height="16"
+                rx="3"
+              />
+            </g>
+            <g data-part="gantt-critical">
+              <rect x="56" y="32" width="84" height="16" rx="3" />
+              <rect x="144" y="32" width="136" height="16" rx="3" />
+              <rect x="284" y="32" width="156" height="16" rx="3" />
+              <rect x="444" y="32" width="120" height="16" rx="3" />
+              <rect x="568" y="32" width="64" height="16" rx="3" />
+            </g>
+            <g data-part="gantt-work">
+              <rect x="56" y="56" width="60" height="16" rx="3" />
+              <rect x="144" y="56" width="56" height="16" rx="3" />
+              <rect x="56" y="80" width="50" height="16" rx="3" />
+              <rect x="56" y="104" width="70" height="16" rx="3" />
+              <rect x="144" y="128" width="46" height="16" rx="3" />
+              <rect x="56" y="152" width="30" height="16" rx="3" />
+              <rect x="284" y="176" width="36" height="16" rx="3" />
+              <rect x="144" y="200" width="26" height="16" rx="3" />
+            </g>
+            <text x="56" y="244" font-size="11" fill="currentColor" fill-opacity="0.55">
+              start
+            </text>
+            <text
+              x="632"
+              y="244"
+              font-size="11"
+              fill="currentColor"
+              fill-opacity="0.55"
+              text-anchor="end"
+            >
+              build finished
+            </text>
+          </svg>
+          <figcaption>
+            The highlighted chain is the critical path. About a fifth of this machine does any
+            work. A bigger machine adds more empty rows.
+          </figcaption>
+        </figure>
+        <p>
+          Making a build faster usually means changing the shape of the graph: splitting the
+          module everyone waits on, removing dependencies that exist by accident, and running
+          independent tests apart.
+        </p>
+        <p>
+          A single build won't tell you where to start. You need to see the graph as it changes
+          over time: which modules change in almost every commit, how many others depend on
+          them, and how much work each change sets off downstream. A hot module near the root of
+          the graph puts every commit on the critical path, and more cores won't change that.
+        </p>
+        <p>
+          Getting this data means understanding each build toolchain, which is expensive. Most
+          infrastructure vendors don't invest in it, because selling more and faster compute is
+          easier and it's what they get paid for.
+        </p>
+      </div>
+      <aside data-part="guide-check">
+        <p data-part="guide-check-title">Look at</p>
+        <ul>
+          <li>The critical path of your slowest pipeline, action by action.</li>
+          <li>Core utilization over the length of a build, not its peak.</li>
+          <li>
+            Your hot modules: the ones that change most often, and how much of the graph each
+            change rebuilds.
+          </li>
+        </ul>
+      </aside>
+    </section>
+
+    <section data-part="guide-entry" id="the-meter">
+      <header data-part="guide-entry-header">
+        <span data-part="guide-number" aria-hidden="true">02</span>
+        <h2>The meter isn't on your side</h2>
+      </header>
+      <p data-part="guide-myth">
+        <span>You might think</span>
+        Your compute provider will tell you when you're wasting compute.
+      </p>
+      <div data-part="guide-body">
+        <p>
+          Most runner and sandbox providers charge by the minute and by the size of the machine.
+          Helping you use fewer minutes on smaller machines takes work on their side and lowers
+          what they bill you, so the product they put in front of you is a faster machine.
+        </p>
+        <p>
+          The insight that would shrink the bill lives above the machine, in the build graph:
+          which actions ran, which could have run in parallel, and why a cache missed. A
+          compute vendor sees jobs and minutes, so that's what its dashboards show you.
+        </p>
+        <p>
+          This matters more with agents. A person might run the test suite a few times a day; an
+          agent can run it twenty times an hour, and the waste in each run adds up with it.
+        </p>
+      </div>
+      <aside data-part="guide-check">
+        <p data-part="guide-check-title">Ask your provider</p>
+        <ul>
+          <li>Can I see time per action, or only time per job?</li>
+          <li>Can I see why an action ran again instead of being reused?</li>
+          <li>If I leave, do my cache and my build definitions come with me?</li>
+        </ul>
+      </aside>
+    </section>
+
+    <section data-part="guide-entry" id="cache-keys">
+      <header data-part="guide-entry-header">
+        <span data-part="guide-number" aria-hidden="true">03</span>
+        <h2>One changed file, one rebuilt world</h2>
+      </header>
+      <p data-part="guide-myth">
+        <span>You might think</span> A cache hit or miss is all there is to know.
+      </p>
+      <div data-part="guide-body">
+        <p>
+          Most CI caches store a directory as one archive under one key, often the hash of a
+          lockfile. Change anything the key covers and the whole archive is gone. Change
+          something it doesn't cover and you restore stale results.
+        </p>
+        <p>
+          A content-addressed cache stores each action's result under the hash of its exact
+          inputs. When a file changes, only the actions that read it, and the actions that
+          depend on them, run again. Everything else is still a hit.
+        </p>
+        <figure data-part="guide-figure">
+          <div data-part="key-compare">
+            <div data-part="key-panel">
+              <p data-part="key-panel-title">One archive, one key</p>
+              <div data-part="key-grid" aria-hidden="true">
+                <span :for={_ <- 1..24} data-state="rebuilt"></span>
+              </div>
+              <p data-part="key-panel-caption">24 of 24 rebuilt</p>
+            </div>
+            <div data-part="key-panel">
+              <p data-part="key-panel-title">One key per action</p>
+              <div data-part="key-grid" aria-hidden="true">
+                <span
+                  :for={index <- 1..24}
+                  data-state={
+                    cond do
+                      index == 10 -> "changed"
+                      index in [11, 16, 22] -> "rebuilt"
+                      true -> "restored"
+                    end
+                  }
+                ></span>
+              </div>
+              <p data-part="key-panel-caption">4 of 24 rebuilt</p>
+            </div>
+          </div>
+          <figcaption>
+            The same one-file change under two cache designs. Each square is an action in the
+            build.
+          </figcaption>
+        </figure>
+        <p>
+          Content addressing is also what makes a cache safe to share. Two machines that see the
+          same inputs get the same key, whether they're laptops, CI runners, or agent sandboxes.
+          The next question is where that shared cache lives.
+        </p>
+      </div>
+    </section>
+
+    <section data-part="guide-entry" id="cache-network">
+      <header data-part="guide-entry-header">
+        <span data-part="guide-number" aria-hidden="true">04</span>
+        <h2>A cache is a network problem</h2>
+      </header>
+      <p data-part="guide-myth">
+        <span>You might think</span> Adding a cache step to CI always makes it faster.
+      </p>
+      <div data-part="guide-body">
+        <p>
+          A cache only pays off when downloading a result is faster than producing it again.
+          Many CI runner providers back their cache with object storage that the runner reaches
+          over the public internet, sometimes in another region. Every job pulls archives down
+          at the start and pushes them back up at the end.
+        </p>
+        <p>
+          With a few gigabytes of dependencies and a slow link, restoring the cache can take
+          longer than the build it replaces. You still see a green "cache hit" in the logs,
+          so nobody notices. Try it with your own numbers:
+        </p>
+
+        <div data-part="cache-calculator" id="cache-calculator">
+          <div data-part="calc-presets" role="group" aria-label="Where the cache lives">
+            <button type="button" data-part="calc-preset" data-throughput="1000">
+              Same machine or rack
+            </button>
+            <button type="button" data-part="calc-preset" data-throughput="250">
+              Same region
+            </button>
+            <button
+              type="button"
+              data-part="calc-preset"
+              data-throughput="40"
+              aria-pressed="true"
+            >
+              Across the internet
+            </button>
+          </div>
+
+          <label data-part="calc-field">
+            <span>Cache size</span>
+            <input type="range" name="size" min="100" max="10000" step="100" value="3000" />
+            <output data-for="size">3.0 GB</output>
+          </label>
+          <label data-part="calc-field">
+            <span>Transfer speed</span>
+            <input type="range" name="throughput" min="10" max="1000" step="10" value="40" />
+            <output data-for="throughput">40 MB/s</output>
+          </label>
+          <label data-part="calc-field">
+            <span>Time to rebuild without the cache</span>
+            <input type="range" name="rebuild" min="10" max="900" step="10" value="90" />
+            <output data-for="rebuild">1m 30s</output>
+          </label>
+          <label data-part="calc-field">
+            <span>Hit rate</span>
+            <input type="range" name="hit" min="0" max="100" step="5" value="70" />
+            <output data-for="hit">70%</output>
+          </label>
+
+          <div data-part="calc-result" aria-live="polite">
+            <div data-part="calc-bars">
+              <div data-part="calc-bar-row">
+                <span>No cache</span>
+                <span data-part="calc-bar" data-kind="without"><span style="width: 88%"></span></span>
+                <output data-for="without">1m 30s</output>
+              </div>
+              <div data-part="calc-bar-row">
+                <span>With cache</span>
+                <span data-part="calc-bar" data-kind="with"><span style="width: 100%"></span></span>
+                <output data-for="with">1m 42s</output>
+              </div>
+            </div>
+            <p data-part="calc-verdict" data-state="costs">
+              The cache costs about 12s per job. Skipping it would be faster.
+            </p>
+          </div>
+          <p data-part="calc-note">
+            A hit downloads the cache. A miss rebuilds and uploads it again. Compression,
+            request latency, and partial restores are left out, and they rarely help. The
+            presets are rough orders of magnitude; measure your own.
+          </p>
+        </div>
+
+        <p>
+          The fix is locality. Put the cache next to the compute, in the same region or the
+          same network, and transfer only what the job needs instead of the whole archive.
+        </p>
+        <p>
+          That gets harder when the team is spread across the world. A company might run its CI
+          in US East while its engineers, and the agents working for them, sit in Berlin and
+          Tokyo. The cache lives next to the runners, so CI gets fast hits and everyone else
+          reaches across an ocean for every artifact. Often they give up on the shared cache,
+          and their laptops and agents build from scratch.
+        </p>
+        <figure data-part="guide-figure">
+          <div data-part="guide-globe">
+            <canvas
+              role="img"
+              aria-label="A globe. CI runners and the cache sit in US East. Teams in Berlin and Tokyo reach the cache across the Atlantic and the Pacific, with round trips of about 90 and 150 milliseconds."
+            ></canvas>
+          </div>
+          <dl data-part="demo-stats">
+            <div>
+              <dt data-part="demo-label">CI + cache <span>US East</span></dt>
+              <dd>~1 ms</dd>
+            </div>
+            <div>
+              <dt data-part="demo-label">Berlin <span>to cache</span></dt>
+              <dd>~90 ms</dd>
+            </div>
+            <div>
+              <dt data-part="demo-label">Tokyo <span>to cache</span></dt>
+              <dd>~150 ms</dd>
+            </div>
+          </dl>
+          <figcaption>
+            The cache sits next to CI. Every request from Berlin or Tokyo crosses an ocean
+            first, and a build makes thousands of them. Drag the globe to turn it. Round trips
+            are typical figures, not measurements.
+          </figcaption>
+        </figure>
+        <p>
+          Few teams have cache infrastructure that's close to everyone, replicated across
+          regions and kept consistent. Runner providers optimize for their own runners, so the
+          developers and agents who make most of the changes end up with the slowest cache, or
+          none.
+        </p>
+      </div>
+      <aside data-part="guide-check">
+        <p data-part="guide-check-title">Look at</p>
+        <ul>
+          <li>How long a cache restore takes compared to a cold run of the same step.</li>
+          <li>Where the storage physically lives relative to your runners.</li>
+          <li>Whether uploads at the end of a job are slowing down every job.</li>
+          <li>
+            Cache round trips from where your developers and agents work, not only from CI.
+          </li>
+        </ul>
+      </aside>
+    </section>
+
+    <section data-part="guide-entry" id="cold-agents">
+      <header data-part="guide-entry-header">
+        <span data-part="guide-number" aria-hidden="true">05</span>
+        <h2>Every agent starts cold</h2>
+      </header>
+      <p data-part="guide-myth">
+        <span>You might think</span> Agents speed up the work, so the build matters less.
+      </p>
+      <div data-part="guide-body">
+        <p>
+          A developer builds on a warm laptop with yesterday's results still on disk. An agent
+          usually starts in a fresh sandbox with nothing. Run ten agents on ten tasks and you
+          get ten cold builds of the same dependencies, in parallel, every time.
+        </p>
+        <p>
+          Agents also build and test far more often than people do. They try a change, run
+          the tests, read the failure, and try again. The time a build takes is the time
+          between those tries, so it sets how many iterations an agent gets in an hour and
+          how much it costs to get a working change.
+        </p>
+        <p>
+          A cache shared by developers, agents, and CI turns ten cold builds into one build and
+          nine restores.
+        </p>
+      </div>
+      <aside data-part="guide-check">
+        <p data-part="guide-check-title">Look at</p>
+        <ul>
+          <li>How many times the same commit gets built across agents, developers, and CI.</li>
+          <li>How long an agent's sandbox spends building before it runs its first test.</li>
+        </ul>
+      </aside>
+    </section>
+
+    <section data-part="guide-entry" id="tests">
+      <header data-part="guide-entry-header">
+        <span data-part="guide-number" aria-hidden="true">06</span>
+        <h2>Not every test needs to run</h2>
+      </header>
+      <p data-part="guide-myth">
+        <span>You might think</span> Once the build is fast, the job is done.
+      </p>
+      <div data-part="guide-body">
+        <p>
+          Reusing work only goes so far; some work shouldn't happen at all. In many projects the
+          tests take longer than the build. The graph that tells a build what to recompile also
+          tells you which tests a change can affect, and a change to a settings screen doesn't
+          need the networking tests. Running only the affected tests on each commit can save
+          more than any cache.
+        </p>
+        <p>
+          Flaky tests cost compute too. A test that fails one run in fifty gets retried, and
+          a retry often reruns the whole job. You pay for the reruns, and for the time people
+          spend working out whether a red build is real.
+        </p>
+        <p>
+          With agents the cost goes up. An agent can't tell a flaky failure from a real one. It
+          sees a red test, assumes its change broke something, and starts fixing code that was
+          fine. Each flaky test costs a few iterations of an agent that runs the suite many
+          times an hour.
+        </p>
+        <p>
+          Both problems need history: which tests a change affected, which ones fail without a
+          related change, and how often. A runner that sees one job at a time can't answer that.
+        </p>
+      </div>
+      <aside data-part="guide-check">
+        <p data-part="guide-check-title">Look at</p>
+        <ul>
+          <li>How many tests each commit runs, compared to how many it could affect.</li>
+          <li>Which tests fail and then pass on a retry, and how often.</li>
+          <li>How much of your CI time goes to retries.</li>
+        </ul>
+      </aside>
+    </section>
+
+    <section data-part="guide-entry" id="moving-bytes">
+      <header data-part="guide-entry-header">
+        <span data-part="guide-number" aria-hidden="true">07</span>
+        <h2>Remote execution moves bytes, not only work</h2>
+      </header>
+      <p data-part="guide-myth">
+        <span>You might think</span> Running the build somewhere else makes it free.
+      </p>
+      <div data-part="guide-body">
+        <p>
+          What's left after reusing and skipping work can be spread out. Remote execution runs
+          actions across many machines, so the wide parts of a graph aren't limited to the cores
+          of one. Each action still needs its inputs on the worker and its outputs back. If the
+          workers sit far from the cache, or actions declare more inputs than they read, the
+          time saved computing is spent transferring.
+        </p>
+        <p>
+          It works best when actions say exactly what they read and write, when workers sit next
+          to the cache, and when the graph is wide enough to use them. That's why the shape of
+          the graph from the first guideline matters here too.
+        </p>
+      </div>
+    </section>
+
+    <section data-part="guide-entry" id="keep-your-build">
+      <header data-part="guide-entry-header">
+        <span data-part="guide-number" aria-hidden="true">08</span>
+        <h2>Keep the build you already have</h2>
+      </header>
+      <p data-part="guide-myth">
+        <span>You might think</span> Remote caching and execution means adopting Bazel or Buck.
+      </p>
+      <div data-part="guide-body">
+        <p>
+          <a href="https://bazel.build" target="_blank" rel="noopener">Bazel</a>
+          and <a href="https://buck2.build" target="_blank" rel="noopener">Buck</a>
+          brought Google's and Meta's approach to the rest of the industry, and they're
+          excellent at it. They also ask you to describe your whole project again in their own
+          build files, and to keep a team that maintains that second description as the
+          toolchains underneath move on.
+        </p>
+        <p>
+          For most teams that second description is the expensive part, and it's why they never
+          adopted remote caching or execution. The information a cache needs, which inputs
+          produce which outputs, is already in the project's own manifests: a <code>Cargo.toml</code>, an Xcode project, a <code>Package.swift</code>,
+          a <code>mix.exs</code>.
+        </p>
+        <p>
+          Struo reads those manifests and derives the build graph from them, so you keep your
+          project as it is and get caching and remote execution underneath. Native tools are
+          moving in the same direction, with
+          <a
+            href="https://developer.apple.com/documentation/xcode-release-notes/xcode-26-release-notes"
+            target="_blank"
+            rel="noopener"
+          >compilation caching in Xcode 26</a>
+          and <a
+            href="https://goals.rust-lang.org/2026/cargo-cross-workspace-cache.html"
+            target="_blank"
+            rel="noopener"
+          >a cross-workspace cache for Cargo</a>. Either way, you keep the build you already have.
+        </p>
+      </div>
+    </section>
+
+    <section data-part="guide-monday" aria-labelledby="guide-monday-title">
+      <h2 id="guide-monday-title">Before you buy more compute</h2>
+      <ol>
+        <li>
+          Find the critical path of your slowest pipeline, and the modules that change most.
+        </li>
+        <li>Measure how busy the machine is across the whole build, not at its peak.</li>
+        <li>Count how often the same inputs get built by agents, developers, and CI.</li>
+        <li>
+          Time a cache restore next to a cold run of the same step, from every region you work in.
+        </li>
+        <li>List the tests each commit runs without needing to, and the ones that flake.</li>
+      </ol>
+      <p>
+        Struo is our answer to most of these: content-addressed caching and remote execution for
+        the projects you already have, with any provider, including your own.
+      </p>
+      <div data-part="guide-actions">
+        <Noora.Button.button
+          label="Get started"
+          variant="primary"
+          href="/docs/guide/getting-started"
+        />
+        <Noora.Button.button
+          label="Why we built Struo"
+          variant="secondary"
+          href="/blog/keep-your-graph-own-your-build"
+        />
+      </div>
+    </section>
+  </article>
+</Layouts.app>

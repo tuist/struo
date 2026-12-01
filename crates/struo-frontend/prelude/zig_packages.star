@@ -776,6 +776,7 @@ def _zig_graph_packages_round(ctx, records, files, options, ready, lazy_ready):
     seen = {}
     pending = {}
     targets = []
+    unsettled = {}
     cursor = 0
     for _ in range(10000):
         if cursor >= len(queue):
@@ -809,6 +810,7 @@ def _zig_graph_packages_round(ctx, records, files, options, ready, lazy_ready):
         names = {}
         for alias, child_dependency in _zig_zon_dependencies(source).items():
             if child_dependency.get("lazy"):
+                unsettled[record["target_name"]] = True
                 identity = child_dependency.get("hash") or _zig_package_source_root(record["manifest"], alias, child_dependency, "zig-pkg", options["package_paths"], files)
                 available = lazy_ready.get(identity)
                 if available == None:
@@ -879,29 +881,58 @@ def _zig_graph_packages_round(ctx, records, files, options, ready, lazy_ready):
         targets.append(target)
     if cursor < len(queue):
         fail(ctx["label"]["id"] + ": Zig dependency graph exceeds the package limit of 10000")
-    return {"targets": targets, "pending": pending, "known": {record["identity"]: record for record in seen.values()}}
+    return {"targets": targets, "pending": pending, "unsettled": unsettled, "known": {record["identity"]: record for record in seen.values()}}
 
-def _zig_graph_packages(ctx, records, files, options, ready = None, round = 0):
+def _zig_graph_stable_packages(result):
+    targets = {target["name"]: target for target in result["targets"]}
+    unsettled = dict(result["unsettled"])
+    parents = {}
+    for name, target in targets.items():
+        for dependency in target["deps"]:
+            child = dependency[2:] if dependency.startswith("./") else dependency
+            if child in targets:
+                parents.setdefault(child, []).append(name)
+            elif child.startswith("zig-package-"):
+                unsettled[name] = True
+        for producer in target["dependencies"]["sources"]:
+            if producer.removeprefix("./") in result["pending"]:
+                unsettled[name] = True
+    queue = list(unsettled)
+    for index in range(len(targets)):
+        if index >= len(queue):
+            break
+        for parent in parents.get(queue[index], []):
+            if parent not in unsettled:
+                unsettled[parent] = True
+                queue.append(parent)
+    return [target for target in result["targets"] if target["name"] not in unsettled]
+
+def _zig_graph_packages(ctx, records, files, options, ready = None, round = 0, published = None):
     ready = ready or {}
+    published = dict(published or {})
     result = _zig_graph_packages_round(ctx, records, files, options, ready, {})
     if not result["pending"]:
         result = _zig_graph_packages_round(ctx, records, files, options, ready, result["known"])
         if result["pending"]:
             fail("settled Zig lazy aliases requested new acquisition")
-        return {"targets": result["targets"]}
+        return {"targets": [target for target in result["targets"] if target["name"] not in published]}
     pending = result["pending"]
-    promises = {record["target_name"]: "zig_package" for record in records if not record["source_only"]}
+    stable = [target for target in _zig_graph_stable_packages(result) if target["name"] not in published]
+    for target in stable:
+        published[target["name"]] = True
+    promises = {record["target_name"]: "zig_package" for record in records if not record["source_only"] and record["target_name"] not in published}
     if not promises:
-        return {"targets": pending.values()}
+        return {"targets": stable + pending.values()}
     after = ["./" + name for name in sorted(pending)]
     return {
-        "targets": pending.values(),
+        "targets": stable + pending.values(),
         "deferred": [defer_graph(
             key = "zig-closure-" + ctx["label"]["name"] + "-" + str(round),
             after = after,
+            after_any = True,
             implementation = "zig_expand_package",
             promises = promises,
-            args = {"records": records, "files": files, "options": options, "ready": ready, "round": round + 1, "pending": {name: target["attrs"]["hash"] for name, target in pending.items()}},
+            args = {"records": records, "files": files, "options": options, "ready": ready, "round": round + 1, "published": published, "pending": {name: target["attrs"]["hash"] for name, target in pending.items()}},
             read = {producer: ["build.zig.zon", "build.zig", "**/build.zig.zon", "**/build.zig"] for producer in after},
         )],
     }
@@ -912,6 +943,8 @@ def zig_expand_package(ctx):
     ready = dict(args["ready"])
     for name, pin in args["pending"].items():
         producer = "/".join([part for part in [ctx["label"]["package"], name] if part])
+        if producer not in ctx["inputs"]:
+            continue
         for tree in ctx["inputs"][producer]:
             root = tree["output"]
             if not _ends_with(root, "/zig-pkg/" + pin):
@@ -930,7 +963,7 @@ def zig_expand_package(ctx):
             }
         if name not in ready:
             fail("verified Zig package output is missing for " + pin)
-    return _zig_graph_packages(ctx, args["records"], files, args["options"], ready, args["round"])
+    return _zig_graph_packages(ctx, args["records"], files, args["options"], ready, args["round"], args.get("published"))
 
 def _zig_package_source_impl(ctx):
     pin = ctx["attr"]["hash"]

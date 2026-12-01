@@ -11,7 +11,9 @@ In automatic mode, Struo translates supported instructions into independently
 declared snapshot actions and falls back to BuildKit when required. Explicit
 instruction mode rejects unsupported instructions instead of falling back.
 
-Set `dockerfile` (default `Dockerfile`) and `context` (default `.`). Use
+On an explicit target, set `dockerfile` (default `Dockerfile`) and `context`
+(default `.`), both relative to the target's package. A discovered target uses
+the Dockerfile's directory unless [Compose or Bake declares its context](/guide/graph/containers). Use
 `format` to select `docker` or `oci`, `platform` for the destination, and
 `target` to select a build stage. `build_args`, labels, annotations, and tags
 configure the image. Network, builder, and layer-cache settings control the

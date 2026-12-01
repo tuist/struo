@@ -3,6 +3,7 @@ def _bazel_graph_tool(ctx):
     for key, variable in [("install_base", "STRUO_BAZEL_INSTALL_BASE"), ("bridge", "STRUO_BAZEL_BRIDGE_CLASSPATH"), ("driver", "STRUO_BAZEL_DRIVER"), ("python", "STRUO_BAZEL_PYTHON")]:
         if not tool.get(key):
             tool[key] = host_env(variable) or ""
+    tool["env"] = ctx["attr"].get("native_tool_env", {})
     return tool
 
 def _bazel_require_graph_tool(tool):

@@ -1,0 +1,8 @@
+struo: build cargo_helix_term_bin_hx (rust_binary) cache hit, exit=0
+outputs: binary
+paths:
+  .struo/out/cargo_helix_term_bin_hx/build
+  .struo/out/cargo_helix_term_bin_hx/build-script
+  .struo/out/cargo_helix_term_bin_hx/build-script.stdout
+  .struo/out/cargo_helix_term_bin_hx/build/.struo-build-script-status
+  .struo/out/cargo_helix_term_bin_hx/hx

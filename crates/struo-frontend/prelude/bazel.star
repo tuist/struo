@@ -803,6 +803,7 @@ bazel_workspace = target_kind(
     docs = "Bazel workspace seed. Supplied MODULE.bazel uses experimental Starlark-owned selection and demand-driven native analysis with explicit native_tool configuration. WORKSPACE-only seeds return a structured unsupported diagnostic before native discovery or resolution. Complete toolchain_inputs enable owned spawn caching; native evaluation remains uncached.",
     attrs = [
         attr("native_tool", "map<string,string>", default = "{}", docs = "Pinned Bazel 9.3.3 graph-analysis installation: install_base, bridge, driver and python. Missing tools never fall back to native module selection.", configurable = False),
+        attr("native_tool_env", "map<string,string>", default = "{}", docs = "Explicit native bridge launcher environment. Overrides `env` for the launcher only and is not sent to the Bazel client.", configurable = False),
         attr("native_flags", "list<string>", default = "[]", docs = "Explicit allowlisted native analysis configuration for graph-owned MODULE workspaces.", configurable = False),
         attr("coverage_per_test", "bool", default = "false", docs = "Forward the legacy coverage setting to generated rules. Graph-owned test and coverage execution is unsupported and never invokes native selection.", configurable = False),
         attr("coverage_sources", "list<string>", default = "[]", docs = "Product source globs expected in each generated test rule's coverage universe.", configurable = False),

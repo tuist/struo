@@ -356,16 +356,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
             if batch.len() > 1 {
                 // Restored without a permit: a lost input may need its
                 // producer to run again, which needs capacity of its own.
-                for action in &batch {
-                    let restored = pending_outputs::restore_admitted(
-                        &repair,
-                        state.pending(),
-                        &state.available_inputs,
-                        action,
-                    )
-                    .await?;
-                    pending_outputs::mark_restored(&mut state, &restored);
-                }
+                pending_outputs::restore_batch(&repair, &mut state, &batch).await?;
             }
             for action in &batch {
                 state.outputs.extend(action.outputs.iter().cloned());

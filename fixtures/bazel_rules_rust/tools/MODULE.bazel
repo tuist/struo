@@ -1,0 +1,2 @@
+module(name = "bazel_tools")
+register_toolchains("//tools/test:default_test_toolchain")

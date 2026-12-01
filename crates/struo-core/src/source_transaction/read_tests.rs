@@ -298,6 +298,7 @@ async fn recovery_ignores_removed_external_guard_roots() {
     }
 }
 
+#[cfg(not(target_vendor = "apple"))]
 #[tokio::test]
 async fn non_utf8_external_roots_reject_before_transaction_state() {
     use std::os::unix::ffi::OsStringExt;

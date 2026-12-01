@@ -513,6 +513,9 @@ mod tests {
             package: "apps/tool".to_string(),
             manifests: Vec::new(),
             export_roots: Vec::new(),
+            export_workspace: false,
+            export_manifest_filter: None,
+            export_markers: Vec::new(),
             skipped_dirs: Vec::new(),
         }];
         let issue = Issue::new(&projects, Some("resolver failed: a & b"));

@@ -1,0 +1,192 @@
+diff --git a/crates/struo-cli/src/commands/graph/analysis/scheduler/deferred.rs b/crates/struo-cli/src/commands/graph/analysis/scheduler/deferred.rs
+index 87fd4df5..a42b5b6f 100644
+--- a/crates/struo-cli/src/commands/graph/analysis/scheduler/deferred.rs
++++ b/crates/struo-cli/src/commands/graph/analysis/scheduler/deferred.rs
+@@ -96,11 +96,15 @@ impl BuildScheduler<'_> {
+                     state.record_completion(&id, *outcome)?;
+                 }
+                 Completion::Expanded(target, result, permit, producers) => {
++                    let started = std::time::Instant::now();
+                     state.apply_expansion(&self, &target, result, &producers)?;
++                    let apply_us = started.elapsed().as_micros() as u64;
+                     drop(permit);
++                    let started = std::time::Instant::now();
+                     if let Some(replay) = &self.context.replay {
+                         replay.store(&self.context.workspace, &state.targets);
+                     }
++                    tracing::debug!(target = %target.label.id, request = %target.deferred.as_ref().expect("deferred request").request.key, apply_us, replay_store_us = started.elapsed().as_micros() as u64, "deferred application phases");
+                 }
+             }
+         }
+@@ -232,9 +236,12 @@ impl DeferredState {
+                 ))
+                 .await?;
+             let (result, permit) = tokio::task::spawn_blocking(move || -> Result<_> {
++                let started = std::time::Instant::now();
+                 let mut inputs =
+                     super::deferred_inputs::gather(&workspace, &deferred_target, &outputs)?;
+                 inputs["digests"] = serde_json::to_value(digests)?;
++                let gather_us = started.elapsed().as_micros() as u64;
++                let started = std::time::Instant::now();
+                 let result = super::deferred_cache::evaluate(
+                     &engine,
+                     &memo,
+@@ -242,6 +249,7 @@ impl DeferredState {
+                     &deferred_target,
+                     &inputs,
+                 )?;
++                tracing::debug!(target = %deferred_target.label.id, request = %deferred_target.deferred.as_ref().expect("deferred request").request.key, gather_us, evaluate_us = started.elapsed().as_micros() as u64, "deferred worker phases");
+                 Ok((result, permit))
+             })
+             .await??;
+diff --git a/crates/struo-frontend/prelude/cargo_graph.star b/crates/struo-frontend/prelude/cargo_graph.star
+index 2c85733a..847606ae 100644
+--- a/crates/struo-frontend/prelude/cargo_graph.star
++++ b/crates/struo-frontend/prelude/cargo_graph.star
+@@ -167,7 +167,9 @@ def cargo_graph_metadata(ctx):
+ 
+ def _cargo_graph_solve(args, packages, metadata_available = None):
+     # Registry observation already validates requirements, even for versions never tried by the solver.
++    print("helix-profile:solve-start")
+     answer = _cargo_resolve_manifest_graph(packages, args["roots"], locked = args["locked"], resolver = args["resolver"], host = args["host"], target = args["target"], dev_units = True, incompatible_rust_versions = args["rust_policy"], rustc_version = args["rustc_version"], max_work = 4000000, metadata_available = metadata_available, validated_registry = True)
++    print("helix-profile:solve-end")
+     if answer["status"] not in ["resolved", "needs_metadata"]:
+         fail(answer["diagnostic"]["message"])
+     return answer
+@@ -187,6 +189,7 @@ def _cargo_graph_closure(seeds, edges, budget):
+     fail("Cargo per-consumer lowering exhausted its work budget")
+ 
+ def _cargo_graph_consumer_lowering(args, answer):
++    print("helix-profile:consumer-plan-start")
+     selection = answer["selection"]["packages"]
+     edges = {_cargo_solver_identity(package): [tuple(edge["package"]) for edge in package["dependency_edges"]] for package in selection}
+     parents = {}
+@@ -243,6 +246,7 @@ def _cargo_graph_consumer_lowering(args, answer):
+         build_deps = {name: sorted(_unique(demands)) for name in consumer["promises"]} if demands else {}
+         deferred.append(defer_graph(key = gate, after = sorted(read), read = read, implementation = "cargo_graph_lower", promises = promises, build_deps = build_deps, args = dict(args, acquisitions = acquisitions, emit = [list(identity) for identity in sorted(descendants)], consumer = consumer["name"], gate = gate, ready = consumer.get("ready"), unit_identity = consumer["identity"], demands = build_deps)))
+     deferred.append(defer_graph(key = args["definitions"], after = completed, implementation = "cargo_graph_definitions_complete", promises = {args["definitions"]: "cargo_graph_definitions"}, args = {"definitions": args["definitions"]}))
++    print("helix-profile:consumer-plan-end")
+     return deferred
+ 
+ def _cargo_graph_acquire(args):
+@@ -278,6 +282,7 @@ def _cargo_graph_acquire(args):
+     return {"targets": targets, "deferred": _cargo_graph_consumer_lowering(args, answer)}
+ 
+ def cargo_graph_lower(ctx):
++    print("helix-profile:manifest-lower-start")
+     args = ctx["args"]
+     acquired = {}
+     for acquisition in args["acquisitions"]:
+@@ -299,7 +304,9 @@ def cargo_graph_lower(ctx):
+             package = dict(manifest, source = package["source"], dependencies = package["dependencies"], features = package["features"], checksum = package["checksum"], targets = targets, proc_macro = any(["proc-macro" in target["kind"] for target in targets]), _graph_source_root = output["output"])
+             producers[_cargo_solver_identity(package)] = producer
+         packages.append(package)
++    print("helix-profile:manifest-lower-end")
+     answer = _cargo_graph_solve(args, packages)
++    print("helix-profile:target-lower-start")
+     ids = {_cargo_solver_identity(package): _json_encode(list(_cargo_solver_identity(package))) for package in packages}
+     units = {(tuple(unit["package"]), unit["context"]): unit for unit in answer["units"]}
+     variants = _cargo_host_variants(units, [4000000])
+@@ -333,7 +340,9 @@ def cargo_graph_lower(ctx):
+             if name not in [target["name"] for target in targets]:
+                 fail("Cargo manifest-ready boundary has no selected compile unit")
+             targets.append({"name": args["ready"], "kind": "cargo_compile_unit", "deps": ["./" + name]})
++        print("helix-profile:target-lower-end")
+         return {"targets": targets}
++    print("helix-profile:target-lower-end")
+     return {"targets": emitted["targets"]}
+ 
+ def _cargo_graph_resolver(ctx, publish = False):
+diff --git a/crates/struo-frontend/src/analysis/engine/deferred_graph.rs b/crates/struo-frontend/src/analysis/engine/deferred_graph.rs
+index 768a27ac..5602ff2d 100644
+--- a/crates/struo-frontend/src/analysis/engine/deferred_graph.rs
++++ b/crates/struo-frontend/src/analysis/engine/deferred_graph.rs
+@@ -1,5 +1,18 @@
+ use super::*;
+ 
++struct PhaseLog<'a>(&'a str);
++
++impl starlark::PrintHandler for PhaseLog<'_> {
++    fn println(&self, text: &str) -> starlark::Result<()> {
++        if let Some(phase) = text.strip_prefix("helix-profile:") {
++            tracing::debug!(request = self.0, phase, "deferred callback checkpoint");
++        } else {
++            eprintln!("{text}");
++        }
++        Ok(())
++    }
++}
++
+ #[derive(Debug)]
+ pub struct ExpandedGraph {
+     pub targets: Vec<GraphTarget>,
+@@ -40,7 +53,10 @@ impl AnalysisEngine {
+                     .get(implementation)
+                     .with_context(|| format!("reading graph expander `{implementation}`"))?;
+                 let callback = module.heap().access_owned_frozen_value(&callback);
++                let phase_log = PhaseLog(&expansion.request.key);
+                 let mut eval = Evaluator::new(&module);
++                eval.set_print_handler(&phase_log);
++                let started = std::time::Instant::now();
+                 let mut context = inputs.clone();
+                 context["args"] = expansion.request.args.clone();
+                 context["after"] = serde_json::to_value(&expansion.request.after)?;
+@@ -49,16 +65,23 @@ impl AnalysisEngine {
+                 context["configuration"] = serde_json::to_value(&self.configuration)?;
+                 let callback_context = json_to_value(eval.heap(), &context);
+                 drop(context);
++                let convert_us = started.elapsed().as_micros() as u64;
++                let started = std::time::Instant::now();
+                 let returned = eval
+                     .eval_function(callback, &[callback_context], &[])
+                     .map_err(|error| analysis_failure(target, "deferred", &error.to_string()))?;
++                let callback_us = started.elapsed().as_micros() as u64;
++                let started = std::time::Instant::now();
+                 let raw = value_to_json(returned);
+-                crate::resolution::deferred_output(
++                let output_json_us = started.elapsed().as_micros() as u64;
++                let started = std::time::Instant::now();
++                let result = crate::resolution::deferred_output(
+                     expansion,
+                     raw,
+                     &self.compiled.target_kind_schemas,
+-                )
+-                .map_err(anyhow::Error::new)
++                );
++                tracing::debug!(request = phase_log.0, %implementation, convert_us, callback_us, output_json_us, output_graph_us = started.elapsed().as_micros() as u64, "deferred callback phases");
++                result.map_err(anyhow::Error::new)
+             })
+         });
+         let targets = result?;
+diff --git a/crates/struo-frontend/src/analysis/globals.rs b/crates/struo-frontend/src/analysis/globals.rs
+index 4b561d60..ea0827f0 100644
+--- a/crates/struo-frontend/src/analysis/globals.rs
++++ b/crates/struo-frontend/src/analysis/globals.rs
+@@ -56,7 +56,7 @@ const MAX_HOST_FILE_READ_BYTES: u64 = 16 * 1024 * 1024;
+ /// [`AnalysisStore`] is installed.
+ #[must_use]
+ pub fn globals_for_prelude() -> Globals {
+-    GlobalsBuilder::standard()
++    GlobalsBuilder::extended_by(&[starlark::environment::LibraryExtension::Print])
+         .with(host::host_globals)
+         .with(paths::path_globals)
+         .with(actions::action_globals)
+diff --git a/crates/struo-frontend/src/deferred_graph/payload.rs b/crates/struo-frontend/src/deferred_graph/payload.rs
+index c4242805..bcbd7ada 100644
+--- a/crates/struo-frontend/src/deferred_graph/payload.rs
++++ b/crates/struo-frontend/src/deferred_graph/payload.rs
+@@ -12,12 +12,12 @@ pub(super) fn argument_bytes(value: &serde_json::Value, limit: usize) -> anyhow:
+         match value {
+             serde_json::Value::String(text) => charge(text.len())?,
+             serde_json::Value::Array(values) => {
+-                charge(values.len().saturating_mul(512))?;
++                charge(values.len().saturating_mul(64))?;
+                 pending.extend(values);
+             }
+             serde_json::Value::Object(values) => {
+                 for key in values.keys() {
+-                    charge(512_usize.saturating_add(key.len()))?;
++                    charge(64_usize.saturating_add(key.len()))?;
+                 }
+                 pending.extend(values.values());
+             }

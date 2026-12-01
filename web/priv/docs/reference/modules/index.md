@@ -152,6 +152,23 @@ graph-owned module selection instead of native Bazel selection. Configure
 `driver` and real `python` interpreter. The corresponding
 `STRUO_BAZEL_INSTALL_BASE`, `STRUO_BAZEL_BRIDGE_CLASSPATH`, `STRUO_BAZEL_DRIVER`
 and `STRUO_BAZEL_PYTHON` environment variables fill missing entries.
+The native bridge runs locally with the parent environment cleared. If the
+interpreter needs a library directory to start, declare it explicitly on the
+workspace seed, for example:
+
+```toml
+[target.attrs.native_tool_env]
+LD_LIBRARY_PATH = "/opt/python/3.13/lib"
+```
+
+This map overrides corresponding `env` entries for the bridge launcher only.
+It does not change the Bazel JVM, Bazel's client environment, or the environment
+of owned spawn actions. The JVM uses the declared `env` with a UTF-8 locale
+by default. Install the interpreter, its libraries, the bridge, and the
+pinned Bazel installation on the same host at readable paths. Native evaluation
+is uncached. If an owned spawn also uses these files, declare them separately
+in `toolchain_inputs` for the spawn's cache key.
+
 If a workspace supplies a local `bazel_tools` module, the graph can load
 without the bridge, but native analysis still requires all four settings.
 `native_flags` accepts `--host_platform`, `--platforms`, `--cpu`,
@@ -304,6 +321,11 @@ apple-application-linux`, and the same example is available through MCP.
 See [Build iOS Applications on Linux](/guide/graph/apple/linux) for setup and
 unsupported macOS runtime and resolver workflows.
 
+On macOS, mixed-language `apple_framework` links using `-Xlinker -all_load`
+can omit a redundant `-framework` option when the first framework search
+directory names the exact archive already supplied by a typed dependency.
+If another linker option can change the lookup, Struo leaves the flags intact.
+
 Apple bundle target kinds preserve embedded framework trees, including versioned
 macOS frameworks. Framework signing declares the complete signed tree as its
 output instead of assuming where the signature lives. macOS applications expose
@@ -321,10 +343,15 @@ The `apple-application-macos` starter is available through target-kind example
 discovery. Builds remain ad-hoc signed; Developer ID signing and notarization
 must operate on a private copy outside the cached graph.
 Resource `.bundle` and `.help` directories retain their complete trees, including
-when discovered inside synchronized Xcode groups. Synchronized groups also
-include CSS, HTML, and JavaScript files as bundle resources. Explicit folder
-references preserve their directory names and contents rather than compiling
-source files found inside them.
+when discovered inside synchronized Xcode groups. Ordinary files in synchronized
+groups become bundle resources even if they have an unknown extension or no
+extension. Membership exceptions and excluded or included filename settings
+still apply. Entitlements files do not become resources through implicit
+membership; explicit Resources build-phase entries are unaffected. Explicit
+folder references preserve their directory names and contents rather than
+compiling source files found inside them. The Xcode resolver marks imported
+resource paths as literal (`_literal_resources`); resource globs declared in
+Apple target manifests keep their usual meaning.
 
 Native Xcode build phases receive dependency products in `BUILT_PRODUCTS_DIR`,
 including transitive runtime frameworks and the executable from a package tool
@@ -508,6 +535,41 @@ modify source locks. See the target-kind references for supported declarations,
 repository policy, native evaluation restrictions and verification limits.
 
 ## JavaScript workspace builds
+
+Plain pnpm workspaces are discovered from `pnpm-workspace.yaml` and member
+`package.json` files. Struo exposes nonempty `build` and `test` scripts even
+before installation. Running scripts requires Node.js, pnpm, and a supported
+`pnpm-lock.yaml`, but does not require a checkout-local `node_modules`.
+If `package.json` pins pnpm, that version must already be on `PATH`.
+Same-script workspace dependencies run first, including through members that
+do not define the script. A test does not implicitly run a build.
+
+Declare build products in the workspace's `struo.toml`. Paths are relative to
+the workspace root and keyed by package name. Use `test_builds` for tests that
+read generated products. Use `build_deps` for ordering not implied by package
+dependencies, such as a generated tool shared through the workspace root by
+several sibling packages. `data` adds shared source globs.
+
+```toml
+[[target]]
+name = "pnpm"
+kind = "pnpm_workspace"
+
+[target.attrs.build_outputs]
+library = ["packages/library/dist"]
+
+[target.attrs.test_builds]
+app = ["library__build"]
+```
+
+Struo stages declared products for consumers and restores them from cache in
+the target's output directory, not in the source checkout. Each `test` script
+runs as one suite with cached normalized results and logs. Struo does not
+guess product paths or fall back to uncached script execution. Turborepo, Nx,
+and React Native Builder Bob keep ownership of their workspaces. An explicitly
+declared `javascript_dependencies` target takes precedence over automatic pnpm
+discovery in the same directory. An explicit `pnpm_workspace` can coexist with
+it and uses that target's dependency layouts.
 
 `javascript_dependencies` is an experimental frozen-lock dependency reader.
 Declare it next to the workspace's `package.json` and native lockfile:
@@ -992,6 +1054,23 @@ native = native_project(
   files become empty placeholders. Nested `input_exclude` directories remain
   pruned, symbolic links are not followed, and the export's file limit still
   applies. This does not change native discovery or resolver input gathering.
+- `export_workspace = True` anchors the graph reproduction walk and its
+  `manifests` and `export_roots` at the workspace instead of the package. Use
+  it when a nested project can read build definitions outside its directory.
+  The reproduction includes discovered marker files and empty directories.
+- `export_manifest_filter` optionally names a module function taking the
+  workspace-relative manifest path, source text, list of exported marker
+  paths, and `None` on its first pass over regular files. Returning `None`
+  defers a file to a second pass, which also handles in-workspace links and
+  receives a dictionary of manifest paths and already filtered text. If a link
+  points outside the workspace, its source is `None` and is not read.
+  Returning `None` on that pass leaves an empty placeholder or omits the link.
+  On Unix, a final call passes a list of symbolic link paths in place of the
+  manifest path, with source `None` and the same markers and manifest dictionary.
+  Return a subset of those paths to reproduce link-specific diagnostics using
+  synthetic relative links instead of disclosing their original destinations.
+  Use the filter to retain only graph inputs
+  from manifests that may also contain credentials or unrelated configuration.
 - `on_match = "stop"` keeps the shallowest matching root, which suits native
   workspaces that own nested package manifests. `"descend"` recognizes every
   nested file marker. `"all"` recognizes every matching directory, including
@@ -1011,10 +1090,12 @@ native = native_project(
   Marker files and directories both count. Without a containing marker, the
   invocation directory remains the boundary. Existing `struo.toml` manifests
   take priority. The default is `[]`, preserving ordinary workspace discovery.
-- `claimed_by` lists authored target kinds without a resolver that already
-  describe the project. An authored target of one of these kinds whose `srcs`
-  cover the first marker suppresses the discovered seed. Authored targets whose
-  kind has a resolver claim covered markers without being listed.
+- `claimed_by` lists target kinds that already describe the project. A target
+  of one of these kinds whose sources or resolver inputs cover the first marker
+  suppresses the discovered seed. A native seed in the same package can make
+  this claim regardless of discovery order. Only seeds that survive selection
+  claim other seeds, and cyclic claims are rejected. Authored targets whose kind
+  has a resolver claim covered markers without being listed.
 - `package_claimed_by` lists authored target kinds that own a project in their
   exact package without requiring their sources or resolver inputs to cover its
   marker. This suppresses that package's discovered seed only. Parent, child,
@@ -1644,6 +1725,20 @@ definitions are pending. Only reachable requests execute, after their declared
 producers complete. Independent ready consumers need not wait for unrelated
 metadata producers.
 
+Set `after_any = True` to invoke a shared request once at least one declared
+producer has completed, instead of waiting for all of them. `after` must be
+nonempty. The callback receives a snapshot: `inputs`, `outputs` and `digests`
+contain only producers ready when it was scheduled, while `after` still lists
+every declared producer. Emitted definitions inherit only that snapshot's
+producer provenance and the request's existing definition provenance. The
+callback runs once per key, not once per completion. Forward any unfinished
+promises through a new request whose `after` contains the remaining producers.
+Arrival order must not change the final dependency selection: publish only
+definitions whose constraints are settled. Early callbacks are subject to
+resource admission and the separate partial-snapshot allowance below. Inherited
+provenance can conservatively include producers read by earlier continuations;
+it is not guaranteed to be minimal or independent of completion order.
+
 Optional `build_deps` maps promised local names to committed build-dependency
 references, for example `{"package": ["./selected-library"]}`. Building that
 promise also schedules those dependencies, even before its definition is ready.
@@ -1680,20 +1775,32 @@ keys are relative to that output root; a single-file output uses its basename.
 paths. Empty directories are not entries. Producer namespaces prevent equal
 filenames from overwriting each other. Reads reject symlink roots, escaping
 links and selected nonregular files. Limits are 16 MiB per selected file,
-64 MiB of selected contents, 100,000 filesystem entries and 16 MiB of path
-metadata per callback. Enumeration admits paths before queueing them, and
-callback execution reserves memory for input conversion.
+64 MiB shared by selected contents and retained continuation arguments,
+100,000 filesystem entries and 16 MiB of path metadata per callback. Argument
+accounting includes UTF-8 strings and object keys plus 512 bytes per JSON value,
+so retaining entry lists across rounds cannot bypass the content budget.
+Oversized continuations are rejected before publication. Enumeration admits
+paths before queueing them, and callback execution reserves memory for input
+conversion. These are per-request input limits, not a bound on arbitrary
+callback computation or all argument allocations retained by a session.
 
 A callback returns `{ "targets": [...], "deferred": [...] }`. It cannot change
 owner roots or attributes, declare actions, or run host processes. Return a
 metadata-producing target when more execution is needed. A continuation may
 forward the same typed promises with a new key. Identical completed requests
 reuse their definitions; conflicting same-key requests fail. Each build session
-has a graph budget of 1,024 total expansion requests, counting completed and
-in-flight requests across independent branches and convergence continuations.
-This is not a recursion-depth limit or a per-package allowance. One request may
-fulfill multiple promises. A separate limit permits at most 100,000 graph
-targets. Emitted definitions are validated before publication.
+permits 1,024 full-snapshot requests plus 1,024 partial-snapshot requests. A
+partial snapshot contains fewer producers than the normalized `after` list;
+an empty `after` is full. Once partial capacity is exhausted, requests wait for
+all producers instead of failing solely because early progress is unavailable.
+Charges are taken at scheduling and retained across definition-only passes,
+including cancelled or admission-waiting work, so a session schedules at most
+2,048 callbacks. These are session-wide work limits, not recursion-depth limits
+or per-package allowances. One request may fulfill multiple promises. Arbitrary
+callbacks that branch into additional continuations on partial input can still
+use more full requests than their all-producer equivalent. A separate limit
+permits at most 100,000 graph targets. Emitted definitions are validated before
+publication.
 
 Callback results are memoized against their explicit inputs and observed host
 reads. Reuse revalidates those observations, including file contents and
@@ -2431,7 +2538,9 @@ separate update workflow.
   text. With `capture_errors = True`, it returns `{value, error}`: valid text
   with `error = None`, or `value = None` and a nonempty error for invalid UTF-8.
   Both results record the raw file bytes for replay invalidation. I/O errors
-  and files larger than 16 mebibytes still fail analysis.
+  and files larger than 16 mebibytes still fail analysis by default. With
+  `optional = True`, read failures return `None` (or the error envelope if
+  requested) and prevent reuse of that analysis result.
 - `host_file_mode(path)` returns the POSIX permission bits of a regular host
   file, including special bits, and records its mode for replay. Non-Unix hosts
   and nonregular files fail. It does not capture ownership or ACL contents.
@@ -2461,10 +2570,11 @@ separate update workflow.
 - `_glob_literal(path)` converts a literal path into a glob matching that path
   by escaping `[`, `]`, `*` and `?`. Use it when native file inventories become
   `srcs` patterns; pass the original literal paths to compiler arguments.
-- `glob(patterns, exclude = [], *, symlinks = None, ignore_files = [], ignore_symlinks = False)` expands patterns under the active package,
+- `glob(patterns, exclude = [], *, symlinks = None, ignore_files = [], ignore_symlinks = False, workspace_relative = False)` expands patterns under the active package,
   omits matches selected by package-relative exclude patterns, and returns
-  sorted workspace-relative file paths. Runtime directories named `.struo` are
-  omitted unless a root-package pattern explicitly starts with `.struo/`;
+  sorted workspace-relative file paths. With `workspace_relative = True`, both
+  patterns and exclusions are relative to the workspace root instead. Runtime
+  directories named `.struo` are omitted unless a root-package pattern explicitly starts with `.struo/`;
   adding that pattern does not widen other patterns. The optional keyword-only
   `symlinks = "reject"` rejects selected symbolic links and paths whose
   workspace-relative ancestors are symbolic links, including dangling links
@@ -2481,16 +2591,18 @@ separate update workflow.
   per-clone excludes, so two checkouts agree. Editing one of those files
   invalidates the analysis that used the glob. `ignore_symlinks` additionally
   omits symbolic-link matches rather than returning their logical paths.
-- `walk_files(root, excluded_paths = [], excluded_names = [], include_empty_directories = False)`
+- `walk_files(root, excluded_paths = [], excluded_names = [], include_empty_directories = False, *, workspace_relative = False)`
   walks a package-relative directory and returns sorted workspace-relative file
   and symbolic-link paths. Exact root-relative exclusions and file names prune
   whole trees before traversal. With `include_empty_directories = True`, every
   directory with no remaining entries is returned as well, so a consumer that
   copies the tree keeps it.
-- `walk_symlinks(root, excluded_paths = [], excluded_names = [])` walks a
+- `walk_symlinks(root, excluded_paths = [], excluded_names = [], *, workspace_relative = False)` walks a
   package-relative directory and returns one string per symbolic link, the
   link's workspace path and its target joined by a NUL character. It follows
   no link, so a planner learns every link and destination with one walk.
+  For either walk, `workspace_relative = True` interprets `root` relative to
+  the workspace instead of the active package.
 - `walk_workspace_files(root, excluded_paths = [], excluded_names = [])` walks
   a workspace-relative directory without following symbolic links. Use it
   when a resolver must inspect a path shared by targets in different packages
@@ -2548,9 +2660,11 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
 - `copy_path(source, destination, kind = "executable_file")` copies one file
   and marks the copy executable, for tools whose source file was generated
   without an executable mode.
-- `copy_path(source, destination, kind = "tree", inputs = [])` copies
-  one or more directory contents while preserving their symlink layout. Each
-  source tree is automatically hashed as an input.
+- `copy_path(source, destination, kind = "tree", inputs = [])` replaces
+  the destination with the supplied files and directory contents, preserving
+  symlinks. Each source is automatically hashed as an input. Pass `[]` as the
+  source to produce an empty directory. The destination cannot be the workspace root,
+  and its parent path cannot traverse symlinks inside the workspace.
 - `copy_path(sources, destination, kind = "files", strip_prefix = root)`
   copies a list of files into the `destination` directory as one action. Each
   file lands at its path below `strip_prefix`, and a source outside it fails
@@ -2576,6 +2690,8 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
 - `prepare_path(path, kind = "remove")` and
   `prepare_path(path, kind = "directory")` declare uncached cleanup and
   setup actions for workspace paths.
+- `prepare_path(path, kind = "unlink")` removes a non-directory entry on
+  Linux and Apple hosts without following symlinks in the workspace path.
 - `write_tree_digest(root, output, include_suffixes = [])` writes a
   deterministic digest listing for a workspace tree. The root is
   automatically declared as an input.
@@ -2783,6 +2899,10 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
   `{"value": None, "error": message}` for invalid TOML. The default still fails
   evaluation on invalid TOML. TOML source is limited to 16 MiB, and exceeding
   that limit fails evaluation even with error capture enabled.
+  `yaml_decode(src, capture_errors = True)` returns the same envelope for YAML.
+  `hcl_decode(src)` decodes HCL into Starlark values, returning `None` for invalid
+  HCL. It leaves expressions as interpolation strings rather than evaluating them.
+  HCL source is limited to 16 MiB; exceeding that limit fails evaluation.
   `json_decode(src, trailing_commas = True)` accepts
   trailing commas after values, not missing values. With `capture_errors = True`,
   JSON decoding returns `{"value": decoded, "error": None}` on success and
@@ -3716,7 +3836,8 @@ that needs whole-file execution. The provider records the resolved
 `execution_mode` and any `fallback_reason`, and the `lint` capability reports a
 `whole_file_execution` note naming the reason.
 Native project discovery creates an `image` target for each `Dockerfile`. The
-Dockerfile's directory supplies its build context. Struo uses the selected
+Dockerfile's directory supplies its build context unless a local Compose or
+Bake definition names a different one. Struo uses the selected
 Buildx builder when it supports image-layout exports. When Docker's built-in
 builder is the implicit default, Struo provisions and reuses a dedicated
 container builder for the current Docker endpoint without changing the

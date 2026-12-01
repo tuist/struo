@@ -356,8 +356,8 @@ async fn execute_portable_action(
             .await
         }
         Action::PreparePath { path, mode, .. } => match mode {
-            PreparePathMode::Remove => {
-                remove_path(path, workspace_root, lease).await?;
+            PreparePathMode::Remove | PreparePathMode::Unlink => {
+                prepare_path(path, *mode, workspace_root, lease).await?;
                 Ok(empty_file_action_result())
             }
             PreparePathMode::Directory => {
@@ -866,6 +866,14 @@ pub(crate) async fn prepare_path(
     match mode {
         PreparePathMode::Remove => remove_path(path, workspace_root, lease).await,
         PreparePathMode::Directory => ensure_dir(path, workspace_root, lease).await,
+        PreparePathMode::Unlink => {
+            let root = workspace_root.to_owned();
+            let relative = PathBuf::from(path.as_str());
+            file_step(lease, "unlink_path", path.as_str(), move || {
+                fs::unlink_without_following(&root, &relative)
+            })
+            .await
+        }
     }
 }
 
@@ -1160,12 +1168,32 @@ pub(crate) fn canonicalize_existing_prefix(path: &Path) -> PathBuf {
     }
 }
 
+fn validate_tree_copy_destination(
+    destination: &WorkspacePath,
+    workspace_root: &Path,
+) -> Result<()> {
+    if destination.as_str().is_empty() {
+        return Err(Error::InvalidCopyPath {
+            reason: "tree copy cannot replace the workspace root".to_string(),
+        });
+    }
+    let parent = Path::new(destination.as_str())
+        .parent()
+        .unwrap_or_else(|| Path::new(""));
+    outputs::validate_directory_ancestors(workspace_root, parent).map_err(|error| {
+        Error::InvalidCopyPath {
+            reason: format!("invalid tree copy destination `{destination}`: {error}"),
+        }
+    })
+}
+
 async fn copy_tree(
     sources: &[WorkspacePath],
     destination: &WorkspacePath,
     workspace_root: &Path,
     lease: Option<&ExecutionPermit>,
 ) -> Result<()> {
+    validate_tree_copy_destination(destination, workspace_root)?;
     let source_paths = sources
         .iter()
         .map(|source| source.resolve(workspace_root))

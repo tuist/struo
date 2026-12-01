@@ -1,5 +1,6 @@
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
+use std::ffi::OsString;
 use std::io::{Read, Seek};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitStatus, Stdio};
@@ -234,6 +235,7 @@ pub enum DeclaredCopyPathMode {
 pub enum DeclaredPreparePathMode {
     Remove,
     Directory,
+    Unlink,
 }
 
 /// A single action declared by a target kind impl.
@@ -665,6 +667,7 @@ impl AnalysisStore {
 pub(super) fn observe(observation: Observation) {
     with_store_mut(|store| {
         if let Some(store) = store {
+            store.host_cache.record_receipt_observation(&observation);
             store.observations.record(observation);
         }
     });
@@ -676,6 +679,7 @@ pub(super) fn observe(observation: Observation) {
 pub(super) fn observe_unrecordable() {
     with_store_mut(|store| {
         if let Some(store) = store {
+            store.host_cache.mark_receipt_incomplete();
             store.observations.incomplete = true;
         }
     });
@@ -837,7 +841,9 @@ pub(super) struct HostCache {
     last_tool_failure: Arc<Mutex<Option<HostToolFailure>>>,
     commands: Arc<SingleFlight<CommandKey, String>>,
     environment: Arc<Mutex<BTreeMap<String, Option<String>>>>,
-    paths: Arc<Mutex<BTreeSet<PathBuf>>>,
+    // Filesystem probes distinguish spellings that `Path` equality folds, such as `file/.` and `file`.
+    paths: Arc<Mutex<BTreeSet<OsString>>>,
+    pub(super) receipt_observations: Arc<Mutex<ReceiptHostObservations>>,
     globs: Arc<SingleFlight<GlobKey, Arc<Vec<String>>>>,
     host_file_digests: Arc<SingleFlight<PathBuf, String>>,
     file_digest_cache: Arc<struo_host_tree::TreeDigestCache>,
@@ -865,6 +871,7 @@ impl Clone for HostCache {
             commands: Arc::clone(&self.commands),
             environment: Arc::clone(&self.environment),
             paths: Arc::clone(&self.paths),
+            receipt_observations: Arc::clone(&self.receipt_observations),
             globs: Arc::clone(&self.globs),
             host_file_digests: Arc::clone(&self.host_file_digests),
             file_digest_cache: Arc::clone(&self.file_digest_cache),
@@ -894,6 +901,7 @@ impl HostCache {
             commands: Arc::new(SingleFlight::new()),
             environment: Arc::new(Mutex::new(BTreeMap::new())),
             paths: Arc::new(Mutex::new(BTreeSet::new())),
+            receipt_observations: Arc::default(),
             globs: Arc::new(SingleFlight::new()),
             host_file_digests: Arc::new(SingleFlight::new()),
             file_digest_cache: Arc::new(struo_host_tree::TreeDigestCache::open(
@@ -969,6 +977,61 @@ impl HostCache {
             .clone()
     }
 
+    pub(super) fn retain_host_observations(&mut self, previous: &Self) {
+        self.environment = Arc::clone(&previous.environment);
+        self.paths = Arc::clone(&previous.paths);
+        self.receipt_observations = Arc::clone(&previous.receipt_observations);
+    }
+
+    pub(super) fn require_full_environment(&self) {
+        self.receipt_observations
+            .lock()
+            .expect("receipt observations lock")
+            .full_environment = true;
+    }
+
+    pub(super) fn mark_receipt_incomplete(&self) {
+        self.receipt_observations
+            .lock()
+            .expect("receipt observations lock")
+            .answers
+            .incomplete = true;
+    }
+
+    pub(super) fn record_receipt_observation(&self, observation: &Observation) {
+        match observation {
+            Observation::Command { .. } => {
+                let mut evidence = self
+                    .receipt_observations
+                    .lock()
+                    .expect("receipt observations lock");
+                evidence.full_environment = true;
+                evidence.opaque_command = true;
+            }
+            Observation::EnvironmentDigest { .. } => {
+                self.require_full_environment();
+            }
+            Observation::Env { name, value } => {
+                self.environment
+                    .lock()
+                    .expect("observed environment lock")
+                    .insert(name.clone(), value.clone());
+            }
+            Observation::Which { name, .. } if self.tool_paths.contains_key(name) => {}
+            Observation::ReadDir { .. }
+            | Observation::Which { .. }
+            | Observation::PathExecutable { .. }
+            | Observation::EnvState { .. } => {
+                self.receipt_observations
+                    .lock()
+                    .expect("receipt observations lock")
+                    .answers
+                    .record(observation.clone());
+            }
+            _ => {}
+        }
+    }
+
     pub(super) fn observe_path(&self, path: &Path) {
         let path = if path.is_absolute() {
             path.to_path_buf()
@@ -978,7 +1041,7 @@ impl HostCache {
         self.paths
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .insert(path);
+            .insert(path.into_os_string());
     }
 
     /// Expand a glob through a per-run memo.
@@ -1046,7 +1109,7 @@ impl HostCache {
             .get_or_compute(path.to_path_buf(), hash)
     }
 
-    pub(super) fn observed_paths(&self) -> BTreeSet<PathBuf> {
+    pub(super) fn observed_paths(&self) -> BTreeSet<OsString> {
         self.paths
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
@@ -1294,6 +1357,13 @@ impl HostCache {
             ["--version" | "-version" | "version"] | ["--version", "--verbose"]
         )
     }
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ReceiptHostObservations {
+    pub full_environment: bool,
+    pub opaque_command: bool,
+    pub answers: AnalysisObservations,
 }
 
 pub(super) fn capture_host_command_output(

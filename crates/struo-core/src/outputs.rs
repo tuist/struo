@@ -377,6 +377,14 @@ pub fn existing_output_matches_digest(path: &Path, expected: Digest) -> bool {
     existing_output_matches_digest_owned(path, expected, owner.as_deref())
 }
 
+/// Verify a captured directory without reading content through its symlinks.
+pub fn existing_directory_output_matches_digest(path: &Path, expected: Digest) -> bool {
+    std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
+        && (digest_directory_blob(path, OutputSymlinkMode::Preserve)
+            .is_ok_and(|digest| digest == expected)
+            || digest_atomic_directory_blob(path).is_ok_and(|digest| digest == expected))
+}
+
 fn existing_output_matches_digest_owned(
     path: &Path,
     expected: Digest,

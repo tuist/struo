@@ -1,0 +1,33 @@
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-deferred-build/raw/before
+failed seed 1 struo 4.121 2
+seed cargo n=1, median 27.830, range 27.830–27.830
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-deferred-build/raw/profile
+failed seed 1 struo 147.429 2
+seed cargo n=1, median 18.383, range 18.383–18.383
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-deferred-build/raw/compact
+failed seed 1 struo 45.957 2
+seed cargo n=1, median 35.940, range 35.940–35.940
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-deferred-build/raw/packed
+failed seed 1 struo 109.871 2
+seed cargo n=1, median 19.282, range 19.282–19.282
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-deferred-build/raw/candidate
+failed seed 1 struo 76.905 2
+failed resume 1 struo 44.535 2
+seed cargo n=1, median 25.287, range 25.287–25.287
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-deferred-build/raw/before/seed-1-struo.01a230ae-6e1f-753a-a751-a606352fb348.log.gz no command; last log 4.105s
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-deferred-build/raw/before/seed-1-struo.01a230ae-6e3d-75ce-a768-735dd33d0bec.log.gz no command; last log 0.000s
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-deferred-build/raw/profile/seed-1-struo.01a230b1-5467-735a-83c5-e9ff53498061.log.gz no command; last log 147.373s
+cargo_graph_metadata callback_us 77.020s
+cargo_graph_metadata convert_us 19.707s
+cargo_graph_metadata output_graph_us 8.161s
+cargo_graph_metadata output_json_us 9.671s
+cargo_graph_metadata requests 160
+checkpoint solve 6.198s
+deferred application phases apply_us 7.412s
+deferred application phases replay_store_us 0.000s
+deferred worker phases evaluate_us 119.790s
+deferred worker phases gather_us 1.515s
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-deferred-build/raw/compact/seed-1-struo.01a230b7-595e-7562-a9ee-d102698db331.log.gz no command; last log 45.930s
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-deferred-build/raw/packed/seed-1-struo.01a230ba-eb53-7514-8023-b306817f011c.log.gz first command 87.622s
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-deferred-build/raw/candidate/resume-1-struo.01a230c8-a315-7604-b2b3-884ab3e4d019.log.gz first command 41.200s
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-deferred-build/raw/candidate/seed-1-struo.01a230c7-75d3-75b3-b2bd-f5af15438e02.log.gz first command 61.657s

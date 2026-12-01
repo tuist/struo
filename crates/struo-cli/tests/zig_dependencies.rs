@@ -137,6 +137,154 @@ strip = true
 
 #[test]
 #[ignore = "requires Zig 0.16; run with SPEC_ZIG pointing to the compiler"]
+#[allow(clippy::too_many_lines)]
+fn zig_compiles_a_ready_package_while_its_selected_set_is_still_downloading() {
+    use std::io::{Read, Write};
+    use std::net::TcpListener;
+    use std::time::{Duration, Instant};
+
+    for same_batch in [false, true] {
+        let zig = std::env::var("SPEC_ZIG").expect("set SPEC_ZIG");
+        let origin = tempfile::tempdir().unwrap();
+        let (archive, pin) = package(origin.path(), &zig, "slow",
+        ".{ .name = .mid, .version = \"2.0.0\", .fingerprint = 0x41aef4ce90194c94, .paths = .{ \"build.zig.zon\", \"src\" } }",
+        "pub const value: u32 = 8;\n");
+        let workspace = Workspace::new(&zig, &archive, &pin, "same selected set", None);
+        let root = workspace.root.path();
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let address = listener.local_addr().unwrap();
+        let (fast_archive, fast_pin) = package(origin.path(), &zig, "fast",
+        ".{ .name = .mid, .version = \"2.0.0\", .fingerprint = 0x41aef4ce90194c94, .paths = .{ \"build.zig.zon\", \"src\" } }",
+        "pub const value: u32 = 8;\n");
+        let (parent_archive, parent_pin) = package(origin.path(), &zig, "parent",
+        &format!(".{{ .name = .mid, .version = \"2.0.0\", .fingerprint = 0x41aef4ce90194c94, .paths = .{{ \"build.zig.zon\", \"src\" }}, .dependencies = .{{ .child = .{{ .url = \"http://{address}/slow.tar.gz\", .hash = \"{pin}\" }} }} }}"),
+        "pub const value: u32 = 8;\n");
+        let (slow_url, slow_pin) = if same_batch {
+            (format!("http://{address}/slow.tar.gz"), &pin)
+        } else {
+            (format!("file://{}", parent_archive.display()), &parent_pin)
+        };
+        std::fs::write(
+            root.join("build.zig.zon"),
+            format!(
+                r#".{{ .dependencies = .{{
+        .fast = .{{ .url = "file://{}", .hash = "{fast_pin}" }},
+        .slow = .{{ .url = "{slow_url}", .hash = "{slow_pin}" }},
+    }} }}"#,
+                fast_archive.display(),
+            ),
+        )
+        .unwrap();
+        let mut config = std::fs::read_to_string(root.join("struo.toml")).unwrap();
+        let graph = struo_frontend::load_graph_workspace(root).unwrap();
+        let fast = graph
+            .iter()
+            .find(|target| {
+                target.kind == "zig_package"
+                    && target.label.name.starts_with("zig-package-fast_x45_")
+            })
+            .unwrap();
+        config = config.replace(
+            "deps = [\"dependencies\"]",
+            &format!("deps = [{:?}]", fast.label.id),
+        );
+        config.push_str("\n[[target]]\nname = \"all\"\nkind = \"readiness_group\"\ndeps = [\"tests\", \"dependencies\"]\n");
+        std::fs::write(
+            root.join("struo.toml"),
+            format!("[modules]\npaths = [\"readiness.star\"]\n\n{config}"),
+        )
+        .unwrap();
+        std::fs::write(root.join("readiness.star"), r#"
+def _readiness_group(ctx):
+    return {}
+readiness_group = target_kind(deps = [dep("deps", ["struo_test_info", "zig_dependency_set"])], capabilities = [capability("build", [])], impl = _readiness_group)
+"#).unwrap();
+        std::fs::write(root.join("test.zig"), "const std = @import(\"std\"); test \"ready\" { try std.testing.expectEqual(@as(u32, 8), @import(\"fast\").value); }\n").unwrap();
+        let binary = root.join(".struo/out/tests/tests");
+        let body = std::fs::read(archive).unwrap();
+        let server = std::thread::spawn(move || {
+            let deadline = Instant::now() + Duration::from_secs(30);
+            let mut stream = loop {
+                match listener.accept() {
+                    Ok((stream, _)) => break stream,
+                    Err(error)
+                        if error.kind() == std::io::ErrorKind::WouldBlock
+                            && Instant::now() < deadline =>
+                    {
+                        std::thread::sleep(Duration::from_millis(10));
+                    }
+                    Err(error) => panic!("slow acquisition never connected: {error}"),
+                }
+            };
+            stream
+                .set_read_timeout(Some(Duration::from_secs(5)))
+                .unwrap();
+            let mut request = [0; 4096];
+            assert!(stream.read(&mut request).unwrap() > 0);
+            while !binary.is_file() && Instant::now() < deadline {
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            let ready = binary.is_file();
+            if ready {
+                write!(
+                stream,
+                "HTTP/1.1 200 OK\r\nContent-Type: application/gzip\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+                body.len()
+            )
+            .unwrap();
+                stream.write_all(&body).unwrap();
+            } else {
+                stream
+                .write_all(
+                    b"HTTP/1.1 503 Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+                )
+                .unwrap();
+            }
+            ready
+        });
+        let output = Command::new(env!("CARGO_BIN_EXE_struo"))
+            .arg("-C")
+            .arg(root)
+            .args(["--format", "json", "build", "all"])
+            .env("HOME", workspace.home.path())
+            .env("XDG_CACHE_HOME", workspace.home.path().join("cache"))
+            .env("XDG_STATE_HOME", workspace.home.path().join("state"))
+            .env("STRUO_CHANGE_TRACKER", "0")
+            .env("STRUO_CACHE_PROVIDER", "local")
+            .output()
+            .unwrap();
+        assert!(
+            server.join().unwrap(),
+            "fast compilation waited for its unrelated sibling: {}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        succeeds(output);
+        succeeds(workspace.test(None));
+        let replayed = succeeds(
+            Command::new(env!("CARGO_BIN_EXE_struo"))
+                .arg("-C")
+                .arg(root)
+                .args(["--format", "json", "query", "targets"])
+                .env("HOME", workspace.home.path())
+                .env("XDG_CACHE_HOME", workspace.home.path().join("cache"))
+                .env("XDG_STATE_HOME", workspace.home.path().join("state"))
+                .env("STRUO_CHANGE_TRACKER", "0")
+                .env("STRUO_CACHE_PROVIDER", "local")
+                .output()
+                .unwrap(),
+        );
+        let replayed: serde_json::Value = serde_json::from_str(&replayed).unwrap();
+        assert!(replayed
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|target| target["id"] == fast.label.id));
+    }
+}
+
+#[test]
+#[ignore = "requires Zig 0.16; run with SPEC_ZIG pointing to the compiler"]
 fn zig_updates_propose_native_pins_without_mutating_sources_or_reusing_stale_metadata() {
     use sha2::{Digest, Sha256};
 

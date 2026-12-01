@@ -16,8 +16,8 @@ to continue graph-owned selection.
 
 | Attribute | Type | Default | Description |
 | --- | --- | --- | --- |
-| `module_path` | string | required | Acquisition module path, which may differ from the logical path after replacement |
-| `version` | string | `""` | Exact acquisition version; empty for a local replacement |
+| `module_path` | string | required | Bare acquisition module path, without an `@` selector. It may differ from the logical path after replacement. |
+| `version` | string | `""` | Canonical exact version matching the module path, including exact pseudoversions and explicit `+incompatible` versions; empty for a local replacement. Branch names, version ranges, and queries such as `latest` are rejected before acquisition. |
 | `local` | string | `""` | Workspace-relative local replacement directory |
 | `checksums` | list&lt;string&gt; | `[]` | Native checksum records for the requested version and its manifest |
 | `source_checksum` | bool | `false` | Acquire the source as well as its manifest to obtain authenticated source/checksum metadata for a proposal |

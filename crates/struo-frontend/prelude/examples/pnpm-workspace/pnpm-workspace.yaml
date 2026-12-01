@@ -1,0 +1,3 @@
+packages:
+  - 'packages/{consumer,provider,relay,skip-*}'
+  - '!packages/skip-*'

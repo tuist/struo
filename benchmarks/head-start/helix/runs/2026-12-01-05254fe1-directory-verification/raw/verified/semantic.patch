@@ -1,0 +1,13 @@
+diff --git a/helix-term/src/main.rs b/helix-term/src/main.rs
+index bd3782ca..1ea5bf2a 100644
+--- a/helix-term/src/main.rs
++++ b/helix-term/src/main.rs
+@@ -74,7 +74,7 @@ async fn main_impl() -> Result<i32> {
+     }
+ 
+     if args.display_version {
+-        println!("helix {}", VERSION_AND_GIT_HASH);
++        println!("helix-benchmark {}", VERSION_AND_GIT_HASH);
+         std::process::exit(0);
+     }
+ 

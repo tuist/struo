@@ -1,10 +1,5 @@
-cc_library(
-    name = "support",
-    srcs = ["support.cc"],
-)
+load(":compatibility.bzl", "compat_copy", "compat_test")
 
-cc_test(
-    name = "support_test",
-    srcs = ["support_test.cc"],
-    deps = [":support"],
-)
+platform(name = "host")
+compat_copy(name = "support", src = "support.cc")
+compat_test(name = "support_test")

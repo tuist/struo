@@ -25,10 +25,14 @@ import {LiveSocket} from "phoenix_live_view"
 import {hooks as colocatedHooks} from "phoenix-colocated/struo_site"
 import topbar from "../vendor/topbar"
 import {setupCodeCopy} from "../docs/shared/hooks/code-copy.js"
+import {setupCacheCalculator} from "./cache_calculator.js"
 import {setupCacheDemo} from "./cache_demo/index.js"
+import {setupGuideGlobe} from "./guide_globe.js"
+import {setupGuideShelf} from "./guide_shelf.js"
 import {setupHeroCrt} from "./hero_crt/index.js"
 import {setupLanguageKeys} from "./language_keys.js"
 import {setupMobileMenu} from "./mobile_menu.js"
+import {initPageviews} from "./pageviews.js"
 import {setupPromptCard} from "./prompt_card.js"
 
 const csrfToken = document.querySelector("meta[name='csrf-token']").getAttribute("content")
@@ -54,6 +58,7 @@ window.addEventListener("pageshow", event => {
 
 // connect if there are any LiveViews on the page
 liveSocket.connect()
+initPageviews()
 
 // expose liveSocket on window for web console debug logs and latency simulation:
 // >> liveSocket.enableDebug()
@@ -64,6 +69,9 @@ window.liveSocket = liveSocket
 setupCodeCopy(document)
 setupHeroCrt(document)
 setupCacheDemo(document)
+setupCacheCalculator(document)
+setupGuideGlobe(document)
+setupGuideShelf(document)
 setupLanguageKeys(document)
 setupMobileMenu(document)
 setupPromptCard(document)

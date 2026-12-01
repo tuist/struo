@@ -68,6 +68,10 @@ Application-extension dependencies are copied into the host application's
 `PlugIns` directory, or `Contents/PlugIns` on macOS, before host signing.
 The extension's `info_plist` supplies its `NSExtension` metadata.
 
+An iOS application can list direct watchOS app dependencies in
+`watch_applications` to copy their complete bundles into `Watch` before host
+signing. Declaring a watchOS app only in `deps` builds it without embedding it.
+
 Linux builds use Swift, xtool's Darwin SDK, and `rcodesign`. iOS device builds
 use ARM64 even on x86_64 Linux hosts. Ad-hoc signed output must be re-signed
 before installation on a physical device; use [development
@@ -117,7 +121,7 @@ import inference and should not be authored manually.
 | `weak_sdk_frameworks` | list&lt;string&gt; | no | `[]` | Apple software development kit frameworks linked weakly |
 | `sdk_dylibs` | list&lt;string&gt; | no | `[]` | Apple software development kit dynamic libraries linked by name |
 | `linkopts` | list&lt;string&gt; | no | `[]` | Extra linker flags |
-| `swift_flags` | list&lt;string&gt; | no | `[]` | Extra Swift compiler flags |
+| `swift_flags` | list&lt;string&gt; | no | `[]` | Extra Swift compiler flags. On macOS, use `-enable-batch-mode` to batch Swift compilation. `-disable-batch-mode` and whole-module optimization retain Swift's normal precedence. Struo does not generate a batch output map when you supply your own map, a response file, or `-save-temps`. |
 | `clang_flags` | list&lt;string&gt; | no | `[]` | Extra Clang compiler flags for C, C++, Objective-C, and Objective-C++ sources |
 | `per_source_clang_flags` | map&lt;string,string&gt; | no | `{}` | JSON-encoded Clang compiler flag lists keyed by source path |
 | `per_source_language` | map&lt;string,string&gt; | no | `{}` | Clang language (`c`, `objective-c`, `c++`, or `objective-c++`) keyed by source path, overriding the language the file extension implies. Xcode adapters use this for files whose explicit file type differs from their extension |
@@ -131,6 +135,7 @@ import inference and should not be authored manually.
 | `prefix_header` | string | no |  | Prefix header included before every C-family source |
 | `prebuild_actions` | list&lt;string&gt; | no | `[]` | Adapter-owned serialized build preparation actions that run before compilation. Records may opt into caching when they declare complete inputs and outputs; always-run records remain uncached |
 | `application_extension` | bool | no | `false` | Build an `.appex` bundle entered through `NSExtensionMain` and compiled against the app-extension-safe interface |
+| `watch_applications` | list&lt;string&gt; | no | `[]` | Direct watchOS app dependencies to embed in the iOS application's `Watch` directory |
 | `app_icon` | string | no |  | Asset catalog app-icon set name compiled into the application icon |
 | `accent_color` | string | no |  | Asset catalog color set name used as the application's global accent color |
 | `asset_symbols` | bool | no | `true` | Generate Swift asset symbols for the application's asset catalogs |
@@ -154,6 +159,7 @@ for mapped build settings and file-list variables.
 | Edge | Accepts | Description |
 | --- | --- | --- |
 | `deps` | `apple_linkable`, `apple_framework`, `apple_resource`, `apple_application`, `apple_swift_plugin`, `native_linkable`, `apple_generated_files` | Libraries, frameworks, resources, application extensions, native linkables, compiler plugins, or generated package files consumed by the app |
+| `build_tools` | `apple_executable` | Host executables built before the app without being linked into it |
 
 Transitive library resource bundles are embedded at the application root on
 iOS and in `Contents/Resources` on macOS.

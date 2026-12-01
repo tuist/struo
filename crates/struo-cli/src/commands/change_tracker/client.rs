@@ -7,7 +7,7 @@ use std::time::Duration;
 use struo_cas::Digest;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
 use tokio::net::UnixStream;
-use tokio::time::sleep;
+use tokio::time::{sleep, Instant};
 
 use super::protocol::{Request, Response};
 use super::{ChangePosition, ChangeSnapshot};
@@ -100,55 +100,68 @@ async fn snapshot_with(
     // waits for it, so a host whose change notification service is unhealthy
     // pays the wait forever and accumulates processes; with one, the cost is
     // a single slow build per cooldown window.
-    if let Some(remaining) = startup_cooldown_remaining(socket) {
-        tracing::debug!(
-            ?remaining,
-            "skipping filesystem change tracker startup after a recent failure"
-        );
-        // Only the in-process flag. Rewriting the marker would reset its
-        // timestamp, so a workspace built more often than the cooldown window
-        // would push the window forward forever and never retry the tracker
-        // even after the watch service recovered.
-        STARTUP_FAILED.store(true, Ordering::Relaxed);
+    if skip_during_startup_cooldown(socket) {
         return None;
     }
-    if let Err(error) = spawn_tracker(workspace, socket) {
-        tracing::debug!(%error, "failed to start filesystem change tracker");
-        record_startup_failure(socket);
-        return None;
-    }
-    let mut last_error = None;
-    for _ in 0..50 {
-        match request(socket, outputs, since, command).await {
+    let mut launcher = match spawn_tracker(workspace, socket) {
+        Ok(launcher) => launcher,
+        Err(error) => {
+            tracing::debug!(%error, "failed to start filesystem change tracker");
+            record_startup_failure(socket);
+            return None;
+        }
+    };
+    // The daemon does not publish its socket until after watch registration.
+    // Give it the full registration budget plus time to initialize the process.
+    let startup_budget =
+        super::server::watch_registration_timeout().saturating_add(Duration::from_secs(3));
+    let started = Instant::now();
+    loop {
+        // Check before connecting so an exiting launcher cannot make us miss
+        // a socket already published by another tracker for this workspace.
+        let status = launcher.try_wait();
+        let error = match request(socket, outputs, since, command).await {
             Ok(snapshot) => {
                 clear_startup_failure(socket);
                 return Some(snapshot);
             }
-            // Keep polling only while the daemon is not accepting
-            // connections yet, since that is the only state a retry can
-            // clear. Any other outcome means the daemon answered, or its
-            // own bounded barrier wait elapsed; re-issuing a full barrier
-            // would multiply that per-request timeout by the remaining
-            // iterations and stall the build for minutes. Fall back to
-            // full validation instead.
-            Err(error) if error.is_unreachable() => last_error = Some(error),
+            Err(error) if error.is_unreachable() => error,
+            // Reaching the socket ends startup, even if the request fails.
+            // Retrying would multiply the separate barrier wait.
             Err(error) => {
-                last_error = Some(error);
+                tracing::debug!(%error, "filesystem change tracker snapshot failed; falling back to full validation");
+                // Do not relaunch during this build, but do not leave a
+                // cooldown marker for a tracker that did become reachable.
+                STARTUP_FAILED.store(true, Ordering::Relaxed);
+                return None;
+            }
+        };
+        match status {
+            Ok(Some(status)) if !status.success() => {
+                tracing::debug!(%status, "filesystem change tracker launcher exited before the tracker became ready");
                 break;
             }
+            Err(error) => {
+                tracing::debug!(%error, "could not check filesystem change tracker launcher status");
+                break;
+            }
+            // Our launcher may have yielded to a different owner. Keep
+            // waiting unless another client reports that startup failed.
+            Ok(Some(_)) if skip_during_startup_cooldown(socket) => return None,
+            Ok(_) => {}
         }
-        sleep(Duration::from_millis(10)).await;
-    }
-    if let Some(error) = last_error {
-        tracing::debug!(%error, "filesystem change tracker did not become ready");
-    } else {
-        tracing::debug!("filesystem change tracker did not become ready");
+        let remaining = startup_budget.saturating_sub(started.elapsed());
+        if remaining.is_zero() {
+            tracing::debug!(%error, ?startup_budget, "filesystem change tracker did not become ready");
+            break;
+        }
+        sleep(remaining.min(Duration::from_millis(10))).await;
     }
     record_startup_failure(socket);
     None
 }
 
-/// Whether starting the tracker already failed in this process.
+/// Whether to skip another startup attempt in this process.
 static STARTUP_FAILED: AtomicBool = AtomicBool::new(false);
 
 /// How long to leave the tracker alone after a startup attempt failed.
@@ -177,11 +190,37 @@ fn startup_cooldown_remaining(socket: &Path) -> Option<Duration> {
     STARTUP_COOLDOWN.checked_sub(elapsed)
 }
 
+fn skip_during_startup_cooldown(socket: &Path) -> bool {
+    let Some(remaining) = startup_cooldown_remaining(socket) else {
+        return false;
+    };
+    tracing::debug!(
+        ?remaining,
+        "skipping filesystem change tracker startup after a recent failure"
+    );
+    // Rewriting the marker would extend the shared cooldown.
+    STARTUP_FAILED.store(true, Ordering::Relaxed);
+    true
+}
+
 fn record_startup_failure(socket: &Path) {
     STARTUP_FAILED.store(true, Ordering::Relaxed);
     let path = startup_cooldown_path(socket);
     if let Some(parent) = path.parent() {
         let _ = std::fs::create_dir_all(parent);
+    }
+    let Ok(lock) = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(socket.with_extension("startup-failed.lock"))
+    else {
+        return;
+    };
+    // Keep this inode stable so concurrent publishers serialize expiration and writes.
+    if lock.try_lock().is_err() || startup_cooldown_remaining(socket).is_some() {
+        return;
     }
     // The marker's timestamp is the whole payload, so an empty file is
     // enough and a failure to write it only costs the next invocation a
@@ -288,9 +327,9 @@ async fn request(
     response.snapshot.ok_or(SnapshotError::Empty)
 }
 
-fn spawn_tracker(workspace: &Path, socket: &Path) -> std::io::Result<()> {
+fn spawn_tracker(workspace: &Path, socket: &Path) -> std::io::Result<tokio::process::Child> {
     let launcher = tracker_launcher(socket)?;
-    std::process::Command::new(launcher)
+    tokio::process::Command::new(launcher)
         .arg("-C")
         .arg(workspace)
         .arg("__change-tracker")
@@ -298,7 +337,6 @@ fn spawn_tracker(workspace: &Path, socket: &Path) -> std::io::Result<()> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .spawn()
-        .map(|_| ())
 }
 
 /// Return a private copy of the running executable to launch the long-lived
@@ -319,7 +357,8 @@ pub(super) fn private_launcher(directory: &Path) -> std::io::Result<PathBuf> {
     // Content-address the copy by a cheap fingerprint of the executable so a
     // new `struo` build lands at a new path instead of overwriting a copy a
     // running daemon still holds open.
-    let launcher = directory.join(format!("tracker-{}", launcher_fingerprint(&exe)));
+    // The fallback socket shares a parent with old binaries, not a launcher key.
+    let launcher = directory.join(format!("tracker-v2-{}", launcher_fingerprint(&exe)));
     if launcher.exists() {
         return Ok(launcher);
     }
@@ -370,13 +409,19 @@ mod tests {
     fn launcher_is_a_private_copy_under_the_runtime_directory() {
         let directory = tempfile::TempDir::new().unwrap();
         let socket = directory.path().join("tracker.sock");
+        let exe = std::env::current_exe().unwrap();
+        let legacy = directory
+            .path()
+            .join(format!("tracker-{}", launcher_fingerprint(&exe)));
+        std::fs::write(&legacy, b"old executable").unwrap();
         let launcher = tracker_launcher(&socket).unwrap();
 
         // The daemon must launch from a copy under the runtime directory, not
         // from the running executable, so the user-facing binary is never held
         // open (which would fail an in-place overwrite with ETXTBSY on Linux).
         assert_eq!(launcher.parent(), Some(directory.path()));
-        assert_ne!(launcher, std::env::current_exe().unwrap());
+        assert_ne!(launcher, exe);
+        assert_ne!(launcher, legacy);
         assert!(launcher.is_file());
         assert_ne!(
             std::fs::metadata(&launcher).unwrap().permissions().mode() & 0o111,

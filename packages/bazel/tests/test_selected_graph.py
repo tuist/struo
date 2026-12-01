@@ -391,6 +391,31 @@ class SelectedGraphTest(unittest.TestCase):
                        + "); import driver; " + bootstrap + "; driver.main()", str(request), destination]
         return subprocess.run(command, capture_output=True, timeout=30)
 
+    def test_driver_does_not_pass_launcher_environment_to_java(self):
+        import io
+
+        result = self.invoke_driver("query", bootstrap=(
+            "import os; os.environ['JDK_JAVA_OPTIONS'] = '--invalid-launcher-only-option'; "
+            "run = driver.run; driver.run = lambda r,d: run(dict(r, client_env={"
+            "'JDK_JAVA_OPTIONS': '-Dstruo.declared=true'}),d)"))
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        self.assertEqual(json.loads(result.stderr)["status"], "complete")
+        with zipfile.ZipFile(io.BytesIO(result.stdout)) as archive:
+            self.assertIn(b"Picked up JDK_JAVA_OPTIONS: -Dstruo.declared=true", archive.read("stderr.txt"))
+
+    @unittest.skipUnless(sys.platform == "darwin", "macOS JVM home lookup")
+    def test_driver_gives_java_a_private_home_without_a_declared_home(self):
+        import io
+
+        result = self.invoke_driver("query", bootstrap=(
+            "import os; os.environ['HOME'] = '/launcher-only-home'; "
+            "run = driver.run; driver.run = lambda r,d: run(dict(r, client_env={"
+            "'JDK_JAVA_OPTIONS': '-XshowSettings:properties'}),d)"))
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        with zipfile.ZipFile(io.BytesIO(result.stdout)) as archive:
+            self.assertRegex(archive.read("stderr.txt"),
+                             rb"(?m)^    java\.library\.path = /[^\n]*/struo-bazel-[^/\n]+/Library/Java/Extensions$")
+
     def test_aquery_reports_configured_outputs_for_the_requested_alias(self):
         import io
 
@@ -486,6 +511,42 @@ class SelectedGraphTest(unittest.TestCase):
             self.assertEqual(set(archive.namelist()), {"outcome.json", "stdout.txt", "stderr.txt"})
         self.assertEqual(json.loads(result.stderr), outcome)
         self.assertFalse((self.root / "output").exists())
+
+    def test_aquery_publishes_roots_in_the_native_runfiles_manifest_encoding(self):
+        import io
+        import shutil
+        from unittest.mock import patch
+
+        fixture = Path(__file__).resolve().parents[3] / "fixtures/bazel_rules_rust"
+        for name in ("BUILD.bazel", "compatibility.bzl", "support.cc"):
+            shutil.copyfile(fixture / name, self.root / name)
+        shutil.copytree(fixture / "tools", self.root / "tools")
+        for name in ("test-setup.sh", "generate-xml.sh", "dummy.sh", "collect_coverage.sh"):
+            shutil.copyfile(self.install / "embedded_tools/tools/test" / name, self.root / "tools/tools/test" / name)
+        self.graph["modules"] = [
+            dict(self.graph["modules"][0], deps={"bazel_tools": "bazel_tools@"}),
+            {"key": "bazel_tools@", "name": "bazel_tools", "version": "", "repo_name": "bazel_tools",
+             "canonical_name": "bazel_tools", "deps": {}},
+        ]
+        self.graph["repositories"] = {"bazel_tools": {"state": "ready", "root": "tools", "producer": "tools"}}
+        scratch = self.root / "café"
+        scratch.mkdir()
+        with patch.dict(os.environ, TMPDIR=str(scratch)):
+            result = self.invoke_driver("aquery", "deps(//:support_test)", flags=(
+                "--output=jsonproto", "--include_file_write_contents", "--host_platform=//:host", "--platforms=//:host",
+            ))
+        self.assertEqual(result.returncode, 0, result.stderr.decode())
+        with zipfile.ZipFile(io.BytesIO(result.stdout)) as archive:
+            outcome = json.loads(archive.read("outcome.json"))
+            self.assertEqual(outcome["status"], "complete", archive.read("stderr.txt").decode())
+            graph = json.loads(archive.read("stdout.txt"))
+        manifest, = [action["fileContents"] for action in graph["actions"]
+                     if action["mnemonic"] == "SourceSymlinkManifest"]
+        roots = outcome["analysis_paths"]
+        self.assertEqual(roots["workspace"], os.fsencode(self.root.resolve()).decode("latin-1"))
+        self.assertTrue(roots["output_base"].startswith(os.fsencode(scratch.resolve()).decode("latin-1") + "/"))
+        self.assertEqual(roots["execution_root"], roots["output_base"] + "/execroot/_main")
+        self.assertIn(roots["execution_root"] + "/bazel-out/", manifest)
 
     def test_driver_preserves_native_failure_and_demand_without_a_successful_analysis(self):
         import io
@@ -684,7 +745,7 @@ class SelectedGraphTest(unittest.TestCase):
                         expected = RuntimeError if interruption == "reader_failure" else driver.Cancelled
                         with patch.object(driver.subprocess, "Popen", spawn), patch.object(driver.threading.Thread, "start", start):
                             with self.assertRaises(expected):
-                                driver.capture([sys.executable, "-c", "import time; time.sleep(30)"], self.root, self.root)
+                                driver.capture([sys.executable, "-c", "import time; time.sleep(30)"], self.root, self.root, {})
                         for child in children:
                             self.assertIsNotNone(child.poll(), "interrupted startup left the native process alive")
                         self.assertIs(signal.getsignal(signal.SIGTERM), cancel)

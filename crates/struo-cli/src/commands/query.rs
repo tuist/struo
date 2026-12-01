@@ -98,7 +98,14 @@ pub async fn targets(workspace: &Path, output: Output, kind: Option<&str>) -> Re
 }
 
 pub(crate) fn ensure_graph_resolved(graph: &[struo_frontend::GraphTarget]) -> Result<()> {
-    if let Some(diagnostic) = graph.iter().flat_map(|target| &target.diagnostics).next() {
+    if let Some(diagnostic) = graph
+        .iter()
+        .filter(|target| {
+            target.attrs.get("_optional_resolution") != Some(&struo_frontend::AttrValue::Bool(true))
+        })
+        .flat_map(|target| &target.diagnostics)
+        .next()
+    {
         return Err(struo_frontend::analysis::AnalysisFailure {
             diagnostic: diagnostic.clone(),
         }

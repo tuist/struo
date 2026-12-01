@@ -1,0 +1,10 @@
+[[target]]
+name = "pnpm"
+kind = "pnpm_workspace"
+
+[target.attrs.build_outputs]
+consumer = ["packages/consumer/out.txt"]
+provider = ["packages/provider/out.txt", "packages/provider/cli.cjs"]
+
+[target.attrs.test_builds]
+consumer = ["provider__build"]

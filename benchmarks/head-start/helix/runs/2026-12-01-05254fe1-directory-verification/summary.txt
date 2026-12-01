@@ -1,0 +1,48 @@
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-directory-verification/raw/verified
+seed cargo n=1, median 19.752, range 19.752–19.752
+seed struo n=1, median 70.269, range 70.269–70.269
+semantic cargo n=1, median 1.812, range 1.812–1.812
+semantic-repeat cargo n=1, median 0.074, range 0.074–0.074
+semantic struo n=1, median 32.347, range 32.347–32.347
+semantic-repeat struo n=1, median 0.009, range 0.009–0.009
+revert struo n=1, median 35.699, range 35.699–35.699
+revert-repeat struo n=1, median 0.008, range 0.008–0.008
+revert cargo n=1, median 1.811, range 1.811–1.811
+revert-repeat cargo n=1, median 0.078, range 0.078–0.078
+no-op cargo n=20, median 0.080, p95 0.089, range 0.072–0.090
+no-op struo n=20, median 14.496, p95 32.030, range 0.007–32.319
+leaf cargo n=20, median 2.200, p95 3.549, range 1.882–3.745
+leaf-repeat cargo n=20, median 0.089, p95 0.127, range 0.081–0.139
+leaf struo n=20, median 39.173, p95 58.006, range 34.303–63.437
+leaf-repeat struo n=20, median 0.010, p95 0.020, range 0.008–0.022
+core cargo n=20, median 3.816, p95 4.270, range 3.076–4.320
+core-repeat cargo n=20, median 0.107, p95 0.120, range 0.087–0.123
+core struo n=20, median 44.463, p95 54.962, range 34.706–57.291
+core-repeat struo n=20, median 0.011, p95 0.016, range 0.009–0.020
+no-op struo first n=10, median 0.007, range 0.007–0.010
+no-op struo after Cargo n=10, median 30.038, range 28.981–32.319
+seed paired Struo/Cargo n=1, median 3.558, range 3.558–3.558
+semantic paired Struo/Cargo n=1, median 17.852, range 17.852–17.852
+semantic-repeat paired Struo/Cargo n=1, median 0.122, range 0.122–0.122
+revert paired Struo/Cargo n=1, median 19.712, range 19.712–19.712
+revert-repeat paired Struo/Cargo n=1, median 0.103, range 0.103–0.103
+no-op paired Struo/Cargo n=20, median 168.551, p95 408.230, range 0.086–414.346
+leaf paired Struo/Cargo n=20, median 17.976, p95 20.797, range 13.961–24.505
+leaf-repeat paired Struo/Cargo n=20, median 0.110, p95 0.170, range 0.083–0.262
+core paired Struo/Cargo n=20, median 11.292, p95 14.927, range 9.287–15.013
+core-repeat paired Struo/Cargo n=20, median 0.104, p95 0.154, range 0.092–0.202
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-directory-verification/raw/verified/seed-1-struo.01a230fa-a06c-76ec-bb8a-f0e1038b45f0.log.gz first command 44.927s (338 commands; no receipt decision logged)
+  deferred admission: 267 grants, 0 ms summed wait; a lease was held for 21.761s of the window
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-directory-verification/raw/verified/seed-1-struo.01a230fa-a089-70a9-84cd-fafab3f67925.log.gz no command; last log 0.001s (0 commands; no receipt decision logged)
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-directory-verification/raw/verified/semantic-1-struo.01a230fb-bb16-7412-aa51-337191653331.log.gz first command 31.285s (3 commands; source change)
+  deferred admission: 281 grants, 0 ms summed wait; a lease was held for 27.701s of the window
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-directory-verification/raw/verified/semantic-repeat-1-struo.01a230fc-39a2-7028-a81b-47ec148dd4ad.log.gz no command; last log 0.004s (0 commands; reused unchanged build receipt)
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-directory-verification/raw/verified/revert-2-struo.01a230fc-39bb-7663-9701-63ab34ff5e97.log.gz no command; last log 35.674s (0 commands; source change)
+  deferred admission: 281 grants, 0 ms summed wait; a lease was held for 31.268s of the window
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-directory-verification/raw/verified/no-op-1-struo.01a230fc-cd83-7714-a509-7a59c8eeaee3.log.gz no command; last log 29.845s (0 commands; source change)
+  deferred admission: 281 grants, 0 ms summed wait; a lease was held for 26.393s of the window
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-directory-verification/raw/verified/no-op-2-struo.01a230fd-425b-73ab-bd87-6a50b134800b.log.gz no command; last log 0.004s (0 commands; reused unchanged build receipt)
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-directory-verification/raw/verified/leaf-1-struo.01a23101-7f74-758d-b451-22767fd4c134.log.gz first command 36.898s (4 commands; source change)
+  deferred admission: 281 grants, 0 ms summed wait; a lease was held for 33.109s of the window
+benchmarks/head-start/helix/runs/2026-12-01-05254fe1-directory-verification/raw/verified/core-1-struo.01a2310f-56f7-77e6-bc8b-cb91f66fa018.log.gz first command 41.483s (2 commands; source change)
+  deferred admission: 281 grants, 0 ms summed wait; a lease was held for 37.418s of the window

@@ -455,14 +455,17 @@ impl SourceDigestCache {
                         || described.fingerprint.unsettled.is_some(),
                 )
             });
-        if matches || (!unsettled && !verify_changed) || described.tree.is_some() {
+        if matches || (!verify_changed && (!unsettled || described.tree.is_some())) {
             return matches;
         }
-        // Outputs are recorded the moment they are written, so their
-        // descriptions start out unable to vouch for them. Check the bytes
-        // instead, and record a description that can once they settle.
-        let verified =
-            struo_core::existing_output_matches_digest(&workspace.join(relative), expected);
+        let path = workspace.join(relative);
+        // A separately declared child invalidates the parent's description
+        // even when the directory's captured contents are unchanged.
+        let verified = if described.tree.is_some() {
+            struo_core::existing_directory_output_matches_digest(&path, expected)
+        } else {
+            struo_core::existing_output_matches_digest(&path, expected)
+        };
         if verified {
             self.record_output(workspace, relative, expected);
         }

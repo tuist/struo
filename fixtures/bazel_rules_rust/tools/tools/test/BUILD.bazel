@@ -1,0 +1,19 @@
+load(":toolchain.bzl", "test_toolchain")
+
+package(default_visibility = ["//visibility:public"])
+
+toolchain_type(name = "default_test_toolchain_type")
+test_toolchain(name = "implementation")
+toolchain(
+    name = "default_test_toolchain",
+    toolchain = ":implementation",
+    toolchain_type = ":default_test_toolchain_type",
+)
+
+filegroup(name = "runtime", srcs = ["test-setup.sh"])
+filegroup(name = "test_setup", srcs = ["test-setup.sh"])
+filegroup(name = "test_xml_generator", srcs = ["generate-xml.sh"])
+filegroup(name = "test_wrapper", srcs = ["dummy.sh"])
+filegroup(name = "xml_writer", srcs = ["dummy.sh"])
+filegroup(name = "collect_coverage", srcs = ["collect_coverage.sh"])
+filegroup(name = "coverage_support", srcs = ["collect_coverage.sh"])

@@ -551,13 +551,43 @@ fn replayed_host_reads_remain_visible_to_build_receipts() {
             &UnchangedWorkspace::Unknown,
         ));
         assert!(
-            engine.observed_host_paths().contains(&path),
+            engine.observed_host_paths().contains(path.as_os_str()),
             "replay omitted host path for {expression}"
         );
         if expression.contains("is_within") {
-            assert!(engine.observed_host_paths().contains(external.path()));
+            assert!(engine
+                .observed_host_paths()
+                .contains(external.path().as_os_str()));
         }
     }
+}
+
+#[test]
+fn host_observations_keep_distinct_path_spellings() {
+    let workspace = TempDir::new().unwrap();
+    let file = workspace.path().join("entry");
+    std::fs::write(&file, "payload").unwrap();
+    let directory_probe = file.join(".");
+    let source = format!(
+        "exists = host_path_exists({})\ncontent = host_file_read({})",
+        serde_json::to_string(directory_probe.to_str().unwrap()).unwrap(),
+        serde_json::to_string(file.to_str().unwrap()).unwrap(),
+    );
+    let (store, ()) = with_active_store(store_for(workspace.path(), ""), || run(&source).unwrap());
+    let paths = store.host_cache.observed_paths();
+    assert!(paths.contains(directory_probe.as_os_str()));
+    assert!(paths.contains(file.as_os_str()));
+
+    let engine = AnalysisEngine::from_source("").unwrap();
+    assert!(engine.observations_hold(
+        workspace.path(),
+        &store.observations,
+        CommandPolicy::Rerun,
+        &UnchangedWorkspace::Unknown,
+    ));
+    let paths = engine.observed_host_paths();
+    assert!(paths.contains(directory_probe.as_os_str()));
+    assert!(paths.contains(file.as_os_str()));
 }
 
 #[test]
@@ -845,7 +875,7 @@ fn host_path_canonicalize_uses_filesystem_order_and_revalidates_aliases() {
         CommandPolicy::Rerun,
         &UnchangedWorkspace::Unknown
     ));
-    assert!(engine.observed_host_paths().contains(&path));
+    assert!(engine.observed_host_paths().contains(path.as_os_str()));
     let (_, same) = with_active_store(store_for(workspace.path(), ""), || {
         eval_string(&format!(
             "value = host_path_canonicalize({:?})",
@@ -2750,7 +2780,7 @@ fn glob_observes_canonical_target_when_symlinked_ancestor_escapes_workspace() {
         store
             .host_cache
             .observed_paths()
-            .contains(&canonical_external),
+            .contains(canonical_external.as_os_str()),
         "canonical path outside the workspace should be observed for change tracking; observed = {:?}",
         store.host_cache.observed_paths()
     );

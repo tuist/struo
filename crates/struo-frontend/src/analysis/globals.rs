@@ -34,9 +34,11 @@ mod paths;
 mod test_actions;
 mod xml;
 
-pub(super) use observation::validate_observations;
-pub use observation::{expansion_could_differ, StaleObservation, UnchangedWorkspace};
+pub use observation::{
+    expansion_could_differ, receipt_observation_holds, StaleObservation, UnchangedWorkspace,
+};
 use observation::{observe_absent_link_target, observe_host_path, observed_which};
+pub(super) use observation::{observe_recorded_paths, validate_observations};
 
 #[cfg(test)]
 pub(super) use expansion::{expand_globs, walk_package_files};
@@ -173,6 +175,9 @@ fn git_checkouts(repositories: &[super::repository::Checkout], cache_root: &str)
     }
     let git = observed_which("git", "host_git_checkout")?
         .context("host_git_checkout requires git on PATH")?;
+    observe(Observation::EnvironmentDigest {
+        sha256: inherited_environment_sha256(),
+    });
     super::repository::checkout_many(&git, repositories, Path::new(cache_root), &resources)?;
     for repository in repositories {
         let head = repository.path.join(".git/HEAD");
@@ -285,9 +290,6 @@ fn unpack_copy_sources(source: Value<'_>, mode: &DeclaredCopyPathMode) -> Result
                 "`copy_path` with kind `file` or `executable_file` requires exactly one source"
             ))
         }
-        DeclaredCopyPathMode::Tree if sources.is_empty() => Err(anyhow!(
-            "`copy_path` with kind `tree` requires at least one source"
-        )),
         DeclaredCopyPathMode::Files { .. } if sources.is_empty() => Err(anyhow!(
             "`copy_path` with kind `files` requires at least one source"
         )),
@@ -299,8 +301,9 @@ fn parse_prepare_path_mode(kind: &str) -> Result<DeclaredPreparePathMode> {
     match kind {
         "remove" => Ok(DeclaredPreparePathMode::Remove),
         "directory" => Ok(DeclaredPreparePathMode::Directory),
+        "unlink" => Ok(DeclaredPreparePathMode::Unlink),
         other => Err(anyhow!(
-            "expected `kind` to be `remove` or `directory`, got `{other}`"
+            "expected `kind` to be `remove`, `directory`, or `unlink`, got `{other}`"
         )),
     }
 }
@@ -753,6 +756,7 @@ mod observation_completeness_tests {
         "git_acquire",
         "glob_components",
         "glob_matches",
+        "hcl_decode",
         "host_with_lock",
         "json_decode",
         "link_path",

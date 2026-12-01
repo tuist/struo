@@ -382,6 +382,7 @@ pub(super) fn operation_to_action(
             mode: match mode {
                 DeclaredPreparePathMode::Remove => PreparePathMode::Remove,
                 DeclaredPreparePathMode::Directory => PreparePathMode::Directory,
+                DeclaredPreparePathMode::Unlink => PreparePathMode::Unlink,
             },
             input_digest: Some(input_digest),
         },

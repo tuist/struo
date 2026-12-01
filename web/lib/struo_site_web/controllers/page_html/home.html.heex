@@ -109,6 +109,33 @@
     </div>
   </section>
 
+  <section data-part="productivity" aria-labelledby="productivity-title">
+    <h2 id="productivity-title">You might not need more compute</h2>
+    <p data-part="section-copy">
+      Agents write code faster than most teams can build and test it. Our field guide covers
+      what to try before you buy bigger runners.
+    </p>
+    <Noora.Button.button label="Learn more" variant="secondary" href={~p"/productivity"} />
+    <div data-part="productivity-book">
+      <a href={~p"/productivity"} data-part="guide-book">
+        <span data-part="guide-book-number">A field guide</span>
+        <span data-part="guide-book-title">Productivity guide</span>
+        <svg viewBox="0 0 100 64" aria-hidden="true" data-part="guide-book-art">
+          <line x1="4" x2="96" y1="60" y2="60" />
+          <rect
+            :for={{height, index} <- Enum.with_index([52, 40, 30, 18, 10, 6])}
+            x={8 + index * 15}
+            y={60 - height}
+            width="9"
+            height={height}
+            data-tone="fill"
+          />
+        </svg>
+        <span data-part="guide-book-number">Eight guidelines</span>
+      </a>
+    </div>
+  </section>
+
   <section data-part="gaps" aria-labelledby="gaps-title">
     <h2 id="gaps-title">Help us find the gaps</h2>
     <p data-part="section-copy">

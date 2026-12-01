@@ -25,8 +25,8 @@ Struo supports two ways to build an image, and they combine:
 ### Build an existing Dockerfile
 
 Struo discovers a target named `image` in each directory containing a
-`Dockerfile`. The Dockerfile's directory is the build context, including the
-files referenced by `COPY`. From the directory containing the `Dockerfile`:
+`Dockerfile`. By default, the Dockerfile's directory is the build context,
+including the files referenced by `COPY`. From that directory:
 
 ```sh
 struo build image
@@ -42,15 +42,27 @@ struo build server/image
 Struo also discovers the lowercase spelling `dockerfile`. When both default
 names exist in one directory, `Dockerfile` wins. Each `Dockerfile.<name>` and
 `<name>.Dockerfile` is discovered too, including lowercase `dockerfile` in
-either form, as a target named `<name>_image`. Its directory is the build
-context, so a monorepo that keeps one Dockerfile per app at the root builds each
-app with the root as the context, as `docker build -f Dockerfile.web .` does.
-A `Dockerfile.web.dockerignore` beside it applies to that image only, ahead of
-the directory's `.dockerignore`:
+either form, as a target named `<name>_image`. A `Dockerfile.web.dockerignore`
+beside the Dockerfile takes precedence over `.dockerignore` at the context root:
 
 ```sh
 struo build web_image
 ```
+
+If a Compose or Bake file in the workspace names the Dockerfile with a
+local build context, Struo uses that context. The context is relative to the
+Compose or Bake file's directory, and the Dockerfile path is relative to the
+context. Struo reads literal paths in Compose and in `docker-bake.hcl` and
+`docker-bake.json`, including Bake overrides in the same directory. It does not
+evaluate variables, expand matrices, resolve inherited Bake targets, or import
+other build options. Without a matching declaration, Struo uses the Dockerfile's
+directory. Use an explicit target if declarations disagree or the context is
+supplied dynamically or only on the command line.
+
+Use a context path that does not traverse symbolic links. Graph reproduction
+refuses to export effective ignore rules that link outside the workspace. It
+does not recreate ordinary symbolic links inside the context, so a build that
+copies those links may not replay exactly.
 
 `struo query targets` lists the discovered target names. A bare `struo build`
 does not select Dockerfile images; pass the target name.

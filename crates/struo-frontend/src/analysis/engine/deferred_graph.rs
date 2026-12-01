@@ -47,9 +47,10 @@ impl AnalysisEngine {
                 context["label"] = serde_json::to_value(&expansion.owner)?;
                 context["execution"] = serde_json::to_value(&self.options.execution)?;
                 context["configuration"] = serde_json::to_value(&self.configuration)?;
-                let context = json_to_value(eval.heap(), &context);
+                let callback_context = json_to_value(eval.heap(), &context);
+                drop(context);
                 let returned = eval
-                    .eval_function(callback, &[context], &[])
+                    .eval_function(callback, &[callback_context], &[])
                     .map_err(|error| analysis_failure(target, "deferred", &error.to_string()))?;
                 let raw = value_to_json(returned);
                 crate::resolution::deferred_output(

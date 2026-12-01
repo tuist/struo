@@ -299,6 +299,39 @@ async fn changed_outputs_do_not_reuse_the_recorded_digest() {
     assert!(!cache.verify_output(workspace.path(), relative, expected));
 }
 
+#[tokio::test]
+async fn verifies_directory_outputs_with_separately_declared_children() {
+    let workspace = tempfile::tempdir().unwrap();
+    let directory = ".struo/out/build";
+    let child = ".struo/out/build/status";
+    std::fs::create_dir_all(workspace.path().join(directory)).unwrap();
+    std::fs::write(workspace.path().join(child), "0").unwrap();
+    let provider =
+        struo_cas::CacheProvider::Local(struo_cas::Cas::open(workspace.path().join("cache")));
+    let outputs = struo_core::capture_outputs_admitted(
+        &[directory, child].map(|path| struo_core::WorkspacePath::try_from(path).unwrap()),
+        workspace.path(),
+        &provider,
+        struo_core::OutputSymlinkMode::default(),
+        None,
+    )
+    .await
+    .unwrap();
+    let expected = outputs[directory];
+    let result = struo_cas::ActionResult {
+        exit_code: 0,
+        stdout: None,
+        stderr: None,
+        outputs,
+    };
+    let cache = SourceDigestCache::open(workspace.path());
+    cache.record_outputs(&result, workspace.path());
+    assert!(cache.verify_output(workspace.path(), directory, expected));
+
+    std::fs::write(workspace.path().join(child), "1").unwrap();
+    assert!(!cache.verify_output(workspace.path(), directory, expected));
+}
+
 #[cfg(target_os = "linux")]
 #[test]
 fn changed_directory_outputs_do_not_hash_external_symlink_targets() {
@@ -326,6 +359,7 @@ fn changed_directory_outputs_do_not_hash_external_symlink_targets() {
     let mut events = std::fs::File::from(descriptor);
 
     assert!(!cache.output_matches(workspace.path(), relative, expected));
+    assert!(!cache.verify_output(workspace.path(), relative, expected));
     assert_eq!(
         events.read(&mut [0_u8; 4096]).unwrap_err().kind(),
         std::io::ErrorKind::WouldBlock

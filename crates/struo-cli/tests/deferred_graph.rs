@@ -982,6 +982,129 @@ fn a_promised_consumer_compiles_while_an_unrelated_resolution_is_blocked() {
 }
 
 #[test]
+fn a_shared_expansion_releases_ready_consumers_before_its_remaining_producers() {
+    let module = MODULE
+        .replace(
+            r#"defer_graph(key = "fast", after = ["./fast-metadata"], implementation = "expand", promises = {"fast": "compiled"}, args = {"name": "fast"}),"#,
+            r#"defer_graph(key = "batch-0", after = ["./fast-metadata", "./slow-metadata"], after_any = True, implementation = "expand_ready", promises = {"fast": "compiled", "slow": "compiled"}, args = {"pending": {"fast": "fast-metadata", "slow": "slow-metadata"}, "round": 0}),"#,
+        )
+        .replace(
+            r#"defer_graph(key = "slow", after = ["./slow-metadata"], implementation = "expand", promises = {"slow": "compiled"}, args = {"name": "slow"}),"#,
+            "",
+        );
+    let module = format!(
+        r#"{module}
+def expand_ready(ctx):
+    targets = []
+    pending = {{}}
+    for name, producer in ctx["args"]["pending"].items():
+        if producer in ctx["inputs"]:
+            targets.append({{"name": name, "kind": "compiled", "deps": ["./" + producer], "attrs": {{"value": name}}}})
+        else:
+            pending[name] = producer
+    deferred = []
+    if pending:
+        round = ctx["args"]["round"] + 1
+        deferred.append(defer_graph(key = "batch-" + str(round), after = ["./" + producer for producer in pending.values()], after_any = True, implementation = "expand_ready", promises = {{name: "compiled" for name in pending}}, args = {{"pending": pending, "round": round}}))
+    return {{"targets": targets, "deferred": deferred}}
+"#
+    );
+    for reversed in [false, true] {
+        let module = if reversed {
+            module
+                .replace("fast", "SWAP")
+                .replace("slow", "fast")
+                .replace("SWAP", "slow")
+        } else {
+            module.clone()
+        };
+        let ready = if reversed { "slow" } else { "fast" };
+        let expected = if reversed { "slow,fast" } else { "fast,slow" };
+        let workspace = Workspace::new(&module);
+        let output = workspace.invoke(&["build", "app", "--graph-inventory"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(workspace.text(".struo/out/app/result.txt"), expected);
+        let record: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        let target = record["graph_inventory"]["targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|target| target["id"] == ready)
+            .unwrap();
+        assert_eq!(
+            target["deps"],
+            serde_json::json!([format!("{ready}-metadata")])
+        );
+        succeeds(workspace.invoke(&["build", "app"]));
+        assert_eq!(workspace.text(".struo/out/app/result.txt"), expected);
+    }
+
+    let workspace = Workspace::new(&module.replace("after_any = True, ", ""));
+    assert!(!workspace.invoke(&["build", "app"]).status.success());
+    assert!(!workspace.root.path().join("fast-compiled").exists());
+
+    let workspace = Workspace::new(&module.replace(
+        r#"after = ["./fast-metadata", "./slow-metadata"], after_any = True"#,
+        "after = [], after_any = True",
+    ));
+    let output = workspace.invoke(&["build", "app"]);
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr)
+        .contains("after_any requires at least one producer"));
+}
+
+#[test]
+fn an_early_finalized_consumer_invalidates_cached_metadata_and_remains_affected() {
+    let module = MODULE
+        .replace(r#"{"name": "fast-metadata", "kind": "metadata", "attrs""#, r#"{"name": "fast-metadata", "kind": "metadata", "srcs": ["left.json"], "attrs""#)
+        .replace(r#"write_path(out, "fast")"#, r#"copy_path("left.json", out)"#)
+        .replace("test -f fast-compiled", "test -f .struo/out/fast/compiled.txt")
+        .replace("cacheable = False", "cacheable = True")
+        .replace(r#"capability("build", ["default"])], impl = _compile"#, r#"capability("build", ["default"]), capability("test", ["default"])], impl = _compile"#)
+        .replace(
+            r#"defer_graph(key = "fast", after = ["./fast-metadata"], implementation = "expand", promises = {"fast": "compiled"}, args = {"name": "fast"}),"#,
+            r#"defer_graph(key = "batch", after = ["./fast-metadata", "./slow-metadata"], after_any = True, implementation = "expand_early", promises = {"fast": "compiled", "slow": "compiled"}, read = {"./fast-metadata": ["manifest.txt"]}),"#,
+        )
+        .replace(r#"defer_graph(key = "slow", after = ["./slow-metadata"], implementation = "expand", promises = {"slow": "compiled"}, args = {"name": "slow"}),"#, "");
+    let module = format!(
+        r#"{module}
+def expand_early(ctx):
+    if "fast-metadata" not in ctx["inputs"]:
+        return {{"deferred": [defer_graph(key = "wait-fast", after = ["./fast-metadata"], implementation = "expand_early", promises = {{"fast": "compiled", "slow": "compiled"}}, read = {{"./fast-metadata": ["manifest.txt"]}})]}}
+    value = ",".join(sorted(json_decode(ctx["inputs"]["fast-metadata"][0]["files"]["manifest.txt"])))
+    return {{"targets": [{{"name": "fast", "kind": "compiled", "attrs": {{"value": value}}}}], "deferred": [defer_graph(key = "remaining", after = ["./slow-metadata"], implementation = "expand", promises = {{"slow": "compiled"}}, args = {{"name": "slow"}})]}}
+"#
+    );
+    let workspace = Workspace::new(&module);
+    for (metadata, expected) in [
+        (r#"["gamma","alpha"]"#, "alpha,gamma,slow"),
+        (r#"["gamma","alpha"]"#, "alpha,gamma,slow"),
+        (r#"["changed"]"#, "changed,slow"),
+    ] {
+        std::fs::write(workspace.root.path().join("left.json"), metadata).unwrap();
+        succeeds(workspace.invoke(&["build", "app"]));
+        assert_eq!(workspace.text(".struo/out/app/result.txt"), expected);
+        let output = workspace.invoke(&["query", "affected-tests", "--changed-path", "left.json"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let affected: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        assert!(affected
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|test| test["id"] == "fast"));
+        std::fs::remove_dir_all(workspace.root.path().join(".struo/out")).unwrap();
+    }
+}
+
+#[test]
 fn recursive_discovery_converges_diamond_requests_before_compilation() {
     let workspace = Workspace::new(CONVERGENCE);
     succeeds(workspace.invoke(&["build", "app"]));
@@ -1247,46 +1370,92 @@ fn settled_definitions_replay_without_running_metadata_actions() {
         "capability(\"run\", [\"default\"])",
         "capability(\"run\", [\"default\"]), capability(\"test\", [\"default\"])",
     );
-    let workspace = Workspace::new(&module);
-    succeeds(workspace.invoke(&["--memory-limit", "1100MiB", "build", "app"]));
-    std::fs::remove_dir_all(workspace.root.path().join(".struo/out")).unwrap();
-    let queries = [
-        vec!["query", "targets"],
-        vec!["query", "tests"],
-        vec!["query", "affected-tests", "--changed-path", "left.json"],
-        vec!["query", "test-plan"],
-        vec!["query", "MATCH (t:Target) RETURN t.id"],
-        vec!["query", "target", "shared"],
-        vec!["query", "capabilities", "shared"],
-        vec!["query", "graph-fingerprint"],
-    ];
-    for args in &queries {
-        let output = workspace.invoke(args);
-        assert!(
-            output.status.success(),
-            "args={args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
+    for partial in [false, true] {
+        let module = if partial {
+            format!(r#"{}
+def converge_ready(ctx):
+    if not ctx["args"].get("features") and sorted(ctx["inputs"].keys()) != ["left"]:
+        fail("the first replay snapshot must be partial")
+    features = dict(ctx["args"].get("features", {{}}))
+    for trees in ctx["inputs"].values():
+        for tree in trees:
+            for feature in json_decode(tree["files"]["record.json"]):
+                features[feature] = True
+    pending = [producer for producer in ctx["after"] if producer not in ctx["inputs"]]
+    if pending:
+        return {{"deferred": [defer_graph(key = "remaining", after = pending, after_any = True, implementation = "converge_ready", promises = {{"shared": "product"}}, args = {{"features": features}}, read = {{producer: ["record.json"] for producer in pending}})]}}
+    return {{"targets": [{{"name": "shared", "kind": "product", "deps": ctx["after"], "attrs": {{"value": ",".join(sorted(features.keys()))}}}}]}}
+"#, module
+                .replace(r#"after = ["./right", "./left"], implementation = "converge""#, r#"after = ["./right", "./left"], after_any = True, implementation = "converge_ready""#)
+                .replace(r#"{"name": "right", "kind": "record", "srcs""#, r#"{"name": "right", "kind": "record", "deps": ["./left"], "srcs""#)
+                .replace("record = target_kind(attrs =", "record = target_kind(deps = [dep(\"deps\", [\"metadata\"])], attrs ="))
+        } else {
+            module.clone()
+        };
+        let workspace = Workspace::new(&module);
+        succeeds(workspace.invoke(&["--memory-limit", "1100MiB", "build", "app"]));
+        assert_eq!(
+            workspace.text(".struo/out/app/result.txt"),
+            "alpha,beta,gamma"
         );
-        let text = String::from_utf8(output.stdout).unwrap();
-        assert!(text.contains("shared"), "args={args:?}: {text}");
+        std::fs::remove_dir_all(workspace.root.path().join(".struo/out")).unwrap();
+        let queries = [
+            vec!["query", "targets"],
+            vec!["query", "tests"],
+            vec!["query", "affected-tests", "--changed-path", "left.json"],
+            vec!["query", "test-plan"],
+            vec!["query", "MATCH (t:Target) RETURN t.id"],
+            vec!["query", "target", "shared"],
+            vec!["query", "capabilities", "shared"],
+            vec!["query", "graph-fingerprint"],
+        ];
+        for args in &queries {
+            let output = workspace.invoke(args);
+            assert!(
+                output.status.success(),
+                "args={args:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            let text = String::from_utf8(output.stdout).unwrap();
+            assert!(text.contains("shared"), "args={args:?}: {text}");
+            assert!(
+                !workspace.root.path().join(".struo/out").exists(),
+                "read-only query restored metadata outputs: {args:?}"
+            );
+        }
+        std::fs::write(workspace.root.path().join("left.json"), "[\"changed\"]").unwrap();
+        for args in &queries {
+            let output = workspace.invoke(args);
+            assert!(!output.status.success(), "stale replay accepted: {args:?}");
+            assert!(
+                String::from_utf8_lossy(&output.stderr).contains("deferred graph"),
+                "args={args:?}: {}",
+                String::from_utf8_lossy(&output.stderr)
+            );
+            assert!(
+                !workspace.root.path().join(".struo/out").exists(),
+                "read-only query executed stale metadata producers: {args:?}"
+            );
+        }
+        std::fs::write(
+            workspace.root.path().join("left.json"),
+            "[\"gamma\",\"alpha\"]",
+        )
+        .unwrap();
+        succeeds(workspace.invoke(&["build", "app"]));
+        std::fs::remove_dir_all(workspace.root.path().join(".struo/out")).unwrap();
+        std::fs::write(
+            workspace.root.path().join("right.json"),
+            "[\"changed-right\"]",
+        )
+        .unwrap();
+        let output = workspace.invoke(&["query", "target", "shared"]);
         assert!(
-            !workspace.root.path().join(".struo/out").exists(),
-            "read-only query restored metadata outputs: {args:?}"
+            !output.status.success(),
+            "the second producer's stale evidence replayed"
         );
-    }
-    std::fs::write(workspace.root.path().join("left.json"), "[\"changed\"]").unwrap();
-    for args in &queries {
-        let output = workspace.invoke(args);
-        assert!(!output.status.success(), "stale replay accepted: {args:?}");
-        assert!(
-            String::from_utf8_lossy(&output.stderr).contains("deferred graph"),
-            "args={args:?}: {}",
-            String::from_utf8_lossy(&output.stderr)
-        );
-        assert!(
-            !workspace.root.path().join(".struo/out").exists(),
-            "read-only query executed stale metadata producers: {args:?}"
-        );
+        assert!(String::from_utf8_lossy(&output.stderr).contains("deferred graph"));
+        assert!(!workspace.root.path().join(".struo/out").exists());
     }
 }
 

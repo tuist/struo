@@ -23,7 +23,8 @@ def _bazel_native_discovery(state):
     stage = state["prefix"] + str(state["round"])
     files = ["outcome.json", "stdout.txt"] + (["configured-outputs.json"] if state.get("lower") else [])
     return {"targets": [{"name": stage, "kind": "bazel_module_metadata", "deps": state["ready"], "srcs": sorted(state["files"].values()), "attrs": {
-        "_phase": "native", "_native_tool": state["tool"], "_native_request": state["request"],
+        "_phase": "native", "_native_tool": {key: value for key, value in state["tool"].items() if key != "env"},
+        "_native_tool_env": state["tool"].get("env", {}), "_native_request": state["request"],
         "_native_files": state["files"], "_native_trees": state["trees"],
     }}], "deferred": [defer_graph(
         key = stage + "_complete", after = ["./" + stage],
@@ -167,13 +168,15 @@ def _bazel_native_stage_impl(ctx):
     }))
     archive = declare_output("result.zip")
     receipt = declare_output("receipt.json")
+    launch_env = dict(operation.get("env", {}))
+    launch_env.update(attrs.get("_native_tool_env", {}))
     run_action(
         argv = [tool["python"], tool["driver"], workspace_root() + "/" + request, "-"],
         inputs = [workspace, selected, request], outputs = [archive, receipt],
         stdout = archive, stderr = receipt,
         sandbox = "read-only-workspace", network = "deny",
         cacheable = False, inherit_parent_env = False,
-        env = operation.get("env", {}),
+        env = launch_env,
         resources = {"memory_bytes": 768 * 1024 * 1024, "cpu_slots": 2},
         identifier = ctx["label"]["id"] + ":native",
     )

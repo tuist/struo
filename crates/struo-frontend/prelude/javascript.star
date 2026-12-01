@@ -32,7 +32,7 @@ def _javascript_node(ctx):
         fail(ctx["label"]["id"] + ": Node.js executable `" + requested + "` was not found")
     return resolved
 
-def _javascript_stage_project(ctx, dependency, files):
+def _javascript_stage_project(ctx, dependency, files, prepare_bins = True):
     files = _unique((dependency.get("javascript_sources") or []) + files)
     stage = ctx["build_dir"] + "/project"
     copy_path(
@@ -71,14 +71,23 @@ def _javascript_stage_project(ctx, dependency, files):
             identifier = ctx["label"]["id"] + ":stage:" + relative,
             source_files = _action_source_files([source]),
         )
+    if prepare_bins:
+        _javascript_prepare_workspace_bins(ctx, dependency, stage)
+    return stage
+
+def _javascript_prepare_workspace_bins(ctx, dependency, stage, products = []):
     bins = dependency.get("javascript_workspace_bins") or []
     if bins:
         node = _javascript_node(ctx)
+        bins = [file for file in bins if not any([file == product or file.startswith(product + "/") for product in products])]
+    if bins:
         run_action(
             argv = [node, "-e", '''const fs = require('fs'), path = require('path');
 const root = fs.realpathSync(process.argv[1]);
 for (const file of process.argv.slice(2)) {
-  const target = fs.realpathSync(path.join(root, file));
+  const staged = path.join(root, file);
+  if (!fs.existsSync(staged)) throw Error('Missing staged workspace bin: ' + file + '. Declare its build product and list the producing build as a prerequisite.');
+  const target = fs.realpathSync(staged);
   if (!target.startsWith(root + path.sep)) throw Error('Workspace bin escapes staged project: ' + file);
   fs.chmodSync(target, 0o755);
 }''', execution_path(stage)] + bins,
@@ -87,7 +96,6 @@ for (const file of process.argv.slice(2)) {
             toolchain_identity = "struo.javascript.workspace-bins.v1\x00" + node + "\x00" + host_command([node, "--version"]).strip(),
             identifier = ctx["label"]["id"] + ":workspace-bins",
         )
-    return stage
 
 def _javascript_build_runner_source():
     return """const { spawnSync } = require('node:child_process');
@@ -113,7 +121,26 @@ if (result.signal) process.kill(process.pid, result.signal);
 process.exitCode = result.status ?? 1;
 """
 
-def _javascript_build_impl(ctx):
+def _javascript_suite_info(ctx, suite, files, command = None):
+    target = ctx["label"]["id"]
+    test_dir = _test_output_dir(ctx)
+    return {
+        "label_id": target, "target_kind": suite + "_test", "affected_inputs": files,
+        "test_info": {
+            "schema": "struo.test_info.v1", "target": target,
+            "runner": {"type": suite, "display_name": suite, "metadata": {"unit": "suite"}},
+            "command": command or {"argv": [suite, "run", "test"], "env": {}, "cwd": ctx["label"]["package"] or "."},
+            "outputs": {"results": test_dir + "/test_results.json", "logs": [test_dir + "/" + suite + ".log"], "native_results": [], "coverage": []},
+            "listing": {"supported": False, "strategy": "unsupported"},
+            "filtering": {"case_filtering": "unsupported"},
+            "sharding": {"supported": False, "granularity": "target"},
+            "retries": {"supported": False, "default_attempts": 1},
+            "execution": {"cacheable": True, "run_from_workspace_root": True},
+            "labels": [], "metadata": {},
+        },
+    }
+
+def _javascript_build_impl(ctx, suite = "", target_kind = "javascript_build", pnpm_manifest = None):
     dependencies = [dep for dep in ctx["deps"] if dep.get("javascript_dependency_set")]
     if len(dependencies) != 1:
         fail(ctx["label"]["id"] + ": expected exactly one javascript_dependency_set dependency")
@@ -123,7 +150,7 @@ def _javascript_build_impl(ctx):
     for path in [package_dir] + outputs:
         if not path or path.startswith("/") or "\\" in path or ":" in path or ".." in path.split("/"):
             fail(ctx["label"]["id"] + ": package_dir and outputs must be relative paths inside the staged workspace")
-    if not outputs or [path for path in outputs if "." in path.split("/") or "" in path.split("/")]:
+    if (not outputs and not suite) or [path for path in outputs if "." in path.split("/") or "" in path.split("/")]:
         fail(ctx["label"]["id"] + ": outputs must name build products, not the workspace root")
     tools = dependency["javascript_tools"]
     if not tools["executable"]:
@@ -131,7 +158,26 @@ def _javascript_build_impl(ctx):
     launcher = tools.get("staged_launcher")
     node = _javascript_node(ctx)
     version_argv = [node, tools["executable"], "--version"] if launcher else [tools["executable"]] + (["--ignore-workspace"] if tools.get("ignore_workspace", False) else []) + ["--version"]
-    manager_version = tools.get("version") or host_command(version_argv, cwd = workspace_root() + "/" + dependency["javascript_source_root"]).strip()
+    plain_pnpm = pnpm_manifest != None
+    pnpm_env = {}
+    manager_content = ""
+    if plain_pnpm:
+        if (pnpm_manifest.get("devEngines") or {}).get("packageManager"):
+            _diagnostic_fail("pnpm.tool_policy", "script", "devEngines.packageManager can synchronize pnpm's environment lock before running a script.", ["Pin the installed CLI with packageManager instead"])
+        manager = host_path_canonicalize(tools["executable"])
+        distribution = _parent_dir(_parent_dir(manager))
+        entries = [manager, node]
+        if _basename(_parent_dir(manager)) == "bin" and _basename(manager) in ["pnpm.cjs", "pnpm.mjs", "pnpm.js"]:
+            entries.extend([distribution + "/" + path for path in ["bin/pnpm.mjs", "dist/pnpm.cjs", "dist/pnpm.mjs", "dist/pnpm.js"] if host_file_exists(distribution + "/" + path)])
+        manager_content = "\x00" + "\x00".join([host_file_sha256(path) for path in _unique(entries)])
+        pnpm_env["COREPACK_ENABLE_NETWORK"] = "0"
+        for prefix in ["npm_config_", "pnpm_config_"]:
+            pnpm_env.update({prefix + "manage_package_manager_versions": "false", prefix + "pm_on_fail": "error"})
+    manager_version = tools.get("version") or host_command(version_argv, env = pnpm_env, cwd = "/" if plain_pnpm else workspace_root() + "/" + dependency["javascript_source_root"]).strip()
+    if plain_pnpm:
+        pin = (pnpm_manifest.get("packageManager") or "").split("+", 1)[0]
+        if pin and pin != "pnpm@" + manager_version:
+            _diagnostic_fail("pnpm.tool_version", "script", "The installed pnpm version is " + manager_version + ", but this workspace declares `" + pin + "`.", ["Install the pinned pnpm version and put it on PATH"])
     tools = dict(tools, version = manager_version)
     dependency = dict(dependency, javascript_tools = tools)
     yarn_berry = tools["name"] == "yarn" and tools.get("version") and not tools["version"].startswith("1.")
@@ -143,7 +189,7 @@ def _javascript_build_impl(ctx):
     ignore_symlinks = _javascript_attr(ctx, "ignore_source_symlinks", False)
     sources = glob(ctx["srcs"], exclude = excludes, ignore_symlinks = True) if ignore_symlinks else glob(ctx["srcs"], exclude = excludes)
     files = _unique(sources + _file_globs(_javascript_attr(ctx, "data", []), exclude = excludes, ignore_symlinks = ignore_symlinks))
-    stage = _javascript_stage_project(ctx, dependency, files)
+    stage = _javascript_stage_project(ctx, dependency, files, prepare_bins = False)
     installation = dependency.get("installation") or dependency["label_id"]
     staged_products = {}
     for dep in ctx["deps"]:
@@ -155,6 +201,7 @@ def _javascript_build_impl(ctx):
                 fail(ctx["label"]["id"] + ": overlapping dependency product: " + relative)
             staged_products[relative] = product
             copy_path(product, stage + "/" + relative, identifier = ctx["label"]["id"] + ":stage-product:" + relative)
+    _javascript_prepare_workspace_bins(ctx, dependency, stage, products = outputs if plain_pnpm else [])
     executable = execution_path(stage + "/" + launcher) if launcher else tools["executable"]
     node_version = host_command([node, "--version"], cwd = workspace_root() + "/" + ctx["label"]["package"]).strip()
     home = ctx["scratch_dir"] + "/home"
@@ -172,6 +219,7 @@ def _javascript_build_impl(ctx):
         env["npm_config_verify_deps_before_run"] = "false"
         env["pnpm_config_verify_deps_before_run"] = "false"
     env.update(_javascript_attr(ctx, "env", {}))
+    env.update(pnpm_env)
     yarn_state = home + "/install-state.gz"
     if yarn_berry:
         # Berry can reconstruct project state from its lockfile. The separate
@@ -209,25 +257,59 @@ def _javascript_build_impl(ctx):
         write_path(runner, _javascript_build_runner_source())
         inputs.append(runner)
         argv = [node, execution_path(runner)] + argv
+    cwd = stage + "/" + package_dir
+    provider = {"label_id": ctx["label"]["id"], "target_kind": target_kind, "products": products, "installation": installation, "workspace_products": {output: products[index] for index, output in enumerate(outputs)} if _javascript_attr(ctx, "export_products", False) else {}}
+    action_outputs = list(products)
+    if suite:
+        test_dir = _test_output_dir(ctx)
+        results = test_dir + "/test_results.json"
+        log = test_dir + "/" + suite + ".log"
+        target = ctx["label"]["id"]
+        argv = [node, "-e", _JAVASCRIPT_RUN_SUITE, execution_path(results), execution_path(log), log, target, suite] + argv
+        action_outputs.extend([results, log])
+        provider.update(_javascript_suite_info(ctx, suite, files, {"argv": argv, "env": env, "cwd": cwd}))
     run_action(
-        display_name = "Build JavaScript package · " + ctx["label"]["name"],
+        display_name = ("Test JavaScript package · " if suite else "Build JavaScript package · ") + ctx["label"]["name"],
         source_files = _action_source_files(files),
         argv = argv,
         inputs = inputs,
-        outputs = products,
-        clean_paths = products + ([yarn_state] if yarn_berry else []),
+        outputs = action_outputs,
+        clean_paths = action_outputs + ([yarn_state] if yarn_berry else []),
         create_dirs = [home],
-        cwd = stage + "/" + package_dir,
+        cwd = cwd,
         env = env,
-        toolchain_identity = tools["identity"] + "\x00" + manager_version + "\x00build-node\x00" + node + "\x00" + node_version,
+        toolchain_identity = tools["identity"] + "\x00" + manager_version + "\x00build-node\x00" + node + "\x00" + node_version + manager_content,
         identifier = ctx["label"]["id"] + ":javascript-build",
     )
-    export_products = _javascript_attr(ctx, "export_products", False)
-    return {"label_id": ctx["label"]["id"], "target_kind": "javascript_build", "products": products, "installation": installation, "workspace_products": {output: products[index] for index, output in enumerate(outputs)} if export_products else {}}
+    return provider
 
-javascript_build = target_kind(
-    docs = "Runs a package manager script in a private copy of a locked JavaScript workspace and caches its declared build products.",
-    attrs = [
+_JAVASCRIPT_RUN_SUITE = '''
+const fs = require('node:fs'), path = require('node:path');
+const { spawnSync } = require('node:child_process');
+const [results, log, logArtifact, target, runner, command, ...args] = process.argv.slice(1);
+fs.mkdirSync(path.dirname(results), { recursive: true });
+const fd = fs.openSync(log, 'w');
+const started = performance.now();
+const child = spawnSync(command, args, { stdio: ['ignore', fd, fd] });
+if (child.error) fs.writeSync(fd, String(child.error) + '\\n');
+fs.closeSync(fd);
+const passed = child.status === 0;
+const status = passed ? 'passed' : 'failed';
+fs.writeFileSync(results, JSON.stringify({
+  schema: 'struo.test_results.v1', target, status,
+  runner: { type: runner, metadata: { unit: 'suite' } },
+  summary: { total: 1, passed: Number(passed), failed: Number(!passed), skipped: 0, flaky: 0 },
+  cases: [{ id: target + '::suite', name: target, suite: target, status,
+    attempts: [{ status, duration_ms: Math.round(performance.now() - started) }],
+    runner_metadata: { unit: 'suite' } }],
+  artifacts: { logs: [logArtifact], native_results: [] },
+}));
+if (child.signal) process.kill(process.pid, child.signal);
+process.exitCode = child.status ?? 1;
+'''
+
+def _javascript_build_attrs():
+    return [
         attr("script", "string", default = "\"\"", docs = "Package script passed to the locked dependency set's package manager with `run`. Set exactly one of `script` and `command`.", configurable = False),
         attr("command", "string", default = "\"\"", docs = "Installed package binary, such as `expo`, run through the package manager: `npm exec --no --`, `pnpm exec`, or `run` for Yarn and Bun. Set exactly one of `script` and `command`.", configurable = False),
         attr("package_dir", "string", default = "\".\"", docs = "Workspace-relative package directory used as the working directory.", configurable = False),
@@ -239,7 +321,11 @@ javascript_build = target_kind(
         attr("args", "list<string>", default = "[]", docs = "Additional script or command arguments.", configurable = True),
         attr("env", "map<string,string>", default = "{}", docs = "Explicit non-secret build environment.", configurable = True),
         attr("node", "string", default = "\"node\"", docs = "Node.js executable.", configurable = False),
-    ],
+    ]
+
+javascript_build = target_kind(
+    docs = "Runs a package manager script in a private copy of a locked JavaScript workspace and caches its declared build products.",
+    attrs = _javascript_build_attrs(),
     deps = [dep("deps", ["javascript_dependency_set", "javascript_build"], "One locked workspace installation, optionally followed by builds in that workspace whose products are staged.", min_count = 1)],
     providers = ["javascript_build"],
     capabilities = [capability("build", ["default", "products"])],

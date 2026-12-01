@@ -1,0 +1,7 @@
+[[target]]
+name = "Pair"
+kind = "xcode_workspace"
+
+[target.attrs]
+project = "Pair.xcodeproj"
+sdk_variant = "device"

@@ -68,8 +68,10 @@ fn hash_host_tree_directory(
         if metadata.file_type().is_symlink() {
             let target = std::fs::read_link(&path)?;
             match escaping_symlink_target(root_canonical, &path, &target) {
-                Some(resolved) if resolved.is_file() => metadata = std::fs::metadata(&resolved)?,
-                Some(_) => {
+                Ok(Some(resolved)) if resolved.is_file() => {
+                    metadata = std::fs::metadata(&resolved)?;
+                }
+                Ok(Some(_)) => {
                     return Err(std::io::Error::new(
                         std::io::ErrorKind::InvalidData,
                         format!(
@@ -81,7 +83,7 @@ fn hash_host_tree_directory(
                         ),
                     ));
                 }
-                None => link_target = Some(target),
+                Ok(None) | Err(_) => link_target = Some(target),
             }
         }
         let kind = if link_target.is_some() {
@@ -113,22 +115,19 @@ fn hash_host_tree_directory(
 }
 
 /// The canonical path `target` (as read from the symlink at `symlink_path`)
-/// resolves to, when it provably lies outside `root_canonical`. A target that
-/// cannot be resolved (a dangling link) is treated as inside: it carries no
-/// external contents to track, so hashing its link text alone stays sound.
-fn escaping_symlink_target(
+/// resolves to if it lies outside `root_canonical`. An unresolved target is
+/// distinct from one confirmed to lie inside the tree.
+pub(crate) fn escaping_symlink_target(
     root_canonical: &Path,
     symlink_path: &Path,
     target: &Path,
-) -> Option<PathBuf> {
+) -> std::io::Result<Option<PathBuf>> {
     let resolved = match symlink_path.parent() {
         Some(parent) if !target.is_absolute() => parent.join(target),
         _ => target.to_path_buf(),
     };
-    resolved
-        .canonicalize()
-        .ok()
-        .filter(|canonical| !canonical.starts_with(root_canonical))
+    let canonical = resolved.canonicalize()?;
+    Ok((!canonical.starts_with(root_canonical)).then_some(canonical))
 }
 
 /// Replace each symlink under `destination` whose counterpart under `source`
@@ -153,7 +152,7 @@ fn copy_escaping_symlink_targets_in(
             copy_escaping_symlink_targets_in(root_canonical, &path, &copied)?;
         } else if file_type.is_symlink() {
             let target = std::fs::read_link(&path)?;
-            if let Some(resolved) = escaping_symlink_target(root_canonical, &path, &target) {
+            if let Ok(Some(resolved)) = escaping_symlink_target(root_canonical, &path, &target) {
                 if resolved.is_file() {
                     std::fs::remove_file(&copied)?;
                     std::fs::copy(&resolved, &copied)?;

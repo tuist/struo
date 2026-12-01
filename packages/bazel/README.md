@@ -11,6 +11,20 @@ STRUO_BAZEL_INSTALL_BASE="$BAZEL_INSTALL_BASE" STRUO_BAZEL_BRIDGE_CLASSPATH=/tmp
 
 The test launcher shows the required JVM exports and native batch startup arguments. Production uses scheduled native evaluation stages, but coherent release packaging remains unfinished. The version label is an ABI compatibility check, not distribution authentication; the eventual toolchain pin must authenticate the complete distribution and bridge.
 
+To run the Bazel CLI specs locally, initialize the pinned Bazel install base, compile the bridge as above, and build the Struo release binary. Use a real Python executable that starts under an empty environment, not a shim or the macOS Xcode launcher. The CLI specs require working OS sandbox confinement.
+
+```sh
+scratch=$(mktemp -d)
+export STRUO_BAZEL_INSTALL_BASE="$scratch/install"
+export STRUO_BAZEL_BRIDGE_CLASSPATH="$scratch/bridge.jar"
+export STRUO_BAZEL_PYTHON="$(python3 -c 'import sys; print(sys.executable)')"
+env -i "$STRUO_BAZEL_PYTHON" --version
+USE_BAZEL_VERSION=9.3.3 mise exec -- bazelisk --batch --install_base="$STRUO_BAZEL_INSTALL_BASE" --output_base="$scratch/output" version
+"$STRUO_BAZEL_PYTHON" packages/bazel/build.py --install-base "$STRUO_BAZEL_INSTALL_BASE" --javac "$JAVA_HOME/bin/javac" --output "$STRUO_BAZEL_BRIDGE_CLASSPATH"
+mise exec -- shellspec spec/bazel_native_project_spec.sh
+rm -rf "$scratch"
+```
+
 ## Selected input
 
 `--struo_selected_graph=<file>` is consumed by the bootstrap before native argument parsing. Its format-1 JSON contains root-first breadth-first `modules`, complete `extensions` mapping projections, and canonical-name-keyed `repositories`. This is generated action input, not another user configuration file.
