@@ -3,5 +3,5 @@ guava = "33.4.8-jre"
 
 [libraries]
 guava = { module = "com.google.guava:guava", version.ref = "guava" }
-okio = "com.squareup.okio:okio:3.9.1"
+okio = "com.squareup.okio:okio:3.18.2"
 junit = { group = "junit", name = "junit", version = "4.13.2" }
