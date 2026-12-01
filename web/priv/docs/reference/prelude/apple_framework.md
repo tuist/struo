@@ -34,6 +34,8 @@ requires explicit modules. See [explicit modules](/guide/graph/apple#explicit-mo
 for native propagation, dependency errors, and current limitations.
 The resolver-owned `_declared_deps` metadata preserves declarations before
 import inference and should not be authored manually.
+Resolver-owned `_local_linkopts` carries Xcode linker flags into the framework's
+own link without forwarding them to consumers.
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |

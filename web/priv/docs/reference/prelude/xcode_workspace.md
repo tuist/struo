@@ -35,6 +35,14 @@ Clang definitions. It evaluates matching definitions at each project, target,
 and xcconfig layer before expanding `$(inherited)`. A simulator-only target
 assignment can append to the project definitions without changing device builds.
 
+`LIBRARY_SEARCH_PATHS` supplies ordered `-L` options before `OTHER_LDFLAGS`.
+Quoted paths stay together, and relative paths resolve from the project
+directory. A workspace library selected by name is a link input; changing a
+shadowed or unrelated archive does not invalidate that link. Keep custom
+archives in the workspace for cache tracking, and list directories explicitly
+instead of using recursive `/**` search paths. For remote execution, use real
+search directories and relative archive symlinks that stay inside the workspace.
+
 `build_settings` supplies native command-line overrides after project, target,
 and xcconfig settings. For example, `build_settings = { MACOSX_DEPLOYMENT_TARGET = "13.0" }`
 applies the same deployment target to every lowered native target without

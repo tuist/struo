@@ -2651,7 +2651,7 @@ target_settings.pop("OTHER_CPLUSPLUSFLAGS")
 target_settings.pop("HEADER_SEARCH_PATHS")
 xcconfig_app = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "ReproApp"][0]
 settings = {{"OTHER_SWIFT_FLAGS": ["-Xcc -D$(GCC_PREPROCESSOR_DEFINITIONS)"]}}
-_xcode_apply_definition(settings, {{"name": "GCC_PREPROCESSOR_DEFINITIONS", "conditions": []}}, '"MESSAGE=hello world"')
+_xcode_apply_ordered_setting(settings, {{"name": "GCC_PREPROCESSOR_DEFINITIONS", "conditions": []}}, '"MESSAGE=hello world"')
 list_settings = {{}}
 subs = _xcode_setting_subs(ctx, "ReproApp", "ReproApp", "macosx", settings, swift_list_settings = list_settings)
 result = repr([
@@ -3060,7 +3060,7 @@ target = {
     "OTHER_CFLAGS": ["$(inherited)", '-include "Vendor/My Header.h"'],
 }
 settings = _xcode_merge_setting_layers({}, [xcconfig["settings"], project, target])
-_xcode_resolve_defines(settings, [xcconfig["defines"], _xcode_define_assignments(project), _xcode_define_assignments(target)], {}, [], {})
+_xcode_resolve_ordered_settings(settings, [xcconfig["ordered"], _xcode_ordered_assignments(project), _xcode_ordered_assignments(target)], {}, [], {})
 result = repr([
     _xcode_clang_defines(settings),
     _xcode_clang_flags(settings, {}),

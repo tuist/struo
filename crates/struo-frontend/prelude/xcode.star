@@ -331,7 +331,7 @@ def _xcode_xcproj_split_settings_by_config(flat, configurations):
     if not flat:
         return per_config
     for key in flat.keys():
-        if key.split("[", 1)[0].strip() in _XCODE_DEFINE_SETTINGS:
+        if key.split("[", 1)[0].strip() in _XCODE_ORDERED_SETTINGS:
             for name in configurations:
                 per_config[name][key] = flat[key]
             continue
@@ -938,7 +938,8 @@ def _xcode_xcproj_to_pbxproj(project, project_dir = ""):
 
 _XCODE_SWIFT_CONDITIONS = "SWIFT_ACTIVE_COMPILATION_CONDITIONS"
 _XCODE_CLANG_DEFINITIONS = "GCC_PREPROCESSOR_DEFINITIONS"
-_XCODE_DEFINE_SETTINGS = [_XCODE_SWIFT_CONDITIONS, _XCODE_CLANG_DEFINITIONS]
+_XCODE_LIBRARY_SEARCH_PATHS = "LIBRARY_SEARCH_PATHS"
+_XCODE_ORDERED_SETTINGS = [_XCODE_SWIFT_CONDITIONS, _XCODE_CLANG_DEFINITIONS, _XCODE_LIBRARY_SEARCH_PATHS]
 
 # Settings that Xcode stores as whitespace- or comma-separated lists even when
 # they look scalar in the editor. plutil surfaces these as JSON arrays when the
@@ -951,7 +952,6 @@ _XCODE_LIST_SETTINGS = {
     "OTHER_CPLUSPLUSFLAGS": True,
     "FRAMEWORK_SEARCH_PATHS": True,
     "HEADER_SEARCH_PATHS": True,
-    "LIBRARY_SEARCH_PATHS": True,
     "LD_RUNPATH_SEARCH_PATHS": True,
     "SWIFT_IMPLEMENTS_MACROS_FOR_MODULE_NAMES": True,
     "SYSTEM_FRAMEWORK_SEARCH_PATHS": True,
@@ -1197,15 +1197,15 @@ def _xcode_read_xcconfig(ctx, path, visited = None):
     if cache != None and cache.get("path") == path:
         return cache["config"]
     if not path or not host_file_exists(_xcode_abs(path)):
-        return {"settings": {}, "defines": []}
+        return {"settings": {}, "ordered": []}
     visited = visited or []
     if path in visited:
-        return {"settings": {}, "defines": []}
+        return {"settings": {}, "ordered": []}
     visited = visited + [path]
     base_dir = _parent_dir(path)
     content = host_file_read(_xcode_abs(path))
     flattened = {}
-    defines = []
+    ordered = []
     for raw_line in content.split("\n"):
         line = raw_line.strip()
         if not line or line.startswith("//"):
@@ -1216,15 +1216,15 @@ def _xcode_read_xcconfig(ctx, path, visited = None):
             included = _xcode_read_xcconfig(ctx, resolved, visited)
             for key, value in included["settings"].items():
                 _xcode_apply_setting(flattened, key, value)
-            defines.extend(included["defines"])
+            ordered.extend(included["ordered"])
             continue
         pair = _xcode_parse_setting(line)
         if pair != None:
-            if pair[0].split("[", 1)[0].strip() in _XCODE_DEFINE_SETTINGS:
-                defines.append(pair)
+            if pair[0].split("[", 1)[0].strip() in _XCODE_ORDERED_SETTINGS:
+                ordered.append(pair)
             else:
                 _xcode_apply_setting(flattened, pair[0], pair[1])
-    config = {"settings": flattened, "defines": defines}
+    config = {"settings": flattened, "ordered": ordered}
     if cache != None:
         cache["path"] = path
         cache["config"] = config
@@ -1273,7 +1273,7 @@ def _xcode_parse_setting(line):
     name = parts[0].strip()
     if len(value) >= 2 and value.startswith('"') and value.endswith('"'):
         legacy = value
-        if name != "OTHER_SWIFT_FLAGS" and name not in _XCODE_LIST_SETTINGS and name not in _XCODE_DEFINE_SETTINGS:
+        if name != "OTHER_SWIFT_FLAGS" and name not in _XCODE_LIST_SETTINGS and name not in _XCODE_ORDERED_SETTINGS:
             legacy = value[1:-1]
         elif name == _XCODE_CLANG_DEFINITIONS and len(parts) == 2:
             tokens = _xcode_split_setting(value)
@@ -1337,7 +1337,7 @@ def _xcode_select_conditional_settings(settings, parameters):
         selected[name] = value
     return selected
 
-def _xcode_resolve_defines(settings, layers, parameters, sdk_names, overrides):
+def _xcode_resolve_ordered_settings(settings, layers, parameters, sdk_names, overrides):
     # A matching assignment inherits from earlier matches in its own layer
     # and from lower layers, never from a nonmatching assignment.
     for assignments in layers:
@@ -1349,13 +1349,13 @@ def _xcode_resolve_defines(settings, layers, parameters, sdk_names, overrides):
                     sdk_by_setting[key["name"]] = sdk
         for key, value in parsed:
             if key and _xcode_setting_conditions_match(key["conditions"], dict(parameters, sdk = sdk_by_setting.get(key["name"]))):
-                _xcode_apply_definition(settings, key, value)
-    for key, value in _xcode_define_assignments(overrides):
+                _xcode_apply_ordered_setting(settings, key, value)
+    for key, value in _xcode_ordered_assignments(overrides):
         parsed = _xcode_conditional_setting_key(key)
         if parsed and any([_xcode_setting_conditions_match(parsed["conditions"], dict(parameters, sdk = sdk)) for sdk in sdk_names or [None]]):
-            _xcode_apply_definition(settings, parsed, value)
+            _xcode_apply_ordered_setting(settings, parsed, value)
 
-def _xcode_apply_definition(settings, key, value):
+def _xcode_apply_ordered_setting(settings, key, value):
     name = key["name"]
     legacy = _xcode_xcconfig_value(value)
     # Keep literal qualified Clang strings intact for other settings that
@@ -1384,7 +1384,7 @@ def _xcode_base_config_xcconfig(ctx, objects, config, path_maps):
         anchor_dir = path_maps["groups"].get(anchor)
         if anchor_dir != None:
             return _xcode_read_xcconfig(ctx, _xcode_join(anchor_dir, relative))
-    return {"settings": {}, "defines": []}
+    return {"settings": {}, "ordered": []}
 
 def _xcode_apply_setting(settings, key, value):
     if key == "OTHER_SWIFT_FLAGS" or key in _XCODE_LIST_SETTINGS:
@@ -1823,22 +1823,22 @@ def _xcode_config_setting_layers(ctx, objects, config_list, configuration, path_
     return {
         "configuration": selected_configuration,
         "settings": [xcconfig["settings"], settings],
-        "defines": [xcconfig["defines"], _xcode_define_assignments(settings)],
+        "ordered": [xcconfig["ordered"], _xcode_ordered_assignments(settings)],
     }
 
-def _xcode_define_assignments(settings):
+def _xcode_ordered_assignments(settings):
     # Project dictionaries use key order; xcconfig files use source order.
-    return [(key, settings[key]) for key in sorted(settings) if key.split("[", 1)[0].strip() in _XCODE_DEFINE_SETTINGS]
+    return [(key, settings[key]) for key in sorted(settings) if key.split("[", 1)[0].strip() in _XCODE_ORDERED_SETTINGS]
 
 def _xcode_merge_setting_layers(lower, layers, overrides = {}):
     layered = dict(lower)
     for layer in layers:
         for key, value in layer.items():
-            if key.split("[", 1)[0].strip() not in _XCODE_DEFINE_SETTINGS:
+            if key.split("[", 1)[0].strip() not in _XCODE_ORDERED_SETTINGS:
                 _xcode_apply_setting(layered, key, value)
     layered = {key: value for key, value in layered.items() if key.split("[", 1)[0] not in overrides}
     for key, value in overrides.items():
-        if key.split("[", 1)[0].strip() not in _XCODE_DEFINE_SETTINGS:
+        if key.split("[", 1)[0].strip() not in _XCODE_ORDERED_SETTINGS:
             _xcode_apply_setting(layered, key, value)
     return layered
 
@@ -1858,7 +1858,7 @@ def _xcode_project_settings(ctx, objects, root, configuration, path_maps):
     config_list = objects.get((objects.get(root) or {}).get("buildConfigurationList")) or {}
     layers = _xcode_config_setting_layers(ctx, objects, config_list, configuration, path_maps)
     xcconfig, inline = layers["settings"]
-    return {"defines": layers["defines"], "merged": _xcode_merge_setting_layers(xcconfig, [inline])}
+    return {"ordered": layers["ordered"], "merged": _xcode_merge_setting_layers(xcconfig, [inline])}
 
 # ---------------------------------------------------------------------------
 # File references and build phases
@@ -5633,6 +5633,20 @@ def _xcode_reuse_dependency_modulemaps(ctx, specs):
             if not frontier:
                 break
 
+def _xcode_library_search_flags(settings, subs):
+    project_dir = _xcode_abs(subs.get("PROJECT_DIR") or ".")
+    path_subs = {key: _xcode_abs(value) if key != None and (key in ["PROJECT_DIR", "SRCROOT"] or value.startswith(".struo/out/")) else value for key, value in subs.items()}
+    flags = []
+    for path in _xcode_setting_to_list(settings.get(_XCODE_LIBRARY_SEARCH_PATHS)):
+        resolved = _xcode_resolve_vars(path, path_subs)
+        if resolved and "$(" not in resolved and "${" not in resolved:
+            if resolved.endswith("/**"):
+                analysis_warning("Recursive LIBRARY_SEARCH_PATHS entry `" + path + "` is not supported; list its library directories explicitly")
+                continue
+            directory = _xcode_workspace_relative(_xcode_join(project_dir, resolved))
+            flags.append("-L" + (directory or "."))
+    return flags
+
 def _xcode_linkopts(settings, subs):
     resolved_flags = []
     for flag in _xcode_setting_to_list(settings.get("OTHER_LDFLAGS")):
@@ -5745,12 +5759,17 @@ def _xcode_common_attrs(ctx, target, settings, subs, platform, files, include_cx
     source_languages = files.get("source_languages") or {}
     if source_languages:
         attrs["per_source_language"] = source_languages
+    product_type = target.get("productType") or ""
+    kind = _xcode_product_kind(product_type)
+    dynamic_framework = kind == "framework" and not _xcode_framework_is_static(settings, product_type)
     linkopts = _xcode_linkopts(settings, subs)
+    if dynamic_framework or kind not in ["framework", "library"]:
+        linkopts = _xcode_library_search_flags(settings, subs) + linkopts
     if [language for language in source_languages.values() if language.endswith("++")]:
         linkopts = _apple_unique_linkopts(linkopts + ["-lc++"])
     linkopts = _apple_unique_linkopts(linkopts + [_xcode_workspace_input_path(path) for path in files.get("vendored_archives") or []])
     if linkopts:
-        attrs["linkopts"] = linkopts
+        attrs["_local_linkopts" if dynamic_framework else "linkopts"] = linkopts
     project_dir = subs.get("PROJECT_DIR") or "."
     header_subs = {name: _xcode_abs(value) if name != None and (name in ["PROJECT_DIR", "SRCROOT"] or value.startswith(".struo/out/")) else value for name, value in subs.items()}
     bridging_header = _xcode_resolve_vars(_xcode_scalar(settings.get("SWIFT_OBJC_BRIDGING_HEADER")), header_subs).replace('"', "")
@@ -6920,7 +6939,7 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
     sdk_names = [canonical_sdk] if canonical_sdk else []
     if str(sdk_settings.get("IsBaseSDK", sdk_settings.get("isBaseSDK"))).lower() in ["true", "yes", "1"]:
         sdk_names += sdk_settings.get("PropertyConditionFallbackNames") or []
-    _xcode_resolve_defines(settings, project_settings["defines"] + target_layers["defines"], parameters, sdk_names, overrides)
+    _xcode_resolve_ordered_settings(settings, project_settings["ordered"] + target_layers["ordered"], parameters, sdk_names, overrides)
     # Generated files land in the directory of the emitted target, which is
     # a configuration copy's own name.
     output_name = output_name or target_name

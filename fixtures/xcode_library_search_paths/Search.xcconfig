@@ -1,0 +1,2 @@
+LIBRARY_SEARCH_PATHS = "$(PROJECT_DIR)/Demo Libraries" Fallback
+OTHER_LDFLAGS = -lHelper

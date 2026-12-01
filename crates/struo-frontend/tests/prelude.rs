@@ -507,6 +507,20 @@ fn prelude_apple_merges_link_options_as_complete_argument_groups() {
     assert!(!source.contains("swift_argv.extend([\"-Xlinker\", opt])"));
 }
 
+#[test]
+fn prelude_apple_keeps_the_explicit_section_payload_after_a_flag_like_name() {
+    let prelude = apple_prelude_source();
+    let source = format!(
+        r#"{prelude}
+result = repr(_apple_link_option_inputs(["-Xlinker", "-sectcreate", "-Xlinker", "__DATA", "-Xlinker", "-l", "-Xlinker", "payload.bin"]))
+"#
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"["payload.bin"]"#
+    );
+}
+
 fn oci_prelude_source() -> String {
     format!(
         "{}\n{}",

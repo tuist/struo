@@ -14,6 +14,7 @@ Describe 'Xcode XCFramework dependency precedence'
   }
 
   build_consumers() {
+    prepare_project || return 1
     for consumer in VendorConsumer LocalConsumer Downstream; do
       (close_shellspec_fds; STRUO_CHANGE_TRACKER=0 struo build "$consumer") > "$SPEC_ROOT/build.log" 2>&1 || {
         cat "$SPEC_ROOT/build.log" >&2
@@ -32,7 +33,6 @@ Describe 'Xcode XCFramework dependency precedence'
 
   It 'uses the explicitly linked XCFramework without shadowing source-only imports'
     Skip if 'requires Xcode' xcode_unavailable
-    prepare_project
     When call build_consumers
     The status should be success
     The line 1 of stdout should equal '42'
@@ -41,6 +41,7 @@ Describe 'Xcode XCFramework dependency precedence'
   End
 
   vendor_edges_after_slice_switch() {
+    prepare_project || return 1
     bundle="$WORKSPACE/Shared.xcframework"
     slice="$(plutil -extract AvailableLibraries.0.LibraryIdentifier raw "$bundle/Info.plist")" || return 1
     cp -R "$bundle/$slice" "$bundle/alternate" || return 1
@@ -56,7 +57,6 @@ Describe 'Xcode XCFramework dependency precedence'
 
   It 'keeps source inference when the selected slice no longer provides the module'
     Skip if 'requires Xcode' xcode_unavailable
-    prepare_project
     When call vendor_edges_after_slice_switch
     The status should be success
     The line 1 of stdout should equal '["XCFramework_Shared.xcframework"]'

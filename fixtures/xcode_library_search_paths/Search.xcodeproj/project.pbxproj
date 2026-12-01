@@ -1,0 +1,35 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ objectVersion = 56;
+ objects = {
+  ROOT = {isa = PBXProject; mainGroup = GROUP; buildConfigurationList = PROJECT_CONFIGS; targets = (TOOL, KIT, CONSUMER); };
+  GROUP = {isa = PBXGroup; sourceTree = "<group>"; children = (MAIN, CONFIG, PRODUCT, KIT_FILE, KIT_PRODUCT, CONSUMER_FILE, CONSUMER_PRODUCT); };
+  MAIN = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+  CONFIG = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Search.xcconfig; sourceTree = "<group>"; };
+  PRODUCT = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; path = Search; sourceTree = BUILT_PRODUCTS_DIR; };
+  SOURCE = {isa = PBXBuildFile; fileRef = MAIN; };
+  SOURCES = {isa = PBXSourcesBuildPhase; files = (SOURCE); };
+  PROJECT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (PROJECT_DEBUG); defaultConfigurationName = Debug; };
+  PROJECT_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 13.0; SWIFT_VERSION = 5.0; CODE_SIGNING_ALLOWED = NO; }; };
+  TOOL_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (TOOL_DEBUG); defaultConfigurationName = Debug; };
+  TOOL_DEBUG = {isa = XCBuildConfiguration; name = Debug; baseConfigurationReference = CONFIG; buildSettings = {PRODUCT_NAME = Search; }; };
+  TOOL = {isa = PBXNativeTarget; name = Search; productName = Search; productReference = PRODUCT; productType = "com.apple.product-type.tool"; buildConfigurationList = TOOL_CONFIGS; buildPhases = (SOURCES); dependencies = (); };
+  KIT_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Kit.swift; sourceTree = "<group>"; };
+  KIT_PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = Kit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+  KIT_SOURCE = {isa = PBXBuildFile; fileRef = KIT_FILE; };
+  KIT_SOURCES = {isa = PBXSourcesBuildPhase; files = (KIT_SOURCE); };
+  KIT_DEBUG = {isa = XCBuildConfiguration; name = Debug; baseConfigurationReference = CONFIG; buildSettings = {PRODUCT_NAME = Kit; PRODUCT_BUNDLE_IDENTIFIER = dev.struo.Kit; GENERATE_INFOPLIST_FILE = YES; }; };
+  KIT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (KIT_DEBUG); defaultConfigurationName = Debug; };
+  KIT = {isa = PBXNativeTarget; name = Kit; productName = Kit; productReference = KIT_PRODUCT; productType = "com.apple.product-type.framework"; buildConfigurationList = KIT_CONFIGS; buildPhases = (KIT_SOURCES); dependencies = (); };
+  CONSUMER_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Consumer/main.swift; sourceTree = "<group>"; };
+  CONSUMER_PRODUCT = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; path = Consumer; sourceTree = BUILT_PRODUCTS_DIR; };
+  CONSUMER_SOURCE = {isa = PBXBuildFile; fileRef = CONSUMER_FILE; };
+  CONSUMER_SOURCES = {isa = PBXSourcesBuildPhase; files = (CONSUMER_SOURCE); };
+  CONSUMER_KIT = {isa = PBXTargetDependency; target = KIT; };
+  CONSUMER_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = Consumer; }; };
+  CONSUMER_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (CONSUMER_DEBUG); defaultConfigurationName = Debug; };
+  CONSUMER = {isa = PBXNativeTarget; name = Consumer; productName = Consumer; productReference = CONSUMER_PRODUCT; productType = "com.apple.product-type.tool"; buildConfigurationList = CONSUMER_CONFIGS; buildPhases = (CONSUMER_SOURCES); dependencies = (CONSUMER_KIT); };
+ };
+ rootObject = ROOT;
+}

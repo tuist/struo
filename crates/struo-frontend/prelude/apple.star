@@ -1206,6 +1206,7 @@ _APPLE_LINK_OPTION_ARITY = {
 }
 
 _APPLE_FORWARDED_LINK_OPTION_ARITY = {
+    "-L": 1,
     "-alias": 2,
     "-bundle_loader": 1,
     "-compatibility_version": 1,
@@ -1259,6 +1260,13 @@ def _apple_mixed_framework_linkopts(options, search_dirs, archives, inputs):
             end = index + 2
         elif options[index:index + 3] == ["-Xlinker", "-framework", "-Xlinker"] and index + 3 < len(options):
             end = index + 4
+        elif option == "-L" and index + 1 < len(options) and not options[index + 1].startswith("-"):
+            end = index + 2
+            out.extend(options[index:end])
+            continue
+        elif option.startswith("-L") and option != "-L":
+            out.append(option)
+            continue
         elif option == "-Xlinker" and index + 1 < len(options) and options[index + 1] in ["-all_load", "-dead_strip"]:
             end = index + 2
             all_load = all_load or options[index + 1] == "-all_load"
@@ -3393,8 +3401,8 @@ def _swift_macro_impl(ctx):
         compile_argv.extend(["-framework", framework])
     for fw in dep_sdk_frameworks:
         compile_argv.extend(["-framework", fw])
-    for dylib in dep_sdk_dylibs:
-        compile_argv.extend(["-l" + dylib])
+    sdk_link_flags = ["-l" + dylib for dylib in dep_sdk_dylibs]
+    compile_argv.extend(sdk_link_flags)
     _apple_add_swift_plugin_args(compile_argv, plugin_dylibs, plugin_executables)
     for flag in _apple_swift_link_flags(swift_flags):
         compile_argv.append(flag)
@@ -3444,7 +3452,7 @@ def _swift_macro_impl(ctx):
     for plugin_input in _apple_swift_plugin_inputs(plugin_dylibs, plugin_executables):
         if plugin_input not in swift_inputs:
             swift_inputs.append(plugin_input)
-    for path in _apple_link_option_inputs(dep_linkopts):
+    for path in _apple_link_option_inputs(sdk_link_flags + dep_linkopts, swift_flags, driver_flags_first = True):
         if path not in swift_inputs:
             swift_inputs.append(path)
 
@@ -4705,8 +4713,7 @@ def _apple_mixed_framework_impl(ctx):
         link_argv.extend(["-framework", framework])
     for framework in library.get("transitive_weak_sdk_frameworks") or []:
         _apple_append_weak_framework(link_argv, framework)
-    for dylib_name in library.get("transitive_sdk_dylibs") or []:
-        link_argv.append("-l" + dylib_name)
+    link_flags = ["-l" + name for name in library.get("transitive_sdk_dylibs") or []]
     archives = _transitive_list(library.get("transitive_archives"))
     alwayslink_archives = _apple_collect_alwayslink_archives(framework_deps)
     own_archive = library.get("archive") or ""
@@ -4720,11 +4727,12 @@ def _apple_mixed_framework_impl(ctx):
     for file in dep_framework_files:
         if file not in link_inputs:
             link_inputs.append(file)
-    linkopts = library.get("transitive_linkopts") or []
-    for path in _apple_link_option_inputs(linkopts):
+    linkopts = (attrs.get("_local_linkopts") or []) + (library.get("transitive_linkopts") or [])
+    link_flags.extend(_apple_mixed_framework_linkopts(linkopts, framework_search_dirs, archives, link_inputs))
+    link_argv.extend(link_flags)
+    for path in _apple_link_option_inputs(link_flags):
         if path not in link_inputs:
             link_inputs.append(path)
-    link_argv.extend(_apple_mixed_framework_linkopts(linkopts, framework_search_dirs, archives, link_inputs))
     _apple_append_archives(link_argv, archives, alwayslink_archives)
     link_argv.append(link_anchor)
     run_action(
@@ -4993,7 +5001,8 @@ def _apple_framework_impl(ctx):
     dep_swiftmodule_inputs = _apple_collect_swiftmodule_inputs(deps)
     alwayslink_archives = _apple_collect_alwayslink_archives(deps)
     runtime_framework_bundles = _apple_collect_runtime_framework_bundles(deps)
-    for attribute, flags in [("swift_flags", swift_flags), ("linkopts", linkopts + dep_linkopts)]:
+    effective_linkopts = _apple_unique_linkopts((attrs.get("_local_linkopts") or []) + linkopts + dep_linkopts)
+    for attribute, flags in [("swift_flags", swift_flags), ("linkopts", effective_linkopts)]:
         for flag in flags:
             response_file = flag.startswith("@") and flag.split("/", 1)[0] not in ["@rpath", "@loader_path", "@executable_path"]
             if response_file or flag == "-emit-objc-header" or flag.split("=", 1)[0] == "-emit-objc-header-path":
@@ -5070,13 +5079,8 @@ def _apple_framework_impl(ctx):
             swift_argv.extend(["-framework", fw])
     for fw in weak_sdk_frameworks:
         _apple_append_weak_framework(swift_argv, fw)
-    for dy in sdk_dylibs_attr:
-        swift_argv.extend(["-l" + dy])
-    for dy in dep_sdk_dylibs:
-        if dy not in sdk_dylibs_attr:
-            swift_argv.extend(["-l" + dy])
-    for opt in _apple_unique_linkopts(linkopts + dep_linkopts):
-        swift_argv.append(opt)
+    link_flags = ["-l" + dy for dy in sdk_dylibs_attr + [dy for dy in dep_sdk_dylibs if dy not in sdk_dylibs_attr]] + effective_linkopts
+    swift_argv.extend(link_flags)
     _apple_add_swift_plugin_args(swift_argv, plugin_dylibs, plugin_executables)
     for define in swift_defines:
         swift_argv.extend(["-D", define])
@@ -5108,7 +5112,7 @@ def _apple_framework_impl(ctx):
     for plugin_input in _apple_swift_plugin_inputs(plugin_dylibs, plugin_executables):
         if plugin_input not in swift_inputs:
             swift_inputs.append(plugin_input)
-    for path in _apple_link_option_inputs(linkopts + dep_linkopts):
+    for path in _apple_link_option_inputs(link_flags, swift_flags):
         if path not in swift_inputs:
             swift_inputs.append(path)
 
@@ -5442,18 +5446,102 @@ def _apple_swift_module_name(name):
         out = "_" + out
     return out or "Module"
 
-def _apple_link_option_inputs(options):
+def _apple_link_leaf_path(absolute):
+    parent = host_path_canonicalize(_parent_dir(absolute) or "/")
+    return parent.rstrip("/") + "/" + _basename(absolute)
+
+def _apple_link_option_inputs(options, driver_flags = [], driver_flags_first = False):
     inputs = []
     root = workspace_root().rstrip("/") + "/"
     file_operands = ["-alias_list", "-bundle_loader", "-exported_symbols_list", "-filelist", "-force_load", "-order_file", "-unexported_symbols_list", "-weak_library"]
     linker_args = [option for option in options if option != "-Xlinker"]
     for index, option in enumerate(linker_args):
+        previous = linker_args[index - 1] if index > 0 else ""
+        explicit_file = previous in file_operands or (index >= 3 and linker_args[index - 3] == "-sectcreate")
+        if not explicit_file and previous in ["-F", "-Fsystem", "-L", "-l"]:
+            continue
         if option.startswith(root):
             option = option[len(root):]
         if option.startswith("-") or option.startswith("/"):
             continue
-        if option.endswith(".a") or option.endswith(".dylib") or option.endswith(".o") or (index > 0 and linker_args[index - 1] in file_operands) or (index >= 3 and linker_args[index - 3] == "-sectcreate"):
-            inputs.append(option.split(",")[0] if index > 0 and linker_args[index - 1] == "-filelist" else option)
+        if explicit_file or option.endswith((".a", ".dylib", ".o")):
+            inputs.append(option.split(",")[0] if previous == "-filelist" else option)
+    search_dirs = []
+    forwarded_search_dirs = []
+    libraries = []
+    dylibs_first = False
+    next_option = ""
+    next_forwarded = False
+    skip = 0
+    options = driver_flags + options if driver_flags_first else options + driver_flags
+    for index in range(len(options)):
+        option = options[index]
+        if option == "-Xlinker":
+            continue
+        forwarded = index > 0 and options[index - 1] == "-Xlinker"
+        if next_option:
+            if next_option == "-L":
+                (forwarded_search_dirs if next_forwarded else search_dirs).append(option)
+            else:
+                libraries.append((option, False))
+            next_option = ""
+            continue
+        elif skip:
+            skip -= 1
+        elif option in ["-L", "-l"]:
+            next_option = option
+            next_forwarded = forwarded
+        elif option in ["-search_paths_first", "-search_dylibs_first"]:
+            dylibs_first = option == "-search_dylibs_first"
+        elif option.startswith("-L"):
+            (forwarded_search_dirs if forwarded else search_dirs).append(option[2:])
+        elif option.startswith("-l") and not option.startswith("-lazy_") and option != "-load_hidden" and (forwarded or option != "-lto_library"):
+            libraries.append((option[2:], False))
+        elif option.startswith(("-weak-l", "-needed-l", "-hidden-l", "-reexport-l", "-upward-l")):
+            prefix, name = option.split("-l", 1)
+            libraries.append((name, prefix in ["-reexport", "-upward"]))
+        else:
+            arity = _APPLE_FORWARDED_LINK_OPTION_ARITY if forwarded else _APPLE_LINK_OPTION_ARITY
+            skip = arity.get(option) or 0
+
+    # The Swift and Clang drivers emit their own -L options before -Xlinker arguments.
+    search_dirs.extend(forwarded_search_dirs)
+    # ld normally checks dylibs and then archives within each directory.
+    # Probe individual candidates in that order so a shadowed library is not
+    # an input, but the appearance of a higher-priority candidate is observed.
+    for library, dylibs_only in _unique(libraries):
+        dylibs = ["lib" + library + suffix for suffix in [".tbd", ".dylib", ".so"]]
+        archives = [] if dylibs_only else ["lib" + library + ".a"]
+        if library.endswith(".o"):
+            candidates = [directory + "/" + library for directory in search_dirs]
+        elif dylibs_first:
+            candidates = [directory + "/" + name for names in [dylibs[:2], dylibs[2:], archives] for directory in search_dirs for name in names]
+        else:
+            candidates = [directory + "/" + name for directory in search_dirs for name in dylibs + archives]
+        for candidate in candidates:
+            absolute = _apple_workspace_absolute(candidate)
+            if host_file_exists(absolute):
+                lexical = _apple_workspace_relative(_apple_normalize_absolute_path(absolute))
+                path = _apple_workspace_relative(_apple_link_leaf_path(absolute)) if ".." in absolute.split("/") else lexical
+                if not lexical.startswith("/") or not path.startswith("/"):
+                    resolved = _apple_workspace_relative(host_path_canonicalize(absolute))
+                    if path.startswith("/") or resolved.startswith("/"):
+                        fail("Link library `" + path + "` resolves outside the workspace; put the archive in the workspace to track it as a link input")
+                    inputs.append(resolved)
+                    # Include every leaf symlink the linker follows,
+                    # not just the first one and the final file.
+                    for _ in range(40):
+                        if path == resolved:
+                            break
+                        link = host_symlink_target(_apple_workspace_absolute(path))
+                        inputs.append(path)
+                        if not link:
+                            break
+                        target = link if link.startswith("/") else _apple_workspace_absolute(_parent_dir(path) or ".") + "/" + link
+                        path = _apple_workspace_relative(_apple_link_leaf_path(target))
+                        if path.startswith("/"):
+                            fail("Link library symlink leaves the workspace; use a relative link inside the workspace")
+                break
     return _unique(inputs)
 
 def _apple_run_prebuild_actions(ctx, attrs):
@@ -6058,12 +6146,8 @@ def _apple_application_impl(ctx):
             swift_argv.extend(["-framework", fw])
     for fw in weak_sdk_frameworks:
         _apple_append_weak_framework(swift_argv, fw)
-    for dy in sdk_dylibs_attr:
-        swift_argv.extend(["-l" + dy])
-    for dy in dep_sdk_dylibs:
-        if dy not in sdk_dylibs_attr:
-            swift_argv.extend(["-l" + dy])
-    swift_argv.extend(_apple_unique_linkopts(linkopts + dep_linkopts))
+    link_flags = ["-l" + dy for dy in sdk_dylibs_attr + [dy for dy in dep_sdk_dylibs if dy not in sdk_dylibs_attr]] + _apple_unique_linkopts(linkopts + dep_linkopts)
+    swift_argv.extend(link_flags)
     _apple_add_swift_plugin_args(swift_argv, plugin_dylibs, plugin_executables)
     for define in swift_defines:
         swift_argv.extend(["-D", define])
@@ -6129,7 +6213,7 @@ def _apple_application_impl(ctx):
     for plugin_input in _apple_swift_plugin_inputs(plugin_dylibs, plugin_executables):
         if plugin_input not in swift_inputs:
             swift_inputs.append(plugin_input)
-    for path in _apple_link_option_inputs(linkopts + dep_linkopts):
+    for path in _apple_link_option_inputs(link_flags, swift_flags):
         if path not in swift_inputs:
             swift_inputs.append(path)
 
@@ -7094,13 +7178,8 @@ def _apple_test_bundle_impl(ctx):
             swift_argv.extend(["-framework", fw])
     for fw in weak_sdk_frameworks:
         _apple_append_weak_framework(swift_argv, fw)
-    for dy in dep_sdk_dylibs:
-        swift_argv.extend(["-l" + dy])
-    for dy in sdk_dylibs:
-        if dy not in dep_sdk_dylibs:
-            swift_argv.extend(["-l" + dy])
-    for opt in _apple_unique_linkopts(linkopts + dep_linkopts):
-        swift_argv.append(opt)
+    link_flags = ["-l" + dy for dy in dep_sdk_dylibs + [dy for dy in sdk_dylibs if dy not in dep_sdk_dylibs]] + _apple_unique_linkopts(linkopts + dep_linkopts)
+    swift_argv.extend(link_flags)
     if swift_srcs:
         _apple_add_swift_plugin_args(swift_argv, plugin_dylibs, plugin_executables)
         for define in swift_defines:
@@ -7145,7 +7224,7 @@ def _apple_test_bundle_impl(ctx):
     for plugin_input in _apple_swift_plugin_inputs(plugin_dylibs, plugin_executables):
         if plugin_input not in swift_inputs:
             swift_inputs.append(plugin_input)
-    for path in _apple_link_option_inputs(linkopts + dep_linkopts):
+    for path in _apple_link_option_inputs(link_flags, swift_flags if swift_srcs else []):
         if path not in swift_inputs:
             swift_inputs.append(path)
 
@@ -8525,6 +8604,7 @@ apple_framework = target_kind(
         attr("weak_sdk_frameworks", "list<string>", default = "[]", docs = "Apple SDK frameworks linked weakly"),
         attr("sdk_dylibs", "list<string>", default = "[]", docs = "Apple SDK dynamic libraries linked by name"),
         attr("linkopts", "list<string>", default = "[]", docs = "Extra linker flags"),
+        attr("_local_linkopts", "list<string>", default = "[]", docs = "Resolver-owned framework link flags that are not propagated to consumers.", configurable = False),
         attr("swift_flags", "list<string>", default = "[]", docs = "Extra Swift compiler flags"),
         attr("explicit_modules", "bool", default = "false", docs = "Discover and cache compiler module dependencies as individual build actions."),
         attr("dependency_check", "string", default = "off", docs = "Use error to reject undeclared imports during explicit module builds; off preserves native compatibility.", configurable = False, allowed_values = ["off", "error"]),
@@ -8748,11 +8828,7 @@ def _apple_executable_impl(ctx):
             argv.extend(["-framework", fw])
     for fw in weak_sdk_frameworks:
         _apple_append_weak_framework(argv, fw)
-    for dy in sdk_dylibs_attr:
-        argv.extend(["-l" + dy])
-    for dy in dep_sdk_dylibs:
-        if dy not in sdk_dylibs_attr:
-            argv.extend(["-l" + dy])
+    sdk_link_flags = ["-l" + dy for dy in sdk_dylibs_attr + [dy for dy in dep_sdk_dylibs if dy not in sdk_dylibs_attr]]
     executable_linkopts = _apple_unique_linkopts(linkopts + dep_linkopts)
     if c_srcs:
         root = workspace_root().rstrip("/") + "/"
@@ -8767,8 +8843,8 @@ def _apple_executable_impl(ctx):
                     c_linkopts.append("-Xlinker")
                 c_linkopts.append(normalized)
         executable_linkopts = _apple_mixed_framework_linkopts(c_linkopts, framework_search_dirs, dep_archives, dep_framework_files)
-    for opt in executable_linkopts:
-        argv.append("-fprofile-instr-generate" if c_srcs and opt == "-profile-generate" else opt)
+    link_flags = sdk_link_flags + ["-fprofile-instr-generate" if c_srcs and opt == "-profile-generate" else opt for opt in executable_linkopts]
+    argv.extend(link_flags)
     if swift_srcs:
         _apple_add_swift_plugin_args(argv, plugin_dylibs, plugin_executables)
         for define in swift_defines:
@@ -8810,11 +8886,10 @@ def _apple_executable_impl(ctx):
     for plugin_input in _apple_swift_plugin_inputs(plugin_dylibs, plugin_executables):
         if plugin_input not in swift_inputs:
             swift_inputs.append(plugin_input)
-    for path in _apple_link_option_inputs(linkopts + dep_linkopts):
-        if path not in swift_inputs:
-            swift_inputs.append(path)
-
     if swift_srcs:
+        for path in _apple_link_option_inputs(link_flags, swift_flags):
+            if path not in swift_inputs:
+                swift_inputs.append(path)
         _apple_swift_action(ctx, attrs, compiler, deps,
             argv = argv,
             inputs = swift_inputs,
@@ -8862,7 +8937,7 @@ def _apple_executable_impl(ctx):
             objects.append(obj)
         run_action(
             argv = argv + objects,
-            inputs = _unique(objects + dep_archives + dep_framework_files + _apple_link_option_inputs(executable_linkopts)),
+            inputs = _unique(objects + dep_archives + dep_framework_files + _apple_link_option_inputs(link_flags)),
             outputs = [executable],
             env = compiler["env"],
             toolchain_identity = compiler["identity"],
