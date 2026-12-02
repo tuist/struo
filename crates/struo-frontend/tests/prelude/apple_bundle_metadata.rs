@@ -41,6 +41,8 @@ def host_command(argv, env = None, merge_stderr = None):
         return "Swift version test\n"
     if "-print-resource-dir" in argv:
         return "/toolchain/resource\n"
+    if argv[0] == "/usr/bin/find" and argv[1].endswith("/Notice.txt"):
+        return ""
     fail("unexpected host_command: " + str(argv))
 "#;
 
@@ -48,6 +50,7 @@ fn build_application(attrs: &str, template: Option<&str>, deps: &str) -> Analysi
     let workspace = TempDir::new().unwrap();
     std::fs::create_dir_all(workspace.path().join("app/Sources")).unwrap();
     std::fs::write(workspace.path().join("app/Sources/App.swift"), "").unwrap();
+    std::fs::write(workspace.path().join("app/Notice.txt"), "Sample resource").unwrap();
     let template = template.map_or_else(String::new, |contents| {
         let path = workspace.path().join("app/Info.plist");
         format!("_HOST_FILES[{:?}] = {contents:?}", path.to_str().unwrap())
@@ -134,6 +137,44 @@ fn ios_application_bundle_matches_xcode_pkginfo_and_build_keys() {
         .contains(&".struo/out/app/App.app/PkgInfo".to_string()));
     let plist = written(&store, ".struo/out/app/App.app/Info.plist").unwrap();
     assert_xcode_build_keys(&plist, "iphonesimulator", "18.2", "22C146");
+}
+
+#[test]
+fn postbuild_scripts_see_packaged_resources_and_metadata_before_signing() {
+    let store = build_application(
+        r#"{
+            "platform": "ios",
+            "sdk_variant": "simulator",
+            "resources": ["Notice.txt"],
+            "postbuild_actions": ['{"id": "after", "argv": ["/bin/sh", "-c", "true"]}'],
+        }"#,
+        None,
+        "[]",
+    );
+
+    let writes = |suffix: &str| {
+        store
+            .actions
+            .iter()
+            .position(|action| action.outputs.iter().any(|output| output.ends_with(suffix)))
+            .unwrap()
+    };
+    let at = |identifier: &str| {
+        store
+            .actions
+            .iter()
+            .position(|action| action.identifier.as_deref() == Some(identifier))
+            .unwrap()
+    };
+    let resource = writes("/App.app/Notice.txt");
+    let script = at("postbuild_action:app/App:after");
+    assert!(writes("/App.app/PkgInfo") < resource);
+    assert!(resource < script);
+    assert!(script < at("apple_application_codesign_App"));
+    assert!(store.actions[script]
+        .inputs
+        .iter()
+        .any(|input| input.ends_with("/App.app/Notice.txt")));
 }
 
 #[test]

@@ -3947,6 +3947,7 @@ def _apple_materialize_resources(ctx, raw_resources, destination, platform, mini
                         create_dirs = [output_dir],
                         env = xcstringstool["env"],
                         toolchain_identity = xcstringstool["identity"],
+                        depends_on_prior_actions = False,
                         identifier = identifier_prefix + "_strings_" + source,
                     )
                 continue
@@ -4002,6 +4003,7 @@ def _apple_materialize_resources(ctx, raw_resources, destination, platform, mini
                     env = ibtool["env"],
                     toolchain_identity = ibtool["identity"],
                     intermediate = link_watch_storyboard,
+                    depends_on_prior_actions = False,
                     identifier = identifier_prefix + "_interface_" + (relative if link_watch_storyboard else _basename(source)),
                 )
                 continue
@@ -4073,6 +4075,7 @@ def _apple_materialize_resources(ctx, raw_resources, destination, platform, mini
             create_dirs = [output_dir],
             env = actool["env"],
             toolchain_identity = actool["identity"],
+            depends_on_prior_actions = False,
             identifier = identifier_prefix + "_asset_catalogs",
         )
     return outputs
@@ -4875,6 +4878,7 @@ def _apple_mixed_framework_impl(ctx):
             create_dirs = [framework_path],
             env = actool["env"],
             toolchain_identity = actool["identity"],
+            depends_on_prior_actions = False,
             identifier = "apple_framework_assets_" + module_name,
         )
         framework_files.extend([asset_car, asset_partial_plist])
@@ -5276,6 +5280,11 @@ def _apple_embed_framework_bundles(ctx, deps, bundle_dir, frameworks_dir, codesi
             identifier = identifier_prefix + "_copy_" + framework_basename,
             source_files = _action_source_files([framework_path]),
         )
+        embedded_stamps.append(embedded_stamp)
+
+    # Keep copies adjacent and signs adjacent so a copy/sign dependency
+    # does not split every pair into its own scheduler batches.
+    for embedded_framework_path, embedded_stamp in zip(embedded_paths, embedded_stamps):
         run_action(
             display_name = "Sign embedded framework · " + ctx["label"]["name"],
             source_files = _action_source_files([embedded_framework_path]),
@@ -5284,9 +5293,9 @@ def _apple_embed_framework_bundles(ctx, deps, bundle_dir, frameworks_dir, codesi
             outputs = [embedded_stamp],
             env = codesign["env"],
             toolchain_identity = codesign["identity"],
-            identifier = identifier_prefix + "_" + framework_basename,
+            depends_on_prior_actions = False,
+            identifier = identifier_prefix + "_" + _basename(embedded_framework_path),
         )
-        embedded_stamps.append(embedded_stamp)
     return {
         "paths": embedded_paths,
         "stamps": embedded_stamps,
@@ -5320,6 +5329,11 @@ def _apple_embed_resource_bundles(ctx, deps, bundle_dir, codesign, identifier_pr
             identifier = identifier_prefix + "_copy_" + bundle_basename,
             source_files = _action_source_files([bundle_path]),
         )
+        embedded_paths.append(embedded_path)
+        embedded_stamps.append(embedded_stamp)
+        embedded_files.extend([embedded_path, embedded_stamp])
+
+    for embedded_path, embedded_stamp in zip(embedded_paths, embedded_stamps):
         run_action(
             display_name = "Sign resource bundle · " + ctx["label"]["name"],
             source_files = _action_source_files([embedded_path]),
@@ -5328,11 +5342,9 @@ def _apple_embed_resource_bundles(ctx, deps, bundle_dir, codesign, identifier_pr
             outputs = [embedded_path, embedded_stamp],
             env = codesign["env"],
             toolchain_identity = codesign["identity"],
-            identifier = identifier_prefix + "_sign_" + bundle_basename,
+            depends_on_prior_actions = False,
+            identifier = identifier_prefix + "_sign_" + _basename(embedded_path),
         )
-        embedded_paths.append(embedded_path)
-        embedded_stamps.append(embedded_stamp)
-        embedded_files.extend([embedded_path, embedded_stamp])
     return {
         "paths": embedded_paths,
         "stamps": embedded_stamps,
@@ -5997,6 +6009,7 @@ def _apple_application_impl(ctx):
             outputs = [asset_car, car_partial_plist],
             env = actool["env"],
             toolchain_identity = actool["identity"],
+            depends_on_prior_actions = False,
             identifier = "apple_application_assets_" + product_name,
         )
 
@@ -6528,6 +6541,31 @@ def _apple_application_impl(ctx):
             display_name = "Link application · " + product_name,
         )
 
+    codesign = _apple_codesign_with_signing(_resolve_codesign(xcode_developer_dir), signing, ctx["label"]["id"])
+
+    def materialize_application_contents():
+        files = _apple_materialize_resources(
+            ctx,
+            resources,
+            resources_dir,
+            platform,
+            minimum_os,
+            xcode_developer_dir,
+            module_name,
+            "apple_application_resource_" + module_name,
+            structured_resources,
+        )
+
+        frameworks = _apple_embed_framework_bundles(ctx, deps, contents_dir, "Frameworks", codesign, "apple_application_embed")
+        bundles = _apple_embed_resource_bundles(ctx, deps, resources_dir, codesign, "apple_application_embed_resource")
+        return (files, frameworks, bundles)
+
+    # Let independent packaging work join the compiler's batch before the
+    # plist merge barrier. Keep the original packaging order around scripts.
+    late_packaging = bool(attrs.get("prepackage_actions") or attrs.get("postbuild_actions"))
+    if not late_packaging:
+        resource_files, embedded_frameworks, embedded_resource_bundles = materialize_application_contents()
+
     device_family_codes = [{"integer": _APPLE_DEVICE_FAMILY_CODES[family]} for family in families if _APPLE_DEVICE_FAMILY_CODES.get(family)]
     xcode_entries = _apple_xcode_build_plist_entries(link_tool["sdk_path"])
     build_entries = dict(xcode_entries)
@@ -6604,35 +6642,9 @@ def _apple_application_impl(ctx):
         bundle_metadata.append(pkg_info)
 
     prepackage_outputs = _apple_run_prepackage_actions(ctx, attrs, [executable] + bundle_metadata, app_path)
-    resource_files = _apple_materialize_resources(
-        ctx,
-        resources,
-        resources_dir,
-        platform,
-        minimum_os,
-        xcode_developer_dir,
-        module_name,
-        "apple_application_resource_" + module_name,
-        structured_resources,
-    )
+    if late_packaging:
+        resource_files, embedded_frameworks, embedded_resource_bundles = materialize_application_contents()
     resource_files = _unique(resource_files + prepackage_outputs)
-
-    codesign = _apple_codesign_with_signing(_resolve_codesign(xcode_developer_dir), signing, ctx["label"]["id"])
-    embedded_frameworks = _apple_embed_framework_bundles(
-        ctx,
-        deps,
-        contents_dir,
-        "Frameworks",
-        codesign,
-        "apple_application_embed",
-    )
-    embedded_resource_bundles = _apple_embed_resource_bundles(
-        ctx,
-        deps,
-        resources_dir,
-        codesign,
-        "apple_application_embed_resource",
-    )
     if signing:
         for dep in deps + system_extensions:
             if (dep.get("application_extension") or dep.get("system_extension")) and dep.get("signing") != "development":

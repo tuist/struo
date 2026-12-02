@@ -166,6 +166,71 @@ result = repr(_apple_resource_bundle_target_impl(ctx))
 }
 
 #[test]
+fn resource_compiles_and_embedded_signs_use_their_own_inputs() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::create_dir(workspace.path().join("fr.lproj")).unwrap();
+    for path in ["fr.lproj/First.xib", "fr.lproj/Second.storyboard"] {
+        std::fs::write(workspace.path().join(path), "").unwrap();
+    }
+    let source = format!(
+        r#"{}
+def _resolve_ibtool(developer):
+    return {{"path": "/ibtool", "env": {{}}, "identity": "ibtool"}}
+ctx = {{
+    "label": {{"package": "", "name": "App", "id": "App"}},
+    "attr": {{"platform": "ios"}},
+    "build_dir": _parent_dir(declare_output("App.app")),
+}}
+_apple_materialize_resources(ctx, ["fr.lproj/First.xib", "fr.lproj/Second.storyboard"],
+    "App.app", "ios", "17.0", "", "App", "resources")
+deps = [{{"transitive_framework_bundles": [
+    {{"path": ".struo/out/One/One.framework"}},
+    {{"path": ".struo/out/Two/Two.framework"}},
+]}}]
+codesign = {{"codesign_path": "/codesign", "env": {{}}, "identity": "codesign"}}
+result = repr(_apple_embed_framework_bundles(ctx, deps, "App.app", "Frameworks", codesign, "embed"))
+"#,
+        apple_prelude_source()
+    );
+    let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
+        eval_prelude_source_to_repr(source)
+    });
+    result.unwrap();
+
+    for (source, output) in [
+        ("First.xib", "First.nib"),
+        ("Second.storyboard", "Second.storyboardc"),
+    ] {
+        let compile = action_by_identifier(&store, &format!("resources_interface_{source}"));
+        assert!(!compile.depends_on_prior_actions);
+        assert_eq!(compile.inputs, [format!("fr.lproj/{source}")]);
+        let [output_path] = compile.outputs.as_slice() else {
+            panic!("expected one compiled Interface Builder output");
+        };
+        assert!(output_path.ends_with(&format!("/App.app/fr.lproj/{output}")));
+    }
+
+    let index = |identifier: &str| {
+        store
+            .actions
+            .iter()
+            .position(|action| action.identifier.as_deref() == Some(identifier))
+            .unwrap()
+    };
+    for name in ["One", "Two"] {
+        let copy = &store.actions[index(&format!("embed_copy_{name}.framework"))];
+        let sign_index = index(&format!("embed_{name}.framework"));
+        let sign = &store.actions[sign_index];
+        assert!(!sign.depends_on_prior_actions);
+        assert_eq!(sign.inputs, copy.outputs);
+        assert_eq!(sign.outputs, copy.outputs);
+        for preceding in ["One", "Two"] {
+            assert!(index(&format!("embed_copy_{preceding}.framework")) < sign_index);
+        }
+    }
+}
+
+#[test]
 fn package_resource_discovery_respects_versions_explicit_rules_and_ignored_paths() {
     let source = format!(
         r#"{}
