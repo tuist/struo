@@ -70,7 +70,7 @@ defmodule StruoSite.MixProject do
       {:lumis_wasm_toml, "~> 0.26.0"},
       {:lumis_wasm_yaml, "~> 0.26.0"},
       {:floki, ">= 0.30.0"},
-      {:noora, "~> 0.86"},
+      {:noora, "~> 0.91"},
       {:carta, "~> 0.2"},
       {:browse_chrome, "~> 0.4"},
       {:briefly, "~> 0.5"},
