@@ -14,7 +14,7 @@ const SIMULATOR: &str = "{{struo.toolchain:xcode-27:iphonesimulator}}";
 
 /// A committed Xcode 27.3 record shaped like the one refresh writes, with
 /// only the iPhone simulator SDK.
-fn workspace() -> TempDir {
+pub(super) fn workspace() -> TempDir {
     let tree =
         |root: &str, path: &str| serde_json::json!({"root": root, "kind": "tree", "path": path});
     let record = serde_json::json!({
@@ -41,6 +41,7 @@ fn workspace() -> TempDir {
                 "evidence": {"format": "v1", "roots": {"iphonesimulator": "sha256:simulator"}, "entries": [
                     tree("iphonesimulator", "Developer/SDKs/iPhoneSimulator.sdk"),
                     tree("iphonesimulator", "Developer/Library"),
+                    tree("iphonesimulator", "Developer/usr"),
                 ]},
                 "record": {
                     "sdk": "Developer/SDKs/iPhoneSimulator.sdk",

@@ -4038,8 +4038,8 @@ def _xcode_swift_delimiter_suffix_matches(source, cursor, delimiter):
             return False
     return True
 
-def _xcode_swift_import_source(source):
-    if "/" not in source and '"""' not in source:
+def _xcode_swift_import_source(source, strip_inline_strings = False):
+    if "/" not in source and '"""' not in source and (not strip_inline_strings or '"' not in source):
         return source
     # Swift's delimiters are ASCII. Byte offsets avoid rescanning the prefix
     # for every lookup, and retained spans still start and end at UTF-8 boundaries.
@@ -4161,27 +4161,35 @@ def _xcode_swift_imports(sources, public_only = False):
             continue
         if public_only:
             contents = _xcode_swift_import_source(contents)
-        modifiers = []
-        for line in contents.split("\n"):
-            words = [word for word in line.strip().replace("\t", " ").split(" ") if word]
-            if public_only and all([word in ["public", "package", "internal", "fileprivate", "private", "@_exported", "@_implementationOnly", "@preconcurrency", "@testable"] for word in words]):
-                modifiers.extend(words)
-                continue
-            prefix = modifiers
-            modifiers = []
-            if "import" not in words:
-                continue
-            index = words.index("import")
-            if public_only and [word for word in prefix + words[:index] if word != "@preconcurrency"] not in [[], ["public"], ["@_exported"]]:
-                continue
-            module_index = index + 1
-            if module_index < len(words) and words[module_index] in ["typealias", "struct", "class", "enum", "protocol", "let", "var", "func"]:
-                module_index += 1
-            if module_index < len(words):
-                module = words[module_index].split(".")[0]
-                if module and module not in modules:
-                    modules.append(module)
+        _xcode_collect_swift_source_imports(contents, modules, public_only = public_only)
     return modules
+
+def _xcode_collect_swift_source_imports(contents, modules, public_only = False):
+    modifiers = []
+    pending = []
+    for line in contents.split("\n"):
+        words = pending + [word for word in line.strip().replace("\t", " ").split(" ") if word]
+        pending = []
+        if public_only and all([word in ["public", "package", "internal", "fileprivate", "private", "@_exported", "@_implementationOnly", "@preconcurrency", "@testable"] for word in words]):
+            modifiers.extend(words)
+            continue
+        prefix = modifiers
+        modifiers = []
+        if "import" not in words:
+            continue
+        index = words.index("import")
+        if public_only and [word for word in prefix + words[:index] if word != "@preconcurrency"] not in [[], ["public"], ["@_exported"]]:
+            continue
+        module_index = index + 1
+        if module_index < len(words) and words[module_index] in ["typealias", "struct", "class", "enum", "protocol", "let", "var", "func"]:
+            module_index += 1
+        if module_index == len(words):
+            pending = prefix + words
+            continue
+        if module_index < len(words):
+            module = words[module_index].split(".")[0].strip("`")
+            if module and module not in modules:
+                modules.append(module)
 
 def _xcode_swift_package_minimum_os(package, platform, fallback):
     wanted = "macos" if platform == "macosx" else platform
@@ -4679,9 +4687,7 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
             if not sources and not has_build_tools:
                 continue
             default_language_mode = _xcode_swift_package_language_mode(package)
-            swift_contents = [contents[source] if contents != None else host_file_read(_xcode_abs(source)) for source in sources if source.endswith(".swift")]
-            uses_swift_testing = any(["import Testing" in text for text in swift_contents])
-            uses_xctest = any(["import XCTest" in text for text in swift_contents])
+            testing_imports = _xcode_detect_xctest_usage(sources, contents = contents)
             if target_type == "macro":
                 flags = _xcode_swift_package_target_flags(target, "macos", default_language_mode, package_traits, package_configuration)
                 build_tools = []
@@ -4785,7 +4791,7 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
                     "prebuild_actions": prebuild_actions,
                     "resources": resource_paths,
                     "structured_resources": structured_resource_paths,
-                    "swift_testing": uses_swift_testing,
+                    "swift_testing": testing_imports["swift_testing"],
                 }
                 if objc_accessor_source:
                     attrs["per_source_clang_flags"][objc_accessor_source] = _json_encode(clang_standards["c"])
@@ -4823,7 +4829,7 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
                     attrs["exported_headers"] = _unique(_xcode_swift_package_target_headers(package_path, target, files))
                     attrs["modulemap"] = _xcode_swift_package_target_modulemap(package_path, target, files)
                     attrs["enable_modules"] = True
-                    attrs["xctest_support"] = uses_xctest
+                    attrs["xctest_support"] = testing_imports["xctest"]
                     attrs["resource_bundle_name"] = resource_bundle_name
                     attrs["resource_bundle_id"] = identity.lower() + "." + name + ".resources" if resource_bundle_name else ""
                 specs.append({
@@ -6550,26 +6556,20 @@ def _xcode_library_attrs(ctx, target, settings, subs, platform, files):
         attrs["swift_testing"] = True
     return attrs, product_name
 
-def _xcode_detect_xctest_usage(sources):
-    # A framework or library that itself imports XCTest (RxTest, quick, nimble
-    # style) needs the platform's Developer/Library/Frameworks and the XCTest
-    # dylibs on the search path. Xcode always exposes those directories to
-    # every target; Struo gates them behind an explicit attr so it can trim the
-    # unused paths from other frameworks. Look at each Swift source to decide.
-    found = {"xctest": False, "swift_testing": False}
+def _xcode_detect_xctest_usage(sources, contents = None):
+    # Match the imported module, not a prefix such as XCTestDynamicOverlay.
+    # These flags allow Apple rules to find the test frameworks outside the SDK.
+    modules = []
     for src in sources:
         if not src.endswith(".swift"):
             continue
-        text = host_file_read(_xcode_abs(src))
-        if not text:
+        text = contents[src] if contents != None else host_file_read(_xcode_abs(src))
+        if not text or "import" not in text or ("XCTest" not in text and "Testing" not in text):
             continue
-        if "import XCTest" in text:
-            found["xctest"] = True
-        if "import Testing" in text:
-            found["swift_testing"] = True
-        if found["xctest"] and found["swift_testing"]:
+        _xcode_collect_swift_source_imports(_xcode_swift_import_source(text, strip_inline_strings = True).replace(";", "\n"), modules)
+        if "XCTest" in modules and "Testing" in modules:
             break
-    return found
+    return {"xctest": "XCTest" in modules, "swift_testing": "Testing" in modules}
 
 def _xcode_app_icon_exists(catalogs, name):
     # An app icon set lives in an asset catalog as `<name>.appiconset` (or a
