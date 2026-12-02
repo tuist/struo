@@ -304,7 +304,7 @@ jobs:
     if: needs.detect.outputs.should-release == 'true' && needs.publish.result == 'success' && needs.build-sdk-libs.result == 'success'
     # npm trusted publishing accepts OIDC tokens only from GitHub-hosted
     # runners, so this job cannot move to Tuist's runners.
-    runs-on: ubuntu-24.04
+    runs-on: ubuntu-26.04
     permissions:
       contents: read
       # npm and RubyGems authenticate through trusted publishing: each trades this workflow's
