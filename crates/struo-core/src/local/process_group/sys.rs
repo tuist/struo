@@ -53,6 +53,43 @@ pub(super) fn has_exited(pid: libc::pid_t) -> io::Result<bool> {
     }
 }
 
+#[cfg(target_os = "macos")]
+pub(super) struct ChildExitNotifications(rustix::fd::OwnedFd);
+
+#[cfg(target_os = "macos")]
+impl ChildExitNotifications {
+    pub(super) fn new() -> rustix::io::Result<Self> {
+        use rustix::event::kqueue::{kevent, kqueue, Event, EventFilter, EventFlags};
+        use rustix::process::Signal;
+
+        let queue = kqueue()?;
+        // Darwin emits NOTE_EXIT before the child is waitable. SIGCHLD arrives
+        // after that transition and kqueue observes it without a signal handler.
+        // Register before the caller's first waitid so early exits aren't lost.
+        let change = Event::new(
+            EventFilter::Signal {
+                signal: Signal::CHILD,
+                times: 0,
+            },
+            EventFlags::ADD | EventFlags::CLEAR,
+            std::ptr::null_mut(),
+        );
+        // SAFETY: the signal filter does not reference any other descriptor.
+        unsafe { kevent(&queue, &[change], &mut [] as &mut [Event], None)? };
+        Ok(Self(queue))
+    }
+
+    pub(super) fn wait(&self, timeout: std::time::Duration) -> rustix::io::Result<()> {
+        use rustix::event::kqueue::kevent;
+        use std::mem::MaybeUninit;
+
+        let mut events = [MaybeUninit::uninit()];
+        // SAFETY: we are only checking the registered signal filter.
+        unsafe { kevent(&self.0, &[], &mut events[..], Some(timeout))? };
+        Ok(())
+    }
+}
+
 /// Holds `SIGINT` and `SIGTERM` on the current thread until dropped. A signal
 /// that arrives meanwhile is handled on another thread or, if every thread
 /// holds it, here once the guard drops.

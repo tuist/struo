@@ -16,6 +16,8 @@ pub fn wait_bounded_command(command: &mut Command, timeout: Duration) -> io::Res
         rustix::process::PidfdFlags::empty(),
     )
     .ok();
+    #[cfg(target_os = "macos")]
+    let mut notifications = super::sys::ChildExitNotifications::new().ok();
     loop {
         if let Some(status) = child.exited()? {
             return Ok(status);
@@ -39,6 +41,16 @@ pub fn wait_bounded_command(command: &mut Command, timeout: Duration) -> io::Res
                 Ok(0) | Err(rustix::io::Errno::INTR)
             ) {
                 pidfd = None;
+            }
+            continue;
+        }
+        #[cfg(target_os = "macos")]
+        if let Some(queue) = &notifications {
+            // SIGCHLD may be for another child. Recheck our leader and the
+            // original deadline after every wakeup.
+            match queue.wait(remaining) {
+                Ok(()) | Err(rustix::io::Errno::INTR) => {}
+                Err(_) => notifications = None,
             }
             continue;
         }
@@ -146,15 +158,116 @@ impl Drop for BlockingChild {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+    use std::os::unix::process::ExitStatusExt as _;
+
+    #[test]
+    fn preserves_nonzero_exit_status_and_reaps_the_leader() {
+        let output = tempfile::NamedTempFile::new().unwrap();
+        let stderr = tempfile::NamedTempFile::new().unwrap();
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", "echo $$; printf diagnostic >&2; exit 7"])
+            .stdout(output.reopen().unwrap())
+            .stderr(stderr.reopen().unwrap());
+        let status = wait_bounded_command(&mut command, Duration::from_secs(2)).unwrap();
+        assert_eq!(status.code(), Some(7));
+        assert_eq!(std::fs::read(stderr.path()).unwrap(), b"diagnostic");
+        let pid = std::fs::read_to_string(output.path()).unwrap();
+        let pid = pid.trim().parse().unwrap();
+        let error = super::super::sys::has_exited(pid).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(libc::ECHILD));
+    }
+
+    #[test]
+    fn preserves_the_childs_termination_signal() {
+        let mut command = Command::new("/bin/sh");
+        command.args(["-c", "kill -TERM $$"]);
+        let status = wait_bounded_command(&mut command, Duration::from_secs(2)).unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGTERM));
+    }
 
     #[test]
     fn a_live_command_cannot_outlast_its_deadline() {
-        let mut command = Command::new("/bin/sh");
-        command.args(["-c", "sleep 30"]);
+        let output = tempfile::NamedTempFile::new().unwrap();
+        let mut command = command_with_background(&output);
         let started = Instant::now();
-        let error = wait_bounded_command(&mut command, Duration::from_millis(50)).unwrap_err();
+        let error = wait_bounded_command(&mut command, Duration::from_secs(1)).unwrap_err();
         assert_eq!(error.kind(), io::ErrorKind::TimedOut);
         assert!(started.elapsed() < Duration::from_secs(2));
+        assert_group_stopped(&output);
+    }
+
+    #[test]
+    fn cancellation_stops_a_blocking_command_and_its_group() {
+        let output = Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "local::process_group::blocking::tests::blocking_cancellation_helper",
+                "--ignored",
+                "--nocapture",
+            ])
+            .env("STRUO_TEST_CANCEL_BLOCKING_GROUP", "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+
+    #[test]
+    #[ignore = "run in a subprocess so process-wide cancellation cannot affect other tests"]
+    fn blocking_cancellation_helper() {
+        if std::env::var_os("STRUO_TEST_CANCEL_BLOCKING_GROUP").is_none() {
+            return;
+        }
+        let output = tempfile::NamedTempFile::new().unwrap();
+        let path = output.path().to_path_buf();
+        let cancel = std::thread::spawn(move || {
+            for _ in 0..100 {
+                if std::fs::metadata(&path).unwrap().len() > 0 {
+                    super::super::registry::terminate_all(libc::SIGKILL);
+                    return;
+                }
+                std::thread::sleep(Duration::from_millis(10));
+            }
+            panic!("the command never started");
+        });
+        let mut command = command_with_background(&output);
+        let status = wait_bounded_command(&mut command, Duration::from_secs(2)).unwrap();
+        cancel.join().unwrap();
+        assert_eq!(status.signal(), Some(libc::SIGKILL));
+        assert_group_stopped(&output);
+    }
+
+    fn command_with_background(output: &tempfile::NamedTempFile) -> Command {
+        let mut command = Command::new("/bin/sh");
+        command
+            .args(["-c", "sleep 30 & echo $$ $!; wait"])
+            .stdout(output.reopen().unwrap());
+        command
+    }
+
+    fn assert_group_stopped(output: &tempfile::NamedTempFile) {
+        let pids = std::fs::read_to_string(output.path()).unwrap();
+        let (leader, background) = pids.trim().split_once(' ').unwrap();
+        let error = super::super::sys::has_exited(leader.parse().unwrap()).unwrap_err();
+        assert_eq!(error.raw_os_error(), Some(libc::ECHILD));
+        for _ in 0..100 {
+            let output = Command::new("ps")
+                .args(["-o", "stat=", "-p", background])
+                .output()
+                .unwrap();
+            let status = String::from_utf8_lossy(&output.stdout);
+            if status.trim().is_empty() || status.trim().starts_with('Z') {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let _ = Command::new("kill").args(["-9", background]).status();
+        panic!("the descendant outlived its process group");
     }
 
     #[test]
