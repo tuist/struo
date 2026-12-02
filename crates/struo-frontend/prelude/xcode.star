@@ -966,6 +966,8 @@ _XCODE_SWIFT_CONDITIONS = "SWIFT_ACTIVE_COMPILATION_CONDITIONS"
 _XCODE_CLANG_DEFINITIONS = "GCC_PREPROCESSOR_DEFINITIONS"
 _XCODE_LIBRARY_SEARCH_PATHS = "LIBRARY_SEARCH_PATHS"
 _XCODE_ORDERED_SETTINGS = [_XCODE_SWIFT_CONDITIONS, _XCODE_CLANG_DEFINITIONS, _XCODE_LIBRARY_SEARCH_PATHS]
+_XCODE_SUPPORTED_PLATFORMS = "SUPPORTED_PLATFORMS"
+_XCODE_ORDERED_ASSIGNMENTS = _XCODE_ORDERED_SETTINGS + [_XCODE_SUPPORTED_PLATFORMS]
 
 # Settings that Xcode stores as whitespace- or comma-separated lists even when
 # they look scalar in the editor. plutil surfaces these as JSON arrays when the
@@ -1246,9 +1248,10 @@ def _xcode_read_xcconfig(ctx, path, visited = None):
             continue
         pair = _xcode_parse_setting(line)
         if pair != None:
-            if pair[0].split("[", 1)[0].strip() in _XCODE_ORDERED_SETTINGS:
+            name = pair[0].split("[", 1)[0].strip()
+            if name in _XCODE_ORDERED_ASSIGNMENTS:
                 ordered.append(pair)
-            else:
+            if name not in _XCODE_ORDERED_SETTINGS:
                 _xcode_apply_setting(flattened, pair[0], pair[1])
     config = {"settings": flattened, "ordered": ordered}
     if cache != None:
@@ -1363,11 +1366,11 @@ def _xcode_select_conditional_settings(settings, parameters):
         selected[name] = value
     return selected
 
-def _xcode_resolve_ordered_settings(settings, layers, parameters, sdk_names, overrides):
+def _xcode_resolve_ordered_settings(settings, layers, parameters, sdk_names, overrides, names = _XCODE_ORDERED_SETTINGS):
     # A matching assignment inherits from earlier matches in its own layer
     # and from lower layers, never from a nonmatching assignment.
     for assignments in layers:
-        parsed = [(_xcode_conditional_setting_key(key), value) for key, value in assignments]
+        parsed = [(_xcode_conditional_setting_key(key), value) for key, value in assignments if key.split("[", 1)[0].strip() in names]
         sdk_by_setting = {}
         for sdk in sdk_names:
             for key, _ in parsed:
@@ -1376,7 +1379,7 @@ def _xcode_resolve_ordered_settings(settings, layers, parameters, sdk_names, ove
         for key, value in parsed:
             if key and _xcode_setting_conditions_match(key["conditions"], dict(parameters, sdk = sdk_by_setting.get(key["name"]))):
                 _xcode_apply_ordered_setting(settings, key, value)
-    for key, value in _xcode_ordered_assignments(overrides):
+    for key, value in _xcode_ordered_assignments(overrides, names):
         parsed = _xcode_conditional_setting_key(key)
         if parsed and any([_xcode_setting_conditions_match(parsed["conditions"], dict(parameters, sdk = sdk)) for sdk in sdk_names or [None]]):
             _xcode_apply_ordered_setting(settings, parsed, value)
@@ -1853,9 +1856,9 @@ def _xcode_config_setting_layers(ctx, objects, config_list, configuration, path_
         "ordered": [xcconfig["ordered"], _xcode_ordered_assignments(settings)],
     }
 
-def _xcode_ordered_assignments(settings):
+def _xcode_ordered_assignments(settings, names = _XCODE_ORDERED_ASSIGNMENTS):
     # Project dictionaries use key order; xcconfig files use source order.
-    return [(key, settings[key]) for key in sorted(settings) if key.split("[", 1)[0].strip() in _XCODE_ORDERED_SETTINGS]
+    return [(key, settings[key]) for key in sorted(settings) if key.split("[", 1)[0].strip() in names]
 
 def _xcode_merge_setting_layers(lower, layers, overrides = {}):
     layered = dict(lower)
@@ -7006,6 +7009,35 @@ def _xcode_roots(specs):
         return products
     return [spec["name"] for spec in specs]
 
+_XCODE_PLATFORM_SDKS = {
+    "ios": ("iphoneos", "iphonesimulator"),
+    "watchos": ("watchos", "watchsimulator"),
+    "tvos": ("appletvos", "appletvsimulator"),
+    "visionos": ("xros", "xrsimulator"),
+    "macos": ("macosx", "macosx"),
+}
+_XCODE_PLATFORMS_BY_SDK = {sdk: platform for platform, sdks in _XCODE_PLATFORM_SDKS.items() for sdk in sdks}
+
+def _xcode_supported_platforms(layers, parameters, sdk_variant, overrides):
+    name = _XCODE_SUPPORTED_PLATFORMS
+    assignments = [[(key, value) for key, value in layer if key.split("[", 1)[0].strip() == name] for layer in layers]
+    conditional = any(["[" in key for layer in assignments for key, _ in layer]) or any(["[" in key for key, _ in _xcode_ordered_assignments(overrides, [name])])
+    if not conditional:
+        resolved = {}
+        _xcode_resolve_ordered_settings(resolved, assignments, parameters, [], overrides, [name])
+        return _unique([_XCODE_PLATFORMS_BY_SDK[sdk] for sdk in _xcode_setting_to_list(resolved.get(name)) if sdk in _XCODE_PLATFORMS_BY_SDK])
+
+    platforms = []
+    for platform, sdks in _XCODE_PLATFORM_SDKS.items():
+        sdk = sdks[1 if sdk_variant == "simulator" else 0]
+        candidate = dict(parameters, sdk = sdk, arch = _apple_default_arch(platform, sdk_variant))
+        resolved = {}
+        _xcode_resolve_ordered_settings(resolved, assignments, candidate, [sdk], overrides, [name])
+        supported = _xcode_setting_to_list(resolved.get(name))
+        if any([entry in supported for entry in sdks]):
+            platforms.append(platform)
+    return platforms
+
 def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, native_by_name, configuration, file_paths, project_dir, path_maps, test_plan_settings = {}, group_walk_cache = None, project_name = "", output_name = "", platform_override = ""):
     product_type = target.get("productType") or ""
     kind = _xcode_product_kind(product_type)
@@ -7029,13 +7061,8 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
     host_build = product_type == "com.apple.product-type.tool.host-build"
     platform = "macos" if host_build else platform_override or _xcode_effective_platform(settings, project_settings["merged"])
     sdk_variant = ctx["attr"].get("sdk_variant") or "simulator"
-    sdk_name = {
-        "ios": "iphonesimulator" if sdk_variant == "simulator" else "iphoneos",
-        "tvos": "appletvsimulator" if sdk_variant == "simulator" else "appletvos",
-        "watchos": "watchsimulator" if sdk_variant == "simulator" else "watchos",
-        "visionos": "xrsimulator" if sdk_variant == "simulator" else "xros",
-        "macos": "macosx",
-    }.get(platform) or sdkroot
+    sdk_pair = _XCODE_PLATFORM_SDKS.get(platform)
+    sdk_name = sdk_pair[1 if sdk_variant == "simulator" else 0] if sdk_pair else sdkroot
     build_arch = _apple_default_arch(platform, sdk_variant)
     parameters = {
         "arch": build_arch,
@@ -7254,8 +7281,7 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
         "attrs": attrs,
     }
     if sdkroot == "auto" and kind in ["framework", "library", "bundle"]:
-        sdk_platforms = {"iphonesimulator": "ios", "iphoneos": "ios", "watchsimulator": "watchos", "watchos": "watchos", "appletvsimulator": "tvos", "appletvos": "tvos", "xrsimulator": "visionos", "xros": "visionos", "macosx": "macos"}
-        spec["_xcode_platforms"] = _unique([sdk_platforms[sdk] for sdk in _xcode_setting_to_list(settings.get("SUPPORTED_PLATFORMS")) if sdk in sdk_platforms])
+        spec["_xcode_platforms"] = _xcode_supported_platforms(project_settings["ordered"] + target_layers["ordered"], parameters, sdk_variant, overrides)
         spec["_xcode_configuration"] = configuration
     if modulemaps:
         spec["_build_products_modulemap_flags"] = modulemaps

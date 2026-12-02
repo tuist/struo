@@ -3496,7 +3496,23 @@ fn an_explicit_configuration_applies_to_tests() {
     );
 }
 
-fn shared_framework_configurations(target_fallback: bool, watch_helper: bool) -> String {
+fn set_inherited_framework_platforms(
+    objects: &mut serde_json::Map<String, serde_json::Value>,
+    config: &str,
+) {
+    objects[&format!("PROJECT_{config}")]["buildSettings"]["SUPPORTED_PLATFORMS"] =
+        "watchos watchsimulator".into();
+    let settings = &mut objects[&format!("STORE_{config}")]["buildSettings"];
+    settings["SUPPORTED_PLATFORMS"] =
+        serde_json::json!(["iphoneos", "iphonesimulator", "$(inherited)"]);
+    settings["SUPPORTED_PLATFORMS[sdk=watchsimulator*]"] = "$(inherited)".into();
+}
+
+fn shared_framework_configurations(
+    target_fallback: bool,
+    watch_helper: bool,
+    inherited_platforms: bool,
+) -> String {
     let mut objects = test_configuration_objects(false);
     objects["ROOT"]["targets"] = serde_json::json!(["APP", "STORE", "OTHER_TESTS"]);
     objects["OTHER_TESTS"]["dependencies"] = serde_json::json!(["APP_DEP_STORE"]);
@@ -3515,6 +3531,9 @@ fn shared_framework_configurations(target_fallback: bool, watch_helper: bool) ->
         } else {
             serde_json::json!({})
         };
+        if inherited_platforms {
+            set_inherited_framework_platforms(&mut objects, config);
+        }
     }
     if target_fallback {
         objects["STORE_CONFIGS"]["buildConfigurations"] = serde_json::json!(["STORE_DEBUG"]);
@@ -3593,7 +3612,7 @@ result = repr(inspect())
 #[test]
 fn xcode_test_configuration_preserves_watch_only_framework_settings() {
     assert_eq!(
-        shared_framework_configurations(false, false),
+        shared_framework_configurations(false, false, false),
         r#"[["ios", ["IOS"]], ["watchos", ["WATCH_TEST"]]]"#
     );
 }
@@ -3601,7 +3620,7 @@ fn xcode_test_configuration_preserves_watch_only_framework_settings() {
 #[test]
 fn xcode_platform_copy_preserves_project_configuration_during_target_fallback() {
     assert_eq!(
-        shared_framework_configurations(true, false),
+        shared_framework_configurations(true, false, false),
         r#"[["ios", ["PROJECT_TEST", "IOS"]], ["watchos", ["PROJECT_TEST", "WATCH_DEBUG"]]]"#
     );
 }
@@ -3609,7 +3628,15 @@ fn xcode_platform_copy_preserves_project_configuration_during_target_fallback() 
 #[test]
 fn xcode_test_configuration_follows_watch_only_framework_dependencies() {
     assert_eq!(
-        shared_framework_configurations(false, true),
+        shared_framework_configurations(false, true, false),
+        r#"[["watchos", ["HELPER_TEST"]]]"#
+    );
+}
+
+#[test]
+fn xcode_shared_framework_inherits_consumer_platform() {
+    assert_eq!(
+        shared_framework_configurations(false, true, true),
         r#"[["watchos", ["HELPER_TEST"]]]"#
     );
 }
