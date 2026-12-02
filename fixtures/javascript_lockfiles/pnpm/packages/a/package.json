@@ -1,1 +1,1 @@
-{"name":"a","version":"1.0.0","dependencies":{"is-number":"^7.0.0","b":"workspace:*","use-sync-external-store":"1.2.0","react":"18.2.0","isnum6":"npm:is-number@6.0.0"}}
+{"name":"a","version":"1.0.0","dependencies":{"is-number":"^7.0.0","b":"workspace:*","use-sync-external-store":"1.7.0","react":"18.3.1","isnum6":"npm:is-number@6.0.0"}}
