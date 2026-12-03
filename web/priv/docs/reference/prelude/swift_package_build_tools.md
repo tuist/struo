@@ -4,20 +4,20 @@ Swift package build-tool plugin execution and generated files.
 
 ## Description
 
-Native Swift package and Xcode workspace resolvers create these targets for
-build-tool plugins. One target compiles each plugin, once, for every target
-that applies it. Each target that applies plugins gets a second target that
-runs them, runs the commands they declare, and hands the generated files to
-the consuming Apple target: generated sources are compiled, generated resources
-are packaged, and declared generated headers are available on the consumer's
-private header search paths.
+Native Swift package and Xcode workspace resolvers create one of these targets
+for each package target that applies build-tool plugins. It depends on the
+[`swift_package_plugin`](/reference/prelude/swift_package_plugin) targets that
+compile those plugins, runs them, runs the commands they declare, and hands the
+generated files to the consuming Apple target: generated sources are compiled,
+generated resources are packaged, and declared generated headers are available
+on the consumer's private header search paths.
 
-Struo plans plugins itself. It compiles the plugin against the selected Swift
-toolchain's plugin library, gives it the package graph of the target it runs
-on, and reads back the commands it declares. Swift Package Manager does not
-resolve, plan, or build anything, so a plugin runs against the versions Struo
-selected. The tools a plugin's commands run are built by Struo for the host,
-or taken from an executable artifact bundle the plugin's package declares.
+Struo plans plugins itself. It gives each compiled plugin the package graph of
+the target it runs on and reads back the commands it declares. Swift Package
+Manager does not resolve, plan, or build anything, so a plugin runs against the
+versions Struo selected. The tools a plugin's commands run are built by Struo
+for the host, or taken from an executable artifact bundle the plugin's package
+declares.
 
 Prebuild commands run first, in the order the plugins declared them. Build
 commands then run in dependency order. Commands without outputs run when the
@@ -31,9 +31,8 @@ Plugin compilation and normal compilation retain their content-addressed cache.
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `package_path` | string | yes | | Workspace-relative path of the consuming package (`.` for the root); absolute paths are accepted for compatibility |
-| `target_name` | string | yes | | Package target whose plugins run, or the plugin target to compile when `plugin` is set |
-| `plugin` | string | no | | Resolver-owned JSON record of one build-tool plugin to compile: its `sources`, `tools_version`, and the host `tools` its commands run |
-| `plugin_plan` | string | no | | Resolver-owned JSON plan for one target: its `plugins` in order and the `packages` they are told about. Without it the Swift toolchain plans the plugins |
+| `target_name` | string | yes | | Package target whose plugins run |
+| `plugin_plan` | string | no | | Resolver-owned JSON plan for the target: its `plugins` in order and the `packages` they are told about. Without it the Swift toolchain plans the plugins |
 | `dependencies` | map&lt;string,string&gt; | no | `{}` | Resolver-owned JSON records keyed by package identity, each containing its checkout `path`, authoritative `pin`, and manifest `locations`; read only when the Swift toolchain plans the plugins |
 | `per_language_clang_flags` | map&lt;string,string&gt; | no | `{}` | Resolver-owned JSON flag arrays keyed by `c` or `cxx`, applied to generated native sources |
 | `traits` | list&lt;string&gt; | no | `[]` | Enabled package traits |
@@ -52,7 +51,7 @@ authoring this synthetic target directly.
 
 | Role | Accepts | Description |
 | --- | --- | --- |
-| `deps` | `apple_generated_files`, `apple_application`, `apple_executable`, `artifact` | For a planned target, the compiled plugins it applies. For a plugin, the host tools its commands run and extracted artifact bundles |
+| `deps` | `swift_package_plugin` | Compiled build-tool plugins the target applies |
 
 ## Providers and capabilities
 
@@ -78,7 +77,7 @@ The request and replies follow the plugin message format of Swift 5.9 through
 6.3, which the plugin library decodes; a toolchain that changes the format
 needs a matching update.
 
-A target declared by hand with neither `plugin` nor `plugin_plan` is planned by
+A target declared by hand without `plugin_plan` is planned by
 the selected Swift toolchain instead, through SwiftPM's unsupported multi-root
 and native planning interfaces. That path is tested against Apple Swift 6.3.3.
 Only the consuming package becomes a planning root, source-control

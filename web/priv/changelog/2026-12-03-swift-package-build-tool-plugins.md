@@ -16,4 +16,6 @@ the build.
 A plugin is given the files of the package it runs on, and the products and
 targets of that package's dependencies. See the
 [`swift_package_build_tools`](/reference/prelude/swift_package_build_tools)
-reference for what is not yet passed to plugins.
+reference for what is not yet passed to plugins. Compiled plugins appear in the
+graph as [`swift_package_plugin`](/reference/prelude/swift_package_plugin)
+targets.

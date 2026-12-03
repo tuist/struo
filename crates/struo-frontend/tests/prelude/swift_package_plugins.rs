@@ -3,8 +3,7 @@ use tempfile::TempDir;
 use struo_frontend::analysis::{AnalysisStore, DeclaredActionOperation};
 
 use super::{
-    action_by_identifier, eval_prelude_source_to_repr, store_for, with_active_store,
-    xcode_prelude_source,
+    action_by_identifier, eval_prelude_source_to_repr, with_active_store, xcode_prelude_source,
 };
 
 /// A package whose library applies its own build-tool plugin and one from a
@@ -56,14 +55,14 @@ fn build_tool_plugins_compile_once_and_each_target_plans_with_them() {
     assert_eq!(
         evaluate(
             r#"
-plugins = sorted([name for name, spec in specs.items() if spec["attrs"].get("plugin")])
+plugins = sorted([name for name, spec in specs.items() if spec["kind"] == "swift_package_plugin"])
 generate = specs["SwiftPackage_app_Generate"]
 tools = specs["SwiftPackage_app_App_BuildTools"]
 result = repr([
     plugins,
-    generate["kind"], generate["deps"], generate["srcs"], json_decode(generate["attrs"]["plugin"]),
-    json_decode(specs["SwiftPackage_lint_LintPlugin"]["attrs"]["plugin"])["sources"],
-    tools["deps"], json_decode(tools["attrs"]["plugin_plan"])["plugins"],
+    generate["deps"], generate["srcs"], generate["attrs"]["plugin_name"], generate["attrs"]["tools_version"], json_decode(generate["attrs"]["tools"]),
+    specs["SwiftPackage_lint_LintPlugin"]["srcs"], specs["SwiftPackage_lint_LintPlugin"]["attrs"]["tools_version"],
+    tools["kind"], tools["deps"], json_decode(tools["attrs"]["plugin_plan"])["plugins"],
     specs["SwiftPackage_app_App_MacroHost_BuildTools"]["deps"],
     specs["SwiftPackage_app_App"]["deps"],
 ])
@@ -71,11 +70,11 @@ result = repr([
         ),
         concat!(
             r#"[["SwiftPackage_app_Generate", "SwiftPackage_lint_LintPlugin"], "#,
-            r#""swift_package_build_tools", ["./SwiftPackage_app_Generator_MacroHost"], "#,
-            r#"["Plugins/Generate/Generate.swift", "Plugins/Generate/Support.swift"], "#,
-            r#"{"sources": ["Plugins/Generate/Generate.swift", "Plugins/Generate/Support.swift"], "tools": [{"deps": ["./SwiftPackage_app_Generator_MacroHost"], "name": "Generator"}], "tools_version": [6, 0, 0]}, "#,
-            r#"["Vendor/lint/Tools/LintPlugin/Plugin.swift"], "#,
-            r#"["./SwiftPackage_app_Generate", "./SwiftPackage_lint_LintPlugin"], "#,
+            r#"["./SwiftPackage_app_Generator_MacroHost"], "#,
+            r#"["Plugins/Generate/Generate.swift", "Plugins/Generate/Support.swift"], "Generate", "6.0.0", "#,
+            r#"[{"deps": ["./SwiftPackage_app_Generator_MacroHost"], "name": "Generator"}], "#,
+            r#"["Vendor/lint/Tools/LintPlugin/Plugin.swift"], "5.9.0", "#,
+            r#""swift_package_build_tools", ["./SwiftPackage_app_Generate", "./SwiftPackage_lint_LintPlugin"], "#,
             r#"[{"label": "./SwiftPackage_app_Generate", "name": "Generate"}, {"label": "./SwiftPackage_lint_LintPlugin", "name": "Lint"}], "#,
             r#"["./SwiftPackage_app_Generate", "./SwiftPackage_lint_LintPlugin"], "#,
             r#"["./SwiftPackage_lint_Rules", "./SwiftPackage_app_App_BuildTools"]]"#,
@@ -234,6 +233,8 @@ impl Planner {
         for source in [
             "Sources/App/App.swift",
             "Sources/Generator/main.swift",
+            "Plugins/Generate/Generate.swift",
+            "Plugins/Generate/Support.swift",
             "Vendor/lint/Sources/Rules/Rules.swift",
         ] {
             let path = workspace.path().join(source);
@@ -247,22 +248,25 @@ impl Planner {
         self.workspace.path().to_str().unwrap()
     }
 
-    fn evaluate(&self, package: &str, body: &str) -> (AnalysisStore, String) {
+    fn evaluate(&self, target: &str, body: &str) -> (AnalysisStore, String) {
         let source = format!(
             "{}\n{PACKAGES}\n{TOOLCHAIN}\n{body}",
             xcode_prelude_source()
         )
         .replace("\"/w\"", &format!("{:?}", self.root()));
-        let (store, result) = with_active_store(store_for(self.workspace.path(), package), || {
-            eval_prelude_source_to_repr(source)
-        });
+        let store = AnalysisStore::new(
+            self.workspace.path().to_path_buf(),
+            String::new(),
+            format!(".struo/out/{target}"),
+        );
+        let (store, result) = with_active_store(store, || eval_prelude_source_to_repr(source));
         (store, result.unwrap())
     }
 
     fn compile_plugin(&self) -> (AnalysisStore, String) {
         self.evaluate(
             "SwiftPackage_app_Generate",
-            r#"result = _json_encode(_apple_build_tools_impl(context("SwiftPackage_app_Generate", [{"label_id": "SwiftPackage_app_Generator_MacroHost", "app_executable": ".struo/out/Host/Generator"}])))"#,
+            r#"result = _json_encode(_apple_package_plugin_impl(context("SwiftPackage_app_Generate", [{"label_id": "SwiftPackage_app_Generator_MacroHost", "app_executable": ".struo/out/Host/Generator"}])))"#,
         )
     }
 

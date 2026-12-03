@@ -4423,13 +4423,14 @@ def _xcode_swift_package_plugin_spec(ctx, package, target, target_id, target_ids
             deps.extend(labels)
     return {
         "name": target_id,
-        "kind": "swift_package_build_tools",
+        "kind": "swift_package_plugin",
         "deps": _unique(deps),
         "srcs": sources,
         "attrs": {
             "package_path": package_path or ".",
-            "target_name": name,
-            "plugin": _json_encode({"sources": sources, "tools_version": _xcode_swift_package_tools_version(package["info"]), "tools": tools}),
+            "plugin_name": name,
+            "tools_version": ".".join([str(part) for part in _xcode_swift_package_tools_version(package["info"])]),
+            "tools": _json_encode(tools),
             "xcode_developer_dir": (ctx.get("attrs") or ctx.get("attr") or {}).get("xcode_developer_dir") or "",
         },
     }

@@ -179,6 +179,14 @@ def _apple_plugin_dependency(ctx, reference):
             return dependency
     return None
 
+def _apple_plugin_version_part(text):
+    digits = ""
+    for character in text.elems():
+        if not character.isdigit():
+            break
+        digits += character
+    return int(digits) if digits else 0
+
 def _apple_plugin_language_version(tools_version):
     major = tools_version[0]
     if major >= 5:
@@ -206,15 +214,18 @@ def _apple_plugin_vended_tools(label, bundle):
                 tools[name] = {"path": bundle + "/" + variant["path"], "triples": (tools.get(name) or {}).get("triples", []) + triples}
     return tools
 
-def _apple_build_tool_plugin_impl(ctx, attrs, plugin):
+def _apple_package_plugin_impl(ctx):
+    if _apple_execution_toolchain():
+        fail(ctx["label"]["id"] + ": SwiftPM build-tool plugins are not yet supported with the Linux execution toolchain; provide generated sources instead")
+    attrs = ctx["attr"]
     label = ctx["label"]["id"]
-    name = attrs["target_name"]
-    sources = plugin.get("sources") or []
+    name = attrs["plugin_name"]
+    sources = _filter_swift_sources(glob(ctx["srcs"]))
     if not sources:
         fail(label + ": build-tool plugin `" + name + "` has no Swift sources")
     swiftc = _resolve_swiftc("macos", "simulator", attrs.get("xcode_developer_dir") or "")
     api = _parent_dir(_parent_dir(swiftc["swiftc_path"])) + "/lib/swift/pm/PluginAPI"
-    tools_version = plugin["tools_version"]
+    tools_version = [_apple_plugin_version_part(part) for part in ((attrs.get("tools_version") or "5.9.0") + ".0.0").split(".")[:3]]
     module = _apple_swift_module_name(name)
     executable = declare_output(module)
     run_action(
@@ -244,7 +255,7 @@ def _apple_build_tool_plugin_impl(ctx, attrs, plugin):
         display_name = "Compile package plugin host · " + name,
     )
     tools = {}
-    for tool in plugin.get("tools") or []:
+    for tool in json_decode(attrs.get("tools") or "[]"):
         if tool.get("bundle"):
             tools.update(_apple_plugin_vended_tools(label, tool["bundle"]))
             continue
@@ -537,8 +548,6 @@ def _apple_build_tools_impl(ctx):
     if _apple_execution_toolchain():
         fail(ctx["label"]["id"] + ": SwiftPM build-tool plugins are not yet supported with the Linux execution toolchain; provide generated sources instead")
     attrs = ctx["attr"]
-    if attrs.get("plugin"):
-        return _apple_build_tool_plugin_impl(ctx, attrs, json_decode(attrs["plugin"]))
     if attrs.get("plugin_plan"):
         return _apple_build_tool_planned_impl(ctx, attrs, json_decode(attrs["plugin_plan"]))
     package_path = workspace_root() if attrs["package_path"] == "." else _apple_host_path(attrs["package_path"])

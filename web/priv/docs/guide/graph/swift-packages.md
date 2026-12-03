@@ -271,10 +271,13 @@ for requirements and limits.
 
 ## Build-tool plugins
 
-Selected packages with build-tool plugins currently fail with an explicit
-diagnostic. The importer does not fall back to native planning that could
-select dependencies. Resolution-free plugin planning is not yet integrated
-with the selected graph.
+Struo plans build-tool plugins itself. It compiles each plugin once against
+the selected toolchain's plugin library, tells it about the package graph
+Struo resolved, and runs the prebuild and build commands it declares. Swift
+Package Manager does not resolve or build anything for the plugin, so the
+plugin sees the dependency versions the rest of the build uses. The
+[`swift_package_build_tools`](/reference/prelude/swift_package_build_tools)
+reference lists what a plugin is not yet told.
 
 Exported command plugins do not block building the rest of the package. Run
 them through Swift Package Manager; Struo does not invoke them.
@@ -301,6 +304,8 @@ them through Swift Package Manager; Struo does not invoke them.
 
 - [`swift_package_workspace`](/reference/prelude/swift_package_workspace): the
   package seed and its complete contract.
+- [`swift_package_plugin`](/reference/prelude/swift_package_plugin): one
+  compiled build-tool plugin.
 - [`swift_package_build_tools`](/reference/prelude/swift_package_build_tools):
   build-tool plugin commands.
 - [`swift_package_dependencies`](/reference/prelude/swift_package_dependencies)

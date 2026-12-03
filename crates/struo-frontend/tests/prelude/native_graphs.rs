@@ -2442,9 +2442,9 @@ targets = swift_package_lower_selected_graph({
     "args": {"identity": "generated", "selection": {"status": "resolved", "pins": [pin], "traits": {"generated": []}}, "sources": {_swiftpm_source_key(pin): {"path": ".struo/out/generated/tree", "producer": "./generated"}}},
     "inputs": {"generated": [{"kind": "tree", "output": ".struo/out/generated/tree", "entries": sorted(files.keys()), "files": files}]},
 })["targets"]
-plugin = [spec for spec in targets if spec["attrs"].get("plugin")][0]
+plugin = [spec for spec in targets if spec["kind"] == "swift_package_plugin"][0]
 tools = [spec for spec in targets if spec["attrs"].get("plugin_plan") and spec["attrs"]["build_role"] == "destination"][0]
-result = repr([json_decode(plugin["attrs"]["plugin"])["sources"], tools["deps"] == ["./" + plugin["name"]], json_decode(tools["attrs"]["plugin_plan"])["missing"]])
+result = repr([plugin["srcs"], tools["deps"] == ["./" + plugin["name"]], json_decode(tools["attrs"]["plugin_plan"])["missing"]])
 "#,
     );
     assert_eq!(

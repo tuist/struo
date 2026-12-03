@@ -239,6 +239,7 @@ PRELUDE_TARGET_KINDS = {
     ],
     "apple.star": [
         "swift_macro",
+        "swift_package_plugin",
         "swift_package_build_tools",
         "swift_package_dependencies",
         "swift_package_pin",

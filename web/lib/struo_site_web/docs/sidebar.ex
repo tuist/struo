@@ -312,8 +312,9 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             ~w(apple_library apple_system_module swift_macro apple_framework apple_application
                 apple_executable apple_resource_bundle apple_thinned_package apple_test_bundle
                 apple_xcframework_import apple_artifact_bundle_import swift_package_workspace
-                swift_package_dependencies swift_package_pin swift_package_build_tools
-                swift_package_catalog swift_package_lock_update swift_package_metadata)
+                swift_package_dependencies swift_package_pin swift_package_plugin
+                swift_package_build_tools swift_package_catalog swift_package_lock_update
+                swift_package_metadata)
           ),
           target_group(
             "Bazel",

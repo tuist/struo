@@ -3940,14 +3940,11 @@ to macro implementation tests, without embedding host resources in applications.
 `transitive_plugin_framework_search_dirs` and `transitive_plugin_framework_files`
 make the macro's dependency frameworks available when compiling those tests.
 
-A target with `plugin` set compiles one build-tool plugin and a small host
-program that exchanges messages with it. Its provider contains `label_id`,
-`plugin_name`, `plugin_executable`, `plugin_host`, `plugin_tools` (each tool's
-`path` and supported `triples`, by the name the plugin asks for), and
-`plugin_search_directories`. A target with `plugin_plan` set depends on those
-targets, writes each plugin a request describing the package graph around
-`target_name`, runs the plugin, and declares the prebuild and build commands
-from its replies as deferred actions. The plan is JSON with the consuming
+A `swift_package_build_tools` target with `plugin_plan` set depends on the
+`swift_package_plugin` targets that compile its plugins, described under
+[Swift Package Plugin](#swift-package-plugin). It writes each plugin a request
+describing the package graph around `target_name`, runs the plugin, and
+declares the prebuild and build commands from its replies as deferred actions. The plan is JSON with the consuming
 `package`, the `plugins` to run in order (each a `name` and the `label` of its
 compiled plugin), any `missing` plugin names, `run_output_free`, and the
 `packages` the plugin is told about. Each package has its `identity`, `name`,
@@ -3955,12 +3952,12 @@ workspace-relative `path`, `origin`, `tools_version`, `dependencies`,
 `products`, and `targets`; targets of the consuming package carry their `files`
 as path and role pairs.
 
-The synthetic target takes `package_path`, `target_name`, optional `plugin`,
+The synthetic target takes `package_path`, `target_name`, optional
 `plugin_plan`,
 `dependencies`, `per_language_clang_flags`, `traits`, `declares_traits`, `build_role`, `platform`,
 `minimum_os`, `sdk_variant`, `configuration`, and `xcode_developer_dir`.
-The remaining paragraph describes a target with neither `plugin` nor
-`plugin_plan`, which the selected Swift toolchain plans.
+The remaining paragraph describes a target without `plugin_plan`, which the
+selected Swift toolchain plans.
 Dependency records are JSON strings keyed by package identity, with an absolute
 checkout `path`, the authoritative `pin` record, and exact manifest `locations`.
 Only the consuming package becomes a planning root. Local source-control mirrors
@@ -3980,6 +3977,20 @@ environment, working directory, inputs, and outputs. Planning and command
 execution inherit the environment and bypass caching. Native consumers retain
 their usual content-addressed actions. The implementation follows
 [swift-build's custom task model](https://github.com/swiftlang/swift-build/blob/main/Sources/SWBTaskConstruction/TaskProducers/OtherTaskProducers/CustomTaskProducer.swift).
+
+## Swift Package Plugin
+
+`swift_package_plugin` compiles one Swift package build-tool plugin and a small
+host program that exchanges messages with it, and exposes the
+`swift_package_plugin` provider to `swift_package_build_tools`. The provider
+contains `label_id`, `plugin_name`, `plugin_executable`, `plugin_host`,
+`plugin_tools` (each tool's `path` and supported `triples`, by the name the
+plugin asks for), and `plugin_search_directories`. Paths are
+workspace-relative. The target takes `package_path`, `plugin_name`,
+`tools_version`, `tools`, and `xcode_developer_dir`; its `srcs` are the
+plugin's Swift sources. `tools` is a JSON list whose entries carry a `name`
+with the `deps` that may build it, or the `bundle` path of an executable
+artifact bundle.
 
 ## Executable And Container Providers
 
