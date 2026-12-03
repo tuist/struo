@@ -38,7 +38,7 @@ struct DeferredState {
 }
 
 impl BuildScheduler<'_> {
-    pub(super) async fn run_deferred(self) -> Result<HashMap<String, BuildOutcome>> {
+    pub(super) async fn run_deferred(mut self) -> Result<HashMap<String, BuildOutcome>> {
         let targets = self.targets.clone();
         let mut reachable = self.reachable.clone();
         extend_reachable(
@@ -47,10 +47,13 @@ impl BuildScheduler<'_> {
             &self.context.analyzer,
             !self.resolve_only,
         )?;
-        let mut builds = BuildState::new(&targets, &reachable, &reachable)?;
-        for (id, outcome) in &self.completed {
-            builds.record_completion(id, outcome.clone())?;
-        }
+        let builds = BuildState::new(
+            &targets,
+            &reachable,
+            &reachable,
+            std::mem::take(&mut self.completed),
+            Arc::clone(&self.context.resources),
+        )?;
         let mut running = JoinSet::<Result<Completion>>::new();
         let mut state = DeferredState {
             partial_requests: PartialReadiness::new(&targets, &reachable, &builds.outcomes),
@@ -309,10 +312,13 @@ impl DeferredState {
         validate_keys(&self.targets)?;
         self.reachable = next_reachable;
         let previous = std::mem::take(&mut self.builds.outcomes);
-        self.builds = BuildState::new(&self.targets, &self.reachable, &self.reachable)?;
-        for (id, outcome) in previous {
-            self.builds.record_completion(&id, outcome)?;
-        }
+        self.builds = BuildState::new(
+            &self.targets,
+            &self.reachable,
+            &self.reachable,
+            previous,
+            Arc::clone(&self.builds.resources),
+        )?;
         self.partial_requests =
             PartialReadiness::new(&self.targets, &self.reachable, &self.builds.outcomes);
         scheduler
@@ -580,7 +586,13 @@ project = target_kind(resolver = _seed)
             .into_iter()
             .map(String::from)
             .collect();
-        let mut builds = BuildState::new(&targets, &reachable, &reachable).unwrap();
+        let mut builds = BuildState::new(
+            &targets,
+            &reachable,
+            &reachable,
+            HashMap::new(),
+            session.build_context().resources,
+        ).unwrap();
         builds.record_completion("left", left).unwrap();
         let mut state = DeferredState {
             partial_requests: PartialReadiness::new(&targets, &reachable, &builds.outcomes),

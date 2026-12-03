@@ -1,7 +1,7 @@
 plugins {
     id 'com.android.application' version '8.13.2' apply false
     id 'com.android.library' version '8.13.2' apply false
-    id 'org.jetbrains.kotlin.android' version '2.4.21' apply false
+    id 'org.jetbrains.kotlin.android' version '2.5.0' apply false
 }
 
 project(':greeting') {
@@ -40,7 +40,7 @@ project(':app') {
         buildTypes.debug.signingConfig = null
         sourceSets.main {
             manifest.srcFile '../apps/hello/AndroidManifest.xml'
-            java.srcDirs = []
+            java.srcDirs = ['../apps/hello/src/dev/struo/hello']
             res.srcDirs = ['../apps/hello/res']
         }
         compileOptions {
@@ -49,6 +49,5 @@ project(':app') {
         }
     }
     kotlin.compilerOptions.jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_1_8)
-    kotlin.sourceSets.main.kotlin.srcDir '../apps/hello/src/dev/struo/hello'
     dependencies { implementation project(':greeting') }
 }

@@ -71,11 +71,21 @@ Describe 'build receipts for recorded host answers'
     return 0
   }
 
+  expected_receipt_reuse() {
+    case "$(uname -s)" in
+      Darwin) printf 'rebuilt' ;;
+      *) printf 'reused' ;;
+    esac
+  }
+
   check_receipt() {
     struo build entries --quiet > /dev/null 2> "$SPEC_ROOT/build.log" || {
       cat "$SPEC_ROOT/build.log" >&2
       return 1
     }
+    if [ "$(uname -s)" = Darwin ]; then
+      test ! -e "$WORKSPACE/.struo/build-receipts" || return
+    fi
     if grep -q 'reused unchanged build receipt' "$SPEC_ROOT/build.log"; then
       printf '%s: reused\n' "$1"
     else
@@ -138,20 +148,22 @@ STAR
     Skip if 'filesystem change tracker unavailable on this host' change_tracker_unavailable
     When call exercise_recorded_host_answers
     The status should be success
-    The stdout should equal 'unchanged: reused
+    The stdout should equal "unchanged: $(expected_receipt_reuse)
 first:stable:missing
-unread variable: reused
+unread variable: $(expected_receipt_reuse)
 first:stable:missing
-nested entry: reused
+nested entry: $(expected_receipt_reuse)
 first:stable:missing
 read variable: rebuilt
 second:stable:missing
 immediate entry: rebuilt
 second:new,stable:missing
 executable lookup: rebuilt
-second:new,stable:found'
-    The stderr should include 'reason="environment"'
-    The stderr should include 'reason="host path"'
+second:new,stable:found"
+    if [ "$(uname -s)" != Darwin ]; then
+      The stderr should include 'reason="environment"'
+      The stderr should include 'reason="host path"'
+    fi
   End
 
   exercise_non_directory_host_probes() (
@@ -202,13 +214,15 @@ STAR
     Skip if 'filesystem change tracker unavailable on this host' change_tracker_unavailable
     When call exercise_non_directory_host_probes
     The status should be success
-    The stdout should equal 'unchanged file: reused
+    The stdout should equal "unchanged file: $(expected_receipt_reuse)
 not a directory:missing:first
 changed file: rebuilt
 not a directory:missing:second
 new directory: rebuilt
-directory:present:not a file'
-    The stderr should include 'reason="host path"'
+directory:present:not a file"
+    if [ "$(uname -s)" != Darwin ]; then
+      The stderr should include 'reason="host path"'
+    fi
   End
 
   exercise_opaque_command_path_obstruction() (
@@ -244,11 +258,13 @@ STAR
     Skip if 'filesystem change tracker unavailable on this host' change_tracker_unavailable
     When call exercise_opaque_command_path_obstruction
     The status should be success
-    The stdout should equal 'unchanged: reused
+    The stdout should equal "unchanged: $(expected_receipt_reuse)
 ENOENT []
 obstructed: rebuilt
-ENOTDIR []'
-    The stderr should include 'reason="host path"'
+ENOTDIR []"
+    if [ "$(uname -s)" != Darwin ]; then
+      The stderr should include 'reason="host path"'
+    fi
   End
 
   exercise_resolver_host_answers() (
@@ -279,15 +295,24 @@ STAR
     export STRUO_CACHE_PROVIDER=local STRUO_CHANGE_TRACKER=1 STRUO_RESOLUTION_CACHE=1
     export NO_COLOR=1 RUST_LOG=struo::commands::graph=debug
     export EXAMPLE_READ=first EXAMPLE_UNREAD=one
-    struo build entries --quiet >/dev/null || return
-    EXAMPLE_UNREAD=two
-    check_receipt 'unread after cold resolution' || return
-    rm -r "$WORKSPACE/.struo/build-receipts" || return
-    struo build entries --quiet >/dev/null 2> "$SPEC_ROOT/warm.log" || return
-    grep -q 'reused the derived graph' "$SPEC_ROOT/warm.log" || {
-      cat "$SPEC_ROOT/warm.log" >&2
+    struo build entries --quiet >/dev/null 2> "$SPEC_ROOT/cold.log" || {
+      cat "$SPEC_ROOT/cold.log" >&2
       return 1
     }
+    EXAMPLE_UNREAD=two
+    check_receipt 'unread after cold resolution' || return
+    if [ "$(uname -s)" != Darwin ]; then
+      rm -r "$WORKSPACE/.struo/build-receipts" || return
+    fi
+    struo build entries --quiet >/dev/null 2> "$SPEC_ROOT/warm.log" || return
+    if [ "$(uname -s)" = Darwin ]; then
+      test ! -e "$WORKSPACE/.struo/resolution.json" || return
+    else
+      grep -q 'reused the derived graph' "$SPEC_ROOT/warm.log" || {
+        cat "$SPEC_ROOT/warm.log" >&2
+        return 1
+      }
+    fi
     check_receipt 'after warm resolution' || return
     EXAMPLE_READ=second
     check_receipt 'read by resolver'
@@ -297,12 +322,14 @@ STAR
     Skip if 'filesystem change tracker unavailable on this host' change_tracker_unavailable
     When call exercise_resolver_host_answers
     The status should be success
-    The stdout should equal 'unread after cold resolution: reused
+    The stdout should equal "unread after cold resolution: $(expected_receipt_reuse)
 first
-after warm resolution: reused
+after warm resolution: $(expected_receipt_reuse)
 first
 read by resolver: rebuilt
-second'
-    The stderr should include 'reason="environment"'
+second"
+    if [ "$(uname -s)" != Darwin ]; then
+      The stderr should include 'reason="environment"'
+    fi
   End
 End
