@@ -15,6 +15,7 @@ mod contract;
 mod definitions;
 mod discovery;
 mod lint;
+mod roots;
 mod trigger;
 mod verification;
 
@@ -22,6 +23,7 @@ pub(crate) use analysis::prepare_graph_tools;
 pub use contract::{validate_action_contracts, ActionContractValidation};
 pub(crate) use definitions::{resolve_definitions, validate_test_child_admission, DefinitionScope};
 pub(crate) use discovery::test_inventories;
+pub(crate) use roots::build_roots;
 pub(crate) use trigger::TriggerBatch;
 pub use verification::verify_build;
 

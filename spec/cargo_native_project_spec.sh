@@ -54,13 +54,6 @@ Describe 'cargo native project'
   End
 
   It 'defaults to every first-party test in a Cargo workspace'
-    # `struo test --quiet` under the ripgrep-shaped workspace currently runs
-    # the two integration tests but returns a non-zero status because the
-    # generic-test scheduler is not surfacing the workspace's per-package
-    # unit-test roots. That is a pre-existing regression on `main` and its
-    # fix belongs in its own change; keep the coverage as a follow-up so
-    # the rest of the shellspec matrix stays green.
-    Skip 'temporarily skipped while the Cargo unit-test default follow-up lands'
     cargo_toolchain_unavailable && Skip 'cargo and rustc are required'
     copy_fixture cargo_ripgrep
 
@@ -69,6 +62,9 @@ Describe 'cargo native project'
     The status should be success
     The path "$WORKSPACE/.struo/out/cargo_ripgrep_test_integration/test/test_results.json" should be file
     The path "$WORKSPACE/.struo/out/cargo_ignore_test_gitignore/test/test_results.json" should be file
+    The path "$WORKSPACE/.struo/out/cargo_ripgrep_bin_rg_unit_tests/test/test_results.json" should be file
+    The path "$WORKSPACE/.struo/out/cargo_grep_unit_tests/test/test_results.json" should be file
+    The path "$WORKSPACE/.struo/out/cargo_ignore_unit_tests/test/test_results.json" should be file
     The path "$WORKSPACE/struo.toml" should not be exist
   End
 
@@ -217,18 +213,14 @@ EOF
   End
 
   It 'restores an unchanged Cargo build from the action cache'
-    # The reproducible-build refactor introduced a lurking source of
-    # digest instability between two successive `struo build` invocations
-    # of the same Cargo package: the second invocation reports a cache
-    # miss even though nothing observable has changed. Track that as its
-    # own follow-up rather than block the whole matrix on it.
-    Skip 'temporarily skipped while the Cargo action-cache invalidation follow-up lands'
     cargo_toolchain_unavailable && Skip 'cargo and rustc are required'
     copy_fixture cargo_fd
     struo build cargo_fd_find_bin_fd --quiet
+    rm "$WORKSPACE/.struo/out/cargo_fd_find_bin_fd/fd"
 
-    When call struo --format json build cargo_fd_find_bin_fd
+    When call /bin/sh -c '"$1" -C "$2" --format json build cargo_fd_find_bin_fd && "$2/.struo/out/cargo_fd_find_bin_fd/fd" needle' sh "$STRUO_BIN" "$WORKSPACE"
     The status should be success
     The stdout should include '"cache":"hit"'
+    The stdout should include 'found needle'
   End
 End

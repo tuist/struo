@@ -1514,6 +1514,17 @@ async fn probe_cached_action(
             None => true,
         };
         if valid {
+            // A reused earlier variant is the most recent one again, so the
+            // edits that follow push out older results before this one.
+            if let Some(discovery) = context.input_discovery.filter(|_| key != action_digest) {
+                if let Err(error) =
+                    discovered_inputs::remember(context.cache, &action_digest, discovery, &result)
+                        .await
+                {
+                    tracing::debug!(target = context.target_id, identifier = context.identifier,
+                        %error, "could not mark a reused variant as recent");
+                }
+            }
             return Ok(Some(struo_core::Outcome {
                 action: action_digest,
                 result,

@@ -576,27 +576,26 @@
         <h2>Keep the build you already have</h2>
       </header>
       <p data-part="guide-myth">
-        <span>You might think</span> Remote caching and execution means adopting Bazel or Buck.
+        <span>You might think</span> Remote caching and execution means adopting Bazel or Buck2.
       </p>
       <div data-part="guide-body">
         <p>
           <a href="https://bazel.build" target="_blank" rel="noopener">Bazel</a>
-          and <a href="https://buck2.build" target="_blank" rel="noopener">Buck</a>
-          brought Google's and Meta's approach to the rest of the industry, and they're
-          excellent at it. They also ask you to describe your whole project again in their own
-          build files, and to keep a team that maintains that second description as the
-          toolchains underneath move on.
+          and <a href="https://buck2.build" target="_blank" rel="noopener">Buck2</a>
+          provide multi-language graphs, caching, and remote execution. You describe targets
+          through their build files and rules, which you can also generate. Teams can adopt
+          either incrementally, but still need to maintain those definitions and toolchains.
         </p>
         <p>
-          For most teams that second description is the expensive part, and it's why they never
-          adopted remote caching or execution. The information a cache needs, which inputs
-          produce which outputs, is already in the project's own manifests: a <code>Cargo.toml</code>, an Xcode project, a <code>Package.swift</code>,
-          a <code>mix.exs</code>.
+          If you want to keep supported native definitions, Struo offers another starting point.
+          It derives targets from formats such as <code>Cargo.toml</code>, an Xcode project, <code>Package.swift</code>, and <code>mix.exs</code>. Each adapter covers a documented
+          subset; keeping the definition does not guarantee native-tool behavior or dependency
+          resolution. You can also start with one annotated script and leave the rest alone.
         </p>
         <p>
-          Struo reads those manifests and derives the build graph from them, so you keep your
-          project as it is and get caching and remote execution underneath. Native tools are
-          moving in the same direction, with
+          Choose based on the workflow you need. A working Bazel or Buck2 graph may need tuning,
+          not replacement. With Struo, check the ecosystem limits and configure a compatible
+          worker before running eligible actions remotely. Native tools offer other paths, with
           <a
             href="https://developer.apple.com/documentation/xcode-release-notes/xcode-26-release-notes"
             target="_blank"
@@ -606,7 +605,11 @@
             href="https://goals.rust-lang.org/2026/cargo-cross-workspace-cache.html"
             target="_blank"
             rel="noopener"
-          >a cross-workspace cache for Cargo</a>. Either way, you keep the build you already have.
+          >work toward a cross-workspace cache for Cargo</a>.
+          <a href="/docs/guide/getting-started#compare-struo-with-bazel-and-buck2">
+            Compare Struo with Bazel and Buck2
+          </a>
+          before changing a working build.
         </p>
       </div>
     </section>
@@ -625,8 +628,9 @@
         <li>List the tests each commit runs without needing to, and the ones that flake.</li>
       </ol>
       <p>
-        Struo is our answer to most of these: content-addressed caching and remote execution for
-        the projects you already have, with any provider, including your own.
+        Struo offers content-addressed caching and optional remote execution for supported
+        projects and scripts. Choose a supported provider, including a self-hosted option,
+        and validate one build boundary before extending it.
       </p>
       <div data-part="guide-actions">
         <Noora.Button.button

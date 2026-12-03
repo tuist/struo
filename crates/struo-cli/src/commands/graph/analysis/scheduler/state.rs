@@ -3,12 +3,15 @@ use std::collections::{BTreeMap, BinaryHeap, HashMap, HashSet};
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use rustc_hash::FxHashMap;
 use struo_cas::Digest;
 use struo_frontend::analysis::SharedProvider;
 use struo_frontend::GraphTarget;
 
 use super::ranking::critical_depths;
 use super::{AvailableInput, BuildOutcome};
+
+mod definition_inputs;
 
 pub(in super::super) struct DependencyInputs {
     pub providers: Vec<SharedProvider>,
@@ -25,10 +28,12 @@ pub(super) struct BuildState {
     remaining_readers: HashMap<String, usize>,
     early: HashMap<String, super::super::pipeline::EarlyTarget>,
     incomplete_dependencies: HashSet<String>,
-    released: HashSet<(String, String)>,
+    released: HashMap<String, HashSet<String>>,
+    definition_inputs: Arc<definition_inputs::DefinitionInputs>,
     pub(super) ready: BinaryHeap<(usize, Reverse<String>)>,
     pub(super) outcomes: HashMap<String, BuildOutcome>,
     pub(super) completed: usize,
+    pub(super) resources: Arc<struo_core::ResourcePool>,
 }
 
 impl BuildState {
@@ -36,6 +41,8 @@ impl BuildState {
         targets: &HashMap<String, Arc<GraphTarget>>,
         reachable: &HashSet<String>,
         retained: &HashSet<String>,
+        outcomes: HashMap<String, BuildOutcome>,
+        resources: Arc<struo_core::ResourcePool>,
     ) -> Result<Self> {
         let mut remaining_deps = HashMap::new();
         let mut dependents: HashMap<String, Vec<String>> = HashMap::new();
@@ -48,7 +55,7 @@ impl BuildState {
                 .dependency_ids()
                 .filter(|dep_id| reachable.contains(*dep_id))
             {
-                dep_count += 1;
+                dep_count += usize::from(!outcomes.contains_key(dep_id));
                 dependents
                     .entry(dep_id.clone())
                     .or_default()
@@ -68,7 +75,7 @@ impl BuildState {
         let critical_depths = critical_depths(reachable, &dependents)?;
         let ready = remaining_deps
             .iter()
-            .filter(|(_, count)| **count == 0)
+            .filter(|(id, count)| **count == 0 && !outcomes.contains_key(*id))
             .map(|(target_id, _)| {
                 (
                     critical_depths.get(target_id).copied().unwrap_or(1),
@@ -84,10 +91,15 @@ impl BuildState {
             remaining_readers,
             early: HashMap::new(),
             incomplete_dependencies: HashSet::new(),
-            released: HashSet::new(),
+            released: HashMap::new(),
+            definition_inputs: definition_inputs::DefinitionInputs::new(
+                targets.keys(),
+                Arc::clone(&resources),
+            ),
+            resources,
             ready,
-            outcomes: HashMap::new(),
-            completed: 0,
+            completed: outcomes.len(),
+            outcomes,
         })
     }
 
@@ -126,11 +138,12 @@ impl BuildState {
                 if eligible.is_some_and(|eligible| !eligible.contains(next_id))
                     || self
                         .released
-                        .contains(&(target_id.to_string(), next_id.clone()))
+                        .get(target_id)
+                        .is_some_and(|released| released.contains(next_id))
                 {
                     continue;
                 }
-                released.push((target_id.to_string(), next_id.clone()));
+                released.push(next_id.clone());
                 let remaining = self
                     .remaining_deps
                     .get_mut(next_id)
@@ -144,7 +157,12 @@ impl BuildState {
                 }
             }
         }
-        self.released.extend(released);
+        if !released.is_empty() {
+            self.released
+                .entry(target_id.to_string())
+                .or_default()
+                .extend(released);
+        }
 
         Ok(())
     }
@@ -163,50 +181,66 @@ impl BuildState {
         let mut providers = Vec::new();
         let mut providers_by_role = BTreeMap::new();
         let mut action_digests = Vec::new();
-        let mut available_inputs = BTreeMap::new();
+        let mut available_inputs = FxHashMap::default();
         for dep_id in target
             .deps
             .iter()
             .filter(|dep_id| reachable.contains(*dep_id))
         {
-            let (provider, action_digest, inputs) = self.read_dependency(dep_id)?;
+            let (provider, action_digest) =
+                self.read_dependency(dep_id, Some(&mut available_inputs))?;
             providers.push(provider);
             action_digests.push((dep_id.clone(), action_digest));
-            available_inputs.extend(inputs.into_iter().map(|(path, mut input)| {
-                input.same_target = false;
-                (path, input)
-            }));
         }
         for (role, dep_ids) in &target.dependency_edges {
             let mut role_providers = Vec::new();
             for dep_id in dep_ids.iter().filter(|dep_id| reachable.contains(*dep_id)) {
-                let (provider, action_digest, inputs) = self.read_dependency(dep_id)?;
+                let (provider, action_digest) =
+                    self.read_dependency(dep_id, Some(&mut available_inputs))?;
                 role_providers.push(provider);
                 action_digests.push((dep_id.clone(), action_digest));
-                available_inputs.extend(inputs.into_iter().map(|(path, mut input)| {
-                    input.same_target = false;
-                    (path, input)
-                }));
             }
             providers_by_role.insert(role.clone(), role_providers);
         }
-        for dep_id in target
-            .definition_deps
-            .iter()
-            .filter(|dep_id| reachable.contains(*dep_id))
-        {
-            let (_, action_digest, inputs) = self.read_dependency(dep_id)?;
-            action_digests.push((dep_id.clone(), action_digest));
-            available_inputs.extend(inputs.into_iter().map(|(path, mut input)| {
-                input.same_target = false;
-                (path, input)
-            }));
+        let cache = Arc::clone(&self.definition_inputs);
+        for ids in cache.groups(
+            target
+                .definition_deps
+                .iter()
+                .filter(|id| reachable.contains(*id)),
+        ) {
+            if early_dependencies {
+                for id in ids {
+                    let (_, digest) = self.read_dependency(&id, Some(&mut available_inputs))?;
+                    action_digests.push((id, digest));
+                }
+            } else if let Some(entry) = cache.get(&ids) {
+                for id in ids {
+                    let (_, digest) = self.read_dependency(&id, None)?;
+                    action_digests.push((id, digest));
+                }
+                for (path, input) in &entry.inputs {
+                    if let Some(previous) = available_inputs.get_mut(path) {
+                        *previous = *input;
+                    } else {
+                        available_inputs.insert(path.clone(), *input);
+                    }
+                }
+            } else {
+                let mut inputs = FxHashMap::default();
+                for id in &ids {
+                    let (_, digest) = self.read_dependency(id, Some(&mut inputs))?;
+                    action_digests.push((id.clone(), digest));
+                }
+                cache.store(ids, &inputs);
+                available_inputs.extend(inputs);
+            }
         }
         Ok(DependencyInputs {
             providers,
             providers_by_role,
             action_digests,
-            available_inputs,
+            available_inputs: available_inputs.into_iter().collect(),
             early_dependencies,
         })
     }
@@ -214,7 +248,8 @@ impl BuildState {
     fn read_dependency(
         &mut self,
         dep_id: &str,
-    ) -> Result<(SharedProvider, Digest, BTreeMap<String, AvailableInput>)> {
+        available_inputs: Option<&mut FxHashMap<String, AvailableInput>>,
+    ) -> Result<(SharedProvider, Digest)> {
         let remaining = self
             .remaining_readers
             .get_mut(dep_id)
@@ -223,34 +258,52 @@ impl BuildState {
             .checked_sub(1)
             .with_context(|| format!("dependency `{dep_id}` had no remaining readers"))?;
 
-        if let Some(event) = self.early.get(dep_id) {
-            return Ok((
-                event.provider.clone(),
+        let (provider, action_digest, inputs) = if let Some(event) = self.early.get(dep_id) {
+            (
+                &event.provider,
                 Digest::of_bytes(dep_id.as_bytes()),
-                event.available_inputs.clone(),
-            ));
-        }
-        if *remaining == 0 {
+                &event.available_inputs,
+            )
+        } else if *remaining == 0 {
             let outcome = self
                 .outcomes
                 .remove(dep_id)
                 .with_context(|| format!("missing build outcome for dependency `{dep_id}`"))?;
-            Ok((
-                outcome.provider,
-                outcome.action_digest,
-                outcome.available_inputs,
-            ))
+            if let Some(available_inputs) = available_inputs {
+                available_inputs.extend(outcome.available_inputs.into_iter().map(
+                    |(path, mut input)| {
+                        input.same_target = false;
+                        (path, input)
+                    },
+                ));
+            }
+            return Ok((outcome.provider, outcome.action_digest));
         } else {
             let outcome = self
                 .outcomes
                 .get(dep_id)
                 .with_context(|| format!("missing build outcome for dependency `{dep_id}`"))?;
-            Ok((
-                outcome.provider.clone(),
+            (
+                &outcome.provider,
                 outcome.action_digest,
-                outcome.available_inputs.clone(),
-            ))
+                &outcome.available_inputs,
+            )
+        };
+        let Some(available_inputs) = available_inputs else {
+            return Ok((provider.clone(), action_digest));
+        };
+        for (path, input) in inputs {
+            let input = AvailableInput {
+                same_target: false,
+                ..*input
+            };
+            if let Some(previous) = available_inputs.get_mut(path) {
+                *previous = input;
+            } else {
+                available_inputs.insert(path.clone(), input);
+            }
         }
+        Ok((provider.clone(), action_digest))
     }
 }
 

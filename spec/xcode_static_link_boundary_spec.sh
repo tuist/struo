@@ -20,11 +20,30 @@ Describe 'Xcode static XCFramework link boundary'
     "$app/Contents/MacOS/App" 2> "$WORKSPACE/launch.stderr"
   }
 
+  prepare_and_probe() {
+    prepare_fixture || return
+    build_and_probe
+  }
+
+  autolink_and_probe() {
+    prepare_fixture "$1" || return
+    sed 's/Int(PayloadTag)/Int(payloadTag())/' "$WORKSPACE/App.swift" > "$WORKSPACE/Autolink.swift" || return
+    mv "$WORKSPACE/Autolink.swift" "$WORKSPACE/App.swift" || return
+    build_and_probe
+  }
+
+  explicit_link_and_probe() {
+    prepare_fixture || return
+    local project="$WORKSPACE/App.xcodeproj/project.pbxproj"
+    sed 's@/\* EXPLICIT_PAYLOAD \*/@00000000000000000000001C,@' "$project" > "$WORKSPACE/explicit.pbxproj" || return
+    mv "$WORKSPACE/explicit.pbxproj" "$project" || return
+    build_and_probe
+  }
+
   It 'keeps a static XCFramework import available without linking it into a second image'
     Skip if 'requires arm64 Xcode' xcode_unavailable
-    prepare_fixture
 
-    When call build_and_probe
+    When call prepare_and_probe
     The status should be success
     The line 1 of stdout should equal 'App defines PayloadMarker: 0'
     The line 2 of stdout should equal 'Bridge defines PayloadMarker: 1'
@@ -40,11 +59,8 @@ Describe 'Xcode static XCFramework link boundary'
 
     It 'loads only the archive member the app uses'
       Skip if 'requires arm64 Xcode' xcode_unavailable
-      prepare_fixture "$1"
-      sed 's/Int(PayloadTag)/Int(payloadTag())/' "$WORKSPACE/App.swift" > "$WORKSPACE/Autolink.swift"
-      mv "$WORKSPACE/Autolink.swift" "$WORKSPACE/App.swift"
 
-      When call build_and_probe
+      When call autolink_and_probe "$1"
       The status should be success
       The line 1 of stdout should equal 'App defines PayloadMarker: 0'
       The line 2 of stdout should equal 'Bridge defines PayloadMarker: 1'
@@ -55,12 +71,8 @@ Describe 'Xcode static XCFramework link boundary'
 
   It 'preserves an explicitly linked static XCFramework'
     Skip if 'requires arm64 Xcode' xcode_unavailable
-    prepare_fixture
-    project="$WORKSPACE/App.xcodeproj/project.pbxproj"
-    sed 's@/\* EXPLICIT_PAYLOAD \*/@00000000000000000000001C,@' "$project" > "$WORKSPACE/explicit.pbxproj"
-    mv "$WORKSPACE/explicit.pbxproj" "$project"
 
-    When call build_and_probe
+    When call explicit_link_and_probe
     The status should be success
     The line 1 of stdout should equal 'App defines PayloadMarker: 1'
     The line 2 of stdout should equal 'Bridge defines PayloadMarker: 1'

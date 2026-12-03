@@ -143,7 +143,7 @@ def _go_graph_metadata_impl(ctx):
         if error or _go_state_canonical_version(version, "Go module metadata") != version or not _go_state_matches_path_major(path, version, "Go module metadata"):
             _diagnostic_fail("go_metadata_version", "version", "Go module metadata requires a canonical exact version matching the module path: " + repr(version), "Use a full module version such as v1.2.3 or a canonical pseudoversion with a matching module path major.")
         if not ctx["attr"].get("source_checksum"):
-            route = _go_metadata_route(path, ctx["attr"]["_go_download_policy"], ctx["attr"].get("proxy_attempt", 0))
+            route = _go_metadata_route(path, ctx["attr"].get("_go_download_policy") or _go_download_policy(ctx, _go_toolchain(ctx)), ctx["attr"].get("proxy_attempt", 0))
             response = declare_output("response")
             fetch_response(
                 url = route["proxy"] + "/" + _go_escape_module(path) + "/@v/" + _go_escape_module(version) + ".mod",

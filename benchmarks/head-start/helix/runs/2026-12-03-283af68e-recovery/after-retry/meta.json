@@ -1,0 +1,6 @@
+{
+  "reason": "Original after block hit nine-second tracker barrier timeouts after replacing .struo from a snapshot. Restart the benchmark workspace tracker before this retry; keep directories in place.",
+  "original_after_block_retained": true,
+  "method": "Same pinned baseline executable, ten native/Struo pairs per main cell, new comment and semantic prefixes, excluded prime, no snapshot extraction.",
+  "baseline_sha256": "d78e9ed1db299b0f31a22214e515de3ed6015f9f723d551fdbb7a21029935a09"
+}

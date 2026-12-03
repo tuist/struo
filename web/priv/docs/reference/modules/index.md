@@ -479,7 +479,10 @@ optimization and debug information, not the build-script executable's profile.
 bounded Groovy and Kotlin DSL declarations directly, without invoking Gradle or
 Java to load the graph. Native build scripts, settings, properties, catalogs,
 locks and verification metadata are tracked as configuration text. Sources and
-resources are inventoried separately as bytes. The resolver publishes
+resources are inventoried separately as bytes. Gradle discovery defers to
+explicit `react_native_android_application` targets whose `srcs` cover a build
+script after subtracting `exclude_srcs`, without suppressing discovery of
+excluded or unrelated projects. The resolver publishes
 `compileJava` and its `compileClasspath` promise;
 [`gradle_java_compile`](/reference/prelude/gradle_java_compile) invokes `javac`
 directly once that classpath settles. Runtime-only dependencies do not block
@@ -1166,7 +1169,9 @@ native = native_project(
   take priority. The default is `[]`, preserving ordinary workspace discovery.
 - `claimed_by` lists target kinds that already describe the project. A target
   of one of these kinds whose sources or resolver inputs cover the first marker
-  suppresses the discovered seed. A native seed in the same package can make
+  suppresses the discovered seed. Source coverage subtracts the target's
+  `exclude_srcs` patterns; an explicit `resolver_inputs` match still claims the
+  marker independently. A native seed in the same package can make
   this claim regardless of discovery order. Only seeds that survive selection
   claim other seeds, and cyclic claims are rejected. Authored targets whose kind
   has a resolver claim covered markers without being listed.
@@ -1393,6 +1398,10 @@ path dependencies. Both native and projected evaluations use this identity.
 Resolver-owned `_mix_repository_root` keeps the acquired repository separate from
 `_mix_source_root`, the project subdirectory. Mix and Rebar compilation stage and
 digest the full repository tree while running from the project subdirectory.
+Checkout-owned Rebar dependencies evaluate configuration in their native
+directory and capture the resulting source tree with the sanitized configuration,
+including config-generated files. Acquired immutable sources evaluate
+configuration in their private stage. Both compile from staged sources.
 Generated `mix_source_metadata` targets carry `_mix_git_submodules = true` for
 native declarations requesting recursive submodules. Acquisition preserves
 each nested gitlink revision, and native locks retain `submodules: true`.
@@ -1949,6 +1958,9 @@ The Swift package workspace also discovers single-file executables under the
 root package's `Snippets/` directory. A snippet can import libraries exported
 by the package, inherits its enabled traits, and does not replace a declared
 product of the same name in the default build.
+The seed exposes its catalog promise and one selector covering every target
+name the catalog lowers, so an explicit package target can be built or tested
+before the graph has settled.
 When the root package contains a test module, its synthesized
 `<PackageName>PackageTests` product takes precedence over an implicit
 executable of the same name in the default build.

@@ -49,6 +49,25 @@ result = repr(True)
 }
 
 #[test]
+fn unresolved_script_inputs_block_execution_instead_of_renumbering_inputs() {
+    let source = format!(
+        r#"{}
+def workspace_root():
+    return "/workspace"
+phase = {{"isa": "PBXShellScriptBuildPhase", "shellScript": "cat \"$SCRIPT_INPUT_FILE_0\"", "inputPaths": ["prefix/${{SCRIPT_INPUT_DIR}}/first.txt", "$(SRCROOT)/value.txt", "prefix/$(SCRIPT_INPUT_DIR)/second.txt"], "outputPaths": ["$(DERIVED_FILE_DIR)/stamp"]}}
+ctx = {{"capability": "build", "label": {{"package": "", "id": "App"}}, "attr": {{"project": "App.xcodeproj"}}, "build_dir": ".struo/out/App"}}
+phases = _xcode_shell_script_phases(ctx, {{"phase": phase}}, {{"buildPhases": ["phase"]}}, {{}}, "", "App")
+_apple_run_prebuild_actions(ctx, {{"prebuild_actions": phases["actions"]}})
+result = repr(True)
+"#,
+        xcode_prelude_source()
+    );
+    assert!(eval_prelude_source_to_repr(source).unwrap_err().contains(
+        "script inputs or outputs contain unresolved build settings: prefix/${SCRIPT_INPUT_DIR}/first.txt, prefix/$(SCRIPT_INPUT_DIR)/second.txt"
+    ));
+}
+
+#[test]
 fn scripts_run_before_the_native_phases_that_consume_their_outputs() {
     let source = format!(
         r#"{}

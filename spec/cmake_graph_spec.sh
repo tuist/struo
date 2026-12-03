@@ -455,7 +455,7 @@ CMAKE
     if struo --format json build > "$SPEC_ROOT/default-failure" 2>&1; then
       return 1
     fi
-    grep -q 'cmake_default:cmake-build' "$SPEC_ROOT/default-failure" || return
+    grep -q 'CMake build failed with exit code' "$SPEC_ROOT/default-failure" || return
     echo 'built the default products and the explicitly requested opt-in product'
   }
 

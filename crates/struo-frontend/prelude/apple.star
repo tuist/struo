@@ -8831,6 +8831,15 @@ def _swiftpm_swift_executable(requested_swift, xcode_developer_dir, swiftc_path)
         fail("unable to resolve Swift executable `" + requested_swift + "`")
     return swift
 
+def _swiftpm_compiler_tools_version(compiler):
+    version = host_command([compiler["swiftc_path"], "--version"], env = compiler["env"]).strip().split("version ")[1].split(" ")[0]
+    core = version.split("+")[0].split("-")[0]
+    if len(core.split(".")) == 2:
+        version = core + ".0" + version[len(core):]
+    if _swiftpm_parse_version(version) == None:
+        fail("invalid Swift compiler tools version `" + version + "`")
+    return version
+
 def _swift_package_dependencies_resolver(ctx):
     attrs = ctx["attrs"]
     if attrs.get("_lazy_resolution") or not attrs.get("graph_file"):

@@ -309,14 +309,7 @@ where
                 bare_build,
             } = parse_resolver_output(&target.id(), raw)?;
             let (promised, expansions) = crate::deferred_graph::lower(&target, requests, schemas)?;
-            if specs.len() + promised.len() > MAX_EXPANDED_TARGETS.saturating_sub(targets.len()) {
-                return Err(resolution_error(
-                    &target.id(),
-                    format!(
-                        "resolver expansion exceeds the workspace limit of {MAX_EXPANDED_TARGETS} targets"
-                    ),
-                ));
-            }
+            admit_resolver_expansion(&target, specs.len(), &promised, targets.len(), &mut ids)?;
             let emitted_names = specs
                 .iter()
                 .map(|spec| spec.name.clone())
@@ -330,14 +323,6 @@ where
                 );
             }
             deferred.extend(expansions);
-            for emitted in &promised {
-                if !ids.insert(emitted.id()) {
-                    return Err(resolution_error(
-                        &target.id(),
-                        format!("resolver emitted duplicate target `{}`", emitted.id()),
-                    ));
-                }
-            }
             emitted.extend(promised);
             fallbacks.collect(&target, fallback_targets, &ids, &deferred_seeds, schemas)?;
             let roots = roots.unwrap_or_else(|| emitted_names.iter().cloned().collect());
@@ -361,6 +346,32 @@ where
             ..ResolutionRecord::default()
         },
     })
+}
+
+fn admit_resolver_expansion(
+    owner: &Target,
+    declared_count: usize,
+    promised: &[Target],
+    existing_count: usize,
+    ids: &mut BTreeSet<String>,
+) -> Result<()> {
+    if declared_count + promised.len() > MAX_EXPANDED_TARGETS.saturating_sub(existing_count) {
+        return Err(resolution_error(
+            &owner.id(),
+            format!(
+                "resolver expansion exceeds the workspace limit of {MAX_EXPANDED_TARGETS} targets"
+            ),
+        ));
+    }
+    for target in promised {
+        if !ids.insert(target.id()) {
+            return Err(resolution_error(
+                &owner.id(),
+                format!("resolver emitted duplicate target `{}`", target.id()),
+            ));
+        }
+    }
+    Ok(())
 }
 
 fn lower_bare_build(

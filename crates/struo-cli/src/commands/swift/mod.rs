@@ -19,7 +19,7 @@ pub async fn run(
     argv: Vec<String>,
 ) -> Result<ExitCode> {
     let Some(invocation) = invocation::Invocation::parse(&argv) else {
-        return passthrough::run(&argv);
+        return passthrough::run(workspace, &argv);
     };
     let graph = struo_frontend::load_graph_workspace(workspace)?;
     let Some(package) = invocation::Invocation::package(&graph) else {

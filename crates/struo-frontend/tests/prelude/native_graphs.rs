@@ -673,7 +673,12 @@ result = repr([first["targets"], target["attrs"]["operation"], target["attrs"]["
 
 #[test]
 fn registered_workspace_defers_manifest_evaluation_and_keeps_opaque_tool_identity() {
-    let source = package_source(
+    for (reported, expected) in [
+        ("6.4", "6.4.0"),
+        ("6.4.2", "6.4.2"),
+        ("6.4-dev", "6.4.0-dev"),
+    ] {
+        let source = package_source(
         r#"
 def _resolve_swiftc(platform, variant, developer):
     return {"swiftc_path": "/tools/swiftc", "env": {}, "identity": "opaque-sdk-identity"}
@@ -695,12 +700,13 @@ graph = _swift_package_workspace_resolver({
 state = graph["deferred"][0]["args"]
 target = graph["targets"][0]
 result = repr([state["current_tools_version"], state["toolchain_identity"], state["previous_lock"], state["path"], target["attrs"]["operation"], target["attrs"]["source_inputs"]])
-"#,
+"#.replace("6.4.2", reported).as_str(),
     );
-    assert_eq!(
+        assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
-        r#"["6.4.2", "opaque-sdk-identity", "unchanged-lock", "Tool", "manifest", ["Tool/Package.resolved", "Tool/Package.swift", "Tool/selection.txt"]]"#
+        r#"["6.4.2", "opaque-sdk-identity", "unchanged-lock", "Tool", "manifest", ["Tool/Package.resolved", "Tool/Package.swift", "Tool/selection.txt"]]"#.replace("6.4.2", expected)
     );
+    }
 }
 
 #[test]

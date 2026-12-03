@@ -13,6 +13,7 @@ use super::{analysis_memo::AnalysisMemo, BuildOutcome};
 
 mod reader;
 pub(crate) use reader::replay;
+pub(super) use reader::settled;
 
 const SCHEMA: &str = "struo.deferred-graph.v3";
 const MAX_BYTES: u64 = 16 * 1024 * 1024;

@@ -34,8 +34,10 @@ sample, including slower results.
 
 Use Java and Kotlin from `mise`, a Linux install of SDK platform 35 and
 build-tools 35.0.0, two Struo binaries built with the same profile, and
-optionally Gradle 8.14.3. The native fixture selects AGP 8.12.3 and Kotlin
-2.4.21. For a native performance comparison, build both Struo revisions
+optionally Gradle 8.14.3. The native fixture selects AGP 8.13.2 and Kotlin
+2.5.0. Select the same Kotlin compiler for Struo, for example with
+`mise exec kotlin@2.5.0 -- python3`, when comparing against this fixture.
+For a native performance comparison, build both Struo revisions
 with `mise exec -- cargo build --release --locked -p struo-cli --bin struo`.
 Dev-profile results below are diagnostics, not a native performance
 baseline. Pass fresh work and results directories and keep the machine

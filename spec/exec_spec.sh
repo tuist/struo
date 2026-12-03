@@ -249,7 +249,7 @@ SH
     The stderr should include 'does not support network denial'
   End
 
-  It 'runs a command through the microsandbox compute provider'
+  It 'runs a command through the microsandbox compute provider' microsandbox
     Skip if 'microsandbox specs are opt-in' microsandbox_specs_disabled
     When call "$STRUO_BIN" -C "$WORKSPACE" exec --remote --compute microsandbox -- /bin/sh -c 'printf remote-output'
     The status should be success
@@ -257,7 +257,7 @@ SH
     The stderr should include 'cache miss'
   End
 
-  It 'transfers only declared script inputs and retrieves microsandbox outputs'
+  It 'transfers only declared script inputs and retrieves microsandbox outputs' microsandbox
     Skip if 'microsandbox specs are opt-in' microsandbox_specs_disabled
     copy_exec_fixture remote_dependency
     printf hidden > "$WORKSPACE/undeclared.txt"
@@ -271,7 +271,7 @@ SH
     The path "$WORKSPACE/node_modules/.bin/vitest" should be symlink
   End
 
-  It 'restores remote dependency and test outputs from cache'
+  It 'restores remote dependency and test outputs from cache' microsandbox
     Skip if 'microsandbox specs are opt-in' microsandbox_specs_disabled
     copy_exec_fixture remote_dependency
     printf hidden > "$WORKSPACE/undeclared.txt"

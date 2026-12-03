@@ -343,6 +343,38 @@ def planned_targets(declaration, lock):
 }
 
 #[test]
+fn mix_deferred_local_packages_keep_native_paths_and_exclude_build_trees() {
+    let source = format!(
+        r#"{}
+def workspace_root():
+    return "/workspace"
+def local_graph():
+    owner = {{"label": {{"package": "app", "name": "deps", "id": "app/deps"}}, "attrs": {{"mix_env": "test"}}, "srcs": ["mix.exs", "mix.lock"]}}
+    graph = {{"environments": {{"test": {{"mix_env": "test", "mix_target": "host", "apps_paths": {{}}, "declarations": [{{"app": "helper", "path": "../helper", "env": "test", "_mix_source_key": "path:helper"}}]}}}}, "lock": {{}}, "lockfile": "", "retained_terms": {{}}, "sources": {{"path:helper": {{"app": "helper", "version": "0.1.0", "mix_env": "test", "source_root": "helper", "manager": "mix", "dependencies": []}}}}}}
+    result = _mix_graph_locked_hex(owner, graph, round = 1)
+    targets = {{target["name"]: target for target in result["targets"]}}
+    helper = targets["mix-helper"]
+    if helper["attrs"]["_mix_source_root"] != "../helper" or helper["attrs"]["_mix_immutable"]:
+        fail("Local bytecode must retain its native source directory")
+    if helper["attrs"]["mix_env"] != "test":
+        fail("Local dependencies must use their selected environment")
+    if "../helper/_build/**" not in helper["attrs"]["srcs_exclude"]:
+        fail("Native dependency build directories must not affect selection")
+    graph["sources"]["path:helper"]["producer"] = "./source"
+    acquired = _mix_graph_locked_hex(owner, graph, round = 1)["targets"][0]
+    if not acquired["attrs"]["_mix_immutable"] or acquired["dependencies"] != {{"source": ["./source"]}}:
+        fail("Producer-owned sources must retain immutable staging")
+    return "ok"
+"#,
+        all_prelude_source(),
+    );
+    assert_eq!(
+        eval_prelude_string_function_in(source, "local_graph", "()").unwrap(),
+        "ok"
+    );
+}
+
+#[test]
 fn mix_graph_preserves_windows_volume_roots_when_mapping_path_dependencies() {
     let resolve_path = |path: &str| {
         let graph = json!({"environments": {"prod": {"mix_env": "prod", "mix_target": "host", "apps_paths": {}, "declarations": [{"app": "local", "path": path}]}}, "lock": {}, "lockfile": "", "retained_terms": {}});

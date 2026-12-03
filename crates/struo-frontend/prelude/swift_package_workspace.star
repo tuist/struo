@@ -20,7 +20,7 @@ def _swift_package_workspace_resolver(ctx):
         "selection_name": prefix + "_Selection",
         "swift": swift,
         "toolchain_identity": compiler["identity"],
-        "current_tools_version": host_command([compiler["swiftc_path"], "--version"], env = compiler["env"]).strip().split("version ")[1].split(" ")[0],
+        "current_tools_version": _swiftpm_compiler_tools_version(compiler),
         "environment": native_context["environment"],
         "previous_lock": ctx["files"].get(_swiftpm_package_file(attrs, "Package.resolved")),
         "registry_configuration": _swiftpm_registry_configuration_at(absolute, native_context),
@@ -35,7 +35,7 @@ def _swift_package_workspace_resolver(ctx):
         "deferred": [defer_graph(
             key = prefix + "_Start", after = ["./" + producer], implementation = "swift_package_workspace_start",
             promises = {prefix: "swift_package_catalog"}, args = state,
-            selectors = {prefix + "_Snippet_": "./" + prefix},
+            selectors = {prefix + "_": "./" + prefix},
             read = {"./" + producer: ["manifest.json"]},
         )],
     }
@@ -106,6 +106,7 @@ def swift_package_workspace_lower(ctx):
             package["files"] = walk_workspace_files(package["path"])
         else:
             package.update(_swiftpm_source_view(ctx, source))
+        package["info"] = _xcode_swift_package_with_conventional_paths(package["path"], package["info"], package["files"])
         package["info"] = _xcode_swift_package_with_implicit_resources(package["path"], "", package["info"], files = package["files"])
         if package["identity"] == state["root_identity"]:
             root = package

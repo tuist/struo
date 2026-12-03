@@ -88,20 +88,26 @@ EOF
   End
 
   validate_first_party_gradle_inputs() {
-    mkdir -p "$WORKSPACE/app/src/main/java/pkg/node_modules" "$WORKSPACE/other/src" || return
-    printf 'plugins {}\n' > "$WORKSPACE/app/build.gradle" || return
-    printf 'plugins {}\n' > "$WORKSPACE/other/build.gradle.kts" || return
+    mkdir -p "$WORKSPACE/app/src/main/java/pkg/node_modules" "$WORKSPACE/other/src/main/java" || return
+    printf "plugins { id 'java' }\n" > "$WORKSPACE/app/build.gradle" || return
+    printf 'plugins { java }\n' > "$WORKSPACE/other/build.gradle.kts" || return
     printf '\377' > "$WORKSPACE/app/src/main/java/pkg/node_modules/Owned.java" || return
-    printf '\377' > "$WORKSPACE/other/src/Owned.java" || return
+    printf '\377' > "$WORKSPACE/other/src/main/java/Owned.java" || return
     struo query validate-workspace --format json > "$SPEC_ROOT/validation" || return
-    jq -r '.diagnostics[] | select(.target | endswith("/gradle")) | [.target, .code] | join(":")' "$SPEC_ROOT/validation" | sort
+    jq -e '.diagnostics == []' "$SPEC_ROOT/validation" > /dev/null || return
+    struo query target app/compileJava --format json > "$SPEC_ROOT/app" || return
+    jq -e '.srcs == ["src/main/java/pkg/node_modules/Owned.java"]' "$SPEC_ROOT/app" > /dev/null || return
+    struo query target other/compileJava --format json > "$SPEC_ROOT/other" || return
+    jq -e '.srcs == ["src/main/java/Owned.java"]' "$SPEC_ROOT/other" > /dev/null || return
+    struo query targets --format json > "$SPEC_ROOT/targets" || return
+    jq -r '.[] | select(.kind == "gradle_java_compile") | .id' "$SPEC_ROOT/targets" | sort
   }
 
-  It 'still discovers both Gradle DSLs and validates first-party Java sources'
+  It 'discovers both Gradle DSLs without interpreting first-party source bytes'
     When call validate_first_party_gradle_inputs
     The status should be success
-    The line 1 of stdout should equal 'app/gradle:gradle_compile_sources_unsupported'
-    The line 2 of stdout should equal 'other/gradle:gradle_compile_sources_unsupported'
+    The line 1 of stdout should equal 'app/compileJava'
+    The line 2 of stdout should equal 'other/compileJava'
   End
 
   It 'changes the digest when the Mise toolchain declaration changes'

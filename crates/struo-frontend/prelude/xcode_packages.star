@@ -39,7 +39,7 @@ def _xcode_package_workspace_seed(ctx, entry_path, projects, native):
     compiler = _resolve_swiftc("macos", attrs.get("sdk_variant") or "simulator", attrs.get("xcode_developer_dir") or "")
     swift = _swiftpm_swift_executable(attrs.get("swift") or "swift", attrs.get("xcode_developer_dir") or "", compiler["swiftc_path"])
     native_context = _swiftpm_native_context(swift, compiler["env"])
-    current_tools = host_command([compiler["swiftc_path"], "--version"], env = compiler["env"]).strip().split("version ")[1].split(" ")[0]
+    current_tools = _swiftpm_compiler_tools_version(compiler)
     bundle = _parent_dir(entry_path) if entry_path.endswith("/project.pbxproj") or entry_path.endswith("/project.xcproj") else entry_path
     lock_path = _xcode_workspace_resolved_path(entry_path) if _xcode_is_workspace(entry_path) else bundle + "/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
     previous = host_file_read(_xcode_abs(lock_path)) if host_file_exists(_xcode_abs(lock_path)) else None
@@ -165,6 +165,7 @@ def xcode_package_workspace_lower(ctx):
                 package["files"] = walk_workspace_files(package["path"])
             else:
                 package.update(_swiftpm_source_view(ctx, source))
+            package["info"] = _xcode_swift_package_with_conventional_paths(package["path"], package["info"], package["files"])
             package["info"] = _xcode_swift_package_with_implicit_resources(package["path"], "", package["info"], files = package["files"])
         graph = _xcode_local_swift_package_specs(
             {"label": ctx["label"], "attr": attrs}, packages,

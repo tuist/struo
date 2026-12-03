@@ -18921,7 +18921,17 @@ objects = {{
     "HELPER_DEP": {{"isa": "PBXTargetDependency", "target": "HELPER"}},
 }}
 single_host = {{key: value for key, value in objects.items() if key != "MAC"}}
+renamed = {{
+    "MAC": {{"isa": "PBXNativeTarget", "name": "App", "productType": "com.apple.product-type.application"}},
+    "IOS": {{"isa": "PBXNativeTarget", "name": "App-iOS", "productType": "com.apple.product-type.application", "buildConfigurationList": "IOS_CONFIGS"}},
+    "IOS_CONFIGS": {{"isa": "XCConfigurationList", "buildConfigurations": ["IOS_DEBUG"]}},
+    "IOS_DEBUG": {{"isa": "XCBuildConfiguration", "buildSettings": {{"PRODUCT_NAME": "App"}}}},
+    "MAC_DEP": {{"isa": "PBXTargetDependency", "target": "MAC"}},
+    "IOS_DEP": {{"isa": "PBXTargetDependency", "target": "IOS"}},
+}}
 result = repr([
+    _xcode_test_host_ref(renamed, {{"dependencies": ["IOS_DEP"]}}, settings, name_map, subs),
+    _xcode_test_host_ref(renamed, {{"dependencies": ["MAC_DEP"]}}, settings, name_map, subs),
     _xcode_test_host_ref(single_host, {{"dependencies": ["HELPER_DEP"]}}, settings, name_map, subs),
     _xcode_test_host_ref(objects, {{"dependencies": ["DEP"]}}, settings, name_map, subs),
     _xcode_test_host_ref(objects, {{}}, settings, name_map, subs),
@@ -18931,7 +18941,7 @@ result = repr([
     );
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
-        r#"["App-iOS", "App-iOS", "", "App-iOS"]"#
+        r#"["App-iOS", "App", "App-iOS", "App-iOS", "", "App-iOS"]"#
     );
 }
 

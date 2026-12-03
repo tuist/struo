@@ -79,6 +79,13 @@ command-line executables. Each links the package's exported library modules.
 `struo test` runs first-party test bundles only. Use `struo test --all` when
 you want the complete resolved test graph, including dependencies' tests.
 
+Package targets are named `<catalog>_<Package>_<Target>`, where the catalog is
+the `SwiftPackageGraph_…` target of the package seed. Pass one of those names
+to `struo build` or `struo test` to build or test a single target. This works
+on a fresh checkout: Struo resolves the package first and then selects the
+target. `struo query targets` lists the names once a build has settled the
+graph.
+
 ### Keep swift commands
 
 Struo can sit behind the `swift` command for one package. Add this

@@ -565,8 +565,7 @@ async fn dispatch_build(
         }
     }
     let targets = resolve_capability_targets(workspace, target, all, "build", &resolved)?;
-    let roots =
-        without_targets_built_by_selected_resolvers(workspace, targets.clone(), &resolved);
+    let roots = without_targets_built_by_selected_resolvers(workspace, targets.clone(), &resolved);
     resolved.finish_build_selection();
     let cache = crate::cache_provider::resolve(workspace, xdg)?;
     if bare_build
@@ -594,18 +593,31 @@ async fn dispatch_build(
         .await?;
         return Ok(ExitCode::SUCCESS);
     }
-    // `commands::graph::build` currently signals failure exclusively through
-    // `Err`; a `?` here fails the fan-out fast. If that contract ever weakens
-    // to "may return Ok(ExitCode::from(nonzero))", the loop needs to inspect
-    // the exit code and short-circuit on the first non-success value.
+    // Both build paths signal failure exclusively through `Err`. If that
+    // contract ever weakens to "may return Ok(ExitCode::from(nonzero))",
+    // this needs to inspect the exit code before publishing.
     // Publishing still covers every requested target, including those the
     // resolver roots build.
-    for target in &roots {
+    if let [target] = roots.as_slice() {
         let _ = Box::pin(commands::graph::build(
             workspace,
             &cache,
             output,
             target,
+            sandbox,
+            resource_limits.clone(),
+            &resolved,
+            graph_inventory.as_ref(),
+        ))
+        .await?;
+    } else {
+        // Several roots share one session, so the closure they have in
+        // common is loaded, expanded, and looked up once.
+        Box::pin(commands::graph::build_roots(
+            workspace,
+            &cache,
+            output,
+            &roots,
             sandbox,
             resource_limits.clone(),
             &resolved,

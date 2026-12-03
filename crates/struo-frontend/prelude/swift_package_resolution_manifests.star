@@ -31,6 +31,20 @@ def _swiftpm_resolution_product_targets(info):
             return required
     fail("Swift package product target traversal did not converge")
 
+def _swiftpm_local_package_path(path):
+    # A symbolic link or a case-insensitive file system gives one package
+    # directory several spellings; requirements on it must agree on one.
+    if not path.startswith("/") or not host_path_exists(path):
+        return path
+    root = workspace_root().rstrip("/")
+    resolved = host_path_canonicalize(path).rstrip("/")
+    canonical_root = host_path_canonicalize(root).rstrip("/")
+    if resolved == canonical_root:
+        return root
+    if resolved.startswith(canonical_root + "/"):
+        return root + resolved[len(canonical_root):]
+    return path
+
 def _swiftpm_resolution_manifest_edges(info, root = False, enabled_traits = []):
     entries = {}
     aliases = {}
@@ -69,7 +83,7 @@ def _swiftpm_resolution_manifest_edges(info, root = False, enabled_traits = []):
         if not used:
             continue
         kind, entry = entries[identity]
-        requirement = {"unversioned": entry["path"]} if kind == "fileSystem" else _swiftpm_manifest_requirement(entry)
+        requirement = {"unversioned": _swiftpm_local_package_path(entry["path"])} if kind == "fileSystem" else _swiftpm_manifest_requirement(entry)
         if kind == "registry":
             requirement["kind"] = "registry"
         edge = {"identity": identity, "requirement": requirement}

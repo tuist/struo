@@ -19,11 +19,11 @@ pub async fn run(
     argv: Vec<String>,
 ) -> Result<ExitCode> {
     let Some(invocation) = invocation::Invocation::parse(&argv) else {
-        return passthrough::run(&argv);
+        return passthrough::run(workspace, &argv);
     };
     let graph = struo_frontend::load_graph_workspace(workspace)?;
     let Some(target) = invocation.target(&graph) else {
-        return passthrough::run(&argv);
+        return passthrough::run(workspace, &argv);
     };
     let resolved = crate::commands::graph::resolve_invocation_configuration(workspace, &[])?;
     let cache = crate::cache_provider::resolve(workspace, xdg)?;

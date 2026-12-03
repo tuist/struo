@@ -8,6 +8,8 @@ Native `build.gradle` or `build.gradle.kts` discovery exposes `compileJava` with
 
 When scanning from an enclosing workspace, automatic Gradle discovery does not create independent targets for build scripts under `node_modules`.
 
+An explicit `react_native_android_application` target owns the Gradle scripts matched by its `srcs` after subtracting `exclude_srcs`. Automatic discovery leaves those scripts to the application target, while excluded and unrelated Gradle projects remain discoverable.
+
 Kotlin DSL scripts configuring Java plugins are supported within the limits below. Kotlin JVM, Multiplatform and Android plugins are rejected, including builds mixing those plugins with Java. No partial Java graph is returned for an unsupported plugin.
 
 An explicit seed can supply toolchain homes or an authorized metadata refresh:

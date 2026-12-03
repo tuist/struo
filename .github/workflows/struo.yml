@@ -26,9 +26,11 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.15"
+      - name: Check CI coverage policy
+        run: python3 -m unittest discover -s .github/scripts -p 'test_*.py'
       - id: rust
         name: check Rust version pins
         shell: python3 {0}
@@ -76,10 +78,10 @@ jobs:
           # that is behind main is not charged with main's own changes.
           git diff --name-only "$base...$head" > changed-files.txt
 
-          rust_ci=false
+          rust_ci="${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
           while IFS= read -r path; do
             case "$path" in
-              .github/workflows/struo.yml|Cargo.toml|Cargo.lock|mise.toml|struo.toml|crates/*|spec/*|fixtures/*|mise/tasks/*|packages/bazel/*|.cargo/*)
+              .github/workflows/struo.yml|.github/scripts/*|Cargo.toml|Cargo.lock|mise.toml|struo.toml|crates/*|spec/*|fixtures/*|mise/tasks/*|packages/bazel/*|.cargo/*)
                 rust_ci=true
                 ;;
             esac
@@ -109,12 +111,14 @@ jobs:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v4
         with:
-          version: "2026.12.0"
+          version: "2026.12.2"
           install_args: "rust node"
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: browser-sdk
       - run: mise run sdk:build-browser
+        env:
+          MISE_TASK_RUN_AUTO_INSTALL: "false"
       - run: npm ci
         working-directory: packages/js
       - run: npx playwright install chromium --with-deps
@@ -135,7 +139,7 @@ jobs:
           # "latest" pointer into a release whose assets have not been
           # published yet (v2026.9.3's linux-x64 tarball 404s at the
           # time of writing and takes down every downstream job).
-          version: "2026.12.0"
+          version: "2026.12.2"
           experimental: true
           cache: true
           # GitHub-hosted runners share the default key, and their cached
@@ -157,7 +161,7 @@ jobs:
           # "latest" pointer into a release whose assets have not been
           # published yet (v2026.9.3's linux-x64 tarball 404s at the
           # time of writing and takes down every downstream job).
-          version: "2026.12.0"
+          version: "2026.12.2"
           experimental: true
           cache: true
           # GitHub-hosted runners share the default key, and their cached
@@ -199,7 +203,7 @@ jobs:
           # "latest" pointer into a release whose assets have not been
           # published yet (v2026.9.3's linux-x64 tarball 404s at the
           # time of writing and takes down every downstream job).
-          version: "2026.12.0"
+          version: "2026.12.2"
           experimental: true
           cache: true
           # GitHub-hosted runners share the default key, and their cached
@@ -320,7 +324,7 @@ jobs:
           # "latest" pointer into a release whose assets have not been
           # published yet (v2026.9.3's linux-x64 tarball 404s at the
           # time of writing and takes down every downstream job).
-          version: "2026.12.0"
+          version: "2026.12.2"
           experimental: true
           cache: true
           # GitHub-hosted runners share the default key, and their cached
@@ -387,13 +391,13 @@ jobs:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v4
         with:
-          version: "2026.12.0"
+          version: "2026.12.2"
           install_args: "github:bazelbuild/bazelisk jq python@3.13.18"
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "21"
-      - uses: actions/setup-python@v6
+          java-version: "25"
+      - uses: actions/setup-python@v7
         if: runner.os == 'Linux'
         with:
           python-version: "3.15.2"
@@ -447,7 +451,7 @@ jobs:
           # "latest" pointer into a release whose assets have not been
           # published yet (v2026.9.3's linux-x64 tarball 404s at the
           # time of writing and takes down every downstream job).
-          version: "2026.12.0"
+          version: "2026.12.2"
           experimental: true
           cache: true
           # GitHub-hosted runners share the default key, and their cached
@@ -545,7 +549,7 @@ jobs:
           # "latest" pointer into a release whose assets have not been
           # published yet (v2026.9.3's linux-x64 tarball 404s at the
           # time of writing and takes down every downstream job).
-          version: "2026.12.0"
+          version: "2026.12.2"
           experimental: true
           cache: true
           # GitHub-hosted runners share the default key, and their cached
@@ -568,7 +572,40 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
+      - name: Provision Android SDK for artifact coverage
+        run: mise exec -- mise run android:install-sdk
+        env:
+          STRUO_ANDROID_SDK_ONLY: "1"
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1
+        if: runner.os == 'Linux'
+        with:
+          platforms: arm64,amd64
+      - uses: docker/setup-buildx-action@8d2750c68a42422c14e847fe6c8ac0403b4cbd6f
+        if: runner.os == 'Linux'
+        id: shellspec-builder
+      - name: Provision isolated container coverage
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker run --detach --rm --cidfile "$RUNNER_TEMP/struo-test-registry.cid" \
+            --publish 127.0.0.1::5000 \
+            registry@sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c
+          registry=$(docker port "$(cat "$RUNNER_TEMP/struo-test-registry.cid")" 5000/tcp)
+          echo "STRUO_DOCKER_TEST_BUILDER=${{ steps.shellspec-builder.outputs.name }}" >> "$GITHUB_ENV"
+          deadline=$((SECONDS + 15))
+          while (( SECONDS < deadline )); do
+            if curl --connect-timeout 1 --max-time 1 --fail --silent "http://$registry/v2/" >/dev/null; then
+              echo "STRUO_TEST_REGISTRY=$registry" >> "$GITHUB_ENV"
+              exit 0
+            fi
+            sleep 0.2
+          done
+          exit 1
+      - name: Inventory every ShellSpec example
+        if: runner.os == 'Linux'
+        run: mise exec -- shellspec --dry-run --format null --output junit --reportdir report/shellspec-inventory
       - name: Run ShellSpec with the pinned Bazel bridge
         shell: bash
         run: |
@@ -582,7 +619,94 @@ jobs:
           env -i "$STRUO_BAZEL_PYTHON" --version
           USE_BAZEL_VERSION=9.3.3 mise exec -- bazelisk --batch --install_base="$STRUO_BAZEL_INSTALL_BASE" --output_base="$scratch/output" version
           "$STRUO_BAZEL_PYTHON" packages/bazel/build.py --install-base "$STRUO_BAZEL_INSTALL_BASE" --javac "$JAVA_HOME/bin/javac" --output "$STRUO_BAZEL_BRIDGE_CLASSPATH"
-          mise exec -- shellspec
+          mise exec -- shellspec --output junit --reportdir report/shellspec
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shellspec-results-${{ matrix.os }}
+          path: report/
+          if-no-files-found: error
+      - name: Remove isolated test registry
+        if: always() && runner.os == 'Linux'
+        shell: bash
+        run: |
+          if [ -s "$RUNNER_TEMP/struo-test-registry.cid" ]; then
+            docker rm --force "$(cat "$RUNNER_TEMP/struo-test-registry.cid")"
+          fi
+
+  microsandbox:
+    name: Microsandbox execution coverage
+    needs: release-build
+    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - uses: jdx/mise-action@v4
+        with:
+          version: "2026.12.2"
+          install_args: "shellspec"
+      - run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev libasound2-dev
+      - uses: actions/download-artifact@v8
+        with:
+          name: struo-tuist-linux-large
+          path: target/release
+      - name: Install the SDK-compatible Microsandbox runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          runtime="$RUNNER_TEMP/struo-microsandbox"
+          mkdir -p "$runtime/bin" "$runtime/lib"
+          curl --fail --location --retry 3 --connect-timeout 10 --max-time 180 \
+            https://github.com/superradcompany/microsandbox/releases/download/v0.5.1/microsandbox-linux-x86_64.tar.gz \
+            --output "$runtime/bundle.tar.gz"
+          echo "586cbaab0fb2fc8732353cc76276a8d3515e85adc263b40a7adfa91435ccb736  $runtime/bundle.tar.gz" | sha256sum --check
+          tar -xzf "$runtime/bundle.tar.gz" -C "$runtime/bin" msb
+          tar -xzf "$runtime/bundle.tar.gz" -C "$runtime/lib" libkrunfw.so.5.2.1
+          chmod +x "$runtime/bin/msb"
+          ln -s libkrunfw.so.5.2.1 "$runtime/lib/libkrunfw.so.5"
+          ln -s libkrunfw.so.5 "$runtime/lib/libkrunfw.so"
+          "$runtime/bin/msb" --version
+          echo "MSB_PATH=$runtime/bin/msb" >> "$GITHUB_ENV"
+      - name: Require usable hardware virtualization
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -c /dev/kvm
+          sudo chown "$(id -u):$(id -g)" /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          chmod +x target/release/struo
+      - name: Exercise real guest execution and cache restoration
+        run: mise exec shellspec -- shellspec --tag microsandbox --output junit --reportdir report/shellspec spec/exec_spec.sh
+        env:
+          STRUO_RUN_MICROSANDBOX_SPECS: "1"
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: shellspec-results-microsandbox
+          path: report/
+          if-no-files-found: error
+
+  shellspec-coverage:
+    name: ShellSpec matrix coverage
+    needs: [shellspec, microsandbox]
+    if: always() && github.event_name == 'push' && github.ref == 'refs/heads/main'
+    runs-on: tuist-linux
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: shellspec-results-*
+          path: shellspec-results
+      - name: Require passing coverage for every example
+        run: |
+          python3 .github/scripts/check_shellspec_coverage.py \
+            --inventory shellspec-results/shellspec-results-tuist-linux-large/shellspec-inventory/results_junit.xml \
+            shellspec-results/shellspec-results-tuist-linux-large/shellspec/results_junit.xml \
+            shellspec-results/shellspec-results-tuist-macos/shellspec/results_junit.xml \
+            shellspec-results/shellspec-results-microsandbox/shellspec/results_junit.xml
 
   ios-sdk-check:
     name: iOS SDK check
@@ -593,7 +717,7 @@ jobs:
       - uses: actions/checkout@v7
       - uses: jdx/mise-action@v4
         with:
-          version: "2026.12.0"
+          version: "2026.12.2"
           install_args: "rust"
       - run: mise exec -- rustup target add aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
       - uses: Swatinem/rust-cache@v2

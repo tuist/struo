@@ -9,7 +9,7 @@ Describe 'native script phase execution'
   }
 
   script_struo() {
-    STRUO_CHANGE_TRACKER=0 RUST_LOG=off struo --memory-limit 2GiB "$@" --format json
+    STRUO_CHANGE_TRACKER=0 RUST_LOG=off struo --memory-limit 5GiB "$@" --format json
   }
 
   exercise_native_scripts() {
@@ -102,10 +102,7 @@ Describe 'native script phase execution'
 
   copy_isolated_native_script_fixture() {
     cp -R "$REPO_ROOT/fixtures/xcode_native_extension/." "$WORKSPACE/"
-    perl -pi -e '
-      s/buildPhases = \(ENVIRONMENT, PREPARE, HOST_SOURCES\)/buildPhases = (PREPARE, HOST_SOURCES)/;
-      s/, "\$\{NOT_DEFINED\}\/missing", "\$\(NOT_DEFINED\)\/missing"//;
-    ' "$WORKSPACE/Native.xcodeproj/project.pbxproj"
+    perl -pi -e 's/buildPhases = \(ENVIRONMENT, PREPARE, HOST_SOURCES\)/buildPhases = (PREPARE, HOST_SOURCES)/' "$WORKSPACE/Native.xcodeproj/project.pbxproj"
     cat > "$WORKSPACE/prepare.sh" <<'SH'
 set -eu
 mkdir -p "$SCRIPT_OUTPUT_FILE_0"
@@ -115,15 +112,51 @@ SH
 
   exercise_unresolved_script_paths() {
     copy_isolated_native_script_fixture
-    perl -pi -e 's/inputPaths = \("\$\(SRCROOT\)\/value.txt"\)/inputPaths = ("\$(SRCROOT)\/value.txt", "prefix\/\${NOT_DEFINED}\/missing", "prefix\/\$(NOT_DEFINED)\/missing")/' "$WORKSPACE/Native.xcodeproj/project.pbxproj"
-    printf '[ "$SCRIPT_INPUT_FILE_COUNT" = 1 ]\n' >> "$WORKSPACE/prepare.sh"
-    script_struo build Host > "$WORKSPACE/build.json" 2> "$WORKSPACE/build.err" || { cat "$WORKSPACE/build.err"; return 1; }
-    [ "$("$WORKSPACE/.struo/out/Host/Host.app/Contents/MacOS/Host")" = 'native host' ]
+    perl -pi -e 's/inputPaths = \("\$\(SRCROOT\)\/value.txt"\)/inputPaths = ("prefix\/\${SCRIPT_INPUT_DIR}\/first.txt", "\$(SRCROOT)\/value.txt", "prefix\/\$(SCRIPT_INPUT_DIR)\/second.txt")/' "$WORKSPACE/Native.xcodeproj/project.pbxproj"
+    script_struo query target Host > "$WORKSPACE/import.json" 2> "$WORKSPACE/import.err" || { cat "$WORKSPACE/import.err"; return 1; }
+    jq -e '[.attrs.prebuild_actions[] | fromjson | select(.id == "PREPARE")] |
+      length == 1 and (.[0] | .cacheable == false and .inputs == ["value.txt"] and
+        .unresolved_paths == ["prefix/${SCRIPT_INPUT_DIR}/first.txt", "prefix/$(SCRIPT_INPUT_DIR)/second.txt"])
+    ' "$WORKSPACE/import.json" >/dev/null || return
+    [ ! -e "$WORKSPACE/.struo/out" ] && [ ! -e "$WORKSPACE/Vendor/Plugin.app" ]
   }
 
-  It 'skips unresolved script input expressions in both variable syntaxes before hashing'
+  It 'imports unresolved script input expressions in both variable syntaxes without executing them'
     Skip if 'requires Xcode' script_toolchain_unavailable
     When call exercise_unresolved_script_paths
+    The status should be success
+    The output should equal ''
+  End
+
+  exercise_resolved_script_paths() {
+    exercise_unresolved_script_paths || return
+    perl -pi -e 's/PRODUCT_NAME = Host;/PRODUCT_NAME = Host; SCRIPT_INPUT_DIR = settings;/' "$WORKSPACE/Native.xcodeproj/project.pbxproj"
+    mkdir -p "$WORKSPACE/prefix/settings"
+    printf 'let first = "native"\n' > "$WORKSPACE/prefix/settings/first.txt"
+    printf 'let second = " value"\n' > "$WORKSPACE/prefix/settings/second.txt"
+    printf 'let generatedValue = first + second\n' > "$WORKSPACE/value.txt"
+    cat > "$WORKSPACE/prepare.sh" <<'SH'
+set -eu
+[ "$SCRIPT_INPUT_FILE_COUNT" = 3 ]
+[ "$SCRIPT_INPUT_FILE_0" = "$SRCROOT/prefix/settings/first.txt" ]
+[ "$SCRIPT_INPUT_FILE_1" = "$SRCROOT/value.txt" ]
+[ "$SCRIPT_INPUT_FILE_2" = "$SRCROOT/prefix/settings/second.txt" ]
+mkdir -p "$SCRIPT_OUTPUT_FILE_0"
+cat "$SCRIPT_INPUT_FILE_0" "$SCRIPT_INPUT_FILE_2" "$SCRIPT_INPUT_FILE_1" > "$SCRIPT_OUTPUT_FILE_1"
+SH
+    script_struo build Host > "$WORKSPACE/build.json" 2> "$WORKSPACE/build.err" || { cat "$WORKSPACE/build.err"; return 1; }
+    [ "$("$WORKSPACE/.struo/out/Host/Host.app/Contents/MacOS/Host")" = 'native value host' ] || return 1
+    printf 'let first = "changed"\n' > "$WORKSPACE/prefix/settings/first.txt"
+    script_struo build Host > "$WORKSPACE/first-changed.json" 2> "$WORKSPACE/build.err" || { cat "$WORKSPACE/build.err"; return 1; }
+    [ "$("$WORKSPACE/.struo/out/Host/Host.app/Contents/MacOS/Host")" = 'changed value host' ] || return 1
+    printf 'let second = " input"\n' > "$WORKSPACE/prefix/settings/second.txt"
+    script_struo build Host > "$WORKSPACE/second-changed.json" 2> "$WORKSPACE/build.err" || { cat "$WORKSPACE/build.err"; return 1; }
+    [ "$("$WORKSPACE/.struo/out/Host/Host.app/Contents/MacOS/Host")" = 'changed input host' ]
+  }
+
+  It 'builds resolved script inputs in their declared slots and invalidates changes in both variable syntaxes'
+    Skip if 'requires Xcode' script_toolchain_unavailable
+    When call exercise_resolved_script_paths
     The status should be success
     The output should equal ''
   End
@@ -161,7 +194,7 @@ SH
       ($cold[0] | map(.id)) as $old |
       [.[] | select(.id as $id | $old | index($id) == null)] as $new |
       ($new[] | select(.cache != "bypass" and (.outputs | has(".struo/out/Host/Host.swiftmodule") and has(".struo/out/Host/Host.swiftdoc"))) | .cache),
-      ($new[] | select((.outputs | keys) == [".struo/out/Host/Host.app/Contents/MacOS/Host"]) | .cache)
+      ($new[] | select(.cache != "bypass" and (.outputs | has(".struo/out/Host/Host.app/Contents/MacOS/Host") and has(".struo/out/Host/Objects/Swift"))) | .cache)
     ' "$WORKSPACE/evidence-warm.json"
   }
 

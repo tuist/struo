@@ -23,8 +23,8 @@ Describe 'Xcode remote package without a committed Package.resolved'
     mv "$WORKSPACE/Greeting" "$origin"
     git -C "$origin" init -q && git -C "$origin" config user.name Struo && git -C "$origin" config user.email struo@example.invalid || return
     tag_greeting 1.0.0 && tag_greeting 1.1.0 && tag_greeting 2.0.0 || return
-    # The project names an https package; serve it from the local repository.
-    git config --global url."$origin".insteadOf https://struo.invalid/Greeting
+    origin_url="$(python3 -c 'from pathlib import Path; import sys; print(Path(sys.argv[1]).resolve().as_uri())' "$origin")" || return
+    ORIGIN_URL="$origin_url" perl -pi -e 's{https://struo.invalid/Greeting}{$ENV{ORIGIN_URL}}g' "$WORKSPACE/App.xcodeproj/project.pbxproj"
   }
 
   build_unlocked_app() {
@@ -37,7 +37,7 @@ Describe 'Xcode remote package without a committed Package.resolved'
     prepare_origin || return
     lockfile="$WORKSPACE/App.xcodeproj/project.xcworkspace/xcshareddata/swiftpm/Package.resolved"
     mkdir -p "$(dirname "$lockfile")"
-    jq -n --arg revision "$(git -C "$origin" rev-parse 1.0.0)" '{version: 3, pins: [{identity: "greeting", kind: "remoteSourceControl", location: "https://struo.invalid/Greeting", state: {revision: $revision, version: "1.0.0"}}]}' > "$lockfile"
+    jq -n --arg revision "$(git -C "$origin" rev-parse 1.0.0)" --arg location "$origin_url" '{version: 3, pins: [{identity: "greeting", kind: "remoteSourceControl", location: $location, state: {revision: $revision, version: "1.0.0"}}]}' > "$lockfile"
     cp "$lockfile" "$SPEC_ROOT/committed.resolved"
     (close_shellspec_fds; STRUO_CHANGE_TRACKER=0 "$STRUO_BIN" -C "$WORKSPACE" build App --format json) > "$WORKSPACE/build.json" 2> "$WORKSPACE/build.err" || { cat "$WORKSPACE/build.err"; return 1; }
     cmp -s "$lockfile" "$SPEC_ROOT/committed.resolved" || { echo 'Package.resolved was rewritten'; return 1; }

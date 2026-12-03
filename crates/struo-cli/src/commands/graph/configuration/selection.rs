@@ -15,6 +15,7 @@ use crate::commands::test_schedule::DiscoveryHandoff;
 #[derive(Debug)]
 pub(crate) struct LoadedSelection {
     key: Digest,
+    reusable: bool,
     pub(crate) graph: Vec<GraphTarget>,
     pub(crate) record: ResolutionRecord,
     pub(crate) native_seeds: BTreeSet<String>,
@@ -70,6 +71,17 @@ impl ResolvedConfiguration {
             targets,
             self.native_deferred_targets.clone(),
         )?;
+        let reusable = record.observations.is_complete()
+            && analyzer
+                .clone()
+                .with_tool_paths(BTreeMap::new())
+                .validate_observations(
+                    workspace,
+                    &record.observations,
+                    CommandPolicy::TrustDeclaredInputs,
+                    &UnchangedWorkspace::Unknown,
+                )
+                .is_ok();
         let memory = DiscoveryHandoff::capture_with(|writer| {
             Ok(serde_json::to_writer(
                 writer,
@@ -80,6 +92,7 @@ impl ResolvedConfiguration {
             memory.restore()?.context("missing selection snapshot")?;
         self.selection = Some(Arc::new(LoadedSelection {
             key: self.selection_key(workspace)?,
+            reusable,
             graph,
             record,
             native_seeds,
@@ -93,7 +106,7 @@ impl ResolvedConfiguration {
         if self
             .selection
             .as_ref()
-            .is_some_and(|selection| !selection.record.observations.is_complete())
+            .is_some_and(|selection| !selection.reusable)
         {
             self.selection = None;
         }
@@ -106,7 +119,7 @@ impl ResolvedConfiguration {
         if self
             .selection
             .as_ref()
-            .is_some_and(|selection| !selection.record.observations.is_complete())
+            .is_some_and(|selection| !selection.reusable)
         {
             return Ok(None);
         }
@@ -126,8 +139,9 @@ impl ResolvedConfiguration {
             .as_ref()
             .context("missing selection loading evidence")?
             .validate_current()?;
-        // Incomplete evidence is valid only for immediate selection, never execution.
-        if !selection.record.observations.is_complete() {
+        // Resolvers can invalidate their own observations by preparing discovery state.
+        // Such evidence is valid only for immediate selection, never execution.
+        if !selection.reusable {
             return Ok(Some(selection));
         }
         // Recheck live host state without the resolver's filesystem/env memo;

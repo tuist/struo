@@ -274,18 +274,26 @@ Dependents then compile against the staged header and rebuild when it changes.
 
 ## Limitations
 
-- Configure and build form one uncached action that cleans the build directory
-  each time. Struo does not schedule individual compile and link commands, and
-  CMake incremental state is not reused.
-- Imported `cmake_target` nodes are query-only and cannot be built.
-- Exact product paths must be declared. Multi-configuration generators may
-  place products under configuration-specific directories.
-- The snapshot lists configured CTest tests for inspection only. Declare a
-  [`cmake_test`](/reference/prelude/cmake_test) target to run a suite through
-  `struo test`; results are reported per suite.
-- Source and header patterns still belong on `cmake_project`. The snapshot
-  covers workspace CMake configuration files, not every compilation input or
-  configuration file outside the workspace.
+- CMake and Ninja own compilation and linking. Struo does not schedule or
+  remotely cache their individual compiler commands. The configure/build
+  command actions are uncached; staging declared products is a separate step.
+- Native discovery reuses shared incremental build trees for products and
+  tests. A `cmake_project` that neither exports nor consumes a shared build
+  tree cleans its build directory when it runs. Do not assume that the
+  standalone starter preserves native incremental state.
+- `cmake_workspace` imports snapshot `cmake_target` nodes for queries only;
+  those nodes cannot be built. Native discovery instead emits buildable
+  `cmake_project` targets for supported products.
+- Hand-authored `cmake_project` targets need exact product paths. Native
+  discovery derives those paths from CMake. Multi-configuration generators
+  are not supported by native discovery.
+- A `cmake_workspace` snapshot lists CTest tests for inspection only. Native
+  discovery creates runnable `cmake_test` targets, one per test except when
+  CTest scheduling constraints require a combined suite. Hand-authored
+  `cmake_test` targets can run a suite and report suite-level results.
+- Source and header patterns still belong on hand-authored `cmake_project`
+  targets. A snapshot does not capture every compilation input or configuration
+  file outside the workspace.
 - Discovery runs CMake configure while the graph loads when the project's
   configuration changed.
 

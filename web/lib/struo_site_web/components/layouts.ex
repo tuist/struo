@@ -29,8 +29,8 @@ defmodule StruoSiteWeb.Layouts do
 
   @doc "Default meta description used when a page does not set its own."
   def default_description do
-    "Remote cache and execution, for the rest of us. Struo makes repository automation cacheable, " <>
-      "remotely executable, and reusable across developers, coding agents, and machines."
+    "Share cached results and run eligible actions remotely with Struo, an open-source, " <>
+      "multi-language build system for supported existing projects and scripts."
   end
 
   @doc """
@@ -199,7 +199,11 @@ defmodule StruoSiteWeb.Layouts do
           <p>Remote cache &amp; execution, for the rest of us.</p>
           <p>
             Built with <span data-part="heart">♥</span>
-            by <a href="https://tuist.dev" target="_blank" rel="noopener">Tuist</a>.
+            by <a
+              href="https://tuist.dev/?utm_source=struo.run&utm_medium=referral&utm_campaign=cross-site&utm_content=footer"
+              target="_blank"
+              rel="noopener"
+            >Tuist</a>.
           </p>
         </div>
       </footer>

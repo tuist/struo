@@ -56,6 +56,7 @@ gradle = native_project(
     input_exclude = [".git", ".gradle"],
     on_match = "stop",
     requires_tools = [],
+    claimed_by = ["react_native_android_application"],
     package_claimed_by = ["gradle_workspace", "gradle_dependencies", "gradle_declarations"],
 )
 

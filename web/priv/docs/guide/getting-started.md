@@ -1,10 +1,14 @@
 # Getting Started
 
-Install Struo, cache your first script, restore its output from the local
-cache, and try Struo on an existing Cargo, Swift, Xcode, or Bazel project.
+Struo is an open-source, multi-language build system with action caching and
+optional remote execution. Start with an existing script, derive targets from
+a supported native project, or declare typed targets in `struo.toml`.
 
-No account or remote service is needed. Everything on this page runs against
-the local cache.
+Install Struo, cache your first script, and restore its output from the local
+cache. No account or remote service is needed for this example. Native project
+support varies by ecosystem; check its guide before replacing a working build.
+
+Already evaluating build systems? [Compare Struo with Bazel and Buck2](#compare-struo-with-bazel-and-buck2).
 
 ## Installation
 
@@ -135,23 +139,26 @@ release or sending a notification.
 
 ## Try an existing project
 
-If you already have a working Cargo, Swift Package Manager, Xcode, or Bazel
-project, try it before writing any Struo configuration. Keep its existing
-toolchain installed: Struo reuses the native project metadata but does not
-replace the compiler or SDK.
+Check the [ecosystem guide](/guide/graph/ecosystems) for your project's native
+format, prerequisites, and unsupported features. Struo can discover supported
+Cargo, Swift Package Manager, Xcode, Mix, CMake, Nx, and Turborepo projects,
+among others. Discovery reuses their definitions, not necessarily their native
+dependency solver or execution behavior. Keep the required compiler and SDK
+installed.
 
-From the project root, list what Struo discovered, then build and test it:
+For a supported project, list what Struo discovered and build it:
 
 ```sh
 cd path/to/project
 struo query targets
 struo build
-struo test
 ```
 
-Run `struo lint` when the discovered graph includes a lint target. A project
-without one reports that no lint targets are available rather than silently
-skipping analysis.
+Run `struo test` or `struo lint` when the discovered graph supports those
+capabilities. A project without a lint target reports that none are available
+rather than silently skipping analysis. The experimental
+[Bazel adapter](/guide/graph/bazel) needs a pinned analysis bridge and does not
+support graph-owned test or run execution; it is not a drop-in Bazel build.
 
 `struo build`, `struo test`, and `struo lint` default to the workspace's own
 targets. No `struo.toml` is created. Pass `--all` to include targets reached
@@ -164,6 +171,87 @@ Continue with the matching guide for [Rust](/guide/graph/rust),
 [Swift Packages](/guide/graph/swift-packages),
 [Xcode Projects](/guide/graph/apple/xcode), or [Bazel](/guide/graph/bazel) for
 prerequisites, native dependency behavior, and limitations.
+
+## Compare Struo with Bazel and Buck2
+
+Choose Struo when your first goal is to reuse work from supported existing
+project definitions or scripts without maintaining another set of build
+targets. Start with one artifact, verify its inputs and outputs, and share its
+cache before moving more work. Struo's advantage here is the adoption path,
+not a claim that it builds faster than Bazel or Buck2.
+
+[Bazel](https://bazel.build/start/bazel-intro) describes targets in `BUILD`
+files. [Buck2](https://buck2.build/docs/about/why/) uses `BUCK` files and
+Starlark rules. Both provide queryable, multi-language graphs and remote
+execution. Teams can generate build definitions and migrate incrementally;
+adopting either does not require a whole-repository rewrite on day one.
+
+- **Existing project definitions:** Struo derives targets from supported native
+  formats without parallel target declarations on those paths. Bazel and Buck2
+  model targets with their build definitions and rules, potentially using generators.
+- **Existing scripts:** Struo reads declared inputs, outputs, and environment
+  from script headers. Bazel and Buck2 integrate commands through rules with
+  declared dependencies and outputs.
+- **Custom build behavior:** Struo offers explicit typed targets and Starlark
+  target kinds when native adapters do not cover it. Bazel and Buck2 provide
+  Starlark rules and toolchains for a graph you control.
+- **Caching and remote execution:** All three need infrastructure configuration
+  and compatible actions and toolchains. Struo configures shared cache and
+  execution separately; provider constraints still apply.
+- **Compatibility:** Struo's native adapters cover documented subsets, some
+  experimental. Bazel and Buck2 coverage depends on the chosen language rules
+  and toolchains. Validate native-tool parity before migrating to any of them.
+
+Keep Bazel or Buck2 when you already have a reliable graph and remote
+execution. A cache profile or a rule improvement can cost less than migration.
+Bazel's established language-rule ecosystem can also be a better fit when
+Struo lacks a required integration. Buck2 is worth evaluating when you want
+to own the rules and toolchains for a remote-execution-first graph.
+
+Struo is not a substitute for a required native feature its adapter does not
+support. For example, the Cargo path does not provide release-profile parity,
+and native Gradle discovery does not cover a multi-project Android build.
+Keep that part of the native workflow, model a supported boundary explicitly,
+or choose another build system. Wrapping a native command as a script does
+not expose its internal compiler actions to Struo.
+
+Compare the same project and toolchains with a cold cache, an unchanged repeat,
+and a source edit. Include cache-transfer time, correctness and configuration
+maintenance. No controlled Bazel or Buck2 performance comparison is claimed
+here. For the next step, [cache one script](#run-a-cacheable-script), inspect
+[your ecosystem](/guide/graph/ecosystems), or configure
+[remote execution](/guide/infrastructure/remote-execution) for an eligible action.
+
+## Optimize build and test runs
+
+Build caching, test selection, and parallel scheduling solve different problems.
+Use the smallest change that addresses the work your project repeats:
+
+- **Reuse unchanged build work.** Cache actions whose declared inputs,
+  environment, and tools determine their outputs. Share those results across
+  developers, agents, and CI with a configured cache provider.
+- **Select affected test targets.** Inspect a
+  [test plan](/guide/graph/testing#plan-affected-tests-before-running) before
+  running it. Default selection follows graph dependencies conservatively,
+  selecting complete targets rather than assuming unrelated-looking tests
+  are safe to skip. Unknown input ownership keeps tests in the plan.
+- **Schedule supported tests across workers.** Struo keeps the native runner
+  and uses supported file or case batches. Inspect each runner's discovery
+  and filtering support before increasing concurrency. More workers can cost
+  more startup time; [saved plans and CI shards](/guide/graph/testing#replay-saved-plans-on-ci-workers)
+  are separate from sending build actions to a remote execution provider.
+
+Do not assume every test result is cached or every test can run remotely.
+For example, [discovered Mix tests](/guide/graph/elixir#confirm-caching) run on
+every invocation and `struo test` stays local. Stateful or service-dependent
+tests still need their services. Coverage-assisted selection is a separate,
+[opt-in approximate mode](/guide/graph/testing#coverage-assisted-selection)
+with history and Tuist prerequisites; retain regular full test runs.
+
+Measure unchanged repeats and source changes separately, including discovery,
+cache transfer, runner startup, total test time, and whether the expected tests
+actually ran. Struo does not promise a speedup for every project, and this
+guide does not establish a performance win over Bazel or Buck2.
 
 ## Next steps
 

@@ -5,12 +5,17 @@ defmodule StruoSiteWeb.PageControllerTest do
     conn = get(conn, ~p"/")
     response = html_response(conn, 200)
 
-    assert response =~ "<h1>Remote cache &amp; execution,<br>for the rest of us</h1>"
+    assert response =~
+             "<h1>Remote caching and execution<br>for the projects you already have</h1>"
 
     assert response =~
-             ~s(property="og:title" content="Remote cache &amp; execution, for the rest of us")
+             ~s(property="og:title" content="Remote caching and execution for the projects you already have")
 
-    assert response =~ "Natively supported"
+    assert response =~ "An open-source, multi-language build system"
+    assert response =~ "Start with supported project definitions or existing scripts."
+    assert response =~ "eligible actions on compatible remote workers."
+    assert response =~ "Languages, project adapters, and SDKs"
+    assert response =~ "/docs/guide/getting-started#compare-struo-with-bazel-and-buck2"
     assert response =~ "Built with"
     assert response =~ "Help us find the gaps"
     assert response =~ "Build Struo from the latest sources"
@@ -56,6 +61,10 @@ defmodule StruoSiteWeb.PageControllerTest do
 
     assert graph["WebSite"]["publisher"] == %{"@id" => tuist}
     assert graph["SoftwareApplication"]["author"] == %{"@id" => tuist}
+
+    assert graph["SoftwareApplication"]["description"] ==
+             StruoSiteWeb.Layouts.default_description()
+
     refute graph["BlogPosting"]
     assert response =~ ~s(<meta name="author" content="Tuist">)
   end

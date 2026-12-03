@@ -8,9 +8,13 @@ Describe 'Dockerfile native project'
     cp "$REPO_ROOT/crates/struo-frontend/prelude/examples/dockerfile-image-instructions/Dockerfile" "$WORKSPACE/Dockerfile"
     cp "$REPO_ROOT/crates/struo-frontend/prelude/examples/dockerfile-image-instructions/message.txt" "$WORKSPACE/message.txt"
     test ! -e "$WORKSPACE/struo.toml" || return
-    struo --format json query targets | jq -e 'any(.[]; .kind == "dockerfile_image" and .id == "image")' || return
-    struo --format json query target image | jq -e '.kind == "dockerfile_image"' || return
-    struo --format json lint image | jq -e '.status == "completed"' || return
+    local report
+    report=$(struo --format json query targets) || return
+    jq -e 'any(.[]; .kind == "dockerfile_image" and .id == "image")' <<< "$report" || return
+    report=$(struo --format json query target image) || return
+    jq -e '.kind == "dockerfile_image"' <<< "$report" || return
+    report=$(struo --format json lint --fail-on error image) || return
+    jq -e '.status == "completed"' <<< "$report" || return
   }
 
   It 'discovers and lints an image with no struo.toml'
@@ -34,7 +38,6 @@ Describe 'Dockerfile native project'
     printf 'not-for-the-repro\n' > "$WORKSPACE/private.env"
     ln -s ../private.env "$WORKSPACE/ops/.dockerignore" || return
     mkfifo "$WORKSPACE/ops/compose.yaml" || return
-    dd if=/dev/zero of="$WORKSPACE/compose.yaml" bs=1 count=1 seek=16777216 2>/dev/null || return
     printf 'FROM scratch\nCOPY shared.txt /shared.txt\nCOPY ignored.txt /ignored.txt\nCOPY empty/ /empty/\n' > "$WORKSPACE/apps/web/Dockerfile"
     cat > "$WORKSPACE/deploy/compose.yaml" <<'EOF_COMPOSE'
 services:
@@ -46,7 +49,9 @@ services:
       dockerfile: apps/web/Dockerfile
 EOF_COMPOSE
     local findings='[.findings[] | select(.rule_id == "missing_copy_source") | .location.line]'
-    struo --format json lint apps/web/image | jq -c "$findings" || return
+    local report
+    report=$(struo --format json lint --fail-on error apps/web/image) || return
+    jq -c "$findings" <<< "$report" || return
     ln -s ../../ignore.rules "$WORKSPACE/apps/web/Dockerfile.dockerignore" || return
     ln -sfn private.env "$WORKSPACE/.dockerignore" || return
     struo --format json query graph-repro --output "$SPEC_ROOT/repro" >/dev/null || return
@@ -59,12 +64,14 @@ EOF_COMPOSE
     test -f "$replay/vendor/source.txt" && test ! -s "$replay/vendor/source.txt" || return
     test -f "$replay/vendor/Dockerfile.bak" && test ! -s "$replay/vendor/Dockerfile.bak" || return
     test -d "$replay/empty" || return
-    "$STRUO_BIN" -C "$replay" --format json lint apps/web/image | jq -c "$findings" || return
+    report=$("$STRUO_BIN" -C "$replay" --format json lint --fail-on error apps/web/image) || return
+    jq -c "$findings" <<< "$report" || return
     ln -sfn ../../missing.rules "$WORKSPACE/apps/web/Dockerfile.dockerignore" || return
     ln -sfn ignore.rules "$WORKSPACE/.dockerignore" || return
     struo --format json query graph-repro --output "$SPEC_ROOT/dangling" >/dev/null || return
     cmp "$WORKSPACE/ignore.rules" "$SPEC_ROOT/dangling/workspace/.dockerignore" || return
-    "$STRUO_BIN" -C "$SPEC_ROOT/dangling/workspace" --format json lint apps/web/image | jq -c "$findings"
+    report=$("$STRUO_BIN" -C "$SPEC_ROOT/dangling/workspace" --format json lint --fail-on error apps/web/image) || return
+    jq -c "$findings" <<< "$report"
   }
 
   It 'uses the Compose context and its ignore file for a discovered Dockerfile'
@@ -73,6 +80,48 @@ EOF_COMPOSE
     The line 1 of stdout should equal '[3]'
     The line 2 of stdout should equal '[3]'
     The line 3 of stdout should equal '[3]'
+  End
+
+  lint_unsupported_context_hint() {
+    git -C "$WORKSPACE" init -q || return
+    mkdir -p "$WORKSPACE/apps/web" "$WORKSPACE/deploy" || return
+    printf 'FROM scratch\n' > "$WORKSPACE/apps/web/Dockerfile"
+    printf 'services:\n  web:\n    build:\n      context: ..\n      dockerfile: apps/web/Dockerfile\n' > "$WORKSPACE/deploy/compose.yaml"
+    case "$1" in
+      oversized-compose)
+        dd if=/dev/zero of="$WORKSPACE/compose.yaml" bs=1 count=1 seek=16777216 2>/dev/null || return
+        ;;
+      inline-bake)
+        cat > "$WORKSPACE/docker-bake.hcl" <<'EOF_BAKE'
+target "web" {
+  context = "."
+  dockerfile = "apps/web/Dockerfile"
+}
+target "inline" {
+  context = "apps/web"
+  dockerfile = "Dockerfile"
+  dockerfile-inline = "FROM scratch"
+}
+EOF_BAKE
+        ;;
+    esac
+    struo --format json lint apps/web/image
+  }
+
+  Describe 'unsupported context hints'
+    Parameters
+      oversized-compose 'compose.yaml contains unreadable or unsupported Compose data'
+      inline-bake 'docker-bake.hcl contains inherited, matrix, or inline build declarations'
+    End
+
+    It 'rejects unsupported hints even beside a valid literal declaration'
+      When call lint_unsupported_context_hint "$1"
+      The status should be failure
+      The stdout should be blank
+      The stderr should include 'dockerfile_context_unsupported'
+      The stderr should include "$2"
+      The stderr should include 'Declare a dockerfile_image target with explicit dockerfile and context paths'
+    End
   End
 
   export_external_effective_ignore() {
@@ -230,7 +279,9 @@ STAR
     mkdir -p "$WORKSPACE/.struo-scratch-abandoned"
     printf 'not a context input\n' > "$WORKSPACE/.struo-scratch-abandoned/output"
     printf 'FROM scratch\nCOPY .struo-scratch-abandoned/output /output\n' > "$WORKSPACE/Dockerfile"
-    struo --format json lint image | jq -c '[.findings[].rule_id]'
+    local report
+    report=$(struo --format json lint --fail-on error image) || return
+    jq -c '[.findings[].rule_id]' <<< "$report"
   }
 
   It 'keeps disposable runtime output out of the discovered build context'
@@ -250,7 +301,9 @@ kind = "dockerfile_image"
 [target.attrs]
 context = ".struo-scratch-abandoned/nested"
 EOF
-    struo --format json lint image | jq -c '[.findings[].rule_id]'
+    local report
+    report=$(struo --format json lint --fail-on error image) || return
+    jq -c '[.findings[].rule_id]' <<< "$report"
   }
 
   It 'excludes disposable runtime output from explicitly rooted walks'
@@ -269,10 +322,12 @@ EOF
     printf 'apps/web\n' > "$WORKSPACE/api.Dockerfile.dockerignore"
     printf 'FROM alpine:3.20\nCOPY apps /apps\n' > "$WORKSPACE/Dockerfile"
     printf '*.tmp\n' > "$WORKSPACE/Dockerfile.dockerignore"
-    struo --format json query targets | jq -c '[.[] | .id] | sort' || return
+    local report
+    report=$(struo --format json query targets) || return
+    jq -c '[.[] | .id] | sort' <<< "$report" || return
     for target in image web_image api_image; do
-      struo --format json lint "$target" |
-        jq -c --arg target "$target" '[$target, .status, ([.findings[].location.path] | unique), [.findings[] | select(.rule_id == "missing_copy_source") | .location.line]]' || return
+      report=$(struo --format json lint --fail-on error "$target") || return
+      jq -c --arg target "$target" '[$target, .status, ([.findings[].location.path] | unique), [.findings[] | select(.rule_id == "missing_copy_source") | .location.line]]' <<< "$report" || return
     done
   }
 
@@ -362,12 +417,13 @@ EOF_TOML
     printf 'site with a trailing space\n' > "$WORKSPACE/site /index.html"
     printf 'dist/\n!dist/**/traefik\nsite/\nsite /\nC:/not-context\n' > "$WORKSPACE/.dockerignore"
     printf '# syntax=docker/dockerfile:1\nFROM scratch\nCOPY ./dist/linux/amd64/traefik /\nCOPY site/index.html /\nCOPY ["site /index.html", "/index.html"]\n' > "$WORKSPACE/Dockerfile"
-    struo --format json lint image |
-      jq -c '[.findings[] | select(.rule_id == "missing_copy_source") | .location.line]' || return
+    local report
+    report=$(struo --format json lint --fail-on error image) || return
+    jq -c '[.findings[] | select(.rule_id == "missing_copy_source") | .location.line]' <<< "$report" || return
     for exception in '!**/index.html' './!site/index.html' '!site /' '!^site/**/index.html'; do
       printf 'dist/\n!dist/**/traefik\nsite/\n%s\n' "$exception" > "$WORKSPACE/.dockerignore"
-      struo --format json lint image |
-        jq -c '[.findings[] | select(.rule_id == "missing_copy_source") | .location.line]' || return
+      report=$(struo --format json lint --fail-on error image) || return
+      jq -c '[.findings[] | select(.rule_id == "missing_copy_source") | .location.line]' <<< "$report" || return
     done
   }
 
@@ -409,14 +465,9 @@ target "web" {
   dockerfile = "$package/Dockerfile"
   output = ["type=tar,dest=image.tar"]
 }
-target "inline" {
-  context = "$package"
-  dockerfile = "Dockerfile"
-  dockerfile-inline = "FROM scratch"
-}
 EOF_BAKE
     cat > "$WORKSPACE/docker-bake.override.json" <<'EOF_BAKE'
-{"target":{"web":{"context":null}}}
+{"target":{"web":{"context":"."}}}
 EOF_BAKE
     export DOCKER_CONFIG="${DOCKER_CONFIG:-$SPEC_ORIGINAL_HOME/.docker}"
     struo --format json build "$package/image" > "$SPEC_ROOT/result.json" || return
@@ -504,12 +555,14 @@ EOF_BAKE
   End
 
   build_native_image_with_default_builder() {
-    cp "$REPO_ROOT/crates/struo-frontend/prelude/examples/dockerfile-image-instructions/Dockerfile" "$WORKSPACE/Dockerfile"
-    cp "$REPO_ROOT/crates/struo-frontend/prelude/examples/dockerfile-image-instructions/message.txt" "$WORKSPACE/message.txt"
+    printf 'FROM scratch\nCOPY message.txt /message.txt\n' > "$WORKSPACE/Dockerfile"
+    printf 'default builder\n' > "$WORKSPACE/message.txt"
     export DOCKER_CONFIG="${DOCKER_CONFIG:-$SPEC_ORIGINAL_HOME/.docker}"
     unset BUILDX_BUILDER
     test ! -e "$WORKSPACE/struo.toml" || return
-    struo --format json build image | jq -e '.status == "completed"' || return
+    local report
+    report=$(struo --format json build image) || return
+    jq -e '.status == "completed"' <<< "$report" || return
     test -s "$WORKSPACE/.struo/out/image/image.docker.tar"
   }
 
@@ -570,15 +623,22 @@ EOF_MANIFEST
     build_image_expect_cache miss || return
     test -s "$WORKSPACE/.struo/out/base_image/layer-cache/index.json" || return
     test -s "$WORKSPACE/.struo/out/image/image.docker.tar" || return
+    cp "$WORKSPACE/.struo/out/image/image.docker.tar" "$SPEC_ROOT/original.docker.tar" || return
     rm -rf "$WORKSPACE/.struo/out"
     build_image_expect_cache hit || return
+    cmp "$SPEC_ROOT/original.docker.tar" "$WORKSPACE/.struo/out/image/image.docker.tar" || return
+    printf '# changed consumer\n' >> "$WORKSPACE/context.Dockerfile"
+    build_image_expect_cache miss || return
     test -s "$WORKSPACE/.struo/out/base_image/layer-cache/index.json" || return
     test -s "$WORKSPACE/.struo/out/image/image.docker.tar" || return
+    latest_log="$(ls -t "$(struo_log_dir)"/*.log | head -1)"
+    jq -s -e 'any(.[]; .fields.identifier == "base_image:dockerfile-build" and .fields.cache == "hit")' "$latest_log" >/dev/null || return
     printf 'changed source\n' > "$WORKSPACE/message.txt"
     build_image_expect_cache miss || return
     layers="$(tar -xOf "$WORKSPACE/.struo/out/image/image.docker.tar" manifest.json | jq -r '.[0].Layers[]')" || return
     for layer in $layers; do
-      members="$(tar -xOf "$WORKSPACE/.struo/out/image/image.docker.tar" "$layer" | tar -tf -)" || return
+      tar -xOf "$WORKSPACE/.struo/out/image/image.docker.tar" "$layer" > "$SPEC_ROOT/layer.tar" || return
+      members="$(tar -tf "$SPEC_ROOT/layer.tar")" || return
       if printf '%s\n' "$members" | grep -E '(^|/)\.struo(/|$)'; then
         return 1
       fi
@@ -612,7 +672,7 @@ Describe 'Dockerfile instruction actions'
     export PATH="/usr/bin:$PATH"
     export DOCKER_CONFIG="${DOCKER_CONFIG:-$SPEC_ORIGINAL_HOME/.docker}"
     cat > "$WORKSPACE/Dockerfile" <<'EOF_RECIPE'
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf AS base
+FROM alpine:3.24.4@sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29 AS base
 WORKDIR /app
 COPY early.txt /app/early.txt
 RUN cat early.txt > built.txt
@@ -639,16 +699,19 @@ network = "none"
 EOF_MANIFEST
     build_instruction_image miss || return
     test -s "$WORKSPACE/.struo/out/image/instructions/4/image/index.json" || return
+    cp "$WORKSPACE/.struo/out/image/image.docker.tar" "$SPEC_ROOT/original.docker.tar" || return
     rm -rf "$WORKSPACE/.struo/out"
     build_instruction_image hit || return
-    test -s "$WORKSPACE/.struo/out/image/instructions/4/image/index.json" || return
+    cmp "$SPEC_ROOT/original.docker.tar" "$WORKSPACE/.struo/out/image/image.docker.tar" || return
     printf 'changed late source\n' > "$WORKSPACE/late.txt"
     build_instruction_image miss || return
+    test -s "$WORKSPACE/.struo/out/image/instructions/5/image/index.json" || return
     latest_log="$(ls -t "$(struo_log_dir)"/*.log | head -1)"
     jq -s -e 'any(.[]; .fields.identifier == "image:4:run" and .fields.cache == "hit")' "$latest_log" >/dev/null || return
     jq -s -e 'any(.[]; .fields.identifier == "image:6:copy" and .fields.cache == "miss")' "$latest_log" >/dev/null || return
     layer="$(tar -xOf "$WORKSPACE/.struo/out/image/image.docker.tar" manifest.json | jq -r '.[0].Layers[-1]')" || return
-    content="$(tar -xOf "$WORKSPACE/.struo/out/image/image.docker.tar" "$layer" | tar -xOf - result.txt)" || return
+    tar -xOf "$WORKSPACE/.struo/out/image/image.docker.tar" "$layer" > "$SPEC_ROOT/layer.tar" || return
+    content="$(tar -xOf "$SPEC_ROOT/layer.tar" result.txt)" || return
     [ "$content" = "$(printf 'early\nchanged late source')" ] || return
     struo --format json lint image || return
   }
@@ -665,7 +728,7 @@ EOF_MANIFEST
     export PATH="/usr/bin:$PATH"
     export DOCKER_CONFIG="${DOCKER_CONFIG:-$SPEC_ORIGINAL_HOME/.docker}"
     cat > "$WORKSPACE/Dockerfile" <<'EOF_RECIPE'
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.24.4@sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29
 RUN echo built > /built.txt
 COPY early.txt /early.txt
 EOF_RECIPE
@@ -677,7 +740,7 @@ name = "cached_image"
 kind = "dockerfile_image"
 [target.attrs]
 builder = "$STRUO_DOCKER_TEST_BUILDER"
-platform = "$(docker buildx inspect "$STRUO_DOCKER_TEST_BUILDER" | awk -F': *' '/^Platforms:/ { split($2, p, ","); sub(/\*$/, "", p[1]); print p[1]; exit }')"
+platform = "linux/arm64"
 cacheable = true
 pull = false
 network = "none"

@@ -3,8 +3,8 @@ defmodule StruoSiteWeb.PageController do
 
   def home(conn, _params) do
     conn
-    |> assign(:page_title, "Remote cache & execution, for the rest of us")
-    |> assign(:meta_description, meta_description())
+    |> assign(:page_title, "Remote caching and execution for the projects you already have")
+    |> assign(:meta_description, StruoSiteWeb.Layouts.default_description())
     |> assign(:og_image, "/images/og/home.jpg")
     |> render(:home)
   end
@@ -33,10 +33,5 @@ defmodule StruoSiteWeb.PageController do
     conn
     |> put_status(:moved_permanently)
     |> redirect(to: Map.fetch!(@moved_pages, conn.request_path))
-  end
-
-  defp meta_description do
-    "Struo gives every action explicit inputs, outputs, and environment, so results are " <>
-      "content-addressed, cached, and reusable across developers, coding agents, CI, and machines."
   end
 end

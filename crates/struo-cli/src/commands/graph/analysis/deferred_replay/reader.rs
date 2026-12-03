@@ -11,10 +11,22 @@ pub(crate) fn replay(
     workspace: &Path,
     seed: Vec<GraphTarget>,
 ) -> Vec<GraphTarget> {
+    settled(engine, workspace, &seed).unwrap_or(seed)
+}
+
+/// The graph `seed` settled into the last time every promise in it was
+/// resolved, when everything that resolution observed still holds. Checking
+/// the observations against `engine` also records them there, so what a
+/// session then reports having observed includes what the resolution read.
+pub(in crate::commands::graph::analysis) fn settled(
+    engine: &AnalysisEngine,
+    workspace: &Path,
+    seed: &[GraphTarget],
+) -> Option<Vec<GraphTarget>> {
     if !seed.iter().any(|target| target.deferred.is_some()) {
-        return seed;
+        return None;
     }
-    let restored = (|| -> Option<Vec<GraphTarget>> {
+    {
         let resources = struo_frontend::analysis::analysis_resource_pool();
         let _permit = resources.try_reserve_memory(MEMORY_BYTES)?;
         let file = std::fs::File::open(workspace.join(".struo/deferred-graph.json")).ok()?;
@@ -24,7 +36,7 @@ pub(crate) fn replay(
         let snapshot: Snapshot =
             serde_json::from_reader(BufReader::new(file.take(MAX_BYTES + 1))).ok()?;
         if snapshot.schema != SCHEMA
-            || snapshot.key != key(engine, workspace, &seed)?
+            || snapshot.key != key(engine, workspace, seed)?
             || snapshot
                 .graph
                 .iter()
@@ -81,6 +93,5 @@ pub(crate) fn replay(
             return None;
         }
         Some(snapshot.graph)
-    })();
-    restored.unwrap_or(seed)
+    }
 }

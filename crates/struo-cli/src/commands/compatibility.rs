@@ -59,12 +59,14 @@ pub async fn run(
 }
 
 pub(crate) fn run_passthrough(
+    workspace: &Path,
     argv: &[String],
     executable_name: &str,
     override_variable: &str,
 ) -> Result<ExitCode> {
-    let executable = system_executable(executable_name, override_variable)?;
+    let executable = std::path::absolute(system_executable(executable_name, override_variable)?)?;
     let status = Command::new(&executable)
+        .current_dir(workspace)
         .args(argv)
         .status()
         .with_context(|| format!("starting {}", executable.display()))?;

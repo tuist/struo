@@ -2633,7 +2633,7 @@ def _mix_package_identity(ctx, manager):
 def _mix_rebar_config_source():
     return """
 Mix.start()
-[source_root, output, mix_env] = System.argv()
+[source_root, output, mix_env, copy_source, copy_destination] = System.argv()
 Mix.env(String.to_atom(mix_env))
 config =
   source_root
@@ -2641,6 +2641,10 @@ config =
   |> Mix.Rebar.dependency_config()
   |> Mix.Rebar.serialize_config()
 File.write!(output, config)
+unless copy_source == "" do
+  File.rm_rf!(copy_destination)
+  File.cp_r!(copy_source, copy_destination)
+end
 """
 
 def _mix_rebar_app_validator_source():
@@ -2723,6 +2727,7 @@ def _mix_rebar_package_action(ctx, source_root, app_name, mix_env, apps, app_dir
         package_inputs = _unique(package_inputs + [source_tree])
         if source_root != repository_root:
             project_stage += "/" + source_root[len(repository_root) + 1:]
+    # Stage validation must precede configuration setup, including home cleanup.
     copy_path(
         source_tree,
         source_stage,
@@ -2731,9 +2736,12 @@ def _mix_rebar_package_action(ctx, source_root, app_name, mix_env, apps, app_dir
         identifier = ctx["label"]["id"] + ":rebar-source",
         source_files = _action_source_files(package_inputs),
     )
+    immutable = _elixir_attr(ctx, "_mix_immutable", False)
     # Rebar config scripts may read helpers or data anywhere in the package.
-    config_inputs = _unique(package_inputs + [config_script, source_stage])
+    config_inputs = _unique(package_inputs + [config_script, source_stage] + ([] if immutable else [source_tree]))
     config_identity = toolchain["identity"] + "\x00mix-rebar-config.v1\x00" + identity
+    if not immutable:
+        config_identity += "\x00" + host_tree_sha256(_elixir_abs_workspace_path(source_tree))
     # Mix evaluates a config script from the dependency's own directory.
     if host_file_exists(_mix_workspace_path(ctx, source_root + "/rebar.config.script")):
         config_identity += "\x00" + content_sha256(_mix_workspace_path(ctx, source_root))
@@ -2744,9 +2752,11 @@ def _mix_rebar_package_action(ctx, source_root, app_name, mix_env, apps, app_dir
         argv = [
             toolchain["elixir"],
             _elixir_from_package(ctx, config_script),
-            _elixir_from_package(ctx, project_stage),
+            _elixir_from_package(ctx, project_stage) if immutable else source_root,
             _elixir_from_package(ctx, config_file),
             mix_env,
+            "" if immutable else _elixir_from_package(ctx, source_tree),
+            _elixir_from_package(ctx, source_stage),
         ],
         inputs = config_inputs,
         outputs = [config_file, source_stage],
@@ -2912,10 +2922,11 @@ def _mix_package_impl(ctx):
     compile_script = script_dir + "/compile.exs"
     compile_log = ctx["build_dir"] + "/mix-compile.log"
     compile_warnings = ctx["build_dir"] + "/mix-compile-warnings.log"
-    srcs = _mix_package_files(ctx, source_root, ctx["srcs"], exclude = _mix_generated_source_excludes(ctx, source_root))
+    source_excludes = _mix_generated_source_excludes(ctx, source_root)
+    srcs = _mix_package_files(ctx, source_root, ctx["srcs"], exclude = source_excludes)
     workspace_view = _elixir_attr(ctx, "_mix_immutable", False) and local_package
-    if workspace_view:
-        srcs = _mix_workspace_source_inputs(ctx)
+    if local_package:
+        srcs = [path for path in _mix_workspace_source_inputs(ctx) if not any([glob_matches(pattern, _elixir_from_package(ctx, path)) for pattern in source_excludes])]
     root_config = _elixir_config_inputs(ctx)
     root_config_entry = _package_relative(ctx, _elixir_attr(ctx, "_mix_root_config_entry", ""))
     root_config_env = _elixir_attr(ctx, "_mix_root_config_env", mix_env)

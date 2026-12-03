@@ -2090,7 +2090,7 @@ def discover(ctx):
     ]}
 
 def _test(ctx):
-    run_action(argv = ["/bin/sh", "-c", "printf ran >> executed"], cacheable = False)
+    run_action(argv = ["/bin/sh", "-c", "printf ran >> executed"], cacheable = False, resources = {"memory_bytes": 512 * 1024 * 1024})
     return {}
 
 suite = target_kind(attrs = [attr("payload", "string")], capabilities = [capability("test", ["default"])], impl = _test)
@@ -2145,4 +2145,14 @@ project = target_kind(attrs = [attr("_default_test_roots", "list<string>", confi
         "{report}"
     );
     assert!(!workspace.root.path().join("executed").exists());
+    succeeds(workspace.invoke(&[
+        "--memory-limit",
+        "2GiB",
+        "--cpu-limit",
+        "2",
+        "test",
+        "--jobs",
+        "2",
+    ]));
+    assert_eq!(workspace.text("executed"), "ranran");
 }

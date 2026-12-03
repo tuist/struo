@@ -79,10 +79,13 @@ impl<'a> BuildScheduler<'a> {
         }) {
             return self.run_deferred().await;
         }
-        let mut state = BuildState::new(self.targets, self.reachable, self.retained)?;
-        for (id, outcome) in &self.completed {
-            state.record_completion(id, outcome.clone())?;
-        }
+        let mut state = BuildState::new(
+            self.targets,
+            self.reachable,
+            self.retained,
+            std::mem::take(&mut self.completed),
+            Arc::clone(&self.context.resources),
+        )?;
         let mut running = JoinSet::new();
         let eligible = self
             .targets

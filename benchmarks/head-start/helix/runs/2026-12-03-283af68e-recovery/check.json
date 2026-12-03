@@ -1,0 +1,1154 @@
+{
+  "successful_builds_all_attempts": 372,
+  "matching_version_help_pairs_all_attempts": 186,
+  "accepted_builds": 298,
+  "excluded_original_after_builds": 74,
+  "exclusion_reason": "Tracker barrier timeouts after the original harness replaced the watched .struo directory; original measurements retained, final baseline block repeated after restarting the workspace tracker without replacing directories.",
+  "noop_receipt_hits": {
+    "baseline": 20,
+    "recovered": 20
+  },
+  "settled_edit_logs": 80,
+  "semantic_changes_per_variant": 5,
+  "semantic_reverts_per_variant": 5,
+  "phase_summary": {
+    "baseline/leaf": {
+      "n": 20,
+      "median": 4.274386756999775,
+      "median_buckets": {
+        "graph": 0.3908590078353882,
+        "preparation": 2.313949942588806,
+        "compiler_occupancy": 1.3794513940811157,
+        "intercompiler": 0.028808116912841797,
+        "final": 0.1483936309814453
+      },
+      "representative": {
+        "variant": "baseline",
+        "scenario": "leaf",
+        "round": 7,
+        "total": 4.27323891099968,
+        "buckets": {
+          "graph": 0.3907811641693115,
+          "preparation": 2.3348190784454346,
+          "compiler_occupancy": 1.3843188285827637,
+          "intercompiler": 0.028961181640625,
+          "final": 0.13435864448547363
+        }
+      }
+    },
+    "baseline/core": {
+      "n": 20,
+      "median": 3.33313387950011,
+      "median_buckets": {
+        "graph": 0.388727068901062,
+        "preparation": 2.0251455307006836,
+        "compiler_occupancy": 0.6506599187850952,
+        "intercompiler": 0.12376201152801514,
+        "final": 0.14434373378753662
+      },
+      "representative": {
+        "variant": "baseline",
+        "scenario": "core",
+        "round": 10,
+        "total": 3.3245430150000175,
+        "buckets": {
+          "graph": 0.3848090171813965,
+          "preparation": 2.0452768802642822,
+          "compiler_occupancy": 0.6326720714569092,
+          "intercompiler": 0.12303709983825684,
+          "final": 0.1387479305267334
+        }
+      }
+    },
+    "recovered/leaf": {
+      "n": 20,
+      "median": 2.3377892035000514,
+      "median_buckets": {
+        "graph": 0.3897428512573242,
+        "preparation": 0.3918299674987793,
+        "compiler_occupancy": 1.393293023109436,
+        "intercompiler": 0.028880596160888672,
+        "final": 0.12799084186553955
+      },
+      "representative": {
+        "variant": "recovered",
+        "scenario": "leaf",
+        "round": 3,
+        "total": 2.3375761219995184,
+        "buckets": {
+          "graph": 0.3874623775482178,
+          "preparation": 0.38233304023742676,
+          "compiler_occupancy": 1.416999101638794,
+          "intercompiler": 0.027952909469604492,
+          "final": 0.12282872200012207
+        }
+      }
+    },
+    "recovered/core": {
+      "n": 20,
+      "median": 1.584057948499776,
+      "median_buckets": {
+        "graph": 0.3872796297073364,
+        "preparation": 0.327304482460022,
+        "compiler_occupancy": 0.6445984840393066,
+        "intercompiler": 0.09437859058380127,
+        "final": 0.1270601749420166
+      },
+      "representative": {
+        "variant": "recovered",
+        "scenario": "core",
+        "round": 4,
+        "total": 1.584972464999737,
+        "buckets": {
+          "graph": 0.3876206874847412,
+          "preparation": 0.32932615280151367,
+          "compiler_occupancy": 0.6489877700805664,
+          "intercompiler": 0.0896000862121582,
+          "final": 0.12943768501281738
+        }
+      }
+    }
+  },
+  "phases": [
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 1,
+      "total": 5.570300923999639,
+      "buckets": {
+        "graph": 0.38531017303466797,
+        "preparation": 2.3140478134155273,
+        "compiler_occupancy": 2.5870490074157715,
+        "intercompiler": 0.038079023361206055,
+        "final": 0.24581480026245117
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 2,
+      "total": 5.303385611000522,
+      "buckets": {
+        "graph": 0.4734158515930176,
+        "preparation": 3.181993007659912,
+        "compiler_occupancy": 1.4534978866577148,
+        "intercompiler": 0.02908492088317871,
+        "final": 0.16539382934570312
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 3,
+      "total": 4.227078181000252,
+      "buckets": {
+        "graph": 0.3918130397796631,
+        "preparation": 2.302267074584961,
+        "compiler_occupancy": 1.3559138774871826,
+        "intercompiler": 0.02845907211303711,
+        "final": 0.14862513542175293
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 4,
+      "total": 4.216184059000625,
+      "buckets": {
+        "graph": 0.3995506763458252,
+        "preparation": 2.300307035446167,
+        "compiler_occupancy": 1.3530027866363525,
+        "intercompiler": 0.02941608428955078,
+        "final": 0.13390755653381348
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 5,
+      "total": 4.177618048000113,
+      "buckets": {
+        "graph": 0.39093685150146484,
+        "preparation": 2.2876992225646973,
+        "compiler_occupancy": 1.3219246864318848,
+        "intercompiler": 0.028895139694213867,
+        "final": 0.1481621265411377
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 6,
+      "total": 4.16352408199964,
+      "buckets": {
+        "graph": 0.38591432571411133,
+        "preparation": 2.3030788898468018,
+        "compiler_occupancy": 1.3157072067260742,
+        "intercompiler": 0.029043912887573242,
+        "final": 0.12977981567382812
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 7,
+      "total": 4.27323891099968,
+      "buckets": {
+        "graph": 0.3907811641693115,
+        "preparation": 2.3348190784454346,
+        "compiler_occupancy": 1.3843188285827637,
+        "intercompiler": 0.028961181640625,
+        "final": 0.13435864448547363
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 8,
+      "total": 4.281387863999953,
+      "buckets": {
+        "graph": 0.47133898735046387,
+        "preparation": 2.301185131072998,
+        "compiler_occupancy": 1.348140001296997,
+        "intercompiler": 0.02775096893310547,
+        "final": 0.13297271728515625
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 9,
+      "total": 4.258551126999919,
+      "buckets": {
+        "graph": 0.38748717308044434,
+        "preparation": 2.314357042312622,
+        "compiler_occupancy": 1.3745839595794678,
+        "intercompiler": 0.029195070266723633,
+        "final": 0.15292787551879883
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 10,
+      "total": 4.222592615000394,
+      "buckets": {
+        "graph": 0.3894925117492676,
+        "preparation": 2.3384690284729004,
+        "compiler_occupancy": 1.3351600170135498,
+        "intercompiler": 0.029011964797973633,
+        "final": 0.13045907020568848
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 1,
+      "total": 3.9723349650003,
+      "buckets": {
+        "graph": 0.394803524017334,
+        "preparation": 2.4070990085601807,
+        "compiler_occupancy": 0.8444499969482422,
+        "intercompiler": 0.18181610107421875,
+        "final": 0.1441662311553955
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 2,
+      "total": 3.6635707690002164,
+      "buckets": {
+        "graph": 0.41812562942504883,
+        "preparation": 2.2843151092529297,
+        "compiler_occupancy": 0.6996860504150391,
+        "intercompiler": 0.1120908260345459,
+        "final": 0.1493532657623291
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 3,
+      "total": 3.496765621999657,
+      "buckets": {
+        "graph": 0.3983123302459717,
+        "preparation": 2.05734920501709,
+        "compiler_occupancy": 0.7362499237060547,
+        "intercompiler": 0.1338350772857666,
+        "final": 0.1710190773010254
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 4,
+      "total": 3.644603678999374,
+      "buckets": {
+        "graph": 0.43517327308654785,
+        "preparation": 2.2493770122528076,
+        "compiler_occupancy": 0.6965930461883545,
+        "intercompiler": 0.12004590034484863,
+        "final": 0.14341449737548828
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 5,
+      "total": 3.315309769999658,
+      "buckets": {
+        "graph": 0.3850858211517334,
+        "preparation": 2.0032999515533447,
+        "compiler_occupancy": 0.6380951404571533,
+        "intercompiler": 0.1347799301147461,
+        "final": 0.15404891967773438
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 6,
+      "total": 3.3011286399996607,
+      "buckets": {
+        "graph": 0.38338232040405273,
+        "preparation": 2.028463125228882,
+        "compiler_occupancy": 0.6258358955383301,
+        "intercompiler": 0.1268141269683838,
+        "final": 0.13663315773010254
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 7,
+      "total": 3.347124129999429,
+      "buckets": {
+        "graph": 0.38385725021362305,
+        "preparation": 2.0335891246795654,
+        "compiler_occupancy": 0.6428718566894531,
+        "intercompiler": 0.12714719772338867,
+        "final": 0.15965867042541504
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 8,
+      "total": 3.3089278639999975,
+      "buckets": {
+        "graph": 0.3848683834075928,
+        "preparation": 2.0216410160064697,
+        "compiler_occupancy": 0.638542890548706,
+        "intercompiler": 0.1274871826171875,
+        "final": 0.13638830184936523
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 9,
+      "total": 3.3235255689996848,
+      "buckets": {
+        "graph": 0.3831653594970703,
+        "preparation": 2.0384509563446045,
+        "compiler_occupancy": 0.6320779323577881,
+        "intercompiler": 0.1189889907836914,
+        "final": 0.15084242820739746
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 10,
+      "total": 3.3245430150000175,
+      "buckets": {
+        "graph": 0.3848090171813965,
+        "preparation": 2.0452768802642822,
+        "compiler_occupancy": 0.6326720714569092,
+        "intercompiler": 0.12303709983825684,
+        "final": 0.1387479305267334
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 1,
+      "total": 2.612571028000275,
+      "buckets": {
+        "graph": 0.39000844955444336,
+        "preparation": 0.3625028133392334,
+        "compiler_occupancy": 1.711883306503296,
+        "intercompiler": 0.03199577331542969,
+        "final": 0.1161806583404541
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 2,
+      "total": 2.4051796849998937,
+      "buckets": {
+        "graph": 0.3897116184234619,
+        "preparation": 0.42161011695861816,
+        "compiler_occupancy": 1.4494469165802002,
+        "intercompiler": 0.0300600528717041,
+        "final": 0.11435103416442871
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 3,
+      "total": 2.3375761219995184,
+      "buckets": {
+        "graph": 0.3874623775482178,
+        "preparation": 0.38233304023742676,
+        "compiler_occupancy": 1.416999101638794,
+        "intercompiler": 0.027952909469604492,
+        "final": 0.12282872200012207
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 4,
+      "total": 2.3122529239999494,
+      "buckets": {
+        "graph": 0.38811445236206055,
+        "preparation": 0.3808741569519043,
+        "compiler_occupancy": 1.3707568645477295,
+        "intercompiler": 0.028840065002441406,
+        "final": 0.14366745948791504
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 5,
+      "total": 2.4221990890000598,
+      "buckets": {
+        "graph": 0.3980679512023926,
+        "preparation": 0.406221866607666,
+        "compiler_occupancy": 1.4671709537506104,
+        "intercompiler": 0.02842998504638672,
+        "final": 0.12230825424194336
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 6,
+      "total": 2.348463300999356,
+      "buckets": {
+        "graph": 0.386472225189209,
+        "preparation": 0.36052894592285156,
+        "compiler_occupancy": 1.42038893699646,
+        "intercompiler": 0.03339409828186035,
+        "final": 0.14767909049987793
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 7,
+      "total": 2.375057422000282,
+      "buckets": {
+        "graph": 0.38603878021240234,
+        "preparation": 0.4458580017089844,
+        "compiler_occupancy": 1.3910269737243652,
+        "intercompiler": 0.02768707275390625,
+        "final": 0.12444663047790527
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 8,
+      "total": 2.3213984040003197,
+      "buckets": {
+        "graph": 0.39626240730285645,
+        "preparation": 0.40169715881347656,
+        "compiler_occupancy": 1.3522179126739502,
+        "intercompiler": 0.03244805335998535,
+        "final": 0.13877296447753906
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 9,
+      "total": 2.3311560950005514,
+      "buckets": {
+        "graph": 0.3917827606201172,
+        "preparation": 0.3778390884399414,
+        "compiler_occupancy": 1.3927958011627197,
+        "intercompiler": 0.028071165084838867,
+        "final": 0.14066720008850098
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 10,
+      "total": 2.319780978000381,
+      "buckets": {
+        "graph": 0.3875548839569092,
+        "preparation": 0.39215612411499023,
+        "compiler_occupancy": 1.3658828735351562,
+        "intercompiler": 0.030313968658447266,
+        "final": 0.1438732147216797
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 11,
+      "total": 2.4690772410003774,
+      "buckets": {
+        "graph": 0.39818763732910156,
+        "preparation": 0.4494929313659668,
+        "compiler_occupancy": 1.4680800437927246,
+        "intercompiler": 0.030354022979736328,
+        "final": 0.12296271324157715
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 12,
+      "total": 2.3322989170001165,
+      "buckets": {
+        "graph": 0.39517831802368164,
+        "preparation": 0.39192795753479004,
+        "compiler_occupancy": 1.3953979015350342,
+        "intercompiler": 0.028510093688964844,
+        "final": 0.12128472328186035
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 13,
+      "total": 2.3430321649993857,
+      "buckets": {
+        "graph": 0.39318227767944336,
+        "preparation": 0.4224510192871094,
+        "compiler_occupancy": 1.373243808746338,
+        "intercompiler": 0.027331113815307617,
+        "final": 0.12682390213012695
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 14,
+      "total": 2.31565717400008,
+      "buckets": {
+        "graph": 0.3899085521697998,
+        "preparation": 0.39173197746276855,
+        "compiler_occupancy": 1.3727936744689941,
+        "intercompiler": 0.03206515312194824,
+        "final": 0.12915778160095215
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 15,
+      "total": 2.3553867559994615,
+      "buckets": {
+        "graph": 0.38673949241638184,
+        "preparation": 0.38477301597595215,
+        "compiler_occupancy": 1.4302799701690674,
+        "intercompiler": 0.029469966888427734,
+        "final": 0.12412428855895996
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 16,
+      "total": 2.3053496869997616,
+      "buckets": {
+        "graph": 0.39607715606689453,
+        "preparation": 0.3920278549194336,
+        "compiler_occupancy": 1.346189022064209,
+        "intercompiler": 0.027534961700439453,
+        "final": 0.14352059364318848
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 17,
+      "total": 2.3380022850005844,
+      "buckets": {
+        "graph": 0.3897740840911865,
+        "preparation": 0.3658452033996582,
+        "compiler_occupancy": 1.4078998565673828,
+        "intercompiler": 0.028921127319335938,
+        "final": 0.14556193351745605
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 18,
+      "total": 2.2453015900000537,
+      "buckets": {
+        "graph": 0.3862905502319336,
+        "preparation": 0.3557579517364502,
+        "compiler_occupancy": 1.3460941314697266,
+        "intercompiler": 0.027981042861938477,
+        "final": 0.12917780876159668
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 19,
+      "total": 2.351609264000217,
+      "buckets": {
+        "graph": 0.38727712631225586,
+        "preparation": 0.41726207733154297,
+        "compiler_occupancy": 1.3937902450561523,
+        "intercompiler": 0.027660846710205078,
+        "final": 0.12561893463134766
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "leaf",
+      "round": 20,
+      "total": 2.3286894709999615,
+      "buckets": {
+        "graph": 0.3878152370452881,
+        "preparation": 0.38654184341430664,
+        "compiler_occupancy": 1.3810808658599854,
+        "intercompiler": 0.03137016296386719,
+        "final": 0.14188146591186523
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 1,
+      "total": 1.5819148179998592,
+      "buckets": {
+        "graph": 0.3898799419403076,
+        "preparation": 0.35538411140441895,
+        "compiler_occupancy": 0.630120038986206,
+        "intercompiler": 0.08221292495727539,
+        "final": 0.12431788444519043
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 2,
+      "total": 1.5607591769994542,
+      "buckets": {
+        "graph": 0.3880584239959717,
+        "preparation": 0.3216860294342041,
+        "compiler_occupancy": 0.6436116695404053,
+        "intercompiler": 0.08513116836547852,
+        "final": 0.12227177619934082
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 3,
+      "total": 1.6230867160002163,
+      "buckets": {
+        "graph": 0.3907487392425537,
+        "preparation": 0.32491016387939453,
+        "compiler_occupancy": 0.6545281410217285,
+        "intercompiler": 0.12487292289733887,
+        "final": 0.12802672386169434
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 4,
+      "total": 1.584972464999737,
+      "buckets": {
+        "graph": 0.3876206874847412,
+        "preparation": 0.32932615280151367,
+        "compiler_occupancy": 0.6489877700805664,
+        "intercompiler": 0.0896000862121582,
+        "final": 0.12943768501281738
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 5,
+      "total": 1.5673591229997328,
+      "buckets": {
+        "graph": 0.3849773406982422,
+        "preparation": 0.3103508949279785,
+        "compiler_occupancy": 0.6336331367492676,
+        "intercompiler": 0.11046695709228516,
+        "final": 0.1279308795928955
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 6,
+      "total": 1.5508127809998768,
+      "buckets": {
+        "graph": 0.38604307174682617,
+        "preparation": 0.3279449939727783,
+        "compiler_occupancy": 0.6217091083526611,
+        "intercompiler": 0.08527898788452148,
+        "final": 0.1298365592956543
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 7,
+      "total": 1.6191545129995575,
+      "buckets": {
+        "graph": 0.3873941898345947,
+        "preparation": 0.35019612312316895,
+        "compiler_occupancy": 0.6397697925567627,
+        "intercompiler": 0.1141960620880127,
+        "final": 0.12759828567504883
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 8,
+      "total": 1.5629885640000794,
+      "buckets": {
+        "graph": 0.37908101081848145,
+        "preparation": 0.32327985763549805,
+        "compiler_occupancy": 0.6425888538360596,
+        "intercompiler": 0.09915709495544434,
+        "final": 0.1188817024230957
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 9,
+      "total": 1.590448576000199,
+      "buckets": {
+        "graph": 0.3855292797088623,
+        "preparation": 0.3266639709472656,
+        "compiler_occupancy": 0.648878812789917,
+        "intercompiler": 0.10176515579223633,
+        "final": 0.12761139869689941
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 10,
+      "total": 1.5655745430003662,
+      "buckets": {
+        "graph": 0.3893764019012451,
+        "preparation": 0.32842111587524414,
+        "compiler_occupancy": 0.6384878158569336,
+        "intercompiler": 0.08247518539428711,
+        "final": 0.1268141269683838
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 11,
+      "total": 1.6173807630002557,
+      "buckets": {
+        "graph": 0.38593196868896484,
+        "preparation": 0.33568787574768066,
+        "compiler_occupancy": 0.6525499820709229,
+        "intercompiler": 0.11419010162353516,
+        "final": 0.12902092933654785
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 12,
+      "total": 1.6135695270004362,
+      "buckets": {
+        "graph": 0.386371374130249,
+        "preparation": 0.36646008491516113,
+        "compiler_occupancy": 0.6468977928161621,
+        "intercompiler": 0.08534908294677734,
+        "final": 0.12849116325378418
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 13,
+      "total": 1.6411040490002051,
+      "buckets": {
+        "graph": 0.3899040222167969,
+        "preparation": 0.3364841938018799,
+        "compiler_occupancy": 0.6586349010467529,
+        "intercompiler": 0.1300640106201172,
+        "final": 0.12601685523986816
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 14,
+      "total": 1.6146834549999767,
+      "buckets": {
+        "graph": 0.38709115982055664,
+        "preparation": 0.36734604835510254,
+        "compiler_occupancy": 0.6480138301849365,
+        "intercompiler": 0.08492612838745117,
+        "final": 0.12730622291564941
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 15,
+      "total": 1.6572023979997539,
+      "buckets": {
+        "graph": 0.3880119323730469,
+        "preparation": 0.3530850410461426,
+        "compiler_occupancy": 0.6600563526153564,
+        "intercompiler": 0.1341547966003418,
+        "final": 0.12189435958862305
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 16,
+      "total": 1.5380953060002867,
+      "buckets": {
+        "graph": 0.38262271881103516,
+        "preparation": 0.30075597763061523,
+        "compiler_occupancy": 0.6492788791656494,
+        "intercompiler": 0.08217811584472656,
+        "final": 0.1232595443725586
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 17,
+      "total": 1.5864818569998533,
+      "buckets": {
+        "graph": 0.383791446685791,
+        "preparation": 0.32146501541137695,
+        "compiler_occupancy": 0.6403138637542725,
+        "intercompiler": 0.11597895622253418,
+        "final": 0.12493252754211426
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 18,
+      "total": 1.540192243999627,
+      "buckets": {
+        "graph": 0.39022254943847656,
+        "preparation": 0.31754207611083984,
+        "compiler_occupancy": 0.6388390064239502,
+        "intercompiler": 0.06715893745422363,
+        "final": 0.12642955780029297
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 19,
+      "total": 1.5831434319998152,
+      "buckets": {
+        "graph": 0.3883554935455322,
+        "preparation": 0.31378984451293945,
+        "compiler_occupancy": 0.6446230411529541,
+        "intercompiler": 0.11138296127319336,
+        "final": 0.12499213218688965
+      }
+    },
+    {
+      "variant": "recovered",
+      "scenario": "core",
+      "round": 20,
+      "total": 1.546498096000505,
+      "buckets": {
+        "graph": 0.3871650695800781,
+        "preparation": 0.30915093421936035,
+        "compiler_occupancy": 0.6445739269256592,
+        "intercompiler": 0.07819819450378418,
+        "final": 0.1274099349975586
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 11,
+      "total": 4.780520690999765,
+      "buckets": {
+        "graph": 0.3858778476715088,
+        "preparation": 2.5900847911834717,
+        "compiler_occupancy": 1.60506010055542,
+        "intercompiler": 0.030385971069335938,
+        "final": 0.169111967086792
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 12,
+      "total": 4.300284350999391,
+      "buckets": {
+        "graph": 0.41968822479248047,
+        "preparation": 2.262871026992798,
+        "compiler_occupancy": 1.4268121719360352,
+        "intercompiler": 0.04044485092163086,
+        "final": 0.150468111038208
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 13,
+      "total": 4.285407301000305,
+      "buckets": {
+        "graph": 0.3936440944671631,
+        "preparation": 2.3094120025634766,
+        "compiler_occupancy": 1.406959056854248,
+        "intercompiler": 0.028409957885742188,
+        "final": 0.14698219299316406
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 14,
+      "total": 4.229644772000029,
+      "buckets": {
+        "graph": 0.39250707626342773,
+        "preparation": 2.300442934036255,
+        "compiler_occupancy": 1.3599958419799805,
+        "intercompiler": 0.027882099151611328,
+        "final": 0.14881682395935059
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 15,
+      "total": 4.275534602999869,
+      "buckets": {
+        "graph": 0.3865211009979248,
+        "preparation": 2.3177359104156494,
+        "compiler_occupancy": 1.3931210041046143,
+        "intercompiler": 0.028232097625732422,
+        "final": 0.14992451667785645
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 16,
+      "total": 4.257388578000246,
+      "buckets": {
+        "graph": 0.3876004219055176,
+        "preparation": 2.313852071762085,
+        "compiler_occupancy": 1.3726279735565186,
+        "intercompiler": 0.028721094131469727,
+        "final": 0.1545870304107666
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 17,
+      "total": 4.781844404000367,
+      "buckets": {
+        "graph": 0.3886103630065918,
+        "preparation": 2.702897071838379,
+        "compiler_occupancy": 1.525061845779419,
+        "intercompiler": 0.02776312828063965,
+        "final": 0.1375119686126709
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 18,
+      "total": 4.282010576000175,
+      "buckets": {
+        "graph": 0.3936138153076172,
+        "preparation": 2.33627986907959,
+        "compiler_occupancy": 1.3891170024871826,
+        "intercompiler": 0.028419971466064453,
+        "final": 0.13457989692687988
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 19,
+      "total": 4.280364116000783,
+      "buckets": {
+        "graph": 0.3906669616699219,
+        "preparation": 2.338175058364868,
+        "compiler_occupancy": 1.3722920417785645,
+        "intercompiler": 0.028445005416870117,
+        "final": 0.15078496932983398
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "leaf",
+      "round": 20,
+      "total": 4.267912141999659,
+      "buckets": {
+        "graph": 0.39601635932922363,
+        "preparation": 2.2965660095214844,
+        "compiler_occupancy": 1.4019169807434082,
+        "intercompiler": 0.027219057083129883,
+        "final": 0.1461937427520752
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 11,
+      "total": 3.3197456030002286,
+      "buckets": {
+        "graph": 0.3908109664916992,
+        "preparation": 1.9986460208892822,
+        "compiler_occupancy": 0.6428079605102539,
+        "intercompiler": 0.1116940975189209,
+        "final": 0.17578649520874023
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 12,
+      "total": 3.3145811180002056,
+      "buckets": {
+        "graph": 0.393582820892334,
+        "preparation": 2.0159761905670166,
+        "compiler_occupancy": 0.6474089622497559,
+        "intercompiler": 0.11309194564819336,
+        "final": 0.14452123641967773
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 13,
+      "total": 3.344844388000638,
+      "buckets": {
+        "graph": 0.3867771625518799,
+        "preparation": 2.026855945587158,
+        "compiler_occupancy": 0.6596682071685791,
+        "intercompiler": 0.1366407871246338,
+        "final": 0.1349022388458252
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 14,
+      "total": 3.3152840719994856,
+      "buckets": {
+        "graph": 0.38695740699768066,
+        "preparation": 2.0063040256500244,
+        "compiler_occupancy": 0.6539108753204346,
+        "intercompiler": 0.12738513946533203,
+        "final": 0.14072656631469727
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 15,
+      "total": 3.341724744000203,
+      "buckets": {
+        "graph": 0.39037203788757324,
+        "preparation": 2.011620044708252,
+        "compiler_occupancy": 0.6618819236755371,
+        "intercompiler": 0.115509033203125,
+        "final": 0.16234159469604492
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 16,
+      "total": 3.345414321000135,
+      "buckets": {
+        "graph": 0.388291597366333,
+        "preparation": 2.03222393989563,
+        "compiler_occupancy": 0.6575150489807129,
+        "intercompiler": 0.12646913528442383,
+        "final": 0.1409146785736084
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 17,
+      "total": 3.358517722000215,
+      "buckets": {
+        "graph": 0.38706541061401367,
+        "preparation": 2.008303165435791,
+        "compiler_occupancy": 0.6800258159637451,
+        "intercompiler": 0.11996698379516602,
+        "final": 0.16315627098083496
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 18,
+      "total": 3.3114253670000835,
+      "buckets": {
+        "graph": 0.39416074752807617,
+        "preparation": 2.023435115814209,
+        "compiler_occupancy": 0.6466131210327148,
+        "intercompiler": 0.10819292068481445,
+        "final": 0.1390235424041748
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 19,
+      "total": 3.385109588999512,
+      "buckets": {
+        "graph": 0.3897223472595215,
+        "preparation": 2.0163588523864746,
+        "compiler_occupancy": 0.684751033782959,
+        "intercompiler": 0.12108802795410156,
+        "final": 0.17318940162658691
+      }
+    },
+    {
+      "variant": "baseline",
+      "scenario": "core",
+      "round": 20,
+      "total": 3.3195428600001833,
+      "buckets": {
+        "graph": 0.389162540435791,
+        "preparation": 2.0201609134674072,
+        "compiler_occupancy": 0.6443862915039062,
+        "intercompiler": 0.12448692321777344,
+        "final": 0.14134621620178223
+      }
+    }
+  ]
+}

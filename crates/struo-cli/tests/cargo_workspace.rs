@@ -527,6 +527,65 @@ fn main() {
     );
 }
 
+#[test]
+fn reused_build_stays_recent_and_settled_graph_sees_new_binaries() {
+    let root = tempfile::tempdir().unwrap();
+    write_files(
+        root.path(),
+        &[
+            (
+                "Cargo.toml",
+                "[package]\nname = \"app\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+            ),
+            ("port.txt", "1\n"),
+            (
+                "src/main.rs",
+                "fn main() { println!(\"port {}\", include_str!(\"../port.txt\").trim()); }\n",
+            ),
+        ],
+    );
+    let build = |port: u32| {
+        std::fs::write(root.path().join("port.txt"), format!("{port}\n")).unwrap();
+        let output = struo(root.path(), "never", &["build", "cargo_app_bin_app"]);
+        success(&output);
+        let binary = root.path().join(".struo/out/cargo_app_bin_app/app");
+        let printed = Command::new(binary).output().unwrap().stdout;
+        assert_eq!(printed, format!("port {port}\n").into_bytes());
+        cache_state(&output, "cargo_app_bin_app")
+    };
+    build(1);
+    assert_eq!(build(2), "miss");
+    assert_eq!(build(1), "hit");
+    // Reusing the first build made it recent again, so it outlives as many
+    // later edits as a build that had just run would.
+    for port in 3..=9 {
+        assert_eq!(build(port), "miss");
+    }
+    assert_eq!(build(1), "hit");
+
+    // A binary added after the graph settled is found, and is gone again once
+    // its source is removed.
+    write_files(
+        root.path(),
+        &[("src/bin/extra.rs", "fn main() { println!(\"extra\"); }\n")],
+    );
+    success(&struo(
+        root.path(),
+        "never",
+        &["build", "cargo_app_bin_extra"],
+    ));
+    let extra = root.path().join(".struo/out/cargo_app_bin_extra/extra");
+    assert_eq!(Command::new(extra).output().unwrap().stdout, b"extra\n");
+    assert_eq!(build(1), "hit");
+    std::fs::remove_file(root.path().join("src/bin/extra.rs")).unwrap();
+    assert!(
+        !struo(root.path(), "never", &["build", "cargo_app_bin_extra"])
+            .status
+            .success()
+    );
+    assert_eq!(build(1), "hit");
+}
+
 #[cfg(unix)]
 #[test]
 fn build_script_tools_run_the_binary_a_mise_shim_selects() {

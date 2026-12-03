@@ -38,6 +38,7 @@ futures.workspace = true
 notify.workspace = true
 reqwest.workspace = true
 rodio = { version = "0.23", default-features = false, features = ["playback", "tracing"] }
+rustc-hash = "2"
 serde.workspace = true
 serde_json.workspace = true
 zstd.workspace = true

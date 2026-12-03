@@ -118,6 +118,7 @@ impl std::error::Error for AnalysisFailure {}
 pub struct AnalysisEngine {
     source_path: Arc<str>,
     source: Arc<str>,
+    analysis_key_prefix: Arc<OnceLock<(String, sha2::Sha256)>>,
     portable_source: Option<&'static str>,
     compiled: Arc<CompiledPrelude>,
     host_cache: HostCache,
@@ -302,6 +303,7 @@ impl AnalysisEngine {
         Ok(Self {
             source_path: crate::modules::COMBINED_MODULE_PATH.into(),
             source,
+            analysis_key_prefix: Arc::default(),
             portable_source: None,
             compiled,
             host_cache: HostCache::default(),
@@ -395,6 +397,7 @@ impl AnalysisEngine {
         Ok(Self {
             source_path,
             source,
+            analysis_key_prefix: Arc::default(),
             portable_source: None,
             compiled,
             host_cache: HostCache::default(),
@@ -671,15 +674,29 @@ impl AnalysisEngine {
         capability: &str,
         executable_identity: &str,
     ) -> Option<String> {
-        let mut hasher = sha2::Sha256::new();
+        let make_prefix = || {
+            let mut hasher = sha2::Sha256::new();
+            for bytes in [
+                ANALYSIS_KEY_SCHEMA.as_bytes(),
+                executable_identity.as_bytes(),
+                self.source_path.as_bytes(),
+                self.source.as_bytes(),
+            ] {
+                hasher.update((bytes.len() as u64).to_le_bytes());
+                hasher.update(bytes);
+            }
+            (executable_identity.to_owned(), hasher)
+        };
+        let (identity, prefix) = self.analysis_key_prefix.get_or_init(make_prefix);
+        let mut hasher = if identity == executable_identity {
+            prefix.clone()
+        } else {
+            make_prefix().1
+        };
         let mut part = |bytes: &[u8]| {
             hasher.update((bytes.len() as u64).to_le_bytes());
             hasher.update(bytes);
         };
-        part(ANALYSIS_KEY_SCHEMA.as_bytes());
-        part(executable_identity.as_bytes());
-        part(self.source_path.as_bytes());
-        part(self.source.as_bytes());
         part(canonical_root(workspace_root).to_string_lossy().as_bytes());
         part(capability.as_bytes());
         let mut buffer = serde_json::to_vec(target).ok()?;
@@ -1399,6 +1416,59 @@ fn configuration_value<'v>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn analysis_keys_preserve_the_uncached_encoding_across_executable_identities() {
+        let root = tempfile::tempdir().unwrap();
+        let source = "def example():\n    return 1\n";
+        let engine = AnalysisEngine::from_source(source).unwrap();
+        let target: GraphTarget = serde_json::from_value(serde_json::json!({
+            "label": {"id": "app", "name": "app", "package": ""},
+            "kind": "example",
+            "capabilities": [],
+        }))
+        .unwrap();
+        for identity in ["binary-a", "binary-b", "binary-a"] {
+            for capability in ["build", "run"] {
+                let parts = [
+                    ANALYSIS_KEY_SCHEMA.as_bytes().to_vec(),
+                    identity.as_bytes().to_vec(),
+                    crate::modules::BUILT_IN_MODULE_PATH.as_bytes().to_vec(),
+                    source.as_bytes().to_vec(),
+                    root.path()
+                        .canonicalize()
+                        .unwrap()
+                        .to_string_lossy()
+                        .as_bytes()
+                        .to_vec(),
+                    capability.as_bytes().to_vec(),
+                    serde_json::to_vec(&target).unwrap(),
+                    serde_json::to_vec(&AnalysisOptions::default()).unwrap(),
+                    serde_json::to_vec(&crate::BuildConfiguration::default()).unwrap(),
+                    Vec::new(),
+                    0_u64.to_le_bytes().to_vec(),
+                    0_u64.to_le_bytes().to_vec(),
+                ];
+                let mut encoded = Vec::new();
+                for part in parts {
+                    encoded.extend_from_slice(&(part.len() as u64).to_le_bytes());
+                    encoded.extend(part);
+                }
+                let expected = hex::encode(sha2::Sha256::digest(encoded));
+                assert_eq!(
+                    engine.clone().analysis_key(
+                        &target,
+                        root.path(),
+                        &[],
+                        &BTreeMap::new(),
+                        capability,
+                        identity
+                    ),
+                    Some(expected)
+                );
+            }
+        }
+    }
 
     #[test]
     fn scoped_prelude_lookup_requires_an_exact_successful_entry_and_never_waits() {

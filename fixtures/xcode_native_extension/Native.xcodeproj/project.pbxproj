@@ -25,7 +25,7 @@
   WIDGET = {isa = PBXNativeTarget; name = Widget; productType = "com.apple.product-type.app-extension"; buildConfigurationList = WIDGET_CONFIGS; buildPhases = (WIDGET_SOURCES); dependencies = (); };
   WIDGET_DEP = {isa = PBXTargetDependency; target = WIDGET; };
   ENVIRONMENT = {isa = PBXShellScriptBuildPhase; name = "Cache declared caller environment"; shellPath = /bin/sh; shellScript = "set -eu\nprintf '%s|%s\\n' \"$STRUO_DECLARED_CI_VALUE\" \"$PRODUCT_NAME\" > \"$SCRIPT_OUTPUT_FILE_0\""; inputPaths = ("$(SRCROOT)/value.txt"); outputPaths = ("$(DERIVED_FILE_DIR)/environment.txt"); };
-  PREPARE = {isa = PBXShellScriptBuildPhase; name = "Generate source and unrelated directory"; alwaysOutOfDate = 1; shellPath = /bin/sh; shellScript = "set -eu\nsh \"$SRCROOT/prepare.sh\""; inputPaths = ("$(SRCROOT)/value.txt", "${NOT_DEFINED}/missing", "$(NOT_DEFINED)/missing"); outputPaths = ("$(SRCROOT)/Vendor/Plugin.app", "$(DERIVED_FILE_DIR)/Generated.swift"); };
+  PREPARE = {isa = PBXShellScriptBuildPhase; name = "Generate source and unrelated directory"; alwaysOutOfDate = 1; shellPath = /bin/sh; shellScript = "set -eu\nsh \"$SRCROOT/prepare.sh\""; inputPaths = ("$(SRCROOT)/value.txt"); outputPaths = ("$(SRCROOT)/Vendor/Plugin.app", "$(DERIVED_FILE_DIR)/Generated.swift"); };
  };
  rootObject = ROOT;
 }
