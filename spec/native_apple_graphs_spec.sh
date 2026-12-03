@@ -66,43 +66,41 @@ Describe 'real-world native graph shapes'
     ' "$WORKSPACE/evidence-warm.json" >/dev/null
   }
 
+  # Manifest evaluation is the only action in these workspaces that never
+  # caches, so every evaluation leaves one more bypass record.
+  graph_manifest_evaluations() {
+    graph_struo query evidence > "$WORKSPACE/evidence.json" || return
+    jq '[.[] | select(.cache == "bypass")] | length' "$WORKSPACE/evidence.json"
+  }
+
   exercise_warm_package_graph() {
-    local actual_swift probes
+    local cold warm changed
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/xcode-generated-source-e2e/." "$WORKSPACE/"
     mv "$WORKSPACE/Packages/Shared/Sources" "$WORKSPACE/Packages/Shared/Source"
     perl -pi -e 's#Packages/Shared/Sources/#Packages/Shared/Source/#' "$WORKSPACE/struo.toml"
-    mkdir -p "$SPEC_ROOT/tools"
-    actual_swift="$(xcrun --find swift)" || return
-    probes="$SPEC_ROOT/manifest-probes"
-    # Manifests are evaluated in a closed environment, so the wrapper carries
-    # its own paths and the workspace names it as the manifest evaluator.
-    cat > "$SPEC_ROOT/tools/swift" <<SH
-#!/bin/sh
-case " \$* " in
-  *' dump-package '*) printf 'dump\n' >> '$probes' ;;
-esac
-exec '$actual_swift' "\$@"
-SH
-    chmod +x "$SPEC_ROOT/tools/swift"
-    printf 'swift = "%s"\n' "$SPEC_ROOT/tools/swift" >> "$WORKSPACE/struo.toml"
     graph_inventory Generated module_name || return
     cp "$WORKSPACE/graph.json" "$SPEC_ROOT/cold-graph.json"
-    [ "$(grep -c '^dump$' "$probes")" -ge 1 ] || return 1
+    cold=$(graph_manifest_evaluations) || return
+    [ "$cold" -ge 1 ] || return 1
     jq -e 'any(.[]; .attrs.module_name == "Shared" and .srcs == ["Packages/Shared/Source/Shared/Shared.swift"])' "$WORKSPACE/graph.json" >/dev/null || return
-    cp "$probes" "$SPEC_ROOT/cold-probes"
-    graph_inventory Generated module_name || return
-    cmp -s "$WORKSPACE/graph.json" "$SPEC_ROOT/cold-graph.json" || return
-    cmp -s "$probes" "$SPEC_ROOT/cold-probes" || {
-      diff -u "$SPEC_ROOT/cold-probes" "$probes"
-      return 1
-    }
 
     mkdir -p "$WORKSPACE/Packages/Shared/Source/Added"
     printf 'public let added = 1\n' > "$WORKSPACE/Packages/Shared/Source/Added/Added.swift"
     perl -pi -e 's/targets: \[.target\(name: "Shared"\)\]/targets: [.target(name: "Shared"), .target(name: "Added")]/' "$WORKSPACE/Packages/Shared/Package.swift"
     graph_inventory Generated module_name || return
     jq -e 'to_entries | any(.key | test("_Added_[0-9a-f]{16}$"))' "$WORKSPACE/graph.json" >/dev/null || return
-    [ "$(grep -c '^dump$' "$probes")" -gt "$(grep -c '^dump$' "$SPEC_ROOT/cold-probes")" ]
+    changed=$(graph_manifest_evaluations) || return
+    [ "$changed" -gt "$cold" ] || return 1
+    cp "$WORKSPACE/graph.json" "$SPEC_ROOT/changed-graph.json"
+
+    # Checked last so the membership reload is covered before this can fail.
+    graph_inventory Generated module_name || return
+    cmp -s "$WORKSPACE/graph.json" "$SPEC_ROOT/changed-graph.json" || return
+    warm=$(graph_manifest_evaluations) || return
+    [ "$warm" -eq "$changed" ] || {
+      echo "an unchanged build evaluated package manifests again ($changed to $warm evaluations)"
+      return 1
+    }
   }
 
   exercise_package_path_alias() {
