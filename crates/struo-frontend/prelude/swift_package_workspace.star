@@ -1,3 +1,16 @@
+def _swiftpm_versioned_manifests(files):
+    # A versioned manifest counts next to a package manifest, for a Swift
+    # version of at most three numeric components.
+    manifests = []
+    for path in sorted(files):
+        directory, _, name = path.rpartition("/")
+        if not name.startswith("Package@swift-") or not name.endswith(".swift"):
+            continue
+        version = name[len("Package@swift-"):-len(".swift")].split(".")
+        if len(version) <= 3 and all([part.isdigit() for part in version]) and (directory + "/" if directory else "") + "Package.swift" in files:
+            manifests.append(path)
+    return manifests
+
 def _swift_package_workspace_resolver(ctx):
     attrs = ctx["attrs"]
     manifest = _swiftpm_manifest_file(attrs)
@@ -31,6 +44,7 @@ def _swift_package_workspace_resolver(ctx):
             "swift": swift, "toolchain_identity": compiler["identity"], "environment": native_context["environment"],
         }}],
         "roots": ["./" + prefix],
+        "owner_srcs": _swiftpm_versioned_manifests(ctx["files"]),
         "attrs": {"_default_test_roots": [prefix]},
         "deferred": [defer_graph(
             key = prefix + "_Start", after = ["./" + producer], implementation = "swift_package_workspace_start",

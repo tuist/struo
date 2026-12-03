@@ -719,13 +719,30 @@ def _swiftpm_absolute_package_path(ctx, path):
     return "/workspace/Apps/App"
 def workspace_root():
     return "/workspace"
-graph = _swift_package_workspace_resolver({"label": {"id": "Apps/App/app", "package": "Apps/App"}, "attrs": {}, "files": {"Package.swift": "manifest", "Sources/App.swift": "source"}})
-result = repr(graph["targets"][0]["attrs"]["source_inputs"])
+graph = _swift_package_workspace_resolver({"label": {"id": "Apps/App/app", "package": "Apps/App"}, "attrs": {}, "files": {"Package.swift": "manifest", "Package@swift-6.swift": "manifest", "Sources/App.swift": "source"}})
+result = repr([graph["targets"][0]["attrs"]["source_inputs"], graph["owner_srcs"]])
 "#,
     );
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
-        r#"["Apps/App/Package.swift", "Apps/App/Sources/App.swift"]"#
+        r#"[["Apps/App/Package.swift", "Apps/App/Package@swift-6.swift", "Apps/App/Sources/App.swift"], ["Package@swift-6.swift"]]"#
+    );
+}
+
+#[test]
+fn only_versioned_manifests_beside_a_package_manifest_are_workspace_sources() {
+    let source = package_source(
+        r#"
+result = repr(_swiftpm_versioned_manifests({
+    "Package.swift": "", "Package@swift-6.swift": "", "Package@swift-[.swift": "", "Package@swift-6.2.1.0.swift": "",
+    "Fixtures/Package@swift-6.swift": "",
+    "Local[fixture]/Package.swift": "", "Local[fixture]/Package@swift-6.2.swift": "",
+}))
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"["Local[fixture]/Package@swift-6.2.swift", "Package@swift-6.swift"]"#
     );
 }
 

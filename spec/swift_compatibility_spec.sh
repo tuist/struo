@@ -117,7 +117,7 @@ SWIFT
     copy_native_package
     rm "$WORKSPACE/struo.toml"
     local dependency="$WORKSPACE/Local[fixture]"
-    mkdir -p "$dependency/Sources/Support"
+    mkdir -p "$dependency/Sources/Support" "$WORKSPACE/Fixtures"
     sed -e 's/^    name: "StruoNativeSwiftPackage",/    name: "Versioned",/' \
       -e '/^    targets: \[/i\
     dependencies: [.package(path: "Local[fixture]")],
@@ -129,6 +129,8 @@ let package = Package(name: "Local", targets: [.target(name: "Support")])
 SWIFT
     cp "$dependency/Package.swift" "$dependency/Package@swift-6.swift"
     printf 'public let support = 1\n' > "$dependency/Sources/Support/Support.swift"
+    printf 'not a package manifest\n' > "$WORKSPACE/Fixtures/Package@swift-6.swift"
+    printf 'not a Swift version\n' > "$WORKSPACE/Package@swift-[.swift"
     local tests="${catalog}_Versioned_StruoNativeSwiftPackageTests" changed
     # Read-only queries cannot inspect a package graph, so the affected run
     # reports the selection.
@@ -140,10 +142,13 @@ SWIFT
         all(.tests[].reasons[]; contains("`" + $changed + "`"))' "$SPEC_ROOT/affected.json" >/dev/null ||
         { jq -s 'first.plan.selection' "$SPEC_ROOT/affected.json"; return 1; }
     done
-    # Checked last so the selection is covered before this can fail.
-    struo --format json query graph-fingerprint > "$SPEC_ROOT/fingerprint.json" || return
-    jq -e '[.components[] | select(.category == "source" and (.label | contains("Package@swift-"))) | .label] | sort == ["Local[fixture]/Package@swift-6.swift", "Package@swift-6.swift"]' \
-      "$SPEC_ROOT/fingerprint.json" >/dev/null
+    # The workspace target owns exactly the versioned manifests that sit next
+    # to a package manifest. Its sources are literal glob patterns.
+    struo --memory-limit 5GiB --format json build swift_package --graph-inventory --graph-inventory-srcs > "$SPEC_ROOT/inventory.json" 2> "$SPEC_ROOT/inventory.err" ||
+      { cat "$SPEC_ROOT/inventory.err"; return 1; }
+    jq -e '[.graph_inventory.targets[] | select(.id == "swift_package") | .srcs[] | gsub("\\[(?<literal>.)\\]"; "\(.literal)") | select(contains("Package@swift-"))] | sort ==
+      ["Local[fixture]/Package@swift-6.swift", "Package@swift-6.swift"]' "$SPEC_ROOT/inventory.json" >/dev/null ||
+      { jq -c '[.graph_inventory.targets[] | select(.id == "swift_package") | .srcs]' "$SPEC_ROOT/inventory.json"; return 1; }
   }
 
   check_conditionally_compiled_tests() {
@@ -796,7 +801,7 @@ SWIFT
     The path "$WORKSPACE/struo.toml" should not be exist
   End
 
-  It 'tracks versioned Swift package manifests in fingerprints and test selection'
+  It 'tracks versioned Swift package manifests as workspace sources and in test selection'
     Skip if 'Apple Swift toolchain unavailable on this host' swift_package_tools_unavailable
 
     When call check_versioned_manifest_inputs
