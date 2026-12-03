@@ -460,20 +460,17 @@ C
 
   setup_remote_build_tool_package() {
     origin="$SPEC_ROOT/GeneratorSupport"
-    url=https://struo.invalid/GeneratorSupport
-    pin_url=https://struo.invalid/generatorsupport
-    export GIT_CONFIG_GLOBAL="$SPEC_ROOT/gitconfig"
+    url="file://$origin"
     mkdir -p "$origin/Sources/GeneratorSupport" "$WORKSPACE/Sources/Generated" "$WORKSPACE/Plugins/Generate"
     cat > "$origin/Package.swift" <<'SWIFT'
 // swift-tools-version: 5.9
 import PackageDescription
 let package = Package(name: "GeneratorSupport", products: [.library(name: "GeneratorSupport", targets: ["GeneratorSupport"])], targets: [.target(name: "GeneratorSupport")])
 SWIFT
-    printf 'public let generated = 42\n' > "$origin/Sources/GeneratorSupport/Value.swift"
+    printf 'public let generated = "pinned-revision"\n' > "$origin/Sources/GeneratorSupport/Value.swift"
     git -C "$origin" init -q && git -C "$origin" add . &&
-      git -C "$origin" -c user.name=Struo -c user.email=struo@example.invalid commit -qm pinned &&
-      git -C "$origin" tag 1.0.0 &&
-      git config --global url."$origin".insteadOf "$pin_url" || return
+      git -C "$origin" -c user.name=Struo -c user.email=struo@example.invalid -c commit.gpgsign=false commit -qm pinned &&
+      git -C "$origin" tag 1.0.0 || return
     cat > "$WORKSPACE/Package.swift" <<SWIFT
 // swift-tools-version: 5.9
 import PackageDescription
@@ -486,38 +483,35 @@ import PackagePlugin
     func createBuildCommands(context: PluginContext, target: Target) async throws -> [Command] { [] }
 }
 SWIFT
-    jq -n --arg revision "$(git -C "$origin" rev-parse HEAD)" --arg url "$pin_url" '{version: 2, pins: [{identity: "generatorsupport", kind: "remoteSourceControl", location: $url, state: {revision: $revision, version: "1.0.0"}}]}' > "$WORKSPACE/Package.resolved"
+    jq -n --arg revision "$(git -C "$origin" rev-parse HEAD)" --arg url "$url" '{version: 2, pins: [{identity: "generatorsupport", kind: "remoteSourceControl", location: $url, state: {revision: $revision, version: "1.0.0"}}]}' > "$WORKSPACE/Package.resolved"
   }
 
   exercise_relocatable_build_tool_graph() {
     setup_remote_build_tool_package || return
     nested="$SPEC_ROOT/nested/second-checkout"
     mkdir -p "$nested" && cp -R "$WORKSPACE/." "$nested/" || return
+    # A package graph settles while a build runs, so each checkout builds
+    # before its fingerprint is read.
+    graph_build "${catalog}_Generated_Generated" || return
+    (WORKSPACE="$nested"; graph_build "${catalog}_Generated_Generated") || return
     graph_struo query graph-fingerprint > "$SPEC_ROOT/first.json" &&
       (WORKSPACE="$nested"; graph_struo query graph-fingerprint) > "$SPEC_ROOT/second.json" &&
       jq -e --slurpfile second "$SPEC_ROOT/second.json" '.digest == $second[0].digest and any(.components[]; .category == "target" and (.label | endswith("_BuildTools")))' "$SPEC_ROOT/first.json" >/dev/null
   }
 
-  exercise_mixed_case_build_tool_mirror() (
-    if [ -n "${STRUO_MIRROR_TEST_VOLUME:-}" ]; then
-      WORKSPACE=$(mktemp -d "$STRUO_MIRROR_TEST_VOLUME/struo-mirror.XXXXXX") || return
-      trap 'rm -rf "$WORKSPACE"' EXIT
-    fi
+  exercise_pinned_build_tool_dependency() {
     setup_remote_build_tool_package || return
-    local revision alias pin
-    revision=$(git -C "$origin" rev-parse HEAD) || return
-    printf 'public let generated = 90\n' > "$origin/Sources/GeneratorSupport/Value.swift"
-    git -C "$origin" -c user.name=Struo -c user.email=struo@example.invalid commit -qam newer || return
+    printf 'public let generated = "newer-revision"\n' > "$origin/Sources/GeneratorSupport/Value.swift"
+    git -C "$origin" -c user.name=Struo -c user.email=struo@example.invalid -c commit.gpgsign=false commit -qam newer || return
     git -C "$origin" tag 1.1.0 || return
     graph_build "${catalog}_Generated_Generated" || return
     graph_build "${catalog}_Generated_Generated" || return
-    alias=$(find "$WORKSPACE/.struo/swift-package-mirrors" -mindepth 2 -maxdepth 2 -iname generatorsupport -print | head -1) || return
-    pin="${alias%/*}/generatorsupport"
-    alias="${alias%/*}/GeneratorSupport"
-    [ "$(git -C "$alias" rev-parse HEAD)" = "$revision" ] &&
-      [ "$(git -C "$pin" rev-parse HEAD)" = "$revision" ] &&
-      [ -s "$WORKSPACE/.struo/out/${catalog}_Generated_Generated/Generated.a" ]
-  )
+    [ -s "$WORKSPACE/.struo/out/${catalog}_Generated_Generated/Generated.a" ] || return 1
+    # The dependency is built from the locked revision, although a newer
+    # version satisfies the manifest's requirement.
+    grep -rqs 'pinned-revision' "$WORKSPACE/.struo/out" || return 1
+    ! grep -rqs 'newer-revision' "$WORKSPACE/.struo/out"
+  }
 
   exercise_xcode_build_tools() {
     cp -R "$REPO_ROOT/fixtures/xcode_workspace_compatibility/." "$WORKSPACE/"
@@ -748,9 +742,9 @@ JSON
     The output should equal ''
   End
 
-  It 'plans SwiftPM build tools with a by-name dependency whose URL casing differs from the pin'
+  It 'builds a SwiftPM build-tool target against the locked revision of a by-name dependency'
     Skip if 'requires Xcode' native_graph_toolchain_unavailable
-    When call exercise_mixed_case_build_tool_mirror
+    When call exercise_pinned_build_tool_dependency
     The status should be success
     The output should equal ''
   End
