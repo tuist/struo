@@ -431,3 +431,31 @@ result = repr([
         r#"[[None, None, "Custom", None], ["Source/Lib", None, "Custom", None], ["src/Lib", "src/LibTests", "Custom", None], [None, "Sources/LibTests", "Custom", None], [None, None, "Custom", None]]"#
     );
 }
+
+#[cfg(unix)]
+#[test]
+fn swift_package_local_dependency_aliases_name_one_directory() {
+    let workspace = TempDir::new().unwrap();
+    let outside = TempDir::new().unwrap();
+    let packages = workspace.path().join("Packages");
+    std::fs::create_dir_all(packages.join("Shared")).unwrap();
+    std::os::unix::fs::symlink("Shared", packages.join("Alias")).unwrap();
+    std::os::unix::fs::symlink(outside.path(), packages.join("Outside")).unwrap();
+    let prelude = xcode_prelude_source();
+    let source = format!(
+        r#"{prelude}
+def path(name):
+    manifest = {{"dependencies": [{{"fileSystem": [{{"identity": name, "path": workspace_root() + "/Packages/" + name}}]}}], "targets": []}}
+    edge = _swiftpm_resolution_manifest_edges(manifest, root = True)[0]
+    return edge["requirement"]["unversioned"][len(workspace_root()):]
+result = repr([path("Shared"), path("Alias"), path("Outside"), path("Missing")])
+"#
+    );
+    let (_, result) = with_active_store(store_for(workspace.path(), ""), || {
+        eval_prelude_source_to_repr(source)
+    });
+    assert_eq!(
+        result.unwrap(),
+        r#"["/Packages/Shared", "/Packages/Shared", "/Packages/Outside", "/Packages/Missing"]"#
+    );
+}
