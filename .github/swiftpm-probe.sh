@@ -78,13 +78,20 @@ xcode_build_tools() {
   echo "--- .struo before build:"; ls "$WORKSPACE/.struo" "$WORKSPACE/.struo/xcode-packages" 2>&1 | head -12
   OUT_BYTES=600 run 'validate-workspace' struo query validate-workspace --format json
   struo xcodebuild -- -workspace App/Fetch.xcworkspace -scheme Fetch -configuration Development -quiet build > "$SPEC_ROOT/build.out" 2> "$SPEC_ROOT/build.err"
-  echo "--- xcodebuild Fetch: rc=$?"
+  echo "--- xcodebuild Fetch, as the example invokes it: rc=$?"
+  head -c 1500 "$SPEC_ROOT/build.out"; echo; tail -c 3000 "$SPEC_ROOT/build.err"; echo
+  struo build App/Fetch --format json > "$SPEC_ROOT/build.json" 2> "$SPEC_ROOT/build.err"
+  echo "--- build App/Fetch: rc=$? cache=$(jq -c .cache "$SPEC_ROOT/build.json" 2>/dev/null)"
   tail -c 5000 "$SPEC_ROOT/build.err"; echo
   echo "--- Fetch prints: $("$WORKSPACE/.struo/out/App/Fetch/Fetch.app/Contents/MacOS/Fetch" 2>&1 | head -c 200)"
   echo "--- lint.txt: $(find "$WORKSPACE/.struo/out" -name lint.txt -exec cat {} \; 2>/dev/null | head -c 200)"
   echo "--- replies:"; find "$WORKSPACE/.struo/out" -path '*replies*' -name '*.json' 2>/dev/null | sort | head -12
   struo test App/FetchTests --format json > "$SPEC_ROOT/test.json" 2> "$SPEC_ROOT/err"
   echo "--- test App/FetchTests: rc=$?"; tail -c 2500 "$SPEC_ROOT/err"; echo
+  jq -c '.summary' "$WORKSPACE/.struo/out/App/FetchTests/test/test_results.json" 2>&1 | head -c 300; echo
+  echo "--- replies after the test:"; find "$WORKSPACE/.struo/out" -path '*replies*' -name '*.json' 2>/dev/null | sort | head -12
+  struo query 'MATCH (t:Target) RETURN t.id, t.kind' --format json > "$SPEC_ROOT/query.json" 2> "$SPEC_ROOT/err"
+  echo "--- read-only query after the build: rc=$?"; head -c 600 "$SPEC_ROOT/err"; echo
 }
 
 for probe in xcode_build_tools; do
