@@ -41,7 +41,7 @@ Describe 'explicit Apple modules'
     jq -e '.cache == "miss"' "$WORKSPACE/build.json" >/dev/null || return
     [ "$("$WORKSPACE/.struo/out/Main/Main")" = 18 ] || return 1
 
-    build_explicit SwiftPackage_ExplicitModules_Main || return
+    build_explicit "$(swift_package_catalog native)_ExplicitModules_Main" || return
     jq -e '.outputs | any(contains("ModuleScans"))' "$WORKSPACE/build.json" >/dev/null || return
     build_explicit Bridged || return
     build_explicit AppAccess || return

@@ -152,17 +152,8 @@ SH
     jq -e '.graph_inventory.complete == true' "$SPEC_ROOT/inventory.json" >/dev/null
   }
 
-  catalog_prefix() {
-    if [ "$(uname -s)" = Darwin ]; then
-      hash=$(printf '%s' "$1" | shasum -a 256) || return
-    else
-      hash=$(printf '%s' "$1" | sha256sum) || return
-    fi
-    printf '%sSwiftPackageGraph_%.16s' "${1%swift_package}" "$hash"
-  }
-
   manifest_action_trace() {
-    jq -se --arg target "$(catalog_prefix packages/hello/swift_package)_Manifest" \
+    jq -se --arg target "$(swift_package_catalog packages/hello/swift_package)_Manifest" \
       '(length > 0) and (any(.[]; .fields.message == "running declared graph actions" and .fields.target == $target) == $expected)' \
       --argjson expected "$1" "$(struo_log_dir)"/*.log >/dev/null
   }
@@ -177,10 +168,25 @@ SH
 
   It 'lowers the package targets under the subdirectory when loaded from the parent'
     Skip if 'stubs the Linux Darwin SDK toolchain' linux_host_unavailable
-    catalog=$(catalog_prefix packages/hello/swift_package)
+    catalog=$(swift_package_catalog packages/hello/swift_package)
     When call parent_graph
     The status should be success
     The output should equal "[[\"${catalog}_hello_Hello\",\"apple_application\",[\"Sources/Hello/main.swift\"]],[\"${catalog}_hello_HelloKit\",\"apple_library\",[\"Sources/HelloKit/HelloKit.swift\"]],[\"${catalog}_hello_HelloTests\",\"apple_test_bundle\",[\"Tests/HelloTests/HelloTests.swift\"]]]"
+  End
+
+  named_target_build() {
+    write_hello_package
+    install_stub_darwin_toolchain
+    build_inventory "${catalog}_hello_HelloKit" || return
+    jq -c --arg id "${catalog}_hello_HelloKit" '[.graph_inventory.targets[] | select(.id == $id) | .kind]' "$SPEC_ROOT/inventory.json"
+  }
+
+  It 'selects one package target by name before the graph has settled'
+    Skip if 'stubs the Linux Darwin SDK toolchain' linux_host_unavailable
+    catalog=$(swift_package_catalog packages/hello/swift_package)
+    When call named_target_build
+    The status should be success
+    The output should equal '["apple_library"]'
   End
 
   cold_parent_query() {
@@ -214,7 +220,7 @@ SH
 
   It 'resolves a system library module map under the subdirectory when loaded from the parent'
     Skip if 'stubs the Linux Darwin SDK toolchain' linux_host_unavailable
-    catalog=$(catalog_prefix sqlite/swift_package)
+    catalog=$(swift_package_catalog sqlite/swift_package)
     When call sqlite_graph
     The status should be success
     The output should equal "[[\"${catalog}_sqlite_SQLiteKit\",\"apple_library\",[\"Sources/SQLiteKit/SQLiteKit.swift\"],[\"${catalog}_sqlite_SQLiteKitSQLite3\"]],[\"${catalog}_sqlite_SQLiteKitSQLite3\",\"apple_system_module\",[\"Sources/SQLiteKitSQLite3/module.modulemap\",\"Sources/SQLiteKitSQLite3/shim.h\"],[]]]"
@@ -234,7 +240,7 @@ SH
 JSON
     install_stub_darwin_toolchain
     build_inventory swift_package --graph-inventory-attr resources || return
-    jq -ec --arg id "$(catalog_prefix swift_package)_Root_Assets" '.graph_inventory.targets[] | select(.id == $id) | .attrs.resources' "$SPEC_ROOT/inventory.json"
+    jq -ec --arg id "$(swift_package_catalog swift_package)_Root_Assets" '.graph_inventory.targets[] | select(.id == $id) | .attrs.resources' "$SPEC_ROOT/inventory.json"
   }
 
   It 'keeps resource paths workspace-relative for a package at the workspace root'
@@ -283,7 +289,7 @@ TOML
   It 'builds and tests the package from the parent directory'
     Skip if 'requires Xcode' macos_toolchain_unavailable
     write_hello_package
-    catalog=$(catalog_prefix packages/hello/swift_package)
+    catalog=$(swift_package_catalog packages/hello/swift_package)
     build_and_test() {
       STRUO_CHANGE_TRACKER=0 struo --memory-limit 6GiB build > "$SPEC_ROOT/build.out" 2>&1 || { cat "$SPEC_ROOT/build.out"; return 1; }
       module="$WORKSPACE/.struo/out/${catalog}_hello_HelloKit/HelloKit.swiftmodule"

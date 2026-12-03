@@ -112,6 +112,19 @@ struo() {
   "$STRUO_BIN" -C "$WORKSPACE" "$@"
 }
 
+# Target-name prefix under which a native Swift package seed lowers its
+# package targets. Pass the seed's target id; a discovered root package's seed
+# is `swift_package`.
+swift_package_catalog() {
+  local seed="${1:-swift_package}" hash
+  if [ "$(uname -s)" = Darwin ]; then
+    hash=$(printf '%s' "$seed" | shasum -a 256) || return
+  else
+    hash=$(printf '%s' "$seed" | sha256sum) || return
+  fi
+  printf '%sSwiftPackageGraph_%.16s' "${seed%"${seed##*/}"}" "$hash"
+}
+
 struo_log_dir() {
   case "$(uname -s)" in
     Darwin)

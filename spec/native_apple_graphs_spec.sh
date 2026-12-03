@@ -8,6 +8,8 @@ Describe 'real-world native graph shapes'
     [ "$(uname -s)" != Darwin ] || ! xcrun --find swiftc >/dev/null 2>&1
   }
 
+  catalog=$(swift_package_catalog)
+
   graph_struo() {
     STRUO_CHANGE_TRACKER=0 RUST_LOG=off struo --memory-limit 5GiB "$@" --format json
   }
@@ -151,8 +153,8 @@ let package = Package(
 )
 SWIFT
     printf 'import CHegel\nprint(hegel() + 1)\n' > "$WORKSPACE/Sources/Probe/main.swift"
-    graph_build SwiftPackage_ArtifactBundles_Probe || return
-    [ "$("$WORKSPACE/.struo/out/SwiftPackage_ArtifactBundles_Probe/Probe.app/Contents/MacOS/Probe")" = 42 ]
+    graph_build "${catalog}_ArtifactBundles_Probe" || return
+    [ "$("$WORKSPACE/.struo/out/${catalog}_ArtifactBundles_Probe/Probe.app/Contents/MacOS/Probe")" = 42 ]
   }
 
   exercise_zipped_xcframework_binary_target() {
@@ -182,33 +184,33 @@ let package = Package(name: "LocalArchives", targets: [
 ])
 SWIFT
     printf 'import Binary\nprint(answer())\n' > "$WORKSPACE/Sources/Probe/main.swift"
-    local artifact="$WORKSPACE/.struo/out/SwiftPackage_LocalArchives_Binary_Artifact"
+    local artifact="$WORKSPACE/.struo/out/${catalog}_LocalArchives_Binary_Artifact"
     mkdir -p "${artifact%/*}" "$SPEC_ROOT/foreign" || return
     ln -s "$SPEC_ROOT/foreign" "$artifact" || return
-    if graph_struo build SwiftPackage_LocalArchives_Binary_Artifact >/dev/null 2> "$WORKSPACE/unsafe.err"; then
+    if graph_struo build "${catalog}_LocalArchives_Binary_Artifact" >/dev/null 2> "$WORKSPACE/unsafe.err"; then
       echo 'cold archive extraction accepted a symlinked output parent'
       return 1
     fi
     grep -q 'symbolic link' "$WORKSPACE/unsafe.err" || { cat "$WORKSPACE/unsafe.err"; return 1; }
     [ -z "$(ls -A "$SPEC_ROOT/foreign")" ] || return 1
     rm "$artifact" || return
-    graph_build SwiftPackage_LocalArchives_Probe || return
-    local probe="$WORKSPACE/.struo/out/SwiftPackage_LocalArchives_Probe/Probe.app/Contents/MacOS/Probe"
+    graph_build "${catalog}_LocalArchives_Probe" || return
+    local probe="$WORKSPACE/.struo/out/${catalog}_LocalArchives_Probe/Probe.app/Contents/MacOS/Probe"
     [ "$("$probe")" = 42 ] || return 1
     rm -rf "$WORKSPACE/.struo/out"
-    graph_build SwiftPackage_LocalArchives_Probe || return
+    graph_build "${catalog}_LocalArchives_Probe" || return
     [ "$("$probe")" = 42 ] || return 1
     printf 'int answer(void) { return 43; }\n' > "$SPEC_ROOT/answer.c"
     xcrun clang -c "$SPEC_ROOT/answer.c" -o "$SPEC_ROOT/answer.o" || return
     xcrun libtool -static -o "$slice/libanswer.a" "$SPEC_ROOT/answer.o" || return
     rm "$WORKSPACE/local.zip"
     (cd "$SPEC_ROOT/Binary.xcframework" && zip -qr "$WORKSPACE/local.zip" .) || return
-    graph_build SwiftPackage_LocalArchives_Probe || return
+    graph_build "${catalog}_LocalArchives_Probe" || return
     [ "$("$probe")" = 43 ] || return 1
 
     rm -rf "$artifact"
     ln -s "$SPEC_ROOT/foreign" "$artifact" || return
-    if graph_struo build SwiftPackage_LocalArchives_Binary_Artifact >/dev/null 2> "$WORKSPACE/unsafe.err"; then
+    if graph_struo build "${catalog}_LocalArchives_Binary_Artifact" >/dev/null 2> "$WORKSPACE/unsafe.err"; then
       echo 'archive restore accepted a symlinked output parent'
       return 1
     fi
@@ -217,7 +219,7 @@ SWIFT
     rm "$artifact"
     mv "$WORKSPACE/local.zip" "$WORKSPACE/real.zip" || return
     ln -s real.zip "$WORKSPACE/local.zip" || return
-    if graph_struo build SwiftPackage_LocalArchives_Binary_Artifact >/dev/null 2> "$WORKSPACE/unsafe.err"; then
+    if graph_struo build "${catalog}_LocalArchives_Binary_Artifact" >/dev/null 2> "$WORKSPACE/unsafe.err"; then
       echo 'archive extraction accepted a symbolic link as its source'
       return 1
     fi
@@ -238,11 +240,11 @@ SWIFT
     printf 'import Foundation\npublic let found = Bundle.module.url(forResource: "probe", withExtension: "txt", subdirectory: "Queries") != nil\n' > "$WORKSPACE/Sources/Resources/Resources.swift"
     printf 'import Resources\nprint(found)\n' > "$WORKSPACE/Sources/Probe/main.swift"
     local out="$WORKSPACE/.struo/out" bundle=ResourceLayout_Resources.bundle
-    local old="$out/SwiftPackage_ResourceLayout_Resources/$bundle"
+    local old="$out/${catalog}_ResourceLayout_Resources/$bundle"
     mkdir -p "$old/Contents" || return
     printf 'obsolete' > "$old/Contents/obsolete.txt"
-    graph_build SwiftPackage_ResourceLayout_Probe || return
-    local app="$out/SwiftPackage_ResourceLayout_Probe/Probe.app"
+    graph_build "${catalog}_ResourceLayout_Probe" || return
+    local app="$out/${catalog}_ResourceLayout_Probe/Probe.app"
     local embedded="$app/Contents/Resources/$bundle"
     [ "$("$app/Contents/MacOS/Probe")" = true ] || { echo 'Bundle.module did not find Queries/probe.txt'; return 1; }
     [ ! -e "$old/Info.plist" ] && [ ! -e "$old/Resources" ] || { echo 'flat output was retained'; return 1; }
@@ -250,7 +252,7 @@ SWIFT
     [ -f "$embedded/Contents/Resources/Queries/probe.txt" ] || return 1
     codesign --verify --strict "$embedded" && codesign --verify --deep "$app" || return
     rm -rf "$out"
-    graph_build SwiftPackage_ResourceLayout_Probe || return
+    graph_build "${catalog}_ResourceLayout_Probe" || return
     codesign --verify --strict "$embedded" && codesign --verify --deep "$app"
   }
 
@@ -510,14 +512,14 @@ SWIFT
     printf 'public let generated = 90\n' > "$origin/Sources/GeneratorSupport/Value.swift"
     git -C "$origin" -c user.name=Struo -c user.email=struo@example.invalid commit -qam newer || return
     git -C "$origin" tag 1.1.0 || return
-    graph_build SwiftPackage_Generated_Generated || return
-    graph_build SwiftPackage_Generated_Generated || return
+    graph_build "${catalog}_Generated_Generated" || return
+    graph_build "${catalog}_Generated_Generated" || return
     alias=$(find "$WORKSPACE/.struo/swift-package-mirrors" -mindepth 2 -maxdepth 2 -iname generatorsupport -print | head -1) || return
     pin="${alias%/*}/generatorsupport"
     alias="${alias%/*}/GeneratorSupport"
     [ "$(git -C "$alias" rev-parse HEAD)" = "$revision" ] &&
       [ "$(git -C "$pin" rev-parse HEAD)" = "$revision" ] &&
-      [ -s "$WORKSPACE/.struo/out/SwiftPackage_Generated_Generated/Generated.a" ]
+      [ -s "$WORKSPACE/.struo/out/${catalog}_Generated_Generated/Generated.a" ]
   )
 
   exercise_xcode_build_tools() {

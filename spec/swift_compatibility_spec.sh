@@ -25,6 +25,9 @@ SH
     '
   }
 
+  # Package targets are named after the catalog of the discovered package seed.
+  catalog=$(swift_package_catalog)
+
   copy_native_package() {
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/swift-package-workspace-native-project/." "$WORKSPACE/"
   }
@@ -56,7 +59,7 @@ import API
     static func main() { print(answer + 1) }
 }
 SWIFT
-    struo build --quiet SwiftPackageGraph_414dee51f0d36e30_Snippet_basic-usage_79679fb0808ce382 > "$SPEC_ROOT/select.log" 2>&1 || { cat "$SPEC_ROOT/select.log"; return 1; }
+    struo build --quiet "${catalog}_Snippet_basic-usage_79679fb0808ce382" > "$SPEC_ROOT/select.log" 2>&1 || { cat "$SPEC_ROOT/select.log"; return 1; }
     local snippet entry_point bracket plain
     snippet=$(find "$WORKSPACE/.struo/out" -type f -name basic-usage)
     [ -x "$snippet" ] && "$snippet" || return 1
@@ -128,16 +131,19 @@ SWIFT
     printf 'public let support = 1\n' > "$dependency/Sources/Support/Support.swift"
     printf 'not a package manifest\n' > "$WORKSPACE/Fixtures/Package@swift-6.swift"
     printf 'not a Swift version\n' > "$WORKSPACE/Package@swift-[.swift"
+    # Read-only queries never resolve the package, so settle the graph first.
+    struo --memory-limit 5GiB build --quiet > "$SPEC_ROOT/build.log" 2>&1 || { cat "$SPEC_ROOT/build.log"; return 1; }
+    local tests="${catalog}_Versioned_StruoNativeSwiftPackageTests"
     struo --format json query affected-tests --changed-path Package@swift-6.swift \
       > "$SPEC_ROOT/affected.json" || return
     struo --format json query graph-fingerprint > "$SPEC_ROOT/fingerprint.json" || return
-    jq -e 'map({id, reasons}) == [{id: "SwiftPackage_Versioned_StruoNativeSwiftPackageTests", reasons: ["changed workspace manifest `Package@swift-6.swift` of `swift_package`"]}]' \
+    jq -e --arg tests "$tests" 'map({id, reasons}) == [{id: $tests, reasons: ["changed workspace manifest `Package@swift-6.swift` of `swift_package`"]}]' \
       "$SPEC_ROOT/affected.json" >/dev/null || { cat "$SPEC_ROOT/affected.json"; return 1; }
     jq -e '[.components[] | select(.category == "source" and (.label | contains("Package@swift-"))) | .label] | sort == ["Local[fixture]/Package@swift-6.swift", "Package@swift-6.swift"]' \
       "$SPEC_ROOT/fingerprint.json" >/dev/null || return
     struo --format json query affected-tests --changed-path 'Local[fixture]/Package@swift-6.swift' \
       > "$SPEC_ROOT/affected-local.json" || return
-    jq -e 'map({id, reasons}) == [{id: "SwiftPackage_Versioned_StruoNativeSwiftPackageTests", reasons: ["changed workspace manifest `Local[fixture]/Package@swift-6.swift` of `swift_package`"]}]' \
+    jq -e --arg tests "$tests" 'map({id, reasons}) == [{id: $tests, reasons: ["changed workspace manifest `Local[fixture]/Package@swift-6.swift` of `swift_package`"]}]' \
       "$SPEC_ROOT/affected-local.json" >/dev/null
   }
 
@@ -176,9 +182,9 @@ SWIFT
     struo --memory-limit 5GiB --cpu-limit 2 test --jobs 1 --quiet > "$SPEC_ROOT/test.out" 2>&1 || status=$?
     if [ "$status" -ne 0 ]; then cat "$SPEC_ROOT/test.out"; return "$status"; fi
     jq -e '.summary.total == 0 and .cases == []' \
-      "$WORKSPACE/.struo/out/SwiftPackage_Conditional_EmptyTests/test/test_results.json" >/dev/null || return
+      "$WORKSPACE/.struo/out/${catalog}_Conditional_EmptyTests/test/test_results.json" >/dev/null || return
     jq -e '.summary.total == 2 and .summary.passed == 2 and ([.cases[].name] | sort) == ["modern", "testLegacy"]' \
-      "$WORKSPACE/.struo/out/SwiftPackage_Conditional_MixedTests/test/test_results.json" >/dev/null
+      "$WORKSPACE/.struo/out/${catalog}_Conditional_MixedTests/test/test_results.json" >/dev/null
   }
 
   test_manifest_build_settings() {
@@ -235,7 +241,7 @@ SWIFT
       cat "$WORKSPACE/first.err"
       return 1
     }
-    binary="$WORKSPACE/.struo/out/SwiftPackage_Probe_Probe/Probe.app/Contents/MacOS/Probe"
+    binary="$WORKSPACE/.struo/out/${catalog}_Probe_Probe/Probe.app/Contents/MacOS/Probe"
     [ "$("$binary")" = first:23 ] || return 1
     STRUO_PROBE_ALLOW_WARNING=1 STRUO_PROBE_VALUE=second struo --memory-limit 5GiB build --quiet > "$WORKSPACE/second.out" 2> "$WORKSPACE/second.err" || {
       cat "$WORKSPACE/second.err"
@@ -262,7 +268,7 @@ public enum GlobalState {
     public static let shared = MutableBox()
 }
 SWIFT
-    struo --memory-limit 5GiB build SwiftPackage_DefaultIsolationRepro_DefaultIsolation --quiet > "$WORKSPACE/build.out" 2> "$WORKSPACE/build.err" || {
+    struo --memory-limit 5GiB build "${catalog}_DefaultIsolationRepro_DefaultIsolation" --quiet > "$WORKSPACE/build.out" 2> "$WORKSPACE/build.err" || {
       cat "$WORKSPACE/build.out" "$WORKSPACE/build.err"
       return 1
     }
@@ -333,7 +339,7 @@ SWIFT
       return 1
     }
     jq -e '.summary.total == 1 and .summary.passed == 1 and .cases[0].status == "passed"' \
-      "$WORKSPACE/.struo/out/SwiftPackage_ResourcePackage_DataTests/test/test_results.json" >/dev/null
+      "$WORKSPACE/.struo/out/${catalog}_ResourcePackage_DataTests/test/test_results.json" >/dev/null
   }
 
   clear_swift_build_outputs() {
@@ -342,15 +348,15 @@ SWIFT
   }
 
   swift_library_evidence() {
-    "$STRUO_BIN" -C "$WORKSPACE" --format json query evidence SwiftPackage_StruoNativeSwiftPackage_StruoNativeSwiftPackage:build
+    "$STRUO_BIN" -C "$WORKSPACE" --format json query evidence "${catalog}_StruoNativeSwiftPackage_StruoNativeSwiftPackage:build"
   }
 
   swift_consumer_evidence() {
-    "$STRUO_BIN" -C "$WORKSPACE" --format json query evidence SwiftPackage_StruoNativeSwiftPackage_StruoNativeConsumer:build
+    "$STRUO_BIN" -C "$WORKSPACE" --format json query evidence "${catalog}_StruoNativeSwiftPackage_StruoNativeConsumer:build"
   }
 
   swift_dependency_evidence() {
-    "$STRUO_BIN" -C "$WORKSPACE" --format json query evidence SwiftPackage_StruoNativeSwiftPackage_StruoNativeDependency:build
+    "$STRUO_BIN" -C "$WORKSPACE" --format json query evidence "${catalog}_StruoNativeSwiftPackage_StruoNativeDependency:build"
   }
 
   verify_swift_cache_evidence() {
@@ -369,14 +375,14 @@ SWIFT
   }
 
   verify_consumer_reuses_unchanged_module() {
-    jq -e \
+    jq -e --arg module ".struo/out/${catalog}_StruoNativeSwiftPackage_StruoNativeDependency/StruoNativeDependency.swiftmodule" \
       --slurpfile before "$WORKSPACE/dependency-before-evidence.json" \
       --slurpfile after "$WORKSPACE/dependency-after-evidence.json" '
       def latest_module(records):
-        [records[] | select(.outputs | has(".struo/out/SwiftPackage_StruoNativeSwiftPackage_StruoNativeDependency/StruoNativeDependency.swiftmodule"))]
+        [records[] | select(.outputs | has($module))]
         | sort_by(.created_at_unix_ms)
         | last
-        | .outputs[".struo/out/SwiftPackage_StruoNativeSwiftPackage_StruoNativeDependency/StruoNativeDependency.swiftmodule"];
+        | .outputs[$module];
       (latest_module($before[0]) == latest_module($after[0])) and
       ($after[0] | sort_by(.created_at_unix_ms) | .[-4:] | ([.[] | select(.cache == "miss")] | length == 2)) and
       (sort_by(.created_at_unix_ms) | .[-2:] | length == 2 and all(.[]; .cache == "hit"))
@@ -558,10 +564,10 @@ final class ConsumerTests: XCTestCase {
     func testValue() { XCTAssertEqual(consumerValue(), 42) }
 }
 SWIFT
-    struo --memory-limit 5GiB build SwiftPackage_FrameworkConsumer_Consumer_MacroHost || return
-    struo --memory-limit 5GiB test SwiftPackage_FrameworkConsumer_ConsumerTests || return
+    struo --memory-limit 5GiB build "${catalog}_FrameworkConsumer_Consumer_MacroHost" || return
+    struo --memory-limit 5GiB test "${catalog}_FrameworkConsumer_ConsumerTests" || return
     jq -e '.runner.type == "xctest" and .summary.passed == 1' \
-      "$WORKSPACE/.struo/out/SwiftPackage_FrameworkConsumer_ConsumerTests/test/test_results.json"
+      "$WORKSPACE/.struo/out/${catalog}_FrameworkConsumer_ConsumerTests/test/test_results.json"
   }
 
   It 'compiles a SwiftPM library importing another library that uses testing frameworks'
@@ -593,11 +599,11 @@ final class ClassicTests: XCTestCase {
     #endif
 }
 SWIFT
-    struo --memory-limit 5GiB --format json test SwiftPackage_Report_ReportTests > "$SPEC_ROOT/run.json" || return
-    jq -e '.summary.passed == 2 and .summary.total == 2 and
-      any(.cases[]; .id == "SwiftPackage_Report_ReportTests::ReportTests/same" and
+    struo --memory-limit 5GiB --format json test "${catalog}_Report_ReportTests" > "$SPEC_ROOT/run.json" || return
+    jq -e --arg target "${catalog}_Report_ReportTests" '.summary.passed == 2 and .summary.total == 2 and
+      any(.cases[]; .id == $target + "::ReportTests/same" and
         .runner_metadata.display_name == "Active branch" and .status == "passed")' \
-      "$WORKSPACE/.struo/out/SwiftPackage_Report_ReportTests/test/test_results.json"
+      "$WORKSPACE/.struo/out/${catalog}_Report_ReportTests/test/test_results.json"
   }
 
   It 'reports one mixed-bundle result for a conditionally declared Swift test'
@@ -613,7 +619,7 @@ SWIFT
     When call test_dependency_resources
     The status should be success
     The output should equal ''
-    The path "$WORKSPACE/.struo/out/SwiftPackage_ResourcePackage_DataTests/DataTests.xctest/Contents/Resources/ResourcePackage_Data.bundle/Contents/Resources/value.txt" should be file
+    The path "$WORKSPACE/.struo/out/${catalog}_ResourcePackage_DataTests/DataTests.xctest/Contents/Resources/ResourcePackage_Data.bundle/Contents/Resources/value.txt" should be file
   End
 
   It 'honors package linking and warning policies and invalidates inherited manifest switches'
@@ -630,7 +636,7 @@ SWIFT
     When call build_default_isolation_package
     The status should be success
     The output should equal ''
-    The path "$WORKSPACE/.struo/out/SwiftPackage_DefaultIsolationRepro_DefaultIsolation/DefaultIsolation.swiftmodule" should be exist
+    The path "$WORKSPACE/.struo/out/${catalog}_DefaultIsolationRepro_DefaultIsolation/DefaultIsolation.swiftmodule" should be exist
   End
 
   build_with_command_plugin() {
@@ -680,7 +686,7 @@ SWIFT
     When call build_with_command_plugin
     The status should be success
     The stdout should include 'struo: build swift_package (swift_package_workspace)'
-    The path "$WORKSPACE/.struo/out/SwiftPackage_CommandPluginPackage_Library/Library.a" should be file
+    The path "$WORKSPACE/.struo/out/${catalog}_CommandPluginPackage_Library/Library.a" should be file
   End
 
   build_implicit_executables() {
@@ -894,8 +900,8 @@ CPP
 
     When call restore_swift_artifacts_from_cache
     The status should be success
-    The path "$WORKSPACE/.struo/out/SwiftPackage_StruoNativeSwiftPackage_StruoNativeSwiftPackage/StruoNativeSwiftPackage.a" should be file
-    The path "$WORKSPACE/.struo/out/SwiftPackage_StruoNativeSwiftPackage_StruoNativeSwiftPackage/StruoNativeSwiftPackage.abi.json" should be file
+    The path "$WORKSPACE/.struo/out/${catalog}_StruoNativeSwiftPackage_StruoNativeSwiftPackage/StruoNativeSwiftPackage.a" should be file
+    The path "$WORKSPACE/.struo/out/${catalog}_StruoNativeSwiftPackage_StruoNativeSwiftPackage/StruoNativeSwiftPackage.abi.json" should be file
   End
 
   It 'reuses a consumer when a dependency implementation preserves its module'

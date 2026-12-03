@@ -730,7 +730,7 @@ TOML
     When call struo --format json --memory-limit 5GiB --cpu-limit 2 build package
     The status should be success
     The stdout should include '"status":"completed"'
-    The path "$WORKSPACE/.struo/out/SwiftPackage_SDKProbe_SDKProbe/SDKProbe.swiftmodule" should be file
+    The path "$WORKSPACE/.struo/out/$(swift_package_catalog package)_SDKProbe_SDKProbe/SDKProbe.swiftmodule" should be file
   End
 
   It 'builds a Swift target that imports an XCFramework from a Copy Files phase'

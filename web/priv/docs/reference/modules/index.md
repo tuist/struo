@@ -1958,6 +1958,9 @@ The Swift package workspace also discovers single-file executables under the
 root package's `Snippets/` directory. A snippet can import libraries exported
 by the package, inherits its enabled traits, and does not replace a declared
 product of the same name in the default build.
+The seed exposes its catalog promise and one selector covering every target
+name the catalog lowers, so an explicit package target can be built or tested
+before the graph has settled.
 When the root package contains a test module, its synthesized
 `<PackageName>PackageTests` product takes precedence over an implicit
 executable of the same name in the default build.

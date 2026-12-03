@@ -8,6 +8,8 @@ Describe 'Swift package resource catalogs'
     [ "$(uname -s)" != Darwin ] || ! xcrun --find actool >/dev/null 2>&1
   }
 
+  catalog=$(swift_package_catalog)
+
   check_package_resources() {
     local output line
     output="$("$app/Contents/MacOS/ResourceProbe" 2> "$WORKSPACE/runtime.err")" || return
@@ -22,12 +24,12 @@ Describe 'Swift package resource catalogs'
 
   exercise_package_resources() {
     cp -R "$REPO_ROOT/fixtures/swift_package_resources/." "$WORKSPACE/"
-    (close_shellspec_fds; STRUO_CHANGE_TRACKER=0 struo build SwiftPackage_ResourceFixtures_ResourceProbe --format json) > "$WORKSPACE/build.json" 2> "$WORKSPACE/build.err" || { cat "$WORKSPACE/build.err"; return 1; }
-    app="$WORKSPACE/.struo/out/SwiftPackage_ResourceFixtures_ResourceProbe/ResourceProbe.app"
+    (close_shellspec_fds; STRUO_CHANGE_TRACKER=0 struo build "${catalog}_ResourceFixtures_ResourceProbe" --format json) > "$WORKSPACE/build.json" 2> "$WORKSPACE/build.err" || { cat "$WORKSPACE/build.err"; return 1; }
+    app="$WORKSPACE/.struo/out/${catalog}_ResourceFixtures_ResourceProbe/ResourceProbe.app"
     check_package_resources || return 1
     [ "$(find "$app" -name Assets.car | wc -l | tr -d ' ')" = 2 ] || return 1
     mv "$WORKSPACE/.struo/out" "$SPEC_ROOT/saved-outputs"
-    (close_shellspec_fds; STRUO_CHANGE_TRACKER=0 struo build SwiftPackage_ResourceFixtures_ResourceProbe --format json) > "$WORKSPACE/restored.json" 2> "$WORKSPACE/build.err" || { cat "$WORKSPACE/build.err"; return 1; }
+    (close_shellspec_fds; STRUO_CHANGE_TRACKER=0 struo build "${catalog}_ResourceFixtures_ResourceProbe" --format json) > "$WORKSPACE/restored.json" 2> "$WORKSPACE/build.err" || { cat "$WORKSPACE/build.err"; return 1; }
     check_package_resources
   }
 
@@ -42,10 +44,14 @@ Describe 'Swift package resource catalogs'
     cp -R "$REPO_ROOT/fixtures/swift_package_resources/." "$WORKSPACE/" || return
     sed -i '' -e '1s/6\.0/5.9/' \
       -e 's|\.process("Resources")|.process("../Shared/sibling.txt")|' "$WORKSPACE/Package.swift" || return
-    struo query target SwiftPackage_ResourceFixtures_DeclaredAssets --format json |
-      jq -cer '.attrs.resources | map(select(endswith("sibling.txt") or endswith("Declared.xcassets")))' || return
-    struo query target SwiftPackage_ResourceFixtures_ObjCResources --format json |
-      jq -cer '[.attrs.resources[]?, (.attrs.prebuild_actions[]? | fromjson | .name | select(contains("resource-accessor")))]'
+    # A read-only query never resolves the package, so read the lowered targets
+    # from the build that settles the graph.
+    (close_shellspec_fds; STRUO_CHANGE_TRACKER=0 struo build "${catalog}_ResourceFixtures_DeclaredAssets" --format json \
+      --graph-inventory --graph-inventory-attr resources --graph-inventory-attr prebuild_actions) > "$WORKSPACE/build.json" 2> "$WORKSPACE/build.err" || { cat "$WORKSPACE/build.err"; return 1; }
+    jq -cer --arg id "${catalog}_ResourceFixtures_DeclaredAssets" '.graph_inventory.targets[] | select(.id == $id) |
+      .attrs.resources | map(select(endswith("sibling.txt") or endswith("Declared.xcassets")))' "$WORKSPACE/build.json" || return
+    jq -cer --arg id "${catalog}_ResourceFixtures_ObjCResources" '.graph_inventory.targets[] | select(.id == $id) |
+      [.attrs.resources[]?, (.attrs.prebuild_actions[]? | fromjson | .name | select(contains("resource-accessor")))]' "$WORKSPACE/build.json"
   }
 
   It 'omits resources outside the target for Swift tools 5.9'

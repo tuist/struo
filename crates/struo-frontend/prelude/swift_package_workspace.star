@@ -35,7 +35,7 @@ def _swift_package_workspace_resolver(ctx):
         "deferred": [defer_graph(
             key = prefix + "_Start", after = ["./" + producer], implementation = "swift_package_workspace_start",
             promises = {prefix: "swift_package_catalog"}, args = state,
-            selectors = {prefix + "_Snippet_": "./" + prefix},
+            selectors = {prefix + "_": "./" + prefix},
             read = {"./" + producer: ["manifest.json"]},
         )],
     }
