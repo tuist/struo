@@ -183,12 +183,12 @@ ctx = {{
 }}
 _apple_materialize_resources(ctx, ["fr.lproj/First.xib", "fr.lproj/Second.storyboard"],
     "App.app", "ios", "17.0", "", "App", "resources")
-deps = [{{"transitive_framework_bundles": [
+bundles = [
     {{"path": ".struo/out/One/One.framework"}},
     {{"path": ".struo/out/Two/Two.framework"}},
-]}}]
+]
 codesign = {{"codesign_path": "/codesign", "env": {{}}, "identity": "codesign"}}
-result = repr(_apple_embed_framework_bundles(ctx, deps, "App.app", "Frameworks", codesign, "embed"))
+result = repr(_apple_embed_framework_bundles(ctx, bundles, "App.app", "Frameworks", codesign, "embed"))
 "#,
         apple_prelude_source()
     );

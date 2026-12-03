@@ -205,6 +205,10 @@ library-only project. Resolver metadata selects first-party test bundles for
 targetless `struo test`. Lowered targets can also be built, run, and tested
 individually by name.
 
+Unhosted iOS Simulator unit tests can link a prebuilt XCFramework slice and a
+source-built framework with the same name without copying either into the test
+bundle. Explicit Frameworks copies still select what the bundle embeds.
+
 ## Tools
 
 | Tool | Executables |

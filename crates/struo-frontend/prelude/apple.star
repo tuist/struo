@@ -1126,6 +1126,30 @@ def _apple_collect_link_framework_bundles(deps, own_bundles = []):
 def _apple_collect_runtime_framework_bundles(deps, own_bundles = []):
     return _apple_collect_framework_bundles(deps, "transitive_framework_bundles", own_bundles, True)
 
+def _apple_test_framework_layout(ctx, deps, hosted):
+    bundles = _apple_collect_runtime_framework_bundles(deps)
+    authored_refs = ctx["attr"].get("_xcode_test_framework_embeds")
+    if hosted or authored_refs == None:
+        return (bundles, [])
+    authored = {_package_relative(ctx, ref[2:]): True for ref in authored_refs}
+    by_name = {}
+    for bundle in bundles:
+        by_name.setdefault(_basename(bundle["path"]), []).append(bundle)
+    embedded = []
+    external = []
+    for copies in by_name.values():
+        if len(copies) != 2 or copies[0].get("xcframework") == copies[1].get("xcframework"):
+            embedded.extend(copies)
+            continue
+        # A linked XCFramework slice and a built framework can coexist in
+        # separate Xcode product directories without either being a copy input.
+        explicit = [bundle for bundle in copies if bundle.get("label_id") in authored]
+        if explicit:
+            embedded.extend(explicit)
+        else:
+            external.extend(copies)
+    return (embedded, external)
+
 def _apple_disable_static_framework_autolinking(argv, framework_bundles, deps):
     inferred = {dep["label_id"]: dep["_xcode_inferred_archives"] for dep in deps if dep.get("_xcode_inferred_archives")}
     explicit = {path: True for dep in deps for path in _transitive_list(dep.get("transitive_archives"))} if inferred else {}
@@ -3364,6 +3388,7 @@ def _apple_xcframework_import_impl(ctx):
     module_name = attrs.get("module_name") or _basename(library_path).replace(".framework", "")
     own_bundle = _apple_framework_bundle(library, module_name, files, ctx["label"]["id"])
     own_bundle["linkage"] = linkage
+    own_bundle["xcframework"] = True
     transitive_framework_bundles = _apple_collect_runtime_framework_bundles(deps, [] if linkage == "static" else [own_bundle])
     return {
         "label_id": ctx["label"]["id"],
@@ -5573,12 +5598,12 @@ def _apple_framework_impl(ctx):
         "transitive_plugin_resource_inputs": _collect_transitive(deps, "transitive_plugin_resource_inputs", []),
     }
 
-def _apple_embed_framework_bundles(ctx, deps, bundle_dir, frameworks_dir, codesign, identifier_prefix):
+def _apple_embed_framework_bundles(ctx, bundles, bundle_dir, frameworks_dir, codesign, identifier_prefix):
     embedded_paths = []
     embedded_stamps = []
     embedded_files = []
     destination_sources = {}
-    for bundle in _apple_collect_runtime_framework_bundles(deps):
+    for bundle in bundles:
         framework_path = bundle["path"]
         framework_basename = _basename(framework_path)
         previous_source = destination_sources.get(framework_basename)
@@ -7029,7 +7054,7 @@ def _apple_application_impl(ctx):
             watch_storyboards = storyboards,
         )
 
-        frameworks = _apple_embed_framework_bundles(ctx, deps, contents_dir, "Frameworks", codesign, "apple_application_embed")
+        frameworks = _apple_embed_framework_bundles(ctx, _apple_collect_runtime_framework_bundles(deps), contents_dir, "Frameworks", codesign, "apple_application_embed")
         bundles = _apple_embed_resource_bundles(ctx, deps, resources_dir, codesign, "apple_application_embed_resource")
         return (files, frameworks, bundles, storyboards)
 
@@ -7688,7 +7713,7 @@ def _apple_test_bundle_impl(ctx):
         if archive not in dep_archives and archive not in host_link_archives:
             dep_archives.append(archive)
     alwayslink_archives = _apple_collect_alwayslink_archives(deps)
-    runtime_framework_bundles = _apple_collect_runtime_framework_bundles(deps)
+    runtime_framework_bundles, external_frameworks = _apple_test_framework_layout(ctx, deps, bool(host_application))
     runner_xcodebuild = ""
     xctestrun_file = ""
     if ui_testing and not host_application:
@@ -8048,7 +8073,7 @@ def _apple_test_bundle_impl(ctx):
     codesign = _resolve_codesign(xcode_developer_dir)
     embedded_frameworks = _apple_embed_framework_bundles(
         ctx,
-        deps,
+        runtime_framework_bundles,
         bundle_dir,
         framework_bundle_dir,
         codesign,
@@ -8262,6 +8287,9 @@ DYLD_LIBRARY_PATH={usr_lib}${{DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}} DYLD_FALL
 {command} -destination "id=$simulator_id"
 """.format(command = _shell_words(hosted_argv))
             else:
+                external_dirs = {_parent_dir(bundle["path"]): True for bundle in external_frameworks}
+                runtime_dirs = [workspace_root() + "/" + directory for directory in framework_search_dirs if directory in external_dirs]
+                framework_env = "SIMCTL_CHILD_DYLD_FRAMEWORK_PATH=" + _shell_literal(":".join(runtime_dirs)) + " " if runtime_dirs else ""
                 runner_command = simulator_setup + """
 tmpdir=$(mktemp -d "${{TMPDIR:-/tmp}}/struo-xctest.XXXXXX")
 trap 'rm -rf "$tmpdir"' EXIT
@@ -8269,7 +8297,7 @@ cp -R {bundle} "$tmpdir/"
 find "$tmpdir/{bundle_name}" -type d -exec chmod 755 {{}} +
 find "$tmpdir/{bundle_name}" -type f -exec chmod 644 {{}} +
 chmod 755 "$tmpdir/{bundle_name}/{binary_name}"
-SIMCTL_CHILD_DYLD_LIBRARY_PATH={usr_lib} SIMCTL_CHILD_DYLD_FALLBACK_FRAMEWORK_PATH={frameworks} {xcrun} simctl spawn "$simulator_id" {xctest_agent} -XCTest {xctest_spec} "$tmpdir/{bundle_name}"
+{framework_env}SIMCTL_CHILD_DYLD_LIBRARY_PATH={usr_lib} SIMCTL_CHILD_DYLD_FALLBACK_FRAMEWORK_PATH={frameworks} {xcrun} simctl spawn "$simulator_id" {xctest_agent} -XCTest {xctest_spec} "$tmpdir/{bundle_name}"
 """.format(
                 xcrun = _shell_literal(runner_xcrun),
                 bundle = _shell_literal(test_bundle_path),
@@ -8277,6 +8305,7 @@ SIMCTL_CHILD_DYLD_LIBRARY_PATH={usr_lib} SIMCTL_CHILD_DYLD_FALLBACK_FRAMEWORK_PA
                 binary_name = product_name,
                 usr_lib = _shell_literal(xctest_usr_lib_dir),
                 frameworks = _shell_literal(xctest_framework_dir),
+                framework_env = framework_env,
                 xctest_agent = _shell_literal(platform_path + "/Developer/Library/Xcode/Agents/xctest"),
                 xctest_spec = _shell_literal(xctest_spec),
             )
@@ -8338,6 +8367,8 @@ exit "$status"
             if app_file not in test_inputs:
                 test_inputs.append(app_file)
         test_inputs.extend(embedded_frameworks["paths"])
+        for bundle in external_frameworks:
+            test_inputs.extend(bundle.get("files") or [bundle["path"]])
         test_inputs.extend(embedded_resource_bundles["paths"])
         for src in swift_srcs:
             if src not in test_inputs:
@@ -9587,7 +9618,7 @@ def _apple_executable_impl(ctx):
     # the same relative location.
     embedded_frameworks = _apple_embed_framework_bundles(
         ctx,
-        deps,
+        _apple_collect_runtime_framework_bundles(deps),
         "",
         "Frameworks",
         codesign,
@@ -9870,6 +9901,7 @@ apple_test_bundle = target_kind(
         attr("bundle_id", "string", docs = "Test bundle identifier. Defaults to `dev.struo.tests.<product_name>`", configurable = False),
         attr("test_host", "target", docs = "Application target hosting the test bundle"),
         attr("_xcode_test_host", "string", docs = "Resolver-owned reference to the application designated by Xcode as the test host.", configurable = False),
+        attr("_xcode_test_framework_embeds", "list<string>", docs = "Resolver-owned target references explicitly copied into the unit test bundle's Frameworks directory.", configurable = False),
         attr("resources", "list<string>", default = "[]", docs = "Resource glob patterns bundled into the test bundle"),
         attr("_literal_resources", "bool", docs = "Resolver-owned marker that resource entries are literal paths, not globs", configurable = False),
         attr("structured_resources", "list<string>", default = "[]", docs = "Resource directory roots whose own basename is preserved inside the test bundle"),

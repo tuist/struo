@@ -3910,6 +3910,22 @@ not arbitrary Xcode builds. Explicit modules, Swift macro compilation, SwiftPM
 build-tool plugins, Catalyst, and Apple test/run runtimes are rejected. See
 [Docker execution](/guide/infrastructure/docker) for configuration and limits.
 
+## Native Unit Test Framework Copies
+
+The native Xcode resolver sets `_xcode_test_framework_embeds` on
+`apple_test_bundle` for iOS Simulator unit tests that do not designate a host.
+This non-configurable `list<string>` is unset by default and contains
+package-relative target references for frameworks explicitly copied into the
+test bundle's `Frameworks` directory. The resolver sets an empty list when no
+such copies are authored. Hosted tests and tests without this attribute keep
+the usual runtime framework copying.
+
+For an unhosted test where a source-built framework and an XCFramework slice
+share a bundle name, authored copies take precedence over inferred copies. Two
+authored copies to the same destination still fail. If neither copy is
+authored, the test runner searches the separate framework locations without
+embedding either.
+
 ## Apple Generated Files
 
 `swift_package_build_tools` exposes the `apple_generated_files` provider to

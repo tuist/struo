@@ -2868,6 +2868,87 @@ fn native_target(
 }
 
 #[test]
+fn xcode_unit_tests_preserve_the_authored_copy_in_a_mixed_framework_collision() {
+    let unit_test = "com.apple.product-type.bundle.unit-test";
+    let mut objects = native_target("TEST", "Tests", unit_test, &["SOURCE"], &[]);
+    objects.extend(native_target(
+        "LINK_ONLY",
+        "LinkOnlyTests",
+        unit_test,
+        &["SOURCE"],
+        &[],
+    ));
+    objects.extend(native_target(
+        "SOURCE",
+        "Source",
+        "com.apple.product-type.framework",
+        &[],
+        &[],
+    ));
+    for id in ["TEST_DEBUG", "LINK_ONLY_DEBUG", "SOURCE_DEBUG"] {
+        objects[id]["buildSettings"]["SDKROOT"] = "iphoneos".into();
+    }
+    objects["TEST"]["buildPhases"] = serde_json::json!(["TEST_SOURCES", "LINK", "COPY"]);
+    objects["SOURCE"]["productReference"] = "PUBLIC_PRODUCT".into();
+    let copy_entries = serde_json::json!({
+        "ROOT": {"isa": "PBXProject", "targets": ["TEST", "LINK_ONLY", "SOURCE"]},
+        "LINK": {"isa": "PBXFrameworksBuildPhase", "files": ["BINARY_LINK"]},
+        "COPY": {"isa": "PBXCopyFilesBuildPhase", "dstSubfolderSpec": "10", "files": ["SOURCE_COPY", "BINARY_WATCH_COPY"]},
+        "BINARY_LINK": {"isa": "PBXBuildFile", "fileRef": "BINARY"},
+        "BINARY_WATCH_COPY": {"isa": "PBXBuildFile", "fileRef": "BINARY", "platformFilter": "watchos"},
+        "SOURCE_COPY": {"isa": "PBXBuildFile", "fileRef": "PUBLIC_PRODUCT"},
+        "BINARY": {"isa": "PBXFileReference", "path": "Vendor/Shared.xcframework", "sourceTree": "<group>"},
+        "PUBLIC_PRODUCT": {"isa": "PBXFileReference", "path": "Shared.framework", "sourceTree": "BUILT_PRODUCTS_DIR"},
+    });
+    objects.extend(copy_entries.as_object().unwrap().clone());
+    let pbxproj = serde_json::json!({"rootObject": "ROOT", "objects": objects}).to_string();
+    let source = package_source(&format!(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    return {pbxproj:?} if argv[0].endswith("plutil") else "/Developer/SDK"
+def host_file_exists(path):
+    return path.endswith(".swift")
+ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "Example.xcodeproj", "sdk_variant": "simulator"}}}}
+targets = _xcode_workspace_resolver(ctx)["targets"]
+prebuilt = "Vendor/Shared.xcframework/arm64/Shared.framework"
+source = ".struo/out/Source/Shared.framework"
+other = ".struo/out/Other/Other.framework"
+bundles = [
+    {{"path": prebuilt, "label_id": "Binary", "xcframework": True}},
+    {{"path": source, "label_id": "Source"}},
+    {{"path": other, "label_id": "Other"}},
+]
+def paths(name, hosted = False):
+    attrs = [target["attrs"] for target in targets if target["name"] == name][0]
+    bundle_ctx = {{"label": {{"package": "", "id": name}}, "attr": attrs}}
+    embedded, external = _apple_test_framework_layout(bundle_ctx, [{{"transitive_framework_bundles": bundles}}], hosted)
+    return [_apple_framework_bundle_paths(embedded), _apple_framework_bundle_paths(external)]
+result = _json_encode([targets, [paths("Tests"), paths("LinkOnlyTests"), paths("LinkOnlyTests", hosted = True)]])
+"#,
+    ));
+    let (targets, paths): (Vec<struo_frontend::TargetSpec>, serde_json::Value) =
+        serde_json::from_str(&eval_prelude_source_to_repr(source).unwrap()).unwrap();
+    let schemas = struo_frontend::built_in_target_kind_schemas();
+    for target in targets {
+        let diagnostics = struo_frontend::validate_target(&target, &schemas);
+        assert!(diagnostics.is_empty(), "{}: {diagnostics:?}", target.name);
+    }
+    let source = ".struo/out/Source/Shared.framework";
+    let other = ".struo/out/Other/Other.framework";
+    let prebuilt = "Vendor/Shared.xcframework/arm64/Shared.framework";
+    assert_eq!(
+        paths,
+        serde_json::json!([
+            [[source, other], []],
+            [[other], [prebuilt, source]],
+            [[prebuilt, source, other], []],
+        ])
+    );
+}
+
+#[test]
 fn xcode_distinguishes_watch_embedding_from_a_build_only_dependency() {
     let application = "com.apple.product-type.application";
     let mut objects = native_target("PHONE", "Phone", application, &["WATCH"], &[]);
