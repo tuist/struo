@@ -6,6 +6,11 @@
   "timezone": "Europe/Berlin",
   "packageRules": [
     {
+      "description": "Keep the historical Bazel coverage fixture pinned to its native toolchain contract.",
+      "matchFileNames": ["fixtures/test_selection/bazel_coverage/**"],
+      "enabled": false
+    },
+    {
       "description": "Batch non-major Rust crate updates into one weekly pull request.",
       "matchManagers": ["cargo"],
       "matchUpdateTypes": ["minor", "patch", "digest"],
