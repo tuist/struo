@@ -538,6 +538,12 @@ pub enum Observation {
         path: String,
         names: Vec<String>,
     },
+    FindPaths {
+        root: String,
+        patterns: Vec<String>,
+        prune: Vec<String>,
+        matches: Vec<String>,
+    },
     Paths {
         expansion: String,
         package: String,
@@ -1060,6 +1066,7 @@ impl HostCache {
             }
             Observation::Which { name, .. } if self.tool_paths.contains_key(name) => {}
             Observation::ReadDir { .. }
+            | Observation::FindPaths { .. }
             | Observation::Which { .. }
             | Observation::PathExecutable { .. }
             | Observation::EnvState { .. } => {

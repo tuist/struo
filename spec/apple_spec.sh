@@ -744,6 +744,76 @@ TOML
     The path "$WORKSPACE/.struo/out/Feature/Feature.framework/Feature" should be file
   End
 
+  It 'reuses the graph after creating an external XCFramework alias and invalidates it on interface changes'
+    Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
+    copy_xcode_xcframework_import_fixture
+
+    exercise_external_xcframework_alias() (
+      export STRUO_CACHE_PROVIDER=local STRUO_CHANGE_TRACKER=1 STRUO_RESOLUTION_CACHE=1
+      export NO_COLOR=1 RUST_LOG=struo::commands::graph=debug
+      local external="$SPEC_ROOT/RustComponents.xcframework"
+      mv "$WORKSPACE/Vendor/RustComponents.xcframework" "$external" || return
+      sed -i '' "s|path = RustComponents.xcframework; sourceTree = \"<group>\";|path = \"$external\"; sourceTree = \"<absolute>\";|" \
+        "$WORKSPACE/Feature.xcodeproj/project.pbxproj" || return
+      local slice=ios-arm64_x86_64-simulator
+      local interface="$external/$slice/RustComponents.framework/Modules/Dependency.swiftinterface"
+      printf '// swift-interface-format-version: 1.0\nimport Swift\n' > "$interface" || return
+      local support="$WORKSPACE/Vendor/SupportKit.xcframework/$slice/SupportKit.framework"
+      mkdir -p "$support/Headers" "$support/Modules" || return
+      sed 's/RustComponents/SupportKit/g' "$external/Info.plist" > "$support/../../Info.plist" || return
+      sed 's/RustComponents/SupportKit/g' "$external/$slice/RustComponents.framework/Info.plist" > "$support/Info.plist" || return
+      printf 'int support_value(void);\n' > "$support/Headers/SupportKit.h" || return
+      printf 'framework module SupportKit { umbrella header "SupportKit.h" export * }\n' > "$support/Modules/module.modulemap" || return
+      printf 'int support_value(void) { return 7; }\n' | xcrun --sdk iphonesimulator clang \
+        -target "$(uname -m)-apple-ios15.0-simulator" -x c -c -o "$SPEC_ROOT/support.o" - || return
+      xcrun libtool -static -o "$support/SupportKit" "$SPEC_ROOT/support.o" || return
+      sed -i '' -e 's/children = (RUST_COMPONENTS);/children = (RUST_COMPONENTS, SUPPORT_KIT);/' \
+        -e '/RUST_COMPONENTS = {isa/i\
+        SUPPORT_KIT = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = SupportKit.xcframework; sourceTree = "<group>"; };\
+' "$WORKSPACE/Feature.xcodeproj/project.pbxproj" || return
+      struo build Feature --quiet > /dev/null 2> "$SPEC_ROOT/cold.log" || {
+        cat "$SPEC_ROOT/cold.log" >&2
+        return 1
+      }
+      find "$WORKSPACE/.struo/xcframework-refs" -type l -name RustComponents.xcframework | grep -q . || return
+      local phase
+      for phase in first-no-op second-no-op unrelated-entry edited-interface; do
+        case "$phase" in
+          unrelated-entry) printf 'unrelated\n' > "$external/$slice/.DS_Store" || return ;;
+          edited-interface) printf 'import SupportKit\n' >> "$interface" || return ;;
+        esac
+        # Check graph replay rather than the earlier whole-build receipt.
+        rm -rf "$WORKSPACE/.struo/build-receipts" || return
+        struo build Feature --quiet > /dev/null 2> "$SPEC_ROOT/$phase.log" || {
+          cat "$SPEC_ROOT/$phase.log" >&2
+          return 1
+        }
+        if grep -q 'reused the derived graph' "$SPEC_ROOT/$phase.log"; then
+          printf '%s: reused\n' "$phase"
+        else
+          printf '%s: derived\n' "$phase"
+        fi
+        jq -r --arg phase "$phase" '
+          any(.graph[] | select(.label.id | endswith("RustComponents.xcframework"));
+              any(.deps[]?; endswith("SupportKit.xcframework"))) |
+          "\($phase): SupportKit edge \(.)"
+        ' "$WORKSPACE/.struo/resolution.json" || return
+      done
+    )
+
+    When call exercise_external_xcframework_alias
+    The status should be success
+    The stdout should equal 'first-no-op: reused
+first-no-op: SupportKit edge false
+second-no-op: reused
+second-no-op: SupportKit edge false
+unrelated-entry: reused
+unrelated-entry: SupportKit edge false
+edited-interface: derived
+edited-interface: SupportKit edge true'
+    The path "$WORKSPACE/.struo/out/Feature/Feature.framework/Feature" should be file
+  End
+
   It 'uses the linked XCFramework slice for a build-products module map flag'
     Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
 

@@ -10,7 +10,7 @@ use starlark::values::none::NoneType;
 use starlark::values::Value;
 
 use super::observation::{
-    observe_host_path, observe_platform, observed_which, read_host_dir_names,
+    find_host_paths, observe_host_path, observe_platform, observed_which, read_host_dir_names,
 };
 use super::{
     cached_host_tree_digest, ensure_host_process_allowed, file_sha256_hex, git_checkouts,
@@ -1016,5 +1016,39 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
             names: names.clone(),
         });
         Ok(heap.alloc(names))
+    }
+
+    /// Find host files matching root-relative globs, following symbolic links.
+    /// A directory matching `prune` is not traversed; it is returned if it also
+    /// matches `patterns`. The sorted absolute paths are recorded for replay.
+    fn host_find_paths<'v>(
+        root: &str,
+        patterns: Value<'v>,
+        #[starlark(require = named)] prune: Option<Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<Value<'v>> {
+        let heap = eval.heap();
+        if !analysis_active() {
+            return Ok(heap.alloc(Vec::<String>::new()));
+        }
+        let patterns = unpack_string_list(patterns, "patterns")?;
+        let prune = prune
+            .map(|value| unpack_string_list(value, "prune"))
+            .transpose()?
+            .unwrap_or_default();
+        let matches = find_host_paths(root, &patterns, &prune)?;
+        let result = heap.alloc(
+            matches
+                .iter()
+                .map(|path| heap.alloc(path.as_str()))
+                .collect::<Vec<_>>(),
+        );
+        observe(Observation::FindPaths {
+            root: root.to_owned(),
+            patterns,
+            prune,
+            matches,
+        });
+        Ok(result)
     }
 }

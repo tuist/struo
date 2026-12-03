@@ -805,6 +805,7 @@ mod observation_completeness_tests {
         "host_file_read",
         "host_file_sha256",
         "host_file_size",
+        "host_find_paths",
         "host_os",
         "host_symlink_target",
         "host_path_exists",
