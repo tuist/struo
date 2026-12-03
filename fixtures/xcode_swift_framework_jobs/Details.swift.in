@@ -1,0 +1,174 @@
+
+extension Model$index {
+    public struct Filter: Codable, Hashable {
+        public var prefix: String
+        public var amountRange: ClosedRange<Int>
+        public var includeDisabled: Bool
+
+        public init(prefix: String, amountRange: ClosedRange<Int>, includeDisabled: Bool = false) {
+            self.prefix = prefix
+            self.amountRange = amountRange
+            self.includeDisabled = includeDisabled
+        }
+
+        public func contains(_ row: Row) -> Bool {
+            (includeDisabled || row.enabled) &&
+                amountRange.contains(row.amount) &&
+                row.key.hasPrefix(prefix)
+        }
+    }
+
+    public struct Report: Codable {
+        public var amounts: [Int]
+        public var keys: Set<String>
+        public var count: Int { amounts.count }
+
+        public var median: Double? {
+            let ordered = amounts.sorted()
+            let middle = ordered.count / 2
+            if ordered.isEmpty { return nil }
+            if ordered.count.isMultiple(of: 2) {
+                return (Double(ordered[middle - 1]) + Double(ordered[middle])) / 2
+            }
+            return Double(ordered[middle])
+        }
+
+        public var bounds: ClosedRange<Int>? {
+            guard let lower = amounts.min(), let upper = amounts.max() else { return nil }
+            return lower...upper
+        }
+
+        public func bucketCounts() -> [Int: Int] {
+            amounts.reduce(into: [:]) { counts, amount in
+                counts[amount / 10, default: 0] += 1
+            }
+        }
+
+        public func joined(with other: Report) -> Report {
+            Report(amounts: amounts + other.amounts, keys: keys.union(other.keys))
+        }
+    }
+
+    public func report(using filter: Filter) -> Report {
+        let included = rows.filter(filter.contains)
+        return Report(amounts: included.map(\.amount), keys: Set(included.map(\.key)))
+    }
+
+    public struct Change: Codable, Hashable {
+        public enum Action: String, Codable {
+            case insert
+            case update
+            case delete
+        }
+
+        public var action: Action
+        public var key: String
+        public var newValue: Row?
+    }
+
+    public enum ValidationError: Error {
+        case emptyKey
+        case duplicateKey(String)
+        case inconsistentChange(String)
+    }
+
+    public static func validated(_ rows: [Row]) throws -> [String: Row] {
+        var index: [String: Row] = [:]
+        for row in rows {
+            if row.key.isEmpty { throw ValidationError.emptyKey }
+            if index.updateValue(row, forKey: row.key) != nil {
+                throw ValidationError.duplicateKey(row.key)
+            }
+        }
+        return index
+    }
+
+    public func changes(to replacement: [Row]) throws -> [Change] {
+        let before = try Self.validated(rows)
+        let after = try Self.validated(replacement)
+        let keys = Set(before.keys).union(after.keys).sorted()
+        return keys.compactMap { key in
+            switch (before[key], after[key]) {
+            case (nil, .some(let next)):
+                return Change(action: .insert, key: key, newValue: next)
+            case (.some, nil):
+                return Change(action: .delete, key: key, newValue: nil)
+            case (.some(let prior), .some(let next)) where prior != next:
+                return Change(action: .update, key: key, newValue: next)
+            default:
+                return nil
+            }
+        }
+    }
+
+    public func applying(_ changes: [Change]) throws -> [Row] {
+        var result = try Self.validated(rows)
+        for change in changes {
+            switch (change.action, result[change.key], change.newValue) {
+            case (.insert, nil, .some(let value)), (.update, .some, .some(let value)):
+                guard change.key == value.key else { throw ValidationError.inconsistentChange(change.key) }
+                result[change.key] = value
+            case (.delete, .some, nil):
+                result.removeValue(forKey: change.key)
+            default:
+                throw ValidationError.inconsistentChange(change.key)
+            }
+        }
+        return result.values.sorted { $$0.key < $$1.key }
+    }
+
+    public struct Page: Codable {
+        public var rows: [Row]
+        public var nextOffset: Int?
+        public var previousOffset: Int?
+    }
+
+    public func page(from offset: Int, limit: Int, order: SortOrder) -> Page {
+        let ordered = selected(in: order)
+        let start = min(ordered.count, max(0, offset))
+        let length = min(ordered.count - start, max(1, limit))
+        let end = start + length
+        return Page(
+            rows: Array(ordered[start..<end]),
+            nextOffset: end < ordered.count ? end : nil,
+            previousOffset: start > 0 ? max(0, start - length) : nil
+        )
+    }
+
+    public func grouped<Key: Hashable>(by group: (Row) -> Key) -> [Key: [Row]] {
+        Dictionary(grouping: rows, by: group)
+    }
+
+    public func total<Key: Hashable>(by group: (Row) -> Key) -> [Key: Int] {
+        grouped(by: group).mapValues { values in
+            values.reduce(0) { total, row in total + row.amount }
+        }
+    }
+
+    public struct Snapshot: Codable {
+        public var timestamp: Date
+        public var rows: [Row]
+
+        public func encoded() throws -> Data {
+            let encoder = JSONEncoder()
+            encoder.dateEncodingStrategy = .iso8601
+            encoder.outputFormatting = .sortedKeys
+            return try encoder.encode(self)
+        }
+
+        public static func decode(from data: Data) throws -> Snapshot {
+            let decoder = JSONDecoder()
+            decoder.dateDecodingStrategy = .iso8601
+            return try decoder.decode(Snapshot.self, from: data)
+        }
+    }
+
+    public func snapshot(at date: Date = Date()) -> Snapshot {
+        Snapshot(timestamp: date, rows: rows.sorted { $$0.key < $$1.key })
+    }
+
+    public func commonAmounts(seed: Int) -> Set<Int> {
+        let other = Model$previous(seed: seed)
+        return Set(rows.map(\.amount)).intersection(other.rows.map(\.amount))
+    }
+}

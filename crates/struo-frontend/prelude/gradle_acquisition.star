@@ -28,12 +28,14 @@ def gradle_acquisition_continue(ctx):
             path = record["output"] + "/body"
             source = record["files"]["body"]
             extension = ".module" if request["kind"] == "module" else ".pom"
-            verified = _gradle_verify_metadata(selection, request["coordinate"], extension, source)
-            if verified.get("error"):
-                _diagnostic_fail(verified["code"], "verification_metadata", verified["error"], "Repair native verification trust before retrying")
             if request["kind"] == "pom":
                 value["redirect"] = _gradle_pom_redirect(_gradle_pom_xml(source))
-            else:
+            # Redirect hints and module-only origin probes are not consumed models; model selection verifies them before use.
+            if request["kind"] == "pom" and not value.get("redirect"):
+                verified = _gradle_verify_metadata(selection, request["coordinate"], extension, source)
+                if verified.get("error"):
+                    _diagnostic_fail(verified["code"], "verification_metadata", verified["error"], "Repair native verification trust before retrying")
+            if request["kind"] == "module":
                 metadata = json_decode(source)
                 component = metadata.get("component") or {}
                 if metadata.get("formatVersion") not in ["1.0", "1.1"] or ":".join([component.get("group", ""), component.get("module", ""), component.get("version", "")]) != request["coordinate"]:

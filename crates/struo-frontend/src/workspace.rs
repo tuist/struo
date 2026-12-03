@@ -61,7 +61,9 @@ pub fn load_workspace_with_configuration_recorded(
     Ok(load_workspace_with_native_seeds(root, configuration, loading)?.0)
 }
 
-pub(crate) fn load_workspace_with_native_seeds(
+/// Load workspace targets and the IDs admitted by native discovery, recording
+/// the inputs that establish both the targets and their ownership.
+pub fn load_workspace_with_native_seeds(
     root: &Path,
     configuration: &BuildConfiguration,
     loading: &mut crate::LoadingInputs,
@@ -259,16 +261,17 @@ fn target_covers_path(target: &Target, path: &str) -> bool {
     {
         return false;
     }
-    let resolver_inputs = resolver_input_patterns(target);
-    target
-        .srcs
-        .iter()
-        .chain(resolver_inputs.iter())
-        .any(|pattern| matches(pattern))
+    let source_excludes = target_attribute_patterns(target, "exclude_srcs");
+    let source_matches = target.srcs.iter().any(|pattern| matches(pattern))
+        && !source_excludes.iter().any(|pattern| matches(pattern));
+    source_matches
+        || target_attribute_patterns(target, "resolver_inputs")
+            .iter()
+            .any(|pattern| matches(pattern))
 }
 
-fn resolver_input_patterns(target: &Target) -> Vec<String> {
-    let Some(crate::AttrValue::List(values)) = target.typed_attrs.get("resolver_inputs") else {
+fn target_attribute_patterns(target: &Target, attribute: &str) -> Vec<String> {
+    let Some(crate::AttrValue::List(values)) = target.typed_attrs.get(attribute) else {
         return Vec::new();
     };
     values

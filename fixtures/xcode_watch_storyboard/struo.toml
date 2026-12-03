@@ -1,0 +1,7 @@
+[[target]]
+name = "Watch"
+kind = "xcode_workspace"
+
+[target.attrs]
+project = "Watch.xcodeproj"
+sdk_variant = "simulator"

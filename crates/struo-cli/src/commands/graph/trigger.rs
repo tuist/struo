@@ -43,6 +43,7 @@ impl TriggerBatch {
                     native_deferred_targets: Vec::new(),
                     execution: None,
                     discovery: crate::commands::test_schedule::DiscoveryHandoff::default(),
+                    selection: None,
                 };
                 let session = BuildSession::load_workspace_with_configuration(
                     workspace,

@@ -1,6 +1,36 @@
 use super::*;
 
 #[test]
+fn xcode_inferred_static_imports_preserve_only_implicit_autolink() {
+    let source = format!(
+        r#"{}
+archive = "Payload.xcframework/arm64/Payload.framework/Payload"
+bundle = {{"path": "Payload.xcframework/arm64/Payload.framework", "module_name": "Payload", "label_id": "Pkg/Payload", "files": [archive], "linkage": "static"}}
+payload = {{"label_id": "Pkg/Payload", "transitive_archives": [archive], "transitive_link_framework_bundles": [bundle]}}
+bridge = {{"label_id": "Pkg/Bridge", "transitive_link_framework_bundles": [bundle]}}
+explicit = {{"label_id": "Pkg/Explicit", "transitive_archives": [archive]}}
+library = {{"label_id": "Pkg/Library", "transitive_archives": ["Library.xcframework/arm64/libPayload.a"]}}
+
+def link_inputs(refs, deps):
+    ctx = {{"label": {{"id": "Pkg/Consumer", "package": "Pkg"}}, "attr": {{"_xcode_inferred_xcframeworks": refs}}, "deps": deps}}
+    native = _apple_native_deps(ctx)
+    argv = []
+    _apple_disable_static_framework_autolinking(argv, _apple_collect_link_framework_bundles(native), native)
+    _, _, _, _, archives, _, _, files, _, _, _, _, _, _ = _collect_dep_compile_inputs(native, "")
+    return [archive in archives, archive in files, "Payload" in argv]
+
+search = _apple_native_deps({{"label": {{"id": "Pkg/Consumer", "package": "Pkg"}}, "attr": {{"_xcode_inferred_xcframeworks": ["./Library"]}}, "deps": [library]}})[0]["transitive_linkopts"]
+result = repr([link_inputs(["./Payload"], [bridge, payload]), link_inputs([], [payload]), link_inputs(["./Payload"], [bridge, payload, explicit]), search])
+"#,
+        macos_prelude_source(),
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[[False, True, False], [True, True, True], [True, True, True], ["-LLibrary.xcframework/arm64"]]"#
+    );
+}
+
+#[test]
 fn nested_xcode_library_compiles_with_its_module_map() {
     let workspace = TempDir::new().unwrap();
     std::fs::create_dir_all(workspace.path().join("Pkg/Headers")).unwrap();
@@ -270,6 +300,113 @@ fn clang_reads_generated_hmaps_locally_and_after_execution_root_relocation() {
         workspace.close().unwrap();
         compile(worker.path());
     }
+}
+
+#[cfg(target_os = "macos")]
+fn compile_application_header_after_relocation(bridging_header: bool) {
+    let producer = TempDir::new().unwrap();
+    let consumer = TempDir::new().unwrap();
+    for root in [&producer, &consumer] {
+        std::fs::create_dir_all(root.path().join("App/Sources")).unwrap();
+        if bridging_header {
+            std::fs::write(
+                root.path().join("App/Sources/Bridge.h"),
+                "#import <Foundation/Foundation.h>\n@interface Shared : NSObject\n@end\n",
+            )
+            .unwrap();
+        }
+        std::fs::write(
+            root.path().join("App/Sources/Use.m"),
+            "#import \"App-Swift.h\"\nvoid use(void) { [Widget new]; }\n",
+        )
+        .unwrap();
+    }
+    let (swift, bridge_attr) = if bridging_header {
+        (
+            "@objc public final class Widget: Shared {}\n",
+            r#", "bridging_header": "Sources/Bridge.h""#,
+        )
+    } else {
+        (
+            "import Foundation\n@objc public final class Widget: NSObject {}\n",
+            "",
+        )
+    };
+    std::fs::write(producer.path().join("App/Sources/Widget.swift"), swift).unwrap();
+    let source = format!(
+        r#"{prelude}
+result = repr(_apple_application_impl({{
+    "label": {{"package": "App", "name": "App", "id": "App/App"}},
+    "attr": {{"platform": "macos", "bundle_id": "com.example.App", "minimum_os": "14.0"{bridge_attr}}},
+    "deps": [],
+    "srcs": ["Sources/*.swift", "Sources/*.m"],
+    "build_dir": ".struo/out/App",
+    "capability": "build",
+}}))
+"#,
+        prelude = macos_prelude_source(),
+    );
+    let (store, result) = with_active_store(store_for(producer.path(), "App"), || {
+        eval_prelude_source_to_repr(source)
+    });
+    result.unwrap();
+    let module = action_by_identifier(&store, "apple_application_module_App");
+    for action in &store.actions {
+        if let Some(DeclaredActionOperation::WriteFile { path, bytes }) = &action.operation {
+            if module.inputs.contains(path) {
+                let path = producer.path().join(path);
+                std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+                std::fs::write(path, bytes).unwrap();
+            }
+        }
+    }
+    let run = |action: &DeclaredAction, root: &Path| {
+        for dir in &action.create_dirs {
+            std::fs::create_dir_all(root.join(dir)).unwrap();
+        }
+        for path in &action.outputs {
+            std::fs::create_dir_all(root.join(path).parent().unwrap()).unwrap();
+        }
+        let argv = struo_core::resolve_execution_argv(
+            &action.argv.to_vec(),
+            &root.canonicalize().unwrap(),
+        );
+        let result = Command::new(&argv[0])
+            .current_dir(root)
+            .args(&argv[1..])
+            .envs(&action.env)
+            .output()
+            .unwrap();
+        assert!(
+            result.status.success(),
+            "{}",
+            String::from_utf8_lossy(&result.stderr)
+        );
+    };
+    run(module, producer.path());
+
+    let path = ".struo/out/App/App-Swift.h";
+    let restored = consumer.path().join(path);
+    std::fs::create_dir_all(restored.parent().unwrap()).unwrap();
+    std::fs::copy(producer.path().join(path), restored).unwrap();
+    producer.close().unwrap();
+    let clang = action_by_identifier(
+        &store,
+        "apple_application_clang_compile_App_App_Sources_Use.m",
+    );
+    run(clang, consumer.path());
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn swift_application_header_with_bridge_compiles_after_relocation() {
+    compile_application_header_after_relocation(true);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn swift_application_header_without_bridge_compiles_after_relocation() {
+    compile_application_header_after_relocation(false);
 }
 
 #[test]

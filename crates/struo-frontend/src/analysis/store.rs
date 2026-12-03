@@ -923,6 +923,7 @@ impl HostCache {
         }
     }
 
+    #[cfg(test)]
     pub(super) fn with_tool_paths(tool_paths: BTreeMap<String, String>) -> Self {
         Self::with_tool_cache(tool_paths, Vec::new())
     }
@@ -962,6 +963,18 @@ impl HostCache {
         (self.host_env)(name)
     }
 
+    pub(super) fn for_resolution(&self) -> Self {
+        let mut cache = Self {
+            resources: Arc::clone(&self.resources),
+            commands: Arc::clone(&self.commands),
+            host_env: Arc::clone(&self.host_env),
+            tool_paths: Arc::clone(&self.tool_paths),
+            ..Self::default()
+        };
+        cache.retain_host_observations(self);
+        cache
+    }
+
     pub(super) fn env(&self, name: &str) -> Result<Option<String>> {
         let value = self
             .raw_env(name)?
@@ -989,6 +1002,26 @@ impl HostCache {
         self.environment = Arc::clone(&previous.environment);
         self.paths = Arc::clone(&previous.paths);
         self.receipt_observations = Arc::clone(&previous.receipt_observations);
+    }
+
+    pub(super) fn retain_command_results(&self, previous: &Self) {
+        let answers = previous.commands.answers(|key| {
+            key.argv.first().is_none_or(|program| {
+                self.tool_paths.get(program).unwrap_or(program)
+                    == previous.tool_paths.get(program).unwrap_or(program)
+            })
+        });
+        let mut slots = self
+            .commands
+            .slots
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for (key, output) in answers {
+            // Explicit seeds are authoritative over answers from resolver loading.
+            slots
+                .entry(key)
+                .or_insert_with(|| Arc::new(Mutex::new(Some(output))));
+        }
     }
 
     pub(super) fn require_full_environment(&self) {
@@ -1242,7 +1275,7 @@ impl HostCache {
             if files.is_empty() {
                 self.run_command(argv, env, cwd, merge_stderr, check, max_output_bytes)
             } else {
-                super::globals::command_files::with_files(files, env, |env| {
+                super::globals::command_files::with_files(files, argv, env, |argv, env| {
                     self.run_command(argv, env, cwd, merge_stderr, check, max_output_bytes)
                 })
             }

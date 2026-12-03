@@ -47,6 +47,9 @@ def bazel_registry_spec_ready(ctx):
         bodies[kind] = body
     origin = state["origin"]
     spec = _bazel_registry_archive_spec(state["requests"]["source"]["url"], bodies["source"], bodies["registry"], "9.3.3", origin["module_url"], origin["module_sha256"])
+    if origin.get("patches"):
+        spec["attributes"]["patches"] = origin["patches"]
+        spec["attributes"]["patch_args"] = ["-p" + str(origin["patch_strip"])]
     pins = _bazel_merge_pins(_bazel_http_repo_pins("http_archive", state["canonical"], spec["attributes"]))
     targets = []
     content = {}
@@ -69,7 +72,7 @@ def bazel_registry_content_ready(ctx):
         if len(roots) != 1:
             fail("Bazel content producer must expose one native cache tree")
         trees["repository-cache/" + path] = roots[0] + "/" + path
-    selected = dict(state["selected"], repository_evaluation = {"canonical_name": state["canonical"], "spec_json": state["spec_json"]})
+    selected = dict(state["selected"], repository_evaluation = {"canonical_name": state["canonical"], "spec_json": state["spec_json"], "patch_digests": state["origin"].get("patch_digests", {})})
     graph = state["graph"]
     return _bazel_native_discovery({
         "prefix": state["name"] + "_native_", "result": state["name"], "round": 0,

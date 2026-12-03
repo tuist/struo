@@ -1,0 +1,37 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ objectVersion = 56;
+ objects = {
+  000000000000000000000001 = {isa = PBXProject; mainGroup = 000000000000000000000004; productRefGroup = 00000000000000000000001B; buildConfigurationList = 000000000000000000000002; compatibilityVersion = "Xcode 14.0"; projectDirPath = ""; targets = (000000000000000000000019, 00000000000000000000001A,); };
+  000000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000003,); defaultConfigurationName = Debug; };
+  000000000000000000000003 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = macosx; ARCHS = arm64; MACOSX_DEPLOYMENT_TARGET = 13.0; SWIFT_VERSION = 5.0; CODE_SIGNING_ALLOWED = NO; }; };
+  000000000000000000000004 = {isa = PBXGroup; sourceTree = "<group>"; children = (000000000000000000000005, 000000000000000000000006, 000000000000000000000007, 00000000000000000000001B,); };
+  000000000000000000000005 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+  000000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Bridge.swift; sourceTree = "<group>"; };
+  000000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Payload.xcframework; sourceTree = "<group>"; };
+  000000000000000000000008 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  000000000000000000000009 = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = Bridge.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+  00000000000000000000000A = {isa = PBXBuildFile; fileRef = 000000000000000000000005; };
+  00000000000000000000000B = {isa = PBXBuildFile; fileRef = 000000000000000000000009; };
+  00000000000000000000000C = {isa = PBXBuildFile; fileRef = 000000000000000000000009; };
+  00000000000000000000000D = {isa = PBXBuildFile; fileRef = 000000000000000000000006; };
+  00000000000000000000000E = {isa = PBXBuildFile; fileRef = 000000000000000000000007; };
+  00000000000000000000000F = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (00000000000000000000000A,); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000010 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (00000000000000000000000B, /* EXPLICIT_PAYLOAD */); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000011 = {isa = PBXCopyFilesBuildPhase; buildActionMask = 2147483647; name = "Embed Frameworks"; dstPath = ""; dstSubfolderSpec = 10; files = (00000000000000000000000C,); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000012 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (00000000000000000000000D,); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000013 = {isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (00000000000000000000000E,); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000014 = {isa = PBXTargetDependency; target = 00000000000000000000001A; targetProxy = 00000000000000000000001D; };
+  000000000000000000000015 = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000016,); defaultConfigurationName = Debug; };
+  000000000000000000000016 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = App; PRODUCT_BUNDLE_IDENTIFIER = dev.struo.App; GENERATE_INFOPLIST_FILE = YES; ENABLE_DEBUG_DYLIB = NO; SWIFT_INCLUDE_PATHS = "$(BUILT_PRODUCTS_DIR)/include"; OTHER_LDFLAGS = "-ObjC"; LD_RUNPATH_SEARCH_PATHS = "@executable_path/../Frameworks"; }; };
+  000000000000000000000017 = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000018,); defaultConfigurationName = Debug; };
+  000000000000000000000018 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = Bridge; PRODUCT_BUNDLE_IDENTIFIER = dev.struo.Bridge; GENERATE_INFOPLIST_FILE = YES; DYLIB_INSTALL_NAME_BASE = "@rpath"; }; };
+  000000000000000000000019 = {isa = PBXNativeTarget; name = App; productName = App; productReference = 000000000000000000000008; productType = "com.apple.product-type.application"; buildConfigurationList = 000000000000000000000015; buildPhases = (00000000000000000000000F, 000000000000000000000010, 000000000000000000000011,); dependencies = (000000000000000000000014,); };
+  00000000000000000000001A = {isa = PBXNativeTarget; name = Bridge; productName = Bridge; productReference = 000000000000000000000009; productType = "com.apple.product-type.framework"; buildConfigurationList = 000000000000000000000017; buildPhases = (000000000000000000000012, 000000000000000000000013,); dependencies = (); };
+  00000000000000000000001B = {isa = PBXGroup; name = Products; sourceTree = "<group>"; children = (000000000000000000000008, 000000000000000000000009,); };
+  00000000000000000000001C = {isa = PBXBuildFile; fileRef = 000000000000000000000007; };
+  00000000000000000000001D = {isa = PBXContainerItemProxy; containerPortal = 000000000000000000000001; proxyType = 1; remoteGlobalIDString = 00000000000000000000001A; remoteInfo = Bridge; };
+ };
+ rootObject = 000000000000000000000001;
+}

@@ -155,7 +155,7 @@ import inference and should not be authored manually.
 | `asset_symbols` | bool | no | `true` | Generate Swift asset symbols for the application's asset catalogs |
 | `enable_testing` | bool | no | `false` | Compile Swift with testability enabled so hosted test bundles can use `@testable import` |
 
-For simulator applications, processed platform entitlements are embedded in the executable's `__TEXT,__entitlements` and `__TEXT,__ents_der` sections. When `development_team` is set, Struo also derives the `application-identifier` entitlement from the team and bundle identifiers so application-group containers work in the simulator. The bundle is then signed without those platform entitlements, matching Swift Build and the Apple Bazel rules. Device applications pass the processed entitlement file to code signing instead.
+For simulator applications, processed platform entitlements are embedded in the executable's `__TEXT,__entitlements` and `__TEXT,__ents_der` sections. Struo derives the `application-identifier` entitlement from `development_team` and the bundle identifier so application-group containers work in the simulator, and expands `$(AppIdentifierPrefix)` and `$(TeamIdentifierPrefix)` to the same team. Without `development_team`, Struo follows Xcode: the application identifier prefix is `FAKETEAMID.` and the team identifier prefix is empty. The bundle is then signed without those platform entitlements, matching Swift Build and the Apple Bazel rules. Device applications pass the processed entitlement file to code signing instead.
 
 The `prepackage_actions` attribute accepts an ordered `list<string>` of
 serialized script records, defaulting to `[]`. These run after linking and

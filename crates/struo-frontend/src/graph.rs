@@ -356,6 +356,7 @@ pub fn load_graph_workspace_with_native_seeds(
         &crate::analysis::AnalysisOptions::default(),
         configuration,
         Some(loading),
+        None,
     )?;
     Ok((graph, native_seeds))
 }
@@ -379,6 +380,7 @@ pub fn load_graph_workspace_with_configuration(
         &crate::analysis::AnalysisOptions::default(),
         configuration,
         Some(loading),
+        None,
     )?
     .0)
 }
@@ -389,6 +391,7 @@ pub(crate) fn load_graph_workspace_with_compiled_schemas(
     options: &crate::analysis::AnalysisOptions,
     configuration: &BuildConfiguration,
     loading: Option<crate::LoadingInputs>,
+    engine: Option<&crate::analysis::AnalysisEngine>,
 ) -> Result<Vec<GraphTarget>> {
     let mut loading = loading.unwrap_or_default();
     let targets =
@@ -401,10 +404,12 @@ pub(crate) fn load_graph_workspace_with_compiled_schemas(
         options,
         configuration,
         Some(loading),
+        engine,
     )?
     .0)
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn load_graph_workspace_with_context(
     root: &Path,
     compiled_schemas: &[TargetKindSchema],
@@ -413,6 +418,7 @@ pub(crate) fn load_graph_workspace_with_context(
     options: &crate::analysis::AnalysisOptions,
     configuration: &BuildConfiguration,
     mut loading: Option<crate::LoadingInputs>,
+    engine: Option<&crate::analysis::AnalysisEngine>,
 ) -> Result<(Vec<GraphTarget>, crate::ResolutionRecord)> {
     if let Some(loading) = &loading {
         loading.validate_current()?;
@@ -430,11 +436,13 @@ pub(crate) fn load_graph_workspace_with_context(
         options,
         configuration,
         loading,
+        engine,
     )
 }
 
 /// Load the graph and report what deriving it read, so a caller that can tell
 /// whether any of it moved may skip deriving it next time.
+#[allow(clippy::too_many_arguments)]
 fn load_graph_workspace_recorded_with_context(
     root: &Path,
     targets: Vec<Target>,
@@ -443,6 +451,7 @@ fn load_graph_workspace_recorded_with_context(
     options: &crate::analysis::AnalysisOptions,
     configuration: &BuildConfiguration,
     loading: Option<crate::LoadingInputs>,
+    engine: Option<&crate::analysis::AnalysisEngine>,
 ) -> Result<(Vec<GraphTarget>, crate::ResolutionRecord)> {
     let mut expanded = crate::resolution::expand_workspace_targets(
         root,
@@ -452,6 +461,7 @@ fn load_graph_workspace_recorded_with_context(
         options,
         configuration,
         loading,
+        engine,
     )?;
     let record = std::mem::take(&mut expanded.record);
     let mut graph = graph_from_owned_targets_with_schemas(expanded.targets, schemas);

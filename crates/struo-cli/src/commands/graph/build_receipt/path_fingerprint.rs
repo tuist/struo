@@ -32,16 +32,27 @@ pub(super) struct PathFingerprint {
     unsettled: Option<u128>,
 }
 
+/// `file_type` of a path that a non-directory ancestor obstructs, which no existing entry has.
+const OBSTRUCTED: u8 = 1 << 3;
+
+/// Fingerprint `paths`. A directory is described as a whole tree, leaving out
+/// `tracked_elsewhere`: the workspace's own state directory, which every build
+/// writes to and whose outputs a receipt checks against the change tracker.
 pub(super) fn capture(
     paths: &BTreeSet<OsString>,
     allow_not_a_directory: bool,
+    tracked_elsewhere: &Path,
 ) -> Option<BTreeMap<String, Option<PathFingerprint>>> {
     paths
         .iter()
         .map(|path| {
             let key = path.to_str()?;
-            let fingerprint =
-                PathFingerprint::capture(Path::new(path), allow_not_a_directory).ok()?;
+            let fingerprint = PathFingerprint::capture(
+                Path::new(path),
+                allow_not_a_directory,
+                Some(tracked_elsewhere),
+            )
+            .ok()?;
             Some((key.to_owned(), fingerprint))
         })
         .collect()
@@ -50,11 +61,16 @@ pub(super) fn capture(
 pub(super) fn changed(
     expected: &BTreeMap<String, Option<PathFingerprint>>,
     allow_not_a_directory: bool,
+    tracked_elsewhere: &Path,
 ) -> Vec<String> {
     expected
         .iter()
         .filter(|(path, fingerprint)| {
-            match PathFingerprint::capture(Path::new(path), allow_not_a_directory) {
+            match PathFingerprint::capture(
+                Path::new(path),
+                allow_not_a_directory,
+                Some(tracked_elsewhere),
+            ) {
                 Ok(actual) => actual != **fingerprint,
                 Err(_) => true,
             }
@@ -64,7 +80,7 @@ pub(super) fn changed(
 }
 
 pub(super) fn fingerprint(path: &Path) -> Option<PathFingerprint> {
-    PathFingerprint::capture(path, false).ok().flatten()
+    PathFingerprint::capture(path, false, None).ok().flatten()
 }
 
 fn metadata_or_absent(
@@ -84,10 +100,20 @@ fn metadata_or_absent(
 }
 
 impl PathFingerprint {
-    fn capture(path: &Path, allow_not_a_directory: bool) -> std::io::Result<Option<Self>> {
-        let Some(metadata) =
-            metadata_or_absent(std::fs::symlink_metadata(path), allow_not_a_directory)?
-        else {
+    fn capture(
+        path: &Path,
+        allow_not_a_directory: bool,
+        tracked_elsewhere: Option<&Path>,
+    ) -> std::io::Result<Option<Self>> {
+        let metadata = match std::fs::symlink_metadata(path) {
+            // The answer a process gets for this path stays "not a directory" for as
+            // long as a non-directory ancestor obstructs it, whatever that ancestor holds.
+            Err(error) if !allow_not_a_directory && error.kind() == ErrorKind::NotADirectory => {
+                return Ok(Some(Self::obstructed()));
+            }
+            result => metadata_or_absent(result, allow_not_a_directory)?,
+        };
+        let Some(metadata) = metadata else {
             return Ok(None);
         };
         let mut fingerprint = Self::from_metadata(&metadata)?;
@@ -109,9 +135,35 @@ impl PathFingerprint {
             metadata.is_dir()
         };
         if is_dir {
-            fingerprint.tree = Some(struo_host_tree::tree_stat_fingerprint(path)?);
+            fingerprint.tree = Some(struo_host_tree::tree_stat_fingerprint_without(
+                path,
+                tracked_elsewhere,
+            )?);
         }
         Ok(Some(fingerprint))
+    }
+
+    fn obstructed() -> Self {
+        Self {
+            len: 0,
+            modified_seconds: 0,
+            modified_nanos: 0,
+            file_type: OBSTRUCTED,
+            link_target: None,
+            tree: None,
+            resolved: None,
+            #[cfg(unix)]
+            changed_seconds: 0,
+            #[cfg(unix)]
+            changed_nanos: 0,
+            #[cfg(unix)]
+            device: 0,
+            #[cfg(unix)]
+            inode: 0,
+            #[cfg(unix)]
+            mode: 0,
+            unsettled: None,
+        }
     }
 
     fn from_metadata(metadata: &Metadata) -> std::io::Result<Self> {
@@ -146,14 +198,14 @@ impl PathFingerprint {
 
 #[cfg(all(test, unix))]
 mod tests {
-    use super::{BTreeMap, BTreeSet, OsString, PathFingerprint};
+    use super::{BTreeMap, BTreeSet, OsString, Path, PathFingerprint};
 
     fn capture(paths: &BTreeSet<OsString>) -> Option<BTreeMap<String, Option<PathFingerprint>>> {
-        super::capture(paths, true)
+        super::capture(paths, true, Path::new("/nonexistent/state"))
     }
 
     fn changed(expected: &BTreeMap<String, Option<PathFingerprint>>) -> Vec<String> {
-        super::changed(expected, true)
+        super::changed(expected, true, Path::new("/nonexistent/state"))
     }
 
     #[test]
@@ -184,6 +236,36 @@ mod tests {
                 child.to_str().unwrap().to_owned(),
             ]
         );
+    }
+
+    #[test]
+    fn obstructed_path_is_distinct_from_an_absent_one_when_the_difference_is_observable() {
+        let directory = tempfile::TempDir::new().unwrap();
+        let entry = directory.path().join("entry");
+        let child = entry.join("child");
+        let paths = BTreeSet::from([child.clone().into_os_string()]);
+        let key = child.to_str().unwrap().to_owned();
+        let state = Path::new("/nonexistent/state");
+        let capture_strict = |paths: &BTreeSet<OsString>| super::capture(paths, false, state);
+        let changed_strict = |expected: &BTreeMap<String, Option<PathFingerprint>>| {
+            super::changed(expected, false, state)
+        };
+        let missing = capture_strict(&paths).unwrap();
+        assert_eq!(missing[&key], None);
+
+        std::fs::write(&entry, b"initial file").unwrap();
+        assert_eq!(changed_strict(&missing), [key.as_str()]);
+        let obstructed = capture_strict(&paths).unwrap();
+        assert!(obstructed[&key].is_some());
+        std::fs::write(&entry, b"another obstruction").unwrap();
+        assert!(changed_strict(&obstructed).is_empty());
+
+        std::fs::remove_file(&entry).unwrap();
+        assert_eq!(changed_strict(&obstructed), [key.as_str()]);
+        std::fs::create_dir(&entry).unwrap();
+        assert_eq!(changed_strict(&obstructed), [key.as_str()]);
+        std::fs::write(&child, b"").unwrap();
+        assert_eq!(changed_strict(&obstructed), [key.as_str()]);
     }
 
     #[test]

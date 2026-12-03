@@ -26,6 +26,7 @@ mod materialization;
 mod output_state;
 mod pipeline;
 mod resolution_cache;
+mod roots;
 mod scheduler;
 mod source_digest_cache;
 mod target_outcomes;
@@ -222,6 +223,7 @@ pub(super) struct BuildSession {
     /// Present when this session derived (or reused) a graph that is worth
     /// remembering. Absent for commands handed a graph they did not derive.
     resolution: Option<Resolution>,
+    bare_builds: BTreeMap<String, struo_frontend::BareBuild>,
     /// What a watcher says cannot have moved, so a stored analysis is not
     /// re-checked against packages nothing touched.
     unchanged: Arc<UnchangedWorkspace>,
@@ -248,6 +250,9 @@ struct Resolution {
     /// What deriving the graph read, or `None` when it was reused rather than
     /// derived and so is already recorded.
     derivation: Option<struo_frontend::ResolutionRecord>,
+    /// The derived graph, when the session runs on the graph it settled into
+    /// instead.
+    seed: Option<Vec<GraphTarget>>,
 }
 
 impl BuildSession {
@@ -329,17 +334,21 @@ impl BuildSession {
             .iter()
             .map(|target| target.kind.clone())
             .collect::<BTreeSet<_>>();
-        let analyzer = AnalysisEngine::for_target_kinds_recorded(
-            workspace,
-            AnalysisOptions {
-                execution: resolved.execution.clone(),
-                local_execution_state: local_state.is_some(),
-                ..AnalysisOptions::default()
-            },
-            &target_kinds,
-            loading.clone(),
-        )?
-        .with_configuration(resolved.configuration.clone(), resolved.path_suffix.clone())
+        let selection = resolved.reusable_build_selection(workspace)?;
+        let analyzer = match selection {
+            Some(selection) => selection.analyzer.clone(),
+            None => AnalysisEngine::for_target_kinds_recorded(
+                workspace,
+                AnalysisOptions {
+                    execution: resolved.execution.clone(),
+                    local_execution_state: local_state.is_some(),
+                    ..AnalysisOptions::default()
+                },
+                &target_kinds,
+                loading.clone(),
+            )?
+            .with_configuration(resolved.configuration.clone(), resolved.path_suffix.clone()),
+        }
         .with_loading_inputs(Some(loading.clone()));
         let resolution_cache = ResolutionCache::open(workspace);
         let memo = AnalysisMemo::open(workspace, analyzer.transitive_sets());
@@ -355,17 +364,24 @@ impl BuildSession {
                 ],
             )
         });
-        let reused = resolution_key
-            .as_deref()
-            .and_then(|key| resolution_cache.reuse_recorded(&analyzer, workspace, key, changes))
-            .filter(|(_, record)| record.loading.is_some());
-        let (graph, derivation, loading, resolution_observations) =
+        let reused = selection
+            .map(|selection| (selection.graph.clone(), selection.record.clone()))
+            .or_else(|| {
+                resolution_key
+                    .as_deref()
+                    .and_then(|key| {
+                        resolution_cache.reuse_recorded(&analyzer, workspace, key, changes)
+                    })
+                    .filter(|(_, record)| record.loading.is_some())
+            });
+        let (graph, derivation, loading, resolution_observations, bare_builds) =
             if let Some((graph, record)) = reused {
                 (
                     graph,
-                    None,
+                    selection.map(|_| record.clone()),
                     record.loading.context("missing cached loading evidence")?,
                     record.observations,
+                    record.bare_builds,
                 )
             } else {
                 let (graph, record) = analyzer
@@ -380,13 +396,34 @@ impl BuildSession {
                     .clone()
                     .context("missing graph loading evidence")?;
                 let observations = record.observations.clone();
-                (graph, Some(record), loading, observations)
+                let bare_builds = record.bare_builds.clone();
+                (graph, Some(record), loading, observations, bare_builds)
             };
-        let admission = crate::commands::test_schedule::DiscoveryHandoff::default().admission(
-            &struo_frontend::analysis::analysis_resource_pool(),
-            &loading,
-        )?;
+        let admission = selection
+            .map_or_else(
+                crate::commands::test_schedule::DiscoveryHandoff::default,
+                |selection| selection.memory.clone(),
+            )
+            .admission(
+                &struo_frontend::analysis::analysis_resource_pool(),
+                &loading,
+            )?;
         analyzer.retain_resolver_observations(&resolution_observations);
+        // A build whose manifests, lockfiles, and observed host state are the
+        // ones the graph last settled under needs none of the rounds that
+        // settled it. Bare builds rewrite targets before they resolve, so they
+        // keep the derived graph.
+        let (graph, seed) = match bare_builds
+            .is_empty()
+            .then(|| deferred_replay::settled(&analyzer, workspace, &graph))
+            .flatten()
+        {
+            Some(settled) => {
+                tracing::debug!(targets = settled.len(), "reused the settled graph");
+                (settled, Some(graph))
+            }
+            None => (graph, None),
+        };
         let resolved_tools = resolve_graph_tools(workspace, &graph).await?;
         let analyzer = analyzer.with_tool_cache(
             resolved_tools.paths.clone(),
@@ -406,10 +443,12 @@ impl BuildSession {
         session.tool_cache_fingerprint = resolved_tools.fingerprint;
         session.tool_resolution_incomplete = resolved_tools.incomplete;
         session.cached_tool_commands = resolved_tools.commands.into();
+        session.bare_builds = bare_builds;
         session.resolution = Some(Resolution {
             cache: resolution_cache,
             key: resolution_key,
             derivation,
+            seed,
         });
         session.configure_local_reuse(local_state).await?;
         Ok(session)
@@ -615,6 +654,7 @@ impl BuildSession {
             source_digest_cache,
             analysis_memo: AnalysisMemo::open(workspace, sets.clone()),
             resolution: None,
+            bare_builds: BTreeMap::new(),
             unchanged: Arc::new(UnchangedWorkspace::Unknown),
             changes: Arc::new(KnownChanges::Unknown),
             target_outcomes: Arc::new(TargetOutcomes::open(
@@ -814,11 +854,12 @@ impl BuildSession {
         else {
             return;
         };
-        let graph = self
-            .targets
-            .values()
-            .map(|target| target.as_ref().clone())
-            .collect::<Vec<_>>();
+        let graph = resolution.seed.clone().unwrap_or_else(|| {
+            self.targets
+                .values()
+                .map(|target| target.as_ref().clone())
+                .collect()
+        });
         resolution.cache.store(key, position, &graph, record);
     }
 
@@ -1097,6 +1138,85 @@ impl BuildSession {
         .await
     }
 
+    pub(super) fn has_bare_build(&self, selected: &[String]) -> bool {
+        self.bare_builds.iter().any(|(owner, plan)| {
+            selected.contains(owner) || plan.roots.iter().any(|root| selected.contains(root))
+        })
+    }
+
+    pub(super) async fn build_bare_roots(
+        &self,
+        run_id: &str,
+        selected: &[String],
+    ) -> Result<Vec<(Arc<GraphTarget>, Option<BuildOutcome>)>> {
+        let mut targets = self.graph_targets();
+        let plans = self
+            .bare_builds
+            .iter()
+            .filter(|(owner, plan)| {
+                selected.contains(owner) || plan.roots.iter().any(|root| selected.contains(root))
+            })
+            .map(|(_, plan)| plan)
+            .collect::<Vec<_>>();
+        let mut roots = selected.to_vec();
+        for plan in plans {
+            for root in &plan.roots {
+                if !roots.contains(root) {
+                    roots.push(root.clone());
+                }
+            }
+            for (id, variant) in &plan.variants {
+                let target = targets
+                    .get_mut(id)
+                    .with_context(|| format!("missing variant target `{id}`"))?;
+                let target = Arc::make_mut(target);
+                target.attrs.extend(variant.attrs.clone());
+                for dep in &variant.after {
+                    if !target.dependency_ids().any(|id| id == dep) {
+                        target.definition_deps.push(dep.clone());
+                    }
+                }
+            }
+        }
+        let mut retained = HashSet::new();
+        for id in &roots {
+            let target = targets
+                .get(id)
+                .with_context(|| format!("missing bare build root `{id}`"))?;
+            if target.deferred.is_some() || self.analyzer.target_kind_has_impl(&target.kind) {
+                retained.insert(id.clone());
+            }
+        }
+        let reachable = self.reachable_in(retained.iter().cloned(), &targets)?;
+        let mut context = self.build_context();
+        context.replay = None;
+        context.reuse_target_outcomes = false;
+        let mut outcomes = BuildScheduler::new(
+            run_id,
+            context,
+            &targets,
+            &reachable,
+            &retained,
+            &self.uncached_work,
+        )
+        .run()
+        .await?;
+        let resolved = self.graph_targets();
+        let mut records = Vec::new();
+        for id in roots {
+            let outcome = outcomes.remove(&id);
+            if let Some(outcome) = &outcome {
+                materialize_cached_outputs(outcome, self.repair()).await?;
+            }
+            let target = resolved
+                .get(&id)
+                .with_context(|| format!("missing completed bare build root `{id}`"))?;
+            records.push((target.clone(), outcome));
+        }
+        self.persist_graph_tool_cache();
+        Ok(records)
+    }
+
     fn reachable_analysis_targets(&self, target: &GraphTarget) -> Result<HashSet<String>> {
         self.reachable_analysis_targets_from([target.label.id.clone()])
     }
@@ -1152,6 +1272,14 @@ impl BuildSession {
         roots: impl IntoIterator<Item = String>,
     ) -> Result<HashSet<String>> {
         let targets = self.graph_targets();
+        self.reachable_in(roots, &targets)
+    }
+
+    fn reachable_in(
+        &self,
+        roots: impl IntoIterator<Item = String>,
+        targets: &HashMap<String, Arc<GraphTarget>>,
+    ) -> Result<HashSet<String>> {
         let mut reachable = HashSet::new();
         let mut stack = roots.into_iter().collect::<Vec<_>>();
         while let Some(target_id) = stack.pop() {
@@ -1165,7 +1293,7 @@ impl BuildSession {
             let Some(target) = target else {
                 continue;
             };
-            self.ensure_dependencies_declared(&target, &targets)?;
+            self.ensure_dependencies_declared(&target, targets)?;
             for dep_id in target.dependency_ids() {
                 let Some(dep) = targets.get(dep_id) else {
                     continue;
@@ -1268,6 +1396,7 @@ impl BuildSession {
             unchanged: Arc::clone(&self.unchanged),
             changes: Arc::clone(&self.changes),
             target_outcomes: Arc::clone(&self.target_outcomes),
+            reuse_target_outcomes: true,
             sandbox: self.sandbox,
             resources: Arc::clone(&self.resources),
             output_observer: self.output_observer.clone(),
@@ -1406,6 +1535,7 @@ struct BuildContext {
     pub unchanged: Arc<UnchangedWorkspace>,
     pub changes: Arc<KnownChanges>,
     pub target_outcomes: Arc<TargetOutcomes>,
+    pub reuse_target_outcomes: bool,
     pub sandbox: SandboxMode,
     pub resources: Arc<ResourcePool>,
     pub output_observer: Option<Arc<dyn ActionOutputObserver>>,
@@ -1529,6 +1659,7 @@ async fn build_one(
         unchanged,
         changes,
         target_outcomes,
+        reuse_target_outcomes,
         sandbox,
         resources,
         output_observer,
@@ -1583,7 +1714,7 @@ async fn build_one(
     if let Some(key) = analysis_key
         .as_deref()
         .map(|key| target_outcomes::key(key, &action_digests, &available_inputs))
-        .filter(|_| !early_dependencies)
+        .filter(|_| reuse_target_outcomes && !early_dependencies)
     {
         let reused = match target_outcomes.reuse_with_inputs(
             &target,
@@ -1764,6 +1895,7 @@ async fn build_one(
     if let Some(key) = analysis_key
         .as_deref()
         .map(|key| target_outcomes::key(key, &action_digests, &available_inputs))
+        .filter(|_| reuse_target_outcomes)
     {
         if !requires_action_replay && discovered_complete && !early_dependencies {
             target_outcomes.record_with_inputs(
@@ -1830,11 +1962,12 @@ mod handoff_tests {
             "capabilities": []
         }]))
         .unwrap();
-        let resolved = super::super::configuration::resolve(
+        let mut resolved = super::super::configuration::resolve(
             workspace.path(),
             &ConfigurationOverrides::default(),
         )
         .unwrap();
+        resolved.prepare_build_selection(workspace.path()).unwrap();
         let parent = BuildSession::new_with_options_with_configuration(
             workspace.path(),
             &cache,

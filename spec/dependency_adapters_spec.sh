@@ -1,6 +1,8 @@
 #shellcheck shell=bash
 # End-to-end specs for locked dependency adapters and local consumers.
 
+Include spec/support/mix.sh
+
 Describe 'locked dependency adapters'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
@@ -125,16 +127,35 @@ Describe 'locked dependency adapters'
     The contents of file "$WORKSPACE/build.json" should include '"target":"greeting"'
   End
 
-  It 'loads Mix packages through the live locked project path'
+  query_settled_mix_packages() {
+    seed_locked_mix_package "$WORKSPACE/deps/locked_greeting" "$WORKSPACE/mix.lock" || return
+    struo --format json build mix-resolved > "$SPEC_ROOT/settled.json" || return
+    struo --format json query targets
+  }
+
+  It 'loads Mix packages through the settled live locked project path'
     Skip if 'Elixir toolchain unavailable on this host' elixir_adapter_tools_unavailable
     copy_dependency_example elixir-library-with-mix-dependency
     mv "$WORKSPACE/mix-dependencies.json" "$WORKSPACE/mix-dependencies.snapshot.json"
-    sed -i.bak '/graph_file =/d' "$WORKSPACE/struo.toml"
+    sed -i.bak -e '/graph_file =/d' -e 's/, "mix-dependencies.json"//' -e '/^  "mix-dependencies.json",$/d' "$WORKSPACE/struo.toml"
 
-    When call struo --format json query targets
+    When call query_settled_mix_packages
     The status should be success
     The stdout should include '"kind":"mix_package"'
     The stdout should include '"id":"mix-locked-greeting"'
+  End
+
+  It 'rejects a cold live Mix query without executing metadata producers'
+    Skip if 'Elixir toolchain unavailable on this host' elixir_adapter_tools_unavailable
+    copy_dependency_example elixir-library-with-mix-dependency
+    mv "$WORKSPACE/mix-dependencies.json" "$WORKSPACE/mix-dependencies.snapshot.json"
+    sed -i.bak -e '/graph_file =/d' -e 's/, "mix-dependencies.json"//' -e '/^  "mix-dependencies.json",$/d' "$WORKSPACE/struo.toml"
+
+    When call struo --format json query targets
+    The status should be failure
+    The stdout should equal ''
+    The stderr should include 'deferred_graph_incomplete'
+    The path "$WORKSPACE/.struo/out" should not be exist
   End
 
   It 'loads Zig packages and links them into a local Zig binary'

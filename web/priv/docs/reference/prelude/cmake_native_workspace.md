@@ -25,11 +25,13 @@ The configured tree is kept between loads and configured again only when a
 file CMake read while configuring, a selected compiler, the configure command,
 or the list of files in the project changes.
 
-Every product is built in one incremental tree, a `cmake_project` named
-`cmake_build` with `export_build_tree`, and each emitted `cmake_project` copies
-the artifact CMake reports out of it. It publishes the target's source-tree headers and
-include directories, and the headers CMake generates into include directories
-under the build tree, so native dependents can compile and link against it.
+Products share one incremental tree named `cmake_build`. A product outside
+the default build remains queryable and can be built by name or as a
+dependency. Struo builds each selected product with CMake's `--target`
+option, without building the rest of the default group. Each product publishes
+the target's source-tree headers and include directories, and the headers
+CMake generates into include directories under the build tree, so native
+dependents can compile and link against it.
 Each emitted library and executable takes the workspace configuration files
 reported by CMake, the sources of its CMake target and everything it depends
 on, and the files listed under their source-tree include directories as
@@ -67,9 +69,9 @@ the build type or configure arguments.
 
 ## Providers and Capabilities
 
-The target emits `cmake_native_workspace` and exposes `build`, which builds
-every emitted product. `struo test` without a target selects every emitted
-test.
+The target emits `cmake_native_workspace` and exposes `build`, which runs
+CMake's default build and stages the discovered products it reaches.
+`struo test` without a target selects every emitted test.
 
 ## Example
 

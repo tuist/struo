@@ -2,7 +2,7 @@ def _apple_module_scan_argv(argv, cache_path):
     # Swift 6.3's swiftc rejects `-scan-dependencies ... -o file.json` when the
     # invocation carries more than one .swift source, because it wants one output
     # per file. Whole-module mode collapses the sources into a single scan output
-    # and is a no-op for single-file scans, so it is safe to add unconditionally.
+    # unless -num-threads makes the driver expect an output per source again.
     result = [argv[0], "-scan-dependencies", "-wmo"]
     skip = False
     remove_values = ["-o", "-emit-module-path", "-emit-module-doc-path", "-emit-objc-header-path", "-output-file-map", "-module-cache-path", "-emit-module-interface-path", "-emit-private-module-interface-path", "-Xlinker"]
@@ -18,7 +18,7 @@ def _apple_module_scan_argv(argv, cache_path):
             pass
         else:
             result.append(arg)
-    return result + ["-disable-bridging-pch", "-module-cache-path", cache_path]
+    return result + ["-num-threads", "0", "-disable-bridging-pch", "-module-cache-path", cache_path]
 
 def _apple_module_scan_skips_link_input(path):
     # The scanner rejects link inputs; a static framework binary has no extension.
@@ -112,11 +112,11 @@ _APPLE_SWIFT_DRIVER_ONE_OPERAND = {flag: True for flag in ("""
 -windows-sdk-version -working-directory
 """).replace("\n", " ").split(" ") if flag}
 
-def _apple_swift_driver_jobs(argv):
+def _apple_swift_driver_job_value(argv, start = 1):
     # SwiftDriver defines -j as joined-or-separate and reads its last value.
-    value = ""
+    value = None
     skip = 0
-    for i in range(1, len(argv)):
+    for i in range(start, len(argv)):
         arg = argv[i]
         if skip:
             skip -= 1
@@ -131,6 +131,10 @@ def _apple_swift_driver_jobs(argv):
             skip = 1
         elif arg.startswith("-j"):
             value = arg[2:]
+    return value
+
+def _apple_swift_driver_jobs(argv):
+    value = _apple_swift_driver_job_value(argv) or ""
     if value.startswith("+"):
         value = value[1:]
     if not value or not all([digit in "0123456789" for digit in value.elems()]):

@@ -30,11 +30,12 @@ pub(in crate::analysis) fn validate(files: &BTreeMap<String, String>) -> Result<
 
 pub(in crate::analysis) fn with_files<T>(
     files: &BTreeMap<String, String>,
+    argv: &[String],
     env: &BTreeMap<String, String>,
-    run: impl FnOnce(&BTreeMap<String, String>) -> Result<T>,
+    run: impl FnOnce(&[String], &BTreeMap<String, String>) -> Result<T>,
 ) -> Result<T> {
-    if files.is_empty() && !env.values().any(|value| value.contains(ROOT)) {
-        return run(env);
+    if files.is_empty() && !env.values().chain(argv).any(|value| value.contains(ROOT)) {
+        return run(argv, env);
     }
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
@@ -63,7 +64,11 @@ pub(in crate::analysis) fn with_files<T>(
         .iter()
         .map(|(key, value)| (key.clone(), value.replace(ROOT, root_text)))
         .collect();
-    let result = run(&env);
+    let argv = argv
+        .iter()
+        .map(|arg| arg.replace(ROOT, root_text))
+        .collect::<Vec<_>>();
+    let result = run(&argv, &env);
     drop(root);
     result
 }

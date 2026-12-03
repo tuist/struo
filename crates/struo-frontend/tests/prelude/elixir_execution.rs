@@ -20,6 +20,8 @@ def host_command(argv, env = None, cwd = None, merge_stderr = None):
     fail("must not run worker tools on the coordinator: " + str(argv))
 def host_env(name):
     return ""
+def host_tree_sha256(path):
+    return "workspace-source-tree"
 def glob(patterns, exclude = []):
     return []
 def workspace_root():

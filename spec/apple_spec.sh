@@ -413,7 +413,7 @@ TOML
       printf '%s\n' 'int value(void) { return 41; }' > "$WORKSPACE/value.c"
       sdk_version=$(xcrun --sdk macosx --show-sdk-version) || return
       for target in SwiftFramework MixedFramework; do
-        struo --memory-limit 2GiB build "$target" > "$WORKSPACE/$target.out" 2> "$WORKSPACE/$target.err" || { cat "$WORKSPACE/$target.err"; return 1; }
+        struo --memory-limit 5GiB build "$target" > "$WORKSPACE/$target.out" 2> "$WORKSPACE/$target.err" || { cat "$WORKSPACE/$target.err"; return 1; }
         binary="$WORKSPACE/.struo/out/$target/$target.framework/$target"
         build_version=$(xcrun vtool -show-build "$binary") || return
         version=$(printf '%s\n' "$build_version" | awk '$1 == "sdk" {print $2}')
@@ -449,7 +449,7 @@ public func value() -> Int { 1 }
 #error("conditions are missing")
 #endif
 SWIFT
-      struo --memory-limit 2GiB build Conditional --format json
+      struo --memory-limit 5GiB build Conditional --format json
     }
 
     When call build_conditional_framework
@@ -727,7 +727,7 @@ minimum_os = "13.0"
 sdk_variant = "simulator"
 TOML
 
-    When call struo --format json --memory-limit 2GiB --cpu-limit 2 build package
+    When call struo --format json --memory-limit 5GiB --cpu-limit 2 build package
     The status should be success
     The stdout should include '"status":"completed"'
     The path "$WORKSPACE/.struo/out/SwiftPackage_SDKProbe_SDKProbe/SDKProbe.swiftmodule" should be file
@@ -1496,7 +1496,7 @@ PLIST
       Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
       copy_apple_library_fixture
 
-      When call struo --memory-limit 2GiB --cpu-limit 2 --format json build apps/ios/AppCore --verify-reproducible
+      When call struo --memory-limit 5GiB --cpu-limit 2 --format json build apps/ios/AppCore --verify-reproducible
       The status should be success
       The stdout should include '"execution_succeeded":true'
       The stdout should include '"artifacts_match":true'

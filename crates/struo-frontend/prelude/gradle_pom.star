@@ -1,6 +1,19 @@
 def _gradle_pom_frame(coordinate, overrides):
     return {"coordinate": coordinate, "overrides": overrides, "key": coordinate + ":" + _json_encode(overrides), "stage": "load"}
 
+def _gradle_pom_profiles(root):
+    defaults = []
+    absent = []
+    for profile in _gradle_pom_child(root, "profiles")["children"]:
+        if profile["name"] != "profile":
+            continue
+        activation = _gradle_pom_child(profile, "activation")
+        if _gradle_pom_text(activation, "activeByDefault") == "true":
+            defaults.append(profile)
+        elif _gradle_pom_text(_gradle_pom_child(activation, "property"), "name").startswith("!"):
+            absent.append(profile)
+    return absent or defaults
+
 def _gradle_pom_properties(root, overrides):
     own = {node["name"]: node["text"].strip() for node in _gradle_pom_child(root, "properties")["children"]}
     properties = dict(overrides)
@@ -42,10 +55,13 @@ def _gradle_pom_effective(ctx, coordinate):
             root = _gradle_pom_xml(source)
             if _gradle_pom_redirect(root) and not ctx.get("_gradle_acquiring"):
                 return {"error": "POM redirects to Gradle module metadata for `" + frame["coordinate"] + "`", "code": "gradle_metadata_redirect_unresolved"}
-            if _gradle_pom_child(root, "profiles")["children"] or _gradle_pom_child(_gradle_pom_child(root, "distributionManagement"), "relocation")["children"]:
-                return {"error": "POM profiles and relocation require native model evaluation", "code": "gradle_pom_rule_unsupported"}
+            if _gradle_pom_child(_gradle_pom_child(root, "distributionManagement"), "relocation")["children"]:
+                return {"error": "POM relocation is not supported", "code": "gradle_pom_rule_unsupported"}
             properties, inherited_overrides = _gradle_pom_properties(root, frame["overrides"])
-            frame.update({"root": root, "properties": properties, "path": path, "stage": "parent"})
+            profiles = _gradle_pom_profiles(root)
+            for profile in profiles:
+                properties.update({node["name"]: node["text"].strip() for node in _gradle_pom_child(profile, "properties")["children"]})
+            frame.update({"root": root, "profiles": profiles, "properties": properties, "path": path, "stage": "parent"})
             parent = _gradle_pom_child(root, "parent")
             if parent["children"]:
                 parent_coordinate = ":".join([_gradle_pom_expand(_gradle_pom_text(parent, field), properties) for field in ["groupId", "artifactId", "version"]])
@@ -67,6 +83,8 @@ def _gradle_pom_effective(ctx, coordinate):
             if ":".join(identity) != frame["coordinate"]:
                 return {"error": "POM identity does not match `" + frame["coordinate"] + "`", "code": "gradle_pom_invalid"}
             management = _gradle_pom_dependencies(_gradle_pom_child(root, "dependencyManagement"), properties)
+            for profile in frame["profiles"]:
+                management.extend(_gradle_pom_dependencies(_gradle_pom_child(profile, "dependencyManagement"), properties))
             frame.update({"identity": identity, "parent_pom": parent, "local_management": management, "imports": [dep for dep in management if dep["scope"] == "import"], "import_index": 0, "imported": {}, "stage": "imports"})
         if frame["stage"] == "imports":
             if frame["import_index"] < len(frame["imports"]):
@@ -90,6 +108,9 @@ def _gradle_pom_effective(ctx, coordinate):
             dependencies = {_gradle_pom_dependency_key(dep): dep for dep in _gradle_pom_dependencies(frame["root"], frame["properties"])}
             for key, value in parent["dependencies"].items():
                 dependencies.setdefault(key, value)
+            for profile in frame["profiles"]:
+                for dependency in _gradle_pom_dependencies(profile, frame["properties"]):
+                    dependencies[_gradle_pom_dependency_key(dependency)] = dependency
             resolved[frame["key"]] = {"identity": frame["identity"], "properties": frame["properties"], "management": management, "dependencies": dependencies, "packaging": _gradle_pom_text(frame["root"], "packaging", "jar"), "path": frame["path"]}
             stack.pop()
     return {"error": "POM model exceeds 10000 evaluation steps", "code": "gradle_pom_limit"}

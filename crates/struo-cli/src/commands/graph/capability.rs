@@ -80,43 +80,36 @@ pub(super) async fn build_target_deferring(
 ) -> Result<(CapabilityRunRecord, BTreeSet<String>)> {
     let capability = ensure_capability(target, "build")?;
     if let Some(outcome) = session.build_with_analysis(target).await? {
-        // Destructure the outcome so `outputs` moves into the record
-        // instead of being cloned. `action_digest` is `Copy`,
-        // `cache_tag` is `&'static str`, and `provider` is dropped on
-        // this path because the run record doesn't surface it yet.
-        let analysis::BuildOutcome {
-            action_digest,
-            input_digest,
-            input_fingerprint,
-            outputs,
-            cache_state,
-            result,
-            cache_tag,
-            intermediate_outputs,
-            ..
-        } = outcome;
-        let record = CapabilityRunRecord {
-            target: target.label.id.clone(),
-            kind: target.kind.clone(),
-            capability: capability.name.clone(),
-            status: "completed".to_string(),
-            action_digest: action_digest.to_string(),
-            cache: cache_tag.to_string(),
-            output_groups: capability.output_groups.clone(),
-            required_outputs: capability.requires_outputs.clone(),
-            outputs,
-            test_results: None,
-            input_digest,
-            input_fingerprint,
-            cache_state,
-            result,
-        };
-        Ok((record, intermediate_outputs))
+        Ok(build_outcome_record(target, capability, outcome))
     } else {
         run_target_capability(workspace, cache, target, "build", sandbox, session)
             .await
             .map(|record| (record, BTreeSet::new()))
     }
+}
+
+pub(super) fn build_outcome_record(
+    target: &GraphTarget,
+    capability: &struo_frontend::Capability,
+    outcome: analysis::BuildOutcome,
+) -> (CapabilityRunRecord, BTreeSet<String>) {
+    let record = CapabilityRunRecord {
+        target: target.label.id.clone(),
+        kind: target.kind.clone(),
+        capability: capability.name.clone(),
+        status: "completed".to_string(),
+        action_digest: outcome.action_digest.to_string(),
+        cache: outcome.cache_tag.to_string(),
+        output_groups: capability.output_groups.clone(),
+        required_outputs: capability.requires_outputs.clone(),
+        outputs: outcome.outputs,
+        test_results: None,
+        input_digest: outcome.input_digest,
+        input_fingerprint: outcome.input_fingerprint,
+        cache_state: outcome.cache_state,
+        result: outcome.result,
+    };
+    (record, outcome.intermediate_outputs)
 }
 
 pub fn load_graph_for_capability_with_configuration(

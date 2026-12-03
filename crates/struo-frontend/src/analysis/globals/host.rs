@@ -595,9 +595,9 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
             observe_unrecordable();
             return with_store(|store| {
                 let store = store.context("host_cached_command called outside analysis")?;
-                super::command_files::with_files(&files, &env, |env| {
+                super::command_files::with_files(&files, &resolved_argv, &env, |argv, env| {
                     store.host_cache.run_command(
-                        &resolved_argv,
+                        argv,
                         env,
                         Some(&cwd),
                         merge_stderr,
@@ -669,16 +669,21 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
                             Ok(stamp)
                         })
                         .collect::<Result<Vec<_>>>()?;
-                    let output = super::command_files::with_files(&files, &env, |env| {
-                        store.host_cache.run_command(
-                            &resolved_argv,
-                            env,
-                            Some(&cwd),
-                            merge_stderr,
-                            check,
-                            HOST_COMMAND_OUTPUT_LIMIT,
-                        )
-                    })?;
+                    let output = super::command_files::with_files(
+                        &files,
+                        &resolved_argv,
+                        &env,
+                        |argv, env| {
+                            store.host_cache.run_command(
+                                argv,
+                                env,
+                                Some(&cwd),
+                                merge_stderr,
+                                check,
+                                HOST_COMMAND_OUTPUT_LIMIT,
+                            )
+                        },
+                    )?;
                     for (observation, stamp) in observations.iter().zip(stamps) {
                         let (Observation::FileDigest { path, .. }
                         | Observation::TreeDigest { path, .. }) = observation

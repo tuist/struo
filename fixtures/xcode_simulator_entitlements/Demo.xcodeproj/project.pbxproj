@@ -1,0 +1,31 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ objectVersion = 56;
+ objects = {
+  ROOT = {isa = PBXProject; mainGroup = GROUP; buildConfigurationList = PROJECT_CONFIGS; targets = (APP, WIDGET); };
+  GROUP = {isa = PBXGroup; sourceTree = "<group>"; children = (APP_FILE, ENTITLEMENTS, APP_PRODUCT, WIDGET_FILE, WIDGET_INFO, WIDGET_PRODUCT); };
+  APP_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+  ENTITLEMENTS = {isa = PBXFileReference; lastKnownFileType = text.plist.entitlements; path = App.entitlements; sourceTree = "<group>"; };
+  APP_PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.application; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  APP_SOURCE = {isa = PBXBuildFile; fileRef = APP_FILE; };
+  APP_SOURCES = {isa = PBXSourcesBuildPhase; files = (APP_SOURCE); };
+  WIDGET_EMBED = {isa = PBXBuildFile; fileRef = WIDGET_PRODUCT; settings = {ATTRIBUTES = (RemoveHeadersOnCopy); }; };
+  APP_EMBEDS = {isa = PBXCopyFilesBuildPhase; dstPath = ""; dstSubfolderSpec = 13; name = "Embed App Extensions"; files = (WIDGET_EMBED); };
+  APP_WIDGET = {isa = PBXTargetDependency; target = WIDGET; };
+  APP_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {CODE_SIGN_ENTITLEMENTS = App.entitlements; PRODUCT_BUNDLE_IDENTIFIER = dev.struo.Demo; }; };
+  APP_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (APP_DEBUG); defaultConfigurationName = Debug; };
+  APP = {isa = PBXNativeTarget; name = App; productName = App; productReference = APP_PRODUCT; productType = "com.apple.product-type.application"; buildConfigurationList = APP_CONFIGS; buildPhases = (APP_SOURCES, APP_EMBEDS); dependencies = (APP_WIDGET); };
+  WIDGET_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Widget.swift; sourceTree = "<group>"; };
+  WIDGET_INFO = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Widget-Info.plist; sourceTree = "<group>"; };
+  WIDGET_PRODUCT = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; path = Widget.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+  WIDGET_SOURCE = {isa = PBXBuildFile; fileRef = WIDGET_FILE; };
+  WIDGET_SOURCES = {isa = PBXSourcesBuildPhase; files = (WIDGET_SOURCE); };
+  WIDGET_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {APPLICATION_EXTENSION_API_ONLY = YES; INFOPLIST_FILE = Widget-Info.plist; PRODUCT_BUNDLE_IDENTIFIER = dev.struo.Demo.Widget; }; };
+  WIDGET_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (WIDGET_DEBUG); defaultConfigurationName = Debug; };
+  WIDGET = {isa = PBXNativeTarget; name = Widget; productName = Widget; productReference = WIDGET_PRODUCT; productType = "com.apple.product-type.app-extension"; buildConfigurationList = WIDGET_CONFIGS; buildPhases = (WIDGET_SOURCES); dependencies = (); };
+  PROJECT_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Manual; GENERATE_INFOPLIST_FILE = YES; IPHONEOS_DEPLOYMENT_TARGET = 18.0; PRODUCT_NAME = "$(TARGET_NAME)"; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; };
+  PROJECT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (PROJECT_DEBUG); defaultConfigurationName = Debug; };
+ };
+ rootObject = ROOT;
+}

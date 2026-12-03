@@ -1,4 +1,5 @@
 use serde_json::{json, Value};
+use sha2::{Digest, Sha256};
 
 use super::gradle_dependencies::eval;
 
@@ -9,6 +10,98 @@ fn plan(repositories: &Value, responses: &Value) -> Result<Value, String> {
         Value::from(responses.to_string()),
     ))
     .map(|value| value["output"].clone())
+}
+
+#[test]
+fn gradle_acquisition_trusts_consumed_metadata_not_redirect_only_poms() {
+    let verification = format!("<verification-metadata><components><component group=\"g\" name=\"lib\" version=\"1\"><artifact name=\"lib-1.module\"><sha256 value=\"4ca75fba2b04c9e9fade489d5cef3a05498b9992f7f3f46377e026800f8b9f31\"/></artifact><artifact name=\"lib-1.jar\"><sha256 value=\"{}\"/></artifact></component></components></verification-metadata>", "ab".repeat(32));
+    let begin = |verification: &str| {
+        super::gradle_dependencies::resolve(&[("gradle/verification-metadata.xml", verification)], &json!({"metadata_mode":"repository","metadata_refresh":"redirect-test","lock_mode":"update","requirements":{"compile":["g:lib:1"]},"configuration_attributes":{"compile":{"org.gradle.usage":"java-api"}},"repositories":["https://repo.example"],"artifacts":{}})).unwrap()
+    };
+    let pending = begin(&verification);
+    let continue_response = |pending: &Value, status: &str, source: &str| {
+        let request = &pending["deferred"][0];
+        let producer = request["after"][0]
+            .as_str()
+            .unwrap()
+            .trim_start_matches("./");
+        let context = json!({"args":request["args"],"inputs":{producer:[{"kind":"tree","output":format!(".struo/out/{producer}/response"),"files":{"response.json":json!({"version":1,"status":status}).to_string(),"body":source}}]}});
+        eval(&format!(
+            "gradle_acquisition_continue(json_decode({}))",
+            Value::from(context.to_string())
+        ))
+        .map(|value| value["output"].clone())
+    };
+    let redirect = "<project><!-- do_not_remove: published-with-gradle-metadata --><groupId>g</groupId><artifactId>lib</artifactId><version>1</version></project>";
+    let redirected = continue_response(&pending, "found", redirect).unwrap();
+    assert_eq!(
+        redirected["targets"][0]["attrs"]["url"],
+        "https://repo.example/g/lib/1/lib-1.module"
+    );
+    for (status, source) in [("not_found", ""), ("found", "{\"tampered\":true}")] {
+        let error = continue_response(&redirected, status, source).unwrap_err();
+        assert!(
+            error.contains("gradle_metadata_unverified")
+                || error.contains("gradle_metadata_invalid"),
+            "{status}: {error}"
+        );
+    }
+    let module = r#"{"formatVersion":"1.1","component":{"group":"g","module":"lib","version":"1"},"variants":[{"name":"api","attributes":{"org.gradle.usage":"java-api","org.gradle.category":"library"},"files":[{"name":"lib-1.jar","url":"lib-1.jar"}]}]}"#;
+    assert!(continue_response(
+        &redirected,
+        "found",
+        &module.replace("\"api\"", "\"changed\"")
+    )
+    .unwrap_err()
+    .contains("gradle_metadata_unverified"));
+    let resolved = continue_response(&redirected, "found", module).unwrap();
+    assert!(resolved["deferred"].as_array().unwrap().is_empty());
+    assert!(resolved["targets"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|target| target["kind"] == "gradle_classpath"));
+    let plain = redirect.replace("<!-- do_not_remove: published-with-gradle-metadata -->", "");
+    let error = continue_response(&pending, "found", &plain).unwrap_err();
+    assert!(error.contains("gradle_metadata_unverified"), "{error}");
+    let trusted = verification.replace("</component>", "<artifact name=\"lib-1.pom\"><sha256 value=\"55ecc5fe5c640d38a3a43ab4a96b52cc1791daea46bb0cd489119977f0ec007a\"/></artifact></component>");
+    let trusted_pending = begin(&trusted);
+    assert!(
+        continue_response(&trusted_pending, "found", &plain).unwrap()["deferred"]
+            .as_array()
+            .unwrap()
+            .is_empty()
+    );
+    let trusted_redirect = continue_response(&trusted_pending, "found", redirect).unwrap();
+    assert!(continue_response(&trusted_redirect, "not_found", "")
+        .unwrap_err()
+        .contains("gradle_metadata_unverified"));
+    let hostile = redirect.replace("</project>", "<parent><groupId>evil</groupId><artifactId>parent</artifactId><version>9</version></parent><distributionManagement><relocation><groupId>evil</groupId><artifactId>relocated</artifactId></relocation></distributionManagement><url>https://evil.example/other.module</url></project>");
+    let redirected = continue_response(&pending, "found", &hostile).unwrap();
+    assert_eq!(
+        redirected["targets"][0]["attrs"]["url"],
+        "https://repo.example/g/lib/1/lib-1.module"
+    );
+    let resolved = continue_response(&redirected, "found", module).unwrap();
+    assert!(resolved["deferred"].as_array().unwrap().is_empty());
+    assert!(!resolved.to_string().contains("evil"));
+
+    let child = "<project><parent><groupId>g</groupId><artifactId>parent</artifactId><version>1</version></parent><groupId>g</groupId><artifactId>lib</artifactId><version>1</version></project>";
+    let parent = "<project><!-- do_not_remove: published-with-gradle-metadata --><groupId>g</groupId><artifactId>parent</artifactId><version>1</version><packaging>pom</packaging></project>";
+    let trust = format!("<verification-metadata><components><component group=\"g\" name=\"lib\" version=\"1\"><artifact name=\"lib-1.pom\"><sha256 value=\"{}\"/></artifact><artifact name=\"lib-1.jar\"><sha256 value=\"{}\"/></artifact></component><component group=\"g\" name=\"parent\" version=\"1\"><artifact name=\"parent-1.pom\"><sha256 value=\"{}\"/></artifact></component></components></verification-metadata>", hex::encode(Sha256::digest(child)), "ab".repeat(32), hex::encode(Sha256::digest(parent)));
+    let child_loaded = continue_response(&begin(&trust), "found", child).unwrap();
+    let parent_hint = continue_response(&child_loaded, "found", parent).unwrap();
+    let origin_module = module.replace("\"lib\"", "\"parent\"");
+    let settled = continue_response(&parent_hint, "found", &origin_module).unwrap();
+    assert!(settled["deferred"].as_array().unwrap().is_empty());
+    assert!(continue_response(
+        &child_loaded,
+        "found",
+        &parent.replace("<packaging>pom</packaging>", "<packaging>jar</packaging>")
+    )
+    .and_then(|pending| continue_response(&pending, "found", &origin_module))
+    .unwrap_err()
+    .contains("gradle_metadata_unverified"));
 }
 
 #[test]

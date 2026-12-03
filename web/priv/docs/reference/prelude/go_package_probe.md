@@ -12,6 +12,11 @@ for vendored sources. Network acquisition is disabled. The JSON records in
 configuration. Native package evaluation is not allowed to choose different
 module versions; mismatches and unresolved package errors stop expansion.
 
+The package scanner is compiled by its own action, keyed on the selected Go
+toolchain, into the target's `scan` output (`scan.exe` on Windows). Evaluation
+runs that binary inside its isolated workspace view, so a source edit re-runs
+evaluation without recompiling the scanner or the standard library.
+
 The initial probe discovers local packages without waiting for every source
 archive. Follow-up consumer probes request only selected modules needed by
 their imports. Once a consumer's package closure is ready, unrelated source

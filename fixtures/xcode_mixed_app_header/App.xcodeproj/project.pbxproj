@@ -1,0 +1,36 @@
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  objectVersion = 56;
+  objects = {
+    000000000000000000000001 = {isa = PBXProject; buildConfigurationList = 000000000000000000000002; compatibilityVersion = "Xcode 14.0"; mainGroup = 000000000000000000000003; productRefGroup = 000000000000000000000004; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000005,); };
+    000000000000000000000002 = {isa = XCConfigurationList; buildConfigurations = (000000000000000000000006,); defaultConfigurationName = Debug; };
+    000000000000000000000003 = {isa = PBXGroup; children = (000000000000000000000007, 000000000000000000000008, 000000000000000000000009, 00000000000000000000000A, 000000000000000000000004,); sourceTree = "<group>"; };
+    000000000000000000000004 = {isa = PBXGroup; children = (00000000000000000000000B,); name = Products; sourceTree = "<group>"; };
+    000000000000000000000005 = {isa = PBXNativeTarget; buildConfigurationList = 00000000000000000000000C; buildPhases = (00000000000000000000000D,); buildRules = (); dependencies = (); name = App; productName = App; productReference = 00000000000000000000000B; productType = "com.apple.product-type.application"; };
+    000000000000000000000006 = {isa = XCBuildConfiguration; name = Debug; buildSettings = {}; };
+    000000000000000000000007 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Widget.swift; sourceTree = "<group>"; };
+    000000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.objc; path = main.m; sourceTree = "<group>"; };
+    000000000000000000000009 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Bridge.h; sourceTree = "<group>"; };
+    00000000000000000000000A = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Shared.h; sourceTree = "<group>"; };
+    00000000000000000000000B = {isa = PBXFileReference; explicitFileType = wrapper.application; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
+    00000000000000000000000C = {isa = XCConfigurationList; buildConfigurations = (00000000000000000000000E,); defaultConfigurationName = Debug; };
+    00000000000000000000000D = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (00000000000000000000000F, 000000000000000000000010,); runOnlyForDeploymentPostprocessing = 0; };
+    00000000000000000000000E = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+      CLANG_ENABLE_MODULES = YES;
+      CLANG_ENABLE_OBJC_ARC = YES;
+      CODE_SIGNING_ALLOWED = NO;
+      GENERATE_INFOPLIST_FILE = YES;
+      MACOSX_DEPLOYMENT_TARGET = 14.0;
+      PRODUCT_BUNDLE_IDENTIFIER = com.example.demo;
+      PRODUCT_NAME = App;
+      SDKROOT = macosx;
+      SWIFT_ENABLE_EXPLICIT_MODULES = NO;
+      SWIFT_OBJC_BRIDGING_HEADER = Bridge.h;
+      SWIFT_VERSION = 5.0;
+    }; };
+    00000000000000000000000F = {isa = PBXBuildFile; fileRef = 000000000000000000000007; };
+    000000000000000000000010 = {isa = PBXBuildFile; fileRef = 000000000000000000000008; };
+  };
+  rootObject = 000000000000000000000001;
+}

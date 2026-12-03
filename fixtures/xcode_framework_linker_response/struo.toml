@@ -1,0 +1,5 @@
+[[target]]
+name = "Project"
+kind = "xcode_workspace"
+[target.attrs]
+project = "HeaderKit.xcodeproj"

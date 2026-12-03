@@ -18,7 +18,8 @@ pub async fn verify_build(
 ) -> Result<ExitCode> {
     let target_id = target_id.to_string();
     let subject = format!("build {target_id}");
-    let configuration = resolved.clone();
+    let mut configuration = resolved.clone();
+    configuration.selection = None;
     let limits = resource_limits.clone();
     let report = crate::commands::verification::run(
         workspace,

@@ -1,0 +1,7 @@
+{
+  "successful_builds": 74,
+  "matching_output_pairs": 37,
+  "semantic_changes": 2,
+  "semantic_reverts": 2,
+  "sources_restored": true
+}

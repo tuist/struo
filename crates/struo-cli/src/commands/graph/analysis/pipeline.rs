@@ -1,12 +1,16 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
-use std::sync::Mutex;
+use std::path::Path;
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
 use struo_cas::Digest;
-use struo_frontend::analysis::{DeclaredAction, SharedProvider};
+use struo_frontend::analysis::{DeclaredAction, DeclaredActionOperation, SharedProvider};
 use tokio::sync::{mpsc, watch};
 
 use super::{AvailableInput, BuildOutcome};
+
+mod output_index;
+use output_index::OutputIndex;
 
 pub(super) struct EarlyTarget {
     pub target_id: String,
@@ -17,13 +21,69 @@ pub(super) struct EarlyTarget {
 struct Target {
     provider: SharedProvider,
     available_inputs: BTreeMap<String, AvailableInput>,
-    outputs: BTreeMap<String, watch::Sender<Option<AvailableInput>>>,
+    outputs: BTreeMap<Arc<str>, watch::Sender<Option<AvailableInput>>>,
     completed_outputs: HashSet<String>,
     announced: bool,
 }
 
+struct OutputLocation {
+    owner: Arc<str>,
+    path: Arc<str>,
+}
+
+#[derive(Default)]
+struct Registry {
+    targets: HashMap<Arc<str>, Target>,
+    outputs: OutputIndex<OutputLocation>,
+}
+
+impl Registry {
+    fn has_foreign_outputs(&self, owner: &str) -> bool {
+        !self.outputs.is_empty() && (self.targets.len() > 1 || !self.targets.contains_key(owner))
+    }
+
+    fn insert_target(&mut self, id: &str, target: Target) {
+        if let Some(previous) = self.targets.get(id) {
+            for path in previous.outputs.keys() {
+                self.outputs.remove(Path::new(path.as_ref()), |output| {
+                    output.owner.as_ref() == id
+                });
+            }
+        }
+        let owner = Arc::<str>::from(id);
+        for path in target.outputs.keys() {
+            self.outputs.insert(
+                Path::new(path.as_ref()),
+                OutputLocation {
+                    owner: Arc::clone(&owner),
+                    path: Arc::clone(path),
+                },
+            );
+        }
+        self.targets.insert(owner, target);
+    }
+
+    fn subscribe(
+        &self,
+        owner: &str,
+        paths: HashSet<&str>,
+    ) -> BTreeMap<Arc<str>, watch::Receiver<Option<AvailableInput>>> {
+        let mut waiting = BTreeMap::new();
+        for path in paths {
+            for output in self.outputs.overlapping(Path::new(path)) {
+                if output.owner.as_ref() != owner {
+                    waiting.entry(Arc::clone(&output.path)).or_insert_with(|| {
+                        self.targets[&output.owner].outputs[&output.path].subscribe()
+                    });
+                }
+            }
+        }
+        waiting
+    }
+}
+
 pub(super) struct Pipeline {
-    targets: Mutex<HashMap<String, Target>>,
+    registry: Mutex<Registry>,
     events: mpsc::Sender<EarlyTarget>,
     completed_producers: HashSet<String>,
 }
@@ -36,7 +96,7 @@ impl Pipeline {
         let (events, receiver) = mpsc::channel(capacity.max(1));
         (
             Self {
-                targets: Mutex::new(HashMap::new()),
+                registry: Mutex::default(),
                 events,
                 completed_producers,
             },
@@ -52,7 +112,15 @@ impl Pipeline {
         available_inputs: &BTreeMap<String, AvailableInput>,
         workspace_local: bool,
     ) -> Result<()> {
+        let completion_paths = provider
+            .get("action_completion_outputs")
+            .and_then(serde_json::Value::as_array)
+            .into_iter()
+            .flatten()
+            .filter_map(serde_json::Value::as_str)
+            .collect::<HashSet<_>>();
         if !workspace_local
+            && completion_paths.is_empty()
             && !actions
                 .iter()
                 .any(|action| !action.ready_outputs.is_empty())
@@ -78,7 +146,7 @@ impl Pipeline {
                 Some(struo_frontend::analysis::DeclaredActionOperation::ExpandActions { .. })
             )
         });
-        if workspace_local && deferred {
+        if deferred && (workspace_local || !completion_paths.is_empty()) {
             return Ok(());
         }
         anyhow::ensure!(
@@ -109,36 +177,18 @@ impl Pipeline {
                 }
             }
         }
-        let completed_outputs = actions
-            .iter()
-            .enumerate()
-            .filter(|(_, action)| {
-                workspace_local
-                    && self.completed_producers.contains(id)
-                    && !action.intermediate
-                    && action.operation.is_none()
-            })
-            .flat_map(|(index, action)| {
-                action.outputs.iter().filter(move |output| {
-                    let output = std::path::Path::new(output);
-                    !actions.iter().enumerate().any(|(other_index, other)| {
-                        other_index != index
-                            && action_writes(other).any(|path| {
-                                let path = std::path::Path::new(path);
-                                path.starts_with(output) || output.starts_with(path)
-                            })
-                    })
-                })
-            })
-            .cloned()
-            .collect();
+        let completed_outputs = if self.completed_producers.contains(id) {
+            completion_outputs(actions, workspace_local, &completion_paths)
+        } else {
+            HashSet::new()
+        };
         let outputs = actions
             .iter()
             .flat_map(|action| &action.outputs)
-            .map(|path| (path.clone(), watch::channel(None).0))
+            .map(|path| (Arc::<str>::from(path.as_str()), watch::channel(None).0))
             .collect();
-        self.targets.lock().unwrap().insert(
-            id.to_string(),
+        self.registry.lock().unwrap().insert_target(
+            id,
             Target {
                 provider,
                 available_inputs: available_inputs.clone(),
@@ -151,9 +201,10 @@ impl Pipeline {
     }
 
     pub fn can_publish_completed(&self, id: &str, path: &str) -> bool {
-        self.targets
+        self.registry
             .lock()
             .unwrap()
+            .targets
             .get(id)
             .is_some_and(|target| target.completed_outputs.contains(path))
     }
@@ -196,8 +247,9 @@ impl Pipeline {
 
     async fn publish(&self, id: &str, path: &str, input: AvailableInput) -> Result<()> {
         let event = {
-            let mut targets = self.targets.lock().unwrap();
-            let target = targets
+            let mut registry = self.registry.lock().unwrap();
+            let target = registry
+                .targets
                 .get_mut(id)
                 .context("missing early-output producer")?;
             let output = target.outputs.get(path).context("unknown early output")?;
@@ -229,29 +281,16 @@ impl Pipeline {
         owner: &str,
         paths: impl Iterator<Item = &'a str>,
     ) -> Result<BTreeMap<String, AvailableInput>> {
-        let waiting = {
-            let targets = self.targets.lock().unwrap();
-            paths
-                .flat_map(|path| {
-                    targets
-                        .iter()
-                        .filter(|(id, _)| id.as_str() != owner)
-                        .flat_map(|(_, target)| &target.outputs)
-                        .filter(|(output, _)| {
-                            let path = std::path::Path::new(path);
-                            let output = std::path::Path::new(output);
-                            path.starts_with(output) || output.starts_with(path)
-                        })
-                        .map(|(output, state)| (output.clone(), state.subscribe()))
-                        .collect::<Vec<_>>()
-                })
-                .collect::<BTreeMap<_, _>>()
-        };
+        if !self.registry.lock().unwrap().has_foreign_outputs(owner) {
+            return Ok(BTreeMap::new());
+        }
+        let unique_paths = paths.collect();
+        let waiting = self.registry.lock().unwrap().subscribe(owner, unique_paths);
         let mut inputs = BTreeMap::new();
         for (path, mut state) in waiting {
             loop {
                 if let Some(input) = *state.borrow_and_update() {
-                    inputs.insert(path, input);
+                    inputs.insert(path.to_string(), input);
                     break;
                 }
                 state
@@ -264,11 +303,11 @@ impl Pipeline {
     }
 
     pub fn validate(&self, id: &str, outputs: &BTreeMap<String, Digest>) -> Result<()> {
-        let targets = self.targets.lock().unwrap();
-        if let Some(target) = targets.get(id) {
+        let registry = self.registry.lock().unwrap();
+        if let Some(target) = registry.targets.get(id) {
             for (path, state) in &target.outputs {
                 if let Some(early) = *state.borrow() {
-                    if let Some(digest) = outputs.get(path) {
+                    if let Some(digest) = outputs.get(path.as_ref()) {
                         anyhow::ensure!(
                             early.blob_digest == *digest,
                             "early output `{path}` changed after readiness"
@@ -282,18 +321,18 @@ impl Pipeline {
 
     pub fn complete(&self, id: &str, outcome: &BuildOutcome, restored: bool) -> Result<()> {
         self.validate(id, &outcome.result.outputs)?;
-        let mut targets = self.targets.lock().unwrap();
-        if let Some(target) = targets.get_mut(id) {
+        let mut registry = self.registry.lock().unwrap();
+        if let Some(target) = registry.targets.get_mut(id) {
             target.available_inputs.clear();
             for (path, state) in &target.outputs {
                 anyhow::ensure!(
-                    state.borrow().is_none() || outcome.result.outputs.contains_key(path),
+                    state.borrow().is_none() || outcome.result.outputs.contains_key(path.as_ref()),
                     "ready output `{path}` missing at target completion"
                 );
-                if let Some(input) = outcome.available_inputs.get(path) {
+                if let Some(input) = outcome.available_inputs.get(path.as_ref()) {
                     let mut input = *input;
                     input.same_target = false;
-                    if restored && outcome.outputs.contains(path) {
+                    if restored && outcome.outputs.iter().any(|output| output == path.as_ref()) {
                         input.materialized = true;
                     }
                     state.send_replace(Some(input));
@@ -312,4 +351,80 @@ fn action_writes(action: &DeclaredAction) -> impl Iterator<Item = &String> {
         .chain(action.stdout.iter())
         .chain(action.stderr.iter())
         .chain(action.arg_files.iter().map(|file| &file.path))
+}
+
+fn completion_outputs(
+    actions: &[DeclaredAction],
+    workspace_local: bool,
+    completion_paths: &HashSet<&str>,
+) -> HashSet<String> {
+    actions
+        .iter()
+        .enumerate()
+        .filter(|(_, action)| {
+            !action.intermediate
+                && matches!(
+                    action.operation,
+                    None | Some(DeclaredActionOperation::WriteFile { .. })
+                )
+        })
+        .flat_map(|(index, action)| {
+            action.outputs.iter().filter(move |output| {
+                let selected = completion_paths.contains(output.as_str())
+                    || (workspace_local && action.operation.is_none());
+                if !selected {
+                    return false;
+                }
+                let output = std::path::Path::new(output);
+                !actions.iter().enumerate().any(|(other_index, other)| {
+                    other_index != index
+                        && action_writes(other).any(|path| {
+                            let path = std::path::Path::new(path);
+                            path.starts_with(output) || output.starts_with(path)
+                        })
+                })
+            })
+        })
+        .cloned()
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn target(paths: &[&str]) -> Target {
+        Target {
+            provider: serde_json::Value::Null.into(),
+            available_inputs: BTreeMap::new(),
+            outputs: paths
+                .iter()
+                .map(|&path| (Arc::from(path), watch::channel(None).0))
+                .collect(),
+            completed_outputs: HashSet::new(),
+            announced: false,
+        }
+    }
+
+    #[test]
+    fn subscriptions_exclude_the_owner_and_follow_replaced_targets() {
+        let mut registry = Registry::default();
+        registry.insert_target("consumer", target(&["out/owned", "out/shared"]));
+        registry.insert_target("producer", target(&["out/old", "out/shared"]));
+
+        let paths = HashSet::from(["out", "out/./shared"]);
+        let waiting = registry.subscribe("consumer", paths.clone());
+        assert_eq!(
+            waiting.keys().map(AsRef::as_ref).collect::<Vec<&str>>(),
+            ["out/old", "out/shared"],
+        );
+
+        registry.insert_target("producer", target(&["out/new"]));
+        assert!(waiting["out/shared"].has_changed().is_err());
+        let waiting = registry.subscribe("consumer", paths);
+        assert_eq!(
+            waiting.keys().map(AsRef::as_ref).collect::<Vec<&str>>(),
+            ["out/new"],
+        );
+    }
 }

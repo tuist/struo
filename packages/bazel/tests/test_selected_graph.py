@@ -374,6 +374,26 @@ class SelectedGraphTest(unittest.TestCase):
         self.assertNotIn("NATIVE_MODULE_EVALUATION_MUST_NOT_RUN", result.stderr)
         self.assertEqual((self.root / "MODULE.bazel.lock").read_bytes(), lock)
 
+    def test_changed_root_patch_cannot_materialize_a_stale_selected_repository(self):
+        patch = self.root / "fix.patch"
+        patch.write_text("selection patch bytes\n")
+        (self.root / "repo.bzl").write_text(
+            "def _impl(ctx):\n"
+            "    ctx.file('data.txt', ctx.read(ctx.attr.patches[0]))\n"
+            "read_repository = repository_rule(implementation=_impl, attrs={'patches': attr.label_list()})\n"
+        )
+        self.graph["repositories"]["lib+"] = {"state": "pending", "producer": "fetch_lib"}
+        self.graph["repository_evaluation"] = {
+            "canonical_name": "lib+",
+            "spec": {"repoRuleId": "@@//:repo.bzl%read_repository", "attributes": {"patches": ["@@//:fix.patch"]}},
+            "patch_digests": {"fix.patch": hashlib.sha256(patch.read_bytes()).hexdigest()},
+        }
+        patch.write_text("different repository patch bytes\n")
+        result = self.invoke("--repo=@@lib+", verb="fetch")
+        self.assertEqual(result.returncode, 2, result.stderr)
+        self.assertIn("Bazel module patch changed after selection:", result.stderr)
+        self.assertFalse((self.root / "output/external/lib+/data.txt").exists())
+
     def invoke_driver(self, operation, expression="deps(//:fast)", destination="-", flags=(), bootstrap=""):
         selected = self.root / "selected.json"
         selected.write_text(json.dumps(self.graph))

@@ -1,5 +1,7 @@
 #shellcheck shell=bash
 
+Include spec/support/mix.sh
+
 Describe 'configuration-free native Mix commands'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
@@ -456,7 +458,10 @@ defmodule Second.MixProject do
   def project, do: [app: :second, version: "0.1.0"]
 end
 EX
-    native_struo -C "$WORKSPACE" query 'MATCH (t:Target)-[:DEPENDS_ON]->(d:Target) WHERE t.id CONTAINS "/mix-" RETURN t.id, d.id' > "$SPEC_ROOT/edges.json" 2> "$SPEC_ROOT/edges.err" || { cat "$SPEC_ROOT/edges.err"; return 1; }
+    for environment in dev prod test; do
+      native_struo -C "$WORKSPACE" build "app/mix-$environment-resolved" > "$SPEC_ROOT/settled-$environment.json" 2> "$SPEC_ROOT/settled.err" || { cat "$SPEC_ROOT/settled.err" >&2; return 1; }
+    done
+    native_struo -C "$WORKSPACE" query 'MATCH (t:Target)-[:DEPENDS_ON]->(d:Target) WHERE t.id CONTAINS "/mix-" AND t.kind = "mix_package" RETURN t.id, d.id' > "$SPEC_ROOT/edges.json" 2> "$SPEC_ROOT/edges.err" || { cat "$SPEC_ROOT/edges.err" >&2; return 1; }
     grep -q '"rows":\[\["app/mix-test-first","app/mix-test-second"\]\]' "$SPEC_ROOT/edges.json" || { cat "$SPEC_ROOT/edges.json"; return 1; }
     native_struo -C "$WORKSPACE" query targets > "$SPEC_ROOT/targets.json" 2>> "$SPEC_ROOT/edges.err" || { cat "$SPEC_ROOT/edges.err"; return 1; }
     grep -q '"id":"app/mix-dev-first"' "$SPEC_ROOT/targets.json" || { cat "$SPEC_ROOT/targets.json"; return 1; }
@@ -632,6 +637,7 @@ EX
 
   exercise_umbrella() {
     prepare_umbrella
+    seed_locked_mix_package "$umbrella/deps/locked_greeting" "$umbrella/mix.lock" || return
     native_struo build > "$SPEC_ROOT/build.json" 2> "$SPEC_ROOT/build.err" || { cat "$SPEC_ROOT/build.err" >&2; return 1; }
     native_struo test > "$SPEC_ROOT/test.json" 2> "$SPEC_ROOT/test.err" || { cat "$SPEC_ROOT/test.err" "$WORKSPACE/.struo/out/app/apps/greeter/mix_tests/test/elixir-test.log" >&2; return 1; }
     "$SPEC_PYTHON3" - "$WORKSPACE/.struo/out/app/apps/greeter/mix_tests/test/test_results.json" <<'PY'
@@ -641,6 +647,9 @@ assert result["status"] == "passed" and result["summary"]["passed"] == 2, result
 PY
     # Mix builds an in-umbrella sibling in the parent's environment.
     [ -d "$WORKSPACE/.struo/out/app/apps/helper/mix_application_test" ] || { echo "the sibling was not built for the test environment" >&2; return 1; }
+    for environment in dev prod test; do
+      native_struo build "mix-$environment-resolved" > "$SPEC_ROOT/settled-$environment.json" 2> "$SPEC_ROOT/settled.err" || { cat "$SPEC_ROOT/settled.err" >&2; return 1; }
+    done
     (cd "$WORKSPACE/app/apps/greeter" && "$STRUO_BIN" --format json test > "$SPEC_ROOT/child-test.json" 2> "$SPEC_ROOT/child-test.err") || { cat "$SPEC_ROOT/child-test.err" >&2; return 1; }
     (cd "$WORKSPACE/app/apps/helper" && "$STRUO_BIN" --format json query test-plan > /dev/null 2> "$SPEC_ROOT/child-plan.err") || { cat "$SPEC_ROOT/child-plan.err" >&2; return 1; }
     native_struo query test-plan > /dev/null 2> "$SPEC_ROOT/plan.err" || { cat "$SPEC_ROOT/plan.err" >&2; return 1; }
@@ -669,15 +678,16 @@ PY
   # come from the root's lockfile and deps, never from a lockfile of its own.
   exercise_umbrella_path_dependency() {
     prepare_umbrella
+    seed_locked_mix_package "$umbrella/deps/locked_greeting" "$umbrella/mix.lock" || return
     mkdir -p "$WORKSPACE/app/libs/shared/lib"
     cat > "$WORKSPACE/app/libs/shared/mix.exs" <<'EX'
 defmodule Shared.MixProject do
   use Mix.Project
-  def project, do: [app: :shared, version: "0.1.0", deps: [{:locked_greeting, "0.1.0"}, {:helper, path: "../../apps/helper", env: :test}]]
+  def project, do: [app: :shared, version: "0.1.0", deps: [{:locked_greeting, "0.1.0"}, {:helper, path: "../../apps/helper", env: Mix.env()}]]
 end
 EX
     printf 'defmodule Shared do\n  def greet, do: LockedGreeting.message("Shared " <> Helper.name())\nend\n' > "$WORKSPACE/app/libs/shared/lib/shared.ex"
-    sed -i.bak 's|{:helper, in_umbrella: true}|{:helper, in_umbrella: true}, {:shared, path: "../../libs/shared"}|' "$WORKSPACE/app/apps/greeter/mix.exs"
+    sed -i.bak 's|{:helper, in_umbrella: true}|{:helper, in_umbrella: true}, {:shared, path: "../../libs/shared", env: Mix.env()}|' "$WORKSPACE/app/apps/greeter/mix.exs"
     cat > "$WORKSPACE/app/apps/greeter/test/shared_test.exs" <<'EX'
 defmodule SharedTest do
   use ExUnit.Case
@@ -692,6 +702,9 @@ import json, sys
 result = json.load(open(sys.argv[1]))
 assert result["status"] == "passed" and result["summary"]["passed"] == 3, result
 PY
+    for environment in dev prod test; do
+      native_struo build "mix-$environment-resolved" > "$SPEC_ROOT/settled-$environment.json" 2> "$SPEC_ROOT/settled.err" || { cat "$SPEC_ROOT/settled.err" >&2; return 1; }
+    done
     native_struo query targets > /dev/null 2> "$SPEC_ROOT/targets.err" || { cat "$SPEC_ROOT/targets.err" >&2; return 1; }
     selected="$(native_struo query affected-tests --changed-path libs/shared/lib/shared.ex 2> "$SPEC_ROOT/affected.err" | "$SPEC_PYTHON3" -c 'import json, sys; print(" ".join(test["id"] for test in json.load(sys.stdin)))')"
     [ "$selected" = apps/greeter/mix_tests ] || { echo "a change to the path dependency selected '$selected'" >&2; cat "$SPEC_ROOT/affected.err" >&2; return 1; }
@@ -722,13 +735,88 @@ PY
   End
 
   test_binding() {
-    native_struo query test-plan > "$SPEC_ROOT/plan.json" 2> "$SPEC_ROOT/plan.err" || { cat "$SPEC_ROOT/plan.err"; return 1; }
+    native_struo query test-plan > "$SPEC_ROOT/plan.json" 2> "$SPEC_ROOT/plan.err" || { cat "$SPEC_ROOT/plan.err" >&2; return 1; }
     "$SPEC_PYTHON3" -c 'import json, sys; print(json.load(open(sys.argv[1]))["bindings"][0]["fingerprint"])' "$SPEC_ROOT/plan.json"
   }
 
   selected_tests() {
     native_struo query affected-tests --changed-path "$1" 2> "$SPEC_ROOT/affected.err" | "$SPEC_PYTHON3" -c 'import json, sys; print(" ".join(test["id"] for test in json.load(sys.stdin)))'
   }
+
+  exercise_manifest_selection() {
+    mkdir -p "$WORKSPACE/app"
+    cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/mix-workspace-native-project/." "$WORKSPACE/app/"
+    rm "$WORKSPACE/app/struo.toml"
+    [ "$(selected_tests mix.exs)" = mix_tests ] || { cat "$SPEC_ROOT/affected.err" >&2; return 1; }
+    source="$(find "$WORKSPACE/app/lib" -name '*.ex' -print -quit)"
+    [ "$(selected_tests "${source#"$WORKSPACE/app/"}")" = mix_tests ] || { cat "$SPEC_ROOT/affected.err" >&2; return 1; }
+  }
+
+  It 'selects native Mix tests when mix.exs changes'
+    Skip if 'Mix toolchain unavailable on this host' mix_tools_unavailable
+    When call exercise_manifest_selection
+    The status should be success
+  End
+
+  selected_umbrella_tests() {
+    native_struo test --jobs 1 --memory-limit 4608MiB --changed-path "$1" > "$SPEC_ROOT/test.json" 2> "$SPEC_ROOT/test.err" || {
+      cat "$SPEC_ROOT/test.err" "$SPEC_ROOT/test.json" >&2
+      return 1
+    }
+    "$SPEC_PYTHON3" -c 'import json, sys; print(" ".join(test["id"] for test in json.load(sys.stdin)["plan"]["selection"]["tests"]))' < "$SPEC_ROOT/test.json"
+  }
+
+  exercise_umbrella_manifest_selection() {
+    mkdir -p "$WORKSPACE/.git" "$WORKSPACE/app"
+    printf 'defmodule Root.MixProject do\n  use Mix.Project\n  def project, do: [apps_path: "components/apps"]\nend\n' > "$WORKSPACE/app/mix.exs"
+    for module in Consumer Helper Standalone; do
+      child="$(printf '%s' "$module" | tr '[:upper:]' '[:lower:]')"
+      dir="$WORKSPACE/app/components/apps/$child"
+      mkdir -p "$dir/lib" "$dir/test"
+      deps='[]'
+      [ "$child" != consumer ] || deps='[{:helper, in_umbrella: true}]'
+      cat > "$dir/mix.exs" <<EX
+defmodule Umbrella.$module do
+  use Mix.Project
+  def project, do: [app: :$child, version: "0.1.0", lockfile: "../../../mix.lock", deps: $deps]
+end
+EX
+      printf 'defmodule Umbrella.%s do\nend\n' "$module" > "$dir/lib/$child.ex"
+      printf 'ExUnit.start()\n' > "$dir/test/test_helper.exs"
+      cat > "$dir/test/smoke_test.exs" <<EX
+defmodule Umbrella.${module}Test do
+  use ExUnit.Case
+  test "runs" do
+    assert true
+  end
+end
+EX
+    done
+    selected="$(selected_umbrella_tests app/mix.exs)" || return 1
+    [ "$selected" = 'app/components/apps/consumer/mix_tests app/components/apps/helper/mix_tests app/components/apps/standalone/mix_tests' ] || {
+      echo "umbrella root manifest selected '$selected'" >&2
+      return 1
+    }
+    for path in mix.exs lib/helper.ex; do
+      selected="$(selected_umbrella_tests "app/components/apps/helper/$path")" || return 1
+      [ "$selected" = 'app/components/apps/consumer/mix_tests app/components/apps/helper/mix_tests' ] || {
+        echo "sibling $path selected '$selected'" >&2
+        return 1
+      }
+    done
+    selected="$(selected_umbrella_tests app/components/apps/standalone/test/smoke_test.exs)" || return 1
+    [ "$selected" = 'app/components/apps/standalone/mix_tests' ] || {
+      echo "standalone test edit selected '$selected'" >&2
+      return 1
+    }
+  }
+
+  It 'selects umbrella tests for the root manifest and only consumers for a sibling manifest'
+    Skip if 'Mix toolchain unavailable on this host' mix_tools_unavailable
+    When call exercise_umbrella_manifest_selection
+    The stderr should equal ''
+    The status should be success
+  End
 
   exercise_dependency_build_directories() {
     mkdir -p "$WORKSPACE/.git" "$WORKSPACE/app/deps"
@@ -740,10 +828,13 @@ PY
     "$SPEC_PYTHON3" - "$WORKSPACE/app/mix.exs" <<'PY'
 import pathlib, sys
 path = pathlib.Path(sys.argv[1])
-path.write_text(path.read_text().replace('elixir: "~> 1.15"', 'elixir: "~> 1.15",\n      deps: [{:locked_greeting, "0.1.0"}]'))
+path.write_text(path.read_text().replace('elixir: "~> 1.15"', 'elixir: "~> 1.15",\n      deps: [{:locked_greeting, path: "deps/locked_greeting"}]'))
 PY
+    for environment in dev prod test; do
+      native_struo build "mix-$environment-resolved" > "$SPEC_ROOT/settled-$environment.json" 2> "$SPEC_ROOT/settled.err" || { cat "$SPEC_ROOT/settled.err" >&2; return 1; }
+    done
     before="$(test_binding)" || return
-    # Mix and Rebar leave their build directories inside a fetched package.
+    # Mix and Rebar leave build directories inside local dependencies too.
     mkdir -p "$WORKSPACE/app/deps/locked_greeting/_build/prod"
     printf 'build output' > "$WORKSPACE/app/deps/locked_greeting/_build/prod/output"
     [ "$(test_binding)" = "$before" ] || { echo "a dependency build directory changed the test binding" >&2; return 1; }
@@ -751,7 +842,7 @@ PY
     [ "$(selected_tests deps/locked_greeting/lib/locked_greeting.ex)" = mix_tests ] || { echo "a dependency source did not select tests" >&2; return 1; }
   }
 
-  It 'keeps dependency build directories out of test bindings and selection'
+  It 'keeps local dependency build directories out of test bindings and selection'
     Skip if 'Mix toolchain unavailable on this host' mix_tools_unavailable
     export MIX_HOME="$SPEC_ORIGINAL_HOME/.mix"
     When call exercise_dependency_build_directories

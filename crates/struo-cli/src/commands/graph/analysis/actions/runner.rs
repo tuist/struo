@@ -422,6 +422,15 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                                 pipeline,
                             }))
                             .await;
+                            if let (Some(pipeline), Ok(outcome)) = (pipeline, &outcome) {
+                                pipeline
+                                    .action_complete(
+                                        &target.label.id,
+                                        &outcome.result.outputs,
+                                        outcome.cache_state != struo_core::EvidenceCacheState::Hit,
+                                    )
+                                    .await?;
+                            }
                             let worker_id = worker.claim().await.to_string();
                             let duration_ms =
                                 u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
@@ -524,15 +533,6 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                                 .iter()
                                 .map(|(path, digest)| (path.clone(), *digest)),
                         );
-                        if let Some(pipeline) = pipeline {
-                            pipeline
-                                .action_complete(
-                                    &target.label.id,
-                                    &outcome.result.outputs,
-                                    outcome.cache_state != struo_core::EvidenceCacheState::Hit,
-                                )
-                                .await?;
-                        }
                         state.record(outcome, !record_success_evidence, retained, &policy);
                     }
                     Err(error) if failure.is_none() => failure = Some(error),

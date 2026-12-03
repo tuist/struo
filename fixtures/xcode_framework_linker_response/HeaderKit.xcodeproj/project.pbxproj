@@ -1,0 +1,20 @@
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  objectVersion = 56;
+  objects = {
+    ROOT = {isa = PBXProject; mainGroup = GROUP; buildConfigurationList = PROJECT_CONFIGS; targets = (KIT); };
+    GROUP = {isa = PBXGroup; sourceTree = "<group>"; children = (SWIFT_FILE, PRODUCT, LINK_SETTINGS); };
+    SWIFT_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Marker.swift; sourceTree = "<group>"; };
+    SWIFT_SOURCE = {isa = PBXBuildFile; fileRef = SWIFT_FILE; };
+    SOURCES = {isa = PBXSourcesBuildPhase; files = (SWIFT_SOURCE); };
+    PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = HeaderKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+    LINK_SETTINGS = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = LinkSettings.xcconfig; sourceTree = SOURCE_ROOT; };
+    PROJECT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (PROJECT_DEBUG); defaultConfigurationName = Debug; };
+    PROJECT_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 17.0; SWIFT_VERSION = 5.0; CODE_SIGNING_ALLOWED = NO; }; };
+    KIT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (KIT_DEBUG); defaultConfigurationName = Debug; };
+    KIT_DEBUG = {isa = XCBuildConfiguration; name = Debug; baseConfigurationReference = LINK_SETTINGS; buildSettings = {DEFINES_MODULE = YES; GENERATE_INFOPLIST_FILE = YES; PRODUCT_BUNDLE_IDENTIFIER = com.example.headerkit; PRODUCT_NAME = HeaderKit; }; };
+    KIT = {isa = PBXNativeTarget; name = HeaderKit; productType = "com.apple.product-type.framework"; productReference = PRODUCT; buildConfigurationList = KIT_CONFIGS; buildPhases = (SOURCES); dependencies = (); };
+  };
+  rootObject = ROOT;
+}

@@ -1,0 +1,25 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ objectVersion = 56;
+ objects = {
+  000000000000000000000001 = {isa = PBXProject; mainGroup = 000000000000000000000002; productRefGroup = 000000000000000000000003; buildConfigurationList = 00000000000000000000000B; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base); targets = (000000000000000000000004); };
+  000000000000000000000002 = {isa = PBXGroup; sourceTree = "<group>"; children = (000000000000000000000003, 000000000000000000000006, 000000000000000000000008, 000000000000000000000010); };
+  000000000000000000000003 = {isa = PBXGroup; name = Products; sourceTree = "<group>"; children = (000000000000000000000005); };
+  000000000000000000000004 = {isa = PBXNativeTarget; name = ExampleWatch; productName = ExampleWatch; productReference = 000000000000000000000005; productType = "com.apple.product-type.application"; buildConfigurationList = 00000000000000000000000C; buildPhases = (00000000000000000000000F, 00000000000000000000000A); dependencies = (); };
+  000000000000000000000005 = {isa = PBXFileReference; explicitFileType = wrapper.application; path = ExampleWatch.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  000000000000000000000006 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+  000000000000000000000007 = {isa = PBXBuildFile; fileRef = 000000000000000000000006; };
+  000000000000000000000008 = {isa = PBXFileReference; lastKnownFileType = file.storyboard; path = Interface.storyboard; sourceTree = "<group>"; };
+  000000000000000000000009 = {isa = PBXBuildFile; fileRef = 000000000000000000000008; };
+  00000000000000000000000A = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000009, 000000000000000000000011); runOnlyForDeploymentPostprocessing = 0; };
+  00000000000000000000000B = {isa = XCConfigurationList; buildConfigurations = (00000000000000000000000D); defaultConfigurationName = Debug; };
+  00000000000000000000000C = {isa = XCConfigurationList; buildConfigurations = (00000000000000000000000E); defaultConfigurationName = Debug; };
+  00000000000000000000000D = {isa = XCBuildConfiguration; name = Debug; buildSettings = {}; };
+  00000000000000000000000E = {isa = XCBuildConfiguration; name = Debug; buildSettings = {CODE_SIGNING_ALLOWED = NO; ENABLE_DEBUG_DYLIB = NO; GENERATE_INFOPLIST_FILE = YES; SDKROOT = watchsimulator; SUPPORTED_PLATFORMS = "watchos watchsimulator"; SWIFT_VERSION = 5.0; WATCHOS_DEPLOYMENT_TARGET = 10.0; PRODUCT_NAME = ExampleWatch; PRODUCT_BUNDLE_IDENTIFIER = com.example.demo.watchkitapp; TARGETED_DEVICE_FAMILY = 4; INFOPLIST_KEY_WKApplication = YES; INFOPLIST_KEY_WKWatchOnly = YES; }; };
+  00000000000000000000000F = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000007); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000010 = {isa = PBXFileReference; lastKnownFileType = text; path = Message.txt; sourceTree = "<group>"; };
+  000000000000000000000011 = {isa = PBXBuildFile; fileRef = 000000000000000000000010; };
+ };
+ rootObject = 000000000000000000000001;
+}

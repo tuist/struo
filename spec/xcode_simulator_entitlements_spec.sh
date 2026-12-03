@@ -1,0 +1,42 @@
+#shellcheck shell=bash
+
+Describe 'Xcode simulator entitlements'
+  BeforeEach 'setup_workspace'
+  AfterEach 'cleanup_workspace'
+
+  simulator_unavailable() {
+    [ "$(uname -s)" != Darwin ] || ! xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1
+  }
+
+  # Simulator products carry their entitlements in the executable, not in the signature.
+  embedded_entitlements() {
+    xcrun segedit "$1" -extract __TEXT __entitlements "$SPEC_ROOT/entitlements.plist" >/dev/null &&
+      plutil -convert json -o - "$SPEC_ROOT/entitlements.plist" | jq -cS .
+  }
+
+  build_app() {
+    cp -R "$REPO_ROOT/fixtures/xcode_simulator_entitlements/." "$WORKSPACE/"
+    sed -i '' "$1" "$WORKSPACE/Demo.xcodeproj/project.pbxproj" || return
+    STRUO_CHANGE_TRACKER=0 struo build App --format json > "$SPEC_ROOT/build.json" 2> "$SPEC_ROOT/build.err" || { cat "$SPEC_ROOT/build.err"; return 1; }
+    app="$WORKSPACE/.struo/out/App/App.app"
+  }
+
+  app_entitlements() {
+    build_app "${1:+s/SDKROOT = iphoneos;/DEVELOPMENT_TEAM = $1; &/}" || return
+    embedded_entitlements "$app/App"
+  }
+
+  It 'expands the signing prefixes like Xcode without a development team'
+    Skip if 'requires Xcode with the iOS Simulator SDK' simulator_unavailable
+    When call app_entitlements ''
+    The status should be success
+    The output should equal '{"application-identifier":"FAKETEAMID.dev.struo.Demo","com.apple.security.application-groups":["dev.struo.Demo"],"keychain-access-groups":["FAKETEAMID.dev.struo.Demo.shared"]}'
+  End
+
+  It 'expands both signing prefixes to the development team'
+    Skip if 'requires Xcode with the iOS Simulator SDK' simulator_unavailable
+    When call app_entitlements TEAM123456
+    The status should be success
+    The output should equal '{"application-identifier":"TEAM123456.dev.struo.Demo","com.apple.security.application-groups":["TEAM123456.dev.struo.Demo"],"keychain-access-groups":["TEAM123456.dev.struo.Demo.shared"]}'
+  End
+End

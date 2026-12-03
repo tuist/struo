@@ -9,7 +9,7 @@ standalone libraries, custom lint and release tasks, and test setup.
 
 ## Prerequisites
 
-Struo invokes `elixir`, `erl`, and `mix` from the selected toolchain. Native
+Struo invokes `elixir`, `erl`, and `mix` from the selected toolchain. Owned
 project evaluation requires Erlang 27 or newer. Confirm that the versions the
 project expects are available:
 
@@ -85,6 +85,58 @@ a Mix project at the workspace root, discovery normally derives:
 
 Nested projects use package-qualified identifiers such as
 `apps/accounts/mix_tests`.
+
+### Owned project loading
+
+Struo evaluates executable `mix.exs` files on BEAM with its own project DSL,
+environment context, defaults, umbrella discovery, and literal lockfile
+decoder. Native Mix does not supply project settings or traverse dependencies
+during loading. The existing Struo dependency solver retains lock identities,
+optional dependency activation, source selection, and override handling.
+Mix compilation, tasks, and release assembly still run as build actions.
+
+The project DSL entry point is an owned `use Mix.Project`. Ordinary Elixir
+functions, module attributes, file reads, environment reads, helper modules,
+quoted data, and conditional dependency declarations keep Elixir's execution
+semantics. Modules and `Code.require_file` state retain their native lifetime
+across environment loads in one evaluator invocation.
+The owned context supports `Mix.env/0`, `Mix.target/0`, `Mix.compilers/0`, and
+`Mix.raise/1`, including its `Mix.Error` exception. Task and compiler modules
+declared with `use Mix.Task` or `use Mix.Task.Compiler` retain their persisted
+declaration attributes without running those tasks during loading, including
+declarations loaded from helper files. Other Mix APIs, including
+`Mix.Project.config/0`, project-stack
+operations, and `Mix.Task.run/1` during loading, fail explicitly. Struo does
+not retry with the native graph loader. Compiler provenance distinguishes
+user modules from native Mix implementation modules; native graph APIs are
+not made available by loading user helpers. Module names shipped by the selected
+native Mix toolchain are reserved. Recompiling those implementations or
+overriding those names reports an unsupported API diagnostic.
+
+Umbrellas preserve explicit `apps` selections, including an empty selection.
+Without `apps`, Struo discovers child manifests under `apps_path`. Changing
+`apps` or `apps_path` between environments reports
+`mix_umbrella_selection_unsupported` rather than selecting an approximate
+union of applications.
+
+Manifest evaluation uses the existing read-only, network-denied execution
+boundary. Dependency source projections are checked against the original
+configuration, including value types. Include supporting files in
+`resolver_inputs` when using an explicit dependency target. Location-dependent
+configuration that changes in the projection is rejected rather than guessed.
+Nonserializable project settings, such as function-valued aliases, remain
+unsupported for dependency manifest evaluation.
+
+An evaluator invocation has a 30-second deadline, a per-process BEAM heap
+limit, and a 192 MiB sampled VM memory ceiling. Exceeding these limits reports
+`mix.evaluation_timeout` or `mix.evaluation_memory_limit` and terminates the
+evaluator VM, including spawned BEAM processes. These limits supplement the
+action resource budget and sandbox; they do not replace them.
+
+Rebar source metadata uses owned declaration translation and Erlang's term
+and script evaluators. Rebar overrides, regular-expression requirements, and
+unsupported source forms fail explicitly. Lockfiles must be literal maps;
+executable lockfile expressions are rejected without execution.
 
 ### Build, lint, test, run, and release
 

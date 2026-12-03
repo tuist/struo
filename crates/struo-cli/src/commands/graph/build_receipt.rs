@@ -135,7 +135,7 @@ pub(super) async fn load(
         None
     };
     let changed_host_paths = if miss.is_none() {
-        changed_host_paths(&receipt)
+        changed_host_paths(workspace, &receipt)
     } else {
         Vec::new()
     };
@@ -241,7 +241,9 @@ pub(super) async fn store(
     }
     // An opaque command can distinguish ENOTDIR from ENOENT even when a recorded answer cannot.
     let allow_not_a_directory = !host_answers.opaque_command;
-    let Some(host_paths) = path_fingerprint::capture(&paths, allow_not_a_directory) else {
+    let Some(host_paths) =
+        path_fingerprint::capture(&paths, allow_not_a_directory, &workspace.join(".struo"))
+    else {
         tracing::debug!(
             target,
             "host path fingerprint failed; build receipt not stored"
@@ -373,8 +375,12 @@ fn changed_environment(expected: &BTreeMap<String, Option<String>>) -> Vec<Strin
         .collect()
 }
 
-fn changed_host_paths(receipt: &BuildReceipt) -> Vec<String> {
-    let mut paths = path_fingerprint::changed(&receipt.host_paths, receipt.allow_not_a_directory);
+fn changed_host_paths(workspace: &Path, receipt: &BuildReceipt) -> Vec<String> {
+    let mut paths = path_fingerprint::changed(
+        &receipt.host_paths,
+        receipt.allow_not_a_directory,
+        &workspace.join(".struo"),
+    );
     paths.extend(
         receipt
             .host_answers

@@ -1762,6 +1762,12 @@ case "$1:$2" in
         *) printf 'unexpected Go package list argument: %s\n' "$arg" >&2; exit 92 ;;
       esac
     done ;;
+  build:-trimpath)
+    [ "$#" = 7 ] && [ "$3" = -buildvcs=false ] && [ "$4" = -ldflags=-buildid= ] && [ "$5" = -o ] || exit 92
+    case "$6:$7" in
+      .struo/out/*/scan:.struo/tmp/analysis/*/packages/main.go) ;;
+      *) exit 92 ;;
+    esac ;;
   build:-mod=readonly)
     for arg do
       case "$arg" in

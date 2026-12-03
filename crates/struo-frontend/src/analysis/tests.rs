@@ -1580,6 +1580,167 @@ fn tool_version_commands_can_seed_a_later_analysis_engine() {
     );
 }
 
+#[cfg(unix)]
+#[test]
+fn installing_tool_cache_retains_only_compatible_invocation_commands() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = TempDir::new().unwrap();
+    let counter = tmp.path().join("counter");
+    let tool = tmp.path().join("first");
+    let other = tmp.path().join("second");
+    for (path, value) in [(&tool, "first"), (&other, "second")] {
+        std::fs::write(
+            path,
+            format!(
+                "#!/bin/sh\nprintf x >> '{}'; printf {value}\n",
+                counter.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let source = r#"
+def _impl(ctx):
+    return {"value": host_command(["demo", "discover"])}
+custom = {"_struo_target_kind": True, "kind": "custom", "impl": _impl}
+"#;
+    let paths = BTreeMap::from([("demo".to_string(), tool.display().to_string())]);
+    let analyze = |engine: &AnalysisEngine| {
+        engine
+            .analyze_target(&target("custom"), tmp.path(), &[])
+            .unwrap()
+            .provider
+    };
+    let engine = AnalysisEngine::from_source(source)
+        .unwrap()
+        .with_tool_paths(paths.clone());
+    assert_eq!(analyze(&engine), serde_json::json!({"value": "first"}));
+    let engine = engine.with_tool_cache(paths.clone(), vec![]);
+    assert_eq!(analyze(&engine), serde_json::json!({"value": "first"}));
+    let engine = engine.with_tool_paths(paths.clone());
+    assert_eq!(analyze(&engine), serde_json::json!({"value": "first"}));
+    assert_eq!(std::fs::read_to_string(&counter).unwrap(), "x");
+
+    let engine = engine.with_tool_cache(
+        paths.clone(),
+        vec![CachedToolCommand {
+            argv: vec!["demo".into(), "discover".into()],
+            env: BTreeMap::new(),
+            cwd: None,
+            merge_stderr: false,
+            output: "authoritative".into(),
+        }],
+    );
+    assert_eq!(
+        analyze(&engine),
+        serde_json::json!({"value": "authoritative"})
+    );
+    let engine = engine.with_tool_paths(BTreeMap::from([(
+        "demo".into(),
+        other.display().to_string(),
+    )]));
+    assert_eq!(analyze(&engine), serde_json::json!({"value": "second"}));
+    let fresh = AnalysisEngine::from_source(source)
+        .unwrap()
+        .with_tool_paths(paths);
+    assert_eq!(analyze(&fresh), serde_json::json!({"value": "first"}));
+    assert_eq!(std::fs::read_to_string(&counter).unwrap(), "xxx");
+}
+
+#[cfg(unix)]
+#[test]
+fn resolver_commands_are_shared_with_analysis_but_not_fresh_engines() {
+    use sha2::{Digest as _, Sha256};
+    use std::os::unix::fs::PermissionsExt;
+
+    let tmp = TempDir::new().unwrap();
+    let counter = tmp.path().join("counter");
+    let input = tmp.path().join("input");
+    std::fs::write(&input, "before metadata").unwrap();
+    let tool = tmp.path().join("probe");
+    let other = tmp.path().join("other");
+    for (path, value) in [(&tool, "first"), (&other, "second")] {
+        std::fs::write(
+            path,
+            format!(
+                "#!/bin/sh\nprintf x >> '{}'; printf {value}\n",
+                counter.display()
+            ),
+        )
+        .unwrap();
+        std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    std::fs::write(
+        tmp.path().join("struo.toml"),
+        "[modules]\npaths = ['local.star']\n[[target]]\nname = 'root'\nkind = 'custom'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        tmp.path().join("local.star"),
+        format!(
+            r#"
+def _resolve(ctx):
+    host_command([{tool:?}])
+    host_file_sha256({input:?})
+    return {{"targets": []}}
+def _impl(ctx):
+    return {{"value": host_command([{tool:?}]), "input": host_file_sha256({input:?})}}
+custom = target_kind(resolver = _resolve, impl = _impl)
+"#,
+            tool = tool.display().to_string(),
+            input = input.display().to_string(),
+        ),
+    )
+    .unwrap();
+    let engine = AnalysisEngine::for_workspace(tmp.path()).unwrap();
+    let graph = engine.load_graph_workspace(tmp.path()).unwrap();
+    std::fs::write(&input, "after metadata").unwrap();
+    let digest = hex::encode(Sha256::digest(b"after metadata"));
+    let analyze = |engine: &AnalysisEngine| {
+        engine
+            .analyze_target(&graph[0], tmp.path(), &[])
+            .unwrap()
+            .provider
+    };
+    assert_eq!(
+        analyze(&engine),
+        serde_json::json!({"value": "first", "input": digest})
+    );
+    assert_eq!(std::fs::read_to_string(&counter).unwrap(), "x");
+
+    let engine = engine.with_tool_cache(BTreeMap::new(), vec![]);
+    let engine = engine.with_tool_paths(BTreeMap::from([(
+        tool.display().to_string(),
+        other.display().to_string(),
+    )]));
+    let mut loading = crate::LoadingInputs::default();
+    let targets = crate::load_workspace_with_configuration_recorded(
+        tmp.path(),
+        &crate::BuildConfiguration::default(),
+        &mut loading,
+    )
+    .unwrap();
+    let engine = engine.with_loading_inputs(Some(loading));
+    let (_, record) = engine
+        .load_graph_workspace_from_targets_recorded(tmp.path(), targets)
+        .unwrap();
+    assert!(!record.observations.entries().is_empty());
+    record.loading.unwrap().validate_current().unwrap();
+    assert_eq!(
+        analyze(&engine),
+        serde_json::json!({"value": "second", "input": digest})
+    );
+    assert_eq!(std::fs::read_to_string(&counter).unwrap(), "xx");
+
+    let fresh = AnalysisEngine::for_workspace(tmp.path()).unwrap();
+    assert_eq!(
+        analyze(&fresh),
+        serde_json::json!({"value": "first", "input": digest})
+    );
+    assert_eq!(std::fs::read_to_string(&counter).unwrap(), "xxx");
+}
+
 /// `merge_stderr` folds stderr into the returned output so version probes
 /// for tools that print to stderr (kotlinc, older javac) need no host
 /// shell `2>&1`. The merged and unmerged results occupy distinct cache

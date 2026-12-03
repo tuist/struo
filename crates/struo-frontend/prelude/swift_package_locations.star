@@ -129,8 +129,24 @@ FileHandle.standardOutput.write(encoded)
 """
 
 def _swiftpm_native_observation(swift, environment, request):
+    python = ""
+    xcrun = host_which_optional("xcrun") if host_os() == "macos" else ""
+    if xcrun:
+        native_swift = host_command([xcrun, "--find", "swift"], env = environment, check = False, max_output_bytes = 4096).strip()
+        if swift == native_swift:
+            python = host_which_optional("python3")
+            if python == "/usr/bin/python3":
+                python = host_command([xcrun, "--find", "python3"], env = environment, check = False, max_output_bytes = 4096).strip()
+                python = host_which_optional(python) if python else ""
+    if python and host_command(
+        [python, "-I", "-S", "-c", _SWIFTPM_DARWIN_CAPABILITY],
+        env = environment, check = False, read_only_workspace = True, max_output_bytes = 4096,
+        cwd = private_path("native-observation"),
+    ).strip() != "struo-darwin-observer-v1":
+        python = ""
+    argv = [python, "-I", "-S", "-c", _SWIFTPM_DARWIN_OBSERVATION] if python else [swift, "-module-cache-path", private_path("module-cache"), "-e", _SWIFTPM_NATIVE_OBSERVATION]
     result = json_decode(host_command(
-        [swift, "-module-cache-path", private_path("module-cache"), "-e", _SWIFTPM_NATIVE_OBSERVATION],
+        argv,
         env = dict(environment, STRUO_SWIFT_NATIVE_OBSERVATION_REQUEST = _json_encode(request)), read_only_workspace = True, max_output_bytes = 2 * 1024 * 1024,
         cwd = private_path("native-observation"),
     ))

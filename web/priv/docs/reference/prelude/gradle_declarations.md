@@ -1,6 +1,6 @@
 # `gradle_declarations`
 
-Resolver-owned, confined Gradle 8.14.3 declaration producer. It never selects the production dependency graph.
+Struo-owned strict Gradle declaration reader. Loading does not invoke Gradle or Java. Unsupported syntax and plugin semantics produce `gradle_dsl_unsupported` rather than native extraction or an approximate graph.
 
 See [`gradle_workspace`](/reference/prelude/gradle_workspace) for the workspace entry point.
 
@@ -8,12 +8,12 @@ See [`gradle_workspace`](/reference/prelude/gradle_workspace) for the workspace 
 
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
-| `java_home` | string | no |  | Java home; direct producers default to JAVA_HOME or the resolved java executable. |
-| `gradle_home` | string | no |  | Gradle home; direct producers default to GRADLE_HOME or the resolved gradle executable. |
-| `project_dir` | string | no |  | Original project location for local repository URLs; defaults to the owning package. |
-| `declaration_files` | map&lt;string,string&gt; | no |  | Resolver-owned captured source bytes; direct producers capture their declared srcs during analysis. |
+| `java_home` | string | no |  | Retained for compatibility; loading does not invoke Java. |
+| `gradle_home` | string | no |  | Retained for compatibility; loading does not invoke Gradle. |
+| `project_dir` | string | no |  | Retained for compatibility; Java relative repository URLs resolve against the declaring package. |
+| `declaration_files` | map&lt;string,string&gt; | no |  | Captured declaration bytes. Without this attribute, Struo reads declared `srcs`. |
 | `configurations` | list&lt;string&gt; | yes |  |  |
-| `project_compilation` | bool | no | `False` | Resolver-owned request to export the supported main Java compiler model. |
+| `project_compilation` | bool | no | `False` | Include the supported JVM compilation model. |
 
 ## Providers and capabilities
 

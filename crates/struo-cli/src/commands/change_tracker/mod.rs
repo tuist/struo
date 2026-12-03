@@ -71,10 +71,13 @@ pub fn close_inherited_descriptors() -> std::io::Result<()> {
 
 #[must_use]
 pub fn tracker_enabled() -> bool {
-    !matches!(
-        std::env::var(TRACKER_ENV).ok().as_deref(),
-        Some("0" | "false")
-    )
+    // FSEvents can deliver edits in other directories after the fence, so its
+    // snapshot cannot authorize skipping filesystem validation.
+    !cfg!(target_os = "macos")
+        && !matches!(
+            std::env::var(TRACKER_ENV).ok().as_deref(),
+            Some("0" | "false")
+        )
 }
 
 #[cfg(unix)]
@@ -171,6 +174,23 @@ fn socket_path(workspace: &Path, xdg: &Xdg) -> PathBuf {
 #[cfg(all(test, unix))]
 mod tests {
     use super::*;
+
+    #[cfg(target_os = "macos")]
+    #[tokio::test]
+    async fn macos_does_not_authorize_reuse_from_watcher_positions() {
+        let workspace = tempfile::tempdir().unwrap();
+        let xdg = Xdg::from_env();
+        let previous = ChangePosition {
+            instance_id: "previous-tracker".to_string(),
+            source_generation: 3,
+            output_generation: 5,
+        };
+        assert!(!tracker_enabled());
+        for since in [None, Some(&previous)] {
+            assert!(snapshot(workspace.path(), &xdg, &[], since).await.is_none());
+            assert!(position(workspace.path(), &xdg, &[], since).await.is_none());
+        }
+    }
 
     #[test]
     fn socket_paths_stay_separate_from_legacy_daemons_without_growing() {

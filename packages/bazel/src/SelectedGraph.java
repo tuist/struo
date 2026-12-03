@@ -162,7 +162,7 @@ record SelectedGraph(BazelDepGraphValue graph, ImmutableMap<RepositoryName, Repo
       }
     }
     return new SelectedGraph(graph, roots, extensions.mappings(graph), producers.buildOrThrow(),
-        SelectedRepository.read(document, roots, graph), extensionLockfile);
+        SelectedRepository.read(document, roots, graph, workspace), extensionLockfile);
   }
 
   void demandExtension(RepositoryName name) throws SkyFunctionException {

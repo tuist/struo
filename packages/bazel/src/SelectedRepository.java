@@ -12,6 +12,7 @@ import com.google.devtools.build.lib.bazel.repository.RepoDefinitionFunction;
 import com.google.devtools.build.lib.bazel.repository.RepoDefinitionValue;
 import com.google.devtools.build.lib.bazel.repository.RepoRule;
 import com.google.common.collect.ImmutableList;
+import com.google.common.hash.Hashing;
 import com.google.devtools.build.lib.cmdline.Label;
 import com.google.devtools.build.lib.cmdline.LabelSyntaxException;
 import com.google.devtools.build.lib.cmdline.RepositoryMapping;
@@ -27,13 +28,17 @@ import com.google.devtools.build.skyframe.SkyValue;
 import com.google.gson.JsonObject;
 import java.io.IOException;
 import java.lang.reflect.InvocationTargetException;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.util.Map;
 import net.starlark.java.eval.StarlarkThread;
 import net.starlark.java.syntax.Location;
 
 record SelectedRepository(RepositoryName name, RepoSpec spec, String originalName, ModuleKey declarationOwner) {
   static SelectedRepository read(JsonObject document,
-      Map<RepositoryName, SelectedGraph.Repository> repositories, BazelDepGraphValue graph) throws Exception {
+      Map<RepositoryName, SelectedGraph.Repository> repositories, BazelDepGraphValue graph,
+      Path workspace) throws Exception {
     if (!document.has("repository_evaluation")) return null;
     var record = document.getAsJsonObject("repository_evaluation");
     var name = RepositoryName.create(SelectedGraph.string(record, "canonical_name"));
@@ -49,6 +54,26 @@ record SelectedRepository(RepositoryName name, RepoSpec spec, String originalNam
         : GsonTypeAdapterUtil.LOCKFILE_GSON.fromJson(record.get("spec"), RepoSpec.class);
     if (spec == null || spec.repoRuleId() == null || spec.attributes() == null) {
       throw new IOException("repository evaluation requires a complete native repository specification");
+    }
+    if (record.has("patch_digests")) {
+      var digests = record.getAsJsonObject("patch_digests");
+      var patches = (Iterable<?>) spec.attributes().attributes().getOrDefault("patches", ImmutableList.of());
+      var observed = new java.util.HashSet<String>();
+      for (var patch : patches) {
+        if (!(patch instanceof Label label) || !label.getRepository().isMain()) {
+          throw new IOException("selected module patch must be a main repository label");
+        }
+        var relative = label.toPathFragment().getPathString();
+        var path = workspace.resolve(relative);
+        if (!Files.isRegularFile(path, LinkOption.NOFOLLOW_LINKS)
+            || !path.toRealPath().startsWith(workspace.toRealPath())
+            || !com.google.common.io.Files.asByteSource(path.toFile()).hash(Hashing.sha256()).toString()
+                .equals(SelectedGraph.string(digests, relative))) {
+          throw new IOException("Bazel module patch changed after selection: " + label);
+        }
+        observed.add(relative);
+      }
+      if (!observed.equals(digests.keySet())) throw new IOException("unexpected selected module patch digest");
     }
     String originalName = record.has("original_name") ? SelectedGraph.string(record, "original_name") : null;
     ModuleKey owner = null;

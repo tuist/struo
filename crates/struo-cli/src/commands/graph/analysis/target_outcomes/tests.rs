@@ -105,7 +105,7 @@ fn edit_record(outcomes: &TargetOutcomes, target_id: &str, edit: impl FnOnce(&mu
 
 /// Records survive to the next invocation, which is the whole point.
 fn round_trip(workspace: &TempDir, write: impl FnOnce(&TargetOutcomes)) -> TargetOutcomes {
-    let outcomes = TargetOutcomes::open(
+    let mut outcomes = TargetOutcomes::open(
         workspace.path(),
         "build",
         SandboxMode::Off,
@@ -113,6 +113,8 @@ fn round_trip(workspace: &TempDir, write: impl FnOnce(&TargetOutcomes)) -> Targe
         None,
         TransitiveSets::default(),
     );
+    // These tests supply synthetic tracker positions, independently of host policy.
+    outcomes.persisted = true;
     write(&outcomes);
     outcomes.save(Some(&position()));
     TargetOutcomes::open(
@@ -443,7 +445,7 @@ fn each_target_keeps_its_own_record() {
 fn records_from_another_moment_are_not_used() {
     let workspace = TempDir::new().unwrap();
     let target = target("apps/tool", "tool");
-    let outcomes = TargetOutcomes::open(
+    let mut outcomes = TargetOutcomes::open(
         workspace.path(),
         "build",
         SandboxMode::Off,
@@ -451,6 +453,7 @@ fn records_from_another_moment_are_not_used() {
         None,
         TransitiveSets::default(),
     );
+    outcomes.persisted = true;
     outcomes.record(
         &target,
         "key".to_string(),

@@ -2142,44 +2142,7 @@ def _mix_read_locked_graph(ctx):
         if graph.get("struo_inputs") != expected_inputs:
             fail(ctx["label"]["id"] + ": Mix graph snapshot `" + graph_file + "` input binding does not match resolver_inputs")
         return graph
-    # Sibling dependency graphs of one project, one per Mix environment, pass
-    # the same environment list, so they issue an identical command and
-    # host_command runs Mix once for all of them.
-    mix_envs = sorted(_unique((ctx["attrs"].get("_mix_resolve_envs") or []) + [mix_env]))
-    toolchain = _elixir_mix_toolchain(worker = False)
-    resolver_home = workspace_root() + "/.struo/tmp/mix-resolver"
-    env = _elixir_action_env(toolchain)
-    env["MIX_HOME"] = resolver_home + "/mix"
-    env["MIX_ARCHIVES"] = resolver_home + "/archives"
-    env["HEX_HOME"] = resolver_home + "/hex"
-    env["MIX_ENV"] = mix_envs[0]
-    env["HEX_OFFLINE"] = "true"
-    content = host_command([
-        toolchain["elixir"],
-        "-e",
-        _mix_lock_reader_source(),
-        "--",
-        _mix_workspace_path(ctx, manifest),
-        _mix_workspace_path(ctx, lockfile),
-        _mix_workspace_path(ctx, "."),
-    ] + mix_envs, env = env, cwd = _mix_workspace_path(ctx, "."))
-    resolved = json_decode(content)
-    environment = resolved["environments"][mix_env]
-    if environment.get("error") != None:
-        _diagnostic_fail("mix_dependency_resolution_failed", "lockfile", ctx["label"]["id"] + ": Mix dependency resolution failed for MIX_ENV=" + mix_env + ":\n" + environment["error"], "Run `mix deps.get` in the project directory to reconcile the native dependency graph, then retry")
-    graph = {
-        "manifest": resolved["manifest"],
-        "lockfile": resolved["lockfile"],
-        "mix_env": mix_env,
-        "lock": resolved["lock"],
-        "dependencies": environment["dependencies"],
-    }
-    if ctx["files"].get(lockfile) == None:
-        for dependency in graph.get("dependencies") or []:
-            if not dependency.get("path_dependency"):
-                fail(ctx["label"]["id"] + ": external Mix dependency `" + dependency["app"] + "` requires mix.lock; run `mix deps.get --check-locked` before loading the Struo graph")
-    graph["struo_inputs"] = _resolver_snapshot_inputs(ctx["files"])
-    return graph
+    _diagnostic_fail("mix_owned_manifest_required", "manifest", "Mix graph loading requires the owned manifest evaluation path", "Include mix.exs in resolver_inputs; native Mix graph loading is not used as a fallback")
 
 def _mix_target_name(prefix, app):
     return prefix + "-" + app.replace("_", "-").replace(".", "-").replace("+", "-")
@@ -2670,7 +2633,7 @@ def _mix_package_identity(ctx, manager):
 def _mix_rebar_config_source():
     return """
 Mix.start()
-[source_root, output, mix_env] = System.argv()
+[source_root, output, mix_env, copy_source, copy_destination] = System.argv()
 Mix.env(String.to_atom(mix_env))
 config =
   source_root
@@ -2678,6 +2641,10 @@ config =
   |> Mix.Rebar.dependency_config()
   |> Mix.Rebar.serialize_config()
 File.write!(output, config)
+unless copy_source == "" do
+  File.rm_rf!(copy_destination)
+  File.cp_r!(copy_source, copy_destination)
+end
 """
 
 def _mix_rebar_app_validator_source():
@@ -2760,6 +2727,7 @@ def _mix_rebar_package_action(ctx, source_root, app_name, mix_env, apps, app_dir
         package_inputs = _unique(package_inputs + [source_tree])
         if source_root != repository_root:
             project_stage += "/" + source_root[len(repository_root) + 1:]
+    # Stage validation must precede configuration setup, including home cleanup.
     copy_path(
         source_tree,
         source_stage,
@@ -2768,9 +2736,12 @@ def _mix_rebar_package_action(ctx, source_root, app_name, mix_env, apps, app_dir
         identifier = ctx["label"]["id"] + ":rebar-source",
         source_files = _action_source_files(package_inputs),
     )
+    immutable = _elixir_attr(ctx, "_mix_immutable", False)
     # Rebar config scripts may read helpers or data anywhere in the package.
-    config_inputs = _unique(package_inputs + [config_script, source_stage])
+    config_inputs = _unique(package_inputs + [config_script, source_stage] + ([] if immutable else [source_tree]))
     config_identity = toolchain["identity"] + "\x00mix-rebar-config.v1\x00" + identity
+    if not immutable:
+        config_identity += "\x00" + host_tree_sha256(_elixir_abs_workspace_path(source_tree))
     # Mix evaluates a config script from the dependency's own directory.
     if host_file_exists(_mix_workspace_path(ctx, source_root + "/rebar.config.script")):
         config_identity += "\x00" + content_sha256(_mix_workspace_path(ctx, source_root))
@@ -2781,9 +2752,11 @@ def _mix_rebar_package_action(ctx, source_root, app_name, mix_env, apps, app_dir
         argv = [
             toolchain["elixir"],
             _elixir_from_package(ctx, config_script),
-            _elixir_from_package(ctx, project_stage),
+            _elixir_from_package(ctx, project_stage) if immutable else source_root,
             _elixir_from_package(ctx, config_file),
             mix_env,
+            "" if immutable else _elixir_from_package(ctx, source_tree),
+            _elixir_from_package(ctx, source_stage),
         ],
         inputs = config_inputs,
         outputs = [config_file, source_stage],
@@ -2949,10 +2922,11 @@ def _mix_package_impl(ctx):
     compile_script = script_dir + "/compile.exs"
     compile_log = ctx["build_dir"] + "/mix-compile.log"
     compile_warnings = ctx["build_dir"] + "/mix-compile-warnings.log"
-    srcs = _mix_package_files(ctx, source_root, ctx["srcs"], exclude = _mix_generated_source_excludes(ctx, source_root))
+    source_excludes = _mix_generated_source_excludes(ctx, source_root)
+    srcs = _mix_package_files(ctx, source_root, ctx["srcs"], exclude = source_excludes)
     workspace_view = _elixir_attr(ctx, "_mix_immutable", False) and local_package
-    if workspace_view:
-        srcs = _mix_workspace_source_inputs(ctx)
+    if local_package:
+        srcs = [path for path in _mix_workspace_source_inputs(ctx) if not any([glob_matches(pattern, _elixir_from_package(ctx, path)) for pattern in source_excludes])]
     root_config = _elixir_config_inputs(ctx)
     root_config_entry = _package_relative(ctx, _elixir_attr(ctx, "_mix_root_config_entry", ""))
     root_config_env = _elixir_attr(ctx, "_mix_root_config_env", mix_env)
@@ -3561,9 +3535,9 @@ def _mix_release_impl(ctx):
     }
 
 def _mix_workspace_metadata_source():
-    return """
-Mix.start()
+    return _mix_owned_evaluator_source() + """
 [project_dir, selected_environment] = System.argv()
+project_dir = Path.expand(project_dir)
 
 unless Code.ensure_loaded?(:json) and function_exported?(:json, :encode, 1) do
   raise "Mix project adaptation requires Erlang 27 or newer for :json.encode/1"
@@ -3594,7 +3568,7 @@ dependency = fn dep, env ->
 
   %{
     "app" => Atom.to_string(app),
-    "active" => (only == [] or env in only) and (targets == [] or Mix.target() in targets),
+    "active" => (only == [] or env in only) and (targets == [] or apply(Mix, :target, []) in targets),
     "env" => opts |> Keyword.get(:env, :prod) |> Atom.to_string(),
     "path" => path,
     "skip_compile" => opts[:compile] == false
@@ -3605,21 +3579,18 @@ environments =
   ([:dev, :test, :prod] ++ [String.to_atom(selected_environment)])
   |> Enum.uniq()
   |> Map.new(fn env ->
-    Mix.env(env)
+    config = StruoOwnedMix.Loader.project(Path.join(project_dir, "mix.exs"), env)
     value =
-      Mix.Project.in_project(:struo_native_project, project_dir, [env: env], fn _project ->
-        config = Mix.Project.config()
         %{
           "app" => if(config[:app], do: Atom.to_string(config[:app]), else: :null),
           "apps_path" => config[:apps_path] || :null,
+          "apps" => if(config[:apps] == nil, do: :null, else: Enum.map(config[:apps], &Atom.to_string/1)),
           "deps" => Enum.map(config[:deps] || [], &dependency.(&1, env)),
           "elixirc_paths" => config[:elixirc_paths] || ["lib"],
           "lockfile" => config[:lockfile],
           "config_path" => config[:config_path],
           "erlc_paths" => config[:erlc_paths] || ["src"]
         }
-      end)
-
     {Atom.to_string(env), value}
   end)
 
@@ -3673,18 +3644,18 @@ def _mix_workspace_project_inputs(ctx):
     files = glob(["**/*"], exclude = excludes + untracked + ["**/.*"]) + glob(["**/.*.ex", "**/.*.exs"], exclude = excludes + untracked)
     return _mix_workspace_relative_paths(ctx, sorted(files))
 
-def _mix_workspace_children(ctx, apps_path):
+def _mix_workspace_children(ctx, apps_path, apps = None):
     normalized = (apps_path or "").replace("\\", "/")
     if not normalized or normalized.startswith("/") or normalized == ".." or normalized.startswith("../") or "/../" in normalized:
         fail(ctx["label"]["id"] + ": Mix umbrella apps_path must stay inside the adapted project")
     root = _mix_workspace_path(ctx, normalized)
     children = []
-    for name in host_read_dir(root):
+    for name in host_read_dir(root) if apps == None else apps:
         manifest = root + "/" + name + "/mix.exs"
         if host_file_exists(manifest):
             package = _elixir_workspace_source_root(ctx["label"]["package"], normalized + "/" + name)
             children.append(("" if package == "." else package + "/") + "mix")
-    if not children:
+    if not children and apps != []:
         fail(ctx["label"]["id"] + ": Mix umbrella has no child mix.exs files under `" + normalized + "`")
     return sorted(children)
 
@@ -3729,7 +3700,7 @@ def _mix_umbrella_dependency_targets(ctx, metadata, apps_path):
     config_entry = "config/config.exs" if (ctx.get("files") or {}).get("config/config.exs") != None else ""
     environments = sorted(metadata.keys())
     child_metadata = {}
-    for child in _mix_workspace_children(ctx, apps_path):
+    for child in _mix_workspace_children(ctx, apps_path, metadata["dev"].get("apps")):
         package = _parent_dir(child)
         child_metadata[package] = _mix_workspace_metadata({
             "label": {"id": child, "package": package, "name": "mix"},
@@ -3782,9 +3753,11 @@ def _mix_workspace_resolver(ctx):
         apps_path = metadata["dev"].get("apps_path")
         if not apps_path:
             fail(ctx["label"]["id"] + ": Mix project metadata has neither app nor apps_path")
+        if any([values.get("apps") != metadata["dev"].get("apps") or values.get("apps_path") != apps_path for values in metadata.values()]):
+            _diagnostic_fail("mix_umbrella_selection_unsupported", "apps", "Environment-dependent umbrella apps or apps_path are not supported", "Use the same umbrella application selection in each environment")
         return {
             "targets": _mix_umbrella_dependency_targets(ctx, metadata, apps_path),
-            "roots": _mix_workspace_children(ctx, apps_path),
+            "roots": _mix_workspace_children(ctx, apps_path, metadata["dev"].get("apps")),
         }
     umbrella = _mix_umbrella_owner(ctx, metadata["dev"], any([
         dependency.get("active") and dependency.get("path") == None
@@ -3796,7 +3769,8 @@ def _mix_workspace_resolver(ctx):
     config = ["config/**/*.exs"]
     if umbrella != None:
         package = ctx["label"]["package"]
-        lockfile = "../" * len(package.split("/")) + ("" if umbrella == "." else umbrella + "/") + _basename(metadata["dev"]["lockfile"])
+        umbrella_dir = "../" * len(package.split("/")) + ("" if umbrella == "." else umbrella + "/")
+        lockfile = umbrella_dir + _basename(metadata["dev"]["lockfile"])
         config_dir = _parent_dir((metadata["dev"].get("config_path") or "config/config.exs").replace("\\", "/"))
         if not config_dir.startswith("/"):
             config = [(config_dir + "/" if config_dir else "") + "**/*.exs"]
@@ -3835,6 +3809,7 @@ def _mix_workspace_resolver(ctx):
 
     for environment in sorted(metadata.keys()):
         environment_metadata = metadata[environment]
+        application_sources = _mix_workspace_project_sources(environment_metadata)
         active_dependencies = [dependency for dependency in environment_metadata["deps"] if dependency.get("active")]
         external_dependencies = [dependency for dependency in active_dependencies if dependency.get("path") == None]
         path_dependencies = [dependency for dependency in active_dependencies if dependency.get("path") != None]
@@ -3859,17 +3834,17 @@ def _mix_workspace_resolver(ctx):
             applications[environment] = application_target
             dependency_targets[environment] = ""
             umbrella_application_deps[environment] = application_deps
+            # The child compiles against the root's config and lockfile.
+            application_sources += [pattern for pattern in config if glob([pattern])]
+            if host_file_exists(workspace_root() + "/" + _package_relative(ctx, lockfile)):
+                application_sources.append(lockfile)
             targets.append({
                 "name": application_target,
                 "kind": "mix_project",
                 "deps": application_deps,
-                # The child compiles against the root's config and lockfile.
-                "srcs": (
-                    _mix_workspace_project_sources(environment_metadata) +
-                    [pattern for pattern in config if glob([pattern])] +
-                    ([lockfile] if host_file_exists(workspace_root() + "/" + _package_relative(ctx, lockfile)) else [])
-                ),
+                "srcs": application_sources,
                 "attrs": {
+                    "_affected_srcs": application_sources + [manifest, umbrella_dir + "mix.exs"],
                     "app_name": environment_metadata["app"],
                     "mix_env": environment,
                     "manifest": manifest,
@@ -3924,8 +3899,9 @@ def _mix_workspace_resolver(ctx):
             "name": application_target,
             "kind": "mix_project",
             "deps": application_deps,
-            "srcs": _mix_workspace_project_sources(environment_metadata),
+            "srcs": application_sources,
             "attrs": {
+                "_affected_srcs": application_sources + [manifest],
                 "app_name": environment_metadata["app"],
                 "mix_env": environment,
                 "manifest": manifest,
@@ -4072,6 +4048,7 @@ _ELIXIR_TEST_ATTRS = [
 ]
 
 _MIX_PROJECT_ATTRS = [
+    attr("_affected_srcs", "list<string>", docs = "Resolver-owned package-relative inputs for affected tests: the application sources, its Mix manifest, and the umbrella manifest when applicable.", configurable = False),
     attr("_mix_unlocked", "bool", default = "false", docs = "Resolver-owned marker for a nested project whose external dependencies only an enclosing project locks; building it on its own fails as it does in Mix.", configurable = False),
     attr("app_name", "string", docs = "Mix application name. Defaults to the target name with `-` and `.` rewritten as `_`.", configurable = False),
     attr("mix_env", "string", default = "prod", docs = "Mix environment used to load configuration and run the compiler pipeline.", configurable = False),
@@ -4204,7 +4181,7 @@ mix = native_project(
 )
 
 mix_dependencies = target_kind(
-    docs = "Mix dependency graph consumed by Elixir targets. Mix evaluates raw declarations, Starlark selects dependencies with native mix.lock identities, and independent source and compile targets build each selected package.",
+    docs = "Mix dependency graph consumed by Elixir targets. Struo evaluates executable declarations on BEAM, selects dependencies with native mix.lock identities, and builds each selected package through independent source and compile targets.",
     attrs = _MIX_DEPENDENCIES_ATTRS,
     deps = [dep("deps", ["elixir_app"], "Locked package roots generated from the active Mix dependency graph.")],
     providers = ["elixir_app", "mix_dependency_set"],
@@ -4353,7 +4330,7 @@ elixir_test = target_kind(
 )
 
 mix_source_metadata = target_kind(
-    docs = "Evaluates a dependency manifest without selecting versions or fetching its dependencies; resolver-owned Git sources are acquired at an exact commit first.",
+    docs = "Evaluates a dependency manifest with the owned project DSL on BEAM without selecting versions or fetching its dependencies; resolver-owned Git sources are acquired at an exact commit first.",
     attrs = [
         attr("source_root", "string", required = True),
         attr("mix_env", "string", default = "prod"),

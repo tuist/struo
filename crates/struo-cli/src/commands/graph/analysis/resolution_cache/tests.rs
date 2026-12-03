@@ -14,6 +14,7 @@ fn record(package: &str, patterns: &[&str], paths: &[&str]) -> ResolutionRecord 
         }],
         observations: struo_frontend::analysis::AnalysisObservations::default(),
         loading: None,
+        bare_builds: BTreeMap::new(),
     }
 }
 

@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<document type="com.apple.InterfaceBuilder.WatchKit.Storyboard" version="3.0" toolsVersion="14256" targetRuntime="watchKit" initialViewController="AAA-AA-AAA">
+    <dependencies>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBCocoaTouchPlugin" version="14243"/>
+        <plugIn identifier="com.apple.InterfaceBuilder.IBWatchKitPlugin" version="14219"/>
+    </dependencies>
+    <scenes>
+        <scene sceneID="BBB-BB-BBB">
+            <objects><controller id="AAA-AA-AAA"/></objects>
+        </scene>
+        <scene sceneID="CCC-CC-CCC">
+            <objects>
+                <notificationController id="DDD-DD-DDD">
+                    <items><label text="Example" id="EEE-EE-EEE"/></items>
+                    <notificationCategory key="notificationCategory" identifier="example" id="FFF-FF-FFF"/>
+                    <connections><outlet property="notificationAlertLabel" destination="EEE-EE-EEE" id="GGG-GG-GGG"/></connections>
+                </notificationController>
+            </objects>
+        </scene>
+    </scenes>
+</document>

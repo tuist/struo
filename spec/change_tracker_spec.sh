@@ -89,6 +89,28 @@ try:
     finally:
         os.close(read_fd)
     sockets = list(runtime.rglob('*.sock'))
+    if sys.platform == 'darwin':
+        assert not sockets, ('disabled tracker started', sockets)
+        assert output.read_text() == 'first'
+        for _ in range(3):
+            assert manifest.read_text() and source.read_text() == 'first'
+            list(root.iterdir())
+            run('build', 'app')
+            assert output.read_text() == 'first'
+        source.write_text('other')
+        run('build', 'app')
+        assert output.read_text() == 'other', 'source edit did not reach the fallback build'
+        output.write_text('wrong')
+        restored = run('build', 'app')
+        assert output.read_text() == 'other', 'fallback did not restore cached output bytes'
+        assert json.loads(restored.stdout)['cache'] == 'hit', restored.stdout
+        shutil.copyfile(original_binary, binary)
+        run('build', 'app')
+        assert output.read_text() == 'other'
+        assert not list(runtime.rglob('*.sock')), 'fallback build started a tracker'
+        assert not (root / '.struo/build-receipts').exists(), 'fallback supplied receipt authority'
+        print('filesystem fallback, inherited pipe EOF, source edits and cached output restoration verified')
+        sys.exit(0)
     assert len(sockets) == 1, ('build did not start its tracker', sockets)
     socket_path = sockets[0]
     assert output.read_text() == 'first'
@@ -176,11 +198,15 @@ finally:
 PY
   }
 
-  It 'starts a detached tracker without retaining inherited pipes or invalidating reads'
+  It 'isolates inherited pipes and validates mutations under the platform tracker policy'
     Skip if 'requires Unix descriptors and filesystem notifications' test "$(uname -s)" = "Windows_NT"
     When call inspect_tracker_process
     The status should be success
-    The stdout should include 'daemon startup, inherited pipe EOF, read-only stability, mutations and barriers verified'
+    if [ "$(uname -s)" = Darwin ]; then
+      The stdout should include 'filesystem fallback, inherited pipe EOF, source edits and cached output restoration verified'
+    else
+      The stdout should include 'daemon startup, inherited pipe EOF, read-only stability, mutations and barriers verified'
+    fi
   End
 
   inspect_slow_tracker_startup() {
@@ -226,6 +252,17 @@ def markers():
 prime, slow, duplicate, unavailable = map(workspace, ('prime', 'slow', 'duplicate', 'unavailable'))
 try:
     build(prime)
+    if sys.platform == 'darwin':
+        for path, mode in ((prime, 'normal'), (slow, 'slow'), (duplicate, 'duplicate'), (unavailable, 'unavailable')):
+            build(path, mode)
+            (path / '.struo/out/app/product').write_text('tampered')
+            build(path, mode)
+            assert not receipts(path), 'disabled tracker supplied receipt authority'
+        assert not list(tracker_root.rglob('tracker-*')), 'disabled tracker materialized a launcher'
+        assert not list(tracker_root.rglob('*.sock')), 'disabled tracker started a daemon'
+        assert not markers(), 'disabled tracker recorded a startup failure'
+        print('tracker-disabled first builds and output restoration verified without launchers or receipts')
+        sys.exit(0)
     assert receipts(prime), 'undelayed first build did not save a receipt'
     launcher, = tracker_root.rglob('tracker-*')
     original = launcher.with_name('original-tracker')
@@ -323,11 +360,15 @@ finally:
 PY
   }
 
-  It 'saves a first build receipt with a slow tracker and falls back if the launcher exits'
+  It 'builds safely with slow or unavailable tracker startup under the platform policy'
     Skip if 'requires Unix descriptors and filesystem notifications' test "$(uname -s)" = "Windows_NT"
     When call inspect_slow_tracker_startup
     The status should be success
-    The stdout should include 'slow first build saved a receipt'
-    The stdout should include 'exited launcher fell back'
+    if [ "$(uname -s)" = Darwin ]; then
+      The stdout should include 'tracker-disabled first builds and output restoration verified without launchers or receipts'
+    else
+      The stdout should include 'slow first build saved a receipt'
+      The stdout should include 'exited launcher fell back'
+    fi
   End
 End

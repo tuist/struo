@@ -7,6 +7,9 @@ Native Mix project seed.
 `mix_workspace` evaluates `mix.exs` for development, test, and production,
 then emits ordinary `mix_dependencies`, `mix_project`, `elixir_test`, and
 `mix_release` targets. The native manifest and lockfile stay authoritative.
+`struo query affected-tests` selects an application's tests and its dependents'
+tests when that application's `mix.exs` changes. A change to an umbrella's root
+`mix.exs` selects the tests of the detected children that share its lockfile.
 
 For a leaf project, the seed's build capability follows `mix_env`, then
 `MIX_ENV`, defaulting to the development application. For an umbrella root, it selects the detected child

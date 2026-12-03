@@ -59,6 +59,165 @@ fn host_lock_returns_callback_value_and_releases_on_failure() {
     );
 }
 
+#[cfg(unix)]
+fn eval_xcode_linker_response(workspace: &Path, setting: &str) -> Result<String, String> {
+    let workspace = workspace.canonicalize().unwrap();
+    let source = format!(
+        r#"{}
+flags = _xcode_resolved_linkopts(
+    {{"OTHER_LDFLAGS": {setting:?}}},
+    {{"PROJECT_DIR": "Project", "SRCROOT": "Project"}},
+    resolve_response_paths = True,
+)
+expanded, inputs = _apple_xcode_linker_response(flags, working_directory = "Project")
+result = _json_encode([_apple_xcode_normalize_linkopts(expanded), inputs])
+"#,
+        xcode_prelude_source(),
+    );
+    let store = AnalysisStore::new(workspace, String::new(), String::new());
+    with_active_store(store, || eval_prelude_source_to_repr(source)).1
+}
+
+#[cfg(unix)]
+#[test]
+fn xcode_linker_response_expands_before_linker_option_parsing() {
+    let workspace = TempDir::new().unwrap();
+    let project = workspace.path().join("Project");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::write(
+        project.join("Link Flags.resp"),
+        "// -emit-objc-header\r\n\"@loader_path/Extra Frameworks\"\r\n\
+         -F'Framework Space'\u{a0}-lEscaped\\ Library\r\n\
+         -Xlinker -force_load -Xlinker Vendor/libPayload.a\n\
+         -Wl,-exported_symbols_list,Symbols.txt -L Libraries\n\
+         -Xlinker -rpath -Xlinker Runtime.a\n",
+    )
+    .unwrap();
+    for argument in [r#""@Link Flags.resp""#, r#""@$(SRCROOT)/Link Flags.resp""#] {
+        let setting = format!("-rpath {argument}");
+        let result = eval_xcode_linker_response(workspace.path(), &setting).unwrap();
+        let result: serde_json::Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(
+            result,
+            serde_json::json!([
+                [
+                    "-Xlinker",
+                    "-rpath",
+                    "-Xlinker",
+                    "@loader_path/Extra Frameworks",
+                    "-FProject/Framework Space",
+                    "-lEscaped Library",
+                    "-Xlinker",
+                    "-force_load",
+                    "-Xlinker",
+                    "Project/Vendor/libPayload.a",
+                    "-Xlinker",
+                    "-exported_symbols_list",
+                    "-Xlinker",
+                    "Project/Symbols.txt",
+                    "-L",
+                    "Project/Libraries",
+                    "-Xlinker",
+                    "-rpath",
+                    "-Xlinker",
+                    "Runtime.a",
+                ],
+                ["Project/Link Flags.resp"]
+            ])
+        );
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn xcode_linker_response_expands_nested_files_in_order() {
+    let workspace = TempDir::new().unwrap();
+    let project = workspace.path().join("Project");
+    std::fs::create_dir_all(project.join("Flags")).unwrap();
+    std::fs::write(
+        project.join("Flags/outer.resp"),
+        "-lBefore @inner.resp -lBetween @inner.resp -lAfter",
+    )
+    .unwrap();
+    std::fs::write(
+        project.join("Flags/inner.resp"),
+        "-lWrongContainingDirectory",
+    )
+    .unwrap();
+    std::fs::write(
+        workspace.path().join("inner.resp"),
+        "-lWrongWorkspaceDirectory",
+    )
+    .unwrap();
+    std::fs::write(project.join("inner.resp"), "-lInner @deep.resp").unwrap();
+    std::fs::write(project.join("deep.resp"), "-lDeep").unwrap();
+    let result = eval_xcode_linker_response(workspace.path(), "@Flags/outer.resp").unwrap();
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&result).unwrap(),
+        serde_json::json!([
+            [
+                "-lBefore",
+                "-lInner",
+                "-lDeep",
+                "-lBetween",
+                "-lInner",
+                "-lDeep",
+                "-lAfter",
+            ],
+            [
+                "Project/Flags/outer.resp",
+                "Project/inner.resp",
+                "Project/deep.resp"
+            ],
+        ])
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn xcode_linker_response_rejects_missing_non_file_external_and_cyclic_paths() {
+    let workspace = TempDir::new().unwrap();
+    let project = workspace.path().join("Project");
+    std::fs::create_dir(&project).unwrap();
+    std::fs::create_dir(project.join("not-a-file")).unwrap();
+    std::fs::write(project.join("nested.resp"), "@second.resp").unwrap();
+    std::fs::write(project.join("second.resp"), "@alias.resp").unwrap();
+    std::os::unix::fs::symlink(project.join("nested.resp"), project.join("alias.resp")).unwrap();
+    std::fs::write(
+        project.join("filelist.resp"),
+        "-Xlinker -filelist -Xlinker objects.txt,Objects",
+    )
+    .unwrap();
+    for (setting, message) in [
+        ("@missing.resp", "Linker response file is missing"),
+        ("@not-a-file", "must be a readable regular file"),
+        ("@../../external.resp", "must be inside the workspace"),
+        ("@nested.resp", "Cyclic linker response file"),
+        (
+            "@filelist.resp",
+            "Linker response file lists are not supported",
+        ),
+    ] {
+        let error = eval_xcode_linker_response(workspace.path(), setting).unwrap_err();
+        assert!(error.contains("invalid_attr"), "{error}");
+        assert!(error.contains(message), "{error}");
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn xcode_linker_response_rejects_outside_symlink() {
+    let workspace = TempDir::new().unwrap();
+    let outside = TempDir::new().unwrap();
+    let project = workspace.path().join("Project");
+    std::fs::create_dir(&project).unwrap();
+    let external_response = outside.path().join("flags.resp");
+    std::fs::write(&external_response, "-FFrameworks").unwrap();
+    std::os::unix::fs::symlink(external_response, project.join("linker.resp")).unwrap();
+    let error = eval_xcode_linker_response(workspace.path(), "@linker.resp").unwrap_err();
+    assert!(error.contains("must be inside the workspace"), "{error}");
+}
+
 #[test]
 fn yaml_decode_reads_structured_values_without_echoing_invalid_input() {
     let source = r#"result = repr(yaml_decode("choice: ['item # literal', false] # comment"))"#;
@@ -695,15 +854,51 @@ result = repr(_swiftpm_registry_response({{"version": 1, "status": "found", "hea
 
 #[test]
 fn native_swift_locations_share_the_selected_evaluator_environment() {
-    let source = format!(
-        r#"{}
+    for (python, native_swift, usable, xcrun) in [
+        ("", "/selected/swift", true, "/selected/xcrun"),
+        (
+            "/selected/python3",
+            "/selected/swift",
+            true,
+            "/selected/xcrun",
+        ),
+        (
+            "/selected/python3",
+            "/selected/swift",
+            false,
+            "/selected/xcrun",
+        ),
+        (
+            "/selected/python3",
+            "/different/swift",
+            true,
+            "/selected/xcrun",
+        ),
+        ("/selected/python3", "/selected/swift", true, ""),
+    ] {
+        let usable = if usable { "True" } else { "False" };
+        let source = format!(
+            r#"{}
+def host_os():
+    return "macos"
 def host_env_snapshot(name, include_value = False):
     if not include_value or name == "HOME":
         fail("explicit environment must take precedence over analysis environment")
     return {{"state": {{"kind": "absent"}}, "value": None}}
 launches = []
-def host_command(argv, env = None, read_only_workspace = False, max_output_bytes = None, cwd = None):
-    if len(argv) != 5 or argv[:3] != ["/selected/swift", "-module-cache-path", private_path("module-cache")] or argv[3] != "-e" or cwd != private_path("native-observation") or not read_only_workspace or max_output_bytes != 2097152:
+def host_which_optional(name):
+    return {xcrun:?} if name == "xcrun" else {python:?}
+def host_command(argv, env = None, read_only_workspace = False, max_output_bytes = None, cwd = None, check = True):
+    if argv == ["/selected/xcrun", "--find", "swift"]:
+        if env != {{"HOME": "/evaluator/home"}} or read_only_workspace or max_output_bytes != 4096 or check:
+            fail("native interpreter discovery must preserve the selected environment")
+        return {native_swift:?}
+    if argv == [{python:?}, "-I", "-S", "-c", _SWIFTPM_DARWIN_CAPABILITY]:
+        if env != {{"HOME": "/evaluator/home"}} or not read_only_workspace or max_output_bytes != 4096 or check or cwd != private_path("native-observation"):
+            fail("optional interpreter must be checked in the same confined environment")
+        return "struo-darwin-observer-v1" if {usable} else ""
+    expected = [{python:?}, "-I", "-S", "-c", _SWIFTPM_DARWIN_OBSERVATION] if {python:?} and {native_swift:?} == "/selected/swift" and {usable} and {xcrun:?} else ["/selected/swift", "-module-cache-path", private_path("module-cache"), "-e", _SWIFTPM_NATIVE_OBSERVATION]
+    if argv != expected or cwd != private_path("native-observation") or not read_only_workspace or max_output_bytes != 2097152 or not check:
         fail("native location probe must be confined and bounded without a SwiftPM command")
     request = json_decode(env["STRUO_SWIFT_NATIVE_OBSERVATION_REQUEST"])
     if env["HOME"] != "/evaluator/home" or request["operation"] != "registry":
@@ -723,12 +918,75 @@ config = _swiftpm_registry_configuration_at("/workspace", context)
 again = _swiftpm_registry_configuration_at("/workspace", context)
 result = repr([context["environment"], config["native_locations"]["home"], [guard["name"] for guard in config["guards"] if guard["kind"] == "environment"], len(launches), [guard["read"]["path"] for guard in config["guards"] if guard["kind"] == "file"], again["native_locations"]["library"]])
 "#,
+            all_prelude_source()
+        );
+        assert_eq!(
+            eval_prelude_source_to_repr(source).unwrap(),
+            r#"[{"HOME": "/evaluator/home"}, "/foundation/home", ["XDG_CONFIG_HOME", "CFFIXED_USER_HOME", "SWIFTPM_MIRROR_CONFIG"], 2, ["foundation/library1/org.swift.swiftpm/configuration/mirrors.json", "foundation/library1/org.swift.swiftpm/configuration/registries.json", "workspace/.swiftpm/config", "workspace/.swiftpm/configuration/mirrors.json", "workspace/.swiftpm/configuration/registries.json", "foundation/library1/org.swift.swiftpm", "foundation/library1/org.swift.swiftpm/security/fingerprints", "foundation/library1/org.swift.swiftpm/security/signing-entities", "foundation/library1/org.swift.swiftpm/security/trusted-root-certs"], "/foundation/library2"]"#
+        );
+    }
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn native_configuration_directory_order_uses_canonical_unicode() {
+    let temporary = tempfile::tempdir().unwrap();
+    let root = temporary.path().canonicalize().unwrap();
+    for name in ["e\u{301}long", "f", "B", "A\u{30a}foo", "é", "Å"] {
+        std::fs::write(root.join(name), "").unwrap();
+    }
+    let program = eval_prelude_source_to_repr(format!(
+        "{}\nresult = _SWIFTPM_DARWIN_OBSERVATION\n",
+        include_str!("../../prelude/swift_package_darwin.star")
+    ))
+    .unwrap();
+    let output = std::process::Command::new("/usr/bin/python3")
+        .args(["-I", "-S", "-c", &program])
+        .env(
+            "STRUO_SWIFT_NATIVE_OBSERVATION_REQUEST",
+            serde_json::json!({"operation": "inspect", "files": [], "directories": [root]})
+                .to_string(),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    let capture: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let names = capture["directories"][root.to_str().unwrap()]["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["name"].as_str().unwrap())
+        .collect::<Vec<_>>();
+    assert_eq!(names, ["B", "f", "Å", "A\u{30a}foo", "é", "e\u{301}long"]);
+}
+
+#[test]
+fn native_swift_configuration_errors_are_not_optional_probe_failures() {
+    let source = format!(
+        r#"{}
+def host_os():
+    return "macos"
+def host_which_optional(name):
+    return "/selected/" + name
+def host_command(argv, env = None, read_only_workspace = False, max_output_bytes = None, cwd = None, check = True):
+    if argv == ["/selected/xcrun", "--find", "swift"]:
+        return "/selected/swift"
+    if argv == ["/selected/python3", "-I", "-S", "-c", _SWIFTPM_DARWIN_CAPABILITY]:
+        return "struo-darwin-observer-v1"
+    if argv != ["/selected/python3", "-I", "-S", "-c", _SWIFTPM_DARWIN_OBSERVATION] or not check:
+        fail("configuration errors must not invoke the fallback or become unchecked")
+    fail("genuinely invalid native configuration")
+result = _swiftpm_native_observation("/selected/swift", {{"HOME": "/evaluator/home"}}, {{"operation": "inspect", "files": [], "directories": []}})
+"#,
         all_prelude_source()
     );
-    assert_eq!(
-        eval_prelude_source_to_repr(source).unwrap(),
-        r#"[{"HOME": "/evaluator/home"}, "/foundation/home", ["XDG_CONFIG_HOME", "CFFIXED_USER_HOME", "SWIFTPM_MIRROR_CONFIG"], 2, ["foundation/library1/org.swift.swiftpm/configuration/mirrors.json", "foundation/library1/org.swift.swiftpm/configuration/registries.json", "workspace/.swiftpm/config", "workspace/.swiftpm/configuration/mirrors.json", "workspace/.swiftpm/configuration/registries.json", "foundation/library1/org.swift.swiftpm", "foundation/library1/org.swift.swiftpm/security/fingerprints", "foundation/library1/org.swift.swiftpm/security/signing-entities", "foundation/library1/org.swift.swiftpm/security/trusted-root-certs"], "/foundation/library2"]"#
-    );
+    assert!(eval_prelude_source_to_repr(source)
+        .unwrap_err()
+        .contains("genuinely invalid native configuration"));
 }
 
 #[test]
@@ -2680,6 +2938,266 @@ result = repr([app["deps"], app["attrs"].get("watch_applications") or []])
     }
 }
 
+fn shared_framework_sdk_project(without_list: bool) -> serde_json::Map<String, serde_json::Value> {
+    let app = "com.apple.product-type.application";
+    let framework = "com.apple.product-type.framework";
+    let mut objects = native_target("PHONE", "Phone", app, &["SHARED"], &[]);
+    objects.extend(native_target("WATCH", "Watch", app, &["SHARED"], &[]));
+    objects.extend(native_target("MIRROR", "WatchMirror", app, &[], &[]));
+    objects.extend(native_target(
+        "UNRELATED",
+        "UnrelatedWatchApp",
+        app,
+        &[],
+        &[],
+    ));
+    objects.extend(native_target("SHARED", "Shared", framework, &[], &[]));
+    objects.extend(native_target("SUPPORT", "Support", framework, &[], &[]));
+    objects.extend(native_target(
+        "VENDOR_SOURCE",
+        "Vendor",
+        framework,
+        &[],
+        &[],
+    ));
+    objects["PHONE_DEBUG"]["buildSettings"]["SDKROOT"] = "iphoneos".into();
+    objects["WATCH_DEBUG"]["buildSettings"]["SDKROOT"] = "watchos".into();
+    objects["MIRROR_DEBUG"]["buildSettings"]["SDKROOT"] = "watchos".into();
+    objects["UNRELATED_DEBUG"]["buildSettings"]["SDKROOT"] = "watchos".into();
+    for id in ["SHARED_DEBUG", "SUPPORT_DEBUG", "VENDOR_SOURCE_DEBUG"] {
+        let settings = &mut objects[id]["buildSettings"];
+        settings["SDKROOT"] = "auto".into();
+        settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=iphonesimulator*]"] = "PHONE_SDK".into();
+        settings["SWIFT_ACTIVE_COMPILATION_CONDITIONS[sdk=watchsimulator*]"] = "WATCH_SDK".into();
+    }
+    objects["SHARED_DEBUG"]["buildSettings"]["SUPPORTED_PLATFORMS"] =
+        serde_json::json!(["iphoneos", "iphonesimulator", "$(inherited)"]);
+    objects["SHARED_DEBUG"]["buildSettings"]["SUPPORTED_PLATFORMS[sdk=watchsimulator*]"] =
+        "$(inherited)".into();
+    let support = &mut objects["SUPPORT_DEBUG"]["buildSettings"];
+    support["SUPPORTED_PLATFORMS"] =
+        serde_json::json!(["iphoneos", "iphonesimulator", "$(WATCH_SDKS)"]);
+    support["WATCH_SDKS"] = serde_json::json!(["watchos", "watchsimulator"]);
+    objects.insert(
+        "PROJECT_CONFIGS".into(),
+        serde_json::json!({"isa": "XCConfigurationList", "buildConfigurations": ["PROJECT_DEBUG"]}),
+    );
+    objects.insert(
+        "PROJECT_DEBUG".into(),
+        serde_json::json!({
+            "isa": "XCBuildConfiguration",
+            "name": "Debug",
+            "buildSettings": {"SUPPORTED_PLATFORMS": "watchos watchsimulator"},
+        }),
+    );
+    objects["SHARED"]["buildPhases"] = serde_json::json!(["SHARED_SOURCES", "SHARED_LINK"]);
+    objects["SUPPORT"]["buildPhases"] = serde_json::json!(["SUPPORT_SOURCES", "SUPPORT_LINK"]);
+    objects.insert("SUPPORT_PRODUCT".into(), serde_json::json!({"isa": "PBXFileReference", "sourceTree": "BUILT_PRODUCTS_DIR", "path": "Support.framework"}));
+    objects.insert("VENDOR".into(), serde_json::json!({"isa": "PBXFileReference", "sourceTree": "SOURCE_ROOT", "path": "Vendor.xcframework"}));
+    for (phase, file) in [
+        ("SHARED_LINK", "SUPPORT_PRODUCT"),
+        ("SUPPORT_LINK", "VENDOR"),
+    ] {
+        let build_file = format!("{phase}_BUILD_FILE");
+        objects.insert(
+            phase.into(),
+            serde_json::json!({"isa": "PBXFrameworksBuildPhase", "files": [build_file]}),
+        );
+        objects.insert(
+            build_file,
+            serde_json::json!({"isa": "PBXBuildFile", "fileRef": file}),
+        );
+    }
+    if without_list {
+        for id in ["PROJECT_DEBUG", "SHARED_DEBUG", "SUPPORT_DEBUG"] {
+            objects[id]["buildSettings"]
+                .as_object_mut()
+                .unwrap()
+                .remove("SUPPORTED_PLATFORMS");
+        }
+        objects["SHARED_DEBUG"]["buildSettings"]
+            .as_object_mut()
+            .unwrap()
+            .remove("SUPPORTED_PLATFORMS[sdk=watchsimulator*]");
+    }
+    objects
+}
+
+#[test]
+fn xcode_shared_frameworks_follow_each_consumers_sdk() {
+    for (app_roots, consumers, products, reachable, without_list) in [
+        (
+            vec!["PHONE", "WATCH", "MIRROR"],
+            vec![
+                ("Phone", "ios"),
+                ("Watch", "watchos"),
+                ("WatchMirror", "watchos"),
+            ],
+            2,
+            2,
+            false,
+        ),
+        (vec!["PHONE"], vec![("Phone", "ios")], 1, 1, false),
+        (
+            vec!["PHONE", "UNRELATED"],
+            vec![("Phone", "ios")],
+            1,
+            1,
+            false,
+        ),
+        (
+            vec!["WATCH", "MIRROR"],
+            vec![("Watch", "watchos"), ("WatchMirror", "watchos")],
+            2,
+            1,
+            false,
+        ),
+        (
+            vec!["PHONE", "WATCH"],
+            vec![("Phone", "ios"), ("Watch", "watchos")],
+            2,
+            2,
+            true,
+        ),
+    ] {
+        let mut objects = shared_framework_sdk_project(without_list);
+        let roots: Vec<_> = app_roots
+            .into_iter()
+            .chain(["SHARED", "SUPPORT", "VENDOR_SOURCE"])
+            .collect();
+        let names: Vec<_> = consumers.iter().map(|&(name, _)| name).collect();
+        let chains: Vec<_> = consumers
+            .iter()
+            .map(|(_, platform)| {
+                let define = if *platform == "ios" {
+                    "PHONE_SDK"
+                } else {
+                    "WATCH_SDK"
+                };
+                serde_json::json!([
+                    platform,
+                    [define],
+                    platform,
+                    [define],
+                    format!("{platform}-simulator")
+                ])
+            })
+            .collect();
+        objects.insert(
+            "ROOT".into(),
+            serde_json::json!({"isa": "PBXProject", "targets": roots, "buildConfigurationList": "PROJECT_CONFIGS"}),
+        );
+        let pbxproj = serde_json::json!({"rootObject": "ROOT", "objects": objects}).to_string();
+        assert_eq!(
+            inspect_shared_framework_sdk_graph(&pbxproj, &names),
+            serde_json::json!([chains, products, products, reachable, reachable])
+        );
+    }
+}
+
+fn inspect_shared_framework_sdk_graph(pbxproj: &str, names: &[&str]) -> serde_json::Value {
+    let source = package_source(&format!(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_arch():
+    return "arm64"
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    if argv[-1].endswith("Vendor.xcframework/Info.plist"):
+        return _json_encode({{"AvailableLibraries": [
+            {{"SupportedPlatform": "ios", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64", "x86_64"], "LibraryIdentifier": "ios-simulator", "LibraryPath": "Vendor.framework"}},
+            {{"SupportedPlatform": "watchos", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64", "x86_64"], "LibraryIdentifier": "watchos-simulator", "LibraryPath": "Vendor.framework"}},
+        ]}})
+    if argv[0].endswith("find"):
+        return ""
+    return {pbxproj:?} if argv[0].endswith("plutil") else "/Developer/SDK"
+def _xcode_xcframework_provided_modules(spec):
+    return ["Vendor"]
+def host_file_exists(path):
+    return path.endswith(".swift") or path.endswith("Vendor.xcframework/Info.plist")
+def host_path_exists(path):
+    return False
+def host_file_read(path):
+    if path.endswith("/WatchMirror.swift"):
+        return "import Shared\n"
+    return "import Vendor\n" if path.endswith("/Support.swift") else ""
+ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "Example.xcodeproj"}}}}
+targets = {{spec["name"]: spec for spec in _xcode_workspace_resolver(ctx)["targets"]}}
+def dep_of_kind(spec, kind):
+    return [targets[ref[2:]] for ref in spec["deps"] if targets[ref[2:]]["kind"] == kind][0]
+def chain(consumer):
+    shared = dep_of_kind(targets[consumer], "apple_framework")
+    support = dep_of_kind(shared, "apple_framework")
+    vendor = dep_of_kind(support, "apple_xcframework_import")
+    if any([targets[ref[2:]]["kind"] == "apple_framework" for ref in support["deps"]]):
+        fail("The explicitly linked Vendor slice must take precedence over the same-named source import")
+    return [
+        shared["attrs"]["platform"],
+        shared["attrs"]["swift_defines"],
+        support["attrs"]["platform"],
+        support["attrs"]["swift_defines"],
+        _xcode_xcframework_selected_library(vendor)["LibraryIdentifier"],
+    ]
+consumers = {names:?}
+shared_refs = {{dep_of_kind(targets[consumer], "apple_framework")["name"]: True for consumer in consumers}}
+support_refs = {{dep_of_kind(targets[name], "apple_framework")["name"]: True for name in shared_refs}}
+result = repr([
+    [chain(consumer) for consumer in consumers],
+    len([t for t in targets.values() if t["attrs"].get("product_name") == "Shared"]),
+    len([t for t in targets.values() if t["attrs"].get("product_name") == "Support"]),
+    len(shared_refs),
+    len(support_refs),
+])
+        "#,
+    ));
+    let observed = eval_prelude_source_to_repr(source).unwrap();
+    serde_json::from_str(&observed).unwrap()
+}
+
+#[test]
+fn xcode_shared_framework_keeps_its_default_sdk() {
+    let mut objects = native_target(
+        "SHARED",
+        "Shared",
+        "com.apple.product-type.framework",
+        &[],
+        &[],
+    );
+    objects.insert(
+        "ROOT".into(),
+        serde_json::json!({"isa": "PBXProject", "targets": ["SHARED"]}),
+    );
+    for (supported, expected) in [
+        (
+            serde_json::json!("iphoneos iphonesimulator macosx"),
+            "macos",
+        ),
+        (
+            serde_json::json!(["iphoneos", "iphonesimulator", "macosx"]),
+            "ios",
+        ),
+    ] {
+        objects["SHARED_DEBUG"]["buildSettings"]["SUPPORTED_PLATFORMS"] = supported;
+        let pbxproj = serde_json::json!({"rootObject": "ROOT", "objects": objects}).to_string();
+        let source = package_source(&format!(
+            r#"
+def workspace_root():
+    return "/repo"
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    return {pbxproj:?} if argv[0].endswith("plutil") else "/Developer/SDK"
+def host_file_exists(path):
+    return path.endswith(".swift")
+ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "Example.xcodeproj"}}}}
+result = repr([[spec["name"], spec["attrs"]["platform"]] for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["kind"] == "apple_framework"])
+"#,
+        ));
+        assert_eq!(
+            eval_prelude_source_to_repr(source).unwrap(),
+            format!(r#"[["Shared", "{expected}"]]"#),
+        );
+    }
+}
+
 fn quoted_swift_flag_project() -> String {
     let kind = "com.apple.product-type.application";
     let mut objects = native_target("APP", "ReproApp", kind, &[], &[]);
@@ -3812,6 +4330,73 @@ fn framework_exports_a_linked_archive_that_declares_its_import_after_another_mod
 }
 
 #[test]
+fn swift_framework_imports_survive_long_unicode_block_comments() {
+    let comment = format!(
+        "/* café 🦉 {}\n/*/ nested 🐢 */\npublic import VendorUI\n*/",
+        "é🦉".repeat(4096)
+    );
+    let modulemap = "module VendorUI {}";
+    for (import, expected) in [
+        ("public import VendorUI", r#"["apple_xcframework_import"]"#),
+        ("import VendorUI", r#"["apple_xcframework_import"]"#),
+        ("private import VendorUI", "[]"),
+    ] {
+        let source = format!(
+            "let 🐢 = \"/* not a comment */\"\n{comment}\nlet note = #\"\"\"\npublic import VendorUI\n\"\"\"#\n{import}"
+        );
+        assert_eq!(
+            test_configuration_project(None, true, Some((modulemap, &source))),
+            expected,
+            "{import}"
+        );
+    }
+}
+
+#[test]
+fn swift_framework_imports_survive_long_unicode_strings() {
+    let prefix = format!(
+        r##"let hint = #"""
+{}
+public import VendorUI
+\#("🦉")
+"""#
+let pattern = /é+/
+"##,
+        "é🦉".repeat(4096)
+    );
+    for (import, expected) in [
+        (
+            "public import VendorUI // 🐢",
+            r#"["apple_xcframework_import"]"#,
+        ),
+        ("private import VendorUI // 🐢", "[]"),
+    ] {
+        let source = format!("{prefix}{import}");
+        assert_eq!(
+            test_configuration_project(None, true, Some(("module VendorUI {}", &source))),
+            expected,
+            "{import}"
+        );
+    }
+}
+
+#[test]
+fn swift_framework_imports_survive_multibyte_module_names() {
+    let source = package_source(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_file_exists(path):
+    return path == "/repo/Source.swift"
+def host_file_read(path):
+    return '/* 🦉 */ public import Café // 🐢\n@_exported import 子猫'
+result = "\n".join(_xcode_swift_imports(["Source.swift"], public_only = True))
+"#,
+    );
+    assert_eq!(eval_prelude_source_to_repr(source).unwrap(), "Café\n子猫");
+}
+
+#[test]
 fn scheme_configuration_keeps_the_declared_swift_module_instead_of_its_namesake() {
     let mut objects = serde_json::Map::new();
     objects.insert("ROOT".into(), serde_json::json!({"isa": "PBXProject", "buildConfigurationList": "CONFIGS", "targets": ["KIT", "MODELS", "SHADOW", "TESTS"], "mainGroup": "GROUP"}));
@@ -3876,6 +4461,108 @@ result = repr([[spec["deps"], spec["attrs"].get("exported_deps")] for spec in gr
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
         r#"[[["./ModelsTarget"], ["./ModelsTarget"]]]"#
+    );
+}
+
+#[test]
+fn xcode_linked_xcframework_displaces_only_the_consumers_inferred_package_module() {
+    let framework = "com.apple.product-type.framework";
+    let mut objects = native_target("LINKED", "Linked", framework, &[], &[]);
+    objects.extend(native_target("NEIGHBOR", "Neighbor", framework, &[], &[]));
+    objects.extend(serde_json::Map::from_iter([
+        ("ROOT".into(), serde_json::json!({"isa": "PBXProject", "buildConfigurationList": "CONFIGS", "targets": ["LINKED", "NEIGHBOR"], "mainGroup": "GROUP", "packageReferences": ["PACKAGE"]})),
+        ("CONFIGS".into(), serde_json::json!({"isa": "XCConfigurationList", "buildConfigurations": ["DEBUG"], "defaultConfigurationName": "Debug"})),
+        ("DEBUG".into(), serde_json::json!({"isa": "XCBuildConfiguration", "name": "Debug", "buildSettings": {"SDKROOT": "macosx"}})),
+        ("GROUP".into(), serde_json::json!({"isa": "PBXGroup", "sourceTree": "<group>", "children": ["LINKED_FILE", "NEIGHBOR_FILE", "BINARY"]})),
+        ("PACKAGE".into(), serde_json::json!({"isa": "XCLocalSwiftPackageReference", "relativePath": "Package"})),
+        ("BINARY".into(), serde_json::json!({"isa": "PBXFileReference", "sourceTree": "<group>", "path": "Shared.xcframework"})),
+        ("BINARY_FILE".into(), serde_json::json!({"isa": "PBXBuildFile", "fileRef": "BINARY"})),
+        ("LINK".into(), serde_json::json!({"isa": "PBXFrameworksBuildPhase", "files": ["BINARY_FILE"]})),
+        ("COPY".into(), serde_json::json!({"isa": "PBXCopyFilesBuildPhase", "files": ["BINARY_FILE"]})),
+    ]));
+    objects["LINKED"]["buildPhases"] = serde_json::json!(["LINKED_SOURCES", "LINK"]);
+    objects["NEIGHBOR"]["buildPhases"] = serde_json::json!(["NEIGHBOR_SOURCES", "COPY"]);
+    let pbxproj = serde_json::json!({"rootObject": "ROOT", "objects": objects}).to_string();
+    let source = package_source(&format!(
+        r#"
+def workspace_root():
+    return "/repo"
+slice = {{"library": "", "deferred": False}}
+def host_arch():
+    return "arm64"
+def host_which(name):
+    return name
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    if slice["deferred"]:
+        fail("deferred graph callbacks cannot run host processes: " + repr(argv))
+    if argv[-1].endswith(".xcframework/Info.plist"):
+        return _json_encode({{"AvailableLibraries": [{{"SupportedPlatform": "macos", "SupportedArchitectures": ["arm64"], "LibraryIdentifier": "macos", "LibraryPath": slice["library"], "HeadersPath": "Headers"}}]}})
+    if argv[0] == "find":
+        return "/repo/Shared.xcframework/macos/Headers/module.modulemap"
+    if argv[-1] == "--version":
+        return "Swift version 6.2"
+    return {pbxproj:?}
+def _resolve_swiftc(*args):
+    return {{"swiftc_path": "swiftc", "identity": "swift", "env": {{}}}}
+def _swiftpm_native_context(*args):
+    return {{"environment": {{}}}}
+def _swiftpm_registry_configuration_at(*args):
+    return {{}}
+def _xcode_scheme_paths(ctx):
+    return []
+def host_file_exists(path):
+    return any([path.endswith(suffix) for suffix in [".swift", ".modulemap", ".a", ".dylib", "Shared.framework/Shared", "Shared.xcframework/Info.plist"]])
+def host_path_exists(path):
+    return path == "/repo/Shared.xcframework/macos" or host_file_exists(path)
+def host_file_sha256(path):
+    return "a" * 64
+def host_file_read(path):
+    if path.endswith(".modulemap"):
+        return "framework module Shared {{}}"
+    if path.endswith("Linked.swift"):
+        return "public import Shared\n"
+    if path.endswith("Neighbor.swift"):
+        return "public import Shared\npublic import LocalShared\n"
+    return ""
+def walk_workspace_files(path):
+    return ["Package/Sources/Shared/Shared.swift", "Package/Sources/LocalShared/LocalShared.swift"]
+def resolve(module, library):
+    slice["library"] = library
+    slice["deferred"] = False
+    label = {{"package": "", "id": "xcode", "name": "xcode"}}
+    seed = _xcode_workspace_resolver({{"label": label, "attr": {{"project": "Example.xcodeproj"}}}})
+    request = [request for request in seed["deferred"] if request["implementation"] == "xcode_package_workspace_selected"][0]
+    state = request["args"]
+    pin = {{"identity": "package", "path": "Package", "manifest": {{"name": "Package", "targets": [{{"name": module, "type": "regular"}}]}}}}
+    selection = {{"status": "resolved", "pins": [pin], "traits": {{"package": []}}, "sources": {{_swiftpm_source_key(pin): {{"local": True, "path": "Package"}}}}}}
+    selected = xcode_package_workspace_selected({{"label": label, "args": state, "inputs": {{state["selection_name"]: [{{"files": {{"selection.json": _json_encode(selection)}}}}]}}}})
+    slice["deferred"] = True
+    expanded = xcode_package_workspace_lower({{"label": label, "args": selected["deferred"][0]["args"]}})
+    specs = {{"./" + spec["name"]: spec for spec in seed["targets"] + expanded["targets"]}}
+    def deps(name, field):
+        spec = specs["./" + name]
+        refs = spec["deps"] if field == "deps" else spec["attrs"].get(field) or []
+        return sorted([specs[ref]["attrs"].get("module_name") if specs[ref]["kind"] == "apple_library" else specs[ref]["kind"] for ref in refs])
+    return [deps(name, field) for name in ["Linked", "Neighbor"] for field in ["deps", "exported_deps"]] + [
+        sorted(specs["./" + state["catalog"]]["deps"]),
+        sorted([spec["attrs"]["module_name"] for spec in expanded["targets"] if spec["kind"] == "apple_library"]),
+    ]
+result = repr([resolve(module, library) for module, library in [
+    ("Shared", "Shared.framework"),
+    ("Shared", "libShared.a"),
+    ("Shared", "libShared.dylib"),
+    ("LocalShared", "libShared.dylib"),
+]])
+"#
+    ));
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        concat!(
+            r#"[[["apple_xcframework_import"], ["apple_xcframework_import"], ["Shared", "apple_xcframework_import"], ["Shared", "apple_xcframework_import"], ["./Linked", "./Neighbor"], ["Shared", "Shared"]], "#,
+            r#"[["apple_xcframework_import"], ["apple_xcframework_import"], ["Shared", "apple_xcframework_import"], ["Shared", "apple_xcframework_import"], ["./Linked", "./Neighbor"], ["Shared", "Shared"]], "#,
+            r#"[["Shared", "apple_xcframework_import"], ["Shared", "apple_xcframework_import"], ["Shared", "apple_xcframework_import"], ["Shared", "apple_xcframework_import"], ["./Linked", "./Neighbor"], ["Shared", "Shared"]], "#,
+            r#"[["apple_xcframework_import"], ["apple_xcframework_import"], ["LocalShared", "apple_xcframework_import"], ["LocalShared", "apple_xcframework_import"], ["./Linked", "./Neighbor"], ["LocalShared", "LocalShared"]]]"#
+        ),
     );
 }
 

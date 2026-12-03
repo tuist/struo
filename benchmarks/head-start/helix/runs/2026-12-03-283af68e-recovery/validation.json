@@ -1,0 +1,9 @@
+{
+  "all_builds_successful": true,
+  "paired_version_help": true,
+  "baseline_semantic_changes": 5,
+  "recovered_semantic_changes": 5,
+  "both_semantic_reverts": 5,
+  "sources_restored": true,
+  "snapshot_bytes": 2258670263
+}

@@ -255,6 +255,7 @@ fn confined_native_manifest_evaluation_preserves_struo_selection() {
 
 #[cfg(target_os = "macos")]
 #[test]
+#[allow(clippy::too_many_lines)]
 fn native_manifest_uses_private_configuration_and_stays_fresh() {
     let base = std::env::current_dir().unwrap().canonicalize().unwrap();
     let root = tempfile::tempdir_in(&base).unwrap();
@@ -272,14 +273,47 @@ fn native_manifest_uses_private_configuration_and_stays_fresh() {
     assert!(sdk.status.success());
     let sdk = String::from_utf8(sdk.stdout).unwrap();
     std::fs::write(home.path().join(".netrc"), "credential sentinel").unwrap();
+    let bin = home.path().join("bin");
+    std::fs::create_dir(&bin).unwrap();
+    let python = bin.join("python3");
+    let path = std::env::join_paths(
+        std::iter::once(bin).chain(std::env::split_paths(&std::env::var_os("PATH").unwrap())),
+    )
+    .unwrap();
     std::fs::write(root.path().join("struo.toml"), format!(
         "[[target]]\nname = \"manifest\"\nkind = \"swift_package_metadata\"\nsrcs = [\"Package.swift\"]\n[target.attrs]\noperation = \"manifest\"\nsource = \".\"\nsource_inputs = [\"Package.swift\"]\nswift = {:?}\ntoolchain_identity = \"native-fixture-v1\"\nenvironment = {{ HOME = {:?}, CFFIXED_USER_HOME = {:?}, SDKROOT = {:?} }}\n",
         swift.trim(), home.path().to_str().unwrap(), home.path().to_str().unwrap(), sdk.trim(),
     )).unwrap();
-    for (index, name) in ["Library", "Renamed", "Restored", "Edited", "invalid"]
-        .iter()
-        .enumerate()
+    for (index, name) in [
+        "Library",
+        "Renamed",
+        "Restored",
+        "Edited",
+        "invalid",
+        "invalid configuration",
+    ]
+    .iter()
+    .enumerate()
     {
+        std::fs::write(
+            &python,
+            if index % 2 == 0 {
+                "#!/bin/sh\nprintf 'unusable Python shim\\n' >&2\nexit 1\n"
+            } else {
+                "#!/bin/sh\nexec /usr/bin/python3 \"$@\"\n"
+            },
+        )
+        .unwrap();
+        std::fs::set_permissions(&python, std::fs::Permissions::from_mode(0o755)).unwrap();
+        if *name == "invalid configuration" {
+            let configuration = root.path().join(".swiftpm/configuration");
+            std::fs::create_dir_all(&configuration).unwrap();
+            std::os::unix::fs::symlink(
+                home.path().join(".netrc"),
+                configuration.join("mirrors.json"),
+            )
+            .unwrap();
+        }
         std::fs::write(home.path().join("package-name"), name).unwrap();
         let name_expression = if index < 3 {
             format!(
@@ -310,6 +344,7 @@ fn native_manifest_uses_private_configuration_and_stays_fresh() {
         let output = Command::new(env!("CARGO_BIN_EXE_struo"))
             .current_dir(root.path())
             .args(["--format", "json", "build", "manifest"])
+            .env("PATH", &path)
             .env("HOME", home.path())
             .env("CFFIXED_USER_HOME", home.path())
             .env("STRUO_CHANGE_TRACKER", "0")
@@ -323,11 +358,15 @@ fn native_manifest_uses_private_configuration_and_stays_fresh() {
         );
         assert_eq!(
             output.status.success(),
-            *name != "invalid",
+            index < 4,
             "{}",
             String::from_utf8_lossy(&output.stderr)
         );
-        if *name != "invalid" {
+        if *name == "invalid configuration" {
+            assert!(String::from_utf8_lossy(&output.stderr)
+                .contains("native configuration aliases are unsupported"));
+        }
+        if index < 4 {
             let metadata: serde_json::Value = serde_json::from_slice(
                 &std::fs::read(outputs.join("manifest/manifest.json")).unwrap(),
             )

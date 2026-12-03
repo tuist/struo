@@ -339,6 +339,28 @@ can omit a redundant `-framework` option when the first framework search
 directory names the exact archive already supplied by a typed dependency.
 If another linker option can change the lookup, Struo leaves the flags intact.
 
+Imported dynamic frameworks may carry the resolver-owned
+`_xcode_linker_response` map of string lists. It preserves ordered `flags`,
+`prefix` and `suffix` options, with a single `working_directory` entry naming
+the native project source root relative to the workspace. Outer response paths
+are already workspace-relative; nested includes resolve from that same native
+working directory, not the containing response file. Expansion uses Swift's
+response tokenizer, rejects cycles and paths outside the workspace, and tracks
+every included file as an action input. Relative archive, object, search-directory
+and file-bearing linker operands inside responses also use the native project
+working directory; runtime install names such as `@loader_path` stay unchanged.
+Response-derived `-filelist` options are rejected because their listed object
+inputs are not tracked; pass archive and object paths explicitly instead.
+This field is not an authored linker override and cannot replace Struo's managed
+Swift output paths.
+
+Imported applications retain combined Swift compilation and linking when
+response arguments include driver options outside the supported split contract.
+This preserves compiler effects such as sanitizer instrumentation rather than
+silently applying them only while linking. The split contract forwards profile
+generation and coverage mapping to compilation, while linker-only response edits
+can reuse compilation.
+
 Apple bundle target kinds preserve embedded framework trees, including versioned
 macOS frameworks. Framework signing declares the complete signed tree as its
 output instead of assuming where the signature lives. macOS applications expose
@@ -453,10 +475,15 @@ optimization and debug information, not the build-script executable's profile.
 ## Gradle dependency graphs
 
 [`gradle_workspace`](/reference/prelude/gradle_workspace) discovers the main
-`compileJava` target of a supported single-project Java-library build. Native
-build scripts, settings, properties, catalogs, locks, verification metadata and
-Java sources are captured for the uncached declaration producer. The deferred
-continuation publishes `compileJava` and its `compileClasspath` promise;
+`compileJava` target of a supported single-project Java build. Struo evaluates
+bounded Groovy and Kotlin DSL declarations directly, without invoking Gradle or
+Java to load the graph. Native build scripts, settings, properties, catalogs,
+locks and verification metadata are tracked as configuration text. Sources and
+resources are inventoried separately as bytes. Gradle discovery defers to
+explicit `react_native_android_application` targets whose `srcs` cover a build
+script after subtracting `exclude_srcs`, without suppressing discovery of
+excluded or unrelated projects. The resolver publishes
+`compileJava` and its `compileClasspath` promise;
 [`gradle_java_compile`](/reference/prelude/gradle_java_compile) invokes `javac`
 directly once that classpath settles. Runtime-only dependencies do not block
 compilation. The result is a deterministic classes-only archive, not the
@@ -470,13 +497,15 @@ dependency configuration needs no verification file; any activating external
 requirement still requires native artifact trust. Custom task actions,
 annotation processors, modular sources, compiler argument providers, forked or
 different compilers and custom source paths fail explicitly. Generated sources
-must be modeled as graph actions instead. Java sources must be captured UTF-8
-files; non-UTF-8 sources fail rather than producing an incomplete source set.
+must be modeled as graph actions instead. Non-UTF-8 source membership is
+preserved, with interpretation left to the native compiler.
 Native Java compilation rejects selected AARs instead of extracting their
 nested classes. Explicit Android graphs retain their separate AAR support.
-This does not establish complete
-executable-input authority: native evaluation stays uncached, affected queries
-fail closed, and native-derived lock publication remains unsupported.
+Kotlin and Android plugins, mixed supported/unsupported plugins, multiproject
+builds and unsupported executed configuration report structured diagnostics
+instead of returning partial Java graphs or falling back to Gradle. Kotlin DSL
+support does not include Kotlin's general static name/type validation.
+Script-derived lock publication remains unsupported.
 
 [`gradle_dependencies`](/reference/prelude/gradle_dependencies) imports native
 lock state or selects dependencies in Starlark from declared or acquired Maven
@@ -989,6 +1018,15 @@ discovery.
   restored before use rather than assumed to be materialized. Outputs that
   another action in the target may rewrite retain the completion barrier, as
   do targets with deferred action expansion.
+- `action_completion_outputs`: optional provider field listing declared output
+  paths that consumers may use as soon as their producing action completes,
+  without waiting for sibling actions in the same target. Consumers must opt in
+  with `accepts_ready_dependencies` and declare each generated input. Only
+  non-intermediate command and file-write actions qualify. Paths overlapping
+  another action's outputs, argument files, writes or cleanup retain the target
+  completion barrier. Deferred action expansion excludes this optimization.
+  Cache hits restore outputs before releasing consumers; a later producer
+  failure still fails the build. This field does not change action identity.
 - `capabilities`: command surfaces this target kind supports, such as
   `build`, `lint`, `run`, `test`, or `metadata`.
 - `tools`: `tool(...)` declarations for workspace tools the implementation
@@ -1131,7 +1169,9 @@ native = native_project(
   take priority. The default is `[]`, preserving ordinary workspace discovery.
 - `claimed_by` lists target kinds that already describe the project. A target
   of one of these kinds whose sources or resolver inputs cover the first marker
-  suppresses the discovered seed. A native seed in the same package can make
+  suppresses the discovered seed. Source coverage subtracts the target's
+  `exclude_srcs` patterns; an explicit `resolver_inputs` match still claims the
+  marker independently. A native seed in the same package can make
   this claim regardless of discovery order. Only seeds that survive selection
   claim other seeds, and cyclic claims are rejected. Authored targets whose kind
   has a resolver claim covered markers without being listed.
@@ -1331,8 +1371,16 @@ lock bytes. `mix_hex_source` verifies and extracts pinned packages;
 `mix_hex_metadata` acquires signed candidate records; `mix_source_metadata`
 evaluates source manifests and can acquire a resolver-owned immutable Git source;
 and `mix_resolved_dependencies` aggregates the
-settled closure with a lock proposal. Metadata acquisition and native manifest
-evaluation do not choose versions. Builds do not apply source edits. Legacy Hex
+settled closure with a lock proposal. Source manifest evaluation uses Struo's
+owned Mix project DSL on BEAM, not native Mix graph APIs. Native project
+discovery uses the same owned evaluator. Supported executable Elixir retains
+helper-module and environment semantics; unsupported Mix APIs fail without a
+native fallback. Selected native Mix module names are reserved against source
+compilation and overrides. Lockfiles must contain literal maps. Metadata
+acquisition and manifest evaluation do not choose versions. This is not a
+tamper-proof execution boundary: immutable runtime/input closure and stronger
+private result transport remain incomplete, and metadata actions stay
+uncached. Builds do not apply source edits. Legacy Hex
 pins request authenticated outer checksums before acquisition. Git reference
 selection and lock-option matching belong to the prelude. Matching native pins
 need no reference refresh; missing pins use retained advertised references,
@@ -1340,12 +1388,20 @@ including peeled annotated tags, followed by immutable commit acquisition.
 The generated source target exposes `mix_metadata` and `mix_source` providers;
 its compile target depends on that source and its direct compiled dependencies.
 Mix and Rebar manifests are evaluated privately without resolving their children.
+Mix project configuration compares regex patterns and options, not the runtime's
+compiled regex representation. Distinct regex values with the same pattern and
+options in one configuration are rejected. Manually assembled or modified regex
+structs and regex dependency requirements are unsupported.
 Generated source metadata targets carry `_mix_source_app` and
 `_mix_source_manager` for both local and acquired sources, including Rebar-only
 path dependencies. Both native and projected evaluations use this identity.
 Resolver-owned `_mix_repository_root` keeps the acquired repository separate from
 `_mix_source_root`, the project subdirectory. Mix and Rebar compilation stage and
 digest the full repository tree while running from the project subdirectory.
+Checkout-owned Rebar dependencies evaluate configuration in their native
+directory and capture the resulting source tree with the sanitized configuration,
+including config-generated files. Acquired immutable sources evaluate
+configuration in their private stage. Both compile from staged sources.
 Generated `mix_source_metadata` targets carry `_mix_git_submodules = true` for
 native declarations requesting recursive submodules. Acquisition preserves
 each nested gitlink revision, and native locks retain `submodules: true`.
@@ -2576,7 +2632,7 @@ separate update workflow.
   rather than one slot per source edit.
   `files` maps canonical relative paths to UTF-8 contents, with at most 4096 files
   and 16 MiB of combined names and contents. Before a cache miss launches, these
-  files are materialized under a private temporary root. Only explicitly supplied
+  files are materialized under a private temporary root. Command arguments and explicitly supplied
   environment values replace `{{struo.command_files}}` with that root; `HOME` is
   not changed implicitly. Names and contents select the cached answer, not the
   random root. Setup errors prevent launch, and cleanup follows supervised process

@@ -1,0 +1,1 @@
+rootProject.name = "owned-kotlin"

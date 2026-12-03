@@ -1,3 +1,27 @@
+def _xcode_package_linked_modules(native):
+    specs = None
+    provided = {}
+    for edge in native["package_edges"]:
+        linked = edge.pop("linked_xcframeworks", [])
+        source_imports = edge.pop("source_imports", [])
+        candidates = {module: True for module in source_imports if module in edge["imports"]}
+        if not candidates:
+            continue
+        if specs == None:
+            specs = {spec["name"]: spec for spec in native["targets"]}
+        consumer = specs[edge["name"]]
+        matched = {}
+        for name in linked:
+            if "./" + name not in consumer["deps"] or specs[name]["kind"] != "apple_xcframework_import":
+                continue
+            if name not in provided:
+                provided[name] = _xcode_xcframework_provided_modules(specs[name], require_link_input = True)
+            for module in provided[name]:
+                if module in candidates:
+                    matched[module] = True
+        if matched:
+            edge["provided_modules"] = sorted(matched)
+
 def _xcode_package_workspace_seed(ctx, entry_path, projects, native):
     roots = []
     for project in projects:
@@ -10,6 +34,7 @@ def _xcode_package_workspace_seed(ctx, entry_path, projects, native):
     wanted = sorted({product["name"]: True for edge in native["package_edges"] for product in edge["products"] if not product.get("package_identity")})
     if not roots and not wanted:
         return {key: native[key] for key in ["targets", "roots", "attrs"]}
+    _xcode_package_linked_modules(native)
     attrs = ctx["attr"]
     compiler = _resolve_swiftc("macos", attrs.get("sdk_variant") or "simulator", attrs.get("xcode_developer_dir") or "")
     swift = _swiftpm_swift_executable(attrs.get("swift") or "swift", attrs.get("xcode_developer_dir") or "", compiler["swiftc_path"])
@@ -149,7 +174,7 @@ def xcode_package_workspace_lower(ctx):
             module_aliases = _swiftpm_module_alias_plan(packages, selection["traits"], settings["platform"]),
             host_module_aliases = _swiftpm_module_alias_plan(packages, selection["traits"], "macos"),
         )
-        modules_by_ref = {"./" + spec["name"]: _apple_swift_module_name(spec["attrs"]["module_name"]) for spec in graph["specs"] if spec["attrs"].get("module_name")}
+        package_by_ref = {"./" + spec["name"]: spec for spec in graph["specs"]}
         for edge in state["native"]["package_edges"]:
             if edge["scope"] != scope:
                 continue
@@ -165,17 +190,27 @@ def xcode_package_workspace_lower(ctx):
             declared_modules = {}
             if spec["kind"] == "apple_framework":
                 for ref in product_refs:
-                    module = modules_by_ref.get(ref)
+                    module = _apple_swift_module_name((package_by_ref.get(ref) or {}).get("attrs", {}).get("module_name") or "")
                     if module and module in (edge.get("public_imports") or []):
                         declared_modules[module] = True
                         fallback = (edge.get("public_name_fallbacks") or {}).get(module)
                         spec["deps"] = [dep for dep in spec["deps"] if dep != fallback]
                         spec["attrs"]["exported_deps"] = _unique((spec["attrs"].get("exported_deps") or []) + [ref])
+            provided_modules = edge.get("provided_modules") or []
             for module in edge["imports"]:
                 if module in declared_modules:
                     continue
                 deps = graph["modules"].get(module) or graph["products"].get(module) or []
                 refs = ["./" + name for name in (deps if type(deps) == "list" else [deps])]
+                # Keep imports as settlement demand. Only the inferred source
+                # dependency can be displaced by the selected linked slice.
+                if module in provided_modules:
+                    inferred_refs = []
+                    for ref in refs:
+                        package_spec = package_by_ref.get(ref) or {}
+                        if package_spec.get("kind") not in ["apple_library", "apple_framework"] or _apple_swift_module_name(package_spec["attrs"].get("module_name") or "") != module:
+                            inferred_refs.append(ref)
+                    refs = inferred_refs
                 spec["deps"] = _unique(spec["deps"] + refs)
                 if spec["kind"] == "apple_framework" and module in (edge.get("public_imports") or []):
                     spec["attrs"]["exported_deps"] = _unique((spec["attrs"].get("exported_deps") or []) + refs)

@@ -38,6 +38,26 @@ pub struct ResolutionRecord {
     pub observations: crate::analysis::AnalysisObservations,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub loading: Option<crate::LoadingInputs>,
+    /// Resolver-owned build plans, keyed by the canonical resolver ID.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub bare_builds: BTreeMap<String, BareBuild>,
+}
+
+/// Execution declarations for a selected resolver in a targetless build.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BareBuild {
+    pub roots: Vec<String>,
+    #[serde(default)]
+    pub variants: BTreeMap<String, BareBuildVariant>,
+}
+
+/// Attribute changes and ordering prerequisites without new provider edges.
+#[derive(Debug, Clone, serde::Deserialize, serde::Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct BareBuildVariant {
+    pub attrs: BTreeMap<String, AttrValue>,
+    pub after: Vec<String>,
 }
 
 /// The workspace files one resolver was given, and the patterns that selected
@@ -111,6 +131,7 @@ struct ResolvedTargetSet {
     attrs: BTreeMap<String, AttrValue>,
     #[serde(default)]
     deferred: Vec<crate::deferred_graph::DeferredGraph>,
+    bare_build: Option<BareBuild>,
 }
 
 #[derive(Debug, Deserialize)]
@@ -130,6 +151,7 @@ pub(crate) struct ResolvedTargetSpec {
     pub(crate) attrs: BTreeMap<String, AttrValue>,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn expand_workspace_targets(
     root: &Path,
     targets: Vec<Target>,
@@ -138,6 +160,7 @@ pub(crate) fn expand_workspace_targets(
     options: &crate::analysis::AnalysisOptions,
     configuration: &crate::BuildConfiguration,
     loading: Option<crate::LoadingInputs>,
+    engine: Option<&AnalysisEngine>,
 ) -> Result<ExpandedWorkspaceTargets> {
     if let Some(loading) = &loading {
         loading.validate_current()?;
@@ -185,6 +208,7 @@ pub(crate) fn expand_workspace_targets(
         configuration,
         record.loading.as_mut(),
         &mut record.observations,
+        engine,
         |resolve| {
             Ok(expand_resolver_targets(
                 root,
@@ -229,6 +253,7 @@ where
     let mut ids = targets.iter().map(Target::id).collect::<BTreeSet<_>>();
     let mut diagnostics = BTreeMap::<String, Vec<crate::Diagnostic>>::new();
     let mut deferred = BTreeMap::new();
+    let mut bare_builds = BTreeMap::new();
     let mut loaded_on_demand = BTreeSet::new();
     let mut fallbacks = FallbackTargets::default();
     let mut index = 0;
@@ -281,31 +306,23 @@ where
                 attrs,
                 owner_srcs,
                 deferred: requests,
+                bare_build,
             } = parse_resolver_output(&target.id(), raw)?;
             let (promised, expansions) = crate::deferred_graph::lower(&target, requests, schemas)?;
-            if specs.len() + promised.len() > MAX_EXPANDED_TARGETS.saturating_sub(targets.len()) {
-                return Err(resolution_error(
-                    &target.id(),
-                    format!(
-                        "resolver expansion exceeds the workspace limit of {MAX_EXPANDED_TARGETS} targets"
-                    ),
-                ));
-            }
+            admit_resolver_expansion(&target, specs.len(), &promised, targets.len(), &mut ids)?;
             let emitted_names = specs
                 .iter()
                 .map(|spec| spec.name.clone())
                 .chain(promised.iter().map(|target| target.name.clone()))
                 .collect::<BTreeSet<_>>();
             let mut emitted = resolve_emitted_targets(&target, specs, &mut ids)?;
-            deferred.extend(expansions);
-            for emitted in &promised {
-                if !ids.insert(emitted.id()) {
-                    return Err(resolution_error(
-                        &target.id(),
-                        format!("resolver emitted duplicate target `{}`", emitted.id()),
-                    ));
-                }
+            if let Some(plan) = bare_build {
+                bare_builds.insert(
+                    target.id(),
+                    lower_bare_build(&target, &emitted, schemas, plan)?,
+                );
             }
+            deferred.extend(expansions);
             emitted.extend(promised);
             fallbacks.collect(&target, fallback_targets, &ids, &deferred_seeds, schemas)?;
             let roots = roots.unwrap_or_else(|| emitted_names.iter().cloned().collect());
@@ -324,8 +341,95 @@ where
         targets,
         diagnostics,
         deferred,
-        record: ResolutionRecord::default(),
+        record: ResolutionRecord {
+            bare_builds,
+            ..ResolutionRecord::default()
+        },
     })
+}
+
+fn admit_resolver_expansion(
+    owner: &Target,
+    declared_count: usize,
+    promised: &[Target],
+    existing_count: usize,
+    ids: &mut BTreeSet<String>,
+) -> Result<()> {
+    if declared_count + promised.len() > MAX_EXPANDED_TARGETS.saturating_sub(existing_count) {
+        return Err(resolution_error(
+            &owner.id(),
+            format!(
+                "resolver expansion exceeds the workspace limit of {MAX_EXPANDED_TARGETS} targets"
+            ),
+        ));
+    }
+    for target in promised {
+        if !ids.insert(target.id()) {
+            return Err(resolution_error(
+                &owner.id(),
+                format!("resolver emitted duplicate target `{}`", target.id()),
+            ));
+        }
+    }
+    Ok(())
+}
+
+fn lower_bare_build(
+    owner: &Target,
+    emitted: &[Target],
+    schemas: &[TargetKindSchema],
+    plan: BareBuild,
+) -> Result<BareBuild> {
+    let builders = emitted
+        .iter()
+        .filter(|target| {
+            schemas.iter().any(|schema| {
+                schema.kind == target.kind
+                    && schema.capabilities.iter().any(|cap| cap.name == "build")
+            })
+        })
+        .map(|target| (target.name.as_str(), target))
+        .collect::<BTreeMap<_, _>>();
+    let builder = |name: &str| {
+        builders.get(name).copied().ok_or_else(|| {
+            resolution_error(
+                &owner.id(),
+                format!(
+                    "bare build target `{name}` must be a build target emitted by this resolver"
+                ),
+            )
+        })
+    };
+    let roots = plan
+        .roots
+        .iter()
+        .map(|name| builder(name).map(Target::id))
+        .collect::<Result<Vec<_>>>()?;
+    let variants = plan
+        .variants
+        .into_iter()
+        .map(|(name, mut variant)| {
+            let mut target = builder(&name)?.clone();
+            target.typed_attrs.extend(variant.attrs.clone());
+            let graph_target = graph_target_from_schema(&target, schemas);
+            if let Some(diagnostic) = validate_resolver_owner(&graph_target, schemas)?
+                .into_iter()
+                .next()
+            {
+                return Err(resolution_error(
+                    &owner.id(),
+                    format!("bare build variant `{name}`: {}", diagnostic.message),
+                ));
+            }
+            variant.after = variant
+                .after
+                .iter()
+                .map(|name| builder(name).map(Target::id))
+                .collect::<Result<_>>()?;
+            Ok((target.id(), variant))
+        })
+        .collect::<Result<_>>()?;
+    Ok(BareBuild { roots, variants })
 }
 
 fn merge_owner_inputs(
@@ -583,10 +687,10 @@ pub(crate) fn deferred_output(
         resolver_input_exclude: Vec::new(),
     };
     let set = parse_resolver_output(&owner.id(), raw)?;
-    if set.roots.is_some() || !set.attrs.is_empty() {
+    if set.roots.is_some() || !set.attrs.is_empty() || set.bare_build.is_some() {
         return Err(resolution_error(
             &owner.id(),
-            "deferred callbacks cannot change owner roots or attributes",
+            "deferred callbacks cannot change owner roots, attributes or bare build plans",
         ));
     }
     let (promised, mut deferred) = crate::deferred_graph::lower(&owner, set.deferred, schemas)?;

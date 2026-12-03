@@ -113,6 +113,166 @@ TOML
     The stderr should be blank
   End
 
+  watch_simulator_toolchain_unavailable() {
+    watch_toolchain_unavailable || ! xcrun --sdk watchsimulator --show-sdk-path >/dev/null 2>&1
+  }
+
+  build_watch_app() {
+    (close_shellspec_fds; STRUO_CHANGE_TRACKER=0 struo --format json build ExampleWatch > "$WORKSPACE/build.json" 2> "$WORKSPACE/build.err" </dev/null) || {
+      cat "$WORKSPACE/build.err" >&2
+      return 1
+    }
+    [ "$(cat "$app/Message.txt")" = 'ordinary resource' ] || return 1
+    codesign --verify --strict "$app"
+  }
+
+  remove_watch_storyboard_from_project() {
+    project="$WORKSPACE/Watch.xcodeproj/project.pbxproj"
+    sed 's/files = (000000000000000000000009, /files = (/' "$project" > "$project.tmp" || return 1
+    mv "$project.tmp" "$project"
+  }
+
+  check_watch_app() {
+    cp -R "$REPO_ROOT/fixtures/xcode_watch_storyboard/." "$WORKSPACE/" || return 1
+    app="$WORKSPACE/.struo/out/ExampleWatch/ExampleWatch.app"
+    prefix=
+    if [ "$1" = localized ]; then
+      prefix=Base.lproj/
+      mkdir "$WORKSPACE/Base.lproj" || return 1
+      mv "$WORKSPACE/Interface.storyboard" "$WORKSPACE/Base.lproj/" || return 1
+      project="$WORKSPACE/Watch.xcodeproj/project.pbxproj"
+      sed '/000000000000000000000008 = /c\
+  000000000000000000000008 = {isa = PBXVariantGroup; children = (000000000000000000000012); name = Interface.storyboard; sourceTree = "<group>"; };\
+  000000000000000000000012 = {isa = PBXFileReference; lastKnownFileType = file.storyboard; name = Base; path = Base.lproj/Interface.storyboard; sourceTree = "<group>"; };' "$project" > "$project.tmp" || return 1
+      mv "$project.tmp" "$project" || return 1
+    fi
+
+    for stage in cold restored; do
+      if [ "$stage" = restored ]; then rm -rf "$WORKSPACE/.struo/out/ExampleWatch"; fi
+      build_watch_app || return 1
+      if [ "$stage" = restored ] && ! grep -q '"cache":"hit"' "$WORKSPACE/build.json"; then
+        printf 'Expected a cache hit on the restored Watch app\n' >&2
+        return 1
+      fi
+      if [ ! -f "$app/${prefix}Interface.plist" ] || [ ! -f "$app/${prefix}Interface-notification.plist" ] || [ -e "$app/${prefix}Interface.storyboardc" ]; then
+        printf 'Unexpected storyboard layout (%s, %s):\n' "$1" "$stage" >&2
+        (cd "$app" && find . -name 'Interface*' | sort) >&2
+        return 1
+      fi
+      [ "$(plutil -extract root raw -o - "$app/${prefix}Interface.plist")" = controller-AAA-AA-AAA ] || return 1
+      plutil -extract categories xml1 -o - "$app/${prefix}Interface-notification.plist" | grep -q '<key>example</key>' || return 1
+    done
+
+    storyboard="$WORKSPACE/${prefix}Interface.storyboard"
+    sed 's/AAA-AA-AAA/HHH-HH-HHH/g' "$storyboard" > "$storyboard.tmp" || return 1
+    mv "$storyboard.tmp" "$storyboard" || return 1
+    build_watch_app || return 1
+    [ "$(plutil -extract root raw -o - "$app/${prefix}Interface.plist")" = controller-HHH-HH-HHH ] || return 1
+
+    sed '/<scene sceneID="CCC-CC-CCC">/,/<\/scene>/d' "$storyboard" > "$storyboard.tmp" || return 1
+    mv "$storyboard.tmp" "$storyboard" || return 1
+    build_watch_app || return 1
+    [ -f "$app/${prefix}Interface.plist" ] && [ ! -e "$app/${prefix}Interface-notification.plist" ] || {
+      printf 'Removing the notification scene must remove its plist, not the main plist\n' >&2
+      return 1
+    }
+
+    remove_watch_storyboard_from_project || return 1
+    build_watch_app || return 1
+    [ ! -e "$app/${prefix}Interface.plist" ] && [ ! -e "$app/${prefix}Interface-notification.plist" ]
+  }
+
+  check_watch_app_without_storyboards() {
+    cp -R "$REPO_ROOT/fixtures/xcode_watch_storyboard/." "$WORKSPACE/" || return 1
+    app="$WORKSPACE/.struo/out/ExampleWatch/ExampleWatch.app"
+    remove_watch_storyboard_from_project || return 1
+    build_watch_app || return 1
+    [ ! -e "$app/Interface.plist" ] && [ ! -e "$app/Interface-notification.plist" ] && [ ! -e "$app/Interface.storyboardc" ]
+  }
+
+  check_watch_app_keeps_undeclared_script_storyboard_plist() {
+    fixture="$REPO_ROOT/fixtures/xcode_watch_storyboard"
+    cp "$fixture/main.swift" "$fixture/Message.txt" "$WORKSPACE/" || return 1
+    app="$WORKSPACE/.struo/out/ExampleWatch/ExampleWatch.app"
+    cat > "$WORKSPACE/struo.toml" <<'TOML'
+[[target]]
+name = "ExampleWatch"
+kind = "apple_application"
+srcs = ["main.swift"]
+[target.attrs]
+platform = "watchos"
+sdk_variant = "simulator"
+minimum_os = "10.0"
+bundle_id = "com.example.demo.watchkitapp"
+resources = ["Message.txt"]
+prepackage_actions = ['{"shell":"/bin/sh","script":"echo generated > .struo/out/ExampleWatch/ExampleWatch.app/Interface.plist"}']
+TOML
+    build_watch_app || return 1
+    [ "$(cat "$app/Interface.plist")" = generated ]
+  }
+
+  ios_simulator_toolchain_unavailable() {
+    [ "$(uname -s)" != Darwin ] || ! xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1
+  }
+
+  check_ios_app_without_storyboards() {
+    printf 'print("hello")\n' > "$WORKSPACE/main.swift"
+    printf 'ordinary resource\n' > "$WORKSPACE/Message.txt"
+    cat > "$WORKSPACE/struo.toml" <<'TOML'
+[[target]]
+name = "Phone"
+kind = "apple_application"
+srcs = ["main.swift"]
+[target.attrs]
+platform = "ios"
+sdk_variant = "simulator"
+minimum_os = "17.0"
+bundle_id = "com.example.demo.phone"
+resources = ["Message.txt"]
+TOML
+    (close_shellspec_fds; STRUO_CHANGE_TRACKER=0 struo --format json build Phone > "$WORKSPACE/build.json" 2> "$WORKSPACE/build.err" </dev/null) || {
+      cat "$WORKSPACE/build.err" >&2
+      return 1
+    }
+    app="$WORKSPACE/.struo/out/Phone/Phone.app"
+    [ "$(cat "$app/Message.txt")" = 'ordinary resource' ] && codesign --verify --strict "$app"
+  }
+
+  It 'keeps undeclared Interface.plist written by a Watch app packaging script'
+    Skip if 'requires the watchOS simulator toolchain' watch_simulator_toolchain_unavailable
+    When call check_watch_app_keeps_undeclared_script_storyboard_plist
+    The status should be success
+    The stderr should be blank
+  End
+
+  It 'builds and signs an ordinary iOS app with resources'
+    Skip if 'requires the iOS simulator toolchain' ios_simulator_toolchain_unavailable
+    When call check_ios_app_without_storyboards
+    The status should be success
+    The stderr should be blank
+  End
+
+  It 'keeps ordinary Watch app resources unchanged without storyboards'
+    Skip if 'requires the watchOS simulator toolchain' watch_simulator_toolchain_unavailable
+    When call check_watch_app_without_storyboards
+    The status should be success
+    The stderr should be blank
+  End
+
+  It 'links flat storyboards in a signed Watch app and does not retain omitted plists'
+    Skip if 'requires the watchOS simulator toolchain' watch_simulator_toolchain_unavailable
+    When call check_watch_app flat
+    The status should be success
+    The stderr should be blank
+  End
+
+  It 'links localized storyboards in a signed Watch app at the localization path'
+    Skip if 'requires the watchOS simulator toolchain' watch_simulator_toolchain_unavailable
+    When call check_watch_app localized
+    The status should be success
+    The stderr should be blank
+  End
+
   It 'rejects a resource that the WatchKit linker would overwrite'
     Skip if 'requires the watchOS Xcode toolchain' watch_toolchain_unavailable
     mkdir -p "$WORKSPACE/Resources/Base.lproj"

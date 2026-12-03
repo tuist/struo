@@ -120,9 +120,9 @@ pub(super) fn eval(call: &str) -> Result<Value, String> {
         include_str!("../../prelude/gradle_acquisition.star"),
         include_str!("../../prelude/gradle_verification.star"),
         include_str!("../../prelude/gradle_publication.star"),
-        include_str!("../../prelude/gradle_discovery.star"),
+        concat!(include_str!("../../prelude/gradle_discovery.star"), "\n", include_str!("../../prelude/gradle_syntax.star"), "\n", include_str!("../../prelude/gradle_evaluation.star"), "\n", include_str!("../../prelude/gradle_settings.star"), "\n", include_str!("../../prelude/gradle_capture.star")),
         include_str!("../../prelude/gradle.star"),
-        include_str!("../../prelude/gradle_java.star"),
+        concat!(include_str!("../../prelude/gradle_java_configurations.star"), "\n", include_str!("../../prelude/gradle_java.star")),
         include_str!("../../prelude/gradle_project.star"),
     );
     eval_prelude_source_to_repr(source).map(|text| serde_json::from_str(&text).unwrap())

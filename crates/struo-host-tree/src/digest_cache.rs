@@ -247,8 +247,21 @@ fn parse(text: &str) -> Option<BTreeMap<String, Entry>> {
 /// Other platforms hash contents rather than trusting mutable timestamps.
 /// Entries are visited in sorted order so the description is stable.
 pub fn tree_stat_fingerprint(root: &Path) -> std::io::Result<String> {
+    tree_stat_fingerprint_without(root, None)
+}
+
+/// [`tree_stat_fingerprint`] of `root`, leaving out the directory `excluded`
+/// and everything below it wherever the walk reaches it, by whatever name.
+/// For a tree that holds a directory whose changes the caller tracks another
+/// way. Platforms that hash contents instead describe the whole tree.
+pub fn tree_stat_fingerprint_without(
+    root: &Path,
+    excluded: Option<&Path>,
+) -> std::io::Result<String> {
     #[cfg(unix)]
     {
+        use std::os::unix::fs::MetadataExt as _;
+
         let mut hasher = sha2::Sha256::new();
         let mut unsettled = None;
         let metadata = std::fs::metadata(root)?;
@@ -265,13 +278,20 @@ pub fn tree_stat_fingerprint(root: &Path) -> std::io::Result<String> {
             if canonical.is_none() {
                 unsettled = Some(crate::settled::unique_stamp(started_at));
             }
+            let walk = StatWalk {
+                root_canonical: canonical.as_deref(),
+                started_at,
+                excluded: excluded
+                    .and_then(|path| std::fs::symlink_metadata(path).ok())
+                    .filter(std::fs::Metadata::is_dir)
+                    .map(|metadata| (metadata.dev(), metadata.ino())),
+            };
             hash_stat_directory(
                 root,
-                canonical.as_deref(),
+                &walk,
                 &mut String::new(),
                 &mut hasher,
                 0,
-                started_at,
                 &mut unsettled,
             )?;
         }
@@ -282,6 +302,7 @@ pub fn tree_stat_fingerprint(root: &Path) -> std::io::Result<String> {
     }
     #[cfg(not(unix))]
     {
+        let _ = excluded;
         content_fingerprint(root)
     }
 }
@@ -296,16 +317,31 @@ fn content_fingerprint(root: &Path) -> std::io::Result<String> {
 #[cfg(unix)]
 const MAX_DEPTH: u32 = 64;
 
+/// What stays the same for every directory of one stat walk.
+#[cfg(unix)]
+struct StatWalk<'a> {
+    root_canonical: Option<&'a Path>,
+    started_at: std::time::SystemTime,
+    /// Device and inode of a directory the walk leaves out.
+    excluded: Option<(u64, u64)>,
+}
+
 #[cfg(unix)]
 fn hash_stat_directory(
     directory: &Path,
-    root_canonical: Option<&Path>,
+    walk: &StatWalk<'_>,
     relative: &mut String,
     hasher: &mut sha2::Sha256,
     depth: u32,
-    started_at: std::time::SystemTime,
     unsettled: &mut Option<u128>,
 ) -> std::io::Result<()> {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let StatWalk {
+        root_canonical,
+        started_at,
+        excluded,
+    } = *walk;
     if depth > MAX_DEPTH {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
@@ -323,6 +359,9 @@ fn hash_stat_directory(
     for name in children {
         let path = directory.join(&name);
         let metadata = std::fs::symlink_metadata(&path)?;
+        if metadata.is_dir() && excluded == Some((metadata.dev(), metadata.ino())) {
+            continue;
+        }
         if prefix_len != 0 {
             relative.push('/');
         }
@@ -379,15 +418,7 @@ fn hash_stat_directory(
                 }
             }
         } else if metadata.is_dir() {
-            hash_stat_directory(
-                &path,
-                root_canonical,
-                relative,
-                hasher,
-                depth + 1,
-                started_at,
-                unsettled,
-            )?;
+            hash_stat_directory(&path, walk, relative, hasher, depth + 1, unsettled)?;
         }
         hasher.update([0]);
         relative.truncate(prefix_len);
@@ -740,6 +771,41 @@ mod tests {
                 .unwrap(),
             after
         );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn excluded_directory_is_left_out_under_any_name_and_only_that_directory() {
+        use std::os::unix::fs::symlink;
+
+        let tmp = tempfile::tempdir().unwrap();
+        let tree = tmp.path().join("tree");
+        let state = tree.join("state");
+        let namesake = tree.join("nested/state");
+        std::fs::create_dir_all(&state).unwrap();
+        std::fs::create_dir_all(&namesake).unwrap();
+        std::fs::write(tree.join("source"), b"source").unwrap();
+        let alias = tmp.path().join("alias");
+        symlink(&tree, &alias).unwrap();
+        std::thread::sleep(crate::SETTLE_WINDOW * 2);
+        let describe = |root: &Path| tree_stat_fingerprint_without(root, Some(&state)).unwrap();
+        let before = describe(&tree);
+        let through_alias = describe(&alias);
+        assert_ne!(before, tree_stat_fingerprint(&tree).unwrap());
+
+        std::fs::write(state.join("written"), b"state").unwrap();
+        std::thread::sleep(crate::SETTLE_WINDOW * 2);
+        assert_eq!(describe(&tree), before);
+        assert_eq!(describe(&alias), through_alias);
+
+        std::fs::write(namesake.join("written"), b"not state").unwrap();
+        std::thread::sleep(crate::SETTLE_WINDOW * 2);
+        let after_namesake = describe(&tree);
+        assert_ne!(after_namesake, before);
+
+        std::fs::write(tree.join("source"), b"edited").unwrap();
+        std::thread::sleep(crate::SETTLE_WINDOW * 2);
+        assert_ne!(describe(&tree), after_namesake);
     }
 
     #[test]

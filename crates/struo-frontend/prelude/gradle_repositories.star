@@ -1,3 +1,51 @@
+def _gradle_repository_uri(value, package, path):
+    if type(value) == "dict" and value.get("_gradle_value") == "uri":
+        return value["value"]
+    if type(value) != "string" or not value or "\x00" in value:
+        _gradle_dsl_fail(path, "Repository URLs require nonempty evaluated strings")
+    if value.startswith("https://"):
+        return value
+    relative = _gradle_settings_directory(value, path)
+    root = workspace_root().replace("\\", "/")
+    if root.startswith("//"):
+        _gradle_dsl_fail(path, "UNC repository roots are not implemented")
+    parts = (root.rstrip("/") + ("/" + package if package else "") + ("/" + relative if relative else "")).split("/")
+    encoded = "/".join([part if index == 0 and len(part) == 2 and part[1:] == ":" else form_urlencode([["p", part]]).removeprefix("p=").replace("+", "%20") for index, part in enumerate(parts)])
+    return "file://" + ("/" if not encoded.startswith("/") else "") + encoded
+
+def _gradle_repository_operation(state, mode, receiver, name, args, closure):
+    kind = receiver["kind"]
+    repository = state["repositories"][receiver["index"]] if kind == "maven" else None
+    if mode == "get":
+        if kind == "maven" and name == "url":
+            return {"_gradle_value": "uri", "value": repository["url"]} if repository.get("url") else None
+        if name in {"repositories": ["maven", "mavenCentral", "google"], "maven": ["uri", "url"]}.get(kind, []):
+            return _gradle_eval_method(receiver, name)
+    if mode == "set" and kind == "maven" and name == "url" and closure == None:
+        repository["url"] = _gradle_repository_uri(args[0], state["package"], state["location"])
+        return None
+    if mode == "call":
+        if kind == "repositories" and name == "invoke" and not args:
+            _gradle_eval_schedule(state, closure, receiver)
+            return receiver
+        if kind == "repositories" and name in ["mavenCentral", "google"] and not args and closure == None:
+            url = "https://repo.maven.apache.org/maven2" if name == "mavenCentral" else "https://dl.google.com/dl/android/maven2"
+            state["repositories"].append({"url": url, "metadata_sources": ["mavenPom"]})
+            return None
+        if kind == "repositories" and name == "maven" and not args and closure != None:
+            index = len(state["repositories"])
+            state["repositories"].append({"metadata_sources": ["mavenPom"]})
+            result = {"_gradle_value": "repository", "kind": "maven", "index": index}
+            _gradle_eval_schedule(state, closure, result, [result])
+            return result
+        if kind == "maven" and name in ["uri", "url"] and len(args) == 1 and closure == None:
+            value = _gradle_repository_uri(args[0], state["package"], state["location"])
+            if name == "url":
+                repository["url"] = value
+                return None
+            return {"_gradle_value": "uri", "value": value}
+    _gradle_dsl_fail(state["location"], "Repository receiver " + kind + " does not implement " + mode + " " + name)
+
 def _gradle_repository_policy(repository):
     policy = {"url": repository} if type(repository) == "string" else dict(repository)
     supported = ["url", "metadata_sources", "ignore_gradle_metadata_redirection", "include_groups", "include_modules", "exclude_groups", "exclude_modules", "releases_only", "snapshots_only"]

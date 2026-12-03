@@ -98,7 +98,11 @@ EOF_GO
     export STRUO_CHANGE_TRACKER=1 STRUO_RESOLUTION_CACHE=1
     struo --quiet build go_release > /dev/null || return
     "$WORKSPACE/.struo/out/go_release/go_release" || return
-    test -s "$WORKSPACE/.struo/resolution.json" || return
+    if [ "$(uname -s)" = Darwin ]; then
+      test ! -e "$WORKSPACE/.struo/resolution.json" || return
+    else
+      test -s "$WORKSPACE/.struo/resolution.json" || return
+    fi
     printf 'second\n' > "$WORKSPACE/assets/b.txt"
     rm -rf "$WORKSPACE/.struo/build-receipts"
     struo --quiet build go_release > /dev/null || return
@@ -120,7 +124,11 @@ EOF_GO
     printf '//go:build windows\n\nNOT_AN_ASSEMBLY_INSTRUCTION\n' > "$WORKSPACE/extra.s"
     export STRUO_CHANGE_TRACKER=1 STRUO_RESOLUTION_CACHE=1
     struo --quiet build --sandbox inputs go_release > /dev/null || return
-    test -s "$WORKSPACE/.struo/resolution.json" || return
+    if [ "$(uname -s)" = Darwin ]; then
+      test ! -e "$WORKSPACE/.struo/resolution.json" || return
+    else
+      test -s "$WORKSPACE/.struo/resolution.json" || return
+    fi
     printf '//go:build !windows\n\nNOT_AN_ASSEMBLY_INSTRUCTION\n' > "$WORKSPACE/extra.s"
     rm -rf "$WORKSPACE/.struo/build-receipts"
     struo --quiet build --sandbox inputs go_release > /dev/null 2> "$SPEC_ROOT/build.err" && return 1

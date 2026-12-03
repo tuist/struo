@@ -535,11 +535,28 @@ def _go_package_probe_impl(ctx):
     write_path(program, _GO_PACKAGE_SCAN)
     write_path(config, _json_encode({"Modules": modules, "Module": state["module"], "Pattern": ctx["attr"]["pattern"], "Tests": ctx["attr"]["tests"], "Cgo": state["cgo"], "GOOS": state["goos"], "GOARCH": state["goarch"], "Tags": state["tags"], "GOROOT": go["goroot"]}))
     env.update({"GO111MODULE": "off", "GOWORK": "off", "GOFLAGS": "", "CGO_ENABLED": "0", "GOOS": _go_host_os(), "GOARCH": _go_host_arch()})
+    # The scanner depends on the toolchain alone, so it is compiled by its own
+    # action and stays cached across source edits. Compiling it inside the
+    # probe would rebuild the standard library on every edit, because the
+    # probe's private workspace view starts with an empty Go build cache.
+    # An empty build ID keeps the binary identical across probes: the default
+    # one records the directory the scanner source was compiled from.
+    scanner = declare_output("scan.exe" if host_os() == "windows" else "scan")
     run_action(
-        argv = [go["go"], "run", program, "--", config],
+        argv = [go["go"], "build", "-trimpath", "-buildvcs=false", "-ldflags=-buildid=", "-o", scanner, program],
         cwd = ".",
         env = env,
-        inputs = _unique(state["inventory"] + metadata + [program, config]),
+        inputs = [program],
+        outputs = [scanner],
+        create_dirs = [_GO_SHARED_BUILD_CACHE, scratch + "/tmp", scratch + "/home"],
+        resources = {"memory_bytes": 250 * 1024 * 1024},
+        toolchain_identity = go["identity"],
+    )
+    run_action(
+        argv = [execution_path(scanner), "--", config],
+        cwd = ".",
+        env = env,
+        inputs = _unique(state["inventory"] + metadata + [scanner, config]),
         outputs = [out],
         stdout = out,
         sandbox = "copied-inputs",

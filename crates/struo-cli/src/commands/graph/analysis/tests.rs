@@ -781,6 +781,160 @@ kind = "custom"
     );
 }
 
+#[cfg(unix)]
+#[tokio::test]
+async fn selection_handoff_reuses_resolution_and_rejects_changed_inputs() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let workspace = tempfile::tempdir().unwrap();
+    let external = tempfile::tempdir().unwrap();
+    let probe = external.path().join("probe");
+    let counter = external.path().join("counter");
+    let state = external.path().join("state");
+    std::fs::write(&state, "old").unwrap();
+    std::fs::write(
+        &probe,
+        format!(
+            "#!/bin/sh\nprintf x >> '{}'; printf answer\n",
+            counter.display()
+        ),
+    )
+    .unwrap();
+    std::fs::set_permissions(&probe, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let module = workspace.path().join("module.star");
+    std::fs::write(&module, format!(r#"
+def _resolve(ctx):
+    return {{"attrs": {{"answer": host_command([{probe:?}]), "state": host_file_read({state:?})}}}}
+def _impl(ctx):
+    return {{"answer": ctx["attr"]["answer"], "probe": host_command([{probe:?}]), "state": ctx["attr"]["state"]}}
+custom = target_kind(resolver = _resolve, impl = _impl, attrs = [attr("answer", "string"), attr("state", "string")], capabilities = [capability("build", [])])
+"#, probe = probe.display().to_string(), state = state.display().to_string())).unwrap();
+    std::fs::write(
+        workspace.path().join("struo.toml"),
+        "[modules]\npaths = ['module.star']\n[[target]]\nname = 'root'\nkind = 'custom'\n",
+    )
+    .unwrap();
+    let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
+    let resolve = || {
+        super::super::configuration::resolve(workspace.path(), &ConfigurationOverrides::default())
+            .unwrap()
+    };
+    let mut resolved = resolve();
+    resolved.prepare_build_selection(workspace.path()).unwrap();
+    let (_, native) = resolved
+        .load_graph_with_native_seeds(workspace.path())
+        .unwrap();
+    assert!(
+        native.is_empty(),
+        "authored targets must not become native seeds"
+    );
+    for _ in 0..2 {
+        let session = BuildSession::load_workspace_with_configuration(
+            workspace.path(),
+            &cache,
+            SandboxMode::Off,
+            &resolved,
+            &KnownChanges::Unknown,
+        )
+        .await
+        .unwrap();
+        let target = session.target("root").unwrap();
+        let result = session.build_with_analysis(target).await.unwrap().unwrap();
+        assert_eq!(
+            serde_json::to_value(&result.provider).unwrap(),
+            serde_json::json!({"answer": "answer", "probe": "answer", "state": "old"})
+        );
+    }
+    assert_eq!(std::fs::read_to_string(&counter).unwrap(), "x");
+    let mut changed = resolved.clone();
+    changed.configuration.tokens.push("different".into());
+    assert!(changed.selected_graph(workspace.path()).unwrap().is_none());
+    let mut changed = resolved.clone();
+    changed.native_deferred_targets = changed
+        .workspace_targets_recorded(workspace.path())
+        .unwrap()
+        .0;
+    assert!(changed.selected_graph(workspace.path()).unwrap().is_none());
+    let other_workspace = tempfile::tempdir().unwrap();
+    assert!(resolved
+        .selected_graph(other_workspace.path())
+        .unwrap()
+        .is_none());
+
+    std::fs::write(&state, "new").unwrap();
+    assert!(resolved.selected_graph(workspace.path()).is_err());
+    std::fs::write(&state, "old").unwrap();
+    assert!(resolved.selected_graph(workspace.path()).unwrap().is_some());
+    std::fs::write(&probe, "#!/bin/sh\nprintf changed\n").unwrap();
+    assert!(resolved.selected_graph(workspace.path()).is_err());
+
+    let fresh = resolve();
+    let graph = fresh.load_graph(workspace.path()).unwrap();
+    assert_eq!(
+        graph[0].attrs["answer"],
+        AttrValue::String("changed".into())
+    );
+    std::fs::write(&module, "custom = target_kind()\n").unwrap();
+    assert!(resolved.selected_graph(workspace.path()).is_err());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn selection_with_unrecordable_observations_is_reloaded_for_execution() {
+    let workspace = tempfile::tempdir().unwrap();
+    let external = tempfile::tempdir().unwrap();
+    let state = external.path().join("state");
+    std::fs::write(&state, "before").unwrap();
+    std::fs::write(workspace.path().join("module.star"), format!(r#"
+def _resolve(ctx):
+    host_file_read({state:?} + ".missing", optional = True)
+    return {{"attrs": {{"state": host_file_read({state:?})}}}}
+def _impl(ctx):
+    return {{"state": ctx["attr"]["state"]}}
+custom = target_kind(resolver = _resolve, impl = _impl, attrs = [attr("state", "string")], capabilities = [capability("build", [])])
+"#, state = state.display().to_string())).unwrap();
+    std::fs::write(
+        workspace.path().join("struo.toml"),
+        "[modules]\npaths = ['module.star']\n[[target]]\nname = 'root'\nkind = 'custom'\n",
+    )
+    .unwrap();
+    let mut resolved =
+        super::super::configuration::resolve(workspace.path(), &ConfigurationOverrides::default())
+            .unwrap();
+    resolved.prepare_build_selection(workspace.path()).unwrap();
+    assert!(!resolved
+        .selection
+        .as_ref()
+        .unwrap()
+        .record
+        .observations
+        .is_complete());
+    assert_eq!(
+        resolved.load_graph(workspace.path()).unwrap()[0].attrs["state"],
+        AttrValue::String("before".into())
+    );
+    std::fs::write(&state, "after").unwrap();
+    let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
+    let session = BuildSession::load_workspace_with_configuration(
+        workspace.path(),
+        &cache,
+        SandboxMode::Off,
+        &resolved,
+        &KnownChanges::Unknown,
+    )
+    .await
+    .unwrap();
+    let result = session
+        .build_with_analysis(session.target("root").unwrap())
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(&result.provider).unwrap(),
+        serde_json::json!({"state": "after"})
+    );
+}
+
 #[tokio::test]
 async fn named_dependency_roles_reach_starlark_in_declared_order() {
     let workspace = tempfile::tempdir().unwrap();

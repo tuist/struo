@@ -1313,15 +1313,11 @@ fn record_producer(
         .into_iter()
         .flat_map(|result| result.outputs)
         .collect::<BTreeMap<_, _>>();
-    inputs.extend(
-        declared
-            .inputs
-            .iter()
-            .filter_map(|input| enclosing_available_output(context.available_inputs, input))
-            .map(|(path, input)| (path.clone(), input.blob_digest)),
-    );
     for input in &declared.inputs {
-        if resolve_available_input(context.available_inputs, input).is_none() {
+        if let Some((path, available)) = enclosing_available_output(context.available_inputs, input)
+        {
+            inputs.insert(path.clone(), available.blob_digest);
+        } else {
             inputs.extend(
                 generated_input_children(context.available_inputs, input)
                     .map(|(path, input)| (path.clone(), input.blob_digest)),
@@ -1518,6 +1514,17 @@ async fn probe_cached_action(
             None => true,
         };
         if valid {
+            // A reused earlier variant is the most recent one again, so the
+            // edits that follow push out older results before this one.
+            if let Some(discovery) = context.input_discovery.filter(|_| key != action_digest) {
+                if let Err(error) =
+                    discovered_inputs::remember(context.cache, &action_digest, discovery, &result)
+                        .await
+                {
+                    tracing::debug!(target = context.target_id, identifier = context.identifier,
+                        %error, "could not mark a reused variant as recent");
+                }
+            }
             return Ok(Some(struo_core::Outcome {
                 action: action_digest,
                 result,

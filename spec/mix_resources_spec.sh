@@ -306,10 +306,12 @@ PY
 
   check_rebar_script_location() {
     checkout="$(cd "$WORKSPACE" && pwd -P)" || return
-    CHECKOUT="$checkout" elixir -pa "$WORKSPACE/.struo/out/mix-locked-greeting/mix/prod/lib/locked_greeting/ebin" -e '
+    FEATURE="${1:-false}" CHECKOUT="$checkout" elixir -pa "$WORKSPACE/.struo/out/mix-locked-greeting/mix/prod/lib/locked_greeting/ebin" -e '
       expected = Path.join(System.fetch_env!("CHECKOUT"), "deps/locked_greeting")
       actual = to_string(:locked_greeting.checkout())
       unless actual == expected, do: raise("expected #{expected}, got #{actual}")
+      unless :generated_config.value() == :from_config, do: raise("config-generated source was lost")
+      unless :locked_greeting.feature() == (System.fetch_env!("FEATURE") == "true"), do: raise("directory-sensitive config was stale")
     '
   }
 
@@ -317,17 +319,29 @@ PY
     package="$WORKSPACE/deps/locked_greeting"
     cat > "$package/rebar.config.script" <<'ERL'
 {ok, Cwd} = file:get_cwd(),
-[{erl_opts, [{d, checkout, Cwd}]} | CONFIG].
+ok = file:write_file("src/generated_config.erl", <<"-module(generated_config).\n-export([value/0]).\nvalue() -> from_config.\n">>),
+[{erl_opts, [{d, checkout, Cwd}, {d, feature, filelib:is_dir("optional_feature")}]} | CONFIG].
 ERL
-    printf -- '-module(locked_greeting).\n-export([checkout/0]).\ncheckout() -> ?checkout.\n' > "$package/src/locked_greeting.erl"
+    printf -- '-module(locked_greeting).\n-export([checkout/0, feature/0]).\ncheckout() -> ?checkout.\nfeature() -> ?feature.\n' > "$package/src/locked_greeting.erl"
     struo --format json build mix-locked-greeting > "$SPEC_ROOT/script-first.json" || return
     check_rebar_script_location || return
     copy_rebar_checkout || return
+    rm "$WORKSPACE/deps/locked_greeting/src/generated_config.erl" || return
     struo --format json build mix-locked-greeting > "$SPEC_ROOT/script-second.json" || return
     check_rebar_script_location || return
+    rm "$WORKSPACE/deps/locked_greeting/src/generated_config.erl" || return
     rm -rf "$WORKSPACE/.struo" "$(struo_log_dir)"
     struo --format json build mix-locked-greeting > "$SPEC_ROOT/script-warm.json" || return
-    check_rebar_config_cache hit
+    check_rebar_config_cache hit || return
+    check_rebar_script_location || return
+    mkdir "$WORKSPACE/deps/locked_greeting/optional_feature" || return
+    struo --format json build mix-locked-greeting > "$SPEC_ROOT/script-directory.json" || return
+    check_rebar_config_cache miss || return
+    check_rebar_script_location true || return
+    rm "$WORKSPACE/deps/locked_greeting/src/generated_config.erl" || return
+    rmdir "$WORKSPACE/deps/locked_greeting/optional_feature" || return
+    struo --format json build mix-locked-greeting > "$SPEC_ROOT/script-directory-removed.json" || return
+    check_rebar_script_location
   }
 
   It 'evaluates path-sensitive Rebar config scripts in the current checkout'
@@ -336,6 +350,36 @@ ERL
     Skip if 'Rebar 3 unavailable on this host' rebar_unavailable
 
     When call rebuild_rebar_script_in_another_checkout
+    The status should be success
+  End
+
+  reject_rebar_stage_symlink() {
+    stage="$WORKSPACE/.struo/tmp/analysis/mix-locked-greeting/rebar"
+    outside="$SPEC_ROOT/outside"
+    mkdir -p "$(dirname "$stage")" "$outside/source" "$outside/config_home"
+    printf 'source' > "$outside/source/sentinel"
+    printf 'home' > "$outside/config_home/sentinel"
+    ln -s "$outside" "$stage"
+    if struo --format json build mix-locked-greeting > "$SPEC_ROOT/poisoned.json" 2> "$SPEC_ROOT/poisoned.err"; then
+      accepted=true
+    else
+      accepted=false
+    fi
+    [ "$(cat "$outside/source/sentinel")" = source ] || return
+    [ "$(cat "$outside/config_home/sentinel")" = home ] || return
+    if [ "$accepted" = true ]; then
+      echo 'a symbolic link in the Rebar stage ancestors was accepted' >&2
+      return 1
+    fi
+    grep -q 'output ancestor is a symbolic link' "$SPEC_ROOT/poisoned.err"
+  }
+
+  It 'rejects symbolic links in Rebar stage ancestors without deleting outside sources'
+    Skip if 'Mix toolchain unavailable on this host' mix_tools_unavailable
+    prepare_rebar_hook_dependency generated-only
+    Skip if 'Rebar 3 unavailable on this host' rebar_unavailable
+
+    When call reject_rebar_stage_symlink
     The status should be success
   End
 

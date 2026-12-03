@@ -107,7 +107,7 @@ jobs:
       # Linux, whether or not sound is used at runtime.
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y binutils build-essential libcap-ng-dev libasound2-dev bubblewrap
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.15"
       - name: Cache Rust
@@ -199,7 +199,7 @@ jobs:
         with:
           version: ${{ env.MISE_VERSION }}
           install_args: "rust jq"
-      - uses: actions/setup-python@v6
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.15"
       - name: Select Struo cache

@@ -413,6 +413,157 @@ PY
     The stdout should include 'discovered, built, consumed, and tested'
   End
 
+  build_discovered_cmake_defaults() {
+    mkdir -p "$WORKSPACE/default dir" "$WORKSPACE/optional dir"
+    cat > "$WORKSPACE/CMakeLists.txt" <<'CMAKE'
+cmake_minimum_required(VERSION 3.20)
+project(Selection C)
+enable_testing()
+add_library(good STATIC good.c)
+add_subdirectory("default dir")
+add_subdirectory("optional dir" EXCLUDE_FROM_ALL)
+target_link_libraries(default_tool PRIVATE needed)
+add_library(indirect STATIC EXCLUDE_FROM_ALL good.c)
+set_property(TARGET default_tool APPEND PROPERTY LINK_DEPENDS "${CMAKE_BINARY_DIR}/${CMAKE_STATIC_LIBRARY_PREFIX}indirect${CMAKE_STATIC_LIBRARY_SUFFIX}")
+add_executable(negative EXCLUDE_FROM_ALL negative.c)
+add_test(NAME negative COMMAND "${CMAKE_COMMAND}" --build "${CMAKE_BINARY_DIR}" --target negative)
+set_tests_properties(negative PROPERTIES PASS_REGULAR_EXPRESSION deliberate_compile_error)
+CMAKE
+    printf 'add_executable(default_tool ../main.c)\n' > "$WORKSPACE/default dir/CMakeLists.txt"
+    printf 'add_executable(opt_in ../main.c)\nadd_library(needed STATIC ../good.c)\n' > "$WORKSPACE/optional dir/CMakeLists.txt"
+    printf 'int good(void) { return 42; }\n' > "$WORKSPACE/good.c"
+    printf 'int main(void) { return 0; }\n' > "$WORKSPACE/main.c"
+    printf '#error deliberate_compile_error\n' > "$WORKSPACE/negative.c"
+    struo --format json build good > /dev/null || return
+    struo --format json build > /dev/null || return
+    test -f "$WORKSPACE/.struo/out/default_tool/products/default dir/default_tool${EXE_SUFFIX:-}" || return
+    test -f "$WORKSPACE/.struo/out/needed/products/optional dir/libneeded.a" || return
+    test -f "$WORKSPACE/.struo/out/indirect/products/libindirect.a" || return
+    test ! -d "$WORKSPACE/.struo/out/opt_in" || return
+    struo --format json build opt_in > /dev/null || return
+    test -f "$WORKSPACE/.struo/out/opt_in/products/optional dir/opt_in${EXE_SUFFIX:-}" || return
+    struo --format json query target negative > /dev/null || return
+    struo --format json test ctest__negative > /dev/null || return
+    mkdir -p "$WORKSPACE/consumer"
+    printf '[[target]]\nname = "consumer"\nkind = "c_library"\nsrcs = ["consumer.c"]\ndeps = ["../private_lib"]\n' > "$WORKSPACE/consumer/struo.toml"
+    touch "$WORKSPACE/consumer/consumer.c"
+    printf '\nadd_library(private_lib STATIC EXCLUDE_FROM_ALL good.c)\n' >> "$WORKSPACE/CMakeLists.txt"
+    struo --format json build > /dev/null || return
+    test -d "$WORKSPACE/.struo/out/consumer/consumer" || return
+    printf '\nadd_custom_target(fail_default ALL COMMAND "${CMAKE_COMMAND}" -E false)\n' >> "$WORKSPACE/CMakeLists.txt"
+    struo --format json build good > /dev/null || return
+    if struo --format json build > "$SPEC_ROOT/default-failure" 2>&1; then
+      return 1
+    fi
+    grep -q 'CMake build failed with exit code' "$SPEC_ROOT/default-failure" || return
+    echo 'built the default products and the explicitly requested opt-in product'
+  }
+
+  It 'honors the native default build without hiding explicitly buildable products'
+    Skip if 'CMake native toolchain unavailable' cmake_tools_unavailable
+    When call build_discovered_cmake_defaults
+    The status should be success
+    The stdout should include 'built the default products and the explicitly requested opt-in product'
+  End
+
+  build_default_side_effect_once() {
+    cat > "$WORKSPACE/CMakeLists.txt" <<'CMAKE'
+cmake_minimum_required(VERSION 3.20)
+project(DefaultOwnership C)
+add_executable(app app.c)
+add_custom_target(tick COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tick.cmake")
+add_dependencies(app tick)
+CMAKE
+    printf 'int main(void) { return 0; }\n' > "$WORKSPACE/app.c"
+    printf 'file(APPEND "${CMAKE_CURRENT_LIST_DIR}/count.txt" "run\\n")\n' > "$WORKSPACE/tick.cmake"
+    struo --format json build > /dev/null || return
+    test -f "$WORKSPACE/.struo/out/app/products/app" || return
+    printf 'default calls: %s\n' "$(grep -c '^run$' "$WORKSPACE/count.txt")"
+    struo --format json build app > /dev/null || return
+    printf 'including subsequent named build: %s\n' "$(grep -c '^run$' "$WORKSPACE/count.txt")"
+  }
+
+  It 'executes a default product prerequisite once and executes it again in a later named build'
+    Skip if 'CMake native toolchain unavailable' cmake_tools_unavailable
+    When call build_default_side_effect_once
+    The status should be success
+    The line 1 of stdout should equal 'default calls: 1'
+    The line 2 of stdout should equal 'including subsequent named build: 2'
+  End
+
+  build_bare_and_named_consumer() {
+    cat > "$WORKSPACE/CMakeLists.txt" <<'CMAKE'
+cmake_minimum_required(VERSION 3.20)
+project(ConsumerOwnership C)
+add_library(primary STATIC primary.c)
+add_library(opt_in STATIC EXCLUDE_FROM_ALL opt_in.c)
+add_executable(negative EXCLUDE_FROM_ALL negative.c)
+add_custom_target(tick COMMAND "${CMAKE_COMMAND}" -P "${CMAKE_CURRENT_SOURCE_DIR}/tick.cmake")
+add_dependencies(primary tick)
+target_include_directories(primary PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+CMAKE
+    printf '#define ANSWER 42\n' > "$WORKSPACE/primary.h"
+    printf '#include "primary.h"\nint primary(void) { return ANSWER; }\n' > "$WORKSPACE/primary.c"
+    printf 'int extra(void) { return 7; }\n' > "$WORKSPACE/opt_in.c"
+    printf '#error deliberate_opt_in_failure\n' > "$WORKSPACE/negative.c"
+    printf 'file(APPEND "${CMAKE_CURRENT_LIST_DIR}/count.txt" "run\\n")\n' > "$WORKSPACE/tick.cmake"
+    mkdir "$WORKSPACE/consumer"
+    cat > "$WORKSPACE/consumer/struo.toml" <<'TOML'
+[[target]]
+name = "consumer"
+kind = "c_library"
+srcs = ["consumer.c"]
+deps = ["../primary", "../opt_in"]
+TOML
+    printf '#include <primary.h>\nint consumer(void) { return ANSWER; }\n' > "$WORKSPACE/consumer/consumer.c"
+    struo --format json query target primary > "$SPEC_ROOT/before" || return
+    struo --format json build > /dev/null || return
+    test -f "$WORKSPACE/.struo/out/primary/products/libprimary.a" || return
+    test -f "$WORKSPACE/.struo/out/opt_in/products/libopt_in.a" || return
+    test -d "$WORKSPACE/.struo/out/consumer/consumer" || return
+    printf 'bare calls: %s\n' "$(grep -c '^run$' "$WORKSPACE/count.txt")"
+    struo --format json build consumer/consumer > /dev/null || return
+    printf 'including named consumer: %s\n' "$(grep -c '^run$' "$WORKSPACE/count.txt")"
+    struo --format json query target primary > "$SPEC_ROOT/after" || return
+    cmp "$SPEC_ROOT/before" "$SPEC_ROOT/after" || return
+    if struo --format json build --all > "$SPEC_ROOT/all" 2>&1; then
+      return 1
+    fi
+    grep -q 'negative:cmake-build' "$SPEC_ROOT/all" || return
+  }
+
+  It 'shares default products with a bare consumer without changing later named builds or the graph'
+    Skip if 'CMake native toolchain unavailable' cmake_tools_unavailable
+    When call build_bare_and_named_consumer
+    The status should be success
+    The line 1 of stdout should equal 'bare calls: 1'
+    The line 2 of stdout should equal 'including named consumer: 2'
+  End
+
+  build_default_bracket_paths() {
+    cat > "$WORKSPACE/CMakeLists.txt" <<'CMAKE'
+cmake_minimum_required(VERSION 3.20)
+project(DefaultPaths C)
+add_executable(one one.c)
+add_executable(two two.c)
+set_target_properties(one PROPERTIES OUTPUT_NAME "unmatched[")
+set_target_properties(two PROPERTIES OUTPUT_NAME "ordinary")
+CMAKE
+    printf '#include <stdio.h>\nint main(void) { puts("first"); return 0; }\n' > "$WORKSPACE/one.c"
+    printf '#include <stdio.h>\nint main(void) { puts("second"); return 0; }\n' > "$WORKSPACE/two.c"
+    struo --format json build > /dev/null || return
+    "$WORKSPACE/.struo/out/one/products/unmatched[" || return
+    "$WORKSPACE/.struo/out/two/products/ordinary"
+  }
+
+  It 'stages distinct products when a native output has an unmatched bracket'
+    Skip if 'CMake native toolchain unavailable' cmake_tools_unavailable
+    When call build_default_bracket_paths
+    The status should be success
+    The line 1 of stdout should equal 'first'
+    The line 2 of stdout should equal 'second'
+  End
+
   discover_cmake_interface() {
     cat > "$WORKSPACE/CMakeLists.txt" <<'CMAKE'
 cmake_minimum_required(VERSION 4.5)
@@ -911,18 +1062,24 @@ CMAKE
   rebuild_only_reached_products() {
     printf '#!/bin/sh\nfor argument in "$@"; do case "$argument" in *.c) basename "$argument" >> "%s/compiled.log";; esac; done\nexec "$@"\n' "$SPEC_ROOT" > "$SPEC_ROOT/launcher"
     chmod +x "$SPEC_ROOT/launcher"
-    printf 'cmake_minimum_required(VERSION 3.20)\nproject(Incremental C)\nadd_library(alpha STATIC alpha.c)\nadd_library(beta STATIC beta.c)\n' > "$WORKSPACE/CMakeLists.txt"
+    printf 'cmake_minimum_required(VERSION 3.20)\nproject(Incremental C)\nadd_library(alpha STATIC alpha.c)\nadd_library(beta STATIC EXCLUDE_FROM_ALL beta.c)\n' > "$WORKSPACE/CMakeLists.txt"
     printf 'int alpha(void) { return 1; }\n' > "$WORKSPACE/alpha.c"
     printf 'int beta(void) { return 2; }\n' > "$WORKSPACE/beta.c"
     printf '[[target]]\nname = "cmake"\nkind = "cmake_native_workspace"\nsrcs = ["CMakeLists.txt"]\n[target.attrs]\nconfigure_args = ["-DCMAKE_C_COMPILER_LAUNCHER=%s"]\n' "$SPEC_ROOT/launcher" > "$WORKSPACE/struo.toml"
     fingerprint() { struo --format json query graph-fingerprint | "$SPEC_PYTHON3" -c 'import json, sys; print(next(c["digest"] for c in json.load(sys.stdin)["components"] if c["label"] == "alpha"))'; }
-    struo --format json build alpha > /dev/null && struo --format json build beta > /dev/null || return
+    struo --format json build alpha > /dev/null || return
+    test "$(cat "$SPEC_ROOT/compiled.log")" = alpha.c || return
+    struo --format json build beta > /dev/null || return
+    cp "$WORKSPACE/.struo/out/alpha/products/libalpha.a" "$SPEC_ROOT/alpha-before" || return
+    cp "$WORKSPACE/.struo/out/beta/products/libbeta.a" "$SPEC_ROOT/beta-before" || return
     before="$(fingerprint)" || return
     : > "$SPEC_ROOT/compiled.log"
     struo --format json build alpha > /dev/null && struo --format json build beta > /dev/null || return
     echo "unchanged: $(sort "$SPEC_ROOT/compiled.log" | tr '\n' ' ')"
     printf 'int beta(void) { return 3; }\n' > "$WORKSPACE/beta.c"
     struo --format json build alpha > /dev/null && struo --format json build beta > /dev/null || return
+    cmp -s "$WORKSPACE/.struo/out/alpha/products/libalpha.a" "$SPEC_ROOT/alpha-before" || return
+    if cmp -s "$WORKSPACE/.struo/out/beta/products/libbeta.a" "$SPEC_ROOT/beta-before"; then return 1; fi
     echo "beta edited: $(sort "$SPEC_ROOT/compiled.log" | tr '\n' ' ')"
     [ "$before" = "$(fingerprint)" ] && echo 'alpha identity unchanged'
   }

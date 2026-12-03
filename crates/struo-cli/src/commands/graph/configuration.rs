@@ -18,6 +18,8 @@ use struo_frontend::{
     LoadingInputs,
 };
 
+mod selection;
+
 /// Number of configuration-digest hex characters folded into an output
 /// path segment. Long enough to make collisions between two distinct
 /// configurations negligible.
@@ -45,6 +47,7 @@ pub struct ResolvedConfiguration {
     pub native_deferred_targets: Vec<struo_frontend::Target>,
     pub execution: Option<struo_core::RemoteExecution>,
     pub(crate) discovery: crate::commands::test_schedule::DiscoveryHandoff,
+    pub(crate) selection: Option<std::sync::Arc<selection::LoadedSelection>>,
 }
 
 impl ResolvedConfiguration {
@@ -54,6 +57,7 @@ impl ResolvedConfiguration {
         self.digest = Digest::of_bytes(&identity);
         self.path_suffix = format!("/cfg-{}", &self.digest.to_hex()[..PATH_DIGEST_HEX_LEN]);
         self.execution = Some(execution);
+        self.selection = None;
         Ok(self)
     }
 
@@ -85,6 +89,9 @@ impl ResolvedConfiguration {
         Vec<struo_frontend::GraphTarget>,
         std::collections::BTreeSet<String>,
     )> {
+        if let Some(selection) = self.selected_graph(workspace)? {
+            return Ok((selection.graph.clone(), selection.native_seeds.clone()));
+        }
         if let Some(seeds) = &self.native_targets {
             let graph = self.load_graph(workspace)?;
             return Ok((
@@ -121,6 +128,17 @@ impl ResolvedConfiguration {
         {
             discovery.loading.validate_current()?;
             return Ok((discovery.graph, discovery.loading, None));
+        }
+        if let Some(selection) = self.selected_graph(workspace)? {
+            return Ok((
+                selection.graph.clone(),
+                selection
+                    .record
+                    .loading
+                    .clone()
+                    .context("missing selection loading evidence")?,
+                Some(selection.record.observations.clone()),
+            ));
         }
         let (targets, loading) = self.workspace_targets_recorded(workspace)?;
         let kinds = targets.iter().map(|target| target.kind.clone()).collect();
@@ -207,6 +225,7 @@ pub fn resolve(
         native_deferred_targets: Vec::new(),
         execution: None,
         discovery: crate::commands::test_schedule::DiscoveryHandoff::default(),
+        selection: None,
     })
 }
 

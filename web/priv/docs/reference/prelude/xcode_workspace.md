@@ -128,6 +128,9 @@ depend on the matching variant, while package manifest parsing is shared.
 If a target explicitly links an XCFramework whose selected slice provides an
 imported module, Struo does not also infer a dependency on a same-named source
 target. Other targets can still infer their own dependency on that source module.
+If an import is the only dependency on a static XCFramework, it makes the
+module available to the compiler without adding an explicit archive argument
+to the link. Compiler autolinking still applies.
 
 Swift package traits requested by dependencies are combined across the package
 graph and applied to compilation, compiler settings, and optional target

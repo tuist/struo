@@ -118,6 +118,7 @@ impl std::error::Error for AnalysisFailure {}
 pub struct AnalysisEngine {
     source_path: Arc<str>,
     source: Arc<str>,
+    analysis_key_prefix: Arc<OnceLock<(String, sha2::Sha256)>>,
     portable_source: Option<&'static str>,
     compiled: Arc<CompiledPrelude>,
     host_cache: HostCache,
@@ -182,6 +183,7 @@ impl AnalysisEngine {
         Self::for_workspace_with_options(root, AnalysisOptions::default())
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn resolve_workspace_targets<T>(
         root: &Path,
         resolver_kinds: &BTreeSet<String>,
@@ -189,6 +191,7 @@ impl AnalysisEngine {
         configuration: &crate::BuildConfiguration,
         mut loading: Option<&mut crate::LoadingInputs>,
         observations: &mut AnalysisObservations,
+        engine: Option<&Self>,
         operation: impl FnOnce(&mut ResolverCallback<'_>) -> Result<T>,
     ) -> Result<T> {
         let source = {
@@ -199,10 +202,11 @@ impl AnalysisEngine {
                 loading.as_deref_mut().unwrap_or(&mut unrecorded),
             )?
         };
+        let host_cache = engine.map_or_default(|engine| engine.host_cache.for_resolution());
         resolve_targets_in_starlark(
             &source,
             root,
-            &HostCache::default(),
+            &host_cache,
             ResolverConfiguration {
                 configuration,
                 loading: loading.as_deref(),
@@ -299,6 +303,7 @@ impl AnalysisEngine {
         Ok(Self {
             source_path: crate::modules::COMBINED_MODULE_PATH.into(),
             source,
+            analysis_key_prefix: Arc::default(),
             portable_source: None,
             compiled,
             host_cache: HostCache::default(),
@@ -392,6 +397,7 @@ impl AnalysisEngine {
         Ok(Self {
             source_path,
             source,
+            analysis_key_prefix: Arc::default(),
             portable_source: None,
             compiled,
             host_cache: HostCache::default(),
@@ -437,6 +443,7 @@ impl AnalysisEngine {
                 &self.options,
                 &self.configuration,
                 self.graph_loading_inputs(false)?,
+                Some(self),
             )
             .map_err(anyhow::Error::new)
         })
@@ -482,6 +489,7 @@ impl AnalysisEngine {
                 &self.options,
                 &self.configuration,
                 self.graph_loading_inputs(true)?,
+                Some(self),
             )
             .map_err(anyhow::Error::new)
         })
@@ -507,11 +515,8 @@ impl AnalysisEngine {
     }
 
     #[must_use]
-    pub fn with_tool_paths(mut self, tool_paths: BTreeMap<String, String>) -> Self {
-        let resources = Arc::clone(&self.host_cache.resources);
-        self.host_cache = HostCache::with_tool_paths(tool_paths);
-        self.host_cache.resources = resources;
-        self
+    pub fn with_tool_paths(self, tool_paths: BTreeMap<String, String>) -> Self {
+        self.with_tool_cache(tool_paths, Vec::new())
     }
 
     /// Set the effective configuration and its output-path suffix.
@@ -540,6 +545,7 @@ impl AnalysisEngine {
         let mut host_cache = HostCache::with_tool_cache(tool_paths, commands);
         host_cache.resources = Arc::clone(&self.host_cache.resources);
         host_cache.retain_host_observations(&self.host_cache);
+        host_cache.retain_command_results(&self.host_cache);
         self.host_cache = host_cache;
         self
     }
@@ -668,15 +674,29 @@ impl AnalysisEngine {
         capability: &str,
         executable_identity: &str,
     ) -> Option<String> {
-        let mut hasher = sha2::Sha256::new();
+        let make_prefix = || {
+            let mut hasher = sha2::Sha256::new();
+            for bytes in [
+                ANALYSIS_KEY_SCHEMA.as_bytes(),
+                executable_identity.as_bytes(),
+                self.source_path.as_bytes(),
+                self.source.as_bytes(),
+            ] {
+                hasher.update((bytes.len() as u64).to_le_bytes());
+                hasher.update(bytes);
+            }
+            (executable_identity.to_owned(), hasher)
+        };
+        let (identity, prefix) = self.analysis_key_prefix.get_or_init(make_prefix);
+        let mut hasher = if identity == executable_identity {
+            prefix.clone()
+        } else {
+            make_prefix().1
+        };
         let mut part = |bytes: &[u8]| {
             hasher.update((bytes.len() as u64).to_le_bytes());
             hasher.update(bytes);
         };
-        part(ANALYSIS_KEY_SCHEMA.as_bytes());
-        part(executable_identity.as_bytes());
-        part(self.source_path.as_bytes());
-        part(self.source.as_bytes());
         part(canonical_root(workspace_root).to_string_lossy().as_bytes());
         part(capability.as_bytes());
         let mut buffer = serde_json::to_vec(target).ok()?;
@@ -1398,6 +1418,59 @@ mod tests {
     use super::*;
 
     #[test]
+    fn analysis_keys_preserve_the_uncached_encoding_across_executable_identities() {
+        let root = tempfile::tempdir().unwrap();
+        let source = "def example():\n    return 1\n";
+        let engine = AnalysisEngine::from_source(source).unwrap();
+        let target: GraphTarget = serde_json::from_value(serde_json::json!({
+            "label": {"id": "app", "name": "app", "package": ""},
+            "kind": "example",
+            "capabilities": [],
+        }))
+        .unwrap();
+        for identity in ["binary-a", "binary-b", "binary-a"] {
+            for capability in ["build", "run"] {
+                let parts = [
+                    ANALYSIS_KEY_SCHEMA.as_bytes().to_vec(),
+                    identity.as_bytes().to_vec(),
+                    crate::modules::BUILT_IN_MODULE_PATH.as_bytes().to_vec(),
+                    source.as_bytes().to_vec(),
+                    root.path()
+                        .canonicalize()
+                        .unwrap()
+                        .to_string_lossy()
+                        .as_bytes()
+                        .to_vec(),
+                    capability.as_bytes().to_vec(),
+                    serde_json::to_vec(&target).unwrap(),
+                    serde_json::to_vec(&AnalysisOptions::default()).unwrap(),
+                    serde_json::to_vec(&crate::BuildConfiguration::default()).unwrap(),
+                    Vec::new(),
+                    0_u64.to_le_bytes().to_vec(),
+                    0_u64.to_le_bytes().to_vec(),
+                ];
+                let mut encoded = Vec::new();
+                for part in parts {
+                    encoded.extend_from_slice(&(part.len() as u64).to_le_bytes());
+                    encoded.extend(part);
+                }
+                let expected = hex::encode(sha2::Sha256::digest(encoded));
+                assert_eq!(
+                    engine.clone().analysis_key(
+                        &target,
+                        root.path(),
+                        &[],
+                        &BTreeMap::new(),
+                        capability,
+                        identity
+                    ),
+                    Some(expected)
+                );
+            }
+        }
+    }
+
+    #[test]
     fn scoped_prelude_lookup_requires_an_exact_successful_entry_and_never_waits() {
         let cache = OnceLock::<Mutex<ScopedMetadataPreludes>>::new();
         let fixture = "def _impl(ctx):\n    return {}\nexample_kind = target_kind(impl = _impl)\n";
@@ -1494,6 +1567,7 @@ mod tests {
                 &crate::BuildConfiguration::default(),
                 None,
                 &mut AnalysisObservations::default(),
+                None,
                 |_| {
                     assert!(pool.try_reserve_memory(capacity).is_some());
                     Ok(())

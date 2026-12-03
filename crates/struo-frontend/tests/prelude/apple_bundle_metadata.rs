@@ -1,4 +1,5 @@
 use super::*;
+use std::fmt::Write as _;
 
 // A host with Xcode 16.2, the iOS 18.2 and macOS 15.2 SDKs, on macOS build
 // 24B91: the version files Xcode reads its Info.plist build keys from.
@@ -41,21 +42,30 @@ def host_command(argv, env = None, merge_stderr = None):
         return "Swift version test\n"
     if "-print-resource-dir" in argv:
         return "/toolchain/resource\n"
+    if argv[0] == "/usr/bin/find" and (argv[1].endswith("/Notice.txt") or argv[1].endswith("/Interface.storyboard")):
+        return ""
     fail("unexpected host_command: " + str(argv))
 "#;
 
-fn build_application(attrs: &str, template: Option<&str>, deps: &str) -> AnalysisStore {
+fn build_application(attrs: &str, files: &[(&str, &str)], deps: &str) -> AnalysisStore {
     let workspace = TempDir::new().unwrap();
     std::fs::create_dir_all(workspace.path().join("app/Sources")).unwrap();
     std::fs::write(workspace.path().join("app/Sources/App.swift"), "").unwrap();
-    let template = template.map_or_else(String::new, |contents| {
-        let path = workspace.path().join("app/Info.plist");
-        format!("_HOST_FILES[{:?}] = {contents:?}", path.to_str().unwrap())
-    });
+    std::fs::write(workspace.path().join("app/Notice.txt"), "Sample resource").unwrap();
+    std::fs::write(workspace.path().join("app/Interface.storyboard"), "").unwrap();
+    let mut host_files = String::new();
+    for (name, contents) in files {
+        let path = workspace.path().join("app").join(name);
+        let _ = writeln!(
+            host_files,
+            "_HOST_FILES[{:?}] = {contents:?}",
+            path.to_str().unwrap()
+        );
+    }
     let source = format!(
         r#"{prelude}
 {XCODE_HOST}
-{template}
+{host_files}
 _apple_application_impl({{
     "label": {{"package": "app", "name": "App", "id": "app/App"}},
     "attr": dict({{"bundle_id": "dev.struo.App", "minimum_os": "17.0", "families": ["iphone"]}}, **{attrs}),
@@ -120,7 +130,7 @@ fn assert_xcode_build_keys(plist: &str, sdk_name: &str, sdk_version: &str, sdk_b
 fn ios_application_bundle_matches_xcode_pkginfo_and_build_keys() {
     let store = build_application(
         r#"{"platform": "ios", "sdk_variant": "simulator"}"#,
-        None,
+        &[],
         "[]",
     );
 
@@ -134,6 +144,81 @@ fn ios_application_bundle_matches_xcode_pkginfo_and_build_keys() {
         .contains(&".struo/out/app/App.app/PkgInfo".to_string()));
     let plist = written(&store, ".struo/out/app/App.app/Info.plist").unwrap();
     assert_xcode_build_keys(&plist, "iphonesimulator", "18.2", "22C146");
+}
+
+#[test]
+fn postbuild_scripts_see_packaged_resources_and_metadata_before_signing() {
+    let store = build_application(
+        r#"{
+            "platform": "ios",
+            "sdk_variant": "simulator",
+            "resources": ["Notice.txt"],
+            "postbuild_actions": ['{"id": "after", "argv": ["/bin/sh", "-c", "true"]}'],
+        }"#,
+        &[],
+        "[]",
+    );
+
+    let writes = |suffix: &str| {
+        store
+            .actions
+            .iter()
+            .position(|action| action.outputs.iter().any(|output| output.ends_with(suffix)))
+            .unwrap()
+    };
+    let at = |identifier: &str| {
+        store
+            .actions
+            .iter()
+            .position(|action| action.identifier.as_deref() == Some(identifier))
+            .unwrap()
+    };
+    let resource = writes("/App.app/Notice.txt");
+    let script = at("postbuild_action:app/App:after");
+    assert!(writes("/App.app/PkgInfo") < resource);
+    assert!(resource < script);
+    assert!(script < at("apple_application_codesign_App"));
+    assert!(store.actions[script]
+        .inputs
+        .iter()
+        .any(|input| input.ends_with("/App.app/Notice.txt")));
+}
+
+#[test]
+fn watch_application_seals_linked_storyboards_while_ios_seals_compiled_storyboards() {
+    for (platform, expected, other) in [
+        (
+            "watchos",
+            "Intermediates/LinkedWatchStoryboards",
+            "App.app/Interface.storyboardc",
+        ),
+        (
+            "ios",
+            "App.app/Interface.storyboardc",
+            "Intermediates/LinkedWatchStoryboards",
+        ),
+    ] {
+        let store = build_application(
+            &format!(
+                r#"{{"platform": "{platform}", "sdk_variant": "simulator", "resources": ["Interface.storyboard"]}}"#
+            ),
+            &[],
+            "[]",
+        );
+        let expected = format!(".struo/out/app/{expected}");
+        let other = format!(".struo/out/app/{other}");
+        assert!(store
+            .actions
+            .iter()
+            .any(|action| action.outputs.contains(&expected)));
+        assert!(store
+            .actions
+            .iter()
+            .all(|action| !action.outputs.contains(&other)));
+        let codesign = action_by_identifier(&store, "apple_application_codesign_App");
+        assert!(codesign.inputs.contains(&expected));
+        assert!(!codesign.inputs.contains(&other));
+    }
 }
 
 #[test]
@@ -151,7 +236,7 @@ fn macos_application_template_gets_xcode_build_keys_and_contents_pkginfo() {
 "#;
     let store = build_application(
         r#"{"platform": "macos", "info_plist": "Info.plist"}"#,
-        Some(template),
+        &[("Info.plist", template)],
         "[]",
     );
 
@@ -168,7 +253,7 @@ fn macos_application_template_gets_xcode_build_keys_and_contents_pkginfo() {
 fn application_extension_has_no_pkginfo() {
     let store = build_application(
         r#"{"platform": "ios", "sdk_variant": "simulator", "application_extension": True}"#,
-        None,
+        &[],
         "[]",
     );
 
@@ -178,6 +263,97 @@ fn application_extension_has_no_pkginfo() {
         .all(|output| !output.ends_with("PkgInfo"))));
     let plist = written(&store, ".struo/out/app/App.appex/Info.plist").unwrap();
     assert_xcode_build_keys(&plist, "iphonesimulator", "18.2", "22C146");
+}
+
+fn processed_entitlements(store: &AnalysisStore) -> Option<plist::Dictionary> {
+    let xml = written(store, ".struo/out/app/App/processed-entitlements.plist")?;
+    Some(
+        plist::Value::from_reader_xml(xml.as_bytes())
+            .unwrap()
+            .into_dictionary()
+            .unwrap(),
+    )
+}
+
+fn embeds_entitlements_section(store: &AnalysisStore) -> bool {
+    action_by_identifier(store, "apple_application_compile_App")
+        .argv
+        .windows(3)
+        .any(|args| {
+            args == [
+                "__entitlements",
+                "-Xlinker",
+                ".struo/out/app/App/processed-entitlements.plist",
+            ]
+        })
+}
+
+#[test]
+fn simulator_entitlements_expand_signing_prefixes_like_xcode() {
+    let entitlements = r#"<?xml version="1.0" encoding="UTF-8"?>
+<plist version="1.0">
+<dict>
+	<key>dev.struo.nested</key>
+	<dict>
+		<key>flag</key>
+		<true/>
+	</dict>
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)dev.struo.shared</string>
+	</array>
+	<key>com.apple.security.application-groups</key>
+	<array>
+		<string>${TeamIdentifierPrefix}dev.struo.group</string>
+	</array>
+</dict>
+</plist>
+"#;
+    // Without a team, Xcode signs simulator products for `FAKETEAMID` and
+    // leaves the team prefix empty.
+    for (team, prefix, team_prefix) in [
+        ("", "FAKETEAMID.", ""),
+        ("TEAM123456", "TEAM123456.", "TEAM123456."),
+    ] {
+        let store = build_application(
+            &format!(
+                r#"{{"platform": "ios", "sdk_variant": "simulator", "entitlements": "App.entitlements", "development_team": "{team}"}}"#
+            ),
+            &[("App.entitlements", entitlements)],
+            "[]",
+        );
+
+        let entitlements = processed_entitlements(&store).unwrap();
+        let string = |key: &str| entitlements.get(key).and_then(plist::Value::as_string);
+        let first = |key: &str| {
+            entitlements
+                .get(key)
+                .and_then(plist::Value::as_array)
+                .and_then(|values| values.first())
+                .and_then(plist::Value::as_string)
+        };
+        assert_eq!(
+            string("application-identifier"),
+            Some(format!("{prefix}dev.struo.App").as_str()),
+            "team {team:?}"
+        );
+        assert_eq!(
+            first("keychain-access-groups"),
+            Some(format!("{prefix}dev.struo.shared").as_str()),
+            "team {team:?}"
+        );
+        assert_eq!(
+            first("com.apple.security.application-groups"),
+            Some(format!("{team_prefix}dev.struo.group").as_str()),
+            "team {team:?}"
+        );
+        let nested = entitlements
+            .get("dev.struo.nested")
+            .and_then(plist::Value::as_dictionary)
+            .unwrap();
+        assert_eq!(nested.len(), 1, "team {team:?}: {nested:?}");
+        assert!(embeds_entitlements_section(&store), "team {team:?}");
+    }
 }
 
 const IOS_WATCH_DEPENDENCIES: &str = r#"[
@@ -212,6 +388,28 @@ const IOS_WATCH_DEPENDENCIES: &str = r#"[
 ]"#;
 
 #[test]
+fn testable_app_modules_allow_attribute_based_entry_points() {
+    // A module-only swiftc invocation on an @main source must not parse it as
+    // a top-level script. This applies to both app module-emission paths.
+    for native in ["False", "True"] {
+        let store = build_application(
+            &format!(
+                r#"{{"platform": "ios", "enable_testing": True, "_xcode_batch_swift_framework": {native}, "swift_flags": ["-enable-batch-mode"]}}"#
+            ),
+            &[],
+            "[]",
+        );
+        let module = action_by_identifier(&store, "apple_application_module_App");
+        for flag in ["-emit-module", "-parse-as-library", "-enable-testing"] {
+            assert!(
+                module.argv.iter().any(|arg| arg == flag),
+                "{flag}: {native}"
+            );
+        }
+    }
+}
+
+#[test]
 fn ios_application_does_not_consume_watch_application_compile_inputs() {
     for (extension, explicit, dependency_check) in [
         ("False", "False", "off"),
@@ -222,7 +420,7 @@ fn ios_application_does_not_consume_watch_application_compile_inputs() {
             &format!(
                 r#"{{"platform": "ios", "sdk_variant": "simulator", "enable_testing": True, "application_extension": {extension}, "explicit_modules": {explicit}, "dependency_check": "{dependency_check}"}}"#
             ),
-            None,
+            &[],
             IOS_WATCH_DEPENDENCIES,
         );
         for identifier in [

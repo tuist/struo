@@ -268,6 +268,102 @@ fn pom_property_expansion_is_bounded_before_replacement() {
     }
 }
 
+fn profile_fixture(absence: bool) -> Vec<(String, String)> {
+    let activation = if absence {
+        "<property><name>!anything</name><value>ignored</value></property><jdk>999</jdk>"
+    } else {
+        "<property><name>anything</name></property>"
+    };
+    vec![
+        pom(
+            "app",
+            "1",
+            &format!(
+                r"
+<properties><v>1</v></properties>
+<dependencies><dependency><groupId>g</groupId><artifactId>shared</artifactId><version>${{v}}</version></dependency><dependency><groupId>g</groupId><artifactId>managed</artifactId></dependency></dependencies>
+<profiles>
+<profile><activation><activeByDefault>true</activeByDefault></activation><properties><v>2</v></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>managed</artifactId><version>2</version></dependency></dependencies></dependencyManagement></profile>
+<profile><activation>{activation}</activation><properties><v>3</v></properties><dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>managed</artifactId><version>3</version></dependency></dependencies></dependencyManagement><dependencies><dependency><groupId>g</groupId><artifactId>extra</artifactId><version>1</version></dependency><dependency><groupId>g</groupId><artifactId>shared</artifactId><version>4</version></dependency></dependencies></profile>
+<profile><activation><jdk>[1,)</jdk><os><name>Linux</name></os><file><exists>build.gradle</exists></file></activation><dependencies><dependency><groupId>g</groupId><artifactId>inactive</artifactId><version>1</version></dependency></dependencies></profile>
+</profiles>"
+            ),
+        ),
+        pom("shared", "2", ""),
+        pom("shared", "4", ""),
+        pom("managed", "2", ""),
+        pom("managed", "3", ""),
+        pom("extra", "1", ""),
+    ]
+}
+
+#[test]
+fn pom_profiles_follow_gradle_activation_precedence_and_merge_rules() {
+    for (absence, expected) in [
+        (false, vec!["g:app:1", "g:managed:2", "g:shared:2"]),
+        (
+            true,
+            vec!["g:app:1", "g:extra:1", "g:managed:3", "g:shared:4"],
+        ),
+    ] {
+        let result = resolve(
+            &profile_fixture(absence),
+            &json!({"runtime": ["g:app:1"]}),
+            json!({"runtime": {"org.gradle.usage": "java-runtime"}}),
+        )
+        .unwrap();
+        assert_eq!(coordinates(&result), expected);
+    }
+}
+
+#[test]
+#[ignore = "requires Gradle; set STRUO_TEST_GRADLE to its executable"]
+fn native_gradle_matches_pom_profile_activation_and_dependency_overrides() {
+    for (absence, expected) in [
+        (false, "['app-1.jar', 'managed-2.jar', 'shared-2.jar']"),
+        (
+            true,
+            "['app-1.jar', 'extra-1.jar', 'managed-3.jar', 'shared-4.jar']",
+        ),
+    ] {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        for (coordinate, source) in profile_fixture(absence) {
+            let parts = coordinate.split(':').collect::<Vec<_>>();
+            let (name, version) = (parts[1], parts[2]);
+            let directory = root.join(format!("repo/g/{name}/{version}"));
+            std::fs::create_dir_all(&directory).unwrap();
+            std::fs::write(directory.join(format!("{name}-{version}.pom")), source).unwrap();
+            std::fs::write(directory.join(format!("{name}-{version}.jar")), []).unwrap();
+        }
+        std::fs::write(
+            root.join("settings.gradle"),
+            "rootProject.name = 'profiles'",
+        )
+        .unwrap();
+        std::fs::write(root.join("build.gradle"), format!(r"
+plugins {{ id 'java' }}
+repositories {{ maven {{ url = uri('repo'); metadataSources {{ mavenPom() }} }} }}
+dependencies {{ implementation 'g:app:1' }}
+tasks.register('verify') {{ doLast {{ assert configurations.runtimeClasspath.files*.name.sort() == {expected} }} }}
+")).unwrap();
+        let output = std::process::Command::new(
+            std::env::var("STRUO_TEST_GRADLE").unwrap_or_else(|_| "gradle".to_owned()),
+        )
+        .current_dir(root)
+        .env("GRADLE_USER_HOME", root.join("gradle-home"))
+        .args(["--offline", "--no-daemon", "--console=plain", "verify"])
+        .output()
+        .unwrap();
+        assert!(
+            output.status.success(),
+            "{}\n{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+    }
+}
+
 #[test]
 #[ignore = "requires Gradle; set STRUO_TEST_GRADLE to its executable"]
 fn native_gradle_matches_pom_inheritance_imports_scopes_and_lock_bytes() {

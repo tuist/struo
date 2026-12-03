@@ -78,6 +78,8 @@ impl PartialEq for AttrValue {
     }
 }
 
+impl Eq for AttrValue {}
+
 #[cfg(test)]
 mod tests {
     use super::*;

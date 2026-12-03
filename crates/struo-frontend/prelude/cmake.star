@@ -20,7 +20,9 @@ execute_process(
 if(NOT _struo_configure_result EQUAL 0)
   message(FATAL_ERROR "CMake configuration failed with exit code ${_struo_configure_result}")
 endif()
+"""
 
+_CMAKE_RUN_BUILD = """
 if(DEFINED STRUO_PREFIX_MAP AND EXISTS "${STRUO_BUILD_DIR}/StruoPrefixMapEnvironment.cmake")
   include("${STRUO_BUILD_DIR}/StruoPrefixMapEnvironment.cmake")
 endif()
@@ -386,10 +388,13 @@ cmake_minimum_required(VERSION 3.20)
 file(LOCK "${STRUO_BUILD_DIR}.lock" GUARD PROCESS TIMEOUT 7200)
 """
 
-def _cmake_build_driver(generator, build_type, configure_args, build_targets, build_args):
+def _cmake_build_driver(generator, build_type, configure_args, build_targets, build_args, configure_only = False):
     configure = (["-G", generator] if generator else []) + (["-DCMAKE_BUILD_TYPE=" + build_type] if build_type else []) + configure_args
+    return _CMAKE_BUILD_DRIVER.replace("@STRUO_CONFIGURE_ARGS@", _cmake_quoted_args(configure)) + ("" if configure_only else _cmake_run_build(build_type, build_targets, build_args))
+
+def _cmake_run_build(build_type, build_targets, build_args):
     build = (["--config", build_type] if build_type else []) + (["--target"] + build_targets if build_targets else []) + build_args
-    return _CMAKE_BUILD_DRIVER.replace("@STRUO_CONFIGURE_ARGS@", _cmake_quoted_args(configure)).replace("@STRUO_BUILD_ARGS@", _cmake_quoted_args(build))
+    return _CMAKE_RUN_BUILD.replace("@STRUO_BUILD_ARGS@", _cmake_quoted_args(build))
 
 def _cmake_product_tokens():
     os = host_os()
@@ -451,7 +456,8 @@ def _cmake_project_impl(ctx):
     if "" in products:
         fail(ctx["label"]["id"] + ": products must name files or directories inside the generated build directory, not the directory itself")
     export_tree = _cmake_attr(ctx, "export_build_tree", False)
-    if not products and not export_tree:
+    native_default = _cmake_attr(ctx, "_native_default", False)
+    if not products and not export_tree and not native_default:
         fail(ctx["label"]["id"] + ": products must list at least one file produced under the generated CMake build directory")
 
     cmake = _resolve_host_executable(_cmake_attr(ctx, "cmake", "cmake"))
@@ -467,15 +473,24 @@ def _cmake_project_impl(ctx):
     inputs = _cmake_project_inputs(ctx, headers)
 
     action_env = _cmake_action_env(ctx)
+    build_type = _cmake_attr(ctx, "build_type", "Debug")
+    build_targets = _cmake_attr(ctx, "build_targets", [])
+    build_args = _cmake_attr(ctx, "build_args", [])
     shared = [dep for dep in ctx["deps"] if dep.get("cmake_build_tree")]
     if shared and not export_tree:
         if len(shared) > 1:
             fail(ctx["label"]["id"] + ": cmake_project can copy from one exported build tree, got " + str(len(shared)))
-        write_path(driver, _CMAKE_SHARED_TREE_COPY + _CMAKE_PRODUCT_COPY.replace("@STRUO_PRODUCTS@", _cmake_quoted_args(products)))
+        build_in_tree = shared[0].get("cmake_configured_tree", False) and not _cmake_attr(ctx, "_stage_default_products", False)
+        build_driver = _CMAKE_SHARED_TREE_COPY
+        if build_in_tree:
+            build_driver += "set(STRUO_PREFIX_MAP TRUE)\n" + _cmake_run_build(build_type, build_targets, build_args)
+        if native_default:
+            build_driver += 'file(WRITE "${STRUO_PRODUCTS_DIR}/default" "")\n'
+        write_path(driver, build_driver + _CMAKE_PRODUCT_COPY.replace("@STRUO_PRODUCTS@", _cmake_quoted_args(products)))
         build_root = shared[0]["cmake_build_tree"]
         run_action(
-            display_name = "Copy CMake products · " + ctx["label"]["name"],
-            history = _action_history(ctx, "cmake", "copy-products"),
+            display_name = ("Build CMake product · " if build_in_tree else "Copy CMake products · ") + ctx["label"]["name"],
+            history = _action_history(ctx, "cmake", "build-product" if build_in_tree else "copy-products"),
             source_files = _action_source_files(_unique(inputs + [driver])),
             argv = [
                 cmake,
@@ -484,7 +499,7 @@ def _cmake_project_impl(ctx):
                 "-P", execution_path(driver),
             ],
             inputs = _unique([shared[0]["cmake_build_tree_marker"], driver] + inputs),
-            outputs = raw_products,
+            outputs = [products_dir + "/default"] if native_default else raw_products,
             clean_paths = [products_dir],
             env = action_env,
             toolchain_identity = "struo.cmake.project-copy.v1\x00" + version,
@@ -495,7 +510,6 @@ def _cmake_project_impl(ctx):
 
     source_dir = _cmake_package_path(ctx, _cmake_attr(ctx, "source_dir", "."))
     generator = _cmake_attr(ctx, "generator", "Ninja")
-    build_type = _cmake_attr(ctx, "build_type", "Debug")
     build_program, build_program_version = _cmake_build_program(ctx, generator)
     # A tree CTest runs in place keeps native paths, because tests may locate
     # their data through __FILE__.
@@ -506,8 +520,7 @@ def _cmake_project_impl(ctx):
     configure_args = _cmake_attr(ctx, "configure_args", [])
     if build_program:
         configure_args = ["-DCMAKE_MAKE_PROGRAM:FILEPATH=" + build_program] + configure_args
-    build_targets = _cmake_attr(ctx, "build_targets", [])
-    build_driver = _cmake_build_driver(generator, build_type, configure_args, build_targets, _cmake_attr(ctx, "build_args", []))
+    build_driver = _cmake_build_driver(generator, build_type, configure_args, build_targets, build_args, configure_only = _cmake_attr(ctx, "_configure_only", False))
     inputs_list = ctx["scratch_dir"] + "/StruoTreeInputs.txt"
     if export_tree:
         build_driver = _CMAKE_SHARED_TREE_BEGIN.replace("@STRUO_TREE_TARGETS@", _cmake_quoted_args(build_targets)) + build_driver + _CMAKE_SHARED_TREE_END
@@ -617,6 +630,7 @@ def _cmake_project_provider(ctx, products, raw_products, headers, inputs, export
         "default_output": staged_products[0] if staged_products else build_root,
         "cmake_build_tree": build_root if export_tree else "",
         "cmake_build_tree_marker": tree_marker,
+        "cmake_configured_tree": _cmake_attr(ctx, "_configure_only", False),
     }
 
 def _cmake_regex_literal(value):
@@ -1138,6 +1152,31 @@ def _cmake_native_ninja_query(program, build, path):
             section.append(stripped)
     return (rule, inputs, outputs)
 
+# Project only matching path nodes from Ninja's default graph. Pointer IDs
+# are process-local and passing all the edges through stdout can exceed the
+# host probe limit even for a project with a single large product.
+_CMAKE_DEFAULT_PRODUCTS = """
+cmake_minimum_required(VERSION 3.20)
+set(_graph "${CMAKE_CURRENT_LIST_DIR}/graph.dot")
+execute_process(COMMAND "${NINJA}" -C "${BUILD}" -t graph OUTPUT_FILE "${_graph}" COMMAND_ERROR_IS_FATAL ANY)
+function(_project index pattern)
+  file(STRINGS "${_graph}" _match LIMIT_COUNT 1 REGEX "${pattern}" ENCODING UTF-8)
+  if(NOT _match STREQUAL "")
+    execute_process(COMMAND "${CMAKE_COMMAND}" -E echo "${index}")
+  endif()
+endfunction()
+"""
+
+def _cmake_native_default_outputs(cmake, program, build, lowered):
+    products = _unique([path for target in lowered for path in _cmake_native_staged_products(target)])
+    patterns = ["^\"[^\"]+\" \\[label=\"(" + _cmake_regex_literal(path) + "|" + _cmake_regex_literal(build + "/" + path) + ")\"\\]$" for path in products]
+    files = {"default.cmake": _CMAKE_DEFAULT_PRODUCTS + "".join(["_project(" + str(i) + _cmake_quoted_args([pattern]) + ")\n" for i, pattern in enumerate(patterns)])}
+    result = host_cached_command([cmake, "-DNINJA=" + program, "-DBUILD=" + build, "-P", "{{struo.command_files}}/default.cmake"], inputs = [program, build + "/build.ninja", build + "/CMakeFiles/rules.ninja"], env = _cmake_native_env(), files = files)
+    return {products[int(index.rstrip("\r"))]: True for index in result.split("\n") if index}
+
+def _cmake_native_staged_products(target):
+    return target["products"] + (target["generated_headers"] if target["generated_includes"] else [])
+
 # A versioned shared library product is the development link, such as
 # `libz.so`, to a real file that the runtime finds by another link named after
 # its SONAME, such as `libz.so.1`. CMake's file-based API reports only the
@@ -1387,7 +1426,7 @@ def _cmake_native_resolve_locked(ctx, build):
     config_inputs = sorted(_unique(project_inputs))
     lowered = []
     every = []
-    names = {"ctest": "the CTest suite", "ctest_build": "the CTest build tree", "cmake_build": "the CMake product build tree", ctx["label"]["name"]: "the discovered CMake project"}
+    names = {"ctest": "the CTest suite", "ctest_build": "the CTest build tree", "cmake_build": "the CMake product build tree", "cmake_default": "the CMake default build", ctx["label"]["name"]: "the discovered CMake project"}
     for record in sorted(configurations[0].get("targets") or [], key = lambda record: record.get("name") or ""):
         target = _cmake_native_target(reply, record, source, build, record.get("name") or "")
         every.append(target)
@@ -1412,19 +1451,26 @@ def _cmake_native_resolve_locked(ctx, build):
     specs = []
     by_id = {target["id"]: target for target in every}
     listed = _cmake_native_listed(every)
+    roots = ["cmake_default"]
+    bare_variants = {}
+    default_outputs = {}
     if lowered:
-        # One incremental tree builds every product; each product target copies
-        # its files out of it and reads only what its CMake target reaches.
-        build_attrs = {"build_type": build_type, "configure_args": configure_args, "export_build_tree": True, "build_targets": [target["cmake_name"] for target in lowered], "_affected_srcs": []}
-        if attrs.get("cmake"):
-            build_attrs["cmake"] = attrs["cmake"]
-        specs.append({"name": "cmake_build", "kind": "cmake_project", "deps": [], "srcs": project_inputs, "attrs": build_attrs})
+        default_outputs = _cmake_native_default_outputs(cmake, program, build, lowered)
+    build_attrs = {"build_type": build_type, "configure_args": configure_args, "export_build_tree": True, "_configure_only": True, "_affected_srcs": []}
+    default_attrs = {"build_type": build_type, "_native_default": True, "_affected_srcs": []}
+    if attrs.get("cmake"):
+        build_attrs["cmake"] = attrs["cmake"]
+        default_attrs["cmake"] = attrs["cmake"]
+    specs.append({"name": "cmake_build", "kind": "cmake_project", "deps": [], "srcs": project_inputs, "attrs": build_attrs})
+    specs.append({"name": "cmake_default", "kind": "cmake_project", "deps": ["./cmake_build"], "srcs": [], "attrs": default_attrs})
     for target in lowered:
+        in_default_build = any([path in default_outputs for path in target["products"]])
         target_attrs = {
             "build_type": build_type,
             "configure_args": configure_args,
             "build_targets": [target["cmake_name"]],
-            "products": target["products"] + (target["generated_headers"] if target["generated_includes"] else []),
+            "_default_build": in_default_build,
+            "products": _cmake_native_staged_products(target),
             "hdrs": target["headers"],
             "includes": target["includes"],
             "generated_includes": target["generated_includes"],
@@ -1433,7 +1479,10 @@ def _cmake_native_resolve_locked(ctx, build):
             target_attrs["cmake"] = attrs["cmake"]
         reached, _ = _cmake_native_closure([target["id"]], by_id, listed)
         specs.append({"name": target["name"], "kind": "cmake_project", "deps": ["./cmake_build"], "srcs": sorted(_unique(config_inputs + reached)), "attrs": target_attrs})
-    roots = [spec["name"] for spec in specs if spec["name"] != "cmake_build"]
+        if in_default_build:
+            roots.append(target["name"])
+            if all([path in default_outputs or (path in target["generated_headers"] and host_file_exists(build + "/" + path)) for path in target_attrs["products"]]):
+                bare_variants[target["name"]] = {"attrs": {"_stage_default_products": True}, "after": ["cmake_default"]}
 
     # CTest leaves out the command of a test whose executable does not exist,
     # and the discovery tree is never built, so empty files stand in for the
@@ -1477,8 +1526,10 @@ def _cmake_native_resolve_locked(ctx, build):
         "targets": specs,
         "fallback_targets": [_cmake_target_spec({"struo_name": name, "type": "INTERFACE_LIBRARY"}) for name in sorted(_unique(interfaces)) if _cmake_native_interface_name(name)],
         "roots": roots,
+        "bare_build": {"roots": ["cmake_default"], "variants": bare_variants},
         "attrs": {
             "_cmake_resolved": True,
+            "_workspace_owned_roots": [target["name"] for target in lowered if target["name"] not in roots],
             "_default_test_roots": test_roots,
         },
     }
@@ -1536,6 +1587,10 @@ cmake_project = target_kind(
         attr("products", "list<string>", default = "[]", docs = "Files expected under the generated build directory. Product tokens support static, shared, and executable platform suffixes. Required unless export_build_tree is set.", configurable = False),
         attr("native_paths", "bool", default = "false", docs = "Keep the compiler's native source and build paths instead of mapping the workspace path to `.`. Set it on an exported tree that CTest runs in, whose tests may find their data through `__FILE__`.", configurable = False),
         attr("export_build_tree", "bool", default = "false", docs = "Declare the whole generated build directory as an output and expose it to dependents: cmake_test targets run CTest in it, and cmake_project targets copy their products from it, instead of each building their own. The tree is built incrementally and selects no tests itself.", configurable = False),
+        attr("_configure_only", "bool", default = "false", docs = "Resolver-owned configuration tree in which product targets run their exact named builds.", configurable = False),
+        attr("_native_default", "bool", default = "false", docs = "Resolver-owned build of the native default without a named product.", configurable = False),
+        attr("_default_build", "bool", default = "true", docs = "Resolver-owned eligibility for targetless build selection.", configurable = False),
+        attr("_stage_default_products", "bool", default = "false", docs = "Resolver-owned execution variant that stages products after the native default build.", configurable = False),
         attr("_affected_srcs", "list<string>", docs = "Resolver-owned globs, relative to the package, of the files that select this target's dependent tests in `struo query affected-tests`, matched instead of `srcs`.", configurable = False),
         attr("hdrs", "list<string>", default = "[]", docs = "Public package-relative headers exposed to native dependents.", configurable = False),
         attr("header_globs", "list<string>", default = "[]", docs = "Public header glob patterns exposed to native dependents.", configurable = False),
@@ -1636,6 +1691,7 @@ cmake_native_workspace = target_kind(
         attr("jobs", "int", default = "4", docs = "Concurrency for the emitted CTest suite.", configurable = False),
         attr("resolver_inputs", "list<string>", default = "[]", docs = "Package-relative text globs supplied to native discovery. Defaults to srcs when empty.", configurable = False),
         attr("_cmake_resolved", "bool", default = "false", docs = "Resolver-owned marker indicating that CMake targets were expanded.", configurable = False),
+        attr("_workspace_owned_roots", "list<string>", default = "[]", docs = "Resolver-owned product names excluded from default builds, but available to consumers.", configurable = False),
         attr("_default_test_roots", "list<string>", default = "[]", docs = "Resolver-owned first-party test target names used by targetless test selection.", configurable = False),
     ],
     deps = [dep("deps", ["cmake_project"], "Resolver-generated CMake products.")],

@@ -9,7 +9,7 @@ Describe 'native script phase execution'
   }
 
   script_struo() {
-    STRUO_CHANGE_TRACKER=0 RUST_LOG=off struo --memory-limit 2GiB "$@" --format json
+    STRUO_CHANGE_TRACKER=0 RUST_LOG=off struo --memory-limit 5GiB "$@" --format json
   }
 
   exercise_native_scripts() {

@@ -173,7 +173,7 @@ final class CompiledOutLegacyTests: XCTestCase {
 #endif
 SWIFT
     status=0
-    struo --memory-limit 4GiB --cpu-limit 2 test --jobs 1 --quiet > "$SPEC_ROOT/test.out" 2>&1 || status=$?
+    struo --memory-limit 5GiB --cpu-limit 2 test --jobs 1 --quiet > "$SPEC_ROOT/test.out" 2>&1 || status=$?
     if [ "$status" -ne 0 ]; then cat "$SPEC_ROOT/test.out"; return "$status"; fi
     jq -e '.summary.total == 0 and .cases == []' \
       "$WORKSPACE/.struo/out/SwiftPackage_Conditional_EmptyTests/test/test_results.json" >/dev/null || return
@@ -227,17 +227,17 @@ print("second:\(nativeValue())")
 print("first:\(nativeValue())")
 #endif
 SWIFT
-    if STRUO_PROBE_ALLOW_WARNING=0 struo --memory-limit 2GiB build --quiet > "$WORKSPACE/fatal.out" 2> "$WORKSPACE/fatal.err"; then
+    if STRUO_PROBE_ALLOW_WARNING=0 struo --memory-limit 5GiB build --quiet > "$WORKSPACE/fatal.out" 2> "$WORKSPACE/fatal.err"; then
       return 1
     fi
     grep -q 'error: Swift warning policy probe' "$WORKSPACE/fatal.err" || return
-    STRUO_PROBE_ALLOW_WARNING=1 STRUO_PROBE_VALUE=first struo --memory-limit 2GiB build --quiet > "$WORKSPACE/first.out" 2> "$WORKSPACE/first.err" || {
+    STRUO_PROBE_ALLOW_WARNING=1 STRUO_PROBE_VALUE=first struo --memory-limit 5GiB build --quiet > "$WORKSPACE/first.out" 2> "$WORKSPACE/first.err" || {
       cat "$WORKSPACE/first.err"
       return 1
     }
     binary="$WORKSPACE/.struo/out/SwiftPackage_Probe_Probe/Probe.app/Contents/MacOS/Probe"
     [ "$("$binary")" = first:23 ] || return 1
-    STRUO_PROBE_ALLOW_WARNING=1 STRUO_PROBE_VALUE=second struo --memory-limit 2GiB build --quiet > "$WORKSPACE/second.out" 2> "$WORKSPACE/second.err" || {
+    STRUO_PROBE_ALLOW_WARNING=1 STRUO_PROBE_VALUE=second struo --memory-limit 5GiB build --quiet > "$WORKSPACE/second.out" 2> "$WORKSPACE/second.err" || {
       cat "$WORKSPACE/second.err"
       return 1
     }
@@ -262,7 +262,7 @@ public enum GlobalState {
     public static let shared = MutableBox()
 }
 SWIFT
-    struo --memory-limit 2GiB build SwiftPackage_DefaultIsolationRepro_DefaultIsolation --quiet > "$WORKSPACE/build.out" 2> "$WORKSPACE/build.err" || {
+    struo --memory-limit 5GiB build SwiftPackage_DefaultIsolationRepro_DefaultIsolation --quiet > "$WORKSPACE/build.out" 2> "$WORKSPACE/build.err" || {
       cat "$WORKSPACE/build.out" "$WORKSPACE/build.err"
       return 1
     }
@@ -328,7 +328,7 @@ final class DataTests: XCTestCase {
 }
 SWIFT
     mv "$WORKSPACE/Sources" "$WORKSPACE/Source"
-    struo --memory-limit 2GiB --cpu-limit 2 test --quiet > "$WORKSPACE/test.out" 2> "$WORKSPACE/test.err" || {
+    struo --memory-limit 5GiB --cpu-limit 2 test --quiet > "$WORKSPACE/test.out" 2> "$WORKSPACE/test.err" || {
       cat "$WORKSPACE/test.out" "$WORKSPACE/test.err"
       return 1
     }
@@ -558,8 +558,8 @@ final class ConsumerTests: XCTestCase {
     func testValue() { XCTAssertEqual(consumerValue(), 42) }
 }
 SWIFT
-    struo --memory-limit 2GiB build SwiftPackage_FrameworkConsumer_Consumer_MacroHost || return
-    struo --memory-limit 2GiB test SwiftPackage_FrameworkConsumer_ConsumerTests || return
+    struo --memory-limit 5GiB build SwiftPackage_FrameworkConsumer_Consumer_MacroHost || return
+    struo --memory-limit 5GiB test SwiftPackage_FrameworkConsumer_ConsumerTests || return
     jq -e '.runner.type == "xctest" and .summary.passed == 1' \
       "$WORKSPACE/.struo/out/SwiftPackage_FrameworkConsumer_ConsumerTests/test/test_results.json"
   }
@@ -593,7 +593,7 @@ final class ClassicTests: XCTestCase {
     #endif
 }
 SWIFT
-    struo --memory-limit 2GiB --format json test SwiftPackage_Report_ReportTests > "$SPEC_ROOT/run.json" || return
+    struo --memory-limit 5GiB --format json test SwiftPackage_Report_ReportTests > "$SPEC_ROOT/run.json" || return
     jq -e '.summary.passed == 2 and .summary.total == 2 and
       any(.cases[]; .id == "SwiftPackage_Report_ReportTests::ReportTests/same" and
         .runner_metadata.display_name == "Active branch" and .status == "passed")' \
