@@ -1,0 +1,23 @@
+[[target]]
+name = "Earlier"
+kind = "apple_xcframework_import"
+[target.attrs]
+platform = "macos"
+bundle = "Earlier.xcframework"
+
+[[target]]
+name = "Twin"
+kind = "apple_xcframework_import"
+[target.attrs]
+platform = "macos"
+bundle = "Twin.xcframework"
+
+[[target]]
+name = "Consumer"
+kind = "apple_framework"
+srcs = ["Consumer.swift"]
+deps = ["Earlier", "Twin"]
+[target.attrs]
+platform = "macos"
+minimum_os = "26.0"
+linkopts = ["-Xlinker", "-ObjC", "-framework", "Twin", "-Xlinker", "-rpath", "-Xlinker", "@loader_path"]

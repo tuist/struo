@@ -613,3 +613,95 @@ fn clang_compile_uses_framework_headers_without_link_or_swift_module_inputs() {
             .any(|args| args == ["-framework", "Seed"]));
     }
 }
+
+#[test]
+fn swift_framework_preserves_objc_archive_input_when_omitting_its_duplicate_argument() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(
+        workspace.path().join("Consumer.swift"),
+        "public func value() {}",
+    )
+    .unwrap();
+    for index in 0..25 {
+        std::fs::write(workspace.path().join(format!("Part_{index}.swift")), "").unwrap();
+    }
+    let archive = "Twin.xcframework/macos/Twin.framework/Twin";
+    let source = format!(
+        r#"{}
+def host_arch():
+    return "arm64"
+def host_which(name):
+    return "/usr/bin/" + name
+def host_command(argv, env = None, merge_stderr = None):
+    if "--find" in argv:
+        return "/tools/" + argv[-1]
+    if "--version" in argv:
+        return "Swift version 6.0"
+    fail("unexpected host command: " + str(argv))
+
+archive = "{archive}"
+dep = {{
+    "transitive_archives": [archive],
+    "transitive_link_framework_bundles": [{{
+        "path": "Twin.xcframework/macos/Twin.framework",
+        "module_name": "Twin",
+        "linkage": "static",
+        "files": [archive],
+    }}],
+}}
+def link(name, options, split = False):
+    _apple_framework_impl({{
+        "label": {{"package": "", "name": name, "id": name}},
+        "attr": {{
+            "platform": "macos",
+            "xcode_developer_dir": "/opt/Xcode/Developer",
+            "_xcode_batch_swift_framework": split,
+            "swift_flags": ["-enable-batch-mode"] if split else [],
+            "linkopts": ["-Xlinker", "-ObjC"] + options + ["-Xlinker", "-rpath", "-Xlinker", "@loader_path/Frameworks"],
+        }},
+        "deps": [dep],
+        "srcs": ["Consumer.swift"] + (["Part_" + str(index) + ".swift" for index in range(25)] if split else []),
+        "build_dir": ".struo/out/" + name,
+        "capability": "build",
+    }})
+
+link("Named", ["-framework", "Twin"])
+link("Unnamed", [])
+link("Override", ["-framework", "Twin", "-Xlinker", "-F", "-Xlinker", "Other"])
+link("SplitNamed", ["-framework", "Twin"], split = True)
+result = repr(True)
+"#,
+        macos_prelude_source(),
+    );
+    let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
+        eval_prelude_source_to_repr(source)
+    });
+    result.unwrap();
+
+    for (name, action_kind, direct, named) in [
+        ("Named", "compile", false, true),
+        ("Unnamed", "compile", true, false),
+        ("Override", "compile", true, true),
+        ("SplitNamed", "link", false, true),
+    ] {
+        let action = action_by_identifier(&store, &format!("apple_framework_{action_kind}_{name}"));
+        assert!(action_has_input_suffix(action, archive), "{name}");
+        assert_eq!(
+            action.argv.iter().any(|arg| arg == archive),
+            direct,
+            "{name}"
+        );
+        assert_eq!(
+            action
+                .argv
+                .windows(2)
+                .any(|args| args == ["-framework", "Twin"]),
+            named,
+            "{name}"
+        );
+        assert!(action
+            .argv
+            .windows(4)
+            .any(|args| args == ["-Xlinker", "-rpath", "-Xlinker", "@loader_path/Frameworks"]));
+    }
+}

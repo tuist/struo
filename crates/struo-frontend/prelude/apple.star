@@ -1274,48 +1274,76 @@ def _apple_application_driver_linkopts(options, clang):
             skip = 1 if option == "-Xlinker" else _APPLE_LINK_OPTION_ARITY.get(option, 0)
     return expanded
 
-def _apple_mixed_framework_linkopts(options, search_dirs, archives, inputs):
-    if not search_dirs or not archives or _apple_execution_os() != "macos":
-        return options
-    # Clang can put forwarded -F options ahead of the driver's search paths.
-    # Only rewrite complete option groups that cannot redirect a name lookup.
-    directory = search_dirs[0]
-    if directory.startswith("/") or directory.startswith("@") or ".." in directory.split("/"):
-        return options
-    out = []
+def _apple_named_static_framework_archive(name, search_dirs, archives, inputs):
+    root = workspace_root() + "/"
+    for directory in search_dirs:
+        if directory.startswith("/") or directory.startswith("@") or ".." in directory.split("/"):
+            return ""
+        bundle = directory + "/" + name + ".framework"
+        binary = bundle + "/" + name
+        stub = binary + ".tbd"
+        if binary in archives:
+            return binary if stub not in inputs and not host_path_exists(root + stub) else ""
+        if binary in inputs or stub in inputs or host_path_exists(root + bundle):
+            return ""
+    return ""
+
+def _apple_static_framework_link_aliases(options, search_dirs, archives, inputs, load_flags, swift_flags = []):
+    if not search_dirs or not archives or not any([flag in options for flag in load_flags]) or _apple_execution_os() != "macos":
+        return []
+    # Changes to framework lookup order make these search paths insufficient.
+    for flag in swift_flags:
+        if flag.startswith(("-F", "-Wl,")) or flag in ["-Xlinker", "-Xclang-linker"]:
+            return []
+    aliases = []
     end = 0
-    all_load = False
+    eager_load = False
     for index in range(len(options)):
         if index < end:
             continue
         option = options[index]
-        if option == "-framework" and index + 1 < len(options):
+        if option in ["-framework", "-L", "-l", "-weak_framework"] and index + 1 < len(options):
             end = index + 2
-        elif options[index:index + 3] == ["-Xlinker", "-framework", "-Xlinker"] and index + 3 < len(options):
-            end = index + 4
-        elif option == "-L" and index + 1 < len(options) and not options[index + 1].startswith("-"):
+        elif option.startswith(("-L", "-l")) and option not in ["-L", "-l"]:
+            end = index + 1
+            continue
+        elif option == "-Xlinker" and index + 1 < len(options):
+            option = options[index + 1]
+            arity = _APPLE_FORWARDED_LINK_OPTION_ARITY.get(option)
+            if arity == None and option not in ["-all_load", "-ObjC", "-dead_strip"]:
+                # Unknown groups (including forwarded search paths) cannot
+                # be proved not to change how a named input resolves.
+                return []
             end = index + 2
-            out.extend(options[index:end])
-            continue
-        elif option.startswith("-L") and option != "-L":
-            out.append(option)
-            continue
-        elif option == "-Xlinker" and index + 1 < len(options) and options[index + 1] in ["-all_load", "-dead_strip"]:
-            end = index + 2
-            all_load = all_load or options[index + 1] == "-all_load"
-            out.extend(options[index:end])
-            continue
+            for _ in range(arity or 0):
+                if end + 1 >= len(options) or options[end] != "-Xlinker":
+                    return []
+                end += 2
+            eager_load = eager_load or option in load_flags
         else:
-            return options
+            return []
+        if option != "-framework":
+            continue
         name = options[end - 1]
         if not name or name.startswith("-") or name.startswith("@") or "/" in name or "," in name or "." in name:
-            return options
-        binary = directory + "/" + name + ".framework/" + name
-        stub = binary + ".tbd"
-        if binary in archives and stub not in inputs and not host_path_exists(workspace_root() + "/" + stub):
-            continue
-        out.extend(options[index:end])
-    return out if all_load else options
+            return []
+        archive = _apple_named_static_framework_archive(name, search_dirs, archives, inputs)
+        if archive:
+            aliases.append((index, end, archive))
+    return aliases if eager_load else []
+
+def _apple_mixed_framework_linkopts(options, search_dirs, archives, inputs):
+    # Preserve the mixed/C link order and its explicit archive loads.
+    aliases = _apple_static_framework_link_aliases(options, search_dirs, archives, inputs, ["-all_load"])
+    if not aliases:
+        return options
+    out = []
+    start = 0
+    for index, end, _ in aliases:
+        out.extend(options[start:index])
+        start = end
+    out.extend(options[start:])
+    return out
 
 def _validate_apple_native_deps(deps, consumer_label):
     for dep in deps:
@@ -5392,6 +5420,15 @@ def _apple_framework_impl(ctx):
         not attrs.get("prepackage_actions") and not attrs.get("postbuild_actions") and
         _apple_swift_can_split_framework(swift_flags)
     )
+    # Keep the named occurrence and its link order, except for force-loaded archives.
+    search_dirs = framework_search_dirs
+    if testing_framework_dir:
+        search_dirs = framework_search_dirs + [testing_framework_dir] if split else [testing_framework_dir] + framework_search_dirs
+    aliases = _apple_static_framework_link_aliases(effective_linkopts, search_dirs, dep_archives, dep_framework_files, ["-all_load", "-ObjC"], swift_flags)
+    link_archives = dep_archives
+    if aliases:
+        named_archives = {alias[2]: True for alias in aliases}
+        link_archives = [archive for archive in dep_archives if archive not in named_archives or archive in alwayslink_archives]
     swift_inputs = _unique(swift_srcs + dep_modulemaps + dep_hmaps)
     swiftmodule_inputs = _apple_swiftmodule_inputs_for_arch(dep_swiftmodule_inputs, arch)
     swiftplugin_inputs = _apple_swift_plugin_inputs(plugin_dylibs, plugin_executables)
@@ -5451,7 +5488,7 @@ def _apple_framework_impl(ctx):
         if debug_info and debug_info[-1] == "-g":
             link_argv.extend(["-Xlinker", "-add_ast_path", "-Xlinker", swiftmodule])
             link_inputs.append(swiftmodule)
-        _apple_append_archives(link_argv, dep_archives, alwayslink_archives, linker_only = True)
+        _apple_append_archives(link_argv, link_archives, alwayslink_archives, linker_only = True)
         run_action(
             argv = link_argv,
             inputs = _unique(link_inputs + [swift_object_dir]),
@@ -5466,7 +5503,7 @@ def _apple_framework_impl(ctx):
     else:
         swift_argv.extend(_apple_swift_link_flags(swift_flags, batch = batch) + swift_srcs)
         # Keep archive paths out of explicit module scans even when they have no .a suffix.
-        _apple_append_archives(swift_argv, dep_archives, alwayslink_archives, linker_only = True)
+        _apple_append_archives(swift_argv, link_archives, alwayslink_archives, linker_only = True)
         swift_object_dir = _apple_swift_link_batch_object_dir(swift_argv, swift_inputs, swift_srcs) if batch else ""
         swift_inputs = _unique(swift_inputs + dep_archives + swiftmodule_inputs + dep_framework_files + dep_vfs_overlays + private_header_files + swiftplugin_inputs + link_option_inputs + response_inputs)
         _apple_swift_action(ctx, attrs, swiftc, deps,
