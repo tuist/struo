@@ -3451,18 +3451,20 @@ def _xcode_fail_outside_workspace_package(package, raw_path):
     path = _xcode_normalize_path(raw_path)
     if not path.startswith("/") or path == root or not host_file_exists(path + "/Package.swift"):
         return
+    _diagnostic_fail(
+        "swift_package_path_outside_workspace",
+        "srcs",
+        "Swift package `" + (package.get("identity") or "") + "` depends on .package(path:) `" + path + "`, which is outside the workspace root `" + root + "`",
+        _xcode_common_parent_repair(root, path),
+    )
+
+def _xcode_common_parent_repair(root, path):
     common = []
     for left, right in zip(root.split("/"), path.split("/")):
         if left != right:
             break
         common.append(left)
-    common = "/".join(common) or "/"
-    _diagnostic_fail(
-        "swift_package_path_outside_workspace",
-        "srcs",
-        "Swift package `" + (package.get("identity") or "") + "` depends on .package(path:) `" + path + "`, which is outside the workspace root `" + root + "`",
-        "Run Struo from a directory that contains both packages, such as `struo -C " + common + "`",
-    )
+    return "Run Struo from a directory that contains both packages, such as `struo -C " + ("/".join(common) or "/") + "`"
 
 def _xcode_swift_package_target_id(identity, target_name, target_prefix = "SwiftPackage"):
     return target_prefix + "_" + _xcode_sanitized_target_name(identity) + "_" + _xcode_sanitized_target_name(target_name)
@@ -3491,6 +3493,28 @@ def _xcode_swift_package_target_path(target):
         return path
     directory = "Tests" if (target.get("type") or "") == "test" else "Sources"
     return directory + "/" + (target.get("name") or "")
+
+def _xcode_swift_package_with_conventional_paths(package_dir, info, files):
+    # A target without `path` lives in the first conventional directory the
+    # package has, which is not always `Sources`.
+    found = {}
+    for tests in [False, True]:
+        for directory in (["Tests"] if tests else []) + ["Sources", "Source", "src", "srcs"]:
+            if _xcode_package_is_directory(_xcode_join(package_dir, directory), files):
+                found[tests] = directory
+                break
+    targets = []
+    changed = False
+    for target in info.get("targets") or []:
+        kind = target.get("type") or ""
+        directory = found.get(kind == "test")
+        if directory and not target.get("path") and kind in ["regular", "executable", "test", "macro", "system"]:
+            candidate = directory + "/" + (target.get("name") or "")
+            if candidate != _xcode_swift_package_target_path(target):
+                target = dict(target, path = candidate)
+                changed = True
+        targets.append(target)
+    return dict(info, targets = targets) if changed else info
 
 def _xcode_package_files(path, files = None):
     if files != None:

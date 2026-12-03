@@ -80,6 +80,7 @@ def swift_package_lower_selected_graph(ctx):
                 fail("selected Swift package plugins require a resolution-free plugin planner; native SwiftPM planning is not permitted")
             source = args["sources"][_swiftpm_source_key(package["pin"])]
             package.update(_swiftpm_source_view(ctx, source))
+            package["info"] = _xcode_swift_package_with_conventional_paths(package["path"], package["info"], package["files"])
             package["info"] = _xcode_swift_package_with_implicit_resources(package["path"], "", package["info"], files = package["files"])
             found = True
     if not found:

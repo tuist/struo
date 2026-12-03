@@ -106,6 +106,7 @@ def swift_package_workspace_lower(ctx):
             package["files"] = walk_workspace_files(package["path"])
         else:
             package.update(_swiftpm_source_view(ctx, source))
+        package["info"] = _xcode_swift_package_with_conventional_paths(package["path"], package["info"], package["files"])
         package["info"] = _xcode_swift_package_with_implicit_resources(package["path"], "", package["info"], files = package["files"])
         if package["identity"] == state["root_identity"]:
             root = package

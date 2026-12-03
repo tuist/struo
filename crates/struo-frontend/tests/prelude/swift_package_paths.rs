@@ -403,3 +403,31 @@ fn swift_package_warm_manifest_dump_invalidates_manifest_source_additions_and_re
         }
     }
 }
+
+#[test]
+fn swift_package_targets_use_the_first_conventional_directory() {
+    let prelude = xcode_prelude_source();
+    let source = format!(
+        r#"{prelude}
+def paths(files):
+    info = _xcode_swift_package_with_conventional_paths("Packages/Layout", {{"targets": [
+        {{"name": "Lib", "type": "regular"}},
+        {{"name": "LibTests", "type": "test"}},
+        {{"name": "Pinned", "type": "regular", "path": "Custom"}},
+        {{"name": "Vendor", "type": "binary"}},
+    ]}}, ["Packages/Layout/" + file for file in files])
+    return [target.get("path") for target in info["targets"]]
+result = repr([
+    paths(["Sources/Lib/Lib.swift", "Tests/LibTests/Tests.swift"]),
+    paths(["Source/Lib/Lib.swift", "Tests/LibTests/Tests.swift"]),
+    paths(["src/Lib/Lib.swift", "src/LibTests/Tests.swift"]),
+    paths(["Sources/Other/Other.swift", "Source/Lib/Lib.swift"]),
+    paths(["Package.swift"]),
+])
+"#
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[[None, None, "Custom", None], ["Source/Lib", None, "Custom", None], ["src/Lib", "src/LibTests", "Custom", None], [None, "Sources/LibTests", "Custom", None], [None, None, "Custom", None]]"#
+    );
+}

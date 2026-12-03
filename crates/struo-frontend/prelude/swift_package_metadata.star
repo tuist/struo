@@ -360,7 +360,7 @@ def swift_package_resolution_round(ctx):
                 for path in local:
                     relative = "" if path == workspace_root().rstrip("/") else _xcode_normalize_path(_xcode_workspace_relative(path))
                     if relative.startswith("/") or relative == ".." or relative.startswith("../"):
-                        _diagnostic_fail("swift_package_path_outside_workspace", "srcs", "Swift package `" + request["identity"] + "` has a local dependency outside the workspace root", "Run Struo from a directory that contains both packages")
+                        _diagnostic_fail("swift_package_path_outside_workspace", "srcs", "Swift package `" + request["identity"] + "` has a local dependency outside the workspace root", _xcode_common_parent_repair(workspace_root().rstrip("/"), path))
                     candidate = {"path": path}
                     candidates.append(candidate)
                     sources[_swiftpm_source_key(candidate)] = {"path": relative, "local": True}
