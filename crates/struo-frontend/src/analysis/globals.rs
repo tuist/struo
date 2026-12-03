@@ -236,7 +236,27 @@ fn unpack_write_content(content: Value<'_>) -> Result<Vec<u8>> {
 fn parse_copy_path_mode(
     kind: Option<&str>,
     strip_prefix: Option<String>,
+    mut exclude_names: Vec<String>,
 ) -> Result<DeclaredCopyPathMode> {
+    if !exclude_names.is_empty() {
+        if kind != Some("tree") {
+            return Err(anyhow!(
+                "`exclude_names` applies only to `copy_path` with kind `tree`"
+            ));
+        }
+        if exclude_names.iter().any(|name| {
+            name.is_empty()
+                || matches!(name.as_str(), "." | "..")
+                || name.contains(['/', '\\', '\0'])
+                || name.strip_prefix('*').unwrap_or(name).contains('*')
+        }) {
+            return Err(anyhow!(
+                "`exclude_names` must contain entry names or `*suffix` patterns"
+            ));
+        }
+        exclude_names.sort_unstable();
+        exclude_names.dedup();
+    }
     match (kind.unwrap_or("file"), strip_prefix) {
         ("files", Some(strip_prefix)) => Ok(DeclaredCopyPathMode::Files { strip_prefix }),
         ("files", None) => Err(anyhow!(
@@ -247,6 +267,9 @@ fn parse_copy_path_mode(
         )),
         ("file", None) => Ok(DeclaredCopyPathMode::File),
         ("executable_file", None) => Ok(DeclaredCopyPathMode::ExecutableFile),
+        ("tree", None) if !exclude_names.is_empty() => {
+            Ok(DeclaredCopyPathMode::TreeExcept { exclude_names })
+        }
         ("tree", None) => Ok(DeclaredCopyPathMode::Tree),
         (other, None) => Err(anyhow!(
             "expected `kind` to be `file`, `executable_file`, `tree`, or `files`, got `{other}`"

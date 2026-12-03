@@ -583,6 +583,8 @@ pub enum CopyPathMode {
     ExecutableFile,
     /// Copy a directory and everything beneath it.
     Tree,
+    /// Copy a tree, skipping entries whose names match any literal or suffix exclusion.
+    TreeExcept { exclude_names: Vec<String> },
     /// Copy each source to the destination directory, at its path relative
     /// to `strip_prefix`. Outputs are the copied files, so several such
     /// copies can share one destination directory.

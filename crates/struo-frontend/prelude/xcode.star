@@ -4702,25 +4702,58 @@ def _xcode_framework_product_dependencies(objects, target, name_to_id, platform)
                 names.append(dependency)
     return names
 
-def _xcode_embedded_product_refs(objects, target, subs, platform, destination):
+def _xcode_framework_embed_header_exclusions(objects, target, platform, subs):
+    if not _xcode_info_plist_bool(_xcode_resolve_vars(subs.get("REMOVE_HEADERS_FROM_EMBEDDED_BUNDLES", "YES"), subs)):
+        return {}
+    return _xcode_embedded_product_refs(
+        objects, target, subs, platform,
+        {"10": "", "16": subs["FRAMEWORKS_FOLDER_PATH"]},
+        "RemoveHeadersOnCopy",
+    )
+
+def _xcode_framework_embed_exclusion_selectors(objects, refs, native_products, file_paths, xcframework_names):
+    selectors = []
+    for ref in refs:
+        if ref in native_products:
+            selectors.append("./" + native_products[ref])
+            continue
+        file_ref = objects.get(ref) or {}
+        if file_ref.get("sourceTree") == "BUILT_PRODUCTS_DIR":
+            product = _basename(_xcode_file_ref_path({}, file_ref))
+            if _ends_with(product, ".framework"):
+                selectors.append(product)
+            continue
+        bundle = _xcode_workspace_relative(file_paths.get(ref) or _xcode_file_ref_path({}, file_ref))
+        if _ends_with(bundle, ".xcframework"):
+            dependency = xcframework_names.get(bundle) or xcframework_names.get(_xcode_realpath(bundle))
+            if dependency:
+                selectors.append("./" + dependency)
+    return _unique(selectors)
+
+def _xcode_embedded_product_refs(objects, target, subs, platform, destinations, attribute = ""):
     product_refs = {}
     for phase_id in target.get("buildPhases") or []:
         phase = objects.get(phase_id) or {}
-        if phase.get("isa") != "PBXCopyFilesBuildPhase" or _xcode_scalar(phase.get("dstSubfolderSpec")) != "16":
+        if phase.get("isa") != "PBXCopyFilesBuildPhase":
+            continue
+        subfolder = _xcode_scalar(phase.get("dstSubfolderSpec"))
+        if subfolder not in destinations:
             continue
         if _xcode_info_plist_bool(_xcode_scalar(phase.get("runOnlyForDeploymentPostprocessing"))) and not _xcode_info_plist_bool(_xcode_resolve_vars(subs.get("DEPLOYMENT_POSTPROCESSING") or "", subs)):
             continue
         phase_destination = _xcode_normalize_path(_xcode_resolve_vars(phase.get("dstPath") or "", subs))
-        if phase_destination != destination:
+        if phase_destination != destinations[subfolder]:
             continue
         for file_id in phase.get("files") or []:
             build_file = objects.get(file_id) or {}
             if build_file.get("fileRef") and _xcode_build_file_matches_platform(build_file, platform):
+                if attribute and attribute not in _xcode_setting_to_list((build_file.get("settings") or {}).get("ATTRIBUTES")):
+                    continue
                 product_refs[build_file["fileRef"]] = True
     return product_refs
 
 def _xcode_watch_application_dependencies(ctx, objects, target, native_by_name, subs, project_settings, configuration, path_maps):
-    product_refs = _xcode_embedded_product_refs(objects, target, subs, "ios", subs["CONTENTS_FOLDER_PATH"] + "/Watch")
+    product_refs = _xcode_embedded_product_refs(objects, target, subs, "ios", {"16": subs["CONTENTS_FOLDER_PATH"] + "/Watch"})
     if not product_refs:
         return []
     names = []
@@ -6517,6 +6550,7 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
         project_settings = project["project_settings"]
         project_dir = project["project_dir"]
         project_path = project["project_path"]
+        native_products = {target["productReference"]: name_to_id[target["name"]] for target in native_targets if target.get("productReference") and target.get("name") in name_to_id}
 
         # Reconcile local Swift package products into Struo Apple libraries. The
         # package manifest supplies graph metadata only; Struo compiles every
@@ -6587,6 +6621,11 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
                 spec["_direct_xcframework_imports"] = direct_imports
             for dependency in direct_imports:
                 spec["deps"] = _unique(spec["deps"] + ["./" + dependency])
+            excluded_framework_refs = spec.pop("_framework_embed_header_exclusions", [])
+            if excluded_framework_refs:
+                excluded_frameworks = _xcode_framework_embed_exclusion_selectors(objects, excluded_framework_refs, native_products, file_paths, framework_graphs[package_platform]["names"])
+                if excluded_frameworks:
+                    spec["attrs"]["_frameworks_without_embedded_headers"] = excluded_frameworks
             for product in per_target_products[target.get("name") or ""]:
                 identity = product.get("package_identity") or ""
                 dep_ids = package_graph["products"].get(identity + "\x1f" + product["name"]) or package_graph["products"].get(product["name"]) or package_graph["modules"].get(product["name"])
@@ -6637,7 +6676,7 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
                 spec["attrs"]["_xcode_inferred_xcframeworks"] = inferred_xcframeworks
             if spec["kind"] == "apple_library":
                 spec["attrs"]["exported_deps"] = list(spec["deps"])
-            for field in ["exported_deps", "_declared_deps", "_xcode_inferred_xcframeworks", "watch_applications", "system_extensions"]:
+            for field in ["exported_deps", "_declared_deps", "_xcode_inferred_xcframeworks", "watch_applications", "system_extensions", "_frameworks_without_embedded_headers"]:
                 if field in spec["attrs"]:
                     spec["attrs"][field] = [dep for dep in _xcode_renamed_deps(spec["attrs"][field], rename) if dep != "./" + spec["name"]]
             if spec["attrs"].get("_xcode_test_host"):
@@ -6994,7 +7033,7 @@ def _xcode_workspace_platform_variants(records, instances, framework_specs, plat
             if not rename:
                 continue
             spec["deps"] = _unique(_xcode_renamed_deps(spec["deps"], rename))
-            for field in ["exported_deps", "_declared_deps", "watch_applications"]:
+            for field in ["exported_deps", "_declared_deps", "watch_applications", "_frameworks_without_embedded_headers"]:
                 if field in spec["attrs"]:
                     spec["attrs"][field] = _unique(_xcode_renamed_deps(spec["attrs"][field], rename))
             if name in import_deps:
@@ -7298,7 +7337,7 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
         if kind == "system_extension":
             attrs["system_extension"] = True
         if kind == "application" and platform == "macos":
-            product_refs = _xcode_embedded_product_refs(objects, target, subs, platform, subs["SYSTEM_EXTENSIONS_FOLDER_PATH"])
+            product_refs = _xcode_embedded_product_refs(objects, target, subs, platform, {"16": subs["SYSTEM_EXTENSIONS_FOLDER_PATH"]})
             system_extensions = [_xcode_dep_ref(name_to_id, name) for name, candidate in native_by_name.items() if candidate.get("productReference") in product_refs and candidate.get("productType") == "com.apple.product-type.system-extension"]
             if system_extensions:
                 deps.extend(system_extensions)
@@ -7436,6 +7475,10 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
         "srcs": [_xcode_target_input_path(ctx, path) for path in files["sources"]],
         "attrs": attrs,
     }
+    if spec_kind == "apple_application":
+        excluded_framework_refs = _xcode_framework_embed_header_exclusions(objects, target, platform, subs)
+        if excluded_framework_refs:
+            spec["_framework_embed_header_exclusions"] = excluded_framework_refs
     if modulemaps:
         spec["_build_products_modulemap_flags"] = modulemaps
     return spec

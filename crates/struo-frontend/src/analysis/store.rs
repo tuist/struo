@@ -231,6 +231,7 @@ pub enum DeclaredCopyPathMode {
     File,
     ExecutableFile,
     Tree,
+    TreeExcept { exclude_names: Vec<String> },
     Files { strip_prefix: String },
 }
 

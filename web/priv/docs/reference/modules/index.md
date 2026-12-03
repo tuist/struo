@@ -2822,6 +2822,8 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
   symlinks. Each source is automatically hashed as an input. Pass `[]` as the
   source to produce an empty directory. The destination cannot be the workspace root,
   and its parent path cannot traverse symlinks inside the workspace.
+  Optional `exclude_names` skips entry names at any depth; it accepts exact
+  names and `*suffix` patterns without following or rewriting other symlinks.
 - `copy_path(sources, destination, kind = "files", strip_prefix = root)`
   copies a list of files into the `destination` directory as one action. Each
   file lands at its path below `strip_prefix`, and a source outside it fails

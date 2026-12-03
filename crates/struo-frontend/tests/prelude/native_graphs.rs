@@ -3204,6 +3204,74 @@ result = repr([[spec["name"], spec["attrs"]["platform"]] for spec in _xcode_work
     }
 }
 
+#[test]
+fn xcode_strip_headers_applies_only_to_the_frameworks_copy_entry() {
+    let mut objects = native_target(
+        "APP",
+        "Embed",
+        "com.apple.product-type.application",
+        &["FRAMEWORK"],
+        &[],
+    );
+    objects.extend(native_target(
+        "FRAMEWORK",
+        "RuntimeProducer",
+        "com.apple.product-type.framework",
+        &[],
+        &[],
+    ));
+    for target in ["APP_DEBUG", "FRAMEWORK_DEBUG"] {
+        objects[target]["buildSettings"]["SDKROOT"] = "iphoneos".into();
+    }
+    objects["FRAMEWORK_DEBUG"]["buildSettings"]["PRODUCT_NAME"] = "RuntimeKit".into();
+    objects["FRAMEWORK"]["productReference"] = "PRODUCT".into();
+    objects["APP"]["buildPhases"] = serde_json::json!(["APP_SOURCES", "COPY"]);
+    objects.insert("PRODUCT".into(), serde_json::json!({"isa": "PBXFileReference", "explicitFileType": "wrapper.framework", "sourceTree": "BUILT_PRODUCTS_DIR", "path": "RuntimeKit.framework"}));
+    objects.insert("OTHER_PRODUCT_REF".into(), objects["PRODUCT"].clone());
+    objects.insert(
+        "ROOT".into(),
+        serde_json::json!({"isa": "PBXProject", "targets": ["APP", "FRAMEWORK"]}),
+    );
+
+    let strip = &["RemoveHeadersOnCopy"][..];
+    let sign = &["CodeSignOnCopy"][..];
+    let watch = &["watchos"][..];
+    let producer = r#"["./RuntimeProducer"]"#;
+    let basename = r#"["RuntimeKit.framework"]"#;
+    for (attributes, destination, platforms, product_ref, remove_headers, expected) in [
+        (strip, "10", &[][..], "PRODUCT", "YES", producer),
+        (strip, "10", &[][..], "OTHER_PRODUCT_REF", "YES", basename),
+        (sign, "10", &[][..], "PRODUCT", "YES", "[]"),
+        (strip, "7", &[][..], "PRODUCT", "YES", "[]"),
+        (strip, "10", watch, "PRODUCT", "YES", "[]"),
+        (strip, "10", &[][..], "PRODUCT", "NO", "[]"),
+    ] {
+        objects["APP_DEBUG"]["buildSettings"]["REMOVE_HEADERS_FROM_EMBEDDED_BUNDLES"] =
+            remove_headers.into();
+        objects.insert("COPY_FILE".into(), serde_json::json!({"isa": "PBXBuildFile", "fileRef": product_ref, "platformFilters": platforms, "settings": {"ATTRIBUTES": attributes}}));
+        objects.insert("COPY".into(), serde_json::json!({"isa": "PBXCopyFilesBuildPhase", "dstSubfolderSpec": destination, "files": ["COPY_FILE"]}));
+        let pbxproj = serde_json::json!({"rootObject": "ROOT", "objects": objects}).to_string();
+        let source = package_source(&format!(
+            r#"
+def workspace_root():
+    return "/repo"
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    return {pbxproj:?} if argv[0].endswith("plutil") else "/Developer/SDK"
+def host_file_exists(path):
+    return path.endswith(".swift")
+ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "Embed.xcodeproj", "sdk_variant": "simulator"}}}}
+app = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "Embed"][0]
+result = repr(app["attrs"].get("_frameworks_without_embedded_headers") or [])
+"#,
+        ));
+        assert_eq!(
+            eval_prelude_source_to_repr(source).unwrap(),
+            expected,
+            "{attributes:?}, copy destination {destination}, filters {platforms:?}"
+        );
+    }
+}
+
 fn quoted_swift_flag_project() -> String {
     let kind = "com.apple.product-type.application";
     let mut objects = native_target("APP", "ReproApp", kind, &[], &[]);

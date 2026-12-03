@@ -5574,6 +5574,7 @@ def _apple_framework_impl(ctx):
     }
 
 def _apple_embed_framework_bundles(ctx, deps, bundle_dir, frameworks_dir, codesign, identifier_prefix):
+    stripped_frameworks = {(_resolve_dep_ref(ref, ctx["label"]["package"]) if ref.startswith("./") else ref): True for ref in ctx["attr"].get("_frameworks_without_embedded_headers") or []}
     embedded_paths = []
     embedded_stamps = []
     embedded_files = []
@@ -5587,6 +5588,8 @@ def _apple_embed_framework_bundles(ctx, deps, bundle_dir, frameworks_dir, codesi
         destination_sources[framework_basename] = framework_path
         source_files = bundle.get("files") or [framework_path]
         framework_prefix = framework_path + "/"
+        strip_interfaces = bundle.get("label_id") in stripped_frameworks or framework_basename in stripped_frameworks
+        exclude_names = ["Headers", "PrivateHeaders", "Modules"] if strip_interfaces else []
         # An empty `bundle_dir` means "put the frameworks directory directly
         # in the build root" (the layout an `apple_executable` command-line
         # tool wants; `apple_application` always supplies a `.app` bundle
@@ -5599,7 +5602,8 @@ def _apple_embed_framework_bundles(ctx, deps, bundle_dir, frameworks_dir, codesi
                 continue
             if source.startswith(framework_prefix):
                 rel = source[len(framework_prefix):]
-                embed_outputs.append(declare_output(embedded_relative_path + "/" + rel))
+                if not exclude_names or not any([part in exclude_names or part.endswith(".tbd") for part in rel.split("/")]):
+                    embed_outputs.append(declare_output(embedded_relative_path + "/" + rel))
         embedded_stamp = declare_output(embedded_relative_path)
         if embedded_stamp not in embed_outputs:
             embed_outputs.append(embedded_stamp)
@@ -5610,6 +5614,7 @@ def _apple_embed_framework_bundles(ctx, deps, bundle_dir, frameworks_dir, codesi
             framework_path,
             embedded_framework_path,
             kind = "tree",
+            exclude_names = exclude_names + ["*.tbd"] if strip_interfaces else [],
             inputs = source_files,
             identifier = identifier_prefix + "_copy_" + framework_basename,
             source_files = _action_source_files([framework_path]),
@@ -9771,6 +9776,7 @@ apple_application = target_kind(
         attr("system_extension", "bool", default = "false", docs = "Build a macOS .systemextension bundle with a normal executable entry point"),
         attr("system_extensions", "list<string>", default = "[]", docs = "Direct system extension dependencies to embed in Contents/Library/SystemExtensions before signing", configurable = False),
         attr("watch_applications", "list<string>", default = "[]", docs = "References to direct watchOS application dependencies to copy into this iOS application's Watch directory before signing", configurable = False),
+        attr("_frameworks_without_embedded_headers", "list<string>", default = "[]", docs = "Resolver-owned dependency references and bundle basenames whose embed copy omits the build interfaces.", configurable = False),
         attr("asset_catalogs", "list<string>", default = "[]", docs = "Asset catalogs (`.xcassets`) compiled into the bundle's `Assets.car` and used to generate type-safe `ImageResource`/`ColorResource` accessors"),
         attr("app_icon", "string", docs = "Asset catalog app-icon set name (`ASSETCATALOG_COMPILER_APPICON_NAME`) compiled into the app icon"),
         attr("accent_color", "string", docs = "Asset catalog color set name (`ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME`) used as the app's global accent color"),

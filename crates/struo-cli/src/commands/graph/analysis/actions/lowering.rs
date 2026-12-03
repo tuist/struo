@@ -323,6 +323,9 @@ pub(super) fn operation_to_action(
                 DeclaredCopyPathMode::File => CopyPathMode::File,
                 DeclaredCopyPathMode::ExecutableFile => CopyPathMode::ExecutableFile,
                 DeclaredCopyPathMode::Tree => CopyPathMode::Tree,
+                DeclaredCopyPathMode::TreeExcept { exclude_names } => {
+                    CopyPathMode::TreeExcept { exclude_names }
+                }
                 DeclaredCopyPathMode::Files { strip_prefix } => CopyPathMode::Files {
                     strip_prefix: workspace_path(&strip_prefix, "copy_path strip_prefix")?,
                 },

@@ -1,0 +1,51 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ objectVersion = 56;
+ objects = {
+  ROOT = {isa = PBXProject; mainGroup = GROUP; buildConfigurationList = PROJECT_CONFIGS; targets = (APP, RUNTIME, DEVELOPER); };
+  GROUP = {isa = PBXGroup; sourceTree = "<group>"; children = (MAIN, RUNTIME_MAIN, DEVELOPER_MAIN, RESOURCE, PRODUCTS); };
+  PRODUCTS = {isa = PBXGroup; name = Products; sourceTree = "<group>"; children = (APP_PRODUCT, RUNTIME_PRODUCT, DEVELOPER_PRODUCT); };
+  APP_PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.application; path = Embed.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  RUNTIME_PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = RuntimeKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+  DEVELOPER_PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = DeveloperKit.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+  MAIN = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+  RUNTIME_MAIN = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = RuntimeKit.swift; sourceTree = "<group>"; };
+  DEVELOPER_MAIN = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DeveloperKit.swift; sourceTree = "<group>"; };
+  RESOURCE = {isa = PBXFileReference; lastKnownFileType = text; path = marker.txt; sourceTree = "<group>"; };
+  APP_SOURCE = {isa = PBXBuildFile; fileRef = MAIN; };
+  RUNTIME_SOURCE = {isa = PBXBuildFile; fileRef = RUNTIME_MAIN; };
+  DEVELOPER_SOURCE = {isa = PBXBuildFile; fileRef = DEVELOPER_MAIN; };
+  RUNTIME_RESOURCE = {isa = PBXBuildFile; fileRef = RESOURCE; };
+  RUNTIME_LINK = {isa = PBXBuildFile; fileRef = RUNTIME_PRODUCT; };
+  DEVELOPER_LINK = {isa = PBXBuildFile; fileRef = DEVELOPER_PRODUCT; };
+  RUNTIME_EMBED = {isa = PBXBuildFile; fileRef = RUNTIME_PRODUCT; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy); }; };
+  DEVELOPER_EMBED = {isa = PBXBuildFile; fileRef = DEVELOPER_PRODUCT; settings = {ATTRIBUTES = (CodeSignOnCopy); }; };
+  APP_SOURCES = {isa = PBXSourcesBuildPhase; files = (APP_SOURCE); };
+  RUNTIME_SOURCES = {isa = PBXSourcesBuildPhase; files = (RUNTIME_SOURCE); };
+  DEVELOPER_SOURCES = {isa = PBXSourcesBuildPhase; files = (DEVELOPER_SOURCE); };
+  RUNTIME_RESOURCES = {isa = PBXResourcesBuildPhase; files = (RUNTIME_RESOURCE); };
+  APP_LINK = {isa = PBXFrameworksBuildPhase; files = (RUNTIME_LINK, DEVELOPER_LINK); };
+  APP_EMBED = {isa = PBXCopyFilesBuildPhase; dstPath = ""; dstSubfolderSpec = 10; name = "Embed Frameworks"; files = (RUNTIME_EMBED, DEVELOPER_EMBED); };
+  APP_RUNTIME_DEP = {isa = PBXTargetDependency; target = RUNTIME; };
+  APP_DEVELOPER_DEP = {isa = PBXTargetDependency; target = DEVELOPER; };
+  PROJECT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (PROJECT_DEBUG); defaultConfigurationName = Debug; };
+  PROJECT_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+    CODE_SIGN_IDENTITY = "-";
+    GENERATE_INFOPLIST_FILE = YES;
+    IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+    SDKROOT = iphoneos;
+    SWIFT_VERSION = 5.0;
+  }; };
+  APP_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (APP_DEBUG); defaultConfigurationName = Debug; };
+  APP_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = Embed; PRODUCT_BUNDLE_IDENTIFIER = dev.struo.embed; ENABLE_DEBUG_DYLIB = NO; }; };
+  RUNTIME_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (RUNTIME_DEBUG); defaultConfigurationName = Debug; };
+  RUNTIME_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {DEFINES_MODULE = YES; PRODUCT_NAME = RuntimeKit; PRODUCT_BUNDLE_IDENTIFIER = dev.struo.runtime; }; };
+  DEVELOPER_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (DEVELOPER_DEBUG); defaultConfigurationName = Debug; };
+  DEVELOPER_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {DEFINES_MODULE = YES; PRODUCT_NAME = DeveloperKit; PRODUCT_BUNDLE_IDENTIFIER = dev.struo.developer; }; };
+  APP = {isa = PBXNativeTarget; name = Embed; productName = Embed; productReference = APP_PRODUCT; productType = "com.apple.product-type.application"; buildConfigurationList = APP_CONFIGS; buildPhases = (APP_SOURCES, APP_LINK, APP_EMBED); dependencies = (APP_RUNTIME_DEP, APP_DEVELOPER_DEP); };
+  RUNTIME = {isa = PBXNativeTarget; name = RuntimeProducer; productName = RuntimeKit; productReference = RUNTIME_PRODUCT; productType = "com.apple.product-type.framework"; buildConfigurationList = RUNTIME_CONFIGS; buildPhases = (RUNTIME_SOURCES, RUNTIME_RESOURCES); dependencies = (); };
+  DEVELOPER = {isa = PBXNativeTarget; name = DeveloperKit; productName = DeveloperKit; productReference = DEVELOPER_PRODUCT; productType = "com.apple.product-type.framework"; buildConfigurationList = DEVELOPER_CONFIGS; buildPhases = (DEVELOPER_SOURCES); dependencies = (); };
+ };
+ rootObject = ROOT;
+}

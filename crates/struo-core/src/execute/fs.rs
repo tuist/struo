@@ -111,6 +111,14 @@ pub(super) fn copy_tree_contents_blocking(
     source: &Path,
     destination: &Path,
 ) -> std::io::Result<()> {
+    copy_tree_contents_except_blocking(source, destination, &[])
+}
+
+pub(super) fn copy_tree_contents_except_blocking(
+    source: &Path,
+    destination: &Path,
+    exclude_names: &[String],
+) -> std::io::Result<()> {
     let metadata = std::fs::symlink_metadata(source)?;
     if metadata.file_type().is_symlink() || metadata.is_file() {
         let file_name = source.file_name().ok_or_else(|| {
@@ -119,6 +127,9 @@ pub(super) fn copy_tree_contents_blocking(
                 format!("source `{}` has no file name", source.display()),
             )
         })?;
+        if copy_name_excluded(file_name, exclude_names) {
+            return Ok(());
+        }
         let target = destination.join(file_name);
         return with_writable_directory(destination, || {
             if metadata.file_type().is_symlink() {
@@ -131,12 +142,25 @@ pub(super) fn copy_tree_contents_blocking(
     if !metadata.is_dir() {
         return Ok(());
     }
-    copy_directory_contents_blocking(source, destination)
+    copy_directory_contents_blocking(source, destination, exclude_names)
+}
+
+fn copy_name_excluded(name: &std::ffi::OsStr, exclude_names: &[String]) -> bool {
+    exclude_names.iter().any(|excluded| {
+        excluded.strip_prefix('*').map_or_else(
+            || name == std::ffi::OsStr::new(excluded),
+            |suffix| {
+                name.as_encoded_bytes()
+                    .ends_with(std::ffi::OsStr::new(suffix).as_encoded_bytes())
+            },
+        )
+    })
 }
 
 pub(super) fn copy_directory_contents_blocking(
     source: &Path,
     destination: &Path,
+    exclude_names: &[String],
 ) -> std::io::Result<()> {
     match std::fs::symlink_metadata(destination) {
         Ok(metadata) if !metadata.is_dir() => remove_path_blocking(destination)?,
@@ -149,13 +173,17 @@ pub(super) fn copy_directory_contents_blocking(
         let mut children = std::fs::read_dir(source)?.collect::<std::io::Result<Vec<_>>>()?;
         children.sort_by_key(std::fs::DirEntry::file_name);
         for child in children {
+            let name = child.file_name();
+            if copy_name_excluded(&name, exclude_names) {
+                continue;
+            }
             let child_path = child.path();
-            let child_destination = destination.join(child.file_name());
+            let child_destination = destination.join(name);
             let metadata = std::fs::symlink_metadata(&child_path)?;
             if metadata.file_type().is_symlink() {
                 copy_symlink_blocking(&child_path, &child_destination)?;
             } else if metadata.is_dir() {
-                copy_directory_contents_blocking(&child_path, &child_destination)?;
+                copy_directory_contents_blocking(&child_path, &child_destination, exclude_names)?;
             } else if metadata.is_file() {
                 copy_file_blocking(&child_path, &child_destination)?;
             }

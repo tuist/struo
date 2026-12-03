@@ -127,11 +127,16 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] display_name: Option<String>,
         #[starlark(require = named)] source_files: Option<Value<'v>>,
         #[starlark(require = named)] strip_prefix: Option<String>,
+        #[starlark(require = named)] exclude_names: Option<Value<'v>>,
     ) -> anyhow::Result<NoneType> {
         if !analysis_active() {
             return Ok(NoneType);
         }
-        let mode = parse_copy_path_mode(kind.as_deref(), strip_prefix)?;
+        let exclude_names = exclude_names
+            .map(|value| unpack_string_list(value, "exclude_names"))
+            .transpose()?
+            .unwrap_or_default();
+        let mode = parse_copy_path_mode(kind.as_deref(), strip_prefix, exclude_names)?;
         let sources = unpack_copy_sources(source, &mode)?;
         let outputs = copy_path_outputs(&sources, destination, &mode)?;
         let mut inputs = inputs
