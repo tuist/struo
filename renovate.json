@@ -28,8 +28,8 @@
       "allowedVersions": "/^\\d+\\.\\d+\\.\\d+\\+\\d{1,2}$/"
     },
     {
-      "description": "Preserve captured native Mix reproduction manifests instead of updating their historical dependencies.",
-      "matchFileNames": ["fixtures/native_graphs/mix/**"],
+      "description": "Preserve captured native graph reproduction manifests instead of updating their historical dependencies.",
+      "matchFileNames": ["fixtures/native_graphs/**"],
       "enabled": false
     }
   ]
