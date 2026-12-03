@@ -529,7 +529,8 @@ jobs:
       matrix:
         # macOS shellspec is the most expensive job, so pull requests run it
         # on Linux only and pushes to main cover macOS.
-        os: ${{ fromJSON(github.event_name == 'push' && needs.changes.outputs.runners || '["tuist-linux-large"]') }}
+        # TEMPORARY, validation only: this pull request also runs macOS.
+        os: ${{ fromJSON(needs.changes.outputs.runners) }}
     steps:
       - uses: actions/checkout@v7
       # pipx tools link to the python3 they were installed with, which on
@@ -582,7 +583,16 @@ jobs:
           env -i "$STRUO_BAZEL_PYTHON" --version
           USE_BAZEL_VERSION=9.3.3 mise exec -- bazelisk --batch --install_base="$STRUO_BAZEL_INSTALL_BASE" --output_base="$scratch/output" version
           "$STRUO_BAZEL_PYTHON" packages/bazel/build.py --install-base "$STRUO_BAZEL_INSTALL_BASE" --javac "$JAVA_HOME/bin/javac" --output "$STRUO_BAZEL_BRIDGE_CLASSPATH"
-          mise exec -- shellspec
+          # TEMPORARY, validation only: on this pull request macOS prints the
+          # native graph probe and runs only the Swift and Apple package specs.
+          if [ "${{ github.event_name }}" = pull_request ] && [ "$RUNNER_OS" = macOS ]; then
+            bash .github/swiftpm-probe.sh || true
+            mise exec -- shellspec spec/swift_compatibility_spec.sh spec/native_apple_graphs_spec.sh \
+              spec/swift_package_resources_spec.sh spec/swift_package_subdirectory_spec.sh \
+              spec/apple_explicit_modules_spec.sh spec/apple_spec.sh:706
+          else
+            mise exec -- shellspec
+          fi
 
   ios-sdk-check:
     name: iOS SDK check
