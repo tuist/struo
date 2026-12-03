@@ -4,7 +4,7 @@
       <div data-part="crt-screen">
         <canvas data-part="crt-canvas" aria-hidden="true"></canvas>
         <div data-part="crt-content">
-          <h1>Remote cache &amp; execution,<br />for the rest of us</h1>
+          <h1>Remote caching and execution<br />for the projects you already have</h1>
           <div
             :for={{channel, index} <- Enum.with_index(channels())}
             data-part="crt-channel"
@@ -67,15 +67,20 @@
 
     <div data-part="hero-pitch">
       <p data-part="lede">
-        Struo gives every action explicit inputs, outputs, and environment, so results are
-        content-addressed, cached, and reusable across developers, coding agents, continuous
-        integration, and machines. Build it once, and never build it again.
+        <strong>An open-source, multi-language build system</strong><br />
+        Start with supported project definitions or existing scripts. Share cached results across
+        developers, coding agents, and CI, and run eligible actions on compatible remote workers.
       </p>
       <div data-part="hero-actions">
         <Noora.Button.button
           label="Get started"
           variant="primary"
           href="/docs/guide/getting-started"
+        />
+        <Noora.Button.button
+          label="Compare with Bazel and Buck2"
+          variant="secondary"
+          href="/docs/guide/getting-started#compare-struo-with-bazel-and-buck2"
         />
       </div>
     </div>
@@ -95,9 +100,10 @@
   </section>
 
   <section data-part="languages" aria-label="Supported languages">
-    <h2>Natively supported languages and ecosystems</h2>
+    <h2>Languages, project adapters, and SDKs</h2>
     <p data-part="section-copy">
-      Cache and reuse builds and tests across the tools your teams already ship with.
+      Start from supported native definitions, declare typed targets, or add caching to scripts
+      and application code. Each integration has its own toolchain requirements and limits. <a href="/docs/guide/graph/ecosystems">Find your adoption path</a>.
     </p>
     <div data-part="language-grid">
       <a :for={lang <- languages()} data-part="language-chip" href={lang.link}>

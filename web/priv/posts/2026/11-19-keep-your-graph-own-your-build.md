@@ -15,9 +15,9 @@ Sandbox providers were also giving agents new places to run code. We wanted to c
 
 ## Keeping the project you already have
 
-[Google](https://about.google) and [Meta](https://about.meta.com) have dealt with high build volumes for years, and [Bazel](https://bazel.build) and [Buck](https://buck2.build) brought their approach to remote caching and execution to other organizations. Struo brings those benefits to the project you already have. It reads the definitions your toolchain already uses, such as a `Cargo.toml` or an Xcode project, and derives the build graph from them. You keep your manifests and your workflow, and caching and remote execution work underneath.
+[Google](https://about.google) and [Meta](https://about.meta.com) have dealt with high build volumes for years, and [Bazel](https://bazel.build) and [Buck2](https://buck2.build) brought their approach to remote caching and execution to other organizations. Struo offers a different adoption path: derive a graph from supported existing project definitions, such as a `Cargo.toml` or an Xcode project, or start with an annotated script. You keep those definitions instead of maintaining a parallel set of build targets. Compatibility varies by ecosystem, and remote execution requires eligible actions and a compatible worker environment.
 
-Native tools are catching up, and we're happy to see it. [Xcode 26 introduced compilation caching](https://developer.apple.com/documentation/xcode-release-notes/xcode-26-release-notes), and [Cargo is working toward a cache shared across workspaces](https://goals.rust-lang.org/2026/cargo-cross-workspace-cache.html), with remote caching as a possible future extension. Until that support reaches every toolchain a team uses, Struo offers another option that works with your project today.
+Native tools are catching up, and we're happy to see it. [Xcode 26 introduced compilation caching](https://developer.apple.com/documentation/xcode-release-notes/xcode-26-release-notes), and [Cargo is working toward a cache shared across workspaces](https://goals.rust-lang.org/2026/cargo-cross-workspace-cache.html), with remote caching as a possible future extension. Check Struo's [ecosystem guides](/docs/guide/graph/ecosystems) before adopting it; supported native definitions do not imply complete native-tool compatibility.
 
 ## A narrow waist between projects and infrastructure
 
@@ -57,14 +57,14 @@ You can stop there. The rest of your project keeps building and running as befor
 
 ## Then use it for your project
 
-For supported native projects, Struo reads the existing definition and derives the build graph. That includes Cargo, Xcode, Swift packages, Mix, and Nx. You don't add build files or run an init step.
+For supported native projects, Struo reads the existing definition and derives the build graph. That includes supported Cargo, Xcode, Swift package, Mix, and Nx projects. Native discovery needs no init step, but each adapter covers a documented subset of its ecosystem.
 
-For a Cargo project, replace `cargo build` with `struo build` from the directory containing your root `Cargo.toml`. You keep your manifests, lockfile, and Rust toolchain; Struo reads the project and caches its build actions locally. Once you connect a remote cache provider, the same command shares those results with your teammates and CI.
+For a supported Cargo project, try `struo build` from the directory containing your root `Cargo.toml`. You keep your manifests, lockfile, and Rust toolchain; Struo selects dependencies and caches build actions locally. It does not invoke Cargo's resolver on this path. The [Rust guide](/docs/guide/graph/rust#limitations) lists unsupported overrides and profile settings, including release and custom profiles. Once you connect a remote cache provider, eligible results can be shared with teammates and CI; managed local incremental results remain local-only.
 
 For a Cargo workspace with dependencies, build scripts, and tests, here's how `struo build my-cli` works:
 
 <figure data-part="pipeline-diagram" style="margin: 2rem 0;">
-<svg viewBox="0 0 1000 250" width="100%" role="img" aria-label="Struo building a Cargo workspace in five steps. Discovery finds Cargo.toml at the workspace root. Resolution runs cargo metadata and emits a target per crate, test, build script, and locked package. Analysis creates one rustc action per crate, with build.rs as its own action. Scheduling runs actions concurrently within a resource budget. Execution reuses cached results and runs the rest locally or on remote workers." style="font-family: inherit; color: inherit;">
+<svg viewBox="0 0 1000 250" width="100%" role="img" aria-label="Struo building a supported Cargo workspace in five steps. Discovery finds Cargo.toml at the workspace root. Struo selects dependencies and emits targets for crates, tests, build scripts, and selected packages. Analysis creates rustc and build-script actions. Scheduling runs actions concurrently within a resource budget. Execution reuses cached results and runs eligible actions locally or on compatible remote workers." style="font-family: inherit; color: inherit;">
   <defs>
     <marker id="pd-arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0,0 L10,5 L0,10 z" fill="currentColor" fill-opacity="0.55"/></marker>
   </defs>
@@ -84,7 +84,7 @@ For a Cargo workspace with dependencies, build scripts, and tests, here's how `s
   <rect x="818" y="36" width="170" height="150" rx="8" fill="#f97316" fill-opacity="0.08" stroke="#f97316" stroke-opacity="0.7"/>
   <g font-size="13" fill="currentColor" text-anchor="middle">
     <text x="90" y="94"><tspan x="90">Finds Cargo.toml</tspan><tspan x="90" dy="18">at the workspace</tspan><tspan x="90" dy="18">root</tspan></text>
-    <text x="292" y="76"><tspan x="292">Runs cargo metadata</tspan><tspan x="292" dy="18">and emits a target</tspan><tspan x="292" dy="18">per crate, test,</tspan><tspan x="292" dy="18">build script, and</tspan><tspan x="292" dy="18">locked package</tspan></text>
+    <text x="292" y="76"><tspan x="292">Struo selects deps</tspan><tspan x="292" dy="18">and emits targets</tspan><tspan x="292" dy="18">for crates, tests,</tspan><tspan x="292" dy="18">build scripts, and</tspan><tspan x="292" dy="18">selected packages</tspan></text>
     <text x="494" y="85"><tspan x="494">One rustc action</tspan><tspan x="494" dy="18">per crate; build.rs</tspan><tspan x="494" dy="18">compiles and runs</tspan><tspan x="494" dy="18">as its own action</tspan></text>
     <text x="696" y="94"><tspan x="696">Actions run</tspan><tspan x="696" dy="18">concurrently within</tspan><tspan x="696" dy="18">a resource budget</tspan></text>
     <text x="903" y="85"><tspan x="903">Reuses cached</tspan><tspan x="903" dy="18">results; runs the</tspan><tspan x="903" dy="18">rest locally or on</tspan><tspan x="903" dy="18">remote workers</tspan></text>
@@ -99,9 +99,9 @@ For a Cargo workspace with dependencies, build scripts, and tests, here's how `s
 </svg>
 </figure>
 
-Cargo resolves the project; Struo schedules and caches the individual compilation and build-script actions. Results are cached per action rather than for the whole build, so changing one crate doesn't discard the work done for unrelated crates.
+Struo resolves the supported Cargo graph, then schedules and caches individual compilation and build-script actions. It reads native manifests and lock preferences rather than delegating dependency selection to Cargo. Results are cached per action rather than for the whole build, so changing one crate doesn't discard the work done for unrelated crates.
 
-For actions that still need to run, `struo build --remote --compute <provider>` sends them to a remote worker while your machine schedules the build and caches the results. Remote execution is newer than caching, and we're still working on it.
+For eligible actions that still need to run, `struo build --remote --compute <provider>` sends them to a compatible worker while your machine schedules the build and caches the results. Configure the provider, toolchain and worker image first. Remote execution does not make unsupported targets portable; see the [provider requirements](/docs/guide/infrastructure/remote-execution).
 
 ## Take control with Starlark when you need it
 

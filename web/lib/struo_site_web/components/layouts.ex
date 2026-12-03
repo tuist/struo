@@ -29,8 +29,8 @@ defmodule StruoSiteWeb.Layouts do
 
   @doc "Default meta description used when a page does not set its own."
   def default_description do
-    "Remote cache and execution, for the rest of us. Struo makes repository automation cacheable, " <>
-      "remotely executable, and reusable across developers, coding agents, and machines."
+    "Share cached results and run eligible actions remotely with Struo, an open-source, " <>
+      "multi-language build system for supported existing projects and scripts."
   end
 
   @doc """

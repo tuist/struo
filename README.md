@@ -5,8 +5,8 @@
 <h1 align="center">Struo</h1>
 
 <p align="center">
-  <strong>A modern build system for the age of agents.</strong><br />
-  Caching and remote execution for developers and coding agents alike.
+  <strong>A multi-language build system for your existing projects.</strong><br />
+  Shared caching, affected test selection, and optional remote execution for developers, coding agents, and CI.
 </p>
 
 <p align="center">
@@ -29,13 +29,14 @@ builds, wherever you start:
 
 | Start from | What Struo does |
 | --- | --- |
-| **Your scripts** | Makes existing automation cacheable and remotely executable with a few `# struo` header lines. |
-| **Your projects** | Builds Cargo, Swift Package Manager, Xcode, Bazel, and other existing projects without migrating to a new build definition. |
+| **Your scripts** | Declares cacheable work with `# struo` headers. Remote execution needs an eligible command and a compatible provider environment. |
+| **Your projects** | Derives targets from supported native definitions, including Cargo, Swift Package Manager, Xcode, and Mix. Each adapter has documented limits; some are experimental. |
 | **Your build graph** | Declares typed targets in Struo's own language and composes them into one queryable graph. |
 
-Developer experience comes first. Reliable, reproducible builds should fit your
-project, not require you to adopt the assumptions of an enterprise-scale build
-system.
+Start with one script or a supported native project before modeling more work.
+Check the [ecosystem guides](https://struo.run/docs/guide/graph/ecosystems) for
+toolchain requirements, dependency-resolution behavior, and unsupported features.
+For adoption tradeoffs, [compare Struo with Bazel and Buck2](https://struo.run/docs/guide/getting-started#compare-struo-with-bazel-and-buck2).
 
 ## Quick start
 
@@ -45,14 +46,17 @@ Install Struo with [mise](https://mise.jdx.dev/):
 mise use -g "github:tuist/struo@$(mise latest github:tuist/struo)"
 ```
 
-Point it at a project you already have:
+Point it at a supported native project:
 
 ```sh
 cd path/to/project
 struo query targets
 struo build
-struo test
 ```
+
+Run `struo test` when the discovered graph supports tests. The experimental
+Bazel adapter requires additional analysis tools and does not support
+graph-owned test execution. Keep your native workflow for unsupported features.
 
 Or make a script cacheable by declaring what it reads and writes:
 
