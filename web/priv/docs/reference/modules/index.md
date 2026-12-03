@@ -3950,7 +3950,11 @@ compiled plugin), any `missing` plugin names, `run_output_free`, and the
 `packages` the plugin is told about. Each package has its `identity`, `name`,
 workspace-relative `path`, `origin`, `tools_version`, `dependencies`,
 `products`, and `targets`; targets of the consuming package carry their `files`
-as path and role pairs.
+as path and role pairs. The `identity` of a package at the workspace root is
+empty: Swift Package Manager names that package after its directory, so the
+plan leaves the name out and the request tells the plugin the checkout
+directory's name. The plan therefore does not change with the checkout
+location.
 
 The synthetic target takes `package_path`, `target_name`, optional
 `plugin_plan`,

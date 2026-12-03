@@ -380,7 +380,7 @@ def _apple_plugin_wire_message(plan, target_name, work_directory, tools, search_
             wire_products.append({"name": product["name"], "targetIds": members, "info": info})
         version = package["tools_version"]
         wire_packages.append({
-            "identity": package["identity"],
+            "identity": package["identity"] or _basename(workspace_root().rstrip("/")).lower(),
             "displayName": package["name"],
             "directoryId": _apple_plugin_wire_path(state, _apple_host_path(package["path"])),
             "origin": _apple_plugin_wire_origin(state, package),

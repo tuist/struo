@@ -4383,8 +4383,19 @@ def _xcode_swift_package_plugin_plan(package, packages, target, target_ids, prod
         if key not in descriptions:
             descriptions[key] = _xcode_swift_package_plugin_description(by_identity[current], platform, resolved_traits.get(current) or [], key[1])
         described.append(descriptions[key])
+
+    # A package at the workspace root takes its identity from the checkout
+    # directory's name. The plan leaves that identity empty, so the graph does
+    # not depend on where the workspace is checked out; the plugin request
+    # fills it in.
+    rooted = {entry["identity"].lower(): True for entry in described if not entry["path"]}
+    described = [dict(
+        entry,
+        identity = "" if entry["identity"].lower() in rooted else entry["identity"],
+        dependencies = ["" if name.lower() in rooted else name for name in entry["dependencies"]],
+    ) for entry in described]
     return {
-        "package": identity,
+        "package": "" if identity.lower() in rooted else identity,
         "plugins": plugins,
         "missing": missing,
         "run_output_free": _xcode_swift_package_tools_version(package["info"])[0] >= 6,

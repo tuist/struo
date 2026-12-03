@@ -89,10 +89,10 @@ fn a_plan_describes_the_target_package_with_files_and_its_dependencies_without()
             r#"
 plan = json_decode(specs["SwiftPackage_app_App_BuildTools"]["attrs"]["plugin_plan"])
 packages = {package["identity"]: package for package in plan["packages"]}
-targets = {target["name"]: target for target in packages["app"]["targets"]}
+targets = {target["name"]: target for target in packages[""]["targets"]}
 result = repr([
     plan["package"], plan["missing"], plan["run_output_free"], [package["identity"] for package in plan["packages"]],
-    packages["app"]["origin"], packages["app"]["dependencies"], packages["app"]["products"],
+    packages[""]["origin"], packages[""]["dependencies"], packages[""]["products"],
     sorted(targets.keys()), targets["App"]["files"], targets["App"]["dependencies"],
     packages["lint"]["origin"], packages["lint"]["tools_version"], packages["lint"]["products"],
     [[target["name"], target["path"], target.get("files")] for target in packages["lint"]["targets"]],
@@ -100,7 +100,7 @@ result = repr([
 "#
         ),
         concat!(
-            r#"["app", [], True, ["app", "lint"], "#,
+            r#"["", [], True, ["", "lint"], "#,
             r#"["root"], ["lint"], [{"linkage": "automatic", "name": "App", "targets": ["App"], "type": "library"}, {"main": "Generator", "name": "Generator", "targets": ["Generator"], "type": "executable"}], "#,
             r#"["App", "Generator"], [["Sources/App/App.swift", "source"], ["Sources/App/openapi.yaml", "unknown"]], [["product", "Rules", "lint"]], "#,
             r#"["repository", "https://example.invalid/lint", "1.2.3", "abc"], [5, 9, 0], [{"linkage": "static", "name": "Rules", "targets": ["Rules"], "type": "library"}], "#,
@@ -132,7 +132,7 @@ package = context["packages"][message["rootPackageId"]]
 result = repr([
     app["name"], path(app["directoryId"]), app["dependencies"], app["info"]["swiftSourceModuleInfo"]["kind"],
     [[path(file["basePathId"]), file["name"], file["type"]] for file in app["info"]["swiftSourceModuleInfo"]["sourceFiles"]],
-    package["displayName"], path(package["directoryId"]), package["origin"], package["toolsVersion"], package["dependencies"],
+    package["identity"], package["displayName"], path(package["directoryId"]), package["origin"], package["toolsVersion"], package["dependencies"],
     [context["products"][index]["name"] for index in package["productIds"]], context["products"][1]["info"],
     context["packages"][1]["origin"], [context["targets"][index]["name"] for index in context["packages"][1]["targetIds"]],
     path(context["pluginWorkDirId"]), [path(index) for index in context["toolSearchDirIds"]],
@@ -144,7 +144,7 @@ result = repr([
         concat!(
             r#"["App", "/w/Sources/App", [{"product": {"productId": 2}}], "generic", "#,
             r#"[["/w/Sources/App", "App.swift", "source"], ["/w/Sources/App", "openapi.yaml", "unknown"]], "#,
-            r#""App", "/w", {"root": {}}, {"major": 6, "minor": 0, "patch": 0}, [{"packageId": 1}], "#,
+            r#""w", "App", "/w", {"root": {}}, {"major": 6, "minor": 0, "patch": 0}, [{"packageId": 1}], "#,
             r#"["App", "Generator"], {"executable": {"mainTargetId": 1}}, "#,
             r#"{"repository": {"url": "https://example.invalid/lint", "displayVersion": "1.2.3", "scmRevision": "abc"}}, ["Rules"], "#,
             r#""/w/.struo/out/tools/plugins/Generate", ["/toolchain/bin"], "#,
