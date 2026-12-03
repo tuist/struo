@@ -55,21 +55,6 @@ after_build_queries() {
   echo "--- .struo/out:"; ls "$WORKSPACE/.struo/out" 2>/dev/null | head -60
 }
 
-vapor() {
-  scenario vapor
-  cp "$REPO_ROOT/fixtures/native_graphs/vapor/Package.swift" "$WORKSPACE/"
-  cp -R "$REPO_ROOT/fixtures/native_graphs/vapor/Sources" "$REPO_ROOT/fixtures/native_graphs/vapor/Tests" "$REPO_ROOT/fixtures/native_graphs/vapor/Dependencies" "$WORKSPACE/"
-  local development; development="$(catalog swift_package)_VaporGraph_Development"
-  OUT_BYTES=200 run 'cold query targets' struo query targets --format json
-  inventory first "$development" --graph-inventory-attr _default_test_roots --graph-inventory-attr swift_flags --graph-inventory-attr resources
-  after_build_queries
-  run 'binary' "$WORKSPACE/.struo/out/$development/Development.app/Contents/MacOS/Development"
-  struo build "$development" --format json > "$SPEC_ROOT/second.json" 2> "$SPEC_ROOT/err"
-  echo "--- second build: rc=$? cache=$(jq -c .cache "$SPEC_ROOT/second.json" 2>/dev/null)"
-  struo query evidence --format json 2>/dev/null | jq -c '[length, (map(.cache) | group_by(.) | map({(.[0]): length}) | add)]'
-  [ -e "$WORKSPACE/Package.resolved" ] && echo 'Package.resolved was written' || echo 'no Package.resolved'
-}
-
 sibling() {
   scenario 'sibling path packages'
   mkdir -p "$WORKSPACE/PackageA/Sources/PackageA" "$WORKSPACE/PackageA/Sources/PackageAMacros" "$WORKSPACE/PackageB/Sources/PackageBSupport" "$WORKSPACE/PackageB/Sources/PackageBMacroSupport"
@@ -103,18 +88,19 @@ SWIFT
   printf 'import PackageBMacroSupport\n' > "$WORKSPACE/PackageA/Sources/PackageAMacros/Macros.swift"
   printf 'public let support = 1\n' > "$WORKSPACE/PackageB/Sources/PackageBSupport/Support.swift"
   printf 'public let macroSupport = 1\n' > "$WORKSPACE/PackageB/Sources/PackageBMacroSupport/MacroSupport.swift"
-  run 'query targets inside PackageA' "$STRUO_BIN" -C "$WORKSPACE/PackageA" --format json query targets
   run 'build inside PackageA' "$STRUO_BIN" -C "$WORKSPACE/PackageA" --format json build
-  OUT_BYTES=300 run 'cold query targets at the parent' struo query targets --format json
-  inventory parent "$(catalog PackageA/swift_package)_PackageA_PackageA"
-  after_build_queries
+  echo "--- physical workspace: $(cd "$WORKSPACE" && pwd -P)"
+  OUT_BYTES=300 run 'targetless build at the parent' struo build --format json
+  inventory 'after the targetless build' "$(catalog PackageA/swift_package)_PackageA_PackageA"
   echo "--- .struo/out/PackageA:"; ls "$WORKSPACE/.struo/out/PackageA" 2>/dev/null | head -30
+  echo "--- .struo/out/PackageB:"; ls "$WORKSPACE/.struo/out/PackageB" 2>/dev/null | head -30
 }
 
 xcode_package() {
   scenario 'xcode workspace with a local package'
   cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/xcode-generated-source-e2e/." "$WORKSPACE/"
   mv "$WORKSPACE/Packages/Shared/Sources" "$WORKSPACE/Packages/Shared/Source"
+  perl -pi -e 's#Packages/Shared/Sources/#Packages/Shared/Source/#' "$WORKSPACE/struo.toml"
   mkdir -p "$SPEC_ROOT/tools"
   local actual_swift; actual_swift="$(xcrun --find swift)"
   cat > "$SPEC_ROOT/tools/swift" <<'SH'
@@ -138,35 +124,31 @@ SH
   export STRUO_ACTUAL_SWIFT="$actual_swift" STRUO_MANIFEST_PROBES="$SPEC_ROOT/manifest-probes"
   local saved_path="$PATH"
   PATH="$SPEC_ROOT/tools:$PATH"
-  OUT_BYTES=200 run 'cold cypher query' struo query 'MATCH (t:Target) RETURN t.id, t.kind' --format json
-  inventory cold generated --graph-inventory-attr module_name
+  inventory cold Generated --graph-inventory-attr module_name
   echo "--- manifest probes after the cold build:"; cat "$STRUO_MANIFEST_PROBES" 2>/dev/null
-  after_build_queries
-  inventory warm generated --graph-inventory-attr module_name > /dev/null
+  inventory warm Generated --graph-inventory-attr module_name > /dev/null
   echo "--- manifest probes after the warm build:"; cat "$STRUO_MANIFEST_PROBES" 2>/dev/null
   mkdir -p "$WORKSPACE/Packages/Shared/Source/Added"
   printf 'public let added = 1\n' > "$WORKSPACE/Packages/Shared/Source/Added/Added.swift"
   perl -pi -e 's/targets: \[.target\(name: "Shared"\)\]/targets: [.target(name: "Shared"), .target(name: "Added")]/' "$WORKSPACE/Packages/Shared/Package.swift"
-  inventory 'after adding a package target' generated --graph-inventory-attr module_name
+  inventory 'after adding a package target' Generated --graph-inventory-attr module_name
   echo "--- manifest probes after the membership change:"; cat "$STRUO_MANIFEST_PROBES" 2>/dev/null
   PATH="$saved_path"
   unset STRUO_ACTUAL_SWIFT STRUO_MANIFEST_PROBES
 }
 
-netnewswire() {
-  scenario netnewswire
-  local fixture="$REPO_ROOT/fixtures/native_graphs/netnewswire"
-  cp -R "$fixture/NetNewsWire.xcodeproj" "$fixture/Config" "$fixture/Sources" "$fixture/Extensions" "$fixture/Tests" "$fixture/Modules" "$fixture/Vendor" "$WORKSPACE/"
-  sh "$WORKSPACE/Vendor/build.sh" || echo 'vendor build failed'
-  OUT_BYTES=200 run 'cold cypher query' struo query 'MATCH (t:Target) RETURN t.id, t.kind' --format json
-  inventory first NetNewsWire --graph-inventory-attr platform --graph-inventory-attr minimum_os --graph-inventory-attr bundle \
-    --graph-inventory-attr private_headers --graph-inventory-attr exported_headers --graph-inventory-attr swift_flags \
-    --graph-inventory-attr bundle_id --graph-inventory-attr _default_test_roots
-  after_build_queries
-  run 'binary' "$WORKSPACE/.struo/out/NetNewsWire/NetNewsWire.app/Contents/MacOS/NetNewsWire"
+# Whether affected-test selection works on a package graph, which read-only
+# queries cannot inspect.
+affected() {
+  scenario 'affected tests on a package graph'
+  cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/swift-package-workspace-native-project/." "$WORKSPACE/"
+  rm "$WORKSPACE/struo.toml"
+  cp "$WORKSPACE/Package.swift" "$WORKSPACE/Package@swift-6.swift"
+  OUT_BYTES=1500 run 'test --changed-path' struo test --changed-path 'Package@swift-6.swift' --format json
+  OUT_BYTES=600 run 'query affected-tests after it' struo query affected-tests --changed-path 'Package@swift-6.swift' --format json
 }
 
-for probe in vapor sibling xcode_package netnewswire; do
+for probe in sibling xcode_package affected; do
   ( "$probe" ) 2>&1
 done
 exit 0
