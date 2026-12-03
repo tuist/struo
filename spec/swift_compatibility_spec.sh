@@ -131,8 +131,6 @@ SWIFT
     printf 'public let support = 1\n' > "$dependency/Sources/Support/Support.swift"
     printf 'not a package manifest\n' > "$WORKSPACE/Fixtures/Package@swift-6.swift"
     printf 'not a Swift version\n' > "$WORKSPACE/Package@swift-[.swift"
-    # Read-only queries never resolve the package, so settle the graph first.
-    struo --memory-limit 5GiB build --quiet > "$SPEC_ROOT/build.log" 2>&1 || { cat "$SPEC_ROOT/build.log"; return 1; }
     local tests="${catalog}_Versioned_StruoNativeSwiftPackageTests"
     struo --format json query affected-tests --changed-path Package@swift-6.swift \
       > "$SPEC_ROOT/affected.json" || return
@@ -187,24 +185,28 @@ SWIFT
       "$WORKSPACE/.struo/out/${catalog}_Conditional_MixedTests/test/test_results.json" >/dev/null
   }
 
-  test_manifest_build_settings() {
-    mkdir -p "$WORKSPACE/Sources/Native/include" "$WORKSPACE/Sources/Probe"
-    cat > "$WORKSPACE/Package.swift" <<'SWIFT'
+  # Manifests are evaluated in a closed environment, so the switches are
+  # edits to the manifest: write_build_settings_manifest <define> <warning level>
+  write_build_settings_manifest() {
+    cat > "$WORKSPACE/Package.swift" <<SWIFT
 // swift-tools-version: 6.2
-import Foundation
 import PackageDescription
-let environment = ProcessInfo.processInfo.environment
 let package = Package(name: "Probe", products: [.executable(name: "Probe", targets: ["Probe"])], targets: [
     .target(name: "Native", cSettings: [.treatAllWarnings(as: .error)],
             cxxSettings: [.treatAllWarnings(as: .warning)],
             linkerSettings: [.linkedLibrary("sqlite3"), .linkedLibrary("z"), .linkedLibrary("c++"),
                              .linkedFramework("Security"), .linkedFramework("Foundation")]),
     .executableTarget(name: "Probe", dependencies: ["Native"], swiftSettings: [
-        .define(environment["STRUO_PROBE_VALUE"] == "second" ? "SECOND" : "FIRST"),
-        .treatAllWarnings(as: environment["STRUO_PROBE_ALLOW_WARNING"] == "1" ? .warning : .error),
+        .define("$1"),
+        .treatAllWarnings(as: .$2),
     ]),
 ])
 SWIFT
+  }
+
+  test_manifest_build_settings() {
+    mkdir -p "$WORKSPACE/Sources/Native/include" "$WORKSPACE/Sources/Probe"
+    write_build_settings_manifest FIRST error
     cat > "$WORKSPACE/Sources/Native/include/Native.h" <<'C'
 #ifdef __cplusplus
 extern "C" {
@@ -233,17 +235,19 @@ print("second:\(nativeValue())")
 print("first:\(nativeValue())")
 #endif
 SWIFT
-    if STRUO_PROBE_ALLOW_WARNING=0 struo --memory-limit 5GiB build --quiet > "$WORKSPACE/fatal.out" 2> "$WORKSPACE/fatal.err"; then
+    if struo --memory-limit 5GiB build --quiet > "$WORKSPACE/fatal.out" 2> "$WORKSPACE/fatal.err"; then
       return 1
     fi
     grep -q 'error: Swift warning policy probe' "$WORKSPACE/fatal.err" || return
-    STRUO_PROBE_ALLOW_WARNING=1 STRUO_PROBE_VALUE=first struo --memory-limit 5GiB build --quiet > "$WORKSPACE/first.out" 2> "$WORKSPACE/first.err" || {
+    write_build_settings_manifest FIRST warning
+    struo --memory-limit 5GiB build --quiet > "$WORKSPACE/first.out" 2> "$WORKSPACE/first.err" || {
       cat "$WORKSPACE/first.err"
       return 1
     }
     binary="$WORKSPACE/.struo/out/${catalog}_Probe_Probe/Probe.app/Contents/MacOS/Probe"
     [ "$("$binary")" = first:23 ] || return 1
-    STRUO_PROBE_ALLOW_WARNING=1 STRUO_PROBE_VALUE=second struo --memory-limit 5GiB build --quiet > "$WORKSPACE/second.out" 2> "$WORKSPACE/second.err" || {
+    write_build_settings_manifest SECOND warning
+    struo --memory-limit 5GiB build --quiet > "$WORKSPACE/second.out" 2> "$WORKSPACE/second.err" || {
       cat "$WORKSPACE/second.err"
       return 1
     }
@@ -622,7 +626,7 @@ SWIFT
     The path "$WORKSPACE/.struo/out/${catalog}_ResourcePackage_DataTests/DataTests.xctest/Contents/Resources/ResourcePackage_Data.bundle/Contents/Resources/value.txt" should be file
   End
 
-  It 'honors package linking and warning policies and invalidates inherited manifest switches'
+  It 'honors package linking and warning policies and rebuilds when manifest switches change'
     Skip if 'Apple Swift toolchain unavailable on this host' swift_package_tools_unavailable
 
     When call test_manifest_build_settings

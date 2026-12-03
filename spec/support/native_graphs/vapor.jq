@@ -1,13 +1,24 @@
-(.swift_package.deps | sort) == (["SwiftPackage_VaporGraph_Development", "SwiftPackage_VaporGraph_Vapor", "SwiftPackage_VaporGraph_XCTVapor", "SwiftPackage_VaporGraph_VaporTesting"] | sort)
-and .swift_package.attrs._default_test_roots == ["SwiftPackage_VaporGraph_VaporTests"]
-and (.SwiftPackage_VaporGraph_Vapor.deps | sort) == (["SwiftPackage_VaporGraph_CVaporBcrypt", "SwiftPackage_swift-nio_NIO", "SwiftPackage_swift-nio_NIOCore", "SwiftPackage_swift-log_Logging"] | sort)
-and .SwiftPackage_VaporGraph_Vapor.srcs == ["Sources/Vapor/Vapor.swift"]
-and (.SwiftPackage_VaporGraph_Vapor.attrs.swift_flags | index("GRAPH_FIXTURE") != null)
-and ."SwiftPackage_swift-nio_NIOCore".deps == ["SwiftPackage_swift-log_Logging"]
-and (.SwiftPackage_VaporGraph_XCTVapor.deps | index("SwiftPackage_VaporGraph_VaporTestUtils") != null)
-and (.SwiftPackage_VaporGraph_VaporTesting.deps | index("SwiftPackage_VaporGraph_VaporTestUtils") != null)
-and (.SwiftPackage_VaporGraph_VaporTests.deps | index("SwiftPackage_swift-nio_NIOTestUtils") != null)
-and (.SwiftPackage_VaporGraph_VaporTests.attrs.resources | index("Tests/VaporTests/Resources/file with spaces.txt") != null)
-and ."SwiftPackage_swift-log_LoggingTests".kind == "apple_test_bundle"
-and ."SwiftPackage_swift-nio_CValidation".kind == "apple_system_module"
-and (."SwiftPackage_swift-nio_NIOTestUtils_MacroHost".deps | index("SwiftPackage_swift-nio_CValidation") != null)
+def target($name): $catalog + "_" + $name;
+# Targets of dependency packages end in a hash of where their package comes from.
+def dependency($name): first(keys[] | select(test("^" + $catalog + "_" + $name + "_[0-9a-f]{16}$")));
+# Every lowered target also waits for the package manifest and the dependency selection.
+def links: .deps - [target("Manifest"), target("Selection")] | sort;
+dependency("swift-log_Logging") as $logging
+| dependency("swift-nio_NIOCore") as $core
+| dependency("swift-nio_NIO") as $nio
+| dependency("swift-nio_NIOTestUtils") as $test_utils
+| dependency("swift-nio_CValidation") as $validation
+| .swift_package.deps == [$catalog]
+and (.[$catalog] | links) == (["VaporGraph_Development", "VaporGraph_Vapor", "VaporGraph_XCTVapor", "VaporGraph_VaporTesting"] | map(target(.)) | sort)
+and .[$catalog].attrs._default_test_roots == [target("VaporGraph_VaporTests")]
+and (.[target("VaporGraph_Vapor")] | links) == ([target("VaporGraph_CVaporBcrypt"), $nio, $core, $logging] | sort)
+and .[target("VaporGraph_Vapor")].srcs == ["Sources/Vapor/Vapor.swift"]
+and (.[target("VaporGraph_Vapor")].attrs.swift_flags | index("GRAPH_FIXTURE") != null)
+and (.[$core] | links) == [$logging]
+and (.[target("VaporGraph_XCTVapor")].deps | index(target("VaporGraph_VaporTestUtils")) != null)
+and (.[target("VaporGraph_VaporTesting")].deps | index(target("VaporGraph_VaporTestUtils")) != null)
+and (.[target("VaporGraph_VaporTests")].deps | index($test_utils) != null)
+and (.[target("VaporGraph_VaporTests")].attrs.resources | index("Tests/VaporTests/Resources/file with spaces.txt") != null)
+and .[dependency("swift-log_LoggingTests")].kind == "apple_test_bundle"
+and .[$validation].kind == "apple_system_module"
+and (.[$test_utils + "_MacroHost"].deps | index($validation) != null)
