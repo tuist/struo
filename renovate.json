@@ -26,6 +26,11 @@
       "matchManagers": ["mise"],
       "matchDepNames": ["java"],
       "allowedVersions": "/^\\d+\\.\\d+\\.\\d+\\+\\d{1,2}$/"
+    },
+    {
+      "description": "Preserve captured native Mix reproduction manifests instead of updating their historical dependencies.",
+      "matchFileNames": ["fixtures/native_graphs/mix/**"],
+      "enabled": false
     }
   ]
 }
