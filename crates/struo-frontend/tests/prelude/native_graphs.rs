@@ -2425,25 +2425,31 @@ result = repr([closer, renamed, [entry for entry in observed if entry[0] in ["ve
 }
 
 #[test]
-fn swift_package_selected_plugins_do_not_fall_back_to_native_resolution() {
+fn swift_package_selected_plugins_are_planned_without_native_resolution() {
     let source = package_source(
         r#"
 def workspace_root():
     return "/workspace"
 def host_command(argv, cwd = None, env = None):
     fail("unexpected native planner invocation")
-pin = {"identity": "generated", "path": "generated", "manifest": {"targets": [{"name": "Generated", "type": "regular", "pluginUsages": [{"plugin": ["Generator", None]}]}]}}
-result = repr(swift_package_lower_selected_graph({
+pin = {"identity": "generated", "path": "generated", "manifest": {"targets": [
+    {"name": "Generated", "type": "regular", "pluginUsages": [{"plugin": ["Generator", None]}]},
+    {"name": "Generator", "type": "plugin", "pluginCapability": {"buildTool": None}},
+]}}
+files = {"Sources/Generated/main.swift": "", "Plugins/Generator/Plugin.swift": ""}
+targets = swift_package_lower_selected_graph({
     "label": {"package": ""},
     "args": {"identity": "generated", "selection": {"status": "resolved", "pins": [pin], "traits": {"generated": []}}, "sources": {_swiftpm_source_key(pin): {"path": ".struo/out/generated/tree", "producer": "./generated"}}},
-    "inputs": {"generated": [{"kind": "tree", "output": ".struo/out/generated/tree", "entries": ["Sources/Generated/main.swift"], "files": {"Sources/Generated/main.swift": ""}}]},
-}))
+    "inputs": {"generated": [{"kind": "tree", "output": ".struo/out/generated/tree", "entries": sorted(files.keys()), "files": files}]},
+})["targets"]
+plugin = [spec for spec in targets if spec["attrs"].get("plugin")][0]
+tools = [spec for spec in targets if spec["attrs"].get("plugin_plan") and spec["attrs"]["build_role"] == "destination"][0]
+result = repr([json_decode(plugin["attrs"]["plugin"])["sources"], tools["deps"] == ["./" + plugin["name"]], json_decode(tools["attrs"]["plugin_plan"])["missing"]])
 "#,
     );
-    let error = eval_prelude_source_to_repr(source).unwrap_err();
-    assert!(
-        error.contains("selected Swift package plugins require a resolution-free plugin planner"),
-        "{error}"
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[[".struo/out/generated/tree/Plugins/Generator/Plugin.swift"], True, []]"#
     );
 }
 

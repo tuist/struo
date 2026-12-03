@@ -38,6 +38,9 @@ mod swift_macro_testing;
 #[path = "prelude/swift_package_linking.rs"]
 mod swift_package_linking;
 
+#[path = "prelude/swift_package_plugins.rs"]
+mod swift_package_plugins;
+
 #[path = "prelude/swift_testing_library.rs"]
 mod swift_testing_library;
 

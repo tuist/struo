@@ -99,8 +99,6 @@ def swift_package_workspace_lower(ctx):
     packages = _swiftpm_selected_package_infos(selection, selection["sources"], state["catalog"])
     root = None
     for package in packages:
-        if any([target.get("pluginUsages") for target in package["info"].get("targets") or []]):
-            fail("selected Swift package plugins require a resolution-free plugin planner; native SwiftPM planning is not permitted")
         source = selection["sources"][_swiftpm_source_key(package["pin"])]
         if source.get("local"):
             package["files"] = walk_workspace_files(package["path"])

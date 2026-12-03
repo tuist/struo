@@ -3918,12 +3918,14 @@ build-tool plugins, Catalyst, and Apple test/run runtimes are rejected. See
 `swift_package_build_tools` exposes the `apple_generated_files` provider to
 `apple_library`, `apple_application`, `apple_test_bundle`, and `swift_macro`.
 The provider contains `label_id`, `generated_files_root`,
-`generated_target_name`, `generated_build_role`, `generated_clang_flags`, and `build_tool_manifest`.
-The root and manifest are workspace-relative paths; the role is `tools` or
-`destination`. Native resolvers also store the package and dependency checkout
-paths relative to the workspace and expand them when invoking SwiftPM. Consumers
-read the completed planning manifest
-after the dependency finishes. They include declared command outputs and
+`generated_target_name`, `generated_build_role`, `generated_clang_flags`, and
+either `build_tool_replies` or `build_tool_manifest`. A target Struo plans
+lists in `build_tool_replies` one JSON file per plugin, holding the messages
+that plugin sent; a target the Swift toolchain plans names SwiftPM's planning
+manifest in `build_tool_manifest`. The root, replies, and manifest are
+workspace-relative paths; the role is `tools` or `destination`. Consumers read
+the replies or the manifest after the dependency finishes. They include
+declared command outputs and
 discovered prebuild outputs, not arbitrary plugin scratch files. Sources enter
 compilation, headers enter the compiler's search paths and declared inputs, and
 resources enter the consumer's resource bundle. Directory resources retain their
@@ -3938,9 +3940,27 @@ to macro implementation tests, without embedding host resources in applications.
 `transitive_plugin_framework_search_dirs` and `transitive_plugin_framework_files`
 make the macro's dependency frameworks available when compiling those tests.
 
-The synthetic target takes `package_path`, `target_name`, optional
+A target with `plugin` set compiles one build-tool plugin and a small host
+program that exchanges messages with it. Its provider contains `label_id`,
+`plugin_name`, `plugin_executable`, `plugin_host`, `plugin_tools` (each tool's
+`path` and supported `triples`, by the name the plugin asks for), and
+`plugin_search_directories`. A target with `plugin_plan` set depends on those
+targets, writes each plugin a request describing the package graph around
+`target_name`, runs the plugin, and declares the prebuild and build commands
+from its replies as deferred actions. The plan is JSON with the consuming
+`package`, the `plugins` to run in order (each a `name` and the `label` of its
+compiled plugin), any `missing` plugin names, `run_output_free`, and the
+`packages` the plugin is told about. Each package has its `identity`, `name`,
+workspace-relative `path`, `origin`, `tools_version`, `dependencies`,
+`products`, and `targets`; targets of the consuming package carry their `files`
+as path and role pairs.
+
+The synthetic target takes `package_path`, `target_name`, optional `plugin`,
+`plugin_plan`,
 `dependencies`, `per_language_clang_flags`, `traits`, `declares_traits`, `build_role`, `platform`,
 `minimum_os`, `sdk_variant`, `configuration`, and `xcode_developer_dir`.
+The remaining paragraph describes a target with neither `plugin` nor
+`plugin_plan`, which the selected Swift toolchain plans.
 Dependency records are JSON strings keyed by package identity, with an absolute
 checkout `path`, the authoritative `pin` record, and exact manifest `locations`.
 Only the consuming package becomes a planning root. Local source-control mirrors

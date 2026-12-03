@@ -4240,7 +4240,201 @@ def _xcode_swift_package_trait_flags(traits):
         flags.extend(["-D", trait])
     return flags
 
-def _xcode_swift_package_build_tools_spec(ctx, package, packages, target_name, target_id, traits, role, platform, minimum_os, sdk_variant, configuration, clang_warnings):
+def _xcode_swift_package_tools_version(info):
+    parts = ((info.get("toolsVersion") or {}).get("_version") or "5.3.0").split(".")
+    return [_xcode_digits(parts[index]) if index < len(parts) else 0 for index in range(3)]
+
+def _xcode_swift_package_target_dependency_names(package, target, platform, traits):
+    # Each dependency a target declares for this platform, as a sibling target
+    # or as a product and the identity of the package that vends it.
+    siblings = {sibling.get("name"): True for sibling in package["info"].get("targets") or []}
+    aliases = _xcode_swift_package_dependency_aliases(package["info"])
+    names = []
+    for dependency in target.get("dependencies") or []:
+        for key in ["byName", "product", "target"]:
+            values = dependency.get(key) or []
+            if not values:
+                continue
+            condition = {}
+            for value in values[1:]:
+                if type(value) == "dict" and (value.get("platformNames") or value.get("traits")):
+                    condition = value
+            if not _xcode_package_condition_allows(condition, platform, traits):
+                continue
+            if key == "target" or (key == "byName" and values[0] in siblings):
+                names.append(["target", values[0]])
+            else:
+                owner = values[1] if key == "product" and len(values) > 1 and type(values[1]) == "string" else ""
+                names.append(["product", values[0], aliases.get(owner.lower()) or owner])
+    return names
+
+def _xcode_swift_package_plugin_description(package, platform, traits, with_files):
+    # What a build-tool plugin is told about one package. File lists are kept
+    # for the package whose target the plugin runs on; a plugin sees its
+    # dependencies' packages, products, and targets without their files.
+    info = package["info"]
+    package_path = package["path"]
+    files = package.get("files")
+    tools_version = _xcode_swift_package_tools_version(info)
+    allows_sibling_resources = tools_version[0] >= 6
+    kinds = {}
+    targets = []
+    for target in info.get("targets") or []:
+        kind = target.get("type") or ""
+        name = target.get("name") or ""
+        if not name or kind not in ["regular", "library", "executable", "test", "macro", "system", "binary"]:
+            continue
+        kinds[name] = kind
+        target_path = _xcode_swift_package_target_path(target)
+        directory = _xcode_join(package_path, target_path)
+        record = {
+            "name": name,
+            "type": kind,
+            "path": directory,
+            "module": _apple_swift_module_name(name),
+            "dependencies": _xcode_swift_package_target_dependency_names(package, target, platform, traits),
+        }
+        if kind == "system":
+            record["pkg_config"] = target.get("pkgConfig")
+        elif kind == "binary":
+            url = target.get("url") or ""
+            record["url"] = url
+            record["artifact"] = _xcode_join(package_path, target.get("path") or name + (".artifactbundle" if ".artifactbundle" in url else ".xcframework"))
+        elif with_files:
+            sources = _xcode_swift_package_target_sources(package_path, target, files)
+            resources = _xcode_swift_package_resource_paths(package_path, target, allows_sibling_resources, files)[0]
+            claimed = {path: True for path in sources}
+            entries = [[path, "source"] for path in sources] + [[path, "resource"] for path in resources]
+            root = package_path + "/" if package_path else ""
+            for path in _xcode_package_files(directory, files):
+                if path in claimed or any([path == resource or path.startswith(resource + "/") for resource in resources]):
+                    continue
+                if not _xcode_swift_package_target_path_is_excluded(root, target_path, target.get("exclude") or [], path):
+                    entries.append([path, "unknown"])
+            record["files"] = entries
+            if sources and not any([source.endswith(".swift") for source in sources]):
+                record["clang"] = True
+                record["public_headers"] = _xcode_join(directory, _xcode_swift_package_public_headers_path(target))
+        targets.append(record)
+    products = []
+    for product in info.get("products") or []:
+        kind = product.get("type") or {}
+        members = [name for name in product.get("targets") or [] if name in kinds]
+        mains = [name for name in members if kinds[name] == "executable"]
+        if "executable" in kind and mains:
+            products.append({"name": product.get("name") or "", "type": "executable", "main": mains[0], "targets": members})
+        elif "library" in kind:
+            products.append({"name": product.get("name") or "", "type": "library", "linkage": (kind.get("library") or ["automatic"])[0], "targets": members})
+    pin = package.get("pin") or {}
+    state = pin.get("state") or pin
+    origin = ["local"]
+    if not pin or pin.get("root"):
+        origin = ["root"]
+    elif pin.get("kind") == "registry":
+        origin = ["registry", package["identity"], state.get("version") or ""]
+    elif pin.get("kind") in ["localSourceControl", "remoteSourceControl"]:
+        origin = ["repository", pin.get("location") or "", state.get("version") or "", state.get("revision") or ""]
+    return {
+        "identity": package["identity"],
+        "name": info.get("name") or package["identity"],
+        "path": package_path,
+        "origin": origin,
+        "tools_version": tools_version,
+        "dependencies": [entry["identity"] for dependency in info.get("dependencies") or [] for kind in ["sourceControl", "fileSystem", "registry"] for entry in dependency.get(kind) or [] if entry.get("identity")],
+        "products": products,
+        "targets": targets,
+    }
+
+def _xcode_swift_package_plugin_plan(package, packages, target, target_ids, product_ids, platform, resolved_traits, descriptions):
+    # A target's build-tool plugins, in the order it applies them, with the
+    # package graph each one is told about. The plugins are compiled once by
+    # their own targets; this target only runs them.
+    identity = package["identity"]
+    plugins = []
+    missing = []
+    for usage in target.get("pluginUsages") or []:
+        values = usage.get("plugin") or []
+        if not values:
+            continue
+        owner = values[1] if len(values) > 1 else None
+        dependency = {"product": [values[0], owner]} if owner else {"byName": [values[0], None]}
+        labels = _xcode_swift_package_dependencies({"dependencies": [dependency]}, identity, target_ids, product_ids, "macos", [], {}, "", _xcode_swift_package_dependency_aliases(package["info"]))
+        if labels:
+            plugins.append({"name": values[0], "label": labels[0]})
+        else:
+            missing.append(values[0])
+    by_identity = {entry["identity"].lower(): entry for entry in packages}
+    by_identity[identity.lower()] = package
+    order = [identity.lower()]
+    for index in range(len(by_identity)):
+        if index >= len(order):
+            break
+        reached = []
+        for dependency in by_identity[order[index]]["info"].get("dependencies") or []:
+            for kind in ["sourceControl", "fileSystem", "registry"]:
+                for source in dependency.get(kind) or []:
+                    name = (source.get("identity") or "").lower()
+                    if name in by_identity and name not in order and name not in reached:
+                        reached.append(name)
+        order = order + reached
+    described = []
+    for current in order:
+        key = (current, current == identity.lower(), platform)
+        if key not in descriptions:
+            descriptions[key] = _xcode_swift_package_plugin_description(by_identity[current], platform, resolved_traits.get(current) or [], key[1])
+        described.append(descriptions[key])
+    return {
+        "package": identity,
+        "plugins": plugins,
+        "missing": missing,
+        "run_output_free": _xcode_swift_package_tools_version(package["info"])[0] >= 6,
+        "packages": described,
+    }
+
+def _xcode_swift_package_plugin_spec(ctx, package, target, target_id, target_ids, host_target_ids, host_product_ids, traits, lazy_products, lazy_dependency):
+    # A build-tool plugin compiles once, for every target that applies it. The
+    # tools its commands run are its dependencies, built for the host.
+    capability = target.get("pluginCapability")
+    if type(capability) != "dict" or "buildTool" not in capability:
+        return None
+    identity = package["identity"]
+    package_path = package["path"]
+    files = package.get("files")
+    name = target["name"]
+    sources = [path for path in _xcode_swift_package_target_sources(package_path, target if target.get("path") else dict(target, path = "Plugins/" + name), files) if path.endswith(".swift")]
+    siblings = {sibling.get("name"): sibling for sibling in package["info"].get("targets") or []}
+    tools = []
+    deps = []
+    for dependency in target.get("dependencies") or []:
+        values = dependency.get("byName") or dependency.get("target") or dependency.get("product") or []
+        if not values:
+            continue
+        sibling = None if dependency.get("product") else siblings.get(values[0])
+        if sibling and (sibling.get("type") or "") == "binary":
+            artifact = _xcode_swift_package_binary_artifact(ctx, package_path, target_ids[identity + "\x1f" + values[0]], sibling, files)
+            if artifact and artifact.get("kind") == "apple_artifact_bundle_import":
+                tools.append({"bundle": artifact["bundle"]})
+                if artifact.get("target"):
+                    deps.append("./" + artifact["target"])
+            continue
+        labels = _xcode_swift_package_dependencies({"dependencies": [dependency]}, identity, host_target_ids, host_product_ids, "macos", traits, lazy_products, lazy_dependency, _xcode_swift_package_dependency_aliases(package["info"]))
+        if labels:
+            tools.append({"name": values[0], "deps": labels})
+            deps.extend(labels)
+    return {
+        "name": target_id,
+        "kind": "swift_package_build_tools",
+        "deps": _unique(deps),
+        "srcs": sources,
+        "attrs": {
+            "package_path": package_path or ".",
+            "target_name": name,
+            "plugin": _json_encode({"sources": sources, "tools_version": _xcode_swift_package_tools_version(package["info"]), "tools": tools}),
+            "xcode_developer_dir": (ctx.get("attrs") or ctx.get("attr") or {}).get("xcode_developer_dir") or "",
+        },
+    }
+
+def _xcode_swift_package_build_tools_spec(ctx, package, packages, target_name, target_id, traits, role, platform, minimum_os, sdk_variant, configuration, clang_warnings, plan):
     dependencies = {}
     for entry in packages:
         pin = entry.get("pin")
@@ -4257,11 +4451,12 @@ def _xcode_swift_package_build_tools_spec(ctx, package, packages, target_name, t
     return {
         "name": target_id + "_BuildTools",
         "kind": "swift_package_build_tools",
-        "deps": [],
+        "deps": _unique([plugin["label"] for plugin in plan["plugins"]]),
         "srcs": [],
         "attrs": {
             "package_path": package["path"] or ".",
             "target_name": target_name,
+            "plugin_plan": _json_encode(plan),
             "dependencies": dependencies,
             "per_language_clang_flags": {language: _json_encode(flags) for language, flags in clang_warnings.items()},
             "traits": traits,
@@ -4338,6 +4533,7 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
                 host_product_ids[product_name] = host_product_id
 
     specs = []
+    plugin_descriptions = {}
     package_configuration = _xcode_swift_package_configuration(configuration)
     debug_defines = ["DEBUG"] if package_configuration == "debug" else []
     for package in package_infos:
@@ -4357,6 +4553,11 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
         for target in package["info"].get("targets") or []:
             target_type = target.get("type") or ""
             name = target.get("name") or ""
+            if name and target_type == "plugin":
+                spec = _xcode_swift_package_plugin_spec(ctx, package, target, target_ids[identity + "\x1f" + name], target_ids, host_target_ids, host_product_ids, package_traits, lazy_products, lazy_dependency)
+                if spec:
+                    specs.append(spec)
+                continue
             if not name or target_type not in ["regular", "library", "test", "executable", "binary", "macro", "system"]:
                 continue
             target_id = target_ids[identity + "\x1f" + name]
@@ -4433,7 +4634,7 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
                 flags = _xcode_swift_package_target_flags(target, "macos", default_language_mode, package_traits, package_configuration)
                 build_tools = []
                 if has_build_tools:
-                    spec = _xcode_swift_package_build_tools_spec(ctx, package, package_infos, name, target_id, package_traits, "tools", "macos", package_host_minimum_os, "simulator", configuration, {})
+                    spec = _xcode_swift_package_build_tools_spec(ctx, package, package_infos, name, target_id, package_traits, "tools", "macos", package_host_minimum_os, "simulator", configuration, {}, _xcode_swift_package_plugin_plan(package, package_infos, target, target_ids, product_ids, "macos", resolved_traits, plugin_descriptions))
                     specs.append(spec)
                     build_tools = ["./" + spec["name"]]
                 dependencies = _xcode_swift_package_dependencies(target, identity, host_target_ids, host_product_ids, "macos", package_traits, lazy_products, lazy_dependency, package_aliases) + build_tools
@@ -4501,7 +4702,7 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
                         clang_standards[language].append("-std=" + standard)
                 build_tools = []
                 if has_build_tools:
-                    spec = _xcode_swift_package_build_tools_spec(ctx, package, package_infos, name, variant_id, package_traits, variant["role"], variant_platform, variant["minimum_os"], variant["sdk_variant"], configuration, clang_standards)
+                    spec = _xcode_swift_package_build_tools_spec(ctx, package, package_infos, name, variant_id, package_traits, variant["role"], variant_platform, variant["minimum_os"], variant["sdk_variant"], configuration, clang_standards, _xcode_swift_package_plugin_plan(package, package_infos, target, target_ids, product_ids, variant_platform, resolved_traits, plugin_descriptions))
                     specs.append(spec)
                     build_tools = ["./" + spec["name"]]
                 prebuild_actions = []

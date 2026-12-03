@@ -9934,11 +9934,13 @@ apple_test_bundle = target_kind(
 
 
 swift_package_build_tools = target_kind(
-    docs = "Plans Swift package build-tool plugins with the selected Swift toolchain, runs their declared commands, and provides generated sources, headers, and resources to native Apple targets.",
+    docs = "Compiles Swift package build-tool plugins, runs them on the targets that apply them, runs the commands they declare, and provides generated sources, headers, and resources to native Apple targets.",
     impl = _apple_build_tools_impl,
     attrs = [
         attr("package_path", "string", required = True, docs = "Workspace-relative path of the package declaring the target. Absolute paths are accepted for compatibility.", configurable = False),
-        attr("target_name", "string", required = True, docs = "Native package target whose build-tool plugins run.", configurable = False),
+        attr("target_name", "string", required = True, docs = "Native package target whose build-tool plugins run, or the plugin target to compile when plugin is set.", configurable = False),
+        attr("plugin", "string", docs = "Resolver-owned JSON record of one build-tool plugin to compile: its sources, tools version, and the host tools its commands run.", configurable = False),
+        attr("plugin_plan", "string", docs = "Resolver-owned JSON plan for one target: its plugins in order and the package graph they are told about. Without it the Swift toolchain plans the plugins.", configurable = False),
         attr("build_role", "string", default = "destination", docs = "Plugin output role, tools for host consumers or destination for application consumers.", configurable = False, allowed_values = ["tools", "destination"]),
         attr("dependencies", "map<string,string>", default = "{}", docs = "Resolver-owned JSON dependency records keyed by package identity, containing path, authoritative pin, and manifest locations for isolated planning.", configurable = False),
         attr("per_language_clang_flags", "map<string,string>", default = "{}", docs = "Resolver-owned JSON flag arrays keyed by c or cxx, applied to generated native sources.", configurable = False),
@@ -9949,6 +9951,9 @@ swift_package_build_tools = target_kind(
         attr("sdk_variant", "string", default = "simulator", docs = "Destination SDK variant, simulator or device.", configurable = False),
         attr("configuration", "string", default = "Debug", docs = "Package configuration; names containing debug or development select debug, other names select release.", configurable = False),
         attr("xcode_developer_dir", "string", docs = "Xcode Developer directory used to select the host Swift toolchain.", configurable = False),
+    ],
+    deps = [
+        dep("deps", ["apple_generated_files", "apple_application", "apple_executable", "artifact"], "Compiled plugins for a planned target; for a plugin, the host tools its commands run and extracted artifact bundles"),
     ],
     providers = ["apple_generated_files"],
     capabilities = [capability("build", ["default"])],
