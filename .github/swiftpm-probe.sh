@@ -55,30 +55,17 @@ after_build_queries() {
   echo "--- .struo/out:"; ls "$WORKSPACE/.struo/out" 2>/dev/null | head -60
 }
 
-# Whether a warm build evaluates package manifests again, and whether a
-# wrapper named by the `swift` attribute can record that from inside the action.
+# Which evidence records never cache in a workspace with a local package, and
+# how a bracketed package directory lowers.
 xcode_package() {
   scenario 'xcode workspace with a local package'
   cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/xcode-generated-source-e2e/." "$WORKSPACE/"
-  mkdir -p "$SPEC_ROOT/tools"
-  local actual_swift probes="$SPEC_ROOT/manifest-probes"
-  actual_swift="$(xcrun --find swift)"
-  cat > "$SPEC_ROOT/tools/swift" <<SH
-#!/bin/sh
-printf '%s\n' "\$(printf '%s' "\$*" | tr ' ' '\n' | grep -E '^(dump-package|describe|tools-version)\$' | head -1)" >> '$probes' || printf 'write denied\n' >&2
-exec '$actual_swift' "\$@"
-SH
-  chmod +x "$SPEC_ROOT/tools/swift"
-  printf 'swift = "%s"\n' "$SPEC_ROOT/tools/swift" >> "$WORKSPACE/struo.toml"
   local round
   for round in cold warm; do
     struo build Generated --format json > "$SPEC_ROOT/build.json" 2> "$SPEC_ROOT/err"
     echo "--- $round build: rc=$? cache=$(jq -c .cache "$SPEC_ROOT/build.json" 2>/dev/null)"
-    head -c 600 "$SPEC_ROOT/err"; echo
-    echo "--- manifest probes after the $round build: $(tr '\n' ' ' < "$probes" 2>/dev/null)"
-    struo query evidence --format json 2>/dev/null | jq -c 'map({target: (.target // .id | tostring | .[0:60]), cache}) | group_by(.cache) | map({(.[0].cache): length}) | add'
+    struo query evidence --format json 2>/dev/null | jq -c '[.[] | select(.cache == "bypass") | [.subject.kind, .subject.id, .subject.capability, .kind]]'
   done
-  struo query evidence --format json 2>/dev/null | jq -c '.[-12:][] | [(.target // .id), .cache, (.action // .identifier // "")]' | cut -c1-220
 }
 
 for probe in xcode_package; do
