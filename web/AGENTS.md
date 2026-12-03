@@ -13,6 +13,10 @@ This is a Phoenix application that serves the Struo marketing site and the docum
 - Start each provider guide's Capabilities section with a table covering at least shared cache, remote execution, artifact publication, project setup, and authentication. Provider-specific flows such as `struo connect` belong in that provider's guide, not in provider-neutral pages.
 - Give a provider's sidebar entry no icon, and do not vendor its official logo or favicon. Sidebar icons are single-color Noora or Tabler outline icons, and a provider gets one only when an icon in that style has been designed for it.
 
+## Links To Tuist
+
+- Tag links to tuist.dev with `utm_source=struo.run&utm_medium=referral&utm_campaign=cross-site&utm_content=<placement>`, before any `#fragment`, so Tuist's Atlas `get_web_traffic` ranks each placement. Configuration defaults and structured-data IDs stay plain.
+
 ## Changelog
 
 - When you ship a substantive user-facing change, add an entry under `priv/changelog/`

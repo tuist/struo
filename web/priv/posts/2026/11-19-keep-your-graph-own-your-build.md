@@ -5,7 +5,7 @@
 }
 ---
 
-The world is going to need more compute. Agents produce more software, and that software needs to be built and tested. When we started building infrastructure at [Tuist](https://tuist.dev), we expected that demand to grow. But teams were already compiling the same dependencies over and over across developer machines and CI. More capacity would help; so would avoiding repeated work.
+The world is going to need more compute. Agents produce more software, and that software needs to be built and tested. When we started building infrastructure at [Tuist](https://tuist.dev/?utm_source=struo.run&utm_medium=referral&utm_campaign=cross-site&utm_content=blog-keep-your-graph), we expected that demand to grow. But teams were already compiling the same dependencies over and over across developer machines and CI. More capacity would help; so would avoiding repeated work.
 
 We built shared caching to reuse results and remote execution to distribute work. But projects couldn't use those services unless their build tools supported them. **Using compute efficiently shouldn't require changing how you define your software.**
 

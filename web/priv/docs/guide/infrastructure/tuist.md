@@ -1,6 +1,6 @@
 # Tuist
 
-[Tuist](https://tuist.dev) gives Struo a shared cache, remote execution on Linux
+[Tuist](https://tuist.dev/?utm_source=struo.run&utm_medium=referral&utm_campaign=cross-site&utm_content=docs-tuist-provider) gives Struo a shared cache, remote execution on Linux
 workers, live run reporting, and artifact publication with application previews.
 
 Configure each capability independently. For CI orchestration, see

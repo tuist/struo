@@ -199,7 +199,11 @@ defmodule StruoSiteWeb.Layouts do
           <p>Remote cache &amp; execution, for the rest of us.</p>
           <p>
             Built with <span data-part="heart">♥</span>
-            by <a href="https://tuist.dev" target="_blank" rel="noopener">Tuist</a>.
+            by <a
+              href="https://tuist.dev/?utm_source=struo.run&utm_medium=referral&utm_campaign=cross-site&utm_content=footer"
+              target="_blank"
+              rel="noopener"
+            >Tuist</a>.
           </p>
         </div>
       </footer>
