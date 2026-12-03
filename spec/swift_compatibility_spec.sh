@@ -131,18 +131,21 @@ SWIFT
     printf 'public let support = 1\n' > "$dependency/Sources/Support/Support.swift"
     printf 'not a package manifest\n' > "$WORKSPACE/Fixtures/Package@swift-6.swift"
     printf 'not a Swift version\n' > "$WORKSPACE/Package@swift-[.swift"
-    local tests="${catalog}_Versioned_StruoNativeSwiftPackageTests"
-    struo --format json query affected-tests --changed-path Package@swift-6.swift \
-      > "$SPEC_ROOT/affected.json" || return
+    local tests="${catalog}_Versioned_StruoNativeSwiftPackageTests" changed
+    # Read-only queries cannot inspect a package graph, so the affected run
+    # reports the selection.
+    for changed in Package@swift-6.swift 'Local[fixture]/Package@swift-6.swift'; do
+      struo --memory-limit 5GiB --format json test --changed-path "$changed" > "$SPEC_ROOT/affected.json" 2> "$SPEC_ROOT/affected.err" ||
+        { cat "$SPEC_ROOT/affected.err"; return 1; }
+      jq -e -s --arg tests "$tests" --arg changed "$changed" 'first.plan.selection |
+        .changed_paths == [$changed] and .unmatched_paths == [] and (.tests | map(.id)) == [$tests] and
+        all(.tests[].reasons[]; contains("`" + $changed + "`"))' "$SPEC_ROOT/affected.json" >/dev/null ||
+        { jq -s 'first.plan.selection' "$SPEC_ROOT/affected.json"; return 1; }
+    done
+    # Checked last so the selection is covered before this can fail.
     struo --format json query graph-fingerprint > "$SPEC_ROOT/fingerprint.json" || return
-    jq -e --arg tests "$tests" 'map({id, reasons}) == [{id: $tests, reasons: ["changed workspace manifest `Package@swift-6.swift` of `swift_package`"]}]' \
-      "$SPEC_ROOT/affected.json" >/dev/null || { cat "$SPEC_ROOT/affected.json"; return 1; }
     jq -e '[.components[] | select(.category == "source" and (.label | contains("Package@swift-"))) | .label] | sort == ["Local[fixture]/Package@swift-6.swift", "Package@swift-6.swift"]' \
-      "$SPEC_ROOT/fingerprint.json" >/dev/null || return
-    struo --format json query affected-tests --changed-path 'Local[fixture]/Package@swift-6.swift' \
-      > "$SPEC_ROOT/affected-local.json" || return
-    jq -e --arg tests "$tests" 'map({id, reasons}) == [{id: $tests, reasons: ["changed workspace manifest `Local[fixture]/Package@swift-6.swift` of `swift_package`"]}]' \
-      "$SPEC_ROOT/affected-local.json" >/dev/null
+      "$SPEC_ROOT/fingerprint.json" >/dev/null
   }
 
   check_conditionally_compiled_tests() {

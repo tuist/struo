@@ -67,48 +67,42 @@ Describe 'real-world native graph shapes'
   }
 
   exercise_warm_package_graph() {
-    local STRUO_ACTUAL_SWIFT STRUO_MANIFEST_PROBES actual_swift
+    local actual_swift probes
     cp -R "$REPO_ROOT/crates/struo-frontend/prelude/examples/xcode-generated-source-e2e/." "$WORKSPACE/"
     mv "$WORKSPACE/Packages/Shared/Sources" "$WORKSPACE/Packages/Shared/Source"
     perl -pi -e 's#Packages/Shared/Sources/#Packages/Shared/Source/#' "$WORKSPACE/struo.toml"
     mkdir -p "$SPEC_ROOT/tools"
     actual_swift="$(xcrun --find swift)" || return
-    cat > "$SPEC_ROOT/tools/swift" <<'SH'
+    probes="$SPEC_ROOT/manifest-probes"
+    # Manifests are evaluated in a closed environment, so the wrapper carries
+    # its own paths and the workspace names it as the manifest evaluator.
+    cat > "$SPEC_ROOT/tools/swift" <<SH
 #!/bin/sh
-case " $* " in
-  *' dump-package '*) printf 'dump\n' >> "$STRUO_MANIFEST_PROBES" ;;
-  *' describe '*) printf 'describe\n' >> "$STRUO_MANIFEST_PROBES" ;;
+case " \$* " in
+  *' dump-package '*) printf 'dump\n' >> '$probes' ;;
 esac
-exec "$STRUO_ACTUAL_SWIFT" "$@"
+exec '$actual_swift' "\$@"
 SH
-    cat > "$SPEC_ROOT/tools/xcrun" <<'SH'
-#!/bin/sh
-if [ "$#" = 2 ] && [ "$1" = --find ] && [ "$2" = swift ]; then
-  printf '%s/swift\n' "${0%/*}"
-else
-  exec /usr/bin/xcrun "$@"
-fi
-SH
-    chmod +x "$SPEC_ROOT/tools/swift" "$SPEC_ROOT/tools/xcrun"
-    export STRUO_ACTUAL_SWIFT="$actual_swift" STRUO_MANIFEST_PROBES="$SPEC_ROOT/manifest-probes"
-    PATH="$SPEC_ROOT/tools:$PATH" graph_inventory Generated module_name || return
+    chmod +x "$SPEC_ROOT/tools/swift"
+    printf 'swift = "%s"\n' "$SPEC_ROOT/tools/swift" >> "$WORKSPACE/struo.toml"
+    graph_inventory Generated module_name || return
     cp "$WORKSPACE/graph.json" "$SPEC_ROOT/cold-graph.json"
-    [ "$(grep -c '^dump$' "$STRUO_MANIFEST_PROBES")" -ge 1 ] || return 1
+    [ "$(grep -c '^dump$' "$probes")" -ge 1 ] || return 1
     jq -e 'any(.[]; .attrs.module_name == "Shared" and .srcs == ["Packages/Shared/Source/Shared/Shared.swift"])' "$WORKSPACE/graph.json" >/dev/null || return
-    cp "$STRUO_MANIFEST_PROBES" "$SPEC_ROOT/cold-probes"
-    PATH="$SPEC_ROOT/tools:$PATH" graph_inventory Generated module_name || return
+    cp "$probes" "$SPEC_ROOT/cold-probes"
+    graph_inventory Generated module_name || return
     cmp -s "$WORKSPACE/graph.json" "$SPEC_ROOT/cold-graph.json" || return
-    cmp -s "$STRUO_MANIFEST_PROBES" "$SPEC_ROOT/cold-probes" || {
-      diff -u "$SPEC_ROOT/cold-probes" "$STRUO_MANIFEST_PROBES"
+    cmp -s "$probes" "$SPEC_ROOT/cold-probes" || {
+      diff -u "$SPEC_ROOT/cold-probes" "$probes"
       return 1
     }
 
     mkdir -p "$WORKSPACE/Packages/Shared/Source/Added"
     printf 'public let added = 1\n' > "$WORKSPACE/Packages/Shared/Source/Added/Added.swift"
     perl -pi -e 's/targets: \[.target\(name: "Shared"\)\]/targets: [.target(name: "Shared"), .target(name: "Added")]/' "$WORKSPACE/Packages/Shared/Package.swift"
-    PATH="$SPEC_ROOT/tools:$PATH" graph_inventory Generated module_name || return
+    graph_inventory Generated module_name || return
     jq -e 'to_entries | any(.key | test("_Added_[0-9a-f]{16}$"))' "$WORKSPACE/graph.json" >/dev/null || return
-    [ "$(grep -c '^dump$' "$STRUO_MANIFEST_PROBES")" -gt "$(grep -c '^dump$' "$SPEC_ROOT/cold-probes")" ]
+    [ "$(grep -c '^dump$' "$probes")" -gt "$(grep -c '^dump$' "$SPEC_ROOT/cold-probes")" ]
   }
 
   exercise_package_path_alias() {
