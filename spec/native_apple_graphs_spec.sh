@@ -488,15 +488,17 @@ SWIFT
 
   exercise_relocatable_build_tool_graph() {
     setup_remote_build_tool_package || return
-    nested="$SPEC_ROOT/nested/second-checkout"
+    local nested="$SPEC_ROOT/nested/second-checkout" target="${catalog}_Generated_Generated"
     mkdir -p "$nested" && cp -R "$WORKSPACE/." "$nested/" || return
-    # A package graph settles while a build runs, so each checkout builds
-    # before its fingerprint is read.
-    graph_build "${catalog}_Generated_Generated" || return
-    (WORKSPACE="$nested"; graph_build "${catalog}_Generated_Generated") || return
-    graph_struo query graph-fingerprint > "$SPEC_ROOT/first.json" &&
-      (WORKSPACE="$nested"; graph_struo query graph-fingerprint) > "$SPEC_ROOT/second.json" &&
-      jq -e --slurpfile second "$SPEC_ROOT/second.json" '.digest == $second[0].digest and any(.components[]; .category == "target" and (.label | endswith("_BuildTools")))' "$SPEC_ROOT/first.json" >/dev/null
+    # Read-only queries cannot inspect a package graph, so each checkout
+    # reports the graph its build settled.
+    graph_inventory "$target" plugin_plan tools package_path || return
+    (WORKSPACE="$nested"; graph_inventory "$target" plugin_plan tools package_path) || return
+    jq -e 'to_entries | any(.[]; .key | endswith("_BuildTools")) and any(.[]; .value.kind == "swift_package_plugin")' "$WORKSPACE/graph.json" >/dev/null || return
+    cmp -s "$WORKSPACE/graph.json" "$nested/graph.json" || {
+      diff <(jq -S . "$WORKSPACE/graph.json") <(jq -S . "$nested/graph.json") | head -20
+      return 1
+    }
   }
 
   exercise_pinned_build_tool_dependency() {
@@ -735,7 +737,7 @@ JSON
     The output should equal ''
   End
 
-  It 'fingerprints SwiftPM build-tool targets independently of their checkout path'
+  It 'plans SwiftPM build-tool targets independently of their checkout path'
     Skip if 'requires Xcode' native_graph_toolchain_unavailable
     When call exercise_relocatable_build_tool_graph
     The status should be success
