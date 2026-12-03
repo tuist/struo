@@ -459,3 +459,28 @@ result = repr([path("Shared"), path("Alias"), path("Outside"), path("Missing")])
         r#"["/Packages/Shared", "/Packages/Shared", "/Packages/Outside", "/Packages/Missing"]"#
     );
 }
+
+#[test]
+fn swift_package_sources_with_glob_characters_are_matched_literally() {
+    let workspace = TempDir::new().unwrap();
+    let source = format!(
+        r#"{}
+def _xcode_local_swift_package_specs(ctx, packages, platform, minimum_os, variant, root_identities = None, owner_package = None, target_prefix = "", resolved_traits = None, module_aliases = {{}}, host_module_aliases = None):
+    return {{"products": {{}}, "modules": {{}}, "specs": [
+        {{"name": "Support", "kind": "apple_library", "srcs": ["Local[fixture]/Sources/Support/What?.swift", "Sources/Plain.swift"], "deps": [], "attrs": {{"resources": []}}}},
+    ]}}
+pin = {{"identity": "root", "root": True, "package_name": "Root", "path": workspace_root(), "manifest": {{"name": "Root", "targets": [], "products": []}}}}
+selection = {{"status": "resolved", "pins": [pin], "traits": {{"root": []}}, "sources": {{_swiftpm_source_key(pin): {{"path": "", "local": True}}}}}}
+graph = swift_package_workspace_lower({{"args": {{"attrs": {{}}, "selection": selection, "root_identity": "root", "catalog": "catalog", "tools_version": "6.0.0"}}, "label": {{"package": "", "name": "root", "id": "root"}}}})
+result = repr([target["srcs"] for target in graph["targets"] if target["name"] == "Support"])
+"#,
+        all_prelude_source()
+    );
+    let (_, result) = with_active_store(store_for(workspace.path(), ""), || {
+        eval_prelude_source_to_repr(source)
+    });
+    assert_eq!(
+        result.unwrap(),
+        r#"[["Local[[]fixture[]]/Sources/Support/What[?].swift", "Sources/Plain.swift"]]"#
+    );
+}

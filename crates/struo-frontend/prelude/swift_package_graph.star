@@ -100,4 +100,12 @@ def swift_package_lower_selected_graph(ctx):
             for key in ["explicit_modules", "dependency_check", "xcode_developer_dir"]:
                 if key in attrs:
                     spec["attrs"][key] = attrs[key]
-    return {"targets": graph["specs"]}
+    return {"targets": _swiftpm_literal_sources(graph["specs"])}
+
+def _swiftpm_literal_sources(specs):
+    # Lowered package targets list the files they found; a directory or file
+    # named with glob characters must not be read as a pattern.
+    for spec in specs:
+        if spec.get("srcs"):
+            spec["srcs"] = [_glob_literal(source) for source in spec["srcs"]]
+    return specs

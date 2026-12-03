@@ -170,7 +170,7 @@ def swift_package_workspace_lower(ctx):
             "name": target,
             "kind": "apple_executable",
             "deps": snippet_deps,
-            "srcs": [_glob_literal(_xcode_target_input_path(ctx, source))],
+            "srcs": [_xcode_target_input_path(ctx, source)],
             "attrs": {
                 "product_name": name,
                 "platform": platform,
@@ -193,7 +193,7 @@ def swift_package_workspace_lower(ctx):
             spec["dependencies"] = {"test_tools": tools}
     if attrs.get("coverage_per_test"):
         _apple_coverage_native_specs(graph["specs"])
-    return {"targets": graph["specs"] + [{"name": state["catalog"], "kind": "swift_package_catalog", "deps": ["./" + name for name in _unique(products)], "attrs": {"_default_test_roots": tests}}]}
+    return {"targets": _swiftpm_literal_sources(graph["specs"]) + [{"name": state["catalog"], "kind": "swift_package_catalog", "deps": ["./" + name for name in _unique(products)], "attrs": {"_default_test_roots": tests}}]}
 
 def _swiftpm_test_has_module(package, target, emitted):
     if (emitted.get(package["target_names"][target["name"]]) or {}).get("kind") == "apple_test_bundle":

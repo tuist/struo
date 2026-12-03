@@ -224,7 +224,7 @@ def xcode_package_workspace_lower(ctx):
                 for key in ["explicit_modules", "dependency_check", "xcode_developer_dir"]:
                     if key in attrs:
                         spec["attrs"][key] = attrs[key]
-        specs.extend(graph["specs"])
+        specs.extend(_swiftpm_literal_sources(graph["specs"]))
     if attrs.get("coverage_per_test"):
         _apple_coverage_native_specs(specs)
     return {"targets": [spec for spec in specs if spec["name"] not in state["early_names"]] + [{"name": state["catalog"], "kind": "xcode_package_catalog", "deps": ["./" + name for name in state["native"]["roots"]], "attrs": state["native"]["attrs"]}]}
