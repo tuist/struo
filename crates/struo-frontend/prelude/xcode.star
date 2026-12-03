@@ -6380,7 +6380,12 @@ def _xcode_test_host_ref(objects, target, settings, name_map, subs):
             continue
         name = app.get("name") or ""
         product = (objects.get(app.get("productReference")) or {}).get("path") or ((app.get("productName") or name) + ".app")
-        if name and product.endswith(".app") and _basename(product) in components:
+        # A configuration can rename the bundle away from the target name.
+        declared = [
+            _xcode_scalar((objects.get(configuration) or {}).get("buildSettings", {}).get("PRODUCT_NAME")) + ".app"
+            for configuration in (objects.get(app.get("buildConfigurationList")) or {}).get("buildConfigurations") or []
+        ]
+        if name and any([bundle.endswith(".app") and _basename(bundle) in components for bundle in [product] + declared]):
             matches.append(name)
     if len(matches) == 1:
         return matches[0]
