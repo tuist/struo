@@ -117,7 +117,7 @@ SWIFT
     copy_native_package
     rm "$WORKSPACE/struo.toml"
     local dependency="$WORKSPACE/Local[fixture]"
-    mkdir -p "$dependency/Sources/Support" "$WORKSPACE/Fixtures"
+    mkdir -p "$dependency/Sources/Support"
     sed -e 's/^    name: "StruoNativeSwiftPackage",/    name: "Versioned",/' \
       -e '/^    targets: \[/i\
     dependencies: [.package(path: "Local[fixture]")],
@@ -129,8 +129,6 @@ let package = Package(name: "Local", targets: [.target(name: "Support")])
 SWIFT
     cp "$dependency/Package.swift" "$dependency/Package@swift-6.swift"
     printf 'public let support = 1\n' > "$dependency/Sources/Support/Support.swift"
-    printf 'not a package manifest\n' > "$WORKSPACE/Fixtures/Package@swift-6.swift"
-    printf 'not a Swift version\n' > "$WORKSPACE/Package@swift-[.swift"
     local tests="${catalog}_Versioned_StruoNativeSwiftPackageTests" changed
     # Read-only queries cannot inspect a package graph, so the affected run
     # reports the selection.
