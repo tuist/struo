@@ -4224,6 +4224,117 @@ fn binary_precedence_preserves_explicit_native_dependencies() {
 
 #[test]
 #[cfg(unix)]
+fn external_xcframework_alias_observations_survive_creation_but_not_removal() {
+    use struo_frontend::analysis::{AnalysisEngine, CommandPolicy, UnchangedWorkspace};
+
+    let workspace = TempDir::new().unwrap();
+    let external = TempDir::new().unwrap();
+    let bundle = external.path().join("Vendor.xcframework");
+    std::fs::create_dir(&bundle).unwrap();
+    std::fs::write(bundle.join("Info.plist"), "<plist/>").unwrap();
+    let refs = serde_json::json!({
+        "VENDOR": {"isa": "PBXFileReference", "path": bundle, "sourceTree": "<absolute>"},
+    })
+    .to_string();
+    let source = package_source(&format!(
+        r#"
+specs = []
+_xcode_register_absolute_xcframework_refs(json_decode({refs:?}), specs, {{}}, "macos", "")
+result = specs[0]["attrs"]["bundle"]
+"#,
+    ));
+    let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
+        eval_prelude_source_to_repr(source)
+    });
+    let alias = workspace.path().join(result.unwrap());
+    assert_eq!(std::fs::read_link(&alias).unwrap(), bundle);
+    let observations_hold = || {
+        AnalysisEngine::new().unwrap().observations_hold(
+            workspace.path(),
+            &store.observations,
+            CommandPolicy::TrustDeclaredInputs,
+            &UnchangedWorkspace::Unknown,
+        )
+    };
+    assert!(observations_hold());
+    std::fs::remove_file(alias).unwrap();
+    assert!(!observations_hold());
+}
+
+#[test]
+#[cfg(unix)]
+fn xcframework_swift_probe_observes_module_contents_and_membership() {
+    use std::os::unix::fs::OpenOptionsExt as _;
+
+    use struo_frontend::analysis::{AnalysisEngine, CommandPolicy, UnchangedWorkspace};
+
+    let workspace = TempDir::new().unwrap();
+    let slice = workspace.path().join("Vendor.xcframework/macos");
+    let swiftmodule = slice.join("Vendor.swiftmodule");
+    std::fs::create_dir_all(&swiftmodule).unwrap();
+    let source = package_source(
+        r#"
+modules, interfaces = _xcode_xcframework_swift_files(workspace_root() + "/Vendor.xcframework/macos", "macos", "", "arm64")
+result = repr([len(modules), len(interfaces)])
+"#,
+    );
+    std::fs::write(swiftmodule.join("arm64.swiftmodule"), "serialized module").unwrap();
+    std::fs::write(swiftmodule.join("arm64.swiftinterface"), "import Swift").unwrap();
+    let _unreadable = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o000)
+        .open(swiftmodule.join("unrelated"))
+        .unwrap();
+    let external = TempDir::new().unwrap();
+    std::os::unix::fs::symlink(external.path(), slice.join("linked")).unwrap();
+    for (name, contents) in [
+        ("arm64.swiftmodule", "updated serialized module"),
+        ("arm64.swiftinterface", "import Swift\nimport Support"),
+        ("arm64.swiftdoc", "companion file"),
+        ("arm64.swiftdoc", "updated companion file"),
+        ("arm64e-apple-macos.swiftmodule", "alternative architecture"),
+    ] {
+        let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
+            eval_prelude_source_to_repr(source.clone())
+        });
+        assert_eq!(result.unwrap(), "[1, 1]");
+        let observations_hold = || {
+            AnalysisEngine::new().unwrap().observations_hold(
+                workspace.path(),
+                &store.observations,
+                CommandPolicy::TrustDeclaredInputs,
+                &UnchangedWorkspace::Unknown,
+            )
+        };
+        assert!(observations_hold(), "before changing {name}");
+        std::fs::write(slice.join(".DS_Store"), "unrelated").unwrap();
+        std::fs::write(swiftmodule.join("x86_64.swiftmodule"), "other arch").unwrap();
+        std::fs::write(swiftmodule.join("arm64.abi.json"), "not read by the probe").unwrap();
+        assert!(
+            observations_hold(),
+            "unrelated paths must not invalidate replay"
+        );
+        std::fs::write(swiftmodule.join(name), contents).unwrap();
+        assert!(!observations_hold(), "after changing {name}");
+    }
+
+    let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
+        eval_prelude_source_to_repr(source)
+    });
+    result.unwrap();
+    let interface = external.path().join("Extra.swiftinterface");
+    std::fs::write(interface, "import Support").unwrap();
+    assert!(!AnalysisEngine::new().unwrap().observations_hold(
+        workspace.path(),
+        &store.observations,
+        CommandPolicy::TrustDeclaredInputs,
+        &UnchangedWorkspace::Unknown,
+    ));
+}
+
+#[test]
+#[cfg(unix)]
 fn xcframework_discovery_observes_an_existing_file_becoming_a_directory() {
     use struo_frontend::analysis::{AnalysisEngine, CommandPolicy, UnchangedWorkspace};
 

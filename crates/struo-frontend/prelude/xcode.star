@@ -4974,25 +4974,53 @@ def _xcode_xcframework_provided_modules(spec, require_link_input = False):
     maps = _apple_xcframework_archive_modulemaps(files, headers_dir)
     return _unique([name for modulemap in maps for name in _xcode_modulemap_provided_names(modulemap)])
 
-def _xcode_xcframework_selected_swiftmodules(spec):
-    absolute_slice = _xcode_xcframework_selected_slice(spec)
-    if not absolute_slice:
-        return []
-    return [
-        path
-        for path in host_command([host_which("find"), "-L", absolute_slice, "-type", "f", "-name", "*.swiftmodule"]).split("\n")
-        if path
-    ]
+def _xcode_probe_module_stems(platform, variant, arch):
+    normalized_arch = {"aarch64": "arm64", "aarch64_32": "arm64_32", "amd64": "x86_64"}.get(arch, arch)
+    if arch in ["i486", "i586", "i686", "i786", "i886", "i986"]:
+        normalized_arch = "i386"
+    stems = [_apple_swiftmodule_triple(platform, variant, normalized_arch, False)]
+    if normalized_arch == "arm64":
+        stems.append(_apple_swiftmodule_triple(platform, variant, "arm64e", False))
+    stems.append(arch)
+    if normalized_arch == "arm64":
+        stems.append("arm64e")
+    elif arch.startswith("armv"):
+        stems.append("arm")
+    return _unique(stems)
 
-def _xcode_xcframework_selected_swiftinterfaces(spec):
-    absolute_slice = _xcode_xcframework_selected_slice(spec)
-    if not absolute_slice:
-        return []
-    return [
-        path
-        for path in host_command([host_which("find"), "-L", absolute_slice, "-type", "f", "-name", "*.swiftinterface"]).split("\n")
-        if path
-    ]
+def _xcode_record_swift_module(stem, module_files):
+    module = stem + ".swiftmodule"
+    module_files.append(module)
+    host_file_sha256(module)
+    source_info = _parent_dir(stem) + "/Project/" + _basename(stem) + ".swiftsourceinfo"
+    if not host_file_exists(source_info):
+        source_info = stem + ".swiftsourceinfo"
+    for path in [stem + ".swiftdoc", source_info]:
+        if host_file_exists(path):
+            host_file_sha256(path)
+
+def _xcode_xcframework_swift_files(absolute_slice, platform, variant, arch):
+    module_files = []
+    interface_files = []
+    stems = _xcode_probe_module_stems(platform, variant, arch)
+    for path in host_find_paths(absolute_slice, ["**/*.swiftmodule", "**/*.swiftinterface"], prune = ["**/*.swiftmodule"]):
+        if path.endswith(".swiftinterface"):
+            host_file_sha256(path)
+            interface_files.append(path)
+        elif host_file_exists(path):
+            _xcode_record_swift_module(path[:-len(".swiftmodule")], module_files)
+        else:
+            # Swift looks for target-triple and architecture names in these directories.
+            for name in stems:
+                stem = path + "/" + name
+                if host_file_exists(stem + ".swiftmodule"):
+                    _xcode_record_swift_module(stem, module_files)
+                for suffix in [".swiftinterface", ".private.swiftinterface", ".package.swiftinterface"]:
+                    interface = stem + suffix
+                    if host_file_exists(interface):
+                        host_file_sha256(interface)
+                        interface_files.append(interface)
+    return module_files, interface_files
 
 _XCODE_IMPORT_KIND_KEYWORDS = ["struct", "class", "enum", "protocol", "typealias", "func", "var", "let", "actor"]
 
@@ -5047,7 +5075,7 @@ def _xcode_probe_missing_modules(output):
                 names.append(name)
     return names
 
-def _xcode_xcframework_serialized_imports(spec, module_files):
+def _xcode_xcframework_serialized_imports(spec):
     # A prebuilt Swift module records its exact import list, and loading it
     # with the compiler reports every required module that the probe SDK and
     # search paths cannot resolve. Those unresolved names are precisely the
@@ -5056,8 +5084,12 @@ def _xcode_xcframework_serialized_imports(spec, module_files):
     absolute_slice = _xcode_xcframework_selected_slice(spec)
     if not absolute_slice:
         return []
+    attrs = spec.get("attrs") or {}
+    platform = attrs.get("platform") or "ios"
+    sdk_variant = attrs.get("sdk_variant") or "simulator"
+    arch = attrs.get("arch") or _apple_default_arch(platform, sdk_variant)
+    module_files, interface_files = _xcode_xcframework_swift_files(absolute_slice, platform, sdk_variant, arch)
     interface_imports = []
-    interface_files = _xcode_xcframework_selected_swiftinterfaces(spec)
     if interface_files:
         text = host_command(
             [host_which("sh"), "-c", "cat \"$@\" 2>/dev/null; exit 0", "swift-interface-read"] + interface_files,
@@ -5065,12 +5097,10 @@ def _xcode_xcframework_serialized_imports(spec, module_files):
         interface_imports = _xcode_swiftinterface_imports(text)
     if not module_files:
         return interface_imports
-    attrs = spec.get("attrs") or {}
-    sdk_names = _XCODE_PROBE_SDKS.get(attrs.get("platform") or "ios")
+    sdk_names = _XCODE_PROBE_SDKS.get(platform)
     if not sdk_names:
         return []
     device_sdk, simulator_sdk, triple_os = sdk_names
-    sdk_variant = attrs.get("sdk_variant") or "simulator"
     simulator = sdk_variant == "simulator" and triple_os != "macos"
     sdk_name = simulator_sdk if simulator else device_sdk
     xcrun = host_which("xcrun")
@@ -5078,7 +5108,6 @@ def _xcode_xcframework_serialized_imports(spec, module_files):
     sdk_version = host_command([xcrun, "--sdk", sdk_name, "--show-sdk-version"]).strip()
     if not sdk_path or not sdk_version:
         return []
-    arch = attrs.get("arch") or _apple_default_arch(attrs.get("platform") or "ios", sdk_variant)
     target = arch + "-apple-" + triple_os + sdk_version + ("-simulator" if simulator else "")
     include_dirs = []
     module_names = []
@@ -5155,8 +5184,7 @@ def _xcode_attach_xcframework_module_dependencies(specs, module_targets):
         cache_key = _xcode_realpath(bundle) or bundle
         serialized_imports = import_cache.get(cache_key)
         if serialized_imports == None:
-            module_files = _xcode_xcframework_selected_swiftmodules(spec)
-            serialized_imports = _xcode_xcframework_serialized_imports(spec, module_files)
+            serialized_imports = _xcode_xcframework_serialized_imports(spec)
             import_cache[cache_key] = serialized_imports
         candidate_dependencies = _xcode_xcframework_dependency_ids(spec_name, serialized_imports, module_targets)
         dependencies = _xcode_acyclic_xcframework_dependencies(spec_name, candidate_dependencies, xcframeworks)
@@ -7085,18 +7113,18 @@ def _xcode_register_absolute_xcframework_refs(objects, xcframework_specs, xcfram
         alias_dir = ".struo/xcframework-refs/" + _xcode_sanitized_target_name(_parent_dir(source))
         alias = alias_dir + "/" + _basename(source)
         absolute_alias = _xcode_abs(alias)
+        # Record the final alias state, not the absence this command repairs.
+        host_command([
+            host_which("sh"),
+            "-c",
+            "[ -e \"$3\" ] || { mkdir -p \"$1\" && ln -sfn \"$2\" \"$3\"; }",
+            "xcframework-alias",
+            _xcode_abs(alias_dir),
+            source,
+            absolute_alias,
+        ])
         if not host_path_exists(absolute_alias):
-            host_command([
-                host_which("sh"),
-                "-c",
-                "mkdir -p \"$1\" && ln -sfn \"$2\" \"$3\"",
-                "xcframework-alias",
-                _xcode_abs(alias_dir),
-                source,
-                absolute_alias,
-            ])
-            if not host_path_exists(absolute_alias):
-                continue
+            continue
         name = "XCFramework_" + _xcode_sanitized_target_name(alias)
         xcframework_specs.append({
             "name": name,

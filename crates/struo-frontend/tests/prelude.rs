@@ -19737,7 +19737,7 @@ def host_path_exists(path):
     return True
 
 def host_file_exists(path):
-    return True
+    return path.endswith("/Info.plist") or path.endswith("/arm64-apple-ios-simulator.swiftmodule")
 
 def host_arch():
     return "arm64"
@@ -19745,18 +19745,16 @@ def host_arch():
 def host_which(name):
     return "/usr/bin/" + name
 
+def host_find_paths(root, patterns, prune = None):
+    name = "ModuleA" if root.find("ModuleA.xcframework") >= 0 else "ModuleB"
+    return [root + "/" + name + ".framework/Modules/" + name + ".swiftmodule"]
+
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     tool = argv[0].split("/")[-1]
     if tool == "realpath":
         return argv[1] + "\n"
     if tool == "plutil":
         return '{{"AvailableLibraries": [{{"LibraryIdentifier": "ios-arm64-simulator", "SupportedPlatform": "ios", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64"]}}]}}'
-    if tool == "find":
-        if argv[-1] == "*.swiftinterface":
-            return ""
-        root = argv[2]
-        name = "ModuleA" if root.find("ModuleA.xcframework") >= 0 else "ModuleB"
-        return root + "/" + name + ".framework/Modules/" + name + ".swiftmodule/arm64-apple-ios-simulator.swiftmodule\n"
     if tool == "xcrun":
         if "--show-sdk-path" in argv:
             return "/SDKs/iPhoneSimulator.sdk\n"
@@ -19945,7 +19943,7 @@ def host_path_exists(path):
     return True
 
 def host_file_exists(path):
-    return True
+    return path.endswith("/Info.plist") or path.endswith("/arm64.swiftinterface")
 
 def host_arch():
     return "arm64"
@@ -19953,21 +19951,19 @@ def host_arch():
 def host_which(name):
     return "/usr/bin/" + name
 
+def host_find_paths(root, patterns, prune = None):
+    return [root + "/TensorFlowLite.framework/Modules/TensorFlowLite.swiftmodule"]
+
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     tool = argv[0].split("/")[-1]
     if tool == "plutil":
         return '{{"AvailableLibraries": [{{"LibraryIdentifier": "ios-arm64_x86_64-simulator", "SupportedPlatform": "ios", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64", "x86_64"]}}]}}'
-    if tool == "find":
-        if argv[-1] == "*.swiftmodule":
-            return ""
-        return argv[2] + "/TensorFlowLite.framework/Modules/TensorFlowLite.swiftmodule/arm64.swiftinterface\n"
     if tool == "sh":
         return "// swift-module-flags: -module-name TensorFlowLite\nimport Foundation\n@_exported import TensorFlowLiteC\n"
     fail("unexpected host command: " + str(argv))
 
 spec = {{"name": "XCF_TFL", "kind": "apple_xcframework_import", "deps": [], "attrs": {{"bundle": "Vendor/TensorFlowLite.xcframework", "platform": "ios", "sdk_variant": "simulator", "arch": "arm64"}}}}
-module_files = _xcode_xcframework_selected_swiftmodules(spec)
-result = repr(_xcode_xcframework_serialized_imports(spec, module_files))
+result = repr(_xcode_xcframework_serialized_imports(spec))
 "#
     );
     assert_eq!(

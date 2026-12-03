@@ -396,6 +396,10 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
             ),
             entry("host_file_exists(path)", "Test whether a host file exists."),
             entry(
+                "host_find_paths(root, patterns, prune = [])",
+                "Return sorted absolute paths to files under an absolute host root that match any root-relative glob in patterns. Follow symbolic links. Do not descend into directories matching a root-relative glob in prune; include those directories only if they also match patterns. Record the paths for replay validation, not their contents.",
+            ),
+            entry(
                 "host_path_exists(path)",
                 "Test whether a host file or directory exists.",
             ),

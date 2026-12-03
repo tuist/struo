@@ -4,11 +4,11 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 
 use super::expansion::{
     expand_globs_rejecting_symlinks, observe_glob_symlink_selection, pattern_matches,
-    walk_package_entries,
+    walk_package_entries, GLOB_MATCH_OPTIONS,
 };
 use super::ignore_files::{retain_unignored, split_ignore_files};
 use super::{
@@ -90,6 +90,69 @@ pub(super) fn read_host_dir_names(path: &str) -> (Vec<String>, bool) {
     }
     names.sort();
     (names, complete)
+}
+
+pub(super) fn find_host_paths(
+    root: &str,
+    patterns: &[String],
+    prune: &[String],
+) -> Result<Vec<String>> {
+    let root = Path::new(root);
+    anyhow::ensure!(
+        root.is_absolute(),
+        "host_find_paths requires an absolute root"
+    );
+    let compile = |patterns: &[String]| {
+        patterns
+            .iter()
+            .map(|pattern| glob::Pattern::new(pattern))
+            .collect::<Result<Vec<_>, _>>()
+    };
+    let patterns = compile(patterns)?;
+    let prune = compile(prune)?;
+    let matches_path = |patterns: &[glob::Pattern], path: &Path| {
+        patterns
+            .iter()
+            .any(|pattern| pattern.matches_path_with(path, GLOB_MATCH_OPTIONS))
+    };
+    let mut walk = walkdir::WalkDir::new(root)
+        .min_depth(1)
+        .follow_links(true)
+        .into_iter();
+    let mut matches = Vec::new();
+    while let Some(entry) = walk.next() {
+        let entry = match entry {
+            Ok(entry) => entry,
+            Err(error)
+                if error.depth() != 0
+                    && error
+                        .io_error()
+                        .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
+            {
+                continue
+            }
+            Err(error) => {
+                return Err(error)
+                    .with_context(|| format!("walking host directory `{}`", root.display()))
+            }
+        };
+        let path = entry.path();
+        let relative = path.strip_prefix(root)?;
+        let kind = entry.file_type();
+        let boundary = kind.is_dir() && matches_path(&prune, relative);
+        if boundary {
+            walk.skip_current_dir();
+        }
+        if (kind.is_file() || boundary) && matches_path(&patterns, relative) {
+            matches.push(
+                path.to_str()
+                    .context("host_find_paths match is not UTF-8")?
+                    .to_owned(),
+            );
+        }
+    }
+    matches.sort_unstable();
+    Ok(matches)
 }
 
 /// Expand a set of patterns through the shared memo and record the answer.
@@ -486,6 +549,12 @@ pub fn receipt_observation_holds(observation: &Observation) -> bool {
             let (actual, complete) = read_host_dir_names(path);
             complete && &actual == names
         }
+        Observation::FindPaths {
+            root,
+            patterns,
+            prune,
+            matches,
+        } => find_host_paths(root, patterns, prune).is_ok_and(|actual| &actual == matches),
         Observation::Which { name, resolved } => {
             which_on_path(name, None).map(|path| path.display().to_string()) == *resolved
         }
@@ -597,7 +666,9 @@ pub(super) fn observation_holds(
                         && struo_host_tree::host_file_mode(&metadata) == *mode
                 })
         }
-        Observation::ReadDir { .. } => receipt_observation_holds(observation),
+        Observation::ReadDir { .. } | Observation::FindPaths { .. } => {
+            receipt_observation_holds(observation)
+        }
         Observation::Paths {
             expansion,
             package,

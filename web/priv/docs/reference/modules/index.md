@@ -2675,6 +2675,12 @@ separate update workflow.
 - `host_path_exists(path)` checks whether a host path currently exists,
   including directories and symbolic links. Use it when a resolver probes a
   source tree rather than reads a regular file.
+- `host_find_paths(root, patterns, prune = [])` returns sorted absolute host
+  paths for regular files that match globs relative to the absolute `root`.
+  Symbolic links are followed, including outside the workspace. Directories
+  matching `prune` are not traversed and are returned if they also match
+  `patterns`. Replay checks only the matching paths; use a host file read or
+  digest to observe file contents.
 - `host_path_canonicalize(path)` returns the UTF-8 canonical spelling of an
   existing absolute host file or directory. Filesystem resolution follows each
   symbolic link before processing subsequent parent components, rather than
