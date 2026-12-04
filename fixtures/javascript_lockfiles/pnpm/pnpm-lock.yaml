@@ -25,8 +25,8 @@ importers:
         specifier: ^7.0.0
         version: 7.0.0
       isnum6:
-        specifier: npm:is-number@6.0.0
-        version: is-number@6.0.0
+        specifier: npm:is-number@7.0.0
+        version: is-number@7.0.0
       react:
         specifier: 18.3.1
         version: 18.3.1
