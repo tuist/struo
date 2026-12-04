@@ -333,7 +333,7 @@ EOF
 
   lint_changing_package_sources() {
     cat > "$WORKSPACE/Dockerfile" <<'EOF_RECIPE'
-FROM alpine:3.24.4@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf
+FROM alpine:3.25.0@sha256:69447917796609cfd4bc55d0e4989e311549510ca3c5ee4eb768e25dce5f78bc
 RUN apt-get --update install --yes curl
 RUN go install github.com/go-delve/delve/cmd/dlv@latest
 RUN go install github.com/go-delve/delve/cmd/dlv@v1.25.0
@@ -672,7 +672,7 @@ Describe 'Dockerfile instruction actions'
     export PATH="/usr/bin:$PATH"
     export DOCKER_CONFIG="${DOCKER_CONFIG:-$SPEC_ORIGINAL_HOME/.docker}"
     cat > "$WORKSPACE/Dockerfile" <<'EOF_RECIPE'
-FROM alpine:3.24.4@sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29 AS base
+FROM alpine:3.25.0@sha256:ca854714302d4ae20c984954864dd1e314230ddbf2164d78300429d975f9c306 AS base
 WORKDIR /app
 COPY early.txt /app/early.txt
 RUN cat early.txt > built.txt
@@ -728,7 +728,7 @@ EOF_MANIFEST
     export PATH="/usr/bin:$PATH"
     export DOCKER_CONFIG="${DOCKER_CONFIG:-$SPEC_ORIGINAL_HOME/.docker}"
     cat > "$WORKSPACE/Dockerfile" <<'EOF_RECIPE'
-FROM alpine:3.24.4@sha256:1829893486be257df5049ab3b7fc95afbd0fc09d89803cbc580bda1ba5386b29
+FROM alpine:3.25.0@sha256:ca854714302d4ae20c984954864dd1e314230ddbf2164d78300429d975f9c306
 RUN echo built > /built.txt
 COPY early.txt /early.txt
 EOF_RECIPE
