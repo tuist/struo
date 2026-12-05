@@ -6625,8 +6625,10 @@ def _apple_application_impl(ctx):
     processed_entitlements = ""
     der_entitlements = ""
     entitlements_content = ""
-    embeds_simulator_entitlements = entitlements and sdk_variant == "simulator" and platform != "macos" and platform != "macosx"
-    if entitlements or signing:
+    # Simulator entitlements are DER-encoded with Xcode's derq, which Linux
+    # lacks, so only an explicit entitlements file requests them there.
+    embeds_simulator_entitlements = sdk_variant == "simulator" and not is_macos and (entitlements or _apple_execution_os() != "linux")
+    if entitlements or signing or embeds_simulator_entitlements:
         entitlements_source = _package_relative(ctx, entitlements)
         if entitlements:
             entitlements_path = entitlements_source if entitlements_source.startswith("/") else workspace_root() + "/" + entitlements_source
@@ -6644,7 +6646,7 @@ def _apple_application_impl(ctx):
             der_entitlements = declare_output(ctx["label"]["name"] + "/processed-entitlements.der")
             run_action(
                 display_name = "Encode signing entitlements · " + ctx["label"]["name"],
-                source_files = _action_source_files([entitlements_source]),
+                source_files = _action_source_files([entitlements_source] if entitlements else []),
                 argv = [derq["path"], "query", "-f", "xml", "-i", processed_entitlements, "-o", der_entitlements, "--raw"],
                 inputs = [processed_entitlements],
                 outputs = [der_entitlements],

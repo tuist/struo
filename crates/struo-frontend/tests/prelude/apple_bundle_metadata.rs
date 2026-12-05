@@ -356,6 +356,45 @@ fn simulator_entitlements_expand_signing_prefixes_like_xcode() {
     }
 }
 
+#[test]
+fn simulator_apps_without_entitlements_file_embed_application_identifier() {
+    for (attrs, expected) in [
+        (
+            r#"{"platform": "ios", "sdk_variant": "simulator"}"#,
+            Some("FAKETEAMID.dev.struo.App"),
+        ),
+        (
+            r#"{"platform": "ios", "sdk_variant": "simulator", "application_extension": True, "development_team": "TEAM123456"}"#,
+            Some("TEAM123456.dev.struo.App"),
+        ),
+        (r#"{"platform": "ios", "sdk_variant": "device"}"#, None),
+        (r#"{"platform": "macos"}"#, None),
+    ] {
+        let store = build_application(attrs, &[], "[]");
+
+        let entitlements = processed_entitlements(&store);
+        let identifier = entitlements.as_ref().map(|entitlements| {
+            assert_eq!(entitlements.len(), 1, "{attrs}: {entitlements:?}");
+            entitlements
+                .get("application-identifier")
+                .and_then(plist::Value::as_string)
+                .unwrap()
+        });
+        assert_eq!(identifier, expected, "{attrs}");
+        assert_eq!(
+            embeds_entitlements_section(&store),
+            expected.is_some(),
+            "{attrs}"
+        );
+        assert!(
+            !action_by_identifier(&store, "apple_application_codesign_App")
+                .argv
+                .iter()
+                .any(|arg| arg.contains("entitlements"))
+        );
+    }
+}
+
 const IOS_WATCH_DEPENDENCIES: &str = r#"[
     {
         "label_id": "app/Companion",

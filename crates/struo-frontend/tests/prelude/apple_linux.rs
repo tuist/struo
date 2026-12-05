@@ -338,6 +338,34 @@ result = _apple_application_impl(ctx)
 }
 
 #[test]
+fn simulator_application_without_entitlements_embeds_none_on_a_linux_host() {
+    let workspace = TempDir::new().unwrap();
+    let source = format!(
+        r#"{}
+{LINUX_HOST}
+def glob(patterns):
+    return ["Sources/App.swift"]
+_apple_application_impl({{"label": {{"package": "test", "name": "Hello", "id": "test/Hello"}}, "attr": {{"platform": "ios", "sdk_variant": "simulator", "minimum_os": "17.0", "bundle_id": "dev.struo.hello"}}, "srcs": ["Sources/*.swift"], "deps": [], "build_dir": ".struo/out/test", "scratch_dir": ".struo/tmp/test", "capability": "build"}})
+result = ""
+"#,
+        apple_prelude_source()
+    );
+    let (store, result) = with_active_store(store_for(workspace.path(), "test"), || {
+        eval_prelude_source_to_repr(source)
+    });
+    result.unwrap();
+    let application = action_by_identifier(&store, "apple_application_compile_Hello");
+    assert!(!application
+        .argv
+        .iter()
+        .any(|arg| arg.contains("entitlements")));
+    assert!(store
+        .actions
+        .iter()
+        .all(|action| !action.argv.iter().any(|arg| arg.contains("derq"))));
+}
+
+#[test]
 fn macos_only_workflows_fail_with_focused_messages() {
     for (call, expected) in [
         (

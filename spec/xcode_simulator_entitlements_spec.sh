@@ -39,4 +39,17 @@ Describe 'Xcode simulator entitlements'
     The status should be success
     The output should equal '{"application-identifier":"TEAM123456.dev.struo.Demo","com.apple.security.application-groups":["TEAM123456.dev.struo.Demo"],"keychain-access-groups":["TEAM123456.dev.struo.Demo.shared"]}'
   End
+
+  products_without_entitlements_file() {
+    build_app 's/CODE_SIGN_ENTITLEMENTS = App.entitlements; //' || return
+    embedded_entitlements "$app/App" &&
+      embedded_entitlements "$app/PlugIns/Widget.appex/Widget"
+  }
+
+  It 'embeds the application identifier in products without an entitlements file'
+    Skip if 'requires Xcode with the iOS Simulator SDK' simulator_unavailable
+    When call products_without_entitlements_file
+    The status should be success
+    The output should equal "$(printf '%s\n' '{"application-identifier":"FAKETEAMID.dev.struo.Demo"}' '{"application-identifier":"FAKETEAMID.dev.struo.Demo.Widget"}')"
+  End
 End
