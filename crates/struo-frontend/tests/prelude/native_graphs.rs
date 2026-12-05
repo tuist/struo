@@ -5353,6 +5353,76 @@ fn binary_precedence_preserves_explicit_native_dependencies() {
 
 #[test]
 #[cfg(unix)]
+fn xcframework_alias_resolution_tracks_retargeting_without_realpath() {
+    use std::os::unix::fs::symlink;
+
+    use struo_frontend::analysis::{AnalysisEngine, CommandPolicy, UnchangedWorkspace};
+
+    let workspace = TempDir::new().unwrap();
+    let external = TempDir::new().unwrap();
+    let alias = workspace.path().join("Vendor.xcframework");
+    let first = external.path().join("First.xcframework");
+    let second = external.path().join("Second.xcframework");
+    std::fs::create_dir(&first).unwrap();
+    std::fs::create_dir(&second).unwrap();
+    std::fs::create_dir(workspace.path().join("Nested")).unwrap();
+    let resolve_path = |path: &str| {
+        let source = package_source(&format!(
+            r#"
+def host_which(name):
+    fail("no external path resolver available: " + name)
+
+result = _xcode_realpath({path:?})
+"#,
+        ));
+        with_active_store(store_for(workspace.path(), ""), || {
+            eval_prelude_source_to_repr(source)
+        })
+    };
+    let resolve = || resolve_path("Vendor.xcframework");
+    let engine = AnalysisEngine::new().unwrap();
+    let holds = |store: &struo_frontend::analysis::AnalysisStore| {
+        engine.observations_hold(
+            workspace.path(),
+            &store.observations,
+            CommandPolicy::TrustDeclaredInputs,
+            &UnchangedWorkspace::Unknown,
+        )
+    };
+
+    let (missing, result) = resolve();
+    assert_eq!(result.unwrap(), "");
+    symlink(&first, &alias).unwrap();
+    assert!(!holds(&missing));
+
+    let (resolved, result) = resolve();
+    assert_eq!(
+        result.unwrap(),
+        first.canonicalize().unwrap().to_str().unwrap()
+    );
+    assert!(holds(&resolved));
+    assert_eq!(
+        resolve_path("Nested/../Vendor.xcframework").1.unwrap(),
+        first.canonicalize().unwrap().to_str().unwrap()
+    );
+    std::fs::remove_file(&alias).unwrap();
+    symlink(&second, &alias).unwrap();
+    assert!(!holds(&resolved));
+    let (retargeted, result) = resolve();
+    assert_eq!(
+        result.unwrap(),
+        second.canonicalize().unwrap().to_str().unwrap()
+    );
+
+    std::fs::remove_dir(&second).unwrap();
+    assert!(!holds(&retargeted));
+    let (dangling, result) = resolve();
+    assert_eq!(result.unwrap(), "");
+    assert!(holds(&dangling));
+}
+
+#[test]
+#[cfg(unix)]
 fn xcframework_discovery_observes_an_existing_file_becoming_a_directory() {
     use struo_frontend::analysis::{AnalysisEngine, CommandPolicy, UnchangedWorkspace};
 

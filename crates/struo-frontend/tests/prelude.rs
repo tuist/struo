@@ -19717,14 +19717,12 @@ def workspace_root():
 def host_path_exists(path):
     return True
 
-def host_which(name):
-    return "/usr/bin/" + name
+def host_path_canonicalize(path):
+    if path == "/workspace/Derived/FrameworkSearchPaths/DependencyModule.xcframework":
+        return "/cache/hash/DependencyModule.xcframework"
+    return path
 
 def host_command(argv, env = None, merge_stderr = None):
-    if argv[0] == "/usr/bin/realpath":
-        if argv[1] == "/workspace/Derived/FrameworkSearchPaths/DependencyModule.xcframework":
-            return "/cache/hash/DependencyModule.xcframework\n"
-        return argv[1] + "\n"
     fail("unexpected host command: " + str(argv))
 
 objects = json_decode({objects:?})
@@ -19732,18 +19730,22 @@ specs = [{{
     "name": "XCFramework_Derived_FrameworkSearchPaths_DependencyModule.xcframework",
     "attrs": {{"bundle": "Derived/FrameworkSearchPaths/DependencyModule.xcframework"}},
 }}]
-result = repr(_xcode_xcframework_dependencies(
-    objects,
-    objects["FEATURE"],
-    {{"DEPENDENCY": "/cache/hash/DependencyModule.xcframework"}},
-    _xcode_xcframework_name_map(specs),
-    "macos",
-))
+names = _xcode_xcframework_name_map(specs)
+result = repr([
+    _xcode_xcframework_dependencies(
+        objects,
+        objects["FEATURE"],
+        {{"DEPENDENCY": bundle}},
+        names,
+        "macos",
+    )
+    for bundle in ["/cache/hash/DependencyModule.xcframework", "Derived/FrameworkSearchPaths/DependencyModule.xcframework"]
+])
 "#
     );
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
-        r#"["XCFramework_Derived_FrameworkSearchPaths_DependencyModule.xcframework"]"#
+        r#"[["XCFramework_Derived_FrameworkSearchPaths_DependencyModule.xcframework"], ["XCFramework_Derived_FrameworkSearchPaths_DependencyModule.xcframework"]]"#
     );
 }
 
@@ -19940,6 +19942,9 @@ def workspace_root():
 def host_path_exists(path):
     return True
 
+def host_path_canonicalize(path):
+    return path
+
 def host_file_exists(path):
     return True
 
@@ -19953,8 +19958,6 @@ def _apple_plist_file(path):
     return json_decode('{{"AvailableLibraries": [{{"LibraryIdentifier": "ios-arm64-simulator", "SupportedPlatform": "ios", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64"]}}]}}')
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     tool = argv[0].split("/")[-1]
-    if tool == "realpath":
-        return argv[1] + "\n"
     if tool == "find":
         if argv[-1] == "*.swiftinterface":
             return ""
