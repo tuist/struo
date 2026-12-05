@@ -11,7 +11,7 @@ Describe 'Native Xcode mixed Swift app pipeline'
   build_sample() {
     (close_shellspec_fds
       STRUO_CHANGE_TRACKER=0 STRUO_LOG=struo=debug,struo_cli=debug \
-        struo --cpu-limit 2 --memory-limit 16GiB --format json build Sample
+        struo --cpu-limit 2 --memory-limit 16GiB --format json build "${1:-Sample}"
     ) > "$SPEC_ROOT/build.json" 2> "$SPEC_ROOT/build.err" || {
       cat "$SPEC_ROOT/build.err" "$SPEC_ROOT/build.json" >&2
       return 1
@@ -19,10 +19,11 @@ Describe 'Native Xcode mixed Swift app pipeline'
   }
 
   check_app() {
-    local app="$WORKSPACE/.struo/out/Sample/Sample.app" platform
-    platform=$(xcrun vtool -show-build "$app/Sample") || return
+    local product="${1:-Sample}" app platform
+    app="$WORKSPACE/.struo/out/$product/$product.app"
+    platform=$(xcrun vtool -show-build "$app/$product") || return
     [[ "$platform" == *IOSSIMULATOR* ]] || { printf '%s\n' "$platform" >&2; return 1; }
-    [ "$(plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")" = Sample ] || return
+    [ "$(plutil -extract CFBundleExecutable raw -o - "$app/Info.plist")" = "$product" ] || return
     codesign --verify --strict "$app" || return
   }
 
@@ -46,15 +47,31 @@ Describe 'Native Xcode mixed Swift app pipeline'
     ! grep -Fq "path @loader_path/$dropped (offset" "$SPEC_ROOT/load-commands"
   }
 
+  check_swift_coverage() {
+    xcrun otool -l "$1" > "$SPEC_ROOT/load-commands" || return
+    grep -Eq 'sectname __llvm_prf_cnts$' "$SPEC_ROOT/load-commands" || return
+    grep -Eq 'sectname __llvm_covmap$' "$SPEC_ROOT/load-commands"
+  }
+
+  check_swift_asan() {
+    xcrun nm -u "$1" > "$SPEC_ROOT/instrumented-symbols" || return
+    grep -q '___asan_report_' "$SPEC_ROOT/instrumented-symbols" || { cat "$SPEC_ROOT/instrumented-symbols" >&2; return 1; }
+  }
+
+  add_sanitizer_read() {
+    printf '%s\n' '@_cdecl("sample_sanitizer_read")' 'public func sampleSanitizerRead(_ pointer: UnsafePointer<Int32>) -> Int32 { pointer.pointee }' >> "$WORKSPACE/Sources/App.swift"
+  }
+
   check_pipeline() {
     struo --format json query evidence Sample:build --limit 100 > "$SPEC_ROOT/evidence.json" || return
-    "$SPEC_PYTHON3" - "$(struo_log_dir)" "$SPEC_ROOT/evidence.json" "$1" "$2" <<'PY'
+    "$SPEC_PYTHON3" - "$(struo_log_dir)" "$SPEC_ROOT/evidence.json" "$1" "$2" "$WORKSPACE" <<'PY'
 import json
 from pathlib import Path
 import sys
 
 logs, evidence_path = map(Path, sys.argv[1:3])
 mixed = sys.argv[3] == 'mixed'
+fixture_swift = {path.name for path in (Path(sys.argv[5]) / 'Sources').glob('*.swift')}
 module, compile, link = (f'apple_application_{phase}_Sample' for phase in ('module', 'compile', 'link'))
 phases = {compile, link}
 if sys.argv[4] == 'batch':
@@ -81,14 +98,14 @@ for phase in phases:
     digest = cold[phase]['action_digest']
     record = records[digest]
     sources = {c['label'] for c in record['input_fingerprint']['components'] if c['category'] == 'source'}
-    swift_count = sum(path.endswith('.swift') for path in sources)
+    swift = {Path(path).name for path in sources if path.endswith('.swift')}
     responses = {Path(path).name for path in sources if path.endswith('.rsp')}
     assert cold[phase]['cache'] == 'miss', cold[phase]
     if phase == link:
-        assert swift_count == 0 and responses == {'Linker.rsp', 'LinkerFlags.rsp'}, sources
+        assert not swift and responses == {'Linker.rsp', 'LinkerFlags.rsp'}, sources
         assert edited[phase]['cache'] == 'miss' and edited[phase]['action_digest'] != digest, edited[phase]
     else:
-        assert swift_count == 33 and not responses, (phase, sources)
+        assert swift == fixture_swift and not responses, (phase, sources)
         assert edited[phase]['cache'] == 'hit' and edited[phase]['action_digest'] == digest, edited[phase]
     if phase == module:
         assert any(Path(path).name == 'Sample-Swift.h' for path in record['outputs']) == mixed, record['outputs']
@@ -128,10 +145,7 @@ PY
     check_app || return
     if [ "$mixed" = mixed ]; then
       check_mixed_symbols _sample_response_marker_b _sample_response_marker_a || return
-      local executable="$WORKSPACE/.struo/out/Sample/Sample.app/Sample"
-      xcrun otool -l "$executable" > "$SPEC_ROOT/load-commands" || return
-      grep -Eq 'sectname __llvm_prf_cnts$' "$SPEC_ROOT/load-commands" || return
-      grep -Eq 'sectname __llvm_covmap$' "$SPEC_ROOT/load-commands" || return
+      check_swift_coverage "$WORKSPACE/.struo/out/Sample/Sample.app/Sample" || return
     else
       check_swift_runpath After Before || return
     fi
@@ -140,11 +154,10 @@ PY
 
   rebuild_sanitizer_response() {
     "$SPEC_PYTHON3" "$REPO_ROOT/fixtures/xcode_swift_app_pipeline/generate.py" "$WORKSPACE" --small --swift-only || return
-    printf '%s\n' '@_cdecl("sample_sanitizer_read")' 'public func sampleSanitizerRead(_ pointer: UnsafePointer<Int32>) -> Int32 { pointer.pointee }' >> "$WORKSPACE/Sources/App.swift"
+    add_sanitizer_read || return
     printf '%s\n' '-sanitize=address -Xlinker -u -Xlinker _sample_sanitizer_read' > "$WORKSPACE/Linker.rsp"
     build_sample || return
-    xcrun nm -u "$WORKSPACE/.struo/out/Sample/Sample.app/Sample" > "$SPEC_ROOT/instrumented-symbols" || return
-    grep -q '___asan_report_' "$SPEC_ROOT/instrumented-symbols" || { cat "$SPEC_ROOT/instrumented-symbols" >&2; return 1; }
+    check_swift_asan "$WORKSPACE/.struo/out/Sample/Sample.app/Sample" || return
     printf '%s\n' instrumented
     printf '%s\n' '-Xlinker -u -Xlinker _sample_sanitizer_read' > "$WORKSPACE/Linker.rsp"
     build_sample || return
@@ -152,6 +165,91 @@ PY
     ! grep -q '___asan_report_' "$SPEC_ROOT/plain-symbols" || return
     printf '%s\n' plain
   }
+
+  build_attached_library_app() {
+    local product=$1 executable="$WORKSPACE/.struo/out/$1/$1.app/$1" mode="${2:-}" flags=()
+    case "$mode" in
+      profile) flags=(--linker-response="-profile-generate -profile-coverage-mapping") ;;
+      asan) flags=(--linker-response="-sanitize=address -Xlinker -u -Xlinker _sample_sanitizer_read") ;;
+    esac
+    "$SPEC_PYTHON3" "$REPO_ROOT/fixtures/xcode_swift_app_pipeline/generate.py" "$WORKSPACE" --small --objcxx "${flags[@]}" || return
+    if [ "$mode" = asan ]; then
+      add_sanitizer_read || return
+    elif [ "$mode" = fail ]; then
+      printf '\n#error injected Objective-C++ compile failure\n' >> "$WORKSPACE/Sources/StepCxx.mm"
+      build_sample "$product"
+      return
+    fi
+    build_sample "$product" || return
+    check_app "$product" || return
+    xcrun otool -L "$executable" > "$SPEC_ROOT/dylibs" || return
+    if [ "$product" = Sample ]; then
+      grep -Fq '/usr/lib/libc++.1.dylib' "$SPEC_ROOT/dylibs" || return
+      xcrun nm -U -j "$executable" > "$SPEC_ROOT/symbols" || return
+      grep -Fxq '_sample_objcxx_value' "$SPEC_ROOT/symbols" || return
+    else
+      ! grep -Fq '/usr/lib/libc++.1.dylib' "$SPEC_ROOT/dylibs" || return
+    fi
+    case "$mode" in
+      profile) check_swift_coverage "$executable" || return ;;
+      asan) check_swift_asan "$executable" || return ;;
+    esac
+
+    struo --format json query evidence "$product:build" --limit 100 > "$SPEC_ROOT/evidence.json" || return
+    jq -er --arg executable "/$product.app/$product" '
+      def inputs: [.input_fingerprint.components[]?.label];
+      def outputs: (.outputs // {} | keys[]);
+      def clang_object: endswith(".m.o") or endswith(".mm.o");
+      map(select(any(.input_fingerprint.components[]?; .category == "action" and .label == "identifier"))) as $records
+      | [$records[] | select(any(outputs; endswith($executable))) | inputs | select(any(.[]; clang_object))]
+      | if any(.[]; any(.[]; endswith(".swift"))) then "combined compile and link"
+        elif any(.[]; any(.[]; endswith("/Objects/Swift"))) and any($records[];
+          any(outputs; endswith("/Objects/Swift")) and
+          (inputs | any(.[]; endswith(".swift")) and all(.[]; clang_object | not))
+        ) then "separate compile and link"
+        else error("missing Swift object or mixed-language link action") end
+    ' "$SPEC_ROOT/evidence.json"
+  }
+
+  It 'links libc++ without making Swift objects wait for Objective-C++ objects'
+    Skip if 'requires the Xcode iOS Simulator SDK' xcode_unavailable
+    When call build_attached_library_app Sample
+    The status should be success
+    The stdout should equal 'separate compile and link'
+    The stderr should equal ''
+  End
+
+  It 'keeps separate Swift objects for the Objective-C-only control'
+    Skip if 'requires the Xcode iOS Simulator SDK' xcode_unavailable
+    When call build_attached_library_app Control
+    The status should be success
+    The stdout should equal 'separate compile and link'
+    The stderr should equal ''
+  End
+
+  It 'keeps Swift profiling and coverage in the split Objective-C++ app'
+    Skip if 'requires the Xcode iOS Simulator SDK' xcode_unavailable
+    When call build_attached_library_app Sample profile
+    The status should be success
+    The stdout should equal 'separate compile and link'
+    The stderr should equal ''
+  End
+
+  It 'keeps the combined driver and address sanitizer in the Objective-C++ app'
+    Skip if 'requires the Xcode iOS Simulator SDK' xcode_unavailable
+    When call build_attached_library_app Sample asan
+    The status should be success
+    The stdout should equal 'combined compile and link'
+    The stderr should equal ''
+  End
+
+  It 'fails the build when the Objective-C++ compiler rejects a source'
+    Skip if 'requires the Xcode iOS Simulator SDK' xcode_unavailable
+    When call build_attached_library_app Sample fail
+    The status should not equal 0
+    The stderr should include 'injected Objective-C++ compile failure'
+    The path "$WORKSPACE/.struo/out/Sample/Sample.app/Sample" should not be file
+  End
 
   It 'instruments Swift objects from a response setting and recompiles when that setting is removed'
     Skip if 'requires the Xcode iOS Simulator SDK' xcode_unavailable

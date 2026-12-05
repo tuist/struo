@@ -6368,6 +6368,11 @@ def _apple_swift_can_split_linkopts(flags):
             continue
         elif flag.startswith("-L") or (not flag.startswith("-") and flag.endswith((".a", ".o", ".dylib"))):
             continue
+        elif flag.startswith("-l") and "=" not in flag:
+            # Swift has longer -l options, including frontend options such as
+            # -load-plugin-library. They are not joined library operands.
+            if flag in _APPLE_SWIFT_DRIVER_ONE_OPERAND or flag in ["-link-objc-runtime", "-lldb-repl", "-load-dependency-scan-cache", "-location", "-lto"]:
+                return False
         else:
             return False
     return not skip
