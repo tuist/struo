@@ -48,7 +48,7 @@ jobs:
         run: |
           key="$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.executable).encode()).hexdigest()[:12])' 2>/dev/null || echo none)"
           echo "MISE_CACHE_PYTHON=${key}" >> "$GITHUB_ENV"
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           # Pinned so the workflow does not follow `mise-action`'s
           # "latest" pointer into a release whose assets have not been
