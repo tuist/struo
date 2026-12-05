@@ -153,6 +153,49 @@ PY
     printf '%s\n' plain
   }
 
+  build_with_instrumentation() {
+    local mode=$1 product="$WORKSPACE/.struo/out/Sample" swift_object binary
+    "$SPEC_PYTHON3" "$REPO_ROOT/fixtures/xcode_swift_app_pipeline/generate.py" \
+      "$WORKSPACE" --small --resources --instrumentation "$mode" || return
+    build_sample || return
+    check_app || return
+    check_mixed_symbols _sample_response_marker_a _sample_response_marker_b || return
+    cmp "$WORKSPACE/Greeting.txt" "$product/Sample.app/Greeting.txt" || return
+    [ -s "$product/Sample.app/Panel.nib" ] || return
+    swift_object=$(jq -er '
+      to_entries[] | select(.key | endswith("Sources/App.swift")) | .value.object
+    ' "$product/Objects/output-file-map.json") || return
+    for binary in "$product/Objects/Swift/${swift_object##*/}" \
+        "$product/Objects/Sources_Step0000.m.o" "$product/Sample.app/Sample"; do
+      if [ "$mode" = coverage ]; then
+        xcrun otool -l "$binary" > "$SPEC_ROOT/load-commands" || return
+        grep -Eq 'sectname __llvm_prf_cnts$' "$SPEC_ROOT/load-commands" || return
+        grep -Eq 'sectname __llvm_covmap$' "$SPEC_ROOT/load-commands" || return
+      else
+        xcrun nm -u "$binary" > "$SPEC_ROOT/undefined-symbols" || return
+        grep -q '___asan_report_' "$SPEC_ROOT/undefined-symbols" || return
+      fi
+    done
+    if [ "$mode" = sanitizer ]; then
+      xcrun otool -L "$product/Sample.app/Sample" > "$SPEC_ROOT/dylibs" || return
+      grep -q 'libclang_rt.asan_iossim_dynamic.dylib' "$SPEC_ROOT/dylibs" || return
+    fi
+  }
+
+  It 'links a covered Swift and Objective-C app with its XIB and signed resources'
+    Skip if 'requires the Xcode iOS Simulator SDK' xcode_unavailable
+    When call build_with_instrumentation coverage
+    The status should be success
+    The stderr should equal ''
+  End
+
+  It 'links the address sanitizer into a mixed app with both languages instrumented'
+    Skip if 'requires the Xcode iOS Simulator SDK' xcode_unavailable
+    When call build_with_instrumentation sanitizer
+    The status should be success
+    The stderr should equal ''
+  End
+
   It 'instruments Swift objects from a response setting and recompiles when that setting is removed'
     Skip if 'requires the Xcode iOS Simulator SDK' xcode_unavailable
     When call rebuild_sanitizer_response

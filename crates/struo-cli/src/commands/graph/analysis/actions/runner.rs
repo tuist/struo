@@ -5,6 +5,7 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use futures::FutureExt as _;
 use struo_cas::{CacheProvider, Digest};
 use struo_core::{ActionOutputObserver, ResourcePool, ResourceRequest, SandboxMode, WorkspacePath};
 use struo_frontend::analysis::{AnalysisResult, DeclaredAction, DeclaredActionOperation};
@@ -332,12 +333,8 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                 }
                 continue;
             }
-            let batch = scheduling::take_batch(
-                declared,
-                &mut pending,
-                resources.limits().max_parallel_actions(),
-            );
-            let batch_limits = artifact_limits.drain(..batch.len()).collect::<Vec<_>>();
+            let limit = resources.limits().max_parallel_actions();
+            let mut batch = scheduling::take_batch(declared, &mut pending, limit);
             if let Some(pipeline) = pipeline {
                 let inputs = pipeline
                     .inputs(
@@ -349,15 +346,55 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                     .await?;
                 state.available_inputs.extend(inputs);
             }
-            let input_digests = batch
-                .iter()
-                .map(|action| state.input_action_digests(action, dep_action_digests))
-                .collect::<Vec<_>>();
             if batch.len() > 1 {
                 // Restored without a permit: a lost input may need its
                 // producer to run again, which needs capacity of its own.
                 pending_outputs::restore_batch(&repair, &mut state, &batch).await?;
             }
+            if !workspace_local
+                && limit > 1
+                && batch.len() == limit
+                && !pending.is_empty()
+                && state.pending().all().next().is_none()
+            {
+                let available = &state.available_inputs;
+                let deferred = available.values().any(|input| !input.materialized);
+                let additional = scheduling::rolling::additional_actions(
+                    workspace,
+                    &batch,
+                    pending.iter(),
+                    |action| {
+                        !deferred || !pending_outputs::uses_unmaterialized_inputs(available, action)
+                    },
+                );
+                if additional != 0 {
+                    let pipeline_inputs = pipeline.map_or_else(
+                        || Some(Ok(BTreeMap::new())),
+                        |pipeline| {
+                            let paths = pending
+                                .iter()
+                                .take(additional)
+                                .flat_map(|action| action.inputs.iter().map(String::as_str))
+                                .collect::<std::collections::BTreeSet<_>>();
+                            pipeline
+                                .inputs(&target.label.id, paths.into_iter())
+                                .now_or_never()
+                        },
+                    );
+                    // A later restore can write historical paths that are not in its consumer's declaration.
+                    if let Some(Ok(inputs)) = pipeline_inputs {
+                        if inputs.values().all(|input| input.materialized) {
+                            state.available_inputs.extend(inputs);
+                            batch.extend(pending.drain(..additional));
+                        }
+                    }
+                }
+            }
+            let batch_limits = artifact_limits.drain(..batch.len()).collect::<Vec<_>>();
+            let input_digests = batch
+                .iter()
+                .map(|action| state.input_action_digests(action, dep_action_digests))
+                .collect::<Vec<_>>();
             for action in &batch {
                 state.outputs.extend(action.outputs.iter().cloned());
             }
@@ -367,8 +404,15 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
             } else {
                 super::PendingResults::default()
             };
-            let outcomes =
-                futures::future::join_all(batch.into_iter().zip(&input_digests).enumerate().map(
+            let join_declared_action_outcomes = async |runnable| {
+                if count > limit {
+                    scheduling::rolling::run(runnable, limit).await.collect()
+                } else {
+                    futures::future::join_all(runnable).await
+                }
+            };
+            let outcomes = join_declared_action_outcomes(
+                batch.into_iter().zip(input_digests).enumerate().map(
                     |(offset, (declared, input_action_digests))| {
                         let available_inputs = &state.available_inputs;
                         let artifact_paths = &batch_limits[offset];
@@ -408,7 +452,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                                 capability,
                                 index: index + offset,
                                 declared,
-                                input_action_digests,
+                                input_action_digests: &input_action_digests,
                                 available_inputs,
                                 source_digest_cache,
                                 prior_cached_results,
@@ -515,8 +559,9 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                             })
                         })
                     },
-                ))
-                .await;
+                ),
+            )
+            .await;
             let mut failure = None;
             for outcome in outcomes {
                 match outcome {

@@ -106,6 +106,21 @@ pub(super) async fn restore_batch(
     Ok(())
 }
 
+pub(super) fn uses_unmaterialized_inputs(
+    available: &BTreeMap<String, AvailableInput>,
+    action: &DeclaredAction,
+) -> bool {
+    action.inputs.iter().any(|path| {
+        super::resolve_available_input(available, path).map_or_else(
+            || {
+                super::generated_input_children(available, path)
+                    .any(|(_, input)| !input.materialized)
+            },
+            |input| !input.materialized,
+        )
+    })
+}
+
 fn needs_restore(
     workspace: &Path,
     pending: PendingResults<'_>,

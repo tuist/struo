@@ -3,6 +3,7 @@
 
 import argparse
 import plistlib
+import shutil
 from pathlib import Path
 
 
@@ -99,7 +100,7 @@ def entries(*ids):
     return '(' + ', '.join(ids) + ')'
 
 
-def write_project(project, sources, mixed, whole_module):
+def write_project(project, sources, mixed, whole_module, resources, instrumentation):
     objects = []
 
     def obj(kind, **values):
@@ -119,13 +120,23 @@ def write_project(project, sources, mixed, whole_module):
     refs = [file_ref(path, file_type) for path, file_type in sources]
     source_phase = obj('PBXSourcesBuildPhase', buildActionMask=2147483647, runOnlyForDeploymentPostprocessing=0,
                        files=entries(*(obj('PBXBuildFile', fileRef=ref) for ref in refs)))
+    resource_refs = [file_ref(path, file_type) for path, file_type in resources]
+    phases = [source_phase]
+    if resource_refs:
+        phases.append(obj('PBXResourcesBuildPhase', buildActionMask=2147483647,
+                          runOnlyForDeploymentPostprocessing=0,
+                          files=entries(*(obj('PBXBuildFile', fileRef=ref) for ref in resource_refs))))
     product = obj('PBXFileReference', path='Sample.app', explicitFileType='wrapper.application',
                   sourceTree='BUILT_PRODUCTS_DIR')
     products = obj('PBXGroup', name='Products', sourceTree='"<group>"', children=entries(product))
     main_group = obj('PBXGroup', sourceTree='"<group>"', children=entries(
-        *refs, *([file_ref('Sources/Bridge.h', 'sourcecode.c.h')] if mixed else []),
+        *refs, *resource_refs, *([file_ref('Sources/Bridge.h', 'sourcecode.c.h')] if mixed else []),
         file_ref('Info.plist', 'text.plist.xml'), file_ref('Linker.rsp', 'text'), products))
     target_config = config(
+        **({'OTHER_CFLAGS': {
+            'coverage': '("$(inherited)", "-fprofile-instr-generate", "-fcoverage-mapping")',
+            'sanitizer': '("$(inherited)", "-fsanitize=address")',
+        }[instrumentation]} if instrumentation else {}),
         PRODUCT_NAME='Sample', PRODUCT_MODULE_NAME='Sample', PRODUCT_BUNDLE_IDENTIFIER='com.example.sample',
         CURRENT_PROJECT_VERSION=1, MARKETING_VERSION='1.0', INFOPLIST_FILE='Info.plist',
         TARGETED_DEVICE_FAMILY=1,
@@ -136,7 +147,7 @@ def write_project(project, sources, mixed, whole_module):
         OTHER_LDFLAGS='("$(inherited)", "@$(SRCROOT)/Linker.rsp")', DEAD_CODE_STRIPPING='YES')
     app = obj('PBXNativeTarget', name='Sample', productName='Sample', productReference=product,
               productType='"com.apple.product-type.application"', buildRules=entries(), dependencies=entries(),
-              buildConfigurationList=target_config, buildPhases=entries(source_phase))
+              buildConfigurationList=target_config, buildPhases=entries(*phases))
     project_config = config(
         SDKROOT='iphonesimulator', SUPPORTED_PLATFORMS='iphonesimulator', IPHONEOS_DEPLOYMENT_TARGET='17.0',
         ARCHS='arm64', SWIFT_VERSION='5.0', SWIFT_OPTIMIZATION_LEVEL='"-Onone"',
@@ -173,7 +184,7 @@ def write_project(project, sources, mixed, whole_module):
 ''', encoding='utf-8')
 
 
-def generate(root, swift_count, objc_count, whole_module):
+def generate(root, swift_count, objc_count, whole_module, resources=False, instrumentation=None):
     source_dir = root / 'Sources'
     source_dir.mkdir(parents=True)
     sources = []
@@ -197,6 +208,23 @@ def generate(root, swift_count, objc_count, whole_module):
     else:
         linker_flags = '-Xlinker -rpath -Xlinker @loader_path/Before'
     (root / 'Linker.rsp').write_text(linker_flags + '\n', encoding='utf-8')
+    if instrumentation == 'coverage':
+        with (root / 'Linker.rsp').open('a', encoding='utf-8') as response:
+            response.write('-profile-generate -profile-coverage-mapping\n')
+    elif instrumentation == 'sanitizer':
+        with (root / 'Linker.rsp').open('a', encoding='utf-8') as response:
+            response.write('-sanitize=address -Xlinker -u -Xlinker _sample_swift_read\n')
+            response.write('-Xlinker -u -Xlinker _sample_objc_read\n')
+        with (source_dir / 'App.swift').open('a', encoding='utf-8') as source:
+            source.write('\n@_cdecl("sample_swift_read")\n'
+                         'public func sampleSwiftRead(_ pointer: UnsafePointer<Int32>) -> Int32 { pointer.pointee }\n')
+        with (source_dir / 'Step0000.m').open('a', encoding='utf-8') as source:
+            source.write('\nint sample_objc_read(const int *pointer) { return *pointer; }\n')
+    resource_entries = []
+    if resources:
+        resource_entries = [('Greeting.txt', 'text'), ('Panel.xib', 'file.xib')]
+        for path, _ in resource_entries:
+            shutil.copyfile(Path(__file__).with_name(path), root / path)
     with (root / 'Info.plist').open('wb') as plist:
         plistlib.dump({
             'CFBundleDevelopmentRegion': 'en',
@@ -215,7 +243,8 @@ def generate(root, swift_count, objc_count, whole_module):
             },
             'UILaunchScreen': {},
         }, plist)
-    write_project(root / 'Sample.xcodeproj', sources, bool(objc_count), whole_module)
+    write_project(root / 'Sample.xcodeproj', sources, bool(objc_count), whole_module,
+                  resource_entries, instrumentation)
 
 
 def main():
@@ -224,9 +253,25 @@ def main():
     parser.add_argument('--small', action='store_true', help='generate 33 Swift and 4 Objective-C files')
     parser.add_argument('--swift-only', action='store_true', help='omit Objective-C sources and bridging header')
     parser.add_argument('--whole-module', action='store_true', help='compile Swift in whole-module mode')
+    parser.add_argument('--resources', action='store_true', help='include a XIB and a text resource')
+    parser.add_argument('--instrumentation', choices=['coverage', 'sanitizer'],
+                        help='instrument both Swift and Objective-C')
+    parser.add_argument('--swift-count', type=int, help='override the number of Swift sources')
+    parser.add_argument('--objc-count', type=int, help='override the number of Objective-C sources')
     args = parser.parse_args()
     swift_count, objc_count = (33, 4) if args.small else (2000, 300)
-    generate(args.destination, swift_count, 0 if args.swift_only else objc_count, args.whole_module)
+    if args.swift_count is not None:
+        if args.swift_count < 2:
+            parser.error('--swift-count must be at least 2')
+        swift_count = args.swift_count
+    if args.objc_count is not None:
+        if args.objc_count < 0:
+            parser.error('--objc-count must be nonnegative')
+        objc_count = args.objc_count
+    if args.instrumentation and (args.swift_only or not objc_count):
+        parser.error('--instrumentation requires the mixed-language app')
+    generate(args.destination, swift_count, 0 if args.swift_only else objc_count,
+             args.whole_module, args.resources, args.instrumentation)
 
 
 if __name__ == '__main__':
