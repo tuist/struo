@@ -1,0 +1,14 @@
+[modules]
+paths = ["actions.star"]
+
+[[target]]
+name = "Rolling"
+kind = "rolling_actions"
+
+[[target]]
+name = "Ordered"
+kind = "ordered_actions"
+
+[[target]]
+name = "Recovering"
+kind = "recovering_actions"
