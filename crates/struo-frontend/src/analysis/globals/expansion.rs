@@ -621,6 +621,7 @@ fn check_glob_symlink_paths(
                     target: target
                         .as_ref()
                         .map_or_default(|target| target.to_string_lossy().into_owned()),
+                    link_only: false,
                 });
             }
             if reject

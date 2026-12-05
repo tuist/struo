@@ -130,7 +130,7 @@ FileHandle.standardOutput.write(encoded)
 
 def _swiftpm_native_observation(swift, environment, request):
     python = ""
-    xcrun = host_which_optional("xcrun") if host_os() == "macos" else ""
+    xcrun = host_which_optional("xcrun", skip_mise_shims = True) if host_os() == "macos" else ""
     if xcrun:
         native_swift = host_command([xcrun, "--find", "swift"], env = environment, check = False, max_output_bytes = 4096).strip()
         if swift == native_swift:

@@ -173,7 +173,7 @@ fn git_checkouts(repositories: &[super::repository::Checkout], cache_root: &str)
             anyhow::bail!("host_git_checkouts requires distinct, non-overlapping checkout paths");
         }
     }
-    let git = observed_which("git", "host_git_checkout")?
+    let git = observed_which("git", "host_git_checkout", false)?
         .context("host_git_checkout requires git on PATH")?;
     observe(Observation::EnvironmentDigest {
         sha256: inherited_environment_sha256(),
@@ -816,6 +816,7 @@ mod observation_completeness_tests {
         "host_tree_sha256",
         "host_which",
         "host_which_optional",
+        "host_observations_incomplete",
         "glob",
         "walk_files",
         "walk_symlinks",

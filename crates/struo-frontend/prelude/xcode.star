@@ -17,8 +17,6 @@
 # Schemes (`.xcscheme`) are read to discover which targets are testable so the
 # host application is wired for test bundles that declare a test host.
 
-_XCODE_TOOL = tool("xcode", executables = ["plutil", "xcrun"])
-
 # ---------------------------------------------------------------------------
 # Paths and pbxproj reading
 # ---------------------------------------------------------------------------
@@ -162,7 +160,7 @@ def _xcode_read_pbxproj(ctx, project_path):
     xcproj_path = bundle + "/project.xcproj"
     if host_file_exists(_xcode_abs(xcproj_path)):
         return _xcode_read_xcproj(ctx, xcproj_path)
-    raw = host_command(["plutil", "-convert", "json", "-o", "-", _xcode_abs(bundle + "/project.pbxproj")])
+    raw = host_command([_apple_host_tool("plutil"), "-convert", "json", "-o", "-", _xcode_abs(bundle + "/project.pbxproj")])
     return json_decode(raw)
 
 # ---------------------------------------------------------------------------
@@ -1613,7 +1611,7 @@ def _xcode_parse_int_or_zero(text):
 def _xcode_toolchain_version(ctx):
     if _XCODE_TOOLCHAIN_VERSION_STATE["parsed"] != None:
         return _XCODE_TOOLCHAIN_VERSION_STATE["parsed"]
-    raw = host_command(["xcrun", "xcodebuild", "-version"])
+    raw = host_command([_apple_host_tool("xcrun"), "xcodebuild", "-version"])
     if not raw:
         _XCODE_TOOLCHAIN_VERSION_STATE["parsed"] = {}
         return {}
@@ -1709,7 +1707,7 @@ def _xcode_setting_subs(ctx, target_name, product_name, sdkroot, settings = None
         selected_toolchain = default_toolchain
         if sdk_name and not ctx["attr"].get("xcode_developer_dir"):
             # The same lookup that resolves the compiler, so the flags name its toolchain.
-            swiftc = host_command([host_which("xcrun"), "--sdk", sdk_name, "--find", "swiftc"], env = _developer_env(""), check = False).strip()
+            swiftc = host_command([_apple_host_tool("xcrun"), "--sdk", sdk_name, "--find", "swiftc"], env = _developer_env(""), check = False).strip()
             if swiftc.endswith("/usr/bin/swiftc"):
                 selected_toolchain = swiftc[:-len("/usr/bin/swiftc")]
         subs.setdefault("DEVELOPER_DIR", developer_dir)
@@ -1790,7 +1788,7 @@ def _xcode_resolve_product_and_root(settings, target, subs, kind, platform, stat
 def _xcode_sdk_settings(sdkroot):
     if "/SDKs/" not in sdkroot or not host_file_exists(sdkroot + "/SDKSettings.plist"):
         return {}
-    return json_decode(host_command([host_which("plutil"), "-convert", "json", "-o", "-", sdkroot + "/SDKSettings.plist"]))
+    return json_decode(host_command([_apple_host_tool("plutil"), "-convert", "json", "-o", "-", sdkroot + "/SDKSettings.plist"]))
 
 def _xcode_sdk_recommended_deployment_targets(settings):
     # Xcode defines `RECOMMENDED_<deployment target setting>` from the SDK's
@@ -2729,7 +2727,7 @@ def _xcode_intent_sources(ctx, definitions, target_name):
     sources = []
     if not definitions:
         return {"actions": actions, "sources": sources}
-    intentbuilderc = host_command([host_which("xcrun"), "--find", "intentbuilderc"]).strip()
+    intentbuilderc = host_command([_apple_host_tool("xcrun"), "--find", "intentbuilderc"]).strip()
     target_dir = ".struo/out/" + ((ctx["label"]["package"] + "/") if ctx["label"]["package"] else "") + _xcode_sanitized_target_name(target_name) + "/Intents"
     for definition in definitions:
         stem = _basename(definition)
@@ -3229,7 +3227,7 @@ def _xcode_swift_package_info(ctx, package_dir, identity = "", cache = None, dis
                 "info": cached["info"],
             }
     host_environment_sha256()
-    xcrun = host_which("xcrun")
+    xcrun = _apple_host_tool("xcrun")
     swift = host_command([xcrun, "--find", "swift"]).strip()
     output = _swift_package_metadata([swift, "package", "dump-package", "--package-path", absolute], absolute, check = not discovery)
     if discovery and not output.strip().startswith("{"):
@@ -5043,7 +5041,7 @@ def _xcode_xcframework_selected_library(spec):
     if not host_file_exists(absolute_info):
         return None
     host_file_sha256(absolute_info)
-    data = json_decode(host_command(["plutil", "-convert", "json", "-o", "-", absolute_info]))
+    data = json_decode(host_command([_apple_host_tool("plutil"), "-convert", "json", "-o", "-", absolute_info]))
     platform = attrs.get("platform") or ""
     sdk_variant = attrs.get("sdk_variant") or "simulator"
     wanted_arch = attrs.get("arch") or _apple_default_arch(platform, sdk_variant)
@@ -5316,7 +5314,7 @@ def _xcode_xcframework_serialized_imports(spec, module_files):
     sdk_variant = attrs.get("sdk_variant") or "simulator"
     simulator = sdk_variant == "simulator" and triple_os != "macos"
     sdk_name = simulator_sdk if simulator else device_sdk
-    xcrun = host_which("xcrun")
+    xcrun = _apple_host_tool("xcrun")
     sdk_path = host_command([xcrun, "--sdk", sdk_name, "--show-sdk-path"]).strip()
     sdk_version = host_command([xcrun, "--sdk", sdk_name, "--show-sdk-version"]).strip()
     if not sdk_path or not sdk_version:
@@ -6934,7 +6932,7 @@ def _xcode_workspace_resolver(ctx):
     # SDK and compiler information this resolver needs. Probe it first so the
     # generic resolver machinery can surface a structured unavailable-tool
     # diagnostic instead of executing an incompatible `plutil`.
-    host_which("xcrun")
+    _apple_host_tool("xcrun")
     entry_path = _xcode_project_path(ctx)
     explicit_configuration = ctx["attr"].get("configuration") or ""
     configuration = explicit_configuration or "Debug"
@@ -7784,7 +7782,7 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
     sdk_name = parameters["sdk"]
     build_arch = parameters["arch"]
     settings = _xcode_select_conditional_settings(settings, parameters)
-    resolved_sdkroot = host_command([host_which("xcrun"), "--sdk", sdk_name, "--show-sdk-path"], env = _developer_env(ctx["attr"].get("xcode_developer_dir") or "")).strip() if sdk_name else sdkroot
+    resolved_sdkroot = host_command([_apple_host_tool("xcrun"), "--sdk", sdk_name, "--show-sdk-path"], env = _developer_env(ctx["attr"].get("xcode_developer_dir") or "")).strip() if sdk_name else sdkroot
     sdk_settings = _xcode_sdk_settings(resolved_sdkroot)
     canonical_sdk = sdk_settings.get("CanonicalName") or sdk_name
     sdk_names = [canonical_sdk] if canonical_sdk else []
@@ -8046,6 +8044,39 @@ def _xcode_dep_ref(name_to_id, name):
 def _xcode_workspace_impl(ctx):
     return {}
 
+def _xcode_record_toolchain_version(developer_dir):
+    version_plist = developer_dir + "/../version.plist"
+    if host_file_exists(version_plist):
+        host_file_sha256(version_plist)
+        return
+    # Standalone Command Line Tools have an SDK but no enclosing app.
+    sdk_settings = developer_dir + "/SDKs/MacOSX.sdk/SDKSettings.json"
+    if host_file_exists(sdk_settings):
+        host_file_sha256(sdk_settings)
+        return
+    host_observations_incomplete()
+
+def _xcode_record_toolchain(override_dir):
+    configured = override_dir or host_env("DEVELOPER_DIR")
+    # xcode-select can discover an installation without either an explicit
+    # override or its system selection link. In that case there is no
+    # recorded selection to check cheaply on a receipt hit.
+    selection = configured or host_symlink_target("/var/db/xcode_select_link", link_only = True)
+    if not selection.startswith("/"):
+        host_observations_incomplete()
+        return
+    developer_dir = host_command(["/usr/bin/xcode-select", "--print-path"], env = _developer_env(override_dir), check = False).strip()
+    selection = selection.rstrip("/")
+    if developer_dir != selection and developer_dir != selection + "/Contents/Developer":
+        host_observations_incomplete()
+        return
+    _xcode_record_toolchain_version(developer_dir)
+
+def _xcode_resolve_with_toolchain(ctx):
+    if host_os() == "macos":
+        _xcode_record_toolchain(ctx["attr"].get("xcode_developer_dir") or "")
+    return _xcode_workspace_resolver(ctx)
+
 # ---------------------------------------------------------------------------
 # Public target kind + native integration
 # ---------------------------------------------------------------------------
@@ -8069,11 +8100,10 @@ xcode_workspace = target_kind(
         attr("resolver_inputs", "list<string>", default = "[]", docs = "Package-relative text globs supplied to native integration resolution. Defaults to srcs when empty.", configurable = False),
         attr("_default_test_roots", "list<string>", default = "[]", docs = "Resolver-owned first-party test target names used by targetless test selection.", configurable = False),
     ],
-    resolver = _xcode_workspace_resolver,
+    resolver = _xcode_resolve_with_toolchain,
     deps = [dep("deps", ["apple_linkable", "apple_application", "apple_executable", "apple_test_bundle", "native_linkable", "xcode_workspace"], "Native Xcode targets and their settled package catalogs lowered into Apple build targets.")],
     providers = ["xcode_workspace"],
     capabilities = [capability("build", [])],
-    tools = [_XCODE_TOOL],
     examples = [
         example(
             "xcode-workspace-native-project",

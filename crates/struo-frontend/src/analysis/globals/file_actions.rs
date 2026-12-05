@@ -44,6 +44,7 @@ fn validate_zip_paths(source: &str, destination: &str) -> anyhow::Result<()> {
             observe(Observation::SymlinkTarget {
                 path: ancestor.to_string_lossy().into_owned(),
                 target: String::new(),
+                link_only: false,
             });
         }
     }

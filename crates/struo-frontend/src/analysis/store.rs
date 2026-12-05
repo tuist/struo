@@ -440,6 +440,8 @@ pub enum Observation {
     },
     Which {
         name: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        skip_mise_shims: bool,
         resolved: Option<String>,
     },
     PathExecutable {
@@ -496,6 +498,8 @@ pub enum Observation {
     SymlinkTarget {
         path: String,
         target: String,
+        #[serde(default, skip_serializing_if = "is_false")]
+        link_only: bool,
     },
     TreeDigest {
         path: String,
@@ -847,7 +851,7 @@ impl HostToolFailure {
 pub(super) struct HostCache {
     pub(super) source_files: Arc<super::presentation::SourceFileCache>,
     pub(super) resources: Arc<struo_core::ResourcePool>,
-    which: Arc<SingleFlight<String, Option<String>>>,
+    which: Arc<SingleFlight<(String, bool), Option<String>>>,
     /// The most recent command that exited non-zero. Read only on the error
     /// path, to describe a failure the traceback would otherwise obscure.
     last_tool_failure: Arc<Mutex<Option<HostToolFailure>>>,
@@ -1063,10 +1067,17 @@ impl HostCache {
                     .expect("observed environment lock")
                     .insert(name.clone(), value.clone());
             }
-            Observation::Which { name, .. } if self.tool_paths.contains_key(name) => {}
+            Observation::Which {
+                name,
+                skip_mise_shims: false,
+                ..
+            } if self.tool_paths.contains_key(name) => {}
             Observation::ReadDir { .. }
             | Observation::Which { .. }
             | Observation::PathExecutable { .. }
+            | Observation::SymlinkTarget {
+                link_only: true, ..
+            }
             | Observation::EnvState { .. } => {
                 self.receipt_observations
                     .lock()
@@ -1167,14 +1178,17 @@ impl HostCache {
     /// The lock is released before the filesystem walk so concurrent
     /// `host_which` calls for different binaries don't serialise on
     /// each other.
-    pub(super) fn which(&self, name: &str) -> Result<Option<String>> {
-        if let Some(path) = self.tool_paths.get(name) {
+    pub(super) fn which(&self, name: &str, skip_mise_shims: bool) -> Result<Option<String>> {
+        if let Some(path) = self.tool_paths.get(name).filter(|_| !skip_mise_shims) {
             self.observe_path(Path::new(path));
             return Ok(Some(path.clone()));
         }
-        let resolved = self.which.get_or_compute(name.to_string(), || {
-            Ok(which_on_path(name, None).map(|path| path.display().to_string()))
-        })?;
+        let resolved = self
+            .which
+            .get_or_compute((name.to_string(), skip_mise_shims), || {
+                Ok(which_on_path(name, None, skip_mise_shims)
+                    .map(|path| path.display().to_string()))
+            })?;
         // Recorded on every call, not only the first: the resolved path is part
         // of what each target observed, and a memoised answer must still leave
         // that trace.
@@ -1367,7 +1381,7 @@ impl HostCache {
             if Path::new(program).components().count() > 1 {
                 Some(program.to_string())
             } else {
-                self.which(program).ok().flatten()
+                self.which(program, false).ok().flatten()
             }
         })?;
         #[cfg(unix)]
@@ -1510,14 +1524,20 @@ pub(super) fn analysis_active() -> bool {
     ACTIVE_STORE.with(|cell| cell.borrow().is_some())
 }
 
-pub(super) fn which_on_path(name: &str, cwd: Option<&Path>) -> Option<PathBuf> {
+pub(super) fn which_on_path(
+    name: &str,
+    cwd: Option<&Path>,
+    skip_mise_shims: bool,
+) -> Option<PathBuf> {
     let paths = std::env::var_os("PATH")?;
     let candidates = which_candidate_names(name);
     for entry in std::env::split_paths(&paths) {
         for candidate_name in &candidates {
             let candidate = entry.join(candidate_name);
             let checked = cwd.map_or_else(|| candidate.clone(), |cwd| cwd.join(&candidate));
-            if executable_access(&checked) {
+            if executable_access(&checked)
+                && (!skip_mise_shims || !struo_core::is_mise_shim(&checked))
+            {
                 return Some(candidate);
             }
         }

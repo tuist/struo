@@ -14,8 +14,8 @@ fn package_info_with_host(workspace: &Path, describe: &str) -> String {
     let source = format!(
         r#"{prelude}
 calls = []
-def host_which(name):
-    return "/usr/bin/" + name
+def host_which(name, skip_mise_shims = False):
+    return name if name.startswith("/") else "/usr/bin/" + name
 
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     if argv == ["/usr/bin/xcrun", "--find", "swift"]:
@@ -349,7 +349,7 @@ fn swift_package_warm_manifest_dump_invalidates_manifest_source_additions_and_re
         std::fs::set_permissions(&xcrun, std::fs::Permissions::from_mode(0o755)).unwrap();
         let invoke = || {
             let source = format!(
-                "{}\ndef host_which(name):\n    return {:?}\ninfo = _xcode_swift_package_info({{}}, \"Package\", discovery = {})\nresult = info[\"info\"][\"name\"] if info != None else \"skipped\"\n",
+                "{}\ndef host_which(name, skip_mise_shims = False):\n    return {:?}\ninfo = _xcode_swift_package_info({{}}, \"Package\", discovery = {})\nresult = info[\"info\"][\"name\"] if info != None else \"skipped\"\n",
                 xcode_prelude_source(),
                 xcrun.display().to_string(),
                 if discovery { "True" } else { "False" },

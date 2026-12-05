@@ -2575,7 +2575,11 @@ separate update workflow.
 - `analysis_warning(message)` emits a non-fatal warning to standard error during
   active analysis. Warnings are not replayed from cached analysis.
 - `workspace_root()` returns the absolute workspace root.
-- `host_which(name)` resolves an executable on `PATH`.
+- `host_which(name, skip_mise_shims = False)` resolves a configured tool or
+  searches `PATH`. With `skip_mise_shims = True`, it searches only the host
+  `PATH` and skips mise shims, but honors other executables in `PATH` order.
+- `host_which_optional(name, skip_mise_shims = False)` uses the same lookup
+  and returns `""` when no executable is found.
 - `host_path_executable(name, cwd = None)` searches only the process `PATH`,
   ignoring configured tool overrides. `name` must be a bare file name. Relative
   and empty `PATH` entries are checked relative to the absolute `cwd`, defaulting
@@ -2586,6 +2590,9 @@ separate update workflow.
   primitive requires POSIX access checks and UTF-8 candidate paths; unsupported
   platforms fail evaluation and cannot validate stored observations. Observations re-run
   this search, including previously missing and newly earlier candidates.
+- `host_observations_incomplete()` marks analysis and whole-build receipts
+  ineligible for reuse when discovery cannot establish a complete record of its
+  inputs. It does not stop the current analysis.
 - `host_command(argv, env = {}, cwd = None, merge_stderr = False, check = True, max_output_bytes = None, read_only_workspace = False, allow_network_bind = False, files = {})`
   runs a discovery command and returns standard output. A non-zero exit status
   fails analysis unless `check = False`, which returns the captured output
@@ -2693,10 +2700,11 @@ separate update workflow.
   Updates to a shared repository still serialize under its lock. All workers
   finish before the call returns, including on failure; errors are reported in
   input order. The call returns `None` and records every detached HEAD on success.
-- `host_symlink_target(path)` returns where a host symbolic link points, as
-  written, or an empty string when the path is not a link. A planner uses it to
-  declare the files a linked input depends on. Non-UTF-8 link targets are
-  rejected rather than converted to different paths.
+- `host_symlink_target(path, link_only = False)` returns where a host symbolic
+  link points, as written, or an empty string when the path is not a link.
+  Non-UTF-8 targets are rejected. Set `link_only = True` to track changes to the
+  link text without tracking the destination tree. Track destination files
+  separately if the analysis depends on them.
 - `host_file_size(path)` returns the size in bytes of a host file, which a
   deferred planner uses to describe an artifact produced by an earlier action.
 - `host_file_exists(path, no_follow = False)` checks whether a host path is a

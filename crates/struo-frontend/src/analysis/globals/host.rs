@@ -107,6 +107,14 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         Ok(host_os_str().to_string())
     }
 
+    /// Prevent analysis and whole-build reuse when discovery cannot establish
+    /// a complete record of its inputs.
+    #[allow(clippy::unnecessary_wraps)]
+    fn host_observations_incomplete() -> anyhow::Result<NoneType> {
+        observe_unrecordable();
+        Ok(NoneType)
+    }
+
     /// Read one host environment variable, preserving missing and empty values.
     #[allow(clippy::unnecessary_wraps)]
     fn host_env<'v>(
@@ -296,22 +304,33 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
 
     /// Find `name` on `PATH` and return its absolute path. Fails if
     /// the binary is not found. Schema parsing returns `""`.
-    fn host_which(name: &str) -> anyhow::Result<String> {
+    fn host_which(
+        name: &str,
+        #[starlark(require = named)] skip_mise_shims: Option<bool>,
+    ) -> anyhow::Result<String> {
         if !analysis_active() {
             return Ok(String::new());
         }
-        let resolved = observed_which(name, "host_which")?;
+        let resolved = observed_which(name, "host_which", skip_mise_shims.unwrap_or(false))?;
         resolved.ok_or_else(|| anyhow!("`{name}` not found on PATH"))
     }
 
     /// Like `host_which` but returns `""` when `name` is not on PATH
     /// instead of failing. Lets rules probe for an optional tool without
     /// a host shell. Schema parsing returns `""`.
-    fn host_which_optional(name: &str) -> anyhow::Result<String> {
+    fn host_which_optional(
+        name: &str,
+        #[starlark(require = named)] skip_mise_shims: Option<bool>,
+    ) -> anyhow::Result<String> {
         if !analysis_active() {
             return Ok(String::new());
         }
-        Ok(observed_which(name, "host_which_optional")?.unwrap_or_default())
+        Ok(observed_which(
+            name,
+            "host_which_optional",
+            skip_mise_shims.unwrap_or(false),
+        )?
+        .unwrap_or_default())
     }
 
     fn host_path_executable(name: &str, cwd: Option<&str>) -> anyhow::Result<String> {
@@ -335,7 +354,7 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
             cwd.is_absolute() && cwd.is_dir(),
             "host_path_executable cwd must name an absolute directory"
         );
-        let resolved = crate::analysis::store::which_on_path(name, Some(&cwd));
+        let resolved = crate::analysis::store::which_on_path(name, Some(&cwd), false);
         if let Some(path) = &resolved {
             observe_host_path(&cwd.join(path))?;
         }
@@ -581,7 +600,7 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         let program = argv
             .first()
             .context("host_cached_command requires a non-empty argv")?;
-        let resolved = observed_which(program, "host_cached_command")?
+        let resolved = observed_which(program, "host_cached_command", false)?
             .context("host_cached_command executable not found")?;
         let mut resolved_argv = argv.clone();
         resolved_argv[0].clone_from(&resolved);
@@ -781,12 +800,18 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
 
     /// Return where a host symbolic link points, exactly as written, or an
     /// empty string when the path is not a symbolic link. A target kind uses
-    /// it to declare the files a linked input depends on.
-    fn host_symlink_target(path: &str) -> anyhow::Result<String> {
+    /// it to declare the files a linked input depends on. With `link_only`,
+    /// reuse checks the link text without fingerprinting the linked tree.
+    fn host_symlink_target(
+        path: &str,
+        #[starlark(require = named, default = false)] link_only: bool,
+    ) -> anyhow::Result<String> {
         if !analysis_active() {
             return Ok(String::new());
         }
-        observe_host_path(Path::new(path))?;
+        if !link_only {
+            observe_host_path(Path::new(path))?;
+        }
         let target = match std::fs::read_link(path) {
             Ok(target) => target
                 .into_os_string()
@@ -797,6 +822,7 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         observe(Observation::SymlinkTarget {
             path: path.to_string(),
             target: target.clone(),
+            link_only,
         });
         Ok(target)
     }

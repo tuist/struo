@@ -99,7 +99,7 @@ def _apple_coverage_configuration(ctx, provider, swiftc, sources, test_inputs):
     if any([source in test_inputs for source in sources]):
         fail("coverage_sources must not contain the test bundle's own registration sources")
     env = swiftc["env"]
-    xcrun = host_which("xcrun")
+    xcrun = _apple_host_tool("xcrun")
     cov = host_command([xcrun, "--find", "llvm-cov"], env = env).strip()
     profdata = host_command([xcrun, "--find", "llvm-profdata"], env = env).strip()
     version = host_command([cov, "--version"], env = env).strip() + " " + host_command([swiftc["swiftc_path"], "--version"], env = env).strip()

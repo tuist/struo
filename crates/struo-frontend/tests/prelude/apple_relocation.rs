@@ -422,10 +422,10 @@ def execution_context():
     return execution
 def host_file_exists(path):
     return True
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return name
 def host_command(argv, env = None, merge_stderr = None):
-    if argv[0] == "plutil":
+    if _basename(argv[0]) == "plutil":
         return _json_encode({{"AvailableLibraries": [
             {{"LibraryIdentifier": "ios-" + arch + suffix, "LibraryPath": "libValue.a", "SupportedPlatform": "ios", "SupportedPlatformVariant": variant, "SupportedArchitectures": [arch]}}
             for arch in ["arm64", "x86_64"]
@@ -479,7 +479,7 @@ fn analyze_framework_consumers(workspace: &TempDir) -> AnalysisStore {
         r#"{}
 def host_arch():
     return "arm64"
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return "/usr/bin/" + name
 def host_command(argv, env = None, merge_stderr = None):
     if "--find" in argv:

@@ -7769,8 +7769,8 @@ fn prelude_apple_application_embeds_framework_self_path_output() {
     .unwrap();
     let source = format!(
         r#"{prelude}
-def host_which(name):
-    if name == "xcrun":
+def host_which(name, skip_mise_shims = False):
+    if _basename(name) == "xcrun":
         return "/usr/bin/xcrun"
     if name == "codesign":
         return "/usr/bin/codesign"
@@ -8240,8 +8240,8 @@ fn prelude_apple_application_materializes_a_custom_property_list() {
     .unwrap();
     let source = format!(
         r#"{prelude}
-def host_which(name):
-    if name == "xcrun":
+def host_which(name, skip_mise_shims = False):
+    if _basename(name) == "xcrun":
         return "/usr/bin/xcrun"
     if name == "codesign":
         return "/usr/bin/codesign"
@@ -8314,7 +8314,7 @@ fn watchos_application_plist(attrs: &str, template: Option<&str>) -> String {
     }
     let source = format!(
         r#"{prelude}
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return "/usr/bin/" + name
 
 def host_command(argv, env = None, merge_stderr = None):
@@ -8483,8 +8483,8 @@ fn prelude_apple_thinned_package_stages_and_packages_one_device_application() {
     let workspace = TempDir::new().unwrap();
     let source = format!(
         r#"{prelude}
-def host_which(name):
-    if name == "xcrun":
+def host_which(name, skip_mise_shims = False):
+    if _basename(name) == "xcrun":
         return "/usr/bin/xcrun"
     if name == "ruby":
         return "/usr/bin/ruby"
@@ -8623,8 +8623,8 @@ fn prelude_apple_swift_framework_preserves_header_and_linker_flags() {
     std::fs::write(headers.join("YGEnums.h"), "typedef int YGEnum;\n").unwrap();
     let source = format!(
         r#"{prelude}
-def host_which(name):
-    if name == "xcrun":
+def host_which(name, skip_mise_shims = False):
+    if _basename(name) == "xcrun":
         return "/usr/bin/xcrun"
     if name == "codesign":
         return "/usr/bin/codesign"
@@ -8752,8 +8752,8 @@ fn prelude_xcode_framework_loads_prebuilt_swift_macro_executables() {
 def host_os():
     return "macos"
 
-def host_which(name):
-    if name == "xcrun":
+def host_which(name, skip_mise_shims = False):
+    if _basename(name) == "xcrun":
         return "/usr/bin/xcrun"
     if name == "codesign":
         return "/usr/bin/codesign"
@@ -8941,8 +8941,8 @@ fn prelude_apple_framework_stops_static_links_and_propagates_runtime_frameworks(
     std::fs::write(package_dir.join("Resource.txt"), "resource\n").unwrap();
     let source = format!(
         r#"{prelude}
-def host_which(name):
-    if name == "xcrun":
+def host_which(name, skip_mise_shims = False):
+    if _basename(name) == "xcrun":
         return "/usr/bin/xcrun"
     if name == "codesign":
         return "/usr/bin/codesign"
@@ -9109,8 +9109,8 @@ fn prelude_apple_test_bundle_stages_transitive_framework_runtime_closure() {
     .unwrap();
     let source = format!(
         r#"{prelude}
-def host_which(name):
-    if name == "xcrun":
+def host_which(name, skip_mise_shims = False):
+    if _basename(name) == "xcrun":
         return "/usr/bin/xcrun"
     if name == "xcodebuild":
         return "/usr/bin/xcodebuild"
@@ -9410,7 +9410,7 @@ fn prelude_apple_test_bundle_runs_native_tests_with_xctestrun() {
 def host_arch():
     return "arm64"
 
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return "/usr/bin/" + name
 
 def host_command(argv, env = None, merge_stderr = None):
@@ -9581,7 +9581,7 @@ fn prelude_apple_test_bundle_embeds_dependency_resource_bundles() {
     .unwrap();
     let source = format!(
         r#"{prelude}
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return "/usr/bin/" + name
 
 def host_command(argv, env = None, merge_stderr = None):
@@ -9690,8 +9690,8 @@ fn apple_test_bundle_source(capability: &str, test_block: &str) -> String {
     let prelude = macos_prelude_source();
     format!(
         r#"{prelude}
-def host_which(name):
-    if name == "xcrun":
+def host_which(name, skip_mise_shims = False):
+    if _basename(name) == "xcrun":
         return "/usr/bin/xcrun"
     if name == "codesign":
         return "/usr/bin/codesign"
@@ -10559,7 +10559,7 @@ fn apple_library_native_framework_separates_swift_module_and_objects() {
     let evaluate = |lowering, marker| {
         let source = format!(
             r#"{prelude}
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return "/usr/bin/" + name
 
 def host_command(argv, env = None, merge_stderr = None):
@@ -15266,8 +15266,8 @@ fn prelude_resolve_codesign_direct_mode_uses_xcrun_find() {
     let prelude = apple_prelude_source();
     let source = format!(
         r#"{prelude}
-def host_which(name):
-    if name == "xcrun":
+def host_which(name, skip_mise_shims = False):
+    if _basename(name) == "xcrun":
         return "/usr/bin/xcrun"
     fail("unexpected host_which: " + name)
 
@@ -15303,8 +15303,8 @@ fn prelude_resolve_swiftc_fallback_returns_direct_invocation() {
     let prelude = apple_prelude_source();
     let source = format!(
         r#"{prelude}
-def host_which(name):
-    if name == "xcrun":
+def host_which(name, skip_mise_shims = False):
+    if _basename(name) == "xcrun":
         return "/usr/bin/xcrun"
     fail("unexpected host_which: " + name)
 
@@ -15464,8 +15464,8 @@ fn prelude_resolve_libtool_fallback_returns_direct_invocation() {
     let prelude = apple_prelude_source();
     let source = format!(
         r#"{prelude}
-def host_which(name):
-    if name == "xcrun":
+def host_which(name, skip_mise_shims = False):
+    if _basename(name) == "xcrun":
         return "/usr/bin/xcrun"
     fail("unexpected host_which: " + name)
 
@@ -15541,8 +15541,8 @@ fn prelude_resolve_lipo_fallback_returns_direct_invocation() {
     let prelude = apple_prelude_source();
     let source = format!(
         r#"{prelude}
-def host_which(name):
-    if name == "xcrun":
+def host_which(name, skip_mise_shims = False):
+    if _basename(name) == "xcrun":
         return "/usr/bin/xcrun"
     fail("unexpected host_which: " + name)
 
@@ -16333,7 +16333,7 @@ fn prelude_apple_prebuild_actions_precede_generated_source_compilation() {
     std::fs::write(package_dir.join("Private.h"), "void private_api(void);\n").unwrap();
     let source = format!(
         r#"{prelude}
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     if name == "sh":
         return "/bin/sh"
     fail("unexpected host_which: " + name)
@@ -17143,8 +17143,8 @@ fn prelude_xcode_uses_swiftpm_resolved_system_target_path() {
     .to_string();
     let source = format!(
         r#"{prelude}
-def host_which(name):
-    return "/usr/bin/" + name
+def host_which(name, skip_mise_shims = False):
+    return name if name.startswith("/") else "/usr/bin/" + name
 
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     if argv == ["/usr/bin/xcrun", "--find", "swift"]:
@@ -17189,11 +17189,11 @@ def workspace_root():
 def glob(patterns):
     return ["WMFComponents/Package.swift"]
 
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return name
 
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    if argv == ["xcrun", "--find", "swift"]:
+    if _basename(argv[0]) == "xcrun" and argv[1:] == ["--find", "swift"]:
         return "swift"
     return '{{"name":"WMFComponents","platforms":[],"products":[{{"name":"WMFComponents","targets":["WMFComponents"]}}],"targets":[]}}'
 
@@ -17221,11 +17221,11 @@ def workspace_root():
 def host_file_exists(path):
     return path == "/workspace/WMFData/Package.swift"
 
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return name
 
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    if argv == ["xcrun", "--find", "swift"]:
+    if _basename(argv[0]) == "xcrun" and argv[1:] == ["--find", "swift"]:
         return "swift"
     return '{{"name":"WMFData","dependencies":[],"products":[],"targets":[]}}'
 
@@ -17914,7 +17914,7 @@ fn prelude_apple_application_passes_device_families_and_accent_color_to_actool()
     std::fs::write(workspace.path().join("app/Sources/App.swift"), "").unwrap();
     let source = format!(
         r#"{}
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return "/usr/bin/" + name
 
 def host_command(argv, env = None, merge_stderr = None):
@@ -18084,7 +18084,7 @@ fn prelude_apple_resolves_clang_profile_runtime_archive() {
     let prelude = apple_prelude_source();
     let source = format!(
         r#"{prelude}
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return "/usr/bin/" + name
 
 def host_path_exists(path):
@@ -18141,11 +18141,11 @@ def host_arch():
 def host_file_exists(path):
     return path == "/workspace/Primary.xcframework/Info.plist"
 
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return name
 
 def host_command(argv, env = None, merge_stderr = None):
-    if argv[0] == "plutil":
+    if _basename(argv[0]) == "plutil":
         return {available_libraries:?}
     if argv[0] == "find":
         return "/workspace/Primary.xcframework/ios-arm64-simulator/Primary.framework/Primary\n/workspace/Primary.xcframework/ios-arm64-simulator/Primary.framework/Modules/Primary.swiftmodule/arm64-apple-ios-simulator.swiftmodule\n"
@@ -18225,7 +18225,7 @@ def host_path_exists(path):
 def host_file_exists(path):
     return path == "/ext/cache/hash/External.xcframework/Info.plist"
 
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return name
 
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
@@ -18319,7 +18319,7 @@ def workspace_root():
 def host_arch():
     return "arm64"
 
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return name
 
 def host_file_exists(path):
@@ -18331,7 +18331,7 @@ def host_file_read(path):
     fail("unexpected host_file_read: " + path)
 
 def host_command(argv, env = None, merge_stderr = None):
-    if argv[0] == "plutil":
+    if _basename(argv[0]) == "plutil":
         return {available_libraries:?}
     if argv[0] == "find":
         return {slice_files:?}
@@ -18905,7 +18905,7 @@ fn prelude_xcode_setting_subs_derive_toolchain_directories_like_xcode() {
 def host_env(name):
     return ""
 
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return "/usr/bin/" + name
 
 def host_command(argv, env = None, check = True):
@@ -19447,7 +19447,7 @@ def host_file_exists(path):
 def _xcode_host_directory_exists(path):
     return True
 
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return "/usr/bin/" + name
 
 def host_command(argv, env = None, merge_stderr = None):
@@ -19654,7 +19654,7 @@ def workspace_root():
 def host_path_exists(path):
     return True
 
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return "/usr/bin/" + name
 
 def host_command(argv, env = None, merge_stderr = None):
@@ -19743,14 +19743,14 @@ def host_file_exists(path):
 def host_path_exists(path):
     return path.endswith("/macos-arm64")
 
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return name
 
 def host_read_dir(path):
     return []
 
 def host_command(argv):
-    if argv[0] == "plutil":
+    if _basename(argv[0]) == "plutil":
         if "WrongVariant" in argv[-1]:
             return '{{"AvailableLibraries": [{{"LibraryIdentifier": "macos-arm64", "LibraryPath": "libBinary.a", "HeadersPath": "Headers", "SupportedPlatform": "macos", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64"]}}]}}'
         library = "Binary.framework" if "SwiftWrapper" in argv[-1] else "libBinary.a"
@@ -19883,7 +19883,7 @@ def host_file_exists(path):
 def host_arch():
     return "arm64"
 
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return "/usr/bin/" + name
 
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
@@ -20091,7 +20091,7 @@ def host_file_exists(path):
 def host_arch():
     return "arm64"
 
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return "/usr/bin/" + name
 
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
@@ -20420,7 +20420,7 @@ fn prelude_xcode_uses_workspace_lockfile_for_a_nested_project() {
 def workspace_root():
     return "/workspace"
 
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return name
 
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
@@ -20708,7 +20708,7 @@ result = repr([
 fn prelude_xcode_swift_package_info_adds_undeclared_resource_types() {
     let source = format!(
         r#"{}
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return name
 
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = None, max_output_bytes = None):

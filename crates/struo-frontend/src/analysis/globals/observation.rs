@@ -57,13 +57,18 @@ pub(super) fn observe_platform() {
 /// A miss matters as much as a hit: a rule that took the optional branch
 /// because a tool was absent has to be re-run once the tool appears, and
 /// nothing else in the record would say so.
-pub(super) fn observed_which(name: &str, caller: &str) -> Result<Option<String>> {
+pub(super) fn observed_which(
+    name: &str,
+    caller: &str,
+    skip_mise_shims: bool,
+) -> Result<Option<String>> {
     let resolved = with_store(|store| -> Result<Option<String>> {
         let store = store.ok_or_else(|| anyhow!("{caller} called outside analysis"))?;
-        store.host_cache.which(name)
+        store.host_cache.which(name, skip_mise_shims)
     })?;
     observe(Observation::Which {
         name: name.to_string(),
+        skip_mise_shims,
         resolved: resolved.clone(),
     });
     Ok(resolved)
@@ -386,7 +391,7 @@ pub(super) fn host_is_directory(path: &str, no_follow: bool) -> bool {
 /// Replay a recorded answer about one host path.
 pub(super) fn file_attribute_holds(observation: &Observation) -> bool {
     match observation {
-        Observation::SymlinkTarget { path, target } => match std::fs::read_link(path) {
+        Observation::SymlinkTarget { path, target, .. } => match std::fs::read_link(path) {
             Ok(actual) => actual.to_str().is_some_and(|actual| actual == target),
             Err(_) => target.is_empty(),
         },
@@ -464,7 +469,11 @@ pub(in crate::analysis) fn observe_recorded_paths(
         | Observation::FileMode { path, .. }
         | Observation::ExecutableAccess { path, .. }
         | Observation::FileSize { path, .. }
-        | Observation::SymlinkTarget { path, .. }
+        | Observation::SymlinkTarget {
+            path,
+            link_only: false,
+            ..
+        }
         | Observation::TreeDigest { path, .. }
         | Observation::FileExists { path, .. }
         | Observation::DirectoryExists { path, .. }
@@ -495,13 +504,19 @@ pub(in crate::analysis) fn observe_recorded_paths(
 
 pub fn receipt_observation_holds(observation: &Observation) -> bool {
     use crate::analysis::store::which_on_path;
+
     match observation {
         Observation::ReadDir { path, names } => {
             let (actual, complete) = read_host_dir_names(path);
             complete && &actual == names
         }
-        Observation::Which { name, resolved } => {
-            which_on_path(name, None).map(|path| path.display().to_string()) == *resolved
+        Observation::Which {
+            name,
+            skip_mise_shims,
+            resolved,
+        } => {
+            which_on_path(name, None, *skip_mise_shims).map(|path| path.display().to_string())
+                == *resolved
         }
         Observation::PathExecutable {
             name,
@@ -509,7 +524,7 @@ pub fn receipt_observation_holds(observation: &Observation) -> bool {
             resolved,
         } => {
             let cwd = Path::new(cwd);
-            let actual = which_on_path(name, Some(cwd));
+            let actual = which_on_path(name, Some(cwd), false);
             cfg!(unix)
                 && cwd.is_dir()
                 && match actual {
@@ -527,6 +542,9 @@ pub fn receipt_observation_holds(observation: &Observation) -> bool {
                 })
                 == *state
         }
+        Observation::SymlinkTarget {
+            link_only: true, ..
+        } => file_attribute_holds(observation),
         _ => false,
     }
 }
@@ -553,9 +571,11 @@ pub(super) fn observation_holds(
                 == *state
         }),
         Observation::EnvironmentDigest { sha256 } => &inherited_environment_sha256() == sha256,
-        Observation::Which { name, resolved } => {
-            host_cache.which(name).ok().as_ref() == Some(resolved)
-        }
+        Observation::Which {
+            name,
+            skip_mise_shims,
+            resolved,
+        } => host_cache.which(name, *skip_mise_shims).ok().as_ref() == Some(resolved),
         Observation::PathExecutable {
             name,
             cwd,
@@ -663,7 +683,7 @@ fn path_executable_holds(
     if !cfg!(unix) {
         return false;
     }
-    let actual = crate::analysis::store::which_on_path(name, Some(Path::new(cwd)));
+    let actual = crate::analysis::store::which_on_path(name, Some(Path::new(cwd)), false);
     if actual.as_ref().is_some_and(|path| path.to_str().is_none()) {
         return false;
     }

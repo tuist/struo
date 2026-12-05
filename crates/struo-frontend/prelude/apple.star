@@ -102,6 +102,9 @@ def _apple_swift_module_sidecars(swiftmodule):
         stem + ".abi.json",
     ]
 
+def _apple_host_tool(name):
+    return host_which(name, skip_mise_shims = True) if host_os() == "macos" else host_which(name)
+
 def _developer_env(xcode_developer_dir):
     # Swift's standard-library hashing is randomly seeded unless this is set.
     # Keeping the seed stable prevents that process-local random value leaking
@@ -133,7 +136,7 @@ def _apple_linker_dir(xcode_developer_dir, env):
     # directory holding the linker has to be resolved and passed explicitly.
     if xcode_developer_dir:
         return xcode_developer_dir + "/" + _XCTOOLCHAIN_BIN_REL
-    return _parent_dir(host_command([host_which("xcrun"), "--find", "ld"], env = env).strip())
+    return _parent_dir(host_command([_apple_host_tool("xcrun"), "--find", "ld"], env = env).strip())
 
 def _apple_compiler_env(xcode_developer_dir, env, sdk_path):
     action_env = dict(env)
@@ -202,7 +205,7 @@ def _resolve_swiftc(platform, sdk_variant, xcode_developer_dir):
         swiftc_path = _xctoolchain_bin(xcode_developer_dir, "swiftc")
         sdk_path = _developer_sdk_path(xcode_developer_dir, sdk)
     else:
-        xcrun = host_which("xcrun")
+        xcrun = _apple_host_tool("xcrun")
         swiftc_path = host_command([xcrun, "--sdk", sdk, "--find", "swiftc"], env = env).strip()
         sdk_path = host_command([xcrun, "--sdk", sdk, "--show-sdk-path"], env = env).strip()
     version = host_command([swiftc_path, "--version"], env = env).strip()
@@ -250,7 +253,7 @@ def _resolve_clang(platform, sdk_variant, xcode_developer_dir):
         clangxx_path = _xctoolchain_bin(xcode_developer_dir, "clang++")
         sdk_path = _developer_sdk_path(xcode_developer_dir, sdk)
     else:
-        xcrun = host_which("xcrun")
+        xcrun = _apple_host_tool("xcrun")
         clang_path = host_command([xcrun, "--sdk", sdk, "--find", "clang"], env = env).strip()
         clangxx_path = host_command([xcrun, "--sdk", sdk, "--find", "clang++"], env = env).strip()
         sdk_path = host_command([xcrun, "--sdk", sdk, "--show-sdk-path"], env = env).strip()
@@ -274,7 +277,7 @@ def _resolve_libtool(platform, sdk_variant, xcode_developer_dir):
     if xcode_developer_dir:
         libtool_path = _xctoolchain_bin(xcode_developer_dir, "libtool")
     else:
-        xcrun = host_which("xcrun")
+        xcrun = _apple_host_tool("xcrun")
         libtool_path = host_command([xcrun, "--sdk", sdk, "--find", "libtool"], env = env).strip()
     identity = "struo.apple.libtool.v1\x00" + libtool_path + "\x00" + (xcode_developer_dir or "")
     return {
@@ -292,7 +295,7 @@ def _resolve_lipo(platform, sdk_variant, xcode_developer_dir):
     if xcode_developer_dir:
         lipo_path = _xctoolchain_bin(xcode_developer_dir, "lipo")
     else:
-        xcrun = host_which("xcrun")
+        xcrun = _apple_host_tool("xcrun")
         lipo_path = host_command([xcrun, "--sdk", sdk, "--find", "lipo"], env = env).strip()
     identity = "struo.apple.lipo.v1\x00" + lipo_path + "\x00" + (xcode_developer_dir or "")
     return {
@@ -318,7 +321,7 @@ def _resolve_codesign(xcode_developer_dir):
     # codesign is a system tool, not a toolchain binary under
     # DEVELOPER_DIR. Resolve it through xcrun so signing does not
     # depend on a shell search path replacement.
-    xcrun = host_which("xcrun")
+    xcrun = _apple_host_tool("xcrun")
     codesign_path = host_command([xcrun, "--find", "codesign"], env = env).strip()
     identity = "struo.apple.codesign.v1\x00" + codesign_path + "\x00" + (xcode_developer_dir or "")
     return {
@@ -331,7 +334,7 @@ def _resolve_derq(xcode_developer_dir):
     if _apple_execution_toolchain():
         fail("DER entitlement processing is not supported by the Linux execution toolchain; use ad-hoc signing without DER entitlements")
     env = _developer_env(xcode_developer_dir)
-    xcrun = host_which("xcrun")
+    xcrun = _apple_host_tool("xcrun")
     path = host_command([xcrun, "--find", "derq"], env = env).strip()
     return {
         "path": path,
@@ -348,7 +351,7 @@ def _resolve_actool(xcode_developer_dir):
     if _apple_execution_os() == "linux":
         return _apple_linux_resource_tool("actool", xcode_developer_dir)
     env = _developer_env(xcode_developer_dir)
-    xcrun = host_which("xcrun")
+    xcrun = _apple_host_tool("xcrun")
     actool_path = host_command([xcrun, "--find", "actool"], env = env).strip()
     identity = "struo.apple.actool.v1\x00" + actool_path + "\x00" + (xcode_developer_dir or "")
     return {
@@ -361,7 +364,7 @@ def _resolve_momc(xcode_developer_dir):
     if _apple_execution_os() == "linux":
         return _apple_linux_resource_tool("momc", xcode_developer_dir)
     env = _developer_env(xcode_developer_dir)
-    xcrun = host_which("xcrun")
+    xcrun = _apple_host_tool("xcrun")
     path = host_command([xcrun, "--find", "momc"], env = env).strip()
     return {"path": path, "env": env, "identity": "struo.apple.momc.v1\x00" + path + "\x00" + (xcode_developer_dir or "")}
 
@@ -372,7 +375,7 @@ def _resolve_ibtool(xcode_developer_dir):
     if xcode_developer_dir:
         path = xcode_developer_dir + "/usr/bin/ibtool"
     else:
-        path = host_command([host_which("xcrun"), "--find", "ibtool"], env = env).strip()
+        path = host_command([_apple_host_tool("xcrun"), "--find", "ibtool"], env = env).strip()
     version = host_command([path, "--version"], env = env).strip()
     return {"path": path, "env": env, "identity": "struo.apple.ibtool.v1\x00" + path + "\x00" + version + "\x00" + (xcode_developer_dir or "")}
 
@@ -380,7 +383,7 @@ def _resolve_intentbuilderc(xcode_developer_dir):
     if _apple_execution_os() == "linux":
         fail("Intent definition code generation requires macOS; provide generated sources when building on Linux")
     env = _developer_env(xcode_developer_dir)
-    xcrun = host_which("xcrun")
+    xcrun = _apple_host_tool("xcrun")
     path = host_command([xcrun, "--find", "intentbuilderc"], env = env).strip()
     return {"path": path, "env": env, "identity": "struo.apple.intentbuilderc.v1\x00" + path + "\x00" + (xcode_developer_dir or "")}
 
@@ -388,14 +391,14 @@ def _resolve_xcstringstool(xcode_developer_dir):
     if _apple_execution_os() == "linux":
         fail("String catalog compilation requires Xcode on macOS")
     env = _developer_env(xcode_developer_dir)
-    path = host_command([host_which("xcrun"), "--find", "xcstringstool"], env = env).strip()
+    path = host_command([_apple_host_tool("xcrun"), "--find", "xcstringstool"], env = env).strip()
     return {"path": path, "env": env, "identity": "struo.apple.xcstringstool.v1\x00" + path + "\x00" + host_file_sha256(path)}
 
 def _resolve_osacompile(xcode_developer_dir):
     if _apple_execution_os() == "linux":
         fail("AppleScript compilation requires macOS")
     env = _developer_env(xcode_developer_dir)
-    path = host_command([host_which("xcrun"), "--find", "osacompile"], env = env).strip()
+    path = host_command([_apple_host_tool("xcrun"), "--find", "osacompile"], env = env).strip()
     return {"path": path, "env": env, "identity": "struo.apple.osacompile.v1\x00" + path + "\x00" + host_file_sha256(path)}
 
 def _apple_actool_platform(platform, sdk_variant):
@@ -423,7 +426,7 @@ def _resolve_apple_thinning_tools(xcode_developer_dir):
     if _apple_execution_os() == "linux":
         fail("Apple app thinning requires Xcode on macOS; build the application bundle on Linux without apple_thinned_package")
     env = _developer_env(xcode_developer_dir)
-    xcrun = host_which("xcrun")
+    xcrun = _apple_host_tool("xcrun")
     if xcode_developer_dir:
         developer_dir = xcode_developer_dir
         ipatool = developer_dir + "/usr/bin/ipatool"
@@ -2265,7 +2268,7 @@ def _apple_library_impl(ctx):
         if xcode_developer_dir:
             testing_platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
         else:
-            testing_platform_path = host_command([host_which("xcrun"), "--sdk", swiftc["sdk_name"], "--show-sdk-platform-path"], env = swiftc["env"]).strip()
+            testing_platform_path = host_command([_apple_host_tool("xcrun"), "--sdk", swiftc["sdk_name"], "--show-sdk-platform-path"], env = swiftc["env"]).strip()
         testing_framework_dir = testing_platform_path + "/Developer/Library/Frameworks"
         testing_usr_lib_dir = testing_platform_path + "/Developer/usr/lib"
     if swift_testing:
@@ -3262,7 +3265,7 @@ def _apple_clang_profile_runtime(platform, sdk_variant, xcode_developer_dir):
     # commands simply links without the runtime, as before.
     swallow = "\"$@\" 2>/dev/null; exit 0"
     sh = host_which("sh")
-    clang = host_command([sh, "-c", swallow, "clang-lookup", host_which("xcrun"), "--find", "clang"], env = env).strip()
+    clang = host_command([sh, "-c", swallow, "clang-lookup", _apple_host_tool("xcrun"), "--find", "clang"], env = env).strip()
     if not clang:
         return ""
     resource_dir = host_command([sh, "-c", swallow, "clang-resource-dir", clang, "-print-resource-dir"], env = env).strip()
@@ -3413,7 +3416,7 @@ def _apple_xcframework_import_impl(ctx):
     absolute_info = workspace_root() + "/" + info
     if not host_file_exists(absolute_info):
         fail(ctx["label"]["id"] + ": XCFramework bundle is missing Info.plist: `" + bundle + "`")
-    plutil = host_which("plutil")
+    plutil = _apple_host_tool("plutil")
     data = json_decode(host_command([plutil, "-convert", "json", "-o", "-", absolute_info]))
     wanted_platform = _apple_xcframework_platform(platform)
     wanted_variant = "simulator" if sdk_variant == "simulator" and wanted_platform != "macos" else ""
@@ -4879,7 +4882,7 @@ def _apple_mixed_framework_impl(ctx):
         if xcode_developer_dir:
             testing_platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
         else:
-            testing_platform_path = host_command([host_which("xcrun"), "--sdk", swiftc["sdk_name"], "--show-sdk-platform-path"], env = swiftc["env"]).strip()
+            testing_platform_path = host_command([_apple_host_tool("xcrun"), "--sdk", swiftc["sdk_name"], "--show-sdk-platform-path"], env = swiftc["env"]).strip()
         testing_framework_dir = testing_platform_path + "/Developer/Library/Frameworks"
         testing_usr_lib_dir = testing_platform_path + "/Developer/usr/lib"
         link_argv.extend(["-F", testing_framework_dir, "-L", testing_usr_lib_dir, "-Xlinker", "-rpath", "-Xlinker", testing_framework_dir, "-Xlinker", "-rpath", "-Xlinker", testing_usr_lib_dir])
@@ -5427,7 +5430,7 @@ def _apple_framework_impl(ctx):
         if xcode_developer_dir:
             testing_platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
         else:
-            testing_platform_path = host_command([host_which("xcrun"), "--sdk", swiftc["sdk_name"], "--show-sdk-platform-path"], env = swiftc["env"]).strip()
+            testing_platform_path = host_command([_apple_host_tool("xcrun"), "--sdk", swiftc["sdk_name"], "--show-sdk-platform-path"], env = swiftc["env"]).strip()
         testing_framework_dir = testing_platform_path + "/Developer/Library/Frameworks"
         testing_usr_lib_dir = testing_platform_path + "/Developer/usr/lib"
     swift_identity = ["-module-name", module_name]
@@ -6593,7 +6596,7 @@ def _apple_application_impl(ctx):
         run_log = run_dir + "/run.log"
         # simctl-based runners need `xcrun` on PATH at execution time;
         # resolve it here so the build path stays xcrun-free.
-        runner_xcrun = host_which("xcrun") if platform == "ios" and sdk_variant == "simulator" else ""
+        runner_xcrun = _apple_host_tool("xcrun") if platform == "ios" and sdk_variant == "simulator" else ""
         run_visible = (ctx.get("run") or {}).get("visible") or False
         prepare_path(run_dir, kind = "directory", identifier = "apple_application_run_dir:" + ctx["label"]["id"])
         run_action(
@@ -7771,7 +7774,7 @@ def _apple_test_bundle_impl(ctx):
     if xcode_developer_dir:
         platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
     else:
-        xcrun = host_which("xcrun")
+        xcrun = _apple_host_tool("xcrun")
         platform_path = host_command([xcrun, "--sdk", swiftc["sdk_name"], "--show-sdk-platform-path"], env = swiftc["env"]).strip()
     xctest_framework_dir = platform_path + "/Developer/Library/Frameworks"
     xctest_usr_lib_dir = platform_path + "/Developer/usr/lib"
@@ -7799,7 +7802,7 @@ def _apple_test_bundle_impl(ctx):
     # informational, but we still emit a resolved path rather than the
     # literal string `xcrun` so consumers don't have to special-case
     # the placeholder.
-    runner_xcrun = host_which("xcrun")
+    runner_xcrun = _apple_host_tool("xcrun")
     command_argv = [runner_xcrun, "xctest", test_bundle_path]
 
     test_tool_files = []
@@ -8277,7 +8280,7 @@ def _apple_test_bundle_impl(ctx):
             identifier = "apple_ui_test_runner_pkg_info_" + module_name,
             source_files = _action_source_files([runner_template + "/PkgInfo"]),
         )
-        runner_info_contents = host_command([host_which("plutil"), "-convert", "xml1", "-o", "-", runner_source + "/Info.plist"])
+        runner_info_contents = host_command([_apple_host_tool("plutil"), "-convert", "xml1", "-o", "-", runner_source + "/Info.plist"])
         runner_info_contents = runner_info_contents.replace("$(WRAPPEDPRODUCTNAME)", runner_name)
         runner_info_contents = runner_info_contents.replace("$(WRAPPEDPRODUCTBUNDLEIDENTIFIER)", runner_bundle_id)
         write_path(runner_info_plist, runner_info_contents)

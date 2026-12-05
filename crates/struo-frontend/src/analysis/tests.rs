@@ -82,7 +82,7 @@ fn declared_tool_paths_take_precedence_over_host_path() {
     )]));
 
     assert_eq!(
-        cache.which("rustc").unwrap().as_deref(),
+        cache.which("rustc", false).unwrap().as_deref(),
         Some("/managed/rustc")
     );
 }
@@ -3606,6 +3606,7 @@ fn host_symlink_target_rejects_non_utf8_targets_and_invalidates_replay() {
     observations.push_for_test(Observation::SymlinkTarget {
         path: root.join("link").to_str().unwrap().to_owned(),
         target: original.to_owned(),
+        link_only: false,
     });
     let target = std::ffi::OsString::from_vec(b"file-\xff".to_vec());
     std::fs::remove_file(root.join("link")).unwrap();
@@ -3618,6 +3619,32 @@ fn host_symlink_target_rejects_non_utf8_targets_and_invalidates_replay() {
     ));
     let (_, result) = with_active_store(store_for(root, ""), || eval_string(&source));
     assert!(result.unwrap_err().to_string().contains("non-UTF-8 target"));
+}
+
+#[test]
+#[cfg(unix)]
+fn link_only_observations_recheck_the_selection_not_the_selected_tree() {
+    let workspace = tempfile::TempDir::new().unwrap();
+    let root = workspace.path();
+    let selection = root.join("selected");
+    std::fs::create_dir(root.join("first")).unwrap();
+    std::fs::create_dir(root.join("second")).unwrap();
+    std::os::unix::fs::symlink("first", &selection).unwrap();
+    let source = format!("value = host_symlink_target({selection:?}, link_only = True)");
+    let (store, result) = with_active_store(store_for(root, ""), || eval_string(&source));
+    assert_eq!(result.unwrap(), "first");
+
+    let engine = AnalysisEngine::from_source("").unwrap();
+    engine.retain_resolver_observations(&store.observations);
+    let receipt = engine.receipt_host_observations();
+    let [answer] = receipt.answers.entries() else {
+        panic!("receipt must record the symbolic link");
+    };
+    assert!(!engine.observed_host_paths().contains(selection.as_os_str()));
+    assert!(globals::receipt_observation_holds(answer));
+    std::fs::remove_file(&selection).unwrap();
+    std::os::unix::fs::symlink("second", &selection).unwrap();
+    assert!(!globals::receipt_observation_holds(answer));
 }
 
 #[cfg(unix)]

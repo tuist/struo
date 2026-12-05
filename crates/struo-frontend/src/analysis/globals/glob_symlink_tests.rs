@@ -313,7 +313,7 @@ fn strict_success_records_ancestors_even_when_the_glob_is_memoized() {
         for path in ["src", "src/file.ex"] {
             let absolute = workspace.path().join(path).to_string_lossy().into_owned();
             assert!(store.observations.entries().iter().any(|entry| matches!(
-                entry, Observation::SymlinkTarget { path, target } if path == &absolute && target.is_empty()
+                entry, Observation::SymlinkTarget { path, target, .. } if path == &absolute && target.is_empty()
             )));
         }
     }

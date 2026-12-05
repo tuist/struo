@@ -149,8 +149,8 @@ fn apple_plan(apple: &Apple<'_>) -> AnalysisStore {
 SIZES = {sizes}
 def workspace_root():
     return "/workspace"
-def host_which(name):
-    return "/usr/bin/" + name
+def host_which(name, skip_mise_shims = False):
+    return name if name.startswith("/") else "/usr/bin/" + name
 def host_read_dir(path):
     fail("icon selection must not list directories: " + path)
 def host_file_exists(path):

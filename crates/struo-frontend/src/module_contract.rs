@@ -369,14 +369,17 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Emit a user-facing warning to standard error during analysis without failing the target. Warnings do not appear in graph validation diagnostics or replay when a graph is reused.",
             ),
             entry("workspace_root()", "Read the absolute workspace root."),
-            entry("host_which(name)", "Resolve a required executable."),
+            entry(
+                "host_which(name, skip_mise_shims = False)",
+                "Resolve a required executable. With skip_mise_shims, search only host PATH, ignoring mise shims.",
+            ),
             entry(
                 "execution_tool(path, resolve, suffix = \"\")",
                 "Bind an analysis executable to a prepared worker. The direct resolver argv returns an absolute path, optionally joined with suffix. Prepared execution verifies SHA-256 against the analysis executable; local and unprepared actions keep path. Use in argv and env, not generated file contents.",
             ),
             entry(
-                "host_which_optional(name)",
-                "Resolve an optional executable.",
+                "host_which_optional(name, skip_mise_shims = False)",
+                "Resolve an optional executable with the same search options as host_which.",
             ),
             entry(
                 "host_command(argv, env = {}, cwd = None, merge_stderr = False, check = True)",

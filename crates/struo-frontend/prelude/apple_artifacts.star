@@ -41,11 +41,11 @@ def _apple_export_artifact(ctx, provider, info_plist, minimum_os, architecture):
 def apple_artifact_metadata_plan(ctx):
     spec = ctx["args"]
     root = workspace_root() + "/"
-    plist = json_decode(host_command([host_which("plutil"), "-convert", "json", "-o", "-", root + spec["info_plist"]]))
+    plist = json_decode(host_command([_apple_host_tool("plutil"), "-convert", "json", "-o", "-", root + spec["info_plist"]]))
     developer = spec["developer_dir"]
     env = {"DEVELOPER_DIR": developer} if developer else {}
     host_command([host_which("codesign"), "--verify", "--deep", "--strict", root + spec["application"]], env = env)
-    uuid_output = host_command([host_which("xcrun"), "dwarfdump", "--uuid", root + spec["executable"]], env = env)
+    uuid_output = host_command([_apple_host_tool("xcrun"), "dwarfdump", "--uuid", root + spec["executable"]], env = env)
     uuids = [line.split()[1] for line in uuid_output.split("\n") if line.startswith("UUID: ")]
     if not uuids:
         _diagnostic_fail("artifact_binary_identity_missing", None, "The application has no Mach-O UUID", "Build the application with a linker that emits UUIDs")

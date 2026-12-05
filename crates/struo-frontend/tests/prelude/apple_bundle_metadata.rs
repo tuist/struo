@@ -30,7 +30,7 @@ def host_file_read(path):
 def _apple_module_toolchain_identity(swiftc):
     return "compiler-and-development-kit"
 
-def host_which(name):
+def host_which(name, skip_mise_shims = False):
     return "/usr/bin/" + name
 
 def host_command(argv, env = None, merge_stderr = None):

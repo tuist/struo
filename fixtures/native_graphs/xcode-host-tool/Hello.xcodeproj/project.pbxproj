@@ -1,0 +1,21 @@
+// !$*UTF8*$!
+{
+    archiveVersion = 1;
+    classes = {};
+    objectVersion = 56;
+    objects = {
+        PROJECT = {isa = PBXProject; buildConfigurationList = PROJECT_CONFIGS; compatibilityVersion = "Xcode 14.0"; mainGroup = ROOT; productRefGroup = PRODUCTS; targets = (HELLO); };
+        PROJECT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (PROJECT_DEBUG); defaultConfigurationName = Debug; };
+        PROJECT_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = macosx; MACOSX_DEPLOYMENT_TARGET = 14.0; CODE_SIGNING_ALLOWED = NO; }; };
+        ROOT = {isa = PBXGroup; children = (MAIN, PRODUCTS); sourceTree = "<group>"; };
+        PRODUCTS = {isa = PBXGroup; children = (EXECUTABLE); name = Products; sourceTree = "<group>"; };
+        MAIN = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = main.c; sourceTree = "<group>"; };
+        EXECUTABLE = {isa = PBXFileReference; explicitFileType = "compiled.mach-o.executable"; path = Hello; sourceTree = BUILT_PRODUCTS_DIR; };
+        HELLO = {isa = PBXNativeTarget; name = Hello; productName = Hello; buildConfigurationList = HELLO_CONFIGS; buildPhases = (SOURCES); dependencies = (); productReference = EXECUTABLE; productType = "com.apple.product-type.tool"; };
+        HELLO_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (HELLO_DEBUG); defaultConfigurationName = Debug; };
+        HELLO_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; }; };
+        SOURCES = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (MAIN_BUILD); runOnlyForDeploymentPostprocessing = 0; };
+        MAIN_BUILD = {isa = PBXBuildFile; fileRef = MAIN; };
+    };
+    rootObject = PROJECT;
+}
