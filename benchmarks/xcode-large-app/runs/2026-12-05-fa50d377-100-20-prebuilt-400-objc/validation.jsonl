@@ -1,0 +1,36 @@
+{"trial": "cold--xcodebuild--1", "passed": true, "checks": "markers, app and test products, architecture, simulator SDK, resources and Objective-C classes, embedded and linked prebuilt simulator frameworks"}
+{"trial": "cold--struo--1", "passed": true, "checks": "markers, app and test products, architecture, simulator SDK, resources and Objective-C classes, embedded and linked prebuilt simulator frameworks"}
+{"trial": "prime--struo--0", "passed": true, "checks": "markers"}
+{"trial": "prime--xcodebuild--0", "passed": true, "checks": "markers"}
+{"trial": "no-op--xcodebuild--1", "passed": true, "checks": "markers"}
+{"trial": "no-op--struo--1", "passed": true, "checks": "markers"}
+{"trial": "leaf-edit--xcodebuild--1", "passed": true, "checks": "markers"}
+{"trial": "leaf-edit--struo--1", "passed": true, "checks": "markers"}
+{"trial": "no-op--struo--2", "passed": true, "checks": "markers"}
+{"trial": "no-op--xcodebuild--2", "passed": true, "checks": "markers"}
+{"trial": "leaf-edit--struo--2", "passed": true, "checks": "markers"}
+{"trial": "leaf-edit--xcodebuild--2", "passed": true, "checks": "markers"}
+{"trial": "no-op--xcodebuild--3", "passed": true, "checks": "markers"}
+{"trial": "no-op--struo--3", "passed": true, "checks": "markers"}
+{"trial": "leaf-edit--xcodebuild--3", "passed": true, "checks": "markers"}
+{"trial": "leaf-edit--struo--3", "passed": true, "checks": "markers"}
+{"trial": "no-op--struo--4", "passed": true, "checks": "markers"}
+{"trial": "no-op--xcodebuild--4", "passed": true, "checks": "markers"}
+{"trial": "leaf-edit--struo--4", "passed": true, "checks": "markers"}
+{"trial": "leaf-edit--xcodebuild--4", "passed": true, "checks": "markers"}
+{"trial": "no-op--xcodebuild--5", "passed": true, "checks": "markers"}
+{"trial": "no-op--struo--5", "passed": true, "checks": "markers"}
+{"trial": "leaf-edit--xcodebuild--5", "passed": true, "checks": "markers"}
+{"trial": "leaf-edit--struo--5", "passed": true, "checks": "markers"}
+{"trial": "core-edit--xcodebuild--1", "passed": true, "checks": "markers"}
+{"trial": "core-edit--struo--1", "passed": true, "checks": "markers"}
+{"trial": "core-edit--struo--2", "passed": true, "checks": "markers"}
+{"trial": "core-edit--xcodebuild--2", "passed": true, "checks": "markers"}
+{"trial": "core-edit--xcodebuild--3", "passed": true, "checks": "markers"}
+{"trial": "core-edit--struo--3", "passed": true, "checks": "markers"}
+{"trial": "core-edit--struo--4", "passed": true, "checks": "markers"}
+{"trial": "core-edit--xcodebuild--4", "passed": true, "checks": "markers"}
+{"trial": "core-edit--xcodebuild--5", "passed": true, "checks": "markers"}
+{"trial": "core-edit--struo--5", "passed": true, "checks": "markers"}
+{"trial": "revert--struo--0", "passed": true, "checks": "markers"}
+{"trial": "revert--xcodebuild--0", "passed": true, "checks": "markers"}

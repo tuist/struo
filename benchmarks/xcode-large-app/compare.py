@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 import argparse
+from dataclasses import asdict
 from datetime import datetime, timezone
 import hashlib
 import json
@@ -15,8 +16,9 @@ import subprocess
 import tempfile
 import time
 
-from generate import (APP, CORE_EDIT, EXTENSIONS, LEAF_EDIT, TESTS, TIERS, core_source,
-                      generate, leaf_source, marker, modules, write)
+from generate import (APP, ATTACHED_LIBRARY, CORE_EDIT, EXTENSIONS, LEAF_EDIT, TESTS, TIERS, add_shape_arguments,
+                      core_source, generate, leaf_source, marker, modules, objc_classes, prebuilt_names,
+                      shape_arguments, write)
 
 
 TOOLS = ("xcodebuild", "struo")
@@ -69,7 +71,29 @@ def check_simulator_binary(binary):
     require(re.search(r"\bplatform\s+IOSSIMULATOR\b", info), f"Wrong SDK: {binary}")
 
 
-def validate(app, labels, cold, leaf_revision, core_revision):
+def check_linked_libraries(app, shapes):
+    executable = app / APP
+    loads = capture("/usr/bin/otool", "-L", executable).splitlines()[1:]
+    linked = {line.strip().split(" (compatibility version ", 1)[0] for line in loads}
+    if shapes.attached_library:
+        library = f"/usr/lib/lib{ATTACHED_LIBRARY}.dylib"
+        require(library in linked, f"Missing linked library: {library}")
+    if shapes.prebuilt_frameworks:
+        commands = capture("/usr/bin/otool", "-l", executable)
+        require(re.search(r"\bcmd LC_RPATH\s+cmdsize \d+\s+path @(?:executable|loader)_path/Frameworks \(", commands),
+                "Missing app framework runpath")
+    for name in prebuilt_names(shapes.prebuilt_frameworks):
+        relative = f"{name}.framework/{name}"
+        binary = app / "Frameworks" / relative
+        require(binary.is_file() and binary.stat().st_size > 0, f"Missing or empty prebuilt executable: {binary}")
+        check_simulator_binary(binary)
+        install_name = f"@rpath/{relative}"
+        require(install_name in linked, f"Missing linked prebuilt framework: {name}")
+        require(capture("/usr/bin/otool", "-D", binary).splitlines()[1:] == [install_name],
+                f"Wrong prebuilt install name: {binary}")
+
+
+def validate(app, labels, cold, leaf_revision, core_revision, shapes):
     require_marker(app / APP, "LEAF", leaf_revision)
     core = app / "Frameworks/Module000.framework/Module000"
     require_marker(core, "CORE", core_revision)
@@ -93,9 +117,12 @@ def validate(app, labels, cold, leaf_revision, core_revision):
             extension = plistlib.load(file)
         require(extension["CFBundleIdentifier"] == f"{app_id}.{name}", f"Wrong embedded bundle identifier: {name}")
         require(extension["NSExtension"]["NSExtensionPointIdentifier"] == point, f"Wrong extension point: {name}")
-    require(re.search(r"\bname[ \t]+0x[0-9a-f]+(?:[ \t]+\S+)?[ \t]+BenchmarkBadge$", capture(
-        "/usr/bin/otool", "-ov", app / APP), re.MULTILINE),
-            "Missing Objective-C class")
+    declarations = capture("/usr/bin/otool", "-ov", app / APP)
+    declared = set(re.findall(r"\bname[ \t]+0x[0-9a-f]+(?:[ \t]+\S+)?[ \t]+(\w+)$", declarations, re.MULTILINE))
+    for name in ["BenchmarkBadge", *objc_classes(shapes.objc_sources)]:
+        require(name in declared, f"Missing Objective-C class: {name}")
+    if shapes.prebuilt_frameworks or shapes.attached_library:
+        check_linked_libraries(app, shapes)
 
 
 class Comparison:
@@ -122,7 +149,7 @@ class Comparison:
         self.revisions = {"leaf": 0, "core": 0}
 
     def prepare(self):
-        generate(self.roots["xcodebuild"], self.args.tier)
+        generate(self.roots["xcodebuild"], self.args.tier, self.args.shapes, env=self.env)
         shutil.copytree(self.roots["xcodebuild"], self.roots["struo"])
         env = self.env
         dump(self.args.output / "meta.json", {
@@ -141,6 +168,7 @@ class Comparison:
                      "logical_cpus": os.cpu_count(), "memory_bytes": int(capture("/usr/sbin/sysctl", "-n", "hw.memsize"))},
             "python": platform.python_version(),
             "tier": self.args.tier, "framework_count": TIERS[self.args.tier], "warm_pairs": self.args.pairs,
+            "shapes": asdict(self.args.shapes),
             "cold_pairs": 1, "timeout_s_per_build": self.args.timeout,
             "commands": {tool: self.redact(command) for tool, command in self.commands.items()},
             "edits": {"leaf": str(LEAF_EDIT), "core": str(CORE_EDIT)},
@@ -211,9 +239,18 @@ class Comparison:
             cold = scenario == "cold"
             if cold:
                 check_simulator_binary(tests / TESTS)
+            shapes = self.args.shapes
             validate(app, modules(TIERS[self.args.tier]), cold,
-                     leaf_revision=self.revisions["leaf"], core_revision=self.revisions["core"])
-            checks = "app and test products, architecture, simulator SDK, resources and markers" if cold else "markers"
+                     leaf_revision=self.revisions["leaf"], core_revision=self.revisions["core"], shapes=shapes)
+            checks = "markers"
+            if cold:
+                checks += ", app and test products, architecture, simulator SDK, resources and Objective-C classes"
+                if shapes.projects > 1:
+                    checks += f", source frameworks from all {shapes.projects} projects"
+                if shapes.prebuilt_frameworks:
+                    checks += ", embedded and linked prebuilt simulator frameworks"
+                if shapes.attached_library:
+                    checks += ", linked system library"
         except (OSError, ValueError, subprocess.SubprocessError) as error:
             append(self.args.output / "validation.jsonl", {"trial": label, "passed": False, "error": str(error)})
             raise
@@ -304,6 +341,7 @@ def main():
     parser.add_argument("--struo-revision", help="full source revision used to build the executable")
     parser.add_argument("--struo-origin", help="release asset URL or exact local build command")
     parser.add_argument("--tier", choices=TIERS, default="large")
+    add_shape_arguments(parser)
     parser.add_argument("--pairs", type=int, default=3, help="warm pairs per scenario (default: 3)")
     parser.add_argument("--timeout", type=int, default=600, help="timeout in seconds per build (default: 600)")
     parser.add_argument("--summarize", action="store_true", help="recompute the summary from a completed run")
@@ -312,8 +350,9 @@ def main():
     if args.summarize:
         summarize(args.output)
         return
+    args.shapes = shape_arguments(parser, args)
     if platform.system() != "Darwin":
-        parser.error("comparison needs macOS and Xcode; generate.py is portable")
+        parser.error("comparison needs macOS and Xcode; generation without prebuilt frameworks is portable")
     if not args.struo_binary or not os.access(args.struo_binary, os.X_OK):
         parser.error("supply an executable --struo-binary")
     if not re.fullmatch("[0-9a-f]{40}", args.struo_revision or "") or not args.struo_origin:
