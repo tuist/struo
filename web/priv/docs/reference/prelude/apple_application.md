@@ -181,6 +181,10 @@ iOS and in `Contents/Resources` on macOS.
 Interface files and managed object models are compiled before each resource
 bundle and the outer application are signed.
 
+On macOS, dependency providers that require XCTest or Swift Testing retain the
+selected platform's Developer search paths in application compilation, separate
+module emission, and linking. Unrelated dependencies do not add testing paths.
+
 ## Providers
 
 The target emits `apple_application` and `apple_bundle`. Hosted test bundles

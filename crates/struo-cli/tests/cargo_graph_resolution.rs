@@ -79,6 +79,7 @@ impl Registry {
                         let hold = hold.clone();
                         let compiled = compiled.clone();
                         workers.push(std::thread::spawn(move || {
+                        stream.set_nonblocking(false).unwrap();
                         stream
                             .set_read_timeout(Some(std::time::Duration::from_secs(2)))
                             .unwrap();

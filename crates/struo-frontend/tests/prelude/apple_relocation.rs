@@ -458,6 +458,111 @@ result = repr([local, remote, explicit, device])
     );
 }
 
+#[test]
+fn framework_consumers_preserve_transitive_testing_search_paths() {
+    for (xctest, testing) in [(false, false), (true, false), (false, true), (true, true)] {
+        for mixed in [false, true] {
+            let workspace = TempDir::new().unwrap();
+            for (path, contents) in [
+                ("Seed.swift", "public func value() {}"),
+                ("Facade.swift", "import Seed"),
+                ("Facade.c", "int value(void) { return 1; }"),
+                ("Top.swift", "import Facade"),
+                ("Consumer.swift", "import Top"),
+            ] {
+                std::fs::write(workspace.path().join(path), contents).unwrap();
+            }
+            let source = format!(
+                r#"{}
+def host_arch():
+    return "arm64"
+def host_which(name):
+    return "/usr/bin/" + name
+def host_command(argv, env = None, merge_stderr = None):
+    if "--find" in argv:
+        return "/tools/" + argv[-1]
+    if "--version" in argv:
+        return "Swift version 6.0"
+    if "-print-resource-dir" in argv:
+        return "/tools/resource"
+    fail("unexpected host command: " + str(argv))
+def context(name, srcs, deps, attrs = {{}}):
+    settings = {{"platform": "ios", "xcode_developer_dir": "/opt/Xcode/Developer"}}
+    settings.update(attrs)
+    return {{
+        "label": {{"package": "", "name": name, "id": name}}, "attr": settings,
+        "deps": deps, "srcs": srcs, "build_dir": ".struo/out/" + name, "capability": "build",
+    }}
+seed = _apple_library_impl(context("Seed", ["Seed.swift"], [], {{"xctest_support": {}, "swift_testing": {}}}))
+facade = _apple_framework_impl(context("Facade", {}, [seed]))
+top = _apple_framework_impl(context("Top", ["Top.swift"], [facade]))
+result = repr(_apple_library_impl(context("Consumer", ["Consumer.swift"], [top])))
+_apple_application_impl(context("App", ["Consumer.swift"], [top], {{"bundle_id": "dev.struo.app", "enable_testing": True}}))
+_apple_application_impl(context("Native", ["Consumer.swift", "Facade.c"], [top], {{
+    "bundle_id": "dev.struo.native", "_xcode_batch_swift_framework": True, "swift_flags": ["-enable-batch-mode"],
+}}))
+"#,
+                macos_prelude_source(),
+                if xctest { "True" } else { "False" },
+                if testing { "True" } else { "False" },
+                if mixed {
+                    r#"["Facade.swift", "Facade.c"]"#
+                } else {
+                    r#"["Facade.swift"]"#
+                },
+            );
+            let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
+                eval_prelude_source_to_repr(source)
+            });
+            result.unwrap();
+            let mut identifiers = vec![
+                if mixed {
+                    "swift_module_compile_Facade"
+                } else {
+                    "apple_framework_compile_Facade"
+                },
+                "apple_framework_compile_Top",
+                "swift_module_compile_Consumer",
+                "apple_application_compile_App",
+                "apple_application_module_App",
+                "apple_application_compile_Native",
+                "apple_application_module_Native",
+                "apple_application_link_Native",
+            ];
+            if mixed {
+                identifiers.push("apple_framework_link_Facade");
+            }
+            for identifier in identifiers {
+                let action = action_by_identifier(&store, identifier);
+                let library_search = if identifier.contains("_link_") {
+                    "-L"
+                } else {
+                    "-I"
+                };
+                for (flag, suffix) in [
+                    ("-F", "/Developer/Library/Frameworks"),
+                    (library_search, "/Developer/usr/lib"),
+                ] {
+                    let expected =
+                        if flag == "-I" && identifier.starts_with("swift_module_compile_") {
+                            xctest
+                        } else {
+                            xctest || testing
+                        };
+                    assert_eq!(
+                        action
+                            .argv
+                            .windows(2)
+                            .any(|args| args[0] == flag && args[1].ends_with(suffix)),
+                        expected,
+                        "{identifier}: XCTest={xctest}, Testing={testing}, mixed={mixed}, {flag}",
+                    );
+                }
+            }
+        }
+    }
+}
+
 fn analyze_framework_consumers(workspace: &TempDir) -> AnalysisStore {
     for (path, contents) in [
         ("Seed.swift", "public func seed() -> Int { 1 }\n"),

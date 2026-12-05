@@ -4875,7 +4875,7 @@ def _apple_mixed_framework_impl(ctx):
         if search_dir and search_dir not in framework_search_dirs:
             framework_search_dirs.append(search_dir)
             link_argv.extend(["-F", search_dir])
-    if attrs.get("xctest_support") or "XCTest" in (library.get("transitive_sdk_frameworks") or []):
+    if library.get("xctest_support") or library.get("swift_testing") or "XCTest" in (library.get("transitive_sdk_frameworks") or []):
         if xcode_developer_dir:
             testing_platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
         else:
@@ -5071,6 +5071,8 @@ def _apple_mixed_framework_impl(ctx):
     transitive_swiftmodule_dirs = dep_swiftmodule_dirs
     return {
         "label_id": ctx["label"]["id"],
+        "swift_testing": library.get("swift_testing") or False,
+        "xctest_support": library.get("xctest_support") or False,
         "framework_path": framework_path,
         "framework_module_name": module_name,
         "_xcode_clang_interface": _apple_xcode_framework_clang_interface(framework_path, modulemap, framework_files) if attrs.get("_xcode_provides_product_modulemap") else None,
@@ -5419,8 +5421,8 @@ def _apple_framework_impl(ctx):
                 _diagnostic_fail("invalid_attr", attribute, "Swift header output flags and response files can override the framework's managed header", "Pass flags directly and use swift_objc_header_name to name or omit the public header")
 
     enable_testing = attrs.get("enable_testing") or False
-    swift_testing = attrs.get("swift_testing") or False
-    xctest_support = attrs.get("xctest_support") or False
+    swift_testing = attrs.get("swift_testing") or any([dep.get("swift_testing") for dep in deps])
+    xctest_support = attrs.get("xctest_support") or any([dep.get("xctest_support") for dep in deps])
     testing_framework_dir = ""
     testing_usr_lib_dir = ""
     if swift_testing or xctest_support:
@@ -5659,6 +5661,8 @@ def _apple_framework_impl(ctx):
     return {
         "label_id": ctx["label"]["id"],
         "action_completion_outputs": early_outputs,
+        "swift_testing": swift_testing,
+        "xctest_support": xctest_support,
         "framework_path": ctx["build_dir"] + "/" + framework_dir,
         "framework_module_name": module_name,
         "_xcode_clang_interface": _apple_xcode_framework_clang_interface(own_framework_bundle["path"], modulemap, framework_files) if attrs.get("_xcode_provides_product_modulemap") else None,
@@ -6702,6 +6706,17 @@ def _apple_application_impl(ctx):
     compile_swiftmodule_inputs = _apple_collect_swiftmodule_inputs(deps)
     alwayslink_archives = _apple_collect_alwayslink_archives(deps)
     runtime_framework_bundles = _apple_collect_runtime_framework_bundles(deps)
+    testing_link_flags = []
+    if any([dep.get("swift_testing") or dep.get("xctest_support") for dep in deps]):
+        if xcode_developer_dir:
+            testing_platform_path = _developer_platform_path(xcode_developer_dir, compiler["sdk_name"])
+        else:
+            testing_platform_path = host_command([host_which("xcrun"), "--sdk", compiler["sdk_name"], "--show-sdk-platform-path"], env = compiler["env"]).strip()
+        testing_framework_dir = testing_platform_path + "/Developer/Library/Frameworks"
+        testing_usr_lib_dir = testing_platform_path + "/Developer/usr/lib"
+        framework_search_dirs = _unique(framework_search_dirs + [testing_framework_dir])
+        compile_swiftmodule_dirs = _unique(compile_swiftmodule_dirs + [testing_usr_lib_dir])
+        testing_link_flags = ["-L", testing_usr_lib_dir, "-Xlinker", "-rpath", "-Xlinker", testing_framework_dir, "-Xlinker", "-rpath", "-Xlinker", testing_usr_lib_dir]
     has_main_source = False
     for src in swift_srcs:
         if _basename(src) == "main.swift":
@@ -6757,7 +6772,7 @@ def _apple_application_impl(ctx):
             swift_framework_flags.extend(["-framework", fw])
     for fw in weak_sdk_frameworks:
         _apple_append_weak_framework(swift_framework_flags, fw)
-    link_flags = ["-l" + dy for dy in sdk_dylibs_attr + [dy for dy in dep_sdk_dylibs if dy not in sdk_dylibs_attr]] + _apple_unique_linkopts(linkopts + dep_linkopts)
+    link_flags = ["-l" + dy for dy in sdk_dylibs_attr + [dy for dy in dep_sdk_dylibs if dy not in sdk_dylibs_attr]] + _apple_unique_linkopts(linkopts + dep_linkopts + testing_link_flags)
     response_inputs = []
     if native_swift:
         link_flags, response_inputs = _apple_xcode_linker_response(link_flags)

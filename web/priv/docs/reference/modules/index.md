@@ -339,6 +339,14 @@ can omit a redundant `-framework` option when the first framework search
 directory names the exact archive already supplied by a typed dependency.
 If another linker option can change the lookup, Struo leaves the flags intact.
 
+The `apple_framework` provider preserves `swift_testing` and `xctest_support`
+requirements from its own attributes and dependency providers, for both Swift-only
+and mixed-language frameworks. Consumers use these booleans to retain the selected
+platform's Developer search paths when importing a module that requires Testing
+or XCTest, including through a Swift package or another framework.
+Applications also retain these paths in compilation, separate module emission,
+and linking when a dependency provider requires either testing module.
+
 Imported dynamic frameworks may carry the resolver-owned
 `_xcode_linker_response` map of string lists. It preserves ordered `flags`,
 `prefix` and `suffix` options, with a single `working_directory` entry naming

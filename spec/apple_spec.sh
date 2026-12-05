@@ -1140,7 +1140,7 @@ grep "simctl create\|simctl spawn" "$2/xcrun.log"' sh "$STRUO_BIN" "$WORKSPACE"
   ui_test_toolchain_unavailable() {
     apple_toolchain_unavailable ||
       ! xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1 ||
-      ! xcodebuild -version | awk 'NR == 1 { split($2, v, "."); exit !(v[1] > 26 || (v[1] == 26 && v[2] >= 4)) }'
+      ! xcodebuild -version | awk 'NR == 1 { split($2, v, "."); unsupported = !(v[1] > 26 || (v[1] == 26 && v[2] >= 4)) } END { exit unsupported }'
   }
 
   build_ui_test_runner() {
