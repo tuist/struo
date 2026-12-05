@@ -1,8 +1,15 @@
 #!/usr/bin/env python3
 import argparse
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import ExitStack
+from dataclasses import dataclass
 import json
 from pathlib import Path
+import platform
 import plistlib
+import shutil
+import subprocess
+import tempfile
 import xml.etree.ElementTree as ET
 
 
@@ -14,6 +21,46 @@ EXTENSIONS = ("ShareExtension", "NotificationExtension")
 LEAF_EDIT = Path(f"{APP}/Caption.swift")
 CORE_EDIT = Path("Module000/Value.swift")
 MARKER = "BENCHMARK_{kind}_{revision:04d}"
+SIMULATOR_MINIMUM = "17.0"
+ATTACHED_LIBRARY = "compression"
+
+
+@dataclass(frozen=True)
+class Shapes:
+    prebuilt_frameworks: int = 0
+    external_prebuilts: bool = False
+    projects: int = 1
+    objc_sources: int = 0
+    attached_library: bool = False
+
+
+def positive_count(value):
+    count = int(value)
+    if count < 1:
+        raise argparse.ArgumentTypeError("count must be positive")
+    return count
+
+
+def add_shape_arguments(parser):
+    parser.add_argument("--prebuilt-frameworks", type=positive_count, default=0,
+                        help="compile N local Swift XCFrameworks before building the workspace", metavar="N")
+    parser.add_argument("--external-prebuilts", action="store_true",
+                        help="reference generated XCFrameworks by absolute path outside the workspace")
+    parser.add_argument("--projects", type=positive_count, default=1,
+                        help="spread source frameworks across N projects in one workspace", metavar="N")
+    parser.add_argument("--objc-sources", type=positive_count, default=0,
+                        help="add N Objective-C files of uneven compile cost to the app", metavar="N")
+    parser.add_argument("--attached-library", action="store_true",
+                        help="link an attached -lNAME operand in the app target")
+
+
+def shape_arguments(parser, args):
+    if args.external_prebuilts and not args.prebuilt_frameworks:
+        parser.error("--external-prebuilts requires --prebuilt-frameworks")
+    if args.projects > TIERS[args.tier]:
+        parser.error(f"--projects cannot exceed the {TIERS[args.tier]} source frameworks in the {args.tier} tier")
+    return Shapes(args.prebuilt_frameworks, args.external_prebuilts, args.projects, args.objc_sources,
+                  args.attached_library)
 
 
 def marker(kind, revision):
@@ -22,6 +69,14 @@ def marker(kind, revision):
 
 def modules(count):
     return [f"Module{i:03d}" for i in range(count)]
+
+
+def prebuilt_names(count):
+    return [f"BinaryModule{i:03d}" for i in range(count)]
+
+
+def objc_classes(count):
+    return [f"BenchmarkTile{i:03d}" for i in range(count)]
 
 
 def write(path, text):
@@ -35,15 +90,21 @@ def write_plist(path, value):
 
 
 class Project:
-    def __init__(self):
+    def __init__(self, name, namespace, owners):
+        self.name = name
+        self.namespace = namespace
+        self.owners = owners
         self.objects = {}
         self.sources = []
         self.products = {}
         self.targets = {}
+        self.binaries = {}
+        self.project_refs = {}
+        self.remote_products = {}
         self.project = self.add("PBXProject")
 
     def add(self, isa, **fields):
-        identifier = f"{len(self.objects) + 1:024X}"
+        identifier = f"{self.namespace:04X}{len(self.objects) + 1:020X}"
         self.objects[identifier] = {"isa": isa, **fields}
         return identifier
 
@@ -51,8 +112,8 @@ class Project:
         return self.add("XCConfigurationList", defaultConfigurationIsVisible="0", defaultConfigurationName="Debug",
                         buildConfigurations=[self.add("XCBuildConfiguration", name="Debug", buildSettings=settings)])
 
-    def file(self, path, file_type):
-        ref = self.add("PBXFileReference", path=str(path), lastKnownFileType=file_type, sourceTree="<group>")
+    def file(self, path, file_type, *, source_tree="<group>"):
+        ref = self.add("PBXFileReference", path=str(path), lastKnownFileType=file_type, sourceTree=source_tree)
         self.sources.append(ref)
         return ref
 
@@ -60,17 +121,49 @@ class Project:
         return self.add(f"PBX{phase}BuildPhase", buildActionMask="2147483647", runOnlyForDeploymentPostprocessing="0",
                         files=[self.add("PBXBuildFile", fileRef=ref, **settings) for ref, settings in refs], **fields)
 
+    def project_reference(self, remote):
+        if remote not in self.project_refs:
+            file = self.file(f"{remote.name}.xcodeproj", "wrapper.pb-project")
+            group = self.add("PBXGroup", name="Products", sourceTree="<group>", children=[])
+            self.project_refs[remote] = {"ProjectRef": file, "ProductGroup": group}
+        return self.project_refs[remote]
+
+    def product(self, name):
+        if name in self.products:
+            return self.products[name]
+        if name in self.binaries:
+            return self.binaries[name]
+        if name not in self.remote_products:
+            remote = self.owners[name]
+            reference = self.project_reference(remote)
+            remote_product = remote.products[name]
+            product = remote.objects[remote_product]
+            proxy = self.add("PBXContainerItemProxy", containerPortal=reference["ProjectRef"], proxyType="2",
+                             remoteGlobalIDString=remote_product, remoteInfo=name)
+            ref = self.add("PBXReferenceProxy", fileType=product["explicitFileType"], path=product["path"],
+                           remoteRef=proxy, sourceTree="BUILT_PRODUCTS_DIR")
+            self.objects[reference["ProductGroup"]]["children"].append(ref)
+            self.remote_products[name] = ref
+        return self.remote_products[name]
+
     def dependency(self, name):
-        target = self.targets[name]
-        proxy = self.add("PBXContainerItemProxy", containerPortal=self.project, proxyType="1",
+        remote = self.owners[name]
+        target = remote.targets[name]
+        portal = self.project if remote is self else self.project_reference(remote)["ProjectRef"]
+        proxy = self.add("PBXContainerItemProxy", containerPortal=portal, proxyType="1",
                          remoteGlobalIDString=target, remoteInfo=name)
-        return self.add("PBXTargetDependency", target=target, targetProxy=proxy)
+        if remote is self:
+            return self.add("PBXTargetDependency", target=target, targetProxy=proxy)
+        return self.add("PBXTargetDependency", name=name, targetProxy=proxy)
 
     def target(self, name, kind, extension, file_type, *, sources, resources=(), dependencies=(),
-               links=(), embedded_frameworks=(), embedded_extensions=(), **settings):
-        phases = [self.phase("Sources", [(s, {}) for s in sources])]
+               links=(), embedded_frameworks=(), embedded_extensions=(), source_flags=None, **settings):
+        phases = [self.phase("Sources", [
+            (source, {"settings": {"COMPILER_FLAGS": source_flags[source]}} if source_flags and source in source_flags else {})
+            for source in sources
+        ])]
         if links:
-            phases.append(self.phase("Frameworks", [(self.products[link], {}) for link in links]))
+            phases.append(self.phase("Frameworks", [(self.product(link), {}) for link in links]))
         if resources:
             phases.append(self.phase("Resources", [(r, {}) for r in resources]))
         for products, destination, title in (
@@ -78,7 +171,7 @@ class Project:
         ):
             if products:
                 phases.append(self.phase("CopyFiles", [
-                    (self.products[product], {"settings": {"ATTRIBUTES": ["CodeSignOnCopy", "RemoveHeadersOnCopy"]}})
+                    (self.product(product), {"settings": {"ATTRIBUTES": ["CodeSignOnCopy", "RemoveHeadersOnCopy"]}})
                     for product in products
                 ], dstPath="", dstSubfolderSpec=destination, name=title))
         self.products[name] = self.add("PBXFileReference", explicitFileType=file_type,
@@ -92,6 +185,7 @@ class Project:
                 PRODUCT_NAME="$(TARGET_NAME)", PRODUCT_BUNDLE_IDENTIFIER=f"org.example.benchmark.{bundle_name}",
                 GENERATE_INFOPLIST_FILE="YES", MARKETING_VERSION="1.0", CURRENT_PROJECT_VERSION="1", **settings),
         )
+        self.owners[name] = self
 
     def save(self, root):
         products = self.add("PBXGroup", name="Products", sourceTree="<group>", children=list(self.products.values()))
@@ -100,18 +194,24 @@ class Project:
             mainGroup=main, productRefGroup=products, compatibilityVersion="Xcode 14.0", projectDirPath="", projectRoot="",
             developmentRegion="en", knownRegions=["en", "Base"], targets=list(self.targets.values()),
             buildConfigurationList=self.configuration(
-                SDKROOT="iphonesimulator", SUPPORTED_PLATFORMS="iphonesimulator", IPHONEOS_DEPLOYMENT_TARGET="17.0",
+                SDKROOT="iphonesimulator", SUPPORTED_PLATFORMS="iphonesimulator",
+                IPHONEOS_DEPLOYMENT_TARGET=SIMULATOR_MINIMUM,
                 TARGETED_DEVICE_FAMILY="1,2", ONLY_ACTIVE_ARCH="YES", ARCHS="$(NATIVE_ARCH_ACTUAL)",
                 CODE_SIGN_IDENTITY="-", SWIFT_VERSION="5.0", SWIFT_OPTIMIZATION_LEVEL="-Onone",
                 GCC_OPTIMIZATION_LEVEL="0", CLANG_ENABLE_MODULES="YES", CLANG_ENABLE_OBJC_ARC="YES",
                 DEBUG_INFORMATION_FORMAT="dwarf", ENABLE_DEBUG_DYLIB="NO", COMPILATION_CACHE_ENABLE_CACHING="NO",
             ),
         )
-        write_plist(root / f"{APP}.xcodeproj/project.pbxproj", {
+        if self.project_refs:
+            self.objects[self.project]["projectReferences"] = list(self.project_refs.values())
+        write_plist(root / f"{self.name}.xcodeproj/project.pbxproj", {
             "archiveVersion": "1", "classes": {}, "objectVersion": "56", "objects": self.objects, "rootObject": self.project,
         })
+
+    def save_workspace(self, root, projects):
         workspace = ET.Element("Workspace", version="1.0")
-        ET.SubElement(workspace, "FileRef", location=f"group:{APP}.xcodeproj")
+        for project in projects:
+            ET.SubElement(workspace, "FileRef", location=f"group:{project.name}.xcodeproj")
         write_xml(root / f"{APP}.xcworkspace/contents.xcworkspacedata", workspace)
         scheme = ET.Element("Scheme", version="1.7")
         build = ET.SubElement(scheme, "BuildAction", parallelizeBuildables="YES", buildImplicitDependencies="NO")
@@ -202,9 +302,72 @@ def add_extensions(root, project):
                        APPLICATION_EXTENSION_API_ONLY="YES", SKIP_INSTALL="YES")
 
 
-def add_app(root, project, names):
+def add_prebuilts(root, project, count, path, env):
+    slices = [(f"{platform.machine()}-apple-ios{SIMULATOR_MINIMUM}-simulator", "iphonesimulator", "iPhoneSimulator"),
+              (f"arm64-apple-ios{SIMULATOR_MINIMUM}", "iphoneos", "iPhoneOS")]
+    sdks = {sdk: subprocess.check_output(
+        ["/usr/bin/xcrun", "--sdk", sdk, "--show-sdk-path"], text=True, env=env).strip() for _, sdk, _ in slices}
+    swiftc = subprocess.check_output(["/usr/bin/xcrun", "--find", "swiftc"], text=True, env=env).strip()
+
+    def build(item):
+        index, name = item
+        bundle = path / f"{name}.xcframework"
+        with tempfile.TemporaryDirectory(prefix="benchmark-binary-") as directory:
+            source = Path(directory) / "Value.swift"
+            write(source, f"public func value() -> Int {{ {index + 1} }}\n")
+            frameworks = []
+            for target, sdk, sdk_name in slices:
+                framework = Path(directory) / sdk / f"{name}.framework"
+                module = framework / "Modules" / f"{name}.swiftmodule"
+                module.mkdir(parents=True)
+                module_platform = target.replace(SIMULATOR_MINIMUM, "")
+                subprocess.run([
+                    swiftc, "-target", target, "-sdk", sdks[sdk],
+                    "-module-name", name, "-emit-library", "-o", framework / name,
+                    "-emit-module", "-emit-module-path", module / f"{module_platform}.swiftmodule",
+                    "-Xlinker", "-install_name", "-Xlinker", f"@rpath/{name}.framework/{name}", source,
+                ], check=True, stdin=subprocess.DEVNULL, env=env)
+                write_plist(framework / "Info.plist", {
+                    "CFBundleExecutable": name, "CFBundleIdentifier": f"org.example.benchmark.{name}",
+                    "CFBundleInfoDictionaryVersion": "6.0", "CFBundleName": name, "CFBundlePackageType": "FMWK",
+                    "CFBundleShortVersionString": "1.0", "CFBundleVersion": "1",
+                    "CFBundleSupportedPlatforms": [sdk_name], "MinimumOSVersion": SIMULATOR_MINIMUM,
+                })
+                frameworks.extend(["-framework", framework])
+            subprocess.run(["/usr/bin/xcodebuild", "-create-xcframework", "-allow-internal-distribution",
+                            *frameworks, "-output", root / bundle], check=True, stdin=subprocess.DEVNULL, env=env)
+        return name, bundle
+
+    with ThreadPoolExecutor(max_workers=min(4, count)) as workers:
+        for name, bundle in workers.map(build, enumerate(prebuilt_names(count))):
+            project.binaries[name] = project.file(bundle, "wrapper.xcframework",
+                                                 source_tree="<absolute>" if bundle.is_absolute() else "<group>")
+
+
+def add_objc_sources(root, project, count):
+    sources = []
+    for index, name in enumerate(objc_classes(count)):
+        path = Path(APP) / f"{name}.m"
+        steps = (5000 if index % 20 == 0 else 10000) if index % 10 == 0 else 1
+        body = "".join(f"    value = (value * 31u) ^ {step + 1}u;\n" for step in range(steps))
+        write(root / path, f"""#import <Foundation/Foundation.h>
+
+@interface {name} : NSObject
+@end
+
+@implementation {name}
++ (unsigned)mix:(unsigned)value {{
+{body}    return value;
+}}
+@end
+""")
+        sources.append(project.file(path, "sourcecode.c.objc"))
+    return sources
+
+
+def add_app(root, project, names, shapes):
     main = Path(APP) / "AppDelegate.swift"
-    used = [names[0], *names[9::10]]
+    used = [names[0], *names[9::10], *project.binaries]
     imports = "\n".join(f"import {name}" for name in used)
     terms = ", ".join(f"{name}.value()" for name in used)
     write(root / main, f"""import UIKit
@@ -232,13 +395,18 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {{
 """)
     write(root / LEAF_EDIT, leaf_source(0))
     objc = Path(APP) / "Badge.m"
-    write(root / objc, """#import <Foundation/Foundation.h>
-
+    library_import = "#include <compression.h>\n" if shapes.attached_library else ""
+    library_method = ("""+ (size_t)scratchSize {
+    return compression_encode_scratch_buffer_size(COMPRESSION_LZFSE);
+}
+""" if shapes.attached_library else "")
+    write(root / objc, f"""#import <Foundation/Foundation.h>
+{library_import}
 @interface BenchmarkBadge : NSObject
 @end
 
 @implementation BenchmarkBadge
-@end
+{library_method}@end
 """)
     text = Path(APP) / "Fixture.txt"
     write(root / text, "Generated application resource.\n")
@@ -250,12 +418,19 @@ final class AppDelegate: UIResponder, UIApplicationDelegate {{
             "red": "0.10", "green": "0.30", "blue": "0.75", "alpha": "1.00",
         }},
     }]}) + "\n")
+    sources = [project.file(path, kind) for path, kind in (
+        (main, "sourcecode.swift"), (LEAF_EDIT, "sourcecode.swift"), (objc, "sourcecode.c.objc"),
+    )]
+    # Keep the header's module from autolinking the library even if the build drops the authored -l flag.
+    source_flags = {sources[-1]: "-fno-autolink"} if shapes.attached_library else None
+    sources.extend(add_objc_sources(root, project, shapes.objc_sources))
+    products = [*names, *project.binaries]
+    settings = {"OTHER_LDFLAGS": ["$(inherited)", f"-l{ATTACHED_LIBRARY}"]} if shapes.attached_library else {}
     project.target(APP, "application", "app", "wrapper.application",
-                   sources=[project.file(path, kind) for path, kind in (
-                       (main, "sourcecode.swift"), (LEAF_EDIT, "sourcecode.swift"), (objc, "sourcecode.c.objc"),
-                   )], resources=[project.file(text, "text"), project.file(assets, "folder.assetcatalog")],
-                   dependencies=[*names, *EXTENSIONS], links=names, embedded_frameworks=names,
-                   embedded_extensions=EXTENSIONS, LD_RUNPATH_SEARCH_PATHS="$(inherited) @executable_path/Frameworks")
+                   sources=sources, resources=[project.file(text, "text"), project.file(assets, "folder.assetcatalog")],
+                   dependencies=[*names, *EXTENSIONS], links=products, embedded_frameworks=products,
+                   embedded_extensions=EXTENSIONS, LD_RUNPATH_SEARCH_PATHS="$(inherited) @executable_path/Frameworks",
+                   source_flags=source_flags, **settings)
 
 
 def add_tests(root, project):
@@ -272,24 +447,58 @@ final class FixtureTests: XCTestCase {
                    sources=[project.file(source, "sourcecode.swift")], SKIP_INSTALL="YES")
 
 
-def generate(root, tier):
-    root.mkdir(parents=True, exist_ok=False)
-    project = Project()
-    names = modules(TIERS[tier])
-    for index in range(len(names)):
-        add_framework(root, project, names, index)
-    add_extensions(root, project)
-    add_app(root, project, names)
-    add_tests(root, project)
-    project.save(root)
+def create_parents(path, rollback):
+    if path.is_dir():
+        return
+    create_parents(path.parent, rollback)
+    try:
+        path.mkdir()
+    except FileExistsError:
+        if not path.is_dir():
+            raise
+    else:
+        rollback.callback(path.rmdir)
+
+
+def generate(root, tier, shapes=Shapes(), *, env=None):
+    with ExitStack() as rollback:
+        create_parents(root.parent, rollback)
+        root.mkdir()
+        rollback.callback(shutil.rmtree, root)
+        owners = {}
+        projects = [Project(APP if index == 0 else f"LibraryProject{index:03d}", index, owners)
+                    for index in range(shapes.projects)]
+        app_project = projects[0]
+        # Put the app project last in dependency order, so project references remain acyclic.
+        framework_projects = [*projects[1:], app_project]
+        names = modules(TIERS[tier])
+        for index in range(len(names)):
+            project = framework_projects[index * len(framework_projects) // len(names)]
+            add_framework(root, project, names, index)
+        add_extensions(root, app_project)
+        if shapes.prebuilt_frameworks:
+            resolved = root.resolve()
+            path = resolved.with_name(f"{resolved.name}-prebuilts") if shapes.external_prebuilts else Path("Prebuilts")
+            output = resolved / path
+            output.mkdir()
+            if shapes.external_prebuilts:
+                rollback.callback(shutil.rmtree, output)
+            add_prebuilts(resolved, app_project, shapes.prebuilt_frameworks, path, env)
+        add_app(root, app_project, names, shapes)
+        add_tests(root, app_project)
+        for project in projects:
+            project.save(root)
+        app_project.save_workspace(root, projects)
+        rollback.pop_all()
 
 
 def main():
-    parser = argparse.ArgumentParser(description="Generate a dependency-free iOS benchmark workspace.")
+    parser = argparse.ArgumentParser(description="Generate an offline iOS benchmark workspace.")
     parser.add_argument("destination", type=Path, help="new directory for the generated workspace")
     parser.add_argument("--tier", choices=TIERS, default="large")
+    add_shape_arguments(parser)
     args = parser.parse_args()
-    generate(args.destination, args.tier)
+    generate(args.destination, args.tier, shape_arguments(parser, args))
 
 
 if __name__ == "__main__":

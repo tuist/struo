@@ -1,0 +1,74 @@
+{
+  "cold": {
+    "pairs": 1,
+    "xcodebuild_seconds": {
+      "median": 19.773285167,
+      "min": 19.773285167,
+      "max": 19.773285167
+    },
+    "struo_seconds": {
+      "median": 59.342954208,
+      "min": 59.342954208,
+      "max": 59.342954208
+    },
+    "paired_struo_over_xcode": {
+      "median": 3.001168177508437,
+      "min": 3.001168177508437,
+      "max": 3.001168177508437
+    }
+  },
+  "no-op": {
+    "pairs": 5,
+    "xcodebuild_seconds": {
+      "median": 2.141814916,
+      "min": 2.087190334,
+      "max": 2.306547875
+    },
+    "struo_seconds": {
+      "median": 9.522893042,
+      "min": 9.42724,
+      "max": 9.543476959
+    },
+    "paired_struo_over_xcode": {
+      "median": 4.414013452857119,
+      "min": 4.132652478327596,
+      "max": 4.556543920999575
+    }
+  },
+  "leaf-edit": {
+    "pairs": 5,
+    "xcodebuild_seconds": {
+      "median": 2.871773541,
+      "min": 2.853206125,
+      "max": 2.898512834
+    },
+    "struo_seconds": {
+      "median": 10.309011791,
+      "min": 10.283768959,
+      "max": 10.320702375
+    },
+    "paired_struo_over_xcode": {
+      "median": 3.5864161334300695,
+      "min": 3.5552049010940583,
+      "max": 3.6131325040527873
+    }
+  },
+  "core-edit": {
+    "pairs": 5,
+    "xcodebuild_seconds": {
+      "median": 2.616383708,
+      "min": 2.547774,
+      "max": 2.742460958
+    },
+    "struo_seconds": {
+      "median": 14.429974792,
+      "min": 14.341607542,
+      "max": 14.513923458
+    },
+    "paired_struo_over_xcode": {
+      "median": 5.547322211807628,
+      "min": 5.239984015845376,
+      "max": 5.629073670584597
+    }
+  }
+}
