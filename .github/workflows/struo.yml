@@ -121,7 +121,7 @@ jobs:
     runs-on: tuist-linux
     steps:
       - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           version: "2026.12.3"
           install_args: "rust node"
@@ -145,7 +145,7 @@ jobs:
     runs-on: tuist-linux
     steps:
       - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           # Pinned so the workflow does not follow `mise-action`'s
           # "latest" pointer into a release whose assets have not been
@@ -167,7 +167,7 @@ jobs:
     runs-on: tuist-linux-large
     steps:
       - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           # Pinned so the workflow does not follow `mise-action`'s
           # "latest" pointer into a release whose assets have not been
@@ -211,7 +211,7 @@ jobs:
         run: |
           key="$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.executable).encode()).hexdigest()[:12])' 2>/dev/null || echo none)"
           echo "MISE_CACHE_PYTHON=${key}" >> "$GITHUB_ENV"
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           # Pinned so the workflow does not follow `mise-action`'s
           # "latest" pointer into a release whose assets have not been
@@ -326,7 +326,7 @@ jobs:
         run: |
           key="$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.executable).encode()).hexdigest()[:12])' 2>/dev/null || echo none)"
           echo "MISE_CACHE_PYTHON=${key}" >> "$GITHUB_ENV"
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           # Pinned so the workflow does not follow `mise-action`'s
           # "latest" pointer into a release whose assets have not been
@@ -397,7 +397,7 @@ jobs:
         os: ${{ fromJSON(needs.changes.outputs.runners) }}
     steps:
       - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           version: "2026.12.3"
           install_args: "github:bazelbuild/bazelisk jq python@3.13.18"
@@ -453,7 +453,7 @@ jobs:
       id-token: write
     steps:
       - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           # Pinned so the workflow does not follow `mise-action`'s
           # "latest" pointer into a release whose assets have not been
@@ -550,7 +550,7 @@ jobs:
         run: |
           key="$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.executable).encode()).hexdigest()[:12])' 2>/dev/null || echo none)"
           echo "MISE_CACHE_PYTHON=${key}" >> "$GITHUB_ENV"
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           # Pinned so the workflow does not follow `mise-action`'s
           # "latest" pointer into a release whose assets have not been
@@ -658,7 +658,7 @@ jobs:
         run: |
           key="$(python3 -c 'import hashlib, os, sys; print(hashlib.sha256(os.path.realpath(sys.executable).encode()).hexdigest()[:12])' 2>/dev/null || echo none)"
           echo "MISE_CACHE_PYTHON=${key}" >> "$GITHUB_ENV"
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           version: "2026.12.3"
           experimental: true
@@ -729,7 +729,7 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@v7
-      - uses: jdx/mise-action@v4
+      - uses: jdx/mise-action@v5
         with:
           version: "2026.12.3"
           install_args: "shellspec"
