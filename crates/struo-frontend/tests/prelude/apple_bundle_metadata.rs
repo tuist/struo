@@ -409,22 +409,9 @@ fn testable_app_modules_allow_attribute_based_entry_points() {
     }
 }
 
-#[test]
-fn native_swift_framework_splits_small_batch_without_linking_during_compile() {
-    let workspace = TempDir::new().unwrap();
-    for i in 0..26 {
-        std::fs::write(workspace.path().join(format!("Part{i}.swift")), "").unwrap();
-    }
-    for (count, extra, linkopts, split, ast) in [
-        (7, "", "", false, false),
-        (8, r#", "-Xfrontend", "-g""#, "", true, false),
-        (25, r#", "-g""#, "", true, true),
-        (26, "", "", true, false),
-        (8, r#", "-Xfrontend", "-emit-tbd""#, "", false, false),
-        (8, "", r#", "Vendor/Library.tbd""#, false, false),
-    ] {
-        let source = format!(
-            r#"{}
+fn native_swift_framework_source(count: usize, extra: &str, linkopts: &str) -> String {
+    format!(
+        r#"{}
 {XCODE_HOST}
 result = repr(_apple_framework_impl({{
     "label": {{"package": "", "name": "Kit", "id": "Kit"}},
@@ -440,8 +427,25 @@ result = repr(_apple_framework_impl({{
     "build_dir": ".struo/out/Kit", "capability": "build",
 }})["action_completion_outputs"])
 "#,
-            macos_prelude_source(),
-        );
+        macos_prelude_source(),
+    )
+}
+
+#[test]
+fn native_swift_framework_splits_small_batch_without_linking_during_compile() {
+    let workspace = TempDir::new().unwrap();
+    for i in 0..26 {
+        std::fs::write(workspace.path().join(format!("Part{i}.swift")), "").unwrap();
+    }
+    for (count, extra, linkopts, split, ast) in [
+        (7, "", "", false, false),
+        (8, r#", "-Xfrontend", "-g""#, "", true, false),
+        (25, r#", "-g""#, "", true, true),
+        (26, "", "", true, false),
+        (8, r#", "-Xfrontend", "-emit-tbd""#, "", false, false),
+        (8, "", r#", "Vendor/Library.tbd""#, false, false),
+    ] {
+        let source = native_swift_framework_source(count, extra, linkopts);
         let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
             eval_prelude_source_to_repr(source)
         });
