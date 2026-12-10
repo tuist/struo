@@ -9,9 +9,67 @@ def _cargo_graph_input(ctx, name):
             return outputs[0]
     fail("missing declared Cargo producer `" + name + "`")
 
+def _cargo_registry_body(ctx, producer):
+    files = _cargo_graph_input(ctx, producer)["files"]
+    if "cached-index" in files:
+        return files["cached-index"]
+    return files["body"] if json_decode(files["response.json"])["status"] == "found" else None
+
+_CARGO_SPARSE_CRATES_IO = "https://index.crates.io/"
+_CARGO_SPARSE_CACHE_DIRS = ["index.crates.io-1949cf8c6b5b557f", "index.crates.io-6f17d22bba15001f"]
+
+def _cargo_cache_root():
+    if host_env("STRUO_CARGO_CACHE") != "1" or host_os() == "windows":
+        return ""
+    home = host_env("HOME")
+    cargo_home = host_env("CARGO_HOME") or (home + "/.cargo" if home else "")
+    return cargo_home.rstrip("/") + "/registry" if cargo_home.startswith("/") else ""
+
+def _cargo_cache_index(root, path, name, pins):
+    for cache in _CARGO_SPARSE_CACHE_DIRS:
+        file = root + "/index/" + cache + "/.cache/" + path
+        if not host_file_exists(file):
+            continue
+        text = host_file_read(file, optional = True, capture_errors = True)["value"]
+        if text == None or len(text) > 8 * 1024 * 1024 or not text.startswith("\x03\x02\x00\x00\x00"):
+            continue
+        # Cargo's sparse cache v3 stores a validator followed by NUL-delimited version/JSON pairs.
+        fields = text[5:].split("\x00", 131074)
+        if len(fields) % 2 != 0 or fields[-1] != "" or len(fields) >= 131074:
+            continue
+        rows = {}
+        for i in range(1, len(fields) - 1, 2):
+            version = fields[i]
+            if version not in pins:
+                continue
+            row = fields[i + 1]
+            entry = json_decode(row, capture_errors = True)["value"] if len(row) <= 16384 and "\n" not in row else None
+            if version in rows or type(entry) != "dict" or entry.get("vers") != version or entry.get("cksum") != pins[version]:
+                rows = {}
+                break
+            rows[version] = row
+        if len(rows) == len(pins):
+            body = "\n".join(rows.values())
+            if len(body) > 128 * 1024:
+                continue
+            packages = _cargo_registry_packages(body, _CARGO_CRATES_IO_SOURCES[0], name, max_work = 2000000, compact = True, versions = sorted(pins))
+            checksums = {package["version"]: package["checksum"] for package in _cargo_registry_candidates(packages)}
+            if checksums == pins:
+                return body
+    return None
+
 def _cargo_registry_metadata_impl(ctx):
     if ctx["attr"].get("directory") != None:
         return _cargo_directory_metadata_impl(ctx)
+    url = ctx["attr"]["url"]
+    cache = ctx["attr"].get("cache_root")
+    pins = ctx["attr"].get("cache_pins")
+    if cache and pins:
+        name = url.rsplit("/", 1)[-1]
+        body = _cargo_cache_index(cache, _cargo_graph_index_path(name), name, pins)
+        if body != None:
+            write_path(declare_output("cached-index"), body)
+            return {}
     options = {"git_revision": ctx["attr"]["git_revision"]} if ctx["attr"].get("git_revision") != None else {}
     if ctx["attr"].get("git_object_prefix", False):
         options["git_object_prefix"] = True
@@ -25,12 +83,12 @@ def _cargo_source_impl(ctx):
     if ctx["attr"].get("revision"):
         git_acquire(url = ctx["attr"]["url"], revision = ctx["attr"]["revision"], destination = output, submodules = "recursive")
     else:
-        download(urls = [ctx["attr"]["url"]], destination = output, integrity = {"sha256": ctx["attr"]["checksum"]}, extract = "tar.gz", strip_components = 1)
+        download(urls = ctx["attr"].get("cache_urls", []) + [ctx["attr"]["url"]], destination = output, integrity = {"sha256": ctx["attr"]["checksum"]}, extract = "tar.gz", strip_components = 1)
     return {"source_root": output, "materialize_before_dependent_analysis": True}
 
 cargo_registry_metadata = target_kind(
     docs = "Bounded registry metadata observation used by Cargo graph resolution.",
-    attrs = [attr("url", "string", required = True, configurable = False), attr("directory", "string", docs = "Workspace-relative Cargo directory source, instead of a registry URL.", configurable = False), attr("package_name", "string", docs = "Package name requested from a directory source.", configurable = False), attr("refresh", "string", default = "retained-v1", configurable = False), attr("git_revision", "string", docs = "Cargo-admissible historical Git expression, resolved to an exact commit before source acquisition.", configurable = False), attr("git_object_prefix", "bool", default = "false", docs = "Resolve a hexadecimal revision base as a unique object prefix without reference-name fallback.", configurable = False)],
+    attrs = [attr("url", "string", required = True, configurable = False), attr("directory", "string", docs = "Workspace-relative Cargo directory source, instead of a registry URL.", configurable = False), attr("package_name", "string", docs = "Package name requested from a directory source.", configurable = False), attr("refresh", "string", default = "retained-v1", configurable = False), attr("git_revision", "string", docs = "Cargo-admissible historical Git expression, resolved to an exact commit before source acquisition.", configurable = False), attr("git_object_prefix", "bool", default = "false", docs = "Resolve a hexadecimal revision base as a unique object prefix without reference-name fallback.", configurable = False), attr("cache_root", "string", configurable = False), attr("cache_pins", "map<string, string>", configurable = False)],
     providers = ["cargo_registry_metadata"],
     capabilities = [capability("build", [])],
     examples = [example("cargo-registry-package", name = "Cargo registry package graph", use_when = "Observe registry metadata and acquire a checksum-pinned crate before compiling its consumer.")],
@@ -39,7 +97,7 @@ cargo_registry_metadata = target_kind(
 
 cargo_source = target_kind(
     docs = "One Cargo source acquired by its native archive checksum or exact Git commit.",
-    attrs = [attr("url", "string", required = True, configurable = False), attr("checksum", "string", required = True, configurable = False), attr("directory", "string", docs = "Workspace-relative selected package directory to snapshot for deferred checksum validation.", configurable = False), attr("revision", "string", docs = "Exact Git commit instead of an archive checksum, including recursively pinned Git submodules.", configurable = False)],
+    attrs = [attr("url", "string", required = True, configurable = False), attr("checksum", "string", required = True, configurable = False), attr("directory", "string", docs = "Workspace-relative selected package directory to snapshot for deferred checksum validation.", configurable = False), attr("revision", "string", docs = "Exact Git commit instead of an archive checksum, including recursively pinned Git submodules.", configurable = False), attr("cache_urls", "list<string>", default = "[]", configurable = False)],
     providers = ["cargo_source"],
     capabilities = [capability("build", [])],
     examples = [example("cargo-registry-package", name = "Cargo registry package graph", use_when = "Acquire a checksum-pinned crate as an explicit compiler input.")],
@@ -157,14 +215,23 @@ def _cargo_graph_round(args):
     targets = []
     read = {}
     pending = []
+    cache_root = original.get("_cargo_cache_root")
+    cache_pins = {}
+    if cache_root and args.get("pinned") != None:
+        for package in args["locked"]:
+            if package["source"] in _CARGO_CRATES_IO_SOURCES and package["checksum"]:
+                cache_pins.setdefault(package["name"], {})[package["version"]] = package["checksum"]
     for key in sorted(requests):
         request = requests[key]
         name = _cargo_graph_name(original, ["index", request["source"], request["name"]])
         base = _cargo_graph_registry(original, request["source"])
         path = _cargo_graph_index_path(request["name"]) if request["name"] else "config.json"
-        targets.append({"name": name, "kind": "cargo_registry_metadata", "attrs": {"url": base + path, "refresh": _rust_attr(original, "metadata_refresh", "retained-v1")}})
-        read["./" + name] = ["body", "response.json"]
-        pending.append(dict(request, producer = name))
+        attrs = {"url": base + path, "refresh": _rust_attr(original, "metadata_refresh", "retained-v1")}
+        pins = cache_pins.get(request["name"])
+        cached = base == _CARGO_SPARSE_CRATES_IO and request["source"] in _CARGO_CRATES_IO_SOURCES and bool(pins)
+        targets.append({"name": name, "kind": "cargo_registry_metadata", "attrs": dict(attrs, cache_root = cache_root, cache_pins = pins) if cached else attrs})
+        read["./" + name] = ["body", "response.json", "cached-index"] if cached else ["body", "response.json"]
+        pending.append(dict(request, producer = name, uncached = attrs) if cached else dict(request, producer = name))
         seen[key] = True
     next_args = dict(args, pending = pending, round = args["round"] + 1)
     deferred = []
@@ -192,18 +259,23 @@ def _cargo_graph_source_target(ctx, registry, package):
         url = url.replace("{" + field + "}", value)
     if "{" in url or "}" in url:
         fail("unsupported Cargo registry download placeholder")
-    return {"name": _cargo_graph_name(ctx, ["source", list(_cargo_solver_identity(package)), package["checksum"]]), "kind": "cargo_source", "attrs": {"url": url, "checksum": package["checksum"]}}
+    attrs = {"url": url, "checksum": package["checksum"]}
+    cache_root = ctx.get("_cargo_cache_root")
+    if cache_root and package["source"] in _CARGO_CRATES_IO_SOURCES and url.startswith("https://static.crates.io/"):
+        root_url = "file://" + cache_root.replace("%", "%25").replace("#", "%23").replace("?", "%3F").replace("\\", "%5C")
+        archive = package["name"] + "-" + package["version"] + ".crate"
+        attrs["cache_urls"] = [root_url + "/cache/" + directory + "/" + archive for directory in _CARGO_SPARSE_CACHE_DIRS]
+    return {"name": _cargo_graph_name(ctx, ["source", list(_cargo_solver_identity(package)), package["checksum"]]), "kind": "cargo_source", "attrs": attrs}
 
 def cargo_graph_metadata(ctx):
     args = ctx["args"]
     pinned = args.get("pinned")
     for request in args["pending"]:
-        output = _cargo_graph_input(ctx, request["producer"])
-        if json_decode(output["files"]["response.json"])["status"] != "found":
+        text = _cargo_registry_body(ctx, request["producer"])
+        if text == None:
             if not request["name"]:
                 fail("Cargo registry configuration was not found")
             continue
-        text = output["files"]["body"]
         if request["name"]:
             versions = pinned.get(_json_encode([request["source"], request["name"]])) if pinned != None else None
             args["registry_packages"].extend(_cargo_registry_packages(text, request["source"], request["name"], max_work = 2000000, compact = True, versions = versions))
@@ -231,11 +303,21 @@ def _cargo_graph_pinned(locked):
 
 def _cargo_graph_widen(args):
     observed = args.get("observed", [])
-    next_args = dict(args, pinned = None, registry_packages = [], observed = [], pending = observed, round = args["round"] + 1)
+    targets = []
+    pending = []
+    for request in observed:
+        if "uncached" in request:
+            # A local observation contains only locked versions, never the full candidate set.
+            name = _cargo_graph_name(args["ctx"], ["index-full", request["source"], request["name"]])
+            targets.append({"name": name, "kind": "cargo_registry_metadata", "attrs": request["uncached"]})
+            pending.append(dict(request, producer = name))
+        else:
+            pending.append(request)
+    next_args = dict(args, pinned = None, registry_packages = [], observed = [], pending = pending, round = args["round"] + 1)
     if not observed:
         return _cargo_graph_round(next_args)
-    read = {"./" + request["producer"]: ["body", "response.json"] for request in observed}
-    return {"targets": [], "deferred": [defer_graph(key = _cargo_graph_name(args["ctx"], ["metadata", args["round"]]), after = sorted(read), read = read, implementation = "cargo_graph_metadata", promises = args["promises"], build_deps = _cargo_graph_committed(args), args = next_args)]}
+    read = {"./" + request["producer"]: ["body", "response.json"] for request in pending}
+    return {"targets": targets, "deferred": [defer_graph(key = _cargo_graph_name(args["ctx"], ["metadata", args["round"]]), after = sorted(read), read = read, implementation = "cargo_graph_metadata", promises = args["promises"], build_deps = _cargo_graph_committed(args), args = next_args)]}
 
 def _cargo_graph_closure(seeds, edges, budget):
     result = {}
@@ -459,6 +541,8 @@ def _cargo_graph_resolver(ctx, publish = False):
             args["locked"] = []
     else:
         args["pinned"] = _cargo_graph_pinned(args["locked"])
+        if args["pinned"] and _rust_attr(ctx, "metadata_refresh", "retained-v1") == "retained-v1":
+            args["ctx"] = dict(ctx, _cargo_cache_root = _cargo_cache_root())
     result = _cargo_graph_round(args)
     result["roots"] = seed["roots"]
     result["attrs"] = seed["attrs"]

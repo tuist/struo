@@ -1,10 +1,10 @@
-def _cargo_lock_rebind_reference(reference, by_name, budget):
+def _cargo_lock_rebind_reference(reference, by_name, budget, charged_paths):
     candidates = by_name.get(reference["name"], [])
     if not _cargo_solver_spend(budget, len(candidates)):
         return None
     matches = []
     for package in candidates:
-        if not _cargo_solver_spend(budget, len(package["name"]) + len(package["version"]) + len(package["source"])):
+        if not _cargo_solver_spend(budget, len(package["name"]) + len(package["version"]) + _cargo_solver_source_cost(package["source"], charged_paths)):
             return None
         if (not reference["version"] or package["version"] == reference["version"]) and not reference["source"]:
             matches.append(package)
@@ -14,24 +14,34 @@ def _cargo_lock_rebind_reference(reference, by_name, budget):
     matches = paths if paths else matches
     return matches[0]["id"] if len(matches) == 1 else None
 
-def _cargo_lock_bind_paths(locked, packages, budget):
+def _cargo_lock_bind_paths(locked, packages, budget, charged_paths, workspace_root):
     if not _cargo_solver_spend(budget, len(locked) + len(packages)):
         return None
+    workspace_source = "path+" + workspace_root.rstrip("/") if workspace_root != None else None
+    workspace_prefix = workspace_source + "/" if workspace_source != None else None
+    prefix_cost = len(workspace_source) if workspace_source != None else 0
     paths = {}
     for package in packages:
-        if not _cargo_solver_spend(budget, len(package["name"]) + len(package["version"]) + len(package["source"])):
+        source = package["source"]
+        if workspace_prefix != None and source not in charged_paths and (source == workspace_source or source.startswith(workspace_prefix)):
+            source_cost = prefix_cost + max(1, len(source) - len(workspace_source))
+            prefix_cost = 0
+            charged_paths[source] = True
+        else:
+            source_cost = _cargo_solver_source_cost(source, charged_paths)
+        if not _cargo_solver_spend(budget, len(package["name"]) + len(package["version"]) + source_cost):
             return None
         versions = paths.setdefault(package["name"], {})
         previous = versions.get(package["version"])
-        if previous != None and previous != package["source"]:
+        if previous != None and previous != source:
             fail("mutable Cargo packages with the same name and version require distinct native lock identities")
-        versions[package["version"]] = package["source"]
+        versions[package["version"]] = source
     sources = {}
     removed_ids = {}
     by_name = {}
     for package in locked:
         identity = _cargo_solver_identity(package)
-        if not _cargo_solver_spend(budget, len(identity[0]) + len(identity[1]) + len(identity[2]) + len(package.get("id", ""))):
+        if not _cargo_solver_spend(budget, len(identity[0]) + len(identity[1]) + _cargo_solver_source_cost(identity[2], charged_paths) + len(package.get("id", ""))):
             return None
         source = package["source"]
         if not source:
@@ -52,11 +62,11 @@ def _cargo_lock_bind_paths(locked, packages, budget):
         if not _cargo_solver_spend(budget, len(package) + len(dependencies) + len(references)):
             return None
         rebound = {}
-        for previous, value in references:
-            if not _cargo_solver_spend(budget, len(previous) + len(value["name"]) + len(value["version"]) + len(value["source"])):
+        for previous, value in (references if removed_ids else []):
+            if not _cargo_solver_spend(budget, len(previous) + len(value["name"]) + len(value["version"]) + _cargo_solver_source_cost(value["source"], charged_paths)):
                 return None
             if previous in removed_ids:
-                replacement = _cargo_lock_rebind_reference(value, by_name, budget)
+                replacement = _cargo_lock_rebind_reference(value, by_name, budget, charged_paths)
                 if budget[0] < 0:
                     return None
                 if replacement != None:
@@ -73,7 +83,7 @@ def _cargo_lock_bind_paths(locked, packages, budget):
             else:
                 if len(dependency) != 3:
                     fail("Cargo lock dependencies require normalized package identities")
-                if not _cargo_solver_spend(budget, len(dependency[0]) + len(dependency[1]) + len(dependency[2])):
+                if not _cargo_solver_spend(budget, len(dependency[0]) + len(dependency[1]) + _cargo_solver_source_cost(dependency[2], charged_paths)):
                     return None
                 mapped = sources.get(tuple(dependency), dependency[2])
                 if mapped != None:
@@ -81,7 +91,7 @@ def _cargo_lock_bind_paths(locked, packages, budget):
         result.append(dict(package, source = source, dependencies = bound))
     return result
 
-def _cargo_lock_manifest_requests(packages, dev_deps, budget):
+def _cargo_lock_manifest_requests(packages, dev_deps, budget, charged_paths):
     if not _cargo_solver_spend(budget, len(packages)):
         return None
     by_source = {}
@@ -89,7 +99,7 @@ def _cargo_lock_manifest_requests(packages, dev_deps, budget):
     visited = {}
     requests = []
     for package in packages:
-        if not _cargo_solver_spend(budget, len(package["source"]) + len(package["name"]) + len(package["version"])):
+        if not _cargo_solver_spend(budget, _cargo_solver_source_cost(package["source"], charged_paths) + len(package["name"]) + len(package["version"])):
             return None
         if package["source"] in by_source:
             fail("multiple mutable Cargo manifests have source `" + package["source"] + "`")
@@ -105,7 +115,7 @@ def _cargo_lock_manifest_requests(packages, dev_deps, budget):
         if not _cargo_solver_spend(budget, len(dependencies)):
             return None
         for dependency in dependencies:
-            if not _cargo_solver_spend(budget, len(dependency["name"]) + len(dependency.get("source") or "") + len(dependency.get("req", "*"))):
+            if not _cargo_solver_spend(budget, len(dependency["name"]) + _cargo_solver_source_cost(dependency.get("source") or "", charged_paths) + len(dependency.get("req", "*"))):
                 return None
             dev = dependency.get("kind") == "dev"
             if (dev and not dev_deps) or (not package.get("workspace_member", False) and (dev or dependency.get("optional", False))):
@@ -119,7 +129,7 @@ def _cargo_lock_manifest_requests(packages, dev_deps, budget):
                 requests.append(dict(dependency, comparators = _cargo_version_requirement(dependency.get("req", "*"))))
     return {"requests": requests, "by_source": by_source}
 
-def _cargo_retained_locks(roots, locked, budget, local_packages = None, dev_deps = True):
+def _cargo_retained_locks(roots, locked, budget, charged_paths, local_packages = None, dev_deps = True):
     by_identity = {}
     by_name = {}
     by_source = {}
@@ -147,7 +157,7 @@ def _cargo_retained_locks(roots, locked, budget, local_packages = None, dev_deps
             else:
                 if len(dependency) != 3:
                     fail("Cargo lock dependencies require normalized package identities")
-                if not _cargo_solver_spend(budget, len(dependency[0]) + len(dependency[1]) + len(dependency[2])):
+                if not _cargo_solver_spend(budget, len(dependency[0]) + len(dependency[1]) + _cargo_solver_source_cost(dependency[2], charged_paths)):
                     return None
                 identity = tuple(dependency)
             if identity not in by_identity:
@@ -156,7 +166,7 @@ def _cargo_retained_locks(roots, locked, budget, local_packages = None, dev_deps
         package["dependencies"] = sorted(dependencies, key = lambda identity: (identity[0], by_identity[identity]["order"], identity[2]))
     pending = []
     poisoned = {}
-    manifests = _cargo_lock_manifest_requests(local_packages, dev_deps, budget) if local_packages != None else {"requests": roots, "by_source": {}}
+    manifests = _cargo_lock_manifest_requests(local_packages, dev_deps, budget, charged_paths) if local_packages != None else {"requests": roots, "by_source": {}}
     if manifests == None:
         return None
     for request in manifests["requests"]:
@@ -193,20 +203,29 @@ def _cargo_retained_locks(roots, locked, budget, local_packages = None, dev_deps
             avoided[identity] = True
     retained = {identity: package for identity, package in by_identity.items() if identity not in avoided}
     grouped = {}
-    for package in retained.values():
-        grouped.setdefault((package["name"], package["source"]), []).append(package)
-    return {"packages": retained, "by_key": {key: sorted(values, key = lambda p: p["order"]) for key, values in grouped.items()}}
+    by_parent = {}
+    for identity, package in retained.items():
+        grouped.setdefault((identity[0], identity[2]), []).append(package)
+        if not _cargo_solver_spend(budget, len(package["dependencies"])):
+            return None
+        edges = {}
+        for child in package["dependencies"]:
+            if child in retained:
+                edges.setdefault((child[0], child[2]), []).append(retained[child])
+        if edges:
+            by_parent[identity] = edges
+    return {"by_parent": by_parent, "by_key": {key: sorted(values, key = lambda p: p["order"]) for key, values in grouped.items()}}
 
 def _cargo_retained_dependency(request, parent, locks, budget):
-    previous = locks["packages"].get(parent)
+    key = (request["name"], request["source"])
+    previous = locks["by_parent"].get(parent)
     if previous != None:
-        for identity in previous["dependencies"]:
+        for package in previous.get(key, []):
             if not _cargo_solver_spend(budget, 1):
                 return None
-            package = locks["packages"].get(identity)
-            if package != None and package["name"] == request["name"] and package["source"] == request["source"] and _cargo_solver_version_matches(request, package, budget):
-                return identity
-    for package in locks["by_key"].get((request["name"], request["source"]), []):
+            if _cargo_solver_version_matches(request, package, budget):
+                return package["identity"]
+    for package in locks["by_key"].get(key, []):
         if not _cargo_solver_spend(budget, 1):
             return None
         if _cargo_solver_version_matches(request, package, budget):

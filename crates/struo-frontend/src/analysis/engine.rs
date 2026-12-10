@@ -1098,6 +1098,9 @@ fn compile_prelude(
             }
         }
         drop(eval);
+        if path == crate::modules::COMBINED_MODULE_PATH {
+            crate::graph::remember_compiled_prelude_schemas(source, &target_kind_schemas, &module);
+        }
         let module = module
             .freeze()
             .map_err(|error| anyhow!("prelude freeze failed: {error:?}"))?;

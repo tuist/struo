@@ -22,6 +22,7 @@ use super::{
 mod cache;
 mod evaluation;
 
+pub(crate) use cache::remember_compiled_prelude_schemas;
 pub(super) use evaluation::evaluate_prelude_exports;
 pub(crate) use evaluation::EVALUATOR_STACK_BYTES;
 

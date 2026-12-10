@@ -123,6 +123,47 @@ result = repr((limited["status"], limited["diagnostic"]["code"], conflict["statu
     );
 }
 
+#[test]
+fn cargo_solver_budget_charges_distinct_paths_without_recharging_references() {
+    let result = solve(
+        r#"
+prefix = "path+/" + "checkout/" * 20
+package = {"name": "dep", "version": "1.0.0", "source": prefix + "dep"}
+root = {"name": "dep", "req": "1", "source": package["source"]}
+locked = [dict(package, source = "")]
+repeated = _cargo_resolve_versions([root, root], [package], locked = locked, local_packages = [package], max_work = 350)
+other = dict(package, name = "other", source = prefix + "other")
+distinct = _cargo_resolve_versions([root, dict(root, name = "other", source = other["source"])], [package, other], max_work = 350)
+result = repr((repeated["status"], [p["source"] == root["source"] for p in repeated.get("packages", [])], distinct["diagnostic"]["code"]))
+"#,
+    );
+    assert_eq!(result, r#"("resolved", [True], "cargo.resolve.limit")"#);
+}
+
+#[test]
+fn cargo_solver_shares_only_the_workspace_path_prefix() {
+    let result = solve(
+        r#"
+workspace = "/" + "checkout/" * 20 + "ws"
+def resolve(second_source, root, max_work):
+    packages = [
+        {"name": "app", "version": "1.0.0", "source": "path+" + workspace},
+        {"name": "lib", "version": "1.0.0", "source": second_source},
+    ]
+    roots = [{"name": p["name"], "source": p["source"]} for p in packages]
+    return _cargo_resolve_versions(roots, packages, locked = [dict(p, source = "") for p in packages], local_packages = packages, workspace_root = root, max_work = max_work)
+
+inside = "path+" + workspace + "/lib"
+outside = "path+" + workspace + "-other/lib"
+budget = 430
+shared = resolve(inside, workspace, budget)
+baseline = resolve(inside, None, 1000)
+result = repr((shared["status"], shared == baseline, resolve(inside, None, budget)["status"], resolve(outside, workspace, budget)["status"], resolve(inside, workspace, 100)["status"]))
+"#,
+    );
+    assert_eq!(result, r#"("resolved", True, "limit", "limit", "limit")"#);
+}
+
 fn solve_snapshot(
     roots: &serde_json::Value,
     packages: &serde_json::Value,

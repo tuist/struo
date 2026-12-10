@@ -48,13 +48,58 @@ pub(crate) fn evaluate_prelude_exports(source: &str) -> PreludeExports {
 }
 
 fn evaluate_chunks(chunks: Vec<Chunk>, deliver: impl FnOnce(PreludeExports)) {
+    // Workspace extensions can call built-in helpers during evaluation. Only
+    // try the projection for the unmodified built-in prelude.
+    let declarations = chunks
+        .iter()
+        .map(|(path, source)| {
+            let Cow::Borrowed(source) = source else {
+                return None;
+            };
+            let (declarations, functions) = crate::modules::embedded_declarations(path, source)?;
+            Some((*path, declarations, functions))
+        })
+        .collect::<Option<Vec<_>>>();
+    if let Some(declarations) = declarations {
+        let exports = Module::with_temp_heap(|module| {
+            for (_, _, functions) in &declarations {
+                for &name in *functions {
+                    module.set(name, Value::new_none());
+                }
+            }
+            let chunks = declarations
+                .into_iter()
+                .map(|(path, source, _)| (path, Cow::Borrowed(source)))
+                .collect();
+            evaluate_in(
+                &module,
+                &crate::analysis::globals_for_prelude(),
+                chunks,
+                false,
+            )
+        });
+        if exports.target_kinds.is_ok() && exports.native_projects.is_ok() {
+            tracing::debug!("evaluated built-in prelude declarations");
+            deliver(exports);
+            return;
+        }
+        tracing::trace!(
+            error = ?exports.target_kinds.as_ref().err().or(exports.native_projects.as_ref().err()),
+            "falling back to full prelude evaluation"
+        );
+    }
     Module::with_temp_heap(|module| {
         let globals = crate::analysis::globals_for_prelude();
-        deliver(evaluate_in(&module, &globals, chunks));
+        deliver(evaluate_in(&module, &globals, chunks, true));
     });
 }
 
-fn evaluate_in(module: &Module<'_>, globals: &Globals, chunks: Vec<Chunk>) -> PreludeExports {
+fn evaluate_in(
+    module: &Module<'_>,
+    globals: &Globals,
+    chunks: Vec<Chunk>,
+    register_functions: bool,
+) -> PreludeExports {
     let mut built_in_target_kinds = None;
     let failed = |built_in_target_kinds, message: String| PreludeExports {
         built_in_target_kinds,
@@ -63,7 +108,7 @@ fn evaluate_in(module: &Module<'_>, globals: &Globals, chunks: Vec<Chunk>) -> Pr
     };
     // Built-in functions may reference helpers in a later source file, so
     // every function gets its slot before the first file is evaluated.
-    if chunks.len() > 1 {
+    if register_functions && chunks.len() > 1 {
         for (path, source) in &chunks {
             if *path == COMBINED_MODULE_PATH {
                 continue;

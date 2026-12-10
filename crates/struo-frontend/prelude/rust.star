@@ -282,11 +282,14 @@ def _host_exe(name):
         return name + ".exe"
     return name
 
+def _rustc_verbose_version(rustc):
+    return host_command([rustc, "--version", "--verbose"]).strip()
+
 def _rustc_toolchain(target):
     rustc_probe = host_which("rustc")
     sysroot = host_command([rustc_probe, "--print", "sysroot"]).strip()
     rustc = sysroot + "/bin/" + _host_exe("rustc")
-    version = host_command([rustc, "--version", "--verbose"]).strip()
+    version = _rustc_verbose_version(rustc)
     host_triple = _rust_host_triple_from_version(version)
     identity = "struo.rust.rustc.v3\x00" + rustc + "\x00" + version + "\x00target\x00" + target
     host_libc = _struo_host_libc()

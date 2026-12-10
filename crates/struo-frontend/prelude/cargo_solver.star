@@ -9,10 +9,10 @@ def _cargo_solver_request(request, activate_features = False):
             fail("Cargo version selection requires already activated dependencies; normalize `" + field + "` before selection")
     return dict(request, comparators = _cargo_version_requirement(request.get("req", "*")))
 
-def _cargo_solver_dependencies(requests, budget, activate_features, max_work):
+def _cargo_solver_dependencies(requests, budget, charged_paths, activate_features, max_work):
     dependencies = []
     for slot, request in enumerate(requests):
-        if not _cargo_solver_spend(budget, len(request.get("req", "*")) + len(request["name"]) + len(request["source"])):
+        if not _cargo_solver_spend(budget, len(request.get("req", "*")) + len(request["name"]) + _cargo_solver_source_cost(request["source"], charged_paths)):
             return _cargo_solver_failure("limit", request, "Cargo version selection exhausted max_work=" + str(max_work))
         dependencies.append(dict(_cargo_solver_request(request, activate_features), slot = slot))
     return dependencies
@@ -20,6 +20,13 @@ def _cargo_solver_dependencies(requests, budget, activate_features, max_work):
 def _cargo_solver_spend(budget, amount):
     budget[0] -= amount
     return budget[0] >= 0
+
+def _cargo_solver_source_cost(source, charged_paths):
+    if source.startswith("path+"):
+        if source in charged_paths:
+            return 1
+        charged_paths[source] = True
+    return len(source)
 
 def _cargo_solver_version_matches(request, package, budget):
     if not _cargo_solver_spend(budget, max(1, len(request["comparators"])) * (len(package["version"]) + len(request.get("req", "*")))):
@@ -132,7 +139,7 @@ def _cargo_solver_result(state, budget):
 def _cargo_solver_failure(status, request, message):
     return {"status": status, "diagnostic": {"code": "cargo.resolve." + status, "target": request.get("name", ""), "attribute": "dependencies", "message": message, "repairs": []}}
 
-def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max_work = 100000, activate_features = False, local_packages = None, dev_deps = True, budget = None, rust_versions = [], metadata_available = None, validated_registry = False, prepare_candidate = None):
+def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max_work = 100000, activate_features = False, local_packages = None, dev_deps = True, budget = None, rust_versions = [], metadata_available = None, validated_registry = False, prepare_candidate = None, workspace_root = None):
     budget = [max_work] if budget == None else budget
     if not _cargo_solver_spend(budget, len(packages) + len(roots) + len(locked) + len(rust_versions)):
         return _cargo_solver_failure("limit", {}, "Cargo version selection exhausted max_work=" + str(max_work))
@@ -145,28 +152,29 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
     for package in locked:
         if package.get("lock_replacements_flattened", False):
             fail("Cargo lock retention requires original replacement nodes; read the lock with retain_replacements = True")
+    charged_paths = {}
     if local_packages != None:
-        locked = _cargo_lock_bind_paths(locked, local_packages, budget)
+        locked = _cargo_lock_bind_paths(locked, local_packages, budget, charged_paths, workspace_root)
         if locked == None:
             return _cargo_solver_failure("limit", {}, "Cargo lock path binding exhausted max_work=" + str(max_work))
     pins = {}
     for package in locked:
         identity = _cargo_solver_identity(package)
-        if not _cargo_solver_spend(budget, len(identity[0]) + len(identity[1]) + len(identity[2])):
+        if not _cargo_solver_spend(budget, len(identity[0]) + len(identity[1]) + _cargo_solver_source_cost(identity[2], charged_paths)):
             return _cargo_solver_failure("limit", {}, "Cargo version selection exhausted max_work=" + str(max_work))
         pins[identity] = True
     indexed = {}
     identities = {}
     for package in packages:
         identity = _cargo_solver_identity(package)
-        if not _cargo_solver_spend(budget, len(identity[0]) + len(identity[1]) + len(identity[2]) + len(package.get("links") or "") + len(package.get("dependencies", []))):
+        if not _cargo_solver_spend(budget, len(identity[0]) + len(identity[1]) + _cargo_solver_source_cost(identity[2], charged_paths) + len(package.get("links") or "") + len(package.get("dependencies", []))):
             return _cargo_solver_failure("limit", {}, "Cargo version selection exhausted max_work=" + str(max_work))
         if identity in identities:
             fail("duplicate Cargo solver package `" + str(identity) + "`")
         identities[identity] = package
         dependencies = None
         if not validated_registry or not package["source"].startswith(("registry+", "sparse+")):
-            dependencies = _cargo_solver_dependencies(package.get("dependencies", []), budget, activate_features, max_work)
+            dependencies = _cargo_solver_dependencies(package.get("dependencies", []), budget, charged_paths, activate_features, max_work)
             if budget[0] < 0:
                 return dependencies
         candidate = dict(package, identity = identity, parsed = _cargo_version_parse(package["version"]), locked = identity in pins, dependencies = dependencies)
@@ -182,10 +190,10 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
         indexed.setdefault((package["name"], package["source"]), []).append(candidate)
     initial = []
     for i, request in enumerate(roots):
-        if not _cargo_solver_spend(budget, len(request.get("req", "*")) + len(request["name"]) + len(request["source"])):
+        if not _cargo_solver_spend(budget, len(request.get("req", "*")) + len(request["name"]) + _cargo_solver_source_cost(request["source"], charged_paths)):
             return _cargo_solver_failure("limit", request, "Cargo version selection exhausted max_work=" + str(max_work))
         initial.append((None, i, _cargo_solver_request(request, activate_features)))
-    locks = _cargo_retained_locks([request[2] for request in initial], locked, budget, local_packages = local_packages, dev_deps = dev_deps)
+    locks = _cargo_retained_locks([request[2] for request in initial], locked, budget, charged_paths, local_packages = local_packages, dev_deps = dev_deps)
     if locks == None:
         return _cargo_solver_failure("limit", {}, "Cargo lock retention exhausted max_work=" + str(max_work))
     state = _cargo_solver_state(initial)
@@ -256,7 +264,7 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
                     return _cargo_solver_failure("limit", last_request, "Cargo manifest adaptation exhausted its work budget")
                 package["features"] = metadata.get("features", {})
                 package["inactive_dependency_aliases"] = metadata.get("inactive_dependency_aliases", [])
-            dependencies = _cargo_solver_dependencies(metadata.get("dependencies", []), budget, activate_features, max_work)
+            dependencies = _cargo_solver_dependencies(metadata.get("dependencies", []), budget, charged_paths, activate_features, max_work)
             if budget[0] < 0:
                 return dependencies
             package["dependencies"] = dependencies

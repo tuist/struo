@@ -101,6 +101,27 @@ result = _json_encode({{"status": first["status"], "features": [unit["features"]
 }
 
 #[test]
+fn cargo_contexts_resolve_a_wide_locked_workspace_within_budget() {
+    let answer = eval_prelude_source_to_repr(format!(
+        "{}\n{}",
+        all_prelude_source(),
+        r#"
+libs = [{"name": "lib" + str(i), "version": "1.0.0", "source": "path+lib" + str(i), "workspace_member": True} for i in range(128)]
+app = {"name": "app", "version": "1.0.0", "source": "path+app", "workspace_member": True, "dependencies": [{"name": p["name"], "source": p["source"]} for p in libs]}
+packages = libs + [app]
+locked = [dict(p, dependencies = [_cargo_solver_identity(lib) for lib in libs] if p == app else []) for p in packages]
+answer = _cargo_resolve_manifest_graph(packages, packages, locked = locked, max_work = 31000)
+units = answer.get("units", [])
+app_units = [unit for unit in units if unit["package"][0] == "app"]
+expected = sorted([p["name"] for p in libs])
+result = repr((answer["status"], len(units), len(app_units) == 1 and sorted([d["package"][0] for d in app_units[0]["dependencies"]]) == expected))
+"#,
+    ))
+    .unwrap();
+    assert_eq!(answer, r#"("resolved", 129, True)"#);
+}
+
+#[test]
 fn cargo_contexts_platform_predicates_match_native_cargo_grammar_and_activation() {
     for (condition, valid) in [
         ("", true),

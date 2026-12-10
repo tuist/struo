@@ -175,6 +175,7 @@ PRELUDE_DEPENDENCIES = {
     "elixir.star": ["test_coverage.star", "elixir_coverage.star", "elixir_resolution.star", "elixir_publication.star", "elixir_sources.star", "elixir_git.star", "elixir_acquisition.star"],
     "cmake.star": ["test_coverage.star", "llvm_coverage.star", "cmake_coverage.star"],
     "rust.star": ["test_coverage.star", "llvm_coverage.star", "rust_coverage.star", "cargo_lock.star", "cargo_versions.star", "cargo_lock_write.star", "cargo_lock_policy.star", "cargo_manifest.star", "cargo_solver.star", "cargo_features.star", "cargo_platform.star", "cargo_contexts.star", "cargo_registry.star", "cargo_layout.star", "cargo_local.star", "cargo_git.star", "cargo_directory.star", "cargo_graph.star", "cargo_locked_sources.star", "cargo_publish.star"],
+    "cargo_graph.star": ["rust.star"],
     "cargo_locked_sources.star": ["rust.star"],
     "cargo_publish.star": ["rust.star"],
     "python.star": ["test_coverage.star"],

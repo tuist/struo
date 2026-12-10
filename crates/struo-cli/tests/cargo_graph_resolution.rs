@@ -9,6 +9,8 @@ use std::process::{Command, Output};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 
+#[path = "cargo_graph_resolution/cargo_cache.rs"]
+mod cargo_cache;
 #[path = "cargo_graph_resolution/directory_sources.rs"]
 mod directory_sources;
 #[path = "cargo_graph_resolution/git_history.rs"]

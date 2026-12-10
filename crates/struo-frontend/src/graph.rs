@@ -18,8 +18,8 @@ use prelude_schemas::{
     starlark_prelude_target_kind_schemas, validate_unique_target_kinds, TargetKindSchemaSource,
 };
 pub(crate) use prelude_schemas::{
-    prelude_exports, target_kind_schemas_from_compiled_exports, PreludeExports,
-    EVALUATOR_STACK_BYTES,
+    prelude_exports, remember_compiled_prelude_schemas, target_kind_schemas_from_compiled_exports,
+    PreludeExports, EVALUATOR_STACK_BYTES,
 };
 
 /// Fully qualified graph target label.

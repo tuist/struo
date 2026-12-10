@@ -238,7 +238,8 @@ def _cargo_local_metadata(ctx, manifest, rustc, host_triple):
     host = _cargo_local_platform(rustc, host_triple)
     target = _rust_target(ctx) or host_triple
     configuration = _cargo_config_document(ctx).get("resolver") or {}
-    answer = _cargo_resolve_manifest_graph(packages, roots, locked = locked, resolver = resolver, host = host, target = host if target == host_triple else _cargo_local_platform(rustc, target), dev_units = True, incompatible_rust_versions = configuration.get("incompatible-rust-versions"), rustc_version = host_command([rustc, "--version"]).split(" ")[1])
+    version = _rustc_verbose_version(rustc).split("\n", 1)[0].split(" ")[1]
+    answer = _cargo_resolve_manifest_graph(packages, roots, locked = locked, resolver = resolver, host = host, target = host if target == host_triple else _cargo_local_platform(rustc, target), dev_units = True, incompatible_rust_versions = configuration.get("incompatible-rust-versions"), rustc_version = version, workspace_root = local["root"])
     if answer["status"] != "resolved":
         _diagnostic_fail(answer["diagnostic"]["code"], "manifest", answer["diagnostic"]["message"], "Reconcile dependency requirements and Cargo.lock.")
     ids = {_cargo_solver_identity(package): package["source"] for package in packages}

@@ -1,28 +1,87 @@
 use std::fs::File;
 use std::io::{BufWriter, Read, Write};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 
 use serde::Serialize;
+use sha2::{Digest, Sha256};
 
-use super::{evaluate_prelude_exports, PreludeExports};
+use super::{evaluate_prelude_exports, PreludeExports, TargetKindSchema};
 
 mod format;
 use format::{Record, RecordRef};
 mod identity;
 
 const MAX_RECORD_BYTES: u64 = 8 * 1024 * 1024;
+#[allow(unexpected_cfgs)]
+const EMBEDDED_SCHEMAS: &[u8] = {
+    #[cfg(struo_embedded_prelude_exports)]
+    {
+        include_bytes!(concat!(env!("OUT_DIR"), "/prelude-schemas.bin"))
+    }
+    #[cfg(not(struo_embedded_prelude_exports))]
+    {
+        &[]
+    }
+};
 
 pub(super) fn load(source: &str) -> PreludeExports {
+    if let Some(exports) = embedded_exports(source, EMBEDDED_SCHEMAS) {
+        tracing::debug!("loaded embedded built-in prelude schemas");
+        return exports;
+    }
+    load_at(source, path(source).as_deref())
+}
+
+fn embedded_exports(source: &str, snapshot: &[u8]) -> Option<PreludeExports> {
+    let (digest, record) = snapshot.split_first_chunk::<32>()?;
+    if record.len() as u64 > MAX_RECORD_BYTES
+        || source != crate::modules::built_in_module_source()
+        || *digest != <[u8; 32]>::from(Sha256::digest(source.as_bytes()))
+    {
+        return None;
+    }
+    let exports = serde_json::from_slice::<Record>(record)
+        .ok()?
+        .into_exports()?;
+    (exports.built_in_target_kinds.is_none()
+        && exports
+            .target_kinds
+            .as_ref()
+            .is_ok_and(|kinds| !kinds.is_empty()))
+    .then_some(exports)
+}
+
+pub(crate) fn remember_compiled_prelude_schemas(
+    source: &str,
+    target_kinds: &[TargetKindSchema],
+    module: &starlark::environment::Module<'_>,
+) {
+    // A full prelude with workspace modules also needs the intermediate built-in exports.
+    if target_kinds.is_empty() || source.starts_with(crate::modules::built_in_module_source()) {
+        return;
+    }
+    if let Some(path) = path(source).filter(|path| !path.is_file()) {
+        let exports = PreludeExports {
+            built_in_target_kinds: None,
+            target_kinds: Ok(target_kinds.to_vec()),
+            native_projects: crate::native_project::native_project_schemas_from_module(module),
+        };
+        if write(&path, &exports).is_some() {
+            tracing::debug!("persisted schemas from the compiled prelude");
+        }
+    }
+}
+
+fn path(source: &str) -> Option<PathBuf> {
     static EXECUTABLE: OnceLock<Option<String>> = OnceLock::new();
     let identity = EXECUTABLE.get_or_init(identity::current);
-    let path = identity.as_ref().map(|identity| {
+    identity.as_ref().map(|identity| {
         struo_core::Xdg::from_env()
             .cache_home
             .join("struo/schemas")
             .join(key(source, identity))
-    });
-    load_at(source, path.as_deref())
+    })
 }
 
 fn key(source: &str, executable: &str) -> String {
@@ -91,6 +150,26 @@ fn write(path: &Path, exports: &PreludeExports) -> Option<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn embedded_schemas_match_full_evaluation_and_reject_other_sources() {
+        let source = crate::modules::built_in_module_source();
+        let extended = format!("{source}\ncustom = target_kind(docs = \"Workspace kind\")\n");
+        let full = evaluate_prelude_exports(&format!("\n{source}"));
+        let mut snapshot = Sha256::digest(source.as_bytes()).to_vec();
+        serde_json::to_writer(&mut snapshot, &RecordRef::new(&full).unwrap()).unwrap();
+        assert!(embedded_exports(&extended, &snapshot).is_none());
+        snapshot[0] ^= 1;
+        assert!(embedded_exports(source, &snapshot).is_none());
+        snapshot[0] ^= 1;
+        for input in [&snapshot[..], EMBEDDED_SCHEMAS] {
+            if !input.is_empty() {
+                let embedded = embedded_exports(source, input).unwrap();
+                assert_eq!(embedded.target_kinds, full.target_kinds);
+                assert_eq!(embedded.native_projects, full.native_projects);
+            }
+        }
+    }
 
     #[test]
     fn cache_key_uses_versioned_and_framed_content() {

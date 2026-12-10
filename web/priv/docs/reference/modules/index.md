@@ -1491,6 +1491,17 @@ observe a newly published package or an updated reference at the same origin;
 unchanged identities reuse retained metadata without refetching. This changes
 metadata observation identity, not native lock pins or build-cache policy.
 Wrong types and blank values are rejected before acquisition.
+
+On Unix, set `STRUO_CARGO_CACHE=1` to let locked crates.io builds reuse Cargo's
+local sparse index and crate archives from an absolute `CARGO_HOME` (default
+`$HOME/.cargo`). Struo checks cached index records against the lock's versions
+and checksums and verifies each archive before extraction. Missing, unreadable,
+or invalid entries fall back to the registry. Struo still reads registry
+configuration and uses the complete registry index if the lock cannot resolve
+the graph. This opt-in trusts Cargo's local index metadata; use it only with a
+cache you trust. Custom registry indexes, lockfile proposals, and explicit
+`metadata_refresh` generations use their normal observation paths.
+
 Compiler configuration is captured before deferred lowering and changes invalidate
 the resulting graph. When target `cfg(...)` rustflags require a compiler probe,
 opaque `@response-file` arguments are rejected; inline their arguments in Cargo

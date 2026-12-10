@@ -87,7 +87,7 @@ def _cargo_locked_sources_request(args, read):
         read = read,
         implementation = "cargo_locked_sources",
         promises = {name: "cargo_source_set" for name in args["source_sets"].values()},
-        args = {"ctx": {"label": {"name": args["ctx"]["label"]["name"]}}, "source_sets": args["source_sets"], "consumers": [{"identity": consumer["identity"], "name": consumer["name"]} for consumer in args["consumers"]], "pending": args["pending"], "pinned": args["pinned"], "packages": local, "locked": locked, "roots": args["roots"], "resolver": args["resolver"], "host": args["host"], "target": args["target"]},
+        args = {"ctx": {"label": {"name": args["ctx"]["label"]["name"]}, "_cargo_cache_root": args["ctx"].get("_cargo_cache_root")}, "source_sets": args["source_sets"], "consumers": [{"identity": consumer["identity"], "name": consumer["name"]} for consumer in args["consumers"]], "pending": args["pending"], "pinned": args["pinned"], "packages": local, "locked": locked, "roots": args["roots"], "resolver": args["resolver"], "host": args["host"], "target": args["target"]},
     )
 
 def cargo_locked_sources(ctx):
@@ -96,10 +96,9 @@ def cargo_locked_sources(ctx):
     records = {}
     packages = list(args["packages"])
     for request in args["pending"]:
-        output = _cargo_graph_input(ctx, request["producer"])
-        if json_decode(output["files"]["response.json"])["status"] != "found":
+        text = _cargo_registry_body(ctx, request["producer"])
+        if text == None:
             continue
-        text = output["files"]["body"]
         if not request["name"]:
             registries[request["source"]] = json_decode(text)
             continue

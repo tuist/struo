@@ -68,9 +68,13 @@ def _cargo_context_request(states, features, pending, identity, context, request
 def _cargo_compile_contexts(packages, selection, roots, resolver, host, target, dev_units, budget, partial = False):
     indexed = {_cargo_solver_identity(package): package for package in packages}
     chosen = {_cargo_solver_identity(package): package for package in selection["packages"]}
+    if not _cargo_solver_spend(budget, len(chosen)):
+        return None
     edges = {}
+    by_key = {}
     for identity, package in chosen.items():
         edges[identity] = {edge["slot"]: tuple(edge["package"]) for edge in package["dependency_edges"]}
+        by_key.setdefault((identity[0], identity[2]), []).append(identity)
     states = {}
     features = {}
     definitions = {}
@@ -78,9 +82,9 @@ def _cargo_compile_contexts(packages, selection, roots, resolver, host, target, 
     unified = resolver == "1"
     selected_roots = {}
     for root in roots:
-        if not _cargo_solver_spend(budget, len(chosen)):
+        if not _cargo_solver_spend(budget, 1):
             return None
-        matches = [identity for identity in chosen if identity[0] == root["name"] and identity[2] == root["source"]]
+        matches = by_key.get((root["name"], root["source"]), [])
         if len(matches) != 1:
             if partial:
                 return None
@@ -164,7 +168,7 @@ def _cargo_host_variants(units, budget):
             break
     return variants
 
-def _cargo_resolve_manifest_graph(packages, roots, locked = [], resolver = "2", host = {}, target = {}, dev_units = False, max_work = 100000, incompatible_rust_versions = None, rustc_version = None, metadata_available = None, validated_registry = False):
+def _cargo_resolve_manifest_graph(packages, roots, locked = [], resolver = "2", host = {}, target = {}, dev_units = False, max_work = 100000, incompatible_rust_versions = None, rustc_version = None, metadata_available = None, validated_registry = False, workspace_root = None):
     if resolver not in ["1", "2", "3"]:
         fail("unsupported Cargo resolver `" + resolver + "`")
     policy = incompatible_rust_versions if incompatible_rust_versions != None else ("fallback" if resolver == "3" else "allow")
@@ -196,7 +200,7 @@ def _cargo_resolve_manifest_graph(packages, roots, locked = [], resolver = "2", 
         prepared_registry[_cargo_solver_identity(package)] = normalized[0]
         return normalized[0]
 
-    selection = _cargo_resolve_versions(selection_roots, prepared, locked = locked, local_packages = [p for p in packages if p["source"].startswith("path+")], activate_features = True, budget = budget, rust_versions = rust_versions, metadata_available = metadata_available, validated_registry = validated_registry, prepare_candidate = prepare_candidate)
+    selection = _cargo_resolve_versions(selection_roots, prepared, locked = locked, local_packages = [p for p in packages if p["source"].startswith("path+")], activate_features = True, budget = budget, rust_versions = rust_versions, metadata_available = metadata_available, validated_registry = validated_registry, prepare_candidate = prepare_candidate, workspace_root = workspace_root)
     if selection["status"] != "resolved":
         return selection
     if prepared_registry:

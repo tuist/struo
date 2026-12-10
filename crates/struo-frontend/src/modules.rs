@@ -70,15 +70,16 @@ const EMBEDDED_PRELUDE: Option<EmbeddedPrelude> = {
         None
     }
 };
-/// Per prelude file: its content digest, exported names and function names.
-type PreludeExportIndex = [(
+/// Per prelude file: its content digest, names, and declaration-only source.
+type EmbeddedSource = (
     &'static str,
     [u8; 32],
     &'static [&'static str],
     &'static [&'static str],
-)];
+    &'static str,
+);
 #[allow(unexpected_cfgs)]
-const EMBEDDED_EXPORTS: &PreludeExportIndex = {
+const EMBEDDED_EXPORTS: &[EmbeddedSource] = {
     #[cfg(struo_embedded_prelude_exports)]
     {
         include!(concat!(env!("OUT_DIR"), "/prelude_exports.rs"))
@@ -121,11 +122,24 @@ pub(crate) fn embedded_function_names(path: &str, source: &str) -> Option<&'stat
 type EmbeddedNames = &'static [&'static str];
 
 fn embedded_definitions(path: &str, source: &str) -> Option<(EmbeddedNames, EmbeddedNames)> {
+    let (_, _, exports, functions, _) = embedded_source(path, source)?;
+    Some((*exports, *functions))
+}
+
+fn embedded_source(path: &str, source: &str) -> Option<&'static EmbeddedSource> {
     let index = EMBEDDED_EXPORTS
-        .binary_search_by(|(candidate, _, _, _)| (*candidate).cmp(path))
+        .binary_search_by(|(candidate, ..)| (*candidate).cmp(path))
         .ok()?;
-    let (_, digest, exports, functions) = &EMBEDDED_EXPORTS[index];
-    (blake3::hash(source.as_bytes()).as_bytes() == digest).then_some((*exports, *functions))
+    let entry = &EMBEDDED_EXPORTS[index];
+    (blake3::hash(source.as_bytes()).as_bytes() == &entry.1).then_some(entry)
+}
+
+pub(crate) fn embedded_declarations(
+    path: &str,
+    source: &str,
+) -> Option<(&'static str, EmbeddedNames)> {
+    let (_, _, _, functions, declarations) = embedded_source(path, source)?;
+    Some((*declarations, *functions))
 }
 
 struct PreludeIndex {
