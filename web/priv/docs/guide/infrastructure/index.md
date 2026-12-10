@@ -62,7 +62,7 @@ Each guide covers prerequisites, configuration, usage, and limits.
 
 | Provider | Shared cache | Remote execution | Environment |
 | --- | --- | --- | --- |
-| [Tuist](/guide/infrastructure/tuist) | Yes | When enabled for your account | Single-use Linux workers; also artifacts and live reporting |
+| [Tuist](/guide/infrastructure/tuist) | Yes | When enabled for your account | Single-use Linux workers and macOS sandboxes; also artifacts and live reporting |
 | [Blaxel](/guide/infrastructure/blaxel) | No | Yes | Hosted sandbox image |
 | [Boat](/guide/infrastructure/boat) | No | Yes | Hosted saved snapshot |
 | [Cloudflare](/guide/infrastructure/cloudflare) | No | Yes, through a Worker bridge you deploy | Containers in your Cloudflare account |

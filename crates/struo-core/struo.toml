@@ -5,6 +5,7 @@ deps = [
   "crates/struo-presentation/struo_presentation",
   "crates/struo-cas/struo_cas",
   "crates/struo-host-tree/struo_host_tree",
+  "crates/struo-toolchain-guard/struo_toolchain_guard",
   "cargo_dependencies",
 ]
 srcs = ["src/**/*.rs"]
@@ -29,6 +30,7 @@ deps = [
   "crates/struo-presentation/struo_presentation",
   "crates/struo-cas/struo_cas",
   "crates/struo-host-tree/struo_host_tree",
+  "crates/struo-toolchain-guard/struo_toolchain_guard",
   "cargo_dependencies",
 ]
 srcs = ["src/**/*.rs"]

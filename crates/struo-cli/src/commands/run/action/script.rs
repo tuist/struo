@@ -117,6 +117,7 @@ async fn file_script_action(
             timeout_ms,
             success_exit_codes: vec![0],
             remote: remote.map(Box::new),
+            toolchain_guard: None,
         },
         output: String::new(),
         output_dir: None,

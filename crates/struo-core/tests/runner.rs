@@ -38,6 +38,7 @@ fn cmd(script: &str) -> Action {
         timeout_ms: Some(10_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     }
 }
 
@@ -261,6 +262,7 @@ async fn cache_keys_partition_by_workspace_path() {
         timeout_ms: Some(5_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let a = runner.run(&mk("a")).await.unwrap();
     let b = runner.run(&mk("b")).await.unwrap();
@@ -313,6 +315,7 @@ async fn failure_then_success_does_not_serve_stale_cache() {
         timeout_ms: Some(5_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let outcome = runner_fail.run(&bad).await.unwrap();
     assert_eq!(outcome.result.exit_code, 1);
@@ -335,6 +338,7 @@ async fn failure_then_success_does_not_serve_stale_cache() {
         timeout_ms: Some(5_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let outcome = runner_fail.run(&good).await.unwrap();
     assert_eq!(outcome.result.exit_code, 0);

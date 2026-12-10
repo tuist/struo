@@ -14,6 +14,7 @@ mod daytona;
 mod docker;
 mod e2b;
 mod http;
+mod infrastructure;
 mod langsmith;
 mod lifecycle;
 mod microsandbox;
@@ -33,8 +34,10 @@ mod tensorlake;
 #[cfg(test)]
 mod test_server;
 mod together;
+pub(crate) mod toolchain;
 #[cfg(any(target_os = "linux", target_vendor = "apple"))]
 mod tuist;
+mod tuist_sandbox;
 mod vercel;
 mod worker_pool;
 
@@ -85,19 +88,24 @@ pub(super) async fn phase_permit(
     })
 }
 
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 pub(crate) async fn execute_command(
     executor: Executor,
     remote: &RemoteExecution,
     command: PreparedCommand<'_>,
+    guard: Option<&crate::toolchain_guard::Manifest>,
+    network: crate::NetworkPolicy,
     workspace_root: &Path,
     cache: &CacheProvider,
     stream_to_parent: bool,
     setup: CommandFilesystemSetup<'_>,
 ) -> Result<ActionResult> {
+    if guard.is_some() && executor != Executor::TuistSandbox {
+        return Err(executor.unsupported("actions that require a toolchain"));
+    }
     if !matches!(
         executor,
-        Executor::Docker | Executor::Tuist | Executor::Sprites
+        Executor::Docker | Executor::Tuist | Executor::TuistSandbox | Executor::Sprites
     ) && (!setup.clean_paths.is_empty()
         || !setup.create_dirs.is_empty()
         || !setup.post_setup_inputs.is_empty())
@@ -263,6 +271,19 @@ pub(crate) async fn execute_command(
         }
         #[cfg(not(any(target_os = "linux", target_vendor = "apple")))]
         Executor::Tuist => Err(executor.unsupported("Tuist remote execution on this host")),
+        Executor::TuistSandbox => {
+            Box::pin(tuist_sandbox::execute_command(
+                remote,
+                command,
+                guard,
+                network,
+                workspace_root,
+                cache,
+                stream_to_parent,
+                setup,
+            ))
+            .await
+        }
         Executor::Local => unreachable!("local execution does not use a remote transport"),
     }
 }

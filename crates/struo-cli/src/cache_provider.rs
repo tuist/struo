@@ -507,7 +507,11 @@ fn remote_from_workspace_provider(
         InfrastructureProviderConfig::Tuist(config) => {
             remote.account = remote.account.or(config.account);
             remote.project = remote.project.or(config.project);
-            ("tuist", config.execution_image)
+            if remote.properties.contains_key("sandbox") {
+                ("tuist-sandbox", None)
+            } else {
+                ("tuist", config.execution_image)
+            }
         }
         InfrastructureProviderConfig::Runloop(config) => ("runloop", Some(config.blueprint)),
         InfrastructureProviderConfig::Blaxel(config) => ("blaxel", Some(config.image)),
@@ -547,8 +551,15 @@ fn remote_from_user_provider(
             account, project, ..
         } => RemoteExecution {
             provider: name,
+            executor: Some(
+                if properties.contains_key("sandbox") {
+                    "tuist-sandbox"
+                } else {
+                    "tuist"
+                }
+                .to_string(),
+            ),
             properties,
-            executor: Some("tuist".to_string()),
             environment: None,
             account: binding_account.or(account),
             project: binding_project.or(project),

@@ -353,6 +353,7 @@ async fn plan_exec_action(
                 timeout_ms: options.timeout_ms_override,
                 success_exit_codes: vec![0],
                 remote: options.remote_override.map(Box::new),
+                toolchain_guard: None,
             },
         ))
     }
@@ -538,6 +539,7 @@ async fn action_from_script_invocation(
         timeout_ms: invocation.timeout_ms,
         success_exit_codes: vec![0],
         remote: invocation.remote.clone().map(Box::new),
+        toolchain_guard: None,
     })
 }
 

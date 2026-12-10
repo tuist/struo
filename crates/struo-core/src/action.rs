@@ -223,6 +223,13 @@ pub enum Action {
         /// a cache slot by accident.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         remote: Option<Box<RemoteExecution>>,
+        /// What the toolchain guard checks around the command when `argv`
+        /// or `env` names paths inside a toolchain root. Only executors whose
+        /// commands Struo supervises run guarded commands. Root paths pinned
+        /// before lookup are part of the key; the executor adds the outputs
+        /// and the installations it verified, which stay out of it.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        toolchain_guard: Option<Box<struo_toolchain_guard::Manifest>>,
     },
     WriteFile {
         path: WorkspacePath,
@@ -1042,6 +1049,7 @@ mod tests {
             timeout_ms: None,
             success_exit_codes: vec![0],
             remote: None,
+            toolchain_guard: None,
         }
     }
 
@@ -1153,6 +1161,7 @@ mod tests {
             timeout_ms: None,
             success_exit_codes: vec![0],
             remote: None,
+            toolchain_guard: None,
         };
         // Snapshot taken before the network field landed on this digest
         // domain. Updating the domain above invalidates this value.

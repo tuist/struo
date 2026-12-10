@@ -30,6 +30,7 @@ fn sandboxed(script: &str, timeout_ms: Option<u64>) -> Action {
         timeout_ms,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     }
 }
 

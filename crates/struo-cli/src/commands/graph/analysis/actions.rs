@@ -306,6 +306,7 @@ impl DeclaredActionsState {
     }
 }
 
+#[derive(Clone)]
 struct DeclaredActionContext<'a> {
     workspace: &'a Path,
     cache: &'a CacheProvider,
@@ -1137,17 +1138,41 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<DeclaredActio
     };
 
     let execute_started = std::time::Instant::now();
-    let outcome = if cacheable {
-        run_cacheable_declared_action(context, action, &declared).await
-    } else {
-        let restored_outputs = preparation::restore(&context, &declared).await?;
-        run_uncacheable_declared_action(context, action, &declared, artifact_paths)
-            .await
-            .map(|mut outcome| {
-                outcome.restored_outputs = restored_outputs;
-                outcome
-            })
-    };
+    // Each placement has its own key, so a group the guard rejects is
+    // retried under the next group's key, starting with its cache lookup.
+    let mut rejected = Vec::new();
+    let mut outcome = None;
+    for placed in struo_core::toolchain_placements(&action)? {
+        let context = context.clone();
+        let attempt = if cacheable {
+            run_cacheable_declared_action(context, placed.clone(), &declared).await
+        } else {
+            let restored_outputs = preparation::restore(&context, &declared).await?;
+            run_uncacheable_declared_action(context, placed.clone(), &declared, artifact_paths)
+                .await
+                .map(|mut outcome| {
+                    outcome.restored_outputs = restored_outputs;
+                    outcome
+                })
+        };
+        match attempt {
+            Err(error) if is_toolchain_unavailable(&error) => {
+                struo_core::exclude_toolchain_placement(&placed);
+                tracing::debug!(target = %target_id, action_index = index, error = %format!("{error:#}"), "toolchain_roots group rejected; trying the next one");
+                rejected.push(format!("{error:#}"));
+            }
+            attempt => {
+                outcome = Some(attempt);
+                break;
+            }
+        }
+    }
+    let outcome = outcome.unwrap_or_else(|| {
+        Err(anyhow::anyhow!(
+            "toolchain_unavailable: no toolchain_roots group has a matching toolchain for action {index} of {target_id} ({identifier_for_error}): {}",
+            rejected.join("; ")
+        ))
+    });
     let execute_ms = i64::try_from(execute_started.elapsed().as_millis()).unwrap_or(i64::MAX);
     tracing::debug!(
         target = %target_id,
@@ -1161,6 +1186,14 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<DeclaredActio
         o.prepare_ms = prepare_ms;
         o.execute_ms = execute_ms;
         o
+    })
+}
+
+fn is_toolchain_unavailable(error: &anyhow::Error) -> bool {
+    error.chain().any(|cause| {
+        cause
+            .downcast_ref::<struo_core::Error>()
+            .is_some_and(struo_core::Error::is_toolchain_unavailable)
     })
 }
 

@@ -26,6 +26,13 @@ pub enum Error {
         #[source]
         source: std::io::Error,
     },
+    #[error("toolchain_guard_unavailable: {reason}")]
+    ToolchainGuardUnavailable { reason: String },
+    /// The toolchain guard, not the command, decided the outcome. `code` is
+    /// `toolchain_unavailable`, `toolchain_changed`, `toolchain_path_leak`
+    /// or `toolchain_guard_error`.
+    #[error("{code}: {message}")]
+    ToolchainGuard { code: &'static str, message: String },
     #[error("remote provider `{provider}` is not supported yet")]
     UnsupportedRemoteProvider { provider: String },
     #[error(
@@ -65,6 +72,17 @@ pub enum Error {
     },
     #[error("remote provider `{provider}` returned an error: {message}")]
     RemoteProviderApi { provider: String, message: String },
+    /// The provider answered that it cannot serve the request now, with an
+    /// HTTP status such as 429 or 503.
+    #[error("remote provider `{provider}` is unavailable (HTTP {status}): {message}")]
+    RemoteProviderUnavailable {
+        provider: String,
+        status: u16,
+        message: String,
+    },
+    /// The executor's circuit breaker stopped placing work on a worker.
+    #[error("executor `{executor}` is unavailable: {reason}")]
+    ExecutorUnavailable { executor: String, reason: String },
     #[error(
         "command exited with code 0, which is excluded by success_exit_codes {accepted:?}; add 0 to success_exit_codes if this exit should count as success"
     )]
@@ -137,3 +155,45 @@ pub enum Error {
 }
 
 pub type Result<T> = std::result::Result<T, Error>;
+
+impl Error {
+    /// Whether the toolchain guard found no matching installation where the
+    /// action was placed. Nothing ran, so the action can be placed elsewhere
+    /// with the same key.
+    #[must_use]
+    pub fn is_toolchain_unavailable(&self) -> bool {
+        matches!(self, Self::ToolchainGuard { code, .. } if *code == "toolchain_unavailable")
+    }
+
+    /// Whether the executor's machinery failed, not the action: a transport
+    /// error, a stalled transfer, or a provider status that means it could
+    /// not serve the request.
+    #[must_use]
+    pub(crate) fn is_infrastructure(&self) -> bool {
+        match self {
+            Self::RemoteProviderHttp { source, .. } => !source.is_builder(),
+            Self::RemoteProviderStatus { status, .. }
+            | Self::RemoteProviderUnavailable { status, .. } => {
+                matches!(status, 408 | 429 | 500..=599)
+            }
+            Self::ExecutorStalled { .. } => true,
+            _ => false,
+        }
+    }
+
+    /// Whether the provider refused the request before doing any of its
+    /// work, so sending it again cannot duplicate anything.
+    #[must_use]
+    pub(crate) fn is_refused(&self) -> bool {
+        matches!(
+            self,
+            Self::RemoteProviderStatus {
+                status: 429 | 503,
+                ..
+            } | Self::RemoteProviderUnavailable {
+                status: 429 | 503,
+                ..
+            }
+        )
+    }
+}

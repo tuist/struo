@@ -167,6 +167,7 @@ fn command_action(
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     }
 }
 

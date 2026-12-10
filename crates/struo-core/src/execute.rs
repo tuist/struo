@@ -14,6 +14,8 @@ mod fetch_response;
 mod fs;
 pub(crate) mod git;
 mod sandbox;
+pub(crate) mod toolchain_guard;
+pub(crate) use toolchain_guard::describe as describe_marker;
 
 #[cfg(all(test, unix))]
 mod admission_tests;
@@ -623,6 +625,7 @@ async fn execute_command(
         stderr_path,
         sandbox,
         network,
+        toolchain_guard: guard_manifest,
         ..
     } = action
     else {
@@ -653,8 +656,19 @@ async fn execute_command(
             "read-only-workspace with filesystem setup, staging, or access auditing",
         ));
     }
+    let executor = Executor::resolve(action)?;
+    let guarded = guard_manifest
+        .as_deref()
+        .filter(|_| executor == Executor::Local)
+        .map(|manifest| toolchain_guard::Guarded::prepare(manifest, argv, outputs));
+    let guarded = match guarded {
+        Some(prepare) => Some(prepare.await?),
+        None => None,
+    };
     let invocation = local::Invocation {
-        argv,
+        argv: guarded
+            .as_ref()
+            .map_or(argv.as_slice(), |guarded| guarded.argv.as_slice()),
         env,
         cwd: cwd.as_ref(),
         timeout_ms: *timeout_ms,
@@ -670,8 +684,12 @@ async fn execute_command(
         lease: lease.as_ref(),
         trace: None,
     };
+    let verdict = || {
+        guarded
+            .as_ref()
+            .map_or(Ok(()), toolchain_guard::Guarded::verdict)
+    };
 
-    let executor = Executor::resolve(action)?;
     if let OutputCapture::PrivateArtifacts { limits, receipts } = capture {
         if executor != Executor::Local
             || !matches!(sandbox, SandboxMode::Inputs | SandboxMode::CopiedInputs)
@@ -743,7 +761,8 @@ async fn execute_command(
             | Executor::Runloop
             | Executor::Blaxel
             | Executor::Docker
-            | Executor::Tuist,
+            | Executor::Tuist
+            | Executor::TuistSandbox,
             _,
             _,
         ) => {
@@ -762,6 +781,8 @@ async fn execute_command(
                     timeout_ms: *timeout_ms,
                     success_exit_codes,
                 },
+                guard_manifest.as_deref(),
+                *network,
                 workspace_root,
                 cache,
                 stream_to_parent,
@@ -770,7 +791,7 @@ async fn execute_command(
             .await
         }
         (Executor::Local, _, SandboxMode::Inputs | SandboxMode::CopiedInputs) => {
-            return sandbox::execute_sandboxed_command(
+            let result = sandbox::execute_sandboxed_command(
                 action,
                 invocation,
                 sandbox::SandboxPolicy {
@@ -788,8 +809,9 @@ async fn execute_command(
                 stream_to_parent,
                 observer,
             )
-            .await
-            .map(|result| (result, true));
+            .await;
+            verdict()?;
+            return result.map(|result| (result, true));
         }
         (Executor::Local, _, SandboxMode::Off | SandboxMode::ReadOnlyWorkspace) => match observer {
             Some(observer) => {
@@ -807,7 +829,9 @@ async fn execute_command(
             }
             None => local::execute_command(invocation, workspace_root, cache).await,
         },
-    }?;
+    };
+    verdict()?;
+    let result = result?;
     Ok((
         result,
         executor == Executor::Tuist

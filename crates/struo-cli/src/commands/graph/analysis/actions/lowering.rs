@@ -234,6 +234,7 @@ pub(super) fn lower_command(
         timeout_ms: declared.timeout_ms,
         success_exit_codes: declared.success_exit_codes.clone(),
         remote: None,
+        toolchain_guard: None,
     })
 }
 

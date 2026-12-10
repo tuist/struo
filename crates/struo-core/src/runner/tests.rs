@@ -92,6 +92,7 @@ fn echo_action(msg: &str) -> Action {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     }
 }
 
@@ -246,6 +247,7 @@ async fn input_sandbox_exposes_declared_inputs_and_captures_outputs() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
 
     let first = run(&action, tmp.path(), &cas, RunOpts::default())
@@ -287,6 +289,7 @@ async fn copied_input_sandbox_materializes_private_inputs() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
 
     let first = run(&action, tmp.path(), &cas, RunOpts::default())
@@ -343,6 +346,7 @@ async fn copied_input_sandbox_keeps_directory_modes_and_special_bits() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
 
     let first = run(&action, tmp.path(), &cas, RunOpts::default())
@@ -386,6 +390,7 @@ async fn input_sandbox_creates_declared_cwd() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
 
     let first = run(&action, tmp.path(), &cas, RunOpts::default())
@@ -426,6 +431,7 @@ async fn stdout_stderr_redirect_to_a_shared_file_is_captured_and_restored() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
 
     let first = run(&action, tmp.path(), &cas, RunOpts::default())
@@ -478,6 +484,7 @@ async fn stdout_redirect_leaves_stderr_stream_captured() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
 
     let outcome = run(&action, tmp.path(), &cas, RunOpts::default())
@@ -1643,6 +1650,7 @@ async fn env_is_part_of_the_cache_key() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let b = Action::RunCommand {
         argv,
@@ -1660,6 +1668,7 @@ async fn env_is_part_of_the_cache_key() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     assert_ne!(a.digest(), b.digest());
 }
@@ -1683,6 +1692,7 @@ async fn failures_are_not_cached_by_default() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let first = run(&action, tmp.path(), &cas, RunOpts::default())
         .await
@@ -1714,6 +1724,7 @@ async fn failures_are_cached_with_opt_in() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let opts = RunOpts {
         cache_failures: true,
@@ -1744,6 +1755,7 @@ async fn timeout_kills_long_running_action() {
         timeout_ms: Some(100),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let err = run(&action, tmp.path(), &cas, RunOpts::default())
         .await
@@ -1773,6 +1785,7 @@ async fn cwd_resolves_against_workspace_root() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let outcome = run(&action, tmp.path(), &cas, RunOpts::default())
         .await
@@ -1803,6 +1816,7 @@ async fn captures_binary_stdout_with_null_bytes() {
         timeout_ms: Some(5_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let outcome = run(&action, tmp.path(), &cas, RunOpts::default())
         .await
@@ -1835,6 +1849,7 @@ async fn streams_large_output_without_buffering_in_memory() {
         timeout_ms: Some(10_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let outcome = run(&action, tmp.path(), &cas, RunOpts::default())
         .await
@@ -1864,6 +1879,7 @@ async fn streaming_run_writes_and_reuses_cache_entries() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
 
     let first = run_with_cache_streaming(&action, tmp.path(), &cache, RunOpts::default())
@@ -1900,6 +1916,7 @@ async fn remote_actions_delegate_to_remote_provider_dispatch() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: Some(Box::new(RemoteExecution::provider("unknown-remote"))),
+        toolchain_guard: None,
     };
 
     let error = run(&action, tmp.path(), &cas, RunOpts::default())
@@ -1937,6 +1954,7 @@ async fn runner_caps_concurrency() {
         timeout_ms: Some(5_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let started = std::time::Instant::now();
     let action_a = mk("a");
@@ -1976,6 +1994,7 @@ async fn runner_respects_action_cpu_slots() {
         timeout_ms: Some(5_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
 
     let started = std::time::Instant::now();
@@ -2009,6 +2028,7 @@ fn digest_includes_domain_prefix() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let expected = {
         let body = serde_json::to_vec(&action).unwrap();
@@ -2038,6 +2058,7 @@ fn digest_changes_when_timeout_changes() {
         timeout_ms: t,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     assert_ne!(mk(None).digest(), mk(Some(1000)).digest());
     assert_ne!(mk(Some(1000)).digest(), mk(Some(2000)).digest());
@@ -2061,6 +2082,7 @@ fn digest_changes_when_cwd_changes() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let a = mk(None);
     let b = mk(Some(WorkspacePath::try_from("a").unwrap()));
@@ -2087,6 +2109,7 @@ fn digest_changes_when_input_digest_changes() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let a = mk(Some(Digest::of_bytes(b"a")));
     let b = mk(Some(Digest::of_bytes(b"b")));
@@ -2141,6 +2164,7 @@ async fn empty_argv_returns_empty_argv_error() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let err = run(&action, tmp.path(), &cas, RunOpts::default())
         .await
@@ -2167,6 +2191,7 @@ async fn nonexistent_program_returns_spawn_error() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let err = run(&action, tmp.path(), &cas, RunOpts::default())
         .await
@@ -2193,6 +2218,7 @@ async fn child_stdin_is_closed() {
         timeout_ms: Some(2_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let outcome = run(&action, tmp.path(), &cas, RunOpts::default())
         .await
@@ -2227,6 +2253,7 @@ async fn runner_clones_share_the_same_permit_pool() {
         timeout_ms: Some(5_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let action_b = Action::RunCommand {
         argv: vec!["/bin/sh".into(), "-c".into(), "sleep 0.2; printf b".into()],
@@ -2244,6 +2271,7 @@ async fn runner_clones_share_the_same_permit_pool() {
         timeout_ms: Some(5_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let started = std::time::Instant::now();
     let (a, b) = tokio::join!(runner.run(&action_a), runner2.run(&action_b));
@@ -2279,6 +2307,7 @@ async fn runner_uses_the_supplied_workspace_root() {
         timeout_ms: Some(5_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let outcome = runner.run(&action).await.unwrap();
     assert_eq!(outcome.result.exit_code, 0);
@@ -2349,6 +2378,7 @@ async fn directory_outputs_restore_from_cache() {
         timeout_ms: Some(5_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
 
     let first = run(&action, tmp.path(), &cas, RunOpts::default())
@@ -2390,6 +2420,7 @@ async fn timeout_does_not_pollute_the_cache() {
         timeout_ms: Some(50),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let _ = run(&action, tmp.path(), &cas, RunOpts::default()).await;
     assert!(cas

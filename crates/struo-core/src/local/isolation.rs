@@ -13,8 +13,8 @@ use crate::{NetworkPolicy, Result};
 /// denied, loopback included, and then `AF_UNIX` sockets are allowed back so
 /// local inter-process communication keeps working. The system DNS resolver
 /// is reached over a Unix socket and would resolve names on the action's
-/// behalf, so it stays denied.
-#[cfg(target_os = "macos")]
+/// behalf, so it stays denied. Executors that supervise commands on remote
+/// macOS workers apply the same rules there.
 pub(crate) const DENY_NETWORK_RULES: &str = concat!(
     " (deny network*)",
     " (allow network* (local unix-socket))",

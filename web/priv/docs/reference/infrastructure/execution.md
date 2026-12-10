@@ -139,6 +139,9 @@ installed output values and publishes cache results.
 - A new adapter must either enforce a policy and demonstrate it in tests, or
   keep the same explicit refusal. Never downgrade network denial or tenant
   isolation to best-effort behavior.
+- Actions that use a toolchain run only where Struo supervises the command, so
+  the toolchain guard can wrap it and its verdict can be read before outputs
+  are accepted. Other adapters reject them with `toolchain_guard_unavailable`.
 - Executor failure must not implicitly fall back to another executor. Cache
   unavailability policy is separate from execution placement.
 

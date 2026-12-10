@@ -54,6 +54,9 @@ mod path;
 pub mod persistent_worker;
 mod plan;
 mod remote;
+pub use remote::toolchain::{
+    exclude_toolchain_placement, start_invocation, toolchain_placements, GuardSession,
+};
 mod reproducibility;
 mod resource_scope;
 mod resources;
@@ -66,6 +69,8 @@ mod test_manifest;
 mod test_plan;
 mod test_results;
 mod test_schedule;
+pub mod toolchain_path;
+pub use struo_toolchain_guard as toolchain_guard;
 pub mod worker;
 mod xdg;
 

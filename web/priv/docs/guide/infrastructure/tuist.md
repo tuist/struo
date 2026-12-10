@@ -1,7 +1,7 @@
 # Tuist
 
 [Tuist](https://tuist.dev/?utm_source=struo.run&utm_medium=referral&utm_campaign=cross-site&utm_content=docs-tuist-provider) gives Struo a shared cache, remote execution on Linux
-workers, live run reporting, and artifact publication with application previews.
+workers and macOS sandboxes, live run reporting, and artifact publication with application previews.
 
 Configure each capability independently. For CI orchestration, see
 [Triggers](/guide/infrastructure/triggers).
@@ -11,7 +11,7 @@ Configure each capability independently. For CI orchestration, see
 | Capability | Support |
 | --- | --- |
 | Shared cache | Yes |
-| Remote execution | Linux AMD64 workers, when enabled |
+| Remote execution | Linux AMD64 workers, when enabled; single-use macOS sandboxes for actions that need an installed toolchain such as Xcode |
 | Artifact publication | Yes, with application previews |
 | Live run reporting | Yes |
 | Test selection and sharding | [Selection](/guide/graph/testing#coverage-assisted-selection) and [sharding](/guide/graph/testing#distribute-tests-through-tuist) |
@@ -203,6 +203,73 @@ Struo fails before uploading anything when the account has no execution
 capacity, when the cache and execution name different projects, or when a
 pinned `execution_image` differs from the image the service advertises.
 
+### Run actions on macOS sandboxes
+
+Builds that need an installed toolchain, such as Xcode, can run their actions on
+single-use Tuist macOS sandboxes. Any machine can start the build, including a
+Linux computer or CI runner.
+
+Add a `sandbox` table to the execution properties. It selects sandboxes instead
+of Linux workers:
+
+```toml
+[infrastructure.cache]
+provider = "tuist"
+
+[infrastructure.execution]
+provider = "tuist"
+
+[infrastructure.execution.properties]
+toolchain_roots = [{ "xcode-26" = { contents = "/Applications/Xcode_26.6.app/Contents" } }]
+
+[infrastructure.execution.properties.sandbox]
+xcode = "26.6"
+lifetime_minutes = 30
+
+[infrastructures.tuist]
+kind = "tuist"
+account = "acme"
+project = "app"
+```
+
+```sh
+struo build --remote MyFramework
+```
+
+| Field | Meaning |
+| --- | --- |
+| `sandbox.xcode` | Exact Xcode version the sandbox boots, from those Tuist serves. Defaults to the service's default. |
+| `sandbox.os` | macOS release next to `xcode`, such as `macos-26`, when an Xcode is served on several. |
+| `sandbox.memory_gb` | Sandbox memory: 8, 16 or 24. |
+| `sandbox.lifetime_minutes` | Longest a sandbox may live, from 5 to 1440 minutes. Defaults to 60. |
+
+`toolchain_roots` tells Struo where the sandboxes install each toolchain
+instance, so actions whose outputs depend on that location are keyed and
+checked against it.
+
+For each action, Struo boots a sandbox, uploads the action's inputs, runs the
+command under the toolchain guard, downloads the declared outputs and deletes
+the sandbox. The guard checks the sandbox's toolchain against the committed
+facts before the command runs. When they differ, the action fails with
+`toolchain_unavailable` and the digest the sandbox has. Nothing reaches the
+cache. A cache hit boots no sandbox.
+
+When the service refuses to boot a sandbox with HTTP 429 or 503, or a sandbox
+fails while it receives the inputs, Struo deletes it and boots a new one, up to
+three sandboxes per action. Nothing has run at that point, so trying again
+cannot duplicate work. A failure after the command starts is not retried.
+These retries and resent requests share one budget per run of 32 retries and
+10 minutes. After five infrastructure failures in a row, Struo stops placing
+actions on the infrastructure's sandboxes and fails them with
+`executor ... is unavailable`, so an outage ends the build quickly instead of
+paying for each action. A refused boot does not count as a failure. After a
+minute, one action tries a sandbox again; if it succeeds, Struo places actions
+there again.
+
+The client uploads the guard built for the sandboxes, Apple silicon macOS. Set
+`STRUO_WORKER_TOOLCHAIN_GUARD` to that build, or install
+`struo-toolchain-guard-aarch64-apple-darwin` next to `struo`.
+
 ### Follow runs live
 
 Struo streams build and test runs to Tuist when the provider is configured and
@@ -299,6 +366,21 @@ Workers run `linux/amd64`:
   produced, including redirected logs.
 - The service may run an action more than once, for example after a restart,
   so place only actions that are safe to repeat on it.
+
+macOS sandboxes run each action once, on a sandbox no other action uses:
+
+- Sandboxes authenticate with the same Tuist session as the cache, so the cache
+  must be the same Tuist infrastructure. The credential needs sandbox access on
+  the account; macOS sandboxes are available by invitation.
+- Each action boots its own sandbox, which costs a few seconds per cache miss.
+  Struo deletes the sandbox when the action ends, including after a failure.
+  When the delete fails, Struo logs a warning and keeps the action's result.
+  `lifetime_minutes` bounds the cost of a sandbox that a failed delete or a
+  crashed client leaves behind.
+- Network denial applies the same macOS sandbox rules as a local action, so
+  the command and everything it starts reach no network. Stdout and stderr can
+  be redirected to declared output files.
+- Non-default output symlink policies are not supported.
 
 Struo validates returned paths and symbolic links before restoring outputs.
 Links must not escape the workspace or expose undeclared coordinator files.

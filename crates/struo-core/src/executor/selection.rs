@@ -31,10 +31,39 @@ pub enum Executor {
     Docker,
     /// A Tuist project's Remote Execution API service.
     Tuist,
+    /// Single-use Tuist macOS sandboxes whose commands Struo supervises.
+    TuistSandbox,
 }
 
 impl Executor {
     pub fn resolve(action: &Action) -> Result<Self> {
+        if let Action::RunCommand {
+            argv,
+            env,
+            remote,
+            toolchain_guard,
+            ..
+        } = action
+        {
+            if toolchain_guard.is_none()
+                && crate::toolchain_path::contains_toolchain_placeholder(
+                    argv.iter().chain(env.values()).map(String::as_str),
+                )
+            {
+                return Err(Error::ToolchainGuardUnavailable {
+                    reason: "this action names paths inside a toolchain root without declaring requires_toolchain, so no guard can resolve them".into(),
+                });
+            }
+            if toolchain_guard.is_some()
+                && remote.as_deref().is_some_and(|binding| {
+                    !Self::from_binding(binding).is_ok_and(Self::supervises_commands)
+                })
+            {
+                return Err(Error::ToolchainGuardUnavailable {
+                    reason: "only executors whose commands Struo supervises run actions that require a toolchain; run this action locally or on such an executor".into(),
+                });
+            }
+        }
         let Action::RunCommand {
             remote: Some(binding),
             network,
@@ -70,10 +99,12 @@ impl Executor {
             });
         }
         if executor != Self::Local {
-            if network.is_denied() {
+            if network.is_denied() && executor != Self::TuistSandbox {
                 return Err(executor.unsupported("network denial"));
             }
-            if executor != Self::Tuist && (stdout_path.is_some() || stderr_path.is_some()) {
+            if !matches!(executor, Self::Tuist | Self::TuistSandbox)
+                && (stdout_path.is_some() || stderr_path.is_some())
+            {
                 return Err(executor.unsupported("stdout/stderr path redirection"));
             }
             if !output_symlink_mode.is_default() {
@@ -114,12 +145,15 @@ impl Executor {
             "blaxel" => Ok(Self::Blaxel),
             "docker" => Ok(Self::Docker),
             "tuist" => Ok(Self::Tuist),
+            "tuist-sandbox" => Ok(Self::TuistSandbox),
             adapter => Err(Error::UnsupportedRemoteProvider {
                 provider: adapter.to_string(),
             }),
         }?;
-        if !matches!(executor, Self::Tuist | Self::Northflank | Self::Vercel)
-            && (binding.account.is_some() || binding.project.is_some())
+        if !matches!(
+            executor,
+            Self::Tuist | Self::TuistSandbox | Self::Northflank | Self::Vercel
+        ) && (binding.account.is_some() || binding.project.is_some())
         {
             return Err(executor.unsupported("explicit account/project execution scoping"));
         }
@@ -230,7 +264,8 @@ impl Executor {
             | Self::Runloop
             | Self::Blaxel
             | Self::Docker
-            | Self::Tuist => None,
+            | Self::Tuist
+            | Self::TuistSandbox => None,
         };
         if binding.environment.is_none() && variable.is_some_and(overridden) {
             return Err(Error::RemoteProviderConfig {
@@ -257,7 +292,8 @@ impl Executor {
             | Self::Vercel
             | Self::Runloop
             | Self::Blaxel
-            | Self::Tuist => ResourceDomain::Remote,
+            | Self::Tuist
+            | Self::TuistSandbox => ResourceDomain::Remote,
         }
     }
 
@@ -280,7 +316,14 @@ impl Executor {
             Self::Blaxel => "blaxel",
             Self::Docker => "docker",
             Self::Tuist => "tuist",
+            Self::TuistSandbox => "tuist-sandbox",
         }
+    }
+
+    /// Whether Struo's own process supervises the command, so it can run
+    /// the toolchain guard around it and read the guard's verdict.
+    pub fn supervises_commands(self) -> bool {
+        matches!(self, Self::Local | Self::TuistSandbox)
     }
 }
 
@@ -363,6 +406,45 @@ mod tests {
             ))
             .is_ok()
         );
+    }
+
+    #[test]
+    fn only_supervising_executors_run_guarded_actions() {
+        let guarded = |executor: Option<&str>| {
+            let remote = executor.map(|executor| {
+                let mut binding = RemoteExecution::provider("pool");
+                binding.executor = Some(executor.into());
+                binding.environment = Some("image".into());
+                Box::new(binding)
+            });
+            Action::RunCommand {
+                argv: vec!["{{struo.toolchain:compiler-12/home}}/bin/cc".into()],
+                env: std::collections::BTreeMap::new(),
+                cwd: None,
+                input_digest: None,
+                inputs: vec![],
+                outputs: vec![],
+                stdout_path: None,
+                stderr_path: None,
+                output_symlink_mode: crate::OutputSymlinkMode::default(),
+                resources: crate::ResourceRequest::default(),
+                sandbox: crate::SandboxMode::default(),
+                network: crate::NetworkPolicy::default(),
+                timeout_ms: None,
+                success_exit_codes: vec![0],
+                remote,
+                toolchain_guard: Some(Box::default()),
+            }
+        };
+        assert_eq!(Executor::resolve(&guarded(None)).unwrap(), Executor::Local);
+        assert_eq!(
+            Executor::resolve(&guarded(Some("tuist-sandbox"))).unwrap(),
+            Executor::TuistSandbox
+        );
+        assert!(matches!(
+            Executor::resolve(&guarded(Some("docker"))),
+            Err(Error::ToolchainGuardUnavailable { .. })
+        ));
     }
 
     #[test]

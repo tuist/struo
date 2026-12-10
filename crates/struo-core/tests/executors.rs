@@ -27,6 +27,7 @@ fn command(remote: Option<RemoteExecution>) -> Action {
         timeout_ms: Some(5_000),
         success_exit_codes: vec![0],
         remote: remote.map(Box::new),
+        toolchain_guard: None,
     }
 }
 

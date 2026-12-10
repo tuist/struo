@@ -6919,6 +6919,7 @@ dependencies = [
  "struo-cas",
  "struo-host-tree",
  "struo-presentation",
+ "struo-toolchain-guard",
  "subtle",
  "sysinfo",
  "tar",

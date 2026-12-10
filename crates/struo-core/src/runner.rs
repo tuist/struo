@@ -129,8 +129,10 @@ impl Runner {
         if !input_sandbox && !inline_files.is_empty() {
             return Err(executor.unsupported("inline files outside native input sandboxes"));
         }
-        if !matches!(executor, Executor::Docker | Executor::Tuist)
-            && !input_sandbox
+        if !matches!(
+            executor,
+            Executor::Docker | Executor::Tuist | Executor::TuistSandbox
+        ) && !input_sandbox
             && !post_setup_inputs.is_empty()
         {
             return Err(executor.unsupported("restoring inputs after command filesystem setup"));
@@ -255,6 +257,13 @@ impl Runner {
     }
 
     async fn run_inner(&self, action: &Action, stream_to_parent: bool) -> Result<Outcome> {
+        crate::remote::toolchain::run_placed(action, |placed| async move {
+            self.run_placed(&placed, stream_to_parent).await
+        })
+        .await
+    }
+
+    async fn run_placed(&self, action: &Action, stream_to_parent: bool) -> Result<Outcome> {
         let executor = Executor::resolve(action)?;
         let key = action.digest();
         let observation_lock = if let Action::FetchResponse { destination, .. } = action {

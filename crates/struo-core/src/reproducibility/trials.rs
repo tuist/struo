@@ -153,6 +153,7 @@ mod tests {
             timeout_ms: None,
             success_exit_codes: vec![0],
             remote: None,
+            toolchain_guard: None,
         };
         let report = Runner::with_cache(cache, root.path(), RunOpts::default())
             .verify_reproducible(&action)

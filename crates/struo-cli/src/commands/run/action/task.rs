@@ -39,6 +39,7 @@ pub(super) fn task_action(workspace: &Path, target: &struo_frontend::Target) -> 
             timeout_ms: parse_attr::<u64>(target, "timeout_ms")?,
             success_exit_codes: vec![0],
             remote: None,
+            toolchain_guard: None,
         },
         output: String::new(),
         output_dir: None,

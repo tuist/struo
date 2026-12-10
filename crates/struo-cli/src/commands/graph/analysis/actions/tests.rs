@@ -659,6 +659,7 @@ async fn uncached_exit_policies_reject_zero_in_every_local_execution_path() {
                 timeout_ms: Some(5_000),
                 success_exit_codes: vec![7],
                 remote: None,
+                toolchain_guard: None,
             };
             let result = run_uncached_action(&action, workspace.path(), &cache, false).await;
             if exit_code == 0 {
@@ -700,6 +701,7 @@ async fn uncached_action_executes_each_time() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
 
     run_uncached_action(&action, workspace.path(), &cache, false)
@@ -741,6 +743,7 @@ async fn uncached_action_can_inherit_parent_environment() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     std::fs::create_dir_all(workspace.path().join(".struo/out")).unwrap();
 
@@ -779,6 +782,7 @@ async fn uncached_action_succeeds_when_declared_output_exists() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     std::fs::create_dir_all(workspace.path().join(".struo/out")).unwrap();
 
@@ -819,6 +823,7 @@ async fn uncached_action_discards_stdout_without_buffering_it() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
 
     let result = run_uncached_action(&action, workspace.path(), &cache, false)
@@ -854,6 +859,7 @@ async fn uncached_action_streams_large_stderr_into_the_cache() {
         timeout_ms: Some(30_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
 
     let result = run_uncached_action(&action, workspace.path(), &cache, false)
@@ -894,6 +900,7 @@ async fn uncached_action_redirects_merged_streams_to_declared_file() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
 
     let result = run_uncached_action(&action, workspace.path(), &cache, false)
@@ -2920,6 +2927,7 @@ async fn uncached_action_errors_when_declared_output_is_missing() {
         timeout_ms: None,
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
 
     let err = run_uncached_action(&action, workspace.path(), &cache, false)

@@ -31,6 +31,7 @@ fn action(argv: &[&str], image: String) -> Action {
         timeout_ms: Some(30_000),
         success_exit_codes: vec![0],
         remote: Some(Box::new(binding)),
+        toolchain_guard: None,
     }
 }
 

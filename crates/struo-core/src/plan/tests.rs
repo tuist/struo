@@ -31,6 +31,7 @@ fn cmd(script: &str) -> Action {
         timeout_ms: Some(10_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     }
 }
 
@@ -155,6 +156,7 @@ async fn linear_chain_runs_in_order() {
         timeout_ms: Some(5_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let mut plan = Plan::new();
     let a = plan.push(PlanNode {
@@ -210,6 +212,7 @@ async fn independent_leaves_run_in_parallel() {
                 timeout_ms: Some(5_000),
                 success_exit_codes: vec![0],
                 remote: None,
+                toolchain_guard: None,
             }
     };
     let mut plan = Plan::new();
@@ -279,6 +282,7 @@ async fn declared_outputs_flow_into_dependents() {
         timeout_ms: Some(5_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let consumer = Action::RunCommand {
         argv: vec!["/bin/sh".into(), "-c".into(), "cat out/produced.txt".into()],
@@ -296,6 +300,7 @@ async fn declared_outputs_flow_into_dependents() {
         timeout_ms: Some(5_000),
         success_exit_codes: vec![0],
         remote: None,
+        toolchain_guard: None,
     };
     let mut plan = Plan::new();
     let p = plan.push(PlanNode {
