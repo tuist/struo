@@ -28,6 +28,22 @@ install_apt_packages() {
 }
 
 install_mise_tools() {
+  # Orb provisioning can run mise as root before setup, leaving root-owned state that mise
+  # then cannot lock (EACCES on trusted-configs.lock). Symlinks are skipped so that chown
+  # never reaches a shared location they point to.
+  local parent dir
+  for parent in "$HOME/.local/state" "$HOME/.local/share" "$HOME/.cache" "$HOME/.config"; do
+    dir="$parent/mise"
+    if [[ -L "$parent" || -L "$dir" ]]; then
+      continue
+    fi
+    if [[ -e "$parent" && ! -O "$parent" ]]; then
+      sudo chown "$(id -u):$(id -g)" "$parent"
+    fi
+    if [[ -e "$dir" ]] && [[ -n "$(find "$dir" ! -user "$(id -u)" -print -quit)" ]]; then
+      sudo chown -R "$(id -u):$(id -g)" "$dir"
+    fi
+  done
   mise trust --quiet "$repo_root/mise.toml"
   mise install --yes
   # Downloaded archives are not needed once tools are extracted and only bloat the snapshot.
