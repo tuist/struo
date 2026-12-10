@@ -11,6 +11,7 @@ members = [
     "crates/struo-frontend",
     "crates/struo-host-tree",
     "crates/struo-presentation",
+    "crates/struo-toolchain-guard",
 ]
 
 [workspace.package]
@@ -27,6 +28,7 @@ struo-cas = { version = "0.0.0", path = "crates/struo-cas" }
 struo-frontend = { version = "0.0.0", path = "crates/struo-frontend" }
 struo-host-tree = { version = "0.0.0", path = "crates/struo-host-tree" }
 struo-presentation = { version = "0.0.0", path = "crates/struo-presentation" }
+struo-toolchain-guard = { version = "0.0.0", path = "crates/struo-toolchain-guard" }
 
 aho-corasick = "1"
 allocative = "0.3"

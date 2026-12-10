@@ -1,0 +1,55 @@
+[[target]]
+name = "struo_toolchain_guard"
+kind = "rust_library"
+deps = ["cargo_dependencies"]
+srcs = ["src/**/*.rs"]
+
+[target.attrs]
+crate_name = "struo_toolchain_guard"
+crate_root = "src/lib.rs"
+edition = "2021"
+
+[target.attrs.rustc_env]
+CARGO_MANIFEST_DIR = "crates/struo-toolchain-guard"
+CARGO_PKG_NAME = "struo-toolchain-guard"
+CARGO_PKG_VERSION = "0.0.0"
+
+# The executable Struo installs next to its own. Packaging names it
+# `struo-toolchain-guard`.
+[[target]]
+name = "struo_toolchain_guard_bin"
+kind = "rust_binary"
+deps = [
+  "crates/struo-toolchain-guard/struo_toolchain_guard",
+  "cargo_dependencies",
+]
+srcs = ["src/main.rs"]
+
+[target.attrs]
+crate_name = "struo_toolchain_guard"
+crate_root = "src/main.rs"
+edition = "2021"
+
+[target.attrs.rustc_env]
+CARGO_MANIFEST_DIR = "crates/struo-toolchain-guard"
+CARGO_PKG_NAME = "struo-toolchain-guard"
+CARGO_PKG_VERSION = "0.0.0"
+
+# Tests
+
+[[target]]
+name = "struo_toolchain_guard_unit_tests"
+kind = "rust_test"
+deps = ["cargo_dependencies"]
+srcs = ["src/**/*.rs"]
+
+[target.attrs]
+crate_name = "struo_toolchain_guard"
+crate_root = "src/lib.rs"
+edition = "2021"
+cargo_package = "struo-toolchain-guard"
+
+[target.attrs.rustc_env]
+CARGO_MANIFEST_DIR = "crates/struo-toolchain-guard"
+CARGO_PKG_NAME = "struo-toolchain-guard"
+CARGO_PKG_VERSION = "0.0.0"
