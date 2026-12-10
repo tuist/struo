@@ -284,11 +284,19 @@ fn a_worker_measures_another_platform_and_hashes_only_the_accepted_installation(
     );
 }
 
-/// Build the guard and point the local executor at it.
-fn guard_binary() {
-    static BUILT: std::sync::OnceLock<()> = std::sync::OnceLock::new();
-    BUILT.get_or_init(|| {
-        let output = std::process::Command::new(env!("CARGO"))
+/// Point the local executor at a guard: the one `STRUO_TOOLCHAIN_GUARD`
+/// already names, or one built with the cargo running the tests. False when
+/// neither is available, such as when another build tool runs the tests.
+fn guard_binary() -> bool {
+    static BUILT: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *BUILT.get_or_init(|| {
+        if std::env::var_os("STRUO_TOOLCHAIN_GUARD").is_some() {
+            return true;
+        }
+        let Some(cargo) = std::env::var_os("CARGO") else {
+            return false;
+        };
+        let output = std::process::Command::new(cargo)
             .args([
                 "build",
                 "--quiet",
@@ -309,7 +317,8 @@ fn guard_binary() {
             .find_map(|message| message["executable"].as_str().map(str::to_string))
             .expect("cargo reports the guard executable");
         std::env::set_var("STRUO_TOOLCHAIN_GUARD", executable);
-    });
+        true
+    })
 }
 
 /// A family whose record needs a tool's output: the action prints the
@@ -330,7 +339,10 @@ def _producer_with_actions(selector, installation):
 
 #[test]
 fn producer_actions_run_guarded_and_report_roots_as_placeholders() {
-    guard_binary();
+    if !guard_binary() {
+        eprintln!("skipped: no toolchain guard; set STRUO_TOOLCHAIN_GUARD or run under cargo");
+        return;
+    }
     let workspace = workspace("12.4");
     let root = workspace.path();
     let module = root.join("modules/compiler.star");
