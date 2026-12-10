@@ -34,12 +34,12 @@ mod verification;
 mod views;
 
 use args::{
-    parse_args, tool_args, BuildTargetArgs, ChangedPathsArgs, EvidenceQueryArgs,
-    ExternalSourceArgs, GraphFingerprintArgs, MaterializeExampleArgs, RunTargetArgs, RunTestsArgs,
-    RuntimeLogsArgs, RuntimeSessionArgs, StartTargetArgs, TargetExecutionArgs,
-    TargetKindFilterArgs, TestAttemptQueryArgs, TestPlanQueryArgs, TriggerActivationArgs,
-    TriggerEventArgs, TriggerListArgs, ValidateActionsArgs, ValidateModuleArgs,
-    VerificationQueryArgs,
+    parse_args, tool_args, BuildTargetArgs, ChangedPathsArgs, CheckToolchainFactsArgs,
+    EvidenceQueryArgs, ExternalSourceArgs, GraphFingerprintArgs, MaterializeExampleArgs,
+    RunTargetArgs, RunTestsArgs, RuntimeLogsArgs, RuntimeSessionArgs, StartTargetArgs,
+    TargetExecutionArgs, TargetKindFilterArgs, TestAttemptQueryArgs, TestPlanQueryArgs,
+    ToolchainInstanceArgs, TriggerActivationArgs, TriggerEventArgs, TriggerListArgs,
+    ValidateActionsArgs, ValidateModuleArgs, VerificationQueryArgs,
 };
 use jsonrpc::{
     text_content, tool_error, tool_error_from_error, JsonRpcRequest, JsonRpcResponse,
@@ -245,6 +245,8 @@ impl Server {
                 "state-changing tools require starting `struo mcp --allow-run`",
             );
         }
+        // Each tool call is its own invocation, as a CLI process is.
+        struo_core::start_invocation();
         let result = match call.name.as_str() {
             "struo_query_workspace" => crate::commands::query::workspace_value(&self.workspace),
             "struo_list_triggers" => self.tool_list_triggers(&call.arguments),
@@ -298,6 +300,10 @@ impl Server {
             "struo_materialize_example" => self.tool_materialize_example(&call.arguments),
             "struo_query_schema" => tool_query_schema(&self.workspace, &call.arguments),
             "struo_query_example" => tool_query_example(&self.workspace, &call.arguments),
+            name @ ("struo_query_toolchain_facts"
+            | "struo_check_toolchain_facts"
+            | "struo_refresh_toolchain_facts"
+            | "struo_edit_toolchain") => self.tool_toolchain_facts(name, &call.arguments),
             "struo_list_target_kinds" | "struo_list_rules" => {
                 tool_list_target_kinds(&self.workspace, &call.arguments)
             }
@@ -401,6 +407,24 @@ impl Server {
             serde_json::from_value(raw_ops.clone())
                 .map_err(|err| anyhow::anyhow!("invalid `operations`: {err}"))?;
         apply_edit_to_package(&self.workspace, package, &operations)
+    }
+
+    fn tool_toolchain_facts(&self, name: &str, args: &Value) -> Result<Value> {
+        use crate::commands::toolchain_facts::{
+            check_value, edit_value, refresh_value, status_value,
+        };
+        match name {
+            "struo_query_toolchain_facts" => {
+                let args: ToolchainInstanceArgs = parse_args(args)?;
+                status_value(&self.workspace, args.instance.as_deref())
+            }
+            "struo_check_toolchain_facts" => {
+                let args: CheckToolchainFactsArgs = parse_args(args)?;
+                check_value(&self.workspace, args.instance.as_deref(), &args.executors)
+            }
+            "struo_refresh_toolchain_facts" => refresh_value(&self.workspace, &parse_args(args)?),
+            _ => edit_value(&self.workspace, &parse_args(args)?),
+        }
     }
 
     fn tool_materialize_example(&self, args: &Value) -> Result<Value> {

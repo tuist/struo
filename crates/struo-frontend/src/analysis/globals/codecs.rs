@@ -203,10 +203,21 @@ pub(super) fn codec_globals(builder: &mut GlobalsBuilder) {
         ])))
     }
 
-    /// Decode an XML property list into Starlark dictionaries/lists/scalars.
-    /// Dates become RFC 3339 strings and data becomes base64 strings.
-    fn plist_decode<'v>(src: &str, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
-        let value = crate::analysis::property_list::plist_to_json(src)?;
+    /// Decode a property list into Starlark dictionaries/lists/scalars.
+    /// `format` is `xml` or `openstep`, the old-style ASCII format whose
+    /// scalars are all strings. Dates become RFC 3339 strings and data
+    /// becomes base64 strings. `toolchain_paths = True` turns strings that
+    /// start with a toolchain placeholder into `toolchain_path` values.
+    fn plist_decode<'v>(
+        src: &str,
+        #[starlark(require = named, default = "xml")] format: &str,
+        #[starlark(require = named, default = false)] toolchain_paths: bool,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<Value<'v>> {
+        let value = crate::analysis::property_list::plist_to_json(src, format)?;
+        if toolchain_paths {
+            return super::toolchain_path::decoded_to_value(eval.heap(), &value);
+        }
         Ok(json_to_value(eval.heap(), &value))
     }
 
@@ -228,6 +239,12 @@ pub(super) fn codec_globals(builder: &mut GlobalsBuilder) {
 
     /// Decode JSON into Starlark dictionaries/lists/scalars. Optional comments
     /// and trailing commas leave string contents untouched.
+    /// `toolchain_paths = True` turns strings that start with a toolchain
+    /// placeholder into `toolchain_path` values.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "json_decode exposes each decoding option as a keyword argument"
+    )]
     fn json_decode<'v>(
         src: &str,
         #[starlark(require = named, default = false)] trailing_commas: bool,
@@ -235,6 +252,7 @@ pub(super) fn codec_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named, default = false)] capture_errors: bool,
         #[starlark(require = named, default = false)] report_duplicates: bool,
         #[starlark(require = named, default = false)] report_order: bool,
+        #[starlark(require = named, default = false)] toolchain_paths: bool,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         if comments || report_duplicates || report_order {
@@ -292,6 +310,9 @@ pub(super) fn codec_globals(builder: &mut GlobalsBuilder) {
             }
             Err(error) => return Err(error),
         };
+        if toolchain_paths {
+            return super::toolchain_path::decoded_to_value(eval.heap(), &value);
+        }
         Ok(json_to_value(eval.heap(), &value))
     }
 }

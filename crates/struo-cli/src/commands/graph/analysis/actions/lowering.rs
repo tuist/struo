@@ -234,8 +234,60 @@ pub(super) fn lower_command(
         timeout_ms: declared.timeout_ms,
         success_exit_codes: declared.success_exit_codes.clone(),
         remote: None,
-        toolchain_guard: None,
+        toolchain_guard: toolchain_guard(declared).map(Box::new),
     })
+}
+
+/// What the toolchain guard checks around a command that requires
+/// toolchains: every root its requirements allow, with the evidence digest
+/// to find there, and the environment their records control.
+fn toolchain_guard(declared: &DeclaredAction) -> Option<struo_core::toolchain_guard::Manifest> {
+    let toolchain = declared.toolchain.as_ref()?;
+    let mut roots = BTreeMap::new();
+    let mut action_env = BTreeMap::new();
+    for requirement in &toolchain.requirements {
+        for root in &requirement.guard_roots {
+            roots.insert((root.instance.clone(), root.root.clone()), root.clone());
+        }
+        action_env.extend(requirement.action_env.clone());
+    }
+    let roots: Vec<_> = roots.into_values().collect();
+    Some(struo_core::toolchain_guard::Manifest {
+        protocol: struo_core::toolchain_guard::PROTOCOL,
+        roots,
+        action_env,
+        scratch_tmpdir: !declared.env.contains_key("TMPDIR"),
+        scratch_home: false,
+        outputs: Vec::new(),
+        relocatable: toolchain.relocatable,
+        normalize: toolchain.normalize_roots.iter().map(Into::into).collect(),
+        measurements: None,
+    })
+}
+
+/// Whether `action` is a guarded command whose outputs may depend on where
+/// its toolchains are installed, so running it here needs
+/// `pin_toolchain_roots_to_host` first.
+pub(super) fn needs_host_pin(action: &Action) -> bool {
+    matches!(action, Action::RunCommand { toolchain_guard: Some(manifest), .. } if !manifest.relocatable)
+}
+
+/// Pin every root of such a command to the installation this host has, so
+/// its key names the location. Blocks while it hashes installations this
+/// process has not seen.
+pub(super) fn pin_toolchain_roots_to_host(action: &mut Action) {
+    if let Action::RunCommand {
+        toolchain_guard: Some(manifest),
+        ..
+    } = action
+    {
+        if !manifest.relocatable {
+            manifest
+                .roots
+                .iter_mut()
+                .for_each(struo_core::toolchain_path::pin_to_host);
+        }
+    }
 }
 
 pub(super) fn materialize_declared_arg_files(
@@ -860,6 +912,11 @@ pub(super) fn push_declared_action_metadata(
     }
     if let Some(identifier) = &declared.identifier {
         builder.record_bytes("action", "identifier", identifier.as_bytes());
+    }
+    if let Some(toolchain) = &declared.toolchain {
+        let encoded =
+            serde_json::to_vec(toolchain).context("serializing declared toolchain use")?;
+        builder.push_bytes_component("toolchain", "requirements", &encoded);
     }
     if let Some(operation) = &declared.operation {
         let keyed = keyed_operation(operation);

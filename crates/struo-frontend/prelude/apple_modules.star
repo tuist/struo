@@ -50,6 +50,10 @@ def _apple_module_host_roots(swiftc):
     ]
 
 def _apple_module_toolchain_identity(swiftc):
+    facts = _apple_xcode_facts() if swiftc.get("toolchain") else None
+    if facts:
+        evidence = [facts["evidence"]["_installation"]] + [facts["evidence"][component] for component in swiftc["toolchain"]["components"]]
+        return "struo.apple.modules.facts.v1\x00" + content_sha256(_json_encode([swiftc["identity"], evidence]))
     identities = [
         swiftc["identity"],
         host_file_sha256(swiftc["swiftc_path"]),
@@ -196,6 +200,8 @@ def _apple_swift_action(ctx, attrs, swiftc, deps, **action):
             resources = dict(action.get("resources") or {})
             resources["cpu_slots"] = jobs
             action["resources"] = resources
+    if "requires_toolchain" not in action:
+        action["requires_toolchain"] = _apple_requires(swiftc)
     if not attrs.get("explicit_modules"):
         action = _apple_incremental_action(ctx, attrs, swiftc, action)
         run_action(**action)
@@ -223,6 +229,7 @@ def _apple_swift_action(ctx, attrs, swiftc, deps, **action):
         clean_paths = [scan_cache],
         create_dirs = [scan_cache],
         env = action.get("env") or swiftc["env"],
+        requires_toolchain = action["requires_toolchain"],
         toolchain_identity = identity,
         identifier = "module_scan_" + action["identifier"],
     )
@@ -495,6 +502,7 @@ def apple_explicit_module_plan(ctx):
                     clean_paths = [module_dir + "/scratch"],
                     create_dirs = [module_dir, module_dir + "/scratch"],
                     env = args["action"].get("env") or {},
+                    requires_toolchain = args["action"].get("requires_toolchain"),
                     toolchain_identity = args["identity"],
                     depends_on_prior_actions = False,
                     identifier = "explicit_module_" + _basename(path),

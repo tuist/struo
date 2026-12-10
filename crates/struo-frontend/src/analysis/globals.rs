@@ -33,6 +33,8 @@ mod ignore_files;
 mod observation;
 mod paths;
 mod test_actions;
+mod toolchain_facts;
+mod toolchain_path;
 mod tracked_reads;
 mod walked_paths;
 mod xml;
@@ -77,6 +79,8 @@ pub fn globals_for_prelude() -> Globals {
         .with(xml::xml_globals)
         .with(deferred_graph::deferred_graph_globals)
         .with(evaluation::evaluation_globals)
+        .with(toolchain_facts::toolchain_facts_globals)
+        .with(toolchain_path::toolchain_path_globals)
         .build()
 }
 
@@ -489,8 +493,8 @@ fn unpack_action_argv_item(
     index: usize,
     argv: &mut ActionArgv,
 ) -> anyhow::Result<()> {
-    if let Some(arg) = value.unpack_str() {
-        argv.args.push(arg.to_string());
+    if let Some(arg) = toolchain_path::command_text(value, field)? {
+        argv.args.push(arg);
         return Ok(());
     }
     if let Some(dict) = DictRef::from_value(value) {
@@ -785,6 +789,10 @@ mod observation_completeness_tests {
         "write_archive",
         "write_path",
         "write_tree_digest",
+        "is_toolchain_path",
+        "toolchain_arg",
+        "toolchain_path_parts",
+        "toolchain_text",
         "xml_decode",
         "yaml_decode",
     ];
@@ -827,6 +835,9 @@ mod observation_completeness_tests {
         "walk_workspace_files",
         "materialize_host_file",
         "materialize_host_tree",
+        "toolchain_facts",
+        "toolchain_path",
+        "toolchain_requirement",
     ];
 
     /// A global that is neither pure nor recorded is a way for the host to

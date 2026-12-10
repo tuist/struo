@@ -207,7 +207,8 @@ pinned `execution_image` differs from the image the service advertises.
 
 Builds that need an installed toolchain, such as Xcode, can run their actions on
 single-use Tuist macOS sandboxes. Any machine can start the build, including a
-Linux computer or CI runner.
+Linux computer or CI runner, as long as the workspace commits
+[toolchain facts](/reference/manifest#toolchain-instances) for the toolchain.
 
 Add a `sandbox` table to the execution properties. It selects sandboxes instead
 of Linux workers:
@@ -243,9 +244,30 @@ struo build --remote MyFramework
 | `sandbox.memory_gb` | Sandbox memory: 8, 16 or 24. |
 | `sandbox.lifetime_minutes` | Longest a sandbox may live, from 5 to 1440 minutes. Defaults to 60. |
 
+Produce the facts from any machine by measuring a sandbox:
+
+```sh
+struo edit refresh-toolchain-facts xcode-26 --executor tuist
+```
+
+The refresh boots one sandbox with the configured `sandbox` settings, finds
+its Xcode installations, hashes the one `select` names and commits the facts.
+It deletes the sandbox when it finishes. A toolchain family whose facts need a
+tool's output declares producer actions, and each one runs like any other
+action: on its own sandbox, under the guard, with the network denied, and
+cached under the installation's evidence, so a later refresh of the same
+installation boots no sandbox for it.
+
+To check the facts against a second machine, run the refresh with `--verify`
+on a Mac that has the same Xcode, or run `struo query check-toolchain-facts
+xcode-26 --executor tuist` there. Both measure the sandbox and the Mac without
+caches and succeed only when they produce the same record. All sandboxes of
+one configuration boot the same image, so two of them cannot verify each
+other.
+
 `toolchain_roots` tells Struo where the sandboxes install each toolchain
-instance, so actions whose outputs depend on that location are keyed and
-checked against it.
+instance, as described in the
+[manifest reference](/reference/manifest#run-toolchain-actions-remotely).
 
 For each action, Struo boots a sandbox, uploads the action's inputs, runs the
 command under the toolchain guard, downloads the declared outputs and deletes

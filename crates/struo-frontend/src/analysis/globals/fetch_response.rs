@@ -171,6 +171,7 @@ pub(super) fn fetch_response_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some(identifier.unwrap_or_else(|| format!("fetch_response:{destination}"))),
             display_name: display_name.or_else(|| {
                 Some(format!(

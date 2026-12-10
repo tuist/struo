@@ -2688,6 +2688,147 @@ separate update workflow.
   a workspace-local, cross-process lock. Use the same name for all readers
   and writers of a shared discovery directory. Return values and failures
   come from the callback. Calls cannot be nested, even with different names.
+- `toolchain_facts(family, *, schema, reads = [], instance = None)` returns the
+  committed facts record of the root `[toolchains.<name>]` instance of `family`
+  that the target uses, or `None` when the workspace declares no instance of the
+  family. It reads files only and never runs the toolchain. `schema` is the
+  record schema the family writes; `reads` lists older schemas it still accepts,
+  which load with a warning. `instance` names an instance explicitly, normally
+  from the target's `toolchain` attribute. The record must match the instance's
+  `family`, `select`, `platforms` and `components`, and its `digest` must match
+  its canonical JSON. Every sidecar it lists is read and verified, and returned
+  under `sidecars` by name. Records in a newer format fail with
+  `toolchain_facts_unsupported`; any other mismatch fails with
+  `toolchain_facts_stale`, naming the refresh command. The manifest, record and
+  sidecars are recorded as observations.
+- `toolchain_family(name, schema, roots, evidence, producer, components = {},
+  default_components = [], read = {}, action_env = {}, accepts = None,
+  actions = None, docs = "")` declares a toolchain family, exported from a module
+  beside the target kinds that read its facts. `struo edit
+  refresh-toolchain-facts` uses it to write the record of each instance whose
+  `family` is `name`:
+
+  - `roots` maps each root name to its locate rule: `{"env": ..., "candidates":
+    [...]}`, where `candidates` are absolute globs, or `{"within": root, "path":
+    relative}` for a root at a fixed path inside another root, so both always
+    come from the same installation. Root names are unique across the family
+    and its components.
+  - `evidence` maps each root to its entries, each `{"kind": "file" | "tree" |
+    "glob", "path": relative}`.
+  - `read` maps each root to files, inside its evidence, whose text refresh
+    reads at every candidate. A file that is missing, not UTF-8 text or larger
+    than 1 mebibyte is left out.
+  - `components` maps each component name to its own `roots`, `evidence` and
+    `read`. An instance that lists no `components` gets `default_components`.
+  - `action_env` becomes the record's `action_env`, mapping a variable to a list
+    of `{"root": ..., "path": ...}` entries or to `None` to remove it.
+  - `accepts(selector, candidates)` picks the installation. `candidates` maps
+    each root with its own locate rule to a list of `{"files": {path: text}}`,
+    in locate order, and the function returns a dict from those roots to list
+    indexes, or a string that explains why no candidate fits, which refresh
+    reports as `toolchain_unavailable`. Without `accepts`, the first candidate
+    of each root wins.
+  - `actions(selector, installation)` is optional, for facts that need a
+    tool's output and not only its files. It receives the accepted
+    installation as `{"files": ..., "components": [...], "paths": {root:
+    placeholder}}` and returns a dict from action names, made of lowercase
+    letters, digits and underscores, to `producer_action(argv, env = {},
+    normalize = False)` values. Spell each root in `argv` and `env` with its
+    placeholder from `paths`. Each action runs under the toolchain guard
+    against the accepted evidence, with no inputs, the network denied, the
+    family's `action_env`, and a scratch `HOME` and `TMPDIR`. A worker whose
+    installation differs fails it with `toolchain_unavailable`, so one record
+    never mixes installations. Its result is cached under that evidence. Its
+    standard output, as UTF-8 text of at most 16 mebibytes, reaches the
+    producer. With `normalize = True`, every spelling of a root in the
+    output becomes that root's placeholder; otherwise an output that names a
+    root fails with `toolchain_path_leak`. A non-zero exit fails the refresh
+    with `toolchain_producer_failed`.
+  - `producer(selector, installation)` receives `{"files": {root: {path:
+    text}}, "components": [...], "paths": {...}, "outputs": {action:
+    text}}` for the accepted installation and returns
+    `{"record": {...}, "components": {name: {...}}, "sidecars": {name:
+    value}}`. Refresh hashes only the accepted installation's evidence and
+    adds the roots, evidence digests and `action_env` itself, so the producer
+    returns only the family's own fields, with every path relative to a root.
+    `toolchain_path_parts` does not apply to action output, which is text:
+    a producer splits a placeholder off the text itself.
+
+  These functions must be pure: they see the files the family listed and the
+  actions' output, never a host path, and the same installation always
+  produces the same record.
+- `toolchain_path(instance, root, path)` returns an opaque path inside root
+  `root` of toolchain instance `instance`. Where a toolchain is installed
+  differs between machines, so analysis never sees it: the value renders as a
+  `{{struo.toolchain:<instance>:<root>}}` placeholder followed by `path`, and
+  only the toolchain guard on the executing host resolves it. `path` is
+  root-relative, may not leave its root, and must be covered by the evidence
+  entries of the instance's committed facts record. The value supports
+  equality, ordering, hashing, `parent()` and `join(relative)`, and goes into
+  `run_action` `argv` and `env`. Concatenation, `in`, `%` and `len()` fail,
+  and `str()` returns a description that names no path.
+  `is_toolchain_path(value)` tests for one, and `toolchain_path_parts(value)`
+  returns `(instance, root, path)`. `toolchain_arg(template, *paths)`, such as
+  `toolchain_arg("--include={}", headers)`, embeds paths in one argument.
+- `toolchain_text(value)` returns the placeholder text of a `toolchain_path`
+  or `toolchain_arg` as a plain string, for code that builds arguments by
+  expanding variables or joining strings, such as a build setting whose value
+  is a toolchain directory. `run_action` accepts the text anywhere in `argv`,
+  `env` and argument files, and checks it like a `toolchain_path`: each
+  placeholder must name a root the requirements include, and the path after
+  it, up to whitespace or one of `:;,="'(){}` and `#`, must stay inside its
+  root and be covered by the evidence. Host reads, host commands and
+  `write_path` content reject the text, because the path it names exists only
+  where the action runs.
+- `toolchain_requirement(instance, platform, components, identity = "evidence")`
+  declares that an action runs on `platform` against `instance`, using the
+  listed components (`[]` for none). Pass a list of them to
+  `run_action(requires_toolchain = ...)`. Every requirement of an action names
+  the same platform. An action that names a root in `argv` or `env` must
+  require its instance, and a component's roots are available only when the
+  requirement lists that component. The requirement's execution identity,
+  built from the record's evidence digests, its `action_env` and its
+  `depends_on` instances, enters the action key. Other record fields, such as
+  versions the producer reports, do not, so refreshing a record without
+  changing the installation keeps every key. The variables the record's
+  `action_env` controls cannot be set in `env`. `identity = "values"` also keys
+  the action on checked selector values. `run_action(relocatable = True)`
+  asserts that the outputs embed no toolchain root, and
+  `normalize_roots = [...]` names declared outputs whose root spellings are
+  rewritten to placeholders. A string that holds placeholder text is checked
+  the same way as `toolchain_text` output.
+  `json_decode(src, toolchain_paths = True)` and
+  `plist_decode(src, toolchain_paths = True)` turn such strings in decoded
+  planner output back into `toolchain_path` values, checking each against the
+  evidence.
+
+  Struo runs an action that requires a toolchain under the toolchain guard,
+  a helper installed next to the `struo` executable, or wherever
+  `STRUO_TOOLCHAIN_GUARD` names. Before the command runs, the guard finds
+  each root the requirements allow, from its environment variable and then
+  its candidate locations, and picks the installation whose files match the
+  record's evidence digest for that root. It expands the placeholders and
+  applies `action_env`. Unless `env` sets `TMPDIR`, it also gives the command
+  a fresh temporary directory. After the command it checks the evidence
+  again. Struo hashes an installation's evidence once per invocation; later
+  checks compare only file metadata, such as size and change times, and hash
+  the contents again only when that metadata changed. Several outcomes fail the action:
+
+  - When no installation matches, the action fails with
+    `toolchain_unavailable` before running. The error lists each installation
+    found with its digest.
+  - When an installation changed during the run, the outputs are deleted and
+    the action fails with `toolchain_changed`.
+  - When a relocatable action wrote a root's host path into an output that
+    `normalize_roots` does not list, the outputs are deleted and the action
+    fails with `toolchain_path_leak`.
+
+  None of these results is cached. An action that is not relocatable is
+  keyed on the installation this host matched, so its cached outputs, which
+  may name that location, are not reused where the toolchain lives
+  elsewhere. Only the local executor runs these actions; on another
+  executor, and for an action that names a root without requiring its
+  instance, the action fails with `toolchain_guard_unavailable`.
 - `host_cached_command(argv, inputs, env = {}, cwd = None, check = True, identity = None, files = {}, merge_stderr = False)`
   persists successful discovery output across graph loads. `inputs` is the complete
   list of absolute input file or directory paths. Directory inputs observe recursive
@@ -3266,9 +3407,14 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
   order mark), or `hex` (strict hexadecimal byte pairs). Invalid encodings
   fail. This pure function performs no file reads or Unicode
   normalization. Use `unicode_normalize` first when a format requires it.
-- `plist_decode(src)` decodes an XML property list into Starlark values. Dates
-  become RFC 3339 strings and data becomes base64 strings.
-  Documents nested more than 256 levels deep fail.
+- `plist_decode(src, format = "xml")` decodes a property list into Starlark
+  values. `format = "openstep"` reads the old-style ASCII format, the one
+  Xcode project files use, with comments, quoted and unquoted strings, `\U`
+  escapes and `<hex>` data. Every scalar in that format is a string, so `1`
+  and `"1"` both decode to `"1"`. Octal escapes above `\177`, which name
+  NeXTSTEP characters, fail. Dates become RFC 3339 strings and data becomes
+  base64 strings. Malformed documents fail with their line number, and
+  documents nested more than 256 levels deep fail.
   `plist_encode(value)` encodes dictionaries with string keys, lists, tuples,
   strings, integers, floats, and booleans as an XML property list, keeping
   dictionary insertion order. Any other value fails, so data and date values

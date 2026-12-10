@@ -37,7 +37,7 @@ pub(super) fn attr_value_to_starlark<'v>(
     }
 }
 
-pub(super) fn json_to_value<'v>(heap: Heap<'v>, json: &JsonValue) -> Value<'v> {
+pub(crate) fn json_to_value<'v>(heap: Heap<'v>, json: &JsonValue) -> Value<'v> {
     match convert_json(heap, json, &mut |_| {
         None::<Result<_, std::convert::Infallible>>
     }) {

@@ -115,15 +115,37 @@ pub enum QueryCmd {
 
     /// Export a redacted copy of the workspace's native projects for reproducing graph problems.
     ///
-    /// Copies native manifests and lockfiles, writes every other project file
-    /// as an empty placeholder at the same path, records the loaded graph or
-    /// its loading error, and drafts an issue for the Struo repository with an
-    /// archive to attach. Nothing is shared. Review the copied files before
-    /// opening the issue.
+    /// Copies native manifests, lockfiles and committed toolchain facts, writes
+    /// every other project file as an empty placeholder at the same path,
+    /// records the loaded graph or its loading error, and drafts an issue for
+    /// the Struo repository with an archive to attach. Nothing is shared.
+    /// Review the copied files before opening the issue.
     GraphRepro {
         /// Directory to write. Defaults to `.struo/graph-repro`. An earlier export there is replaced.
         #[usage(long, value_name = "PATH")]
         output: Option<PathBuf>,
+    },
+
+    /// Report whether each `[toolchains.<name>]` instance's committed facts are valid.
+    ///
+    /// Reads files only and never runs a toolchain. Reports each instance as
+    /// valid, missing, stale or unsupported, with the command that repairs it.
+    ToolchainFacts {
+        /// Instance to report. Reports every instance when omitted.
+        instance: Option<String>,
+    },
+
+    /// Measure installed toolchains on two sources and compare them with their committed facts.
+    ///
+    /// Bypasses caches, writes nothing, and fails when the two sources
+    /// disagree or their record differs from the committed one.
+    CheckToolchainFacts {
+        /// Instance to check. Checks every instance when omitted.
+        instance: Option<String>,
+        /// Infrastructure whose executor is one of the two sources. Repeat
+        /// for a second; the local host is the other source otherwise.
+        #[usage(long = "executor", value_name = "NAME")]
+        executors: Vec<String>,
     },
 
     /// List targets that expose the generic test capability.
@@ -271,6 +293,8 @@ impl QueryCmd {
             Self::GraphFingerprint { .. } => vec!["graph-fingerprint"],
             Self::Artifacts { .. } => vec!["artifacts"],
             Self::GraphRepro { .. } => vec!["graph-repro"],
+            Self::ToolchainFacts { .. } => vec!["toolchain-facts"],
+            Self::CheckToolchainFacts { .. } => vec!["check-toolchain-facts"],
             Self::Tests => vec!["tests"],
             Self::AffectedTests { .. } => vec!["affected-tests"],
             Self::TestPlan { .. } => vec!["test-plan"],

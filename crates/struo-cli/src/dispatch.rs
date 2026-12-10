@@ -996,6 +996,18 @@ async fn run_query_command(
                 .await
                 .map(|()| ExitCode::SUCCESS)
         }
+        Some(cli::QueryCmd::ToolchainFacts { instance }) => {
+            let value = commands::toolchain_facts::status_value(workspace, instance.as_deref())?;
+            commands::toolchain_facts::write(output, &value).await
+        }
+        Some(cli::QueryCmd::CheckToolchainFacts {
+            instance,
+            executors,
+        }) => {
+            let value =
+                commands::toolchain_facts::check_value(workspace, instance.as_deref(), &executors)?;
+            commands::toolchain_facts::write(output, &value).await
+        }
         Some(cli::QueryCmd::Tests) => commands::query::tests(workspace, output)
             .await
             .map(|()| ExitCode::SUCCESS),
@@ -1134,6 +1146,52 @@ async fn run_edit_command(
         Some(cli::EditCmd::Apply { file }) => commands::edit::apply(workspace, output, file)
             .await
             .map(|()| ExitCode::SUCCESS),
+        Some(cli::EditCmd::RefreshToolchainFacts {
+            instances,
+            executors,
+            verify,
+            force,
+            add_set,
+            prune_sets,
+        }) => {
+            let options = commands::toolchain_facts::RefreshOptions {
+                instances,
+                executors,
+                verify,
+                force,
+                add_set,
+                prune_sets,
+            };
+            let value = commands::toolchain_facts::refresh_value(workspace, &options)?;
+            commands::toolchain_facts::write(output, &value).await
+        }
+        Some(cli::EditCmd::Toolchain {
+            instance,
+            family,
+            select,
+            platforms,
+            components,
+            clear_components,
+            facts,
+            default,
+            no_default,
+            remove,
+        }) => {
+            let edit = commands::toolchain_facts::cli_edit(
+                instance,
+                family,
+                &select,
+                platforms,
+                components,
+                clear_components,
+                facts,
+                default,
+                no_default,
+                remove,
+            )?;
+            let value = commands::toolchain_facts::edit_value(workspace, &edit)?;
+            commands::toolchain_facts::write(output, &value).await
+        }
         Some(cli::EditCmd::MaterializeExample {
             kind,
             slug,

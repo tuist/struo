@@ -120,8 +120,8 @@ def _apple_coverage_hook_action(ctx, clang, codesign, triple):
     library = declare_output("coverage/process_hook.dylib")
     write_path(source, _apple_coverage_process_hook())
     run_action(argv = [clang["clang_path"], "-dynamiclib", "-target", triple, "-isysroot", clang["sdk_path"], source, "-o", library],
-        inputs = [source], outputs = [library], env = clang["env"], toolchain_identity = clang["identity"], identifier = ctx["label"]["id"] + ":coverage-hook")
-    run_action(argv = [codesign["codesign_path"], "--force", "--sign", "-", "--timestamp=none", library], inputs = [library], outputs = [library], env = codesign["env"], identifier = ctx["label"]["id"] + ":coverage-hook-sign")
+        inputs = [source], outputs = [library], env = clang["env"], requires_toolchain = _apple_requires(clang), toolchain_identity = clang["identity"], identifier = ctx["label"]["id"] + ":coverage-hook")
+    run_action(argv = [codesign["codesign_path"], "--force", "--sign", "-", "--timestamp=none", library], inputs = [library], outputs = [library], env = codesign["env"], requires_toolchain = _apple_requires(codesign), identifier = ctx["label"]["id"] + ":coverage-hook-sign")
     return library
 
 def _apple_coverage_finish(ctx, tools, binary, results, native_results, hook):

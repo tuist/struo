@@ -79,8 +79,9 @@ pub struct NativeProjectExport {
 
 /// Mirror every native project under `directory` into `output`.
 ///
-/// Files matching a project's declared `manifests`, every `struo.toml`, and
-/// configured project-local modules are copied, with credentials removed from
+/// Files matching a project's declared `manifests`, every `struo.toml`,
+/// configured project-local modules, and committed toolchain facts with their
+/// sidecars are copied, with credentials removed from
 /// URLs in them. Every other file is written empty at the same path, so globs,
 /// directory listings, and existence checks see the same tree while no
 /// implementation source leaves the workspace. Directories a project declares
@@ -198,6 +199,11 @@ fn include_workspace_metadata(
     if let Ok(modules) = crate::modules::load_module_files(workspace) {
         for module in modules {
             files.insert(module.display_path, true);
+        }
+    }
+    for path in crate::toolchain_record::facts_files(workspace) {
+        if skipped_output.is_none_or(|output| !workspace.join(&path).starts_with(output)) {
+            files.insert(slash_path(&path), true);
         }
     }
 }
@@ -844,6 +850,39 @@ mod tests {
         assert!(export.copied.contains(&"struo.toml".to_string()));
         assert!(export.copied.contains(&"defs.star".to_string()));
         assert!(output.path().join("struo.toml").is_file());
+    }
+
+    #[test]
+    fn committed_toolchain_facts_and_their_sidecars_are_copied() {
+        let workspace = tempfile::tempdir().unwrap();
+        let root = workspace.path();
+        write(
+            root,
+            "struo.toml",
+            "[toolchains.compiler-12]\nfamily = \"fixture\"\nfacts = \"toolchains/compiler-12.facts.json\"\n",
+        );
+        let record = r#"{"format":1,"sidecars":[{"name":"sdks","path":"compiler-12.sdks.json","sha256":"x"},{"name":"escape","path":"../struo.toml","sha256":"x"}]}"#;
+        write(root, "toolchains/compiler-12.facts.json", record);
+        write(root, "toolchains/compiler-12.sdks.json", "{\"sdk\":1}");
+        write(root, "toolchains/unlisted.json", "{}");
+        write(root, "tools/Cargo.toml", "[package]\nname = \"tools\"\n");
+
+        let (export, output) = export(root);
+
+        for copied in [
+            "toolchains/compiler-12.facts.json",
+            "toolchains/compiler-12.sdks.json",
+        ] {
+            assert!(export.copied.contains(&copied.to_string()), "{copied}");
+        }
+        assert_eq!(
+            std::fs::read_to_string(output.path().join("toolchains/compiler-12.facts.json"))
+                .unwrap(),
+            record
+        );
+        assert!(!export
+            .copied
+            .contains(&"toolchains/unlisted.json".to_string()));
     }
 
     #[test]

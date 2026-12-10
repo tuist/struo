@@ -46,14 +46,108 @@ These tables are read only from the root manifest:
 | `[infrastructure.artifacts]` | Chooses the artifact publication provider. |
 | `[local_cache]` | Caps the local cache on this machine with `max_size`. See below. |
 | `[local_execution_state]` | Opts into managed workspace-local compiler state with an explicit disk budget. |
+| `[toolchains.<name>]` | Selects one installation of a toolchain family and names its committed facts file. See below. |
 
-Package manifests that declare `[modules]`, `[reporting]`, `[local_cache]`, or `[local_execution_state]`
-are rejected. Keep shared module
+Package manifests that declare `[modules]`, `[reporting]`, `[local_cache]`, `[local_execution_state]`,
+or `[toolchains.<name>]` are rejected. Keep shared module
 and infrastructure configuration at the workspace root so every package sees
 the same definitions.
 
 See [Modules](/reference/modules/) and [Infrastructure](/guide/infrastructure/)
 for the contracts owned by those tables.
+
+### Toolchain instances
+
+A `[toolchains.<name>]` entry selects one installation of a toolchain family,
+such as one release of a compiler, and names the committed file that describes it. Target
+kinds read that file while loading the graph instead of running the toolchain,
+so a machine without the toolchain loads the same graph.
+
+```toml
+[toolchains.compiler-12]
+family = "example-compiler"
+select = { version = "12.4" }
+platforms = ["linux-x86_64", "macos-arm64"]
+components = ["runtime", "cross-arm64"]
+facts = "toolchains/compiler-12.facts.json"
+default = true
+```
+
+| Field | Meaning |
+| --- | --- |
+| `family` | The toolchain family a target kind defines. Required. |
+| `select` | Fields the family uses to pick an installation, such as a version and build. |
+| `platforms` | Execution platforms the facts cover: `linux-arm64`, `linux-x86_64`, `macos-arm64`, `macos-x86_64`, `windows-arm64` or `windows-x86_64`. |
+| `components` | Separately installed parts the facts cover. Omit it to use the family's defaults. |
+| `facts` | Workspace-relative path of the facts file. Required. |
+| `default` | Marks the instance a target uses when its family has several and the target names none. At most one per family. |
+
+A target uses the instance its `toolchain` attribute names, else the family's
+only instance, else the one marked `default`. Loading fails when the facts file
+is missing, edited by hand, or produced for a different `select`, `platforms`
+or `components`, and the error names the command that regenerates it.
+
+`struo edit toolchain <name>` adds, changes or removes an instance, keeping the
+rest of the file, and rejects edits that would leave it invalid.
+`struo query toolchain-facts` reports whether each instance's facts file is
+valid, missing, stale or unsupported. `struo edit refresh-toolchain-facts`
+regenerates and commits facts files, one instance at a time. Both it and
+`struo query check-toolchain-facts` find the toolchain's installations, let
+the family pick the one `select` names, hash its evidence and evaluate the
+family's producer. A refresh runs on the host by default. `struo edit
+refresh-toolchain-facts --executor <infrastructure>` measures on one worker of
+that infrastructure's executor instead, so a machine without the toolchain can
+refresh its facts; the executor must be one whose commands Struo supervises.
+Every step runs on the same worker, which hashes only the installation the
+family accepts. A refresh covers the platform it measures, so the instance
+lists only that platform.
+
+Verification checks the facts on two independent sources. `struo query
+check-toolchain-facts` and `struo edit refresh-toolchain-facts --verify`
+measure and produce on two sources at once and bypass every cache: the
+infrastructure `--executor` names and the host, or two infrastructures when
+`--executor` is given twice. The two sources must declare different image
+identities. A Tuist sandbox's identity is the digest of the image it booted,
+and the host's is its machine name and OS build. With no such pair, both fail
+with `toolchain_facts_unverifiable` instead of checking a source against
+itself. When the two records differ, both fail with
+`toolchain_facts_disagree`, because the installations differ in something the
+evidence does not cover or the family's producer is not deterministic. Each
+result lists both sources' identities and record digests for a reviewer. Check
+writes nothing and fails with `toolchain_facts_stale` when the agreed record
+differs from the committed file; a verified refresh commits it.
+
+#### Run toolchain actions remotely
+
+Actions that use a toolchain run under the toolchain guard, which checks the
+installation against the facts where the action runs. Only executors whose
+commands Struo supervises can run them: the local host, and providers that say
+so in their guide. Other executors reject them with
+`toolchain_guard_unavailable`.
+
+Most actions depend on where the toolchain is installed, so their cache keys
+include its location. An executor declares where its workers install each
+instance with `toolchain_roots` in its execution properties. Each entry is a
+group that maps an instance to its root paths:
+
+```toml
+[infrastructure.execution.properties]
+toolchain_roots = [
+  { "compiler-12" = { home = "/opt/compiler-12.4" } },
+  { "compiler-12" = { home = "/usr/local/compiler-12.4" } },
+]
+```
+
+Struo uses the first group that names every root an action uses, and its paths
+are part of the action's cache key. The guard accepts only those paths. When
+the worker's installation is elsewhere or differs from the facts, the guard
+reports `toolchain_unavailable` before the command runs, and Struo keys the
+action again with the next group that covers it, looks it up in the cache and
+places it there. The rejected group is skipped for the rest of the run. When no
+group is left, the action fails with `toolchain_unavailable` and lists what each
+group's worker had. An action that no group covers fails before it is placed. The roots a family declares
+inside another root, such as a directory inside an application bundle, follow
+the root they are in.
 
 `[local_cache] max_size` sets the size the local cache is kept under. It takes
 a byte count or a size such as `"50GB"` or `"8GiB"` (KB, MB, GB, and TB are

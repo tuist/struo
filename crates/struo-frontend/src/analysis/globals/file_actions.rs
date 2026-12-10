@@ -66,6 +66,12 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             return Ok(NoneType);
         }
         let bytes = unpack_write_content(content)?;
+        anyhow::ensure!(
+            !struo_core::toolchain_path::contains_toolchain_placeholder([
+                String::from_utf8_lossy(&bytes).as_ref()
+            ]),
+            "write_path content cannot contain toolchain placeholders; only argv, env and argument files resolve them"
+        );
         let action = DeclaredAction {
             input_discovery: None,
             ready_outputs: Vec::new(),
@@ -99,6 +105,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some(format!("write_path:{path}")),
             display_name: display_name
                 .or_else(|| Some(format!("Write {}", path.rsplit('/').next().unwrap_or(path)))),
@@ -177,6 +184,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity,
+            toolchain: None,
             identifier: Some(identifier.unwrap_or_else(|| format!("copy_path:{destination}"))),
             display_name: display_name.or_else(|| {
                 Some(format!(
@@ -264,6 +272,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some(format!("materialize_host_file:{destination}")),
             display_name: display_name.or_else(|| {
                 Some(format!(
@@ -350,6 +359,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some(format!("materialize_host_tree:{destination}")),
             display_name: display_name.or_else(|| {
                 Some(format!(
@@ -413,6 +423,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some(
                 identifier.unwrap_or_else(|| format!("link_path:{source}:{destination}")),
             ),
@@ -479,6 +490,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some(identifier.unwrap_or_else(|| format!("prepare_path:{kind}:{path}"))),
             display_name: display_name.or_else(|| {
                 Some(format!(
@@ -560,6 +572,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some(identifier.unwrap_or_else(|| format!("write_tree_digest:{output}"))),
             display_name: display_name.or_else(|| {
                 Some(format!(
@@ -651,6 +664,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some(identifier.unwrap_or_else(|| format!("write_archive:{output}"))),
             display_name: display_name.or_else(|| {
                 Some(format!(
@@ -755,6 +769,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some(format!("extract_zip:{destination}")),
             display_name: Some(format!(
                 "Extract {}",
@@ -827,6 +842,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some(identifier.unwrap_or_else(|| format!("download_file:{destination}"))),
             display_name: display_name.or_else(|| {
                 Some(format!(
@@ -958,6 +974,7 @@ fn record_download(
         track_reads: false,
         untracked_entries: Vec::new(),
         toolchain_identity: None,
+        toolchain: None,
         identifier: Some(identifier.unwrap_or_else(|| format!("download:{destination}"))),
         display_name: display_name.or_else(|| {
             Some(format!(

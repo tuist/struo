@@ -28,6 +28,22 @@ pub(super) struct TriggerListArgs {}
 
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
+pub(super) struct ToolchainInstanceArgs {
+    #[serde(default)]
+    pub(super) instance: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct CheckToolchainFactsArgs {
+    #[serde(default)]
+    pub(super) instance: Option<String>,
+    #[serde(default)]
+    pub(super) executors: Vec<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 pub(super) struct TriggerActivationArgs {
     pub(super) revision: String,
 }

@@ -1587,7 +1587,7 @@ Returns the same record as `struo query graph-fingerprint --format json`: a sing
 
 Export a redacted reproduction of the workspace's native projects and draft an issue to report a graph problem.
 
-Requires `struo mcp --allow-run`. Matches `struo query graph-repro --format json`. Use it when a native project's graph fails to load or disagrees with what the native build system builds, instead of changing the project to work around Struo. Writes `.struo/graph-repro`, replacing only the files of an earlier export there, and shares nothing. `workspace/` mirrors every native project: files matching the native project's declared manifests keep their contents, and every other file becomes an empty placeholder at the same path, so globs and resolvers see the same tree without source code. `repro.json` records the Struo version, host platform, the loaded graph with absolute workspace and home paths replaced by `$WORKSPACE` and `$HOME`, diagnostics, and the loading error when there is one. Credentials in copied URLs and values of environment attributes are replaced with `<redacted>`. `ISSUE.md` drafts an issue from those facts alone, and `graph-repro.tar.gz` packs the export to attach to it. The result's `issue` gives the repository, title, body file, and a prefilled link. Ask the user to review the copied files and `repro.json` before opening the issue, and to attach the archive in the browser.
+Requires `struo mcp --allow-run`. Matches `struo query graph-repro --format json`. Use it when a native project's graph fails to load or disagrees with what the native build system builds, instead of changing the project to work around Struo. Writes `.struo/graph-repro`, replacing only the files of an earlier export there, and shares nothing. `workspace/` mirrors every native project: files matching the native project's declared manifests, and committed toolchain facts with their sidecars, keep their contents, and every other file becomes an empty placeholder at the same path, so globs and resolvers see the same tree without source code. `repro.json` records the Struo version, host platform, the loaded graph with absolute workspace and home paths replaced by `$WORKSPACE` and `$HOME`, diagnostics, and the loading error when there is one. Credentials in copied URLs and values of environment attributes are replaced with `<redacted>`. `ISSUE.md` drafts an issue from those facts alone, and `graph-repro.tar.gz` packs the export to attach to it. The result's `issue` gives the repository, title, body file, and a prefilled link. Ask the user to review the copied files and `repro.json` before opening the issue, and to attach the archive in the browser.
 
 **Input schema**
 
@@ -1616,6 +1616,174 @@ Requires `struo mcp --allow-run`. Matches `struo query graph-repro --format json
     "url": "https://github.com/tuist/struo/issues/new?title=..."
   }
 }
+```
+
+## `struo_query_toolchain_facts`
+
+Report whether each toolchain instance's committed facts are valid.
+
+Matches `struo query toolchain-facts [instance]`. Reads the root `[toolchains.<name>]` instances and their committed facts files without running any toolchain. Each instance is `valid`, `missing`, `stale` or `unsupported`; invalid ones carry a diagnostic `code`, `message` and `repairs`, such as the refresh command to run on a machine with the toolchain. `ok` is false when any instance is not valid. The family's record schema is not checked here; only the target kind that reads a record knows which schemas it accepts.
+
+**Input schema**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "instance": {
+      "type": "string"
+    }
+  }
+}
+```
+
+**Example return**
+
+```json
+{
+  "schema": "struo.toolchain_facts.v1",
+  "ok": false,
+  "instances": [
+    {"instance": {"name": "compiler-12", "family": "example-compiler"}, "state": "stale", "code": "toolchain_facts_stale", "repairs": ["run `struo edit refresh-toolchain-facts compiler-12` on a machine with the toolchain"]}
+  ]
+}
+```
+
+## `struo_check_toolchain_facts`
+
+Measure installed toolchains again and compare them with their committed facts, writing nothing.
+
+Matches `struo query check-toolchain-facts [instance] [--executor NAME]...`. Measures each installation on two sources with different image identities, bypassing every cache, evaluates its family's producer on both, and writes nothing. `executors` names up to two infrastructures whose executors Struo supervises; the host Struo runs on is the other source when fewer are named. Each instance reports both sources' places, image identities and record digests under `sources`. It fails with `toolchain_facts_unverifiable` when no two eligible sources have different identities, `toolchain_facts_disagree` when their records differ, and `toolchain_facts_stale` when the record they agree on differs from the committed one.
+
+**Input schema**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "instance": {
+      "type": "string"
+    },
+    "executors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 2
+    }
+  }
+}
+```
+
+**Example return**
+
+```json
+{"ok": false, "instances": [{"instance": "compiler-12", "outcome": "failed", "code": "toolchain_facts_stale", "sources": [{"place": "a worker of infrastructure `pool`", "identity": "image sha256:...", "digest": "sha256:..."}, {"place": "this host", "identity": "host ...", "digest": "sha256:..."}]}]}
+```
+
+## `struo_refresh_toolchain_facts`
+
+Regenerate and commit the facts files of toolchain instances.
+
+Requires `struo mcp --allow-run`. Matches `struo edit refresh-toolchain-facts [instance...]`. Measures each installation, evaluates its family's producer, and commits each instance's record and sidecars atomically and independently, reporting `committed`, `unchanged` or `failed` per instance. Rerunning after a lost response is safe. A concurrent edit of the facts file or of the instance in `struo.toml` fails with `toolchain_facts_conflict` and leaves the files untouched. `executors` names an infrastructure whose executor measures the installation on one of its workers, so a machine without the toolchain can refresh it; it defaults to the host Struo runs on. An executor whose commands Struo does not supervise fails with `toolchain_guard_unavailable`. `verify` measures and produces on two sources with different image identities, bypassing caches, and commits only when both records agree: the named executor and this host, or two named executors. It reports both sources under `sources`, and fails with `toolchain_facts_unverifiable` or `toolchain_facts_disagree` without writing.
+
+**Input schema**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "instances": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "executors": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "maxItems": 2
+    },
+    "verify": {
+      "type": "boolean"
+    },
+    "force": {
+      "type": "boolean"
+    },
+    "add_set": {
+      "type": "boolean"
+    },
+    "prune_sets": {
+      "type": "boolean"
+    }
+  }
+}
+```
+
+**Example return**
+
+```json
+{"ok": true, "instances": [{"instance": "compiler-12", "outcome": "unchanged", "digest": "sha256:..."}]}
+```
+
+## `struo_edit_toolchain`
+
+Add, change or remove one toolchain instance in the root struo.toml.
+
+Requires `struo mcp --allow-run`. Matches `struo edit toolchain <instance>`. Fields left out keep their value; `select`, `platforms` and `components` replace the whole value. `clear_components` removes `components` so the family's defaults apply, and `remove` deletes the instance. The result is validated with the rules that load the manifest; on failure the file is untouched and `diagnostics` explain the repair.
+
+**Input schema**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "instance": {
+      "type": "string"
+    },
+    "family": {
+      "type": "string"
+    },
+    "select": {
+      "type": "object"
+    },
+    "platforms": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "components": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    },
+    "clear_components": {
+      "type": "boolean"
+    },
+    "facts": {
+      "type": "string"
+    },
+    "default": {
+      "type": "boolean"
+    },
+    "remove": {
+      "type": "boolean"
+    }
+  },
+  "required": [
+    "instance"
+  ]
+}
+```
+
+**Example return**
+
+```json
+{"ok": true, "applied": true, "changed": true, "path": "/work/project/struo.toml"}
 ```
 
 ## `struo_validate_script`

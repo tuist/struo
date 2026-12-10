@@ -5,7 +5,7 @@ use struo_frontend::analysis::{DeclaredArgFileFormat, DeclaredCopyPathMode};
 
 use super::lowering::{
     canonical_action_value, compose_input_digest, compose_input_digest_with_available,
-    compose_input_fingerprint_with_available,
+    compose_input_fingerprint_with_available, lower_command,
 };
 use super::*;
 
@@ -213,6 +213,7 @@ fn missing_declared_inputs_reports_only_absent_paths() {
         track_reads: false,
         untracked_entries: Vec::new(),
         toolchain_identity: None,
+        toolchain: None,
         identifier: None,
         display_name: None,
         source_files: Vec::new(),
@@ -292,6 +293,7 @@ fn declared_action_uses_direct_argv_without_creating_output_parents() {
         track_reads: false,
         untracked_entries: Vec::new(),
         toolchain_identity: None,
+        toolchain: None,
         identifier: None,
         display_name: None,
         source_files: Vec::new(),
@@ -403,6 +405,7 @@ async fn declared_command_setup_cleans_paths_and_creates_dirs() {
         track_reads: false,
         untracked_entries: Vec::new(),
         toolchain_identity: None,
+        toolchain: None,
         identifier: None,
         display_name: None,
         source_files: Vec::new(),
@@ -1028,6 +1031,7 @@ async fn single_action_outcome_preserves_streams_for_capability_evidence() {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some("one".to_string()),
             history: None,
             presentation: None,
@@ -2204,6 +2208,7 @@ fn cached_test_analysis(dependency_path: &str) -> AnalysisResult {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some("cached".to_string()),
             history: None,
             presentation: None,
@@ -2681,6 +2686,7 @@ async fn declared_actions_record_success_evidence_per_action() {
         track_reads: false,
         untracked_entries: Vec::new(),
         toolchain_identity: None,
+        toolchain: None,
         identifier: Some(name.to_string()),
         display_name: None,
         source_files: Vec::new(),
@@ -2797,6 +2803,7 @@ async fn declared_action_can_skip_prior_same_target_digests() {
                 track_reads: false,
                 untracked_entries: Vec::new(),
                 toolchain_identity: None,
+                toolchain: None,
                 identifier: Some("first".to_string()),
                 history: None,
                 presentation: None,
@@ -2836,6 +2843,7 @@ async fn declared_action_can_skip_prior_same_target_digests() {
                 track_reads: false,
                 untracked_entries: Vec::new(),
                 toolchain_identity: None,
+                toolchain: None,
                 identifier: Some("second".to_string()),
                 history: None,
                 presentation: None,
@@ -2975,6 +2983,7 @@ fn input_digest_changes_with_toolchain_identity() {
         history: None,
         presentation: None,
         toolchain_identity: Some("id-1".to_string()),
+        toolchain: None,
         identifier: None,
         display_name: None,
         source_files: Vec::new(),
@@ -2983,6 +2992,7 @@ fn input_digest_changes_with_toolchain_identity() {
     let declared2 = DeclaredAction {
         input_discovery: None,
         toolchain_identity: Some("id-2".to_string()),
+        toolchain: None,
         ..declared
     };
     let two = compose_input_digest(workspace.path(), &declared2, module_digest(), &[]).unwrap();
@@ -3021,6 +3031,96 @@ fn input_digest_frames_optional_identities_and_embedded_separators() {
 }
 
 #[test]
+fn input_digest_changes_with_toolchain_requirements() {
+    let workspace = tempfile::tempdir().unwrap();
+    let digest = |toolchain: serde_json::Value| {
+        let declared: DeclaredAction = serde_json::from_value(serde_json::json!({
+            "argv": ["{{struo.toolchain:compiler:install}}/bin/cc"],
+            "outputs": [], "toolchain": toolchain,
+        }))
+        .unwrap();
+        compose_input_digest(workspace.path(), &declared, module_digest(), &[]).unwrap()
+    };
+    let requirement = |identity: &str| {
+        serde_json::json!({"requirements": [{
+            "instance": "fixture", "platform": "linux-x86_64", "components": [],
+            "identity": "evidence", "execution_identity": identity,
+        }]})
+    };
+    let base = digest(requirement("sha256:a"));
+    assert_ne!(base, digest(serde_json::Value::Null));
+    assert_ne!(base, digest(requirement("sha256:b")));
+    let mut relocatable = requirement("sha256:a");
+    relocatable["relocatable"] = true.into();
+    assert_ne!(base, digest(relocatable));
+}
+
+#[test]
+fn path_dependent_toolchain_roots_pin_to_this_host_before_a_local_run() {
+    use struo_core::toolchain_guard::{root_digest, Entry, EntryKind};
+    let installs = tempfile::tempdir().unwrap();
+    for (name, contents) in [("compiler-11", "old"), ("compiler-12", "new")] {
+        std::fs::create_dir_all(installs.path().join(name).join("bin")).unwrap();
+        std::fs::write(installs.path().join(name).join("bin/cc"), contents).unwrap();
+    }
+    let entries = [Entry {
+        kind: EntryKind::File,
+        path: "bin/cc".into(),
+    }];
+    let wanted = std::fs::canonicalize(installs.path().join("compiler-12")).unwrap();
+    let candidates = format!("{}/compiler-*", installs.path().display());
+    let lower = |relocatable: bool, digest: String| {
+        let declared: DeclaredAction = serde_json::from_value(serde_json::json!({
+            "argv": ["{{struo.toolchain:compiler:install}}/bin/cc"],
+            "outputs": ["out/a.o"],
+            "toolchain": {"relocatable": relocatable, "requirements": [{
+                "instance": "compiler", "platform": "linux-x86_64", "components": [],
+                "identity": "evidence", "execution_identity": "sha256:a",
+                "action_env": {"COMPILER_HOME": "{{struo.toolchain:compiler:install}}"},
+                "guard_roots": [{
+                    "instance": "compiler", "root": "install", "env": "COMPILER_HOME",
+                    "candidates": [candidates], "entries": entries, "digest": digest,
+                }],
+            }]},
+        }))
+        .unwrap();
+        let mut action = lower_command(&declared, None, SandboxMode::Off).unwrap();
+        assert_eq!(super::lowering::needs_host_pin(&action), !relocatable);
+        super::lowering::pin_toolchain_roots_to_host(&mut action);
+        let Action::RunCommand {
+            toolchain_guard, ..
+        } = action
+        else {
+            unreachable!()
+        };
+        *toolchain_guard.expect("a guarded command")
+    };
+    let digest = root_digest(&wanted, &entries).unwrap();
+
+    let relocatable = lower(true, digest.clone());
+    assert_eq!(
+        relocatable.roots[0].candidates,
+        std::slice::from_ref(&candidates)
+    );
+    assert_eq!(relocatable.roots[0].env.as_deref(), Some("COMPILER_HOME"));
+    assert_eq!(
+        relocatable.action_env["COMPILER_HOME"].as_deref(),
+        Some("{{struo.toolchain:compiler:install}}")
+    );
+    assert!(relocatable.scratch_tmpdir);
+
+    let pinned = lower(false, digest);
+    assert_eq!(
+        pinned.roots[0].candidates,
+        [struo_core::toolchain_guard::literal_candidate(&wanted).unwrap()]
+    );
+    assert_eq!(pinned.roots[0].env, None);
+
+    let missing = lower(false, format!("sha256:{}", "0".repeat(64)));
+    assert!(missing.roots[0].candidates.is_empty());
+}
+
+#[test]
 fn input_fingerprint_explains_inputs_without_exposing_values() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("input.txt"), b"content").unwrap();
@@ -3054,6 +3154,7 @@ fn input_fingerprint_explains_inputs_without_exposing_values() {
         track_reads: false,
         untracked_entries: Vec::new(),
         toolchain_identity: Some("toolchain-secret".to_string()),
+        toolchain: None,
         identifier: Some("compile".to_string()),
         display_name: None,
         source_files: Vec::new(),
@@ -3187,6 +3288,7 @@ fn input_digest_changes_with_command_setup_paths() {
         track_reads: false,
         untracked_entries: Vec::new(),
         toolchain_identity: None,
+        toolchain: None,
         identifier: None,
         display_name: None,
         source_files: Vec::new(),
@@ -3244,6 +3346,7 @@ fn input_digest_changes_with_declared_arg_files() {
         track_reads: false,
         untracked_entries: Vec::new(),
         toolchain_identity: None,
+        toolchain: None,
         identifier: None,
         display_name: None,
         source_files: Vec::new(),
@@ -3295,6 +3398,7 @@ fn input_digest_ignores_unrelated_module_source_changes() {
         track_reads: false,
         untracked_entries: Vec::new(),
         toolchain_identity: None,
+        toolchain: None,
         identifier: None,
         display_name: None,
         source_files: Vec::new(),
@@ -3351,6 +3455,7 @@ fn same_target_generated_input_uses_its_content_digest() {
         track_reads: false,
         untracked_entries: Vec::new(),
         toolchain_identity: None,
+        toolchain: None,
         identifier: None,
         display_name: None,
         source_files: Vec::new(),
@@ -3422,6 +3527,7 @@ fn dependency_generated_input_uses_its_content_digest() {
         track_reads: false,
         untracked_entries: Vec::new(),
         toolchain_identity: None,
+        toolchain: None,
         identifier: None,
         display_name: None,
         source_files: Vec::new(),
@@ -3504,6 +3610,7 @@ fn input_digest_ignores_unconsumed_dependency_digests() {
         track_reads: false,
         untracked_entries: Vec::new(),
         toolchain_identity: None,
+        toolchain: None,
         identifier: None,
         display_name: None,
         source_files: Vec::new(),
@@ -3838,6 +3945,7 @@ fn shell_action(
         track_reads: false,
         untracked_entries: Vec::new(),
         toolchain_identity: None,
+        toolchain: None,
         identifier: Some(identifier.to_string()),
         history: None,
         presentation: None,

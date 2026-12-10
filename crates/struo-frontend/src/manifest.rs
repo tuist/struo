@@ -23,6 +23,7 @@ struct ManifestData<Targets> {
     reporting: Option<ReportingToml>,
     local_cache: Option<LocalCacheToml>,
     local_execution_state: Option<LocalExecutionStateToml>,
+    toolchains: BTreeMap<String, crate::toolchains::ToolchainToml>,
     modules: Option<ModulesToml>,
     rules: Option<ModulesToml>,
     trigger: Option<toml::Value>,
@@ -46,6 +47,15 @@ impl<Targets: Default + serde::de::DeserializeOwned> ManifestData<Targets> {
                 path: path.to_string(),
                 diagnostics,
             })?;
+        }
+        if !manifest.toolchains.is_empty() {
+            if !package.is_empty() {
+                return Err(Error::ManifestSchema {
+                    path: path.to_string(),
+                    kind: ManifestSchemaError::ToolchainsInPackage,
+                });
+            }
+            crate::toolchains::validate(path, &manifest.toolchains)?;
         }
         if let Some(config) = &manifest.local_execution_state {
             if !package.is_empty() {
@@ -110,6 +120,15 @@ pub fn load_local_execution_state(root: &Path) -> Result<Option<LocalExecutionSt
         .expect("enabled configuration was validated")
         .0;
     Ok(Some(LocalExecutionStateConfig { max_size }))
+}
+
+/// Root `[toolchains.<name>]` instances, in name order.
+pub fn load_toolchains_toml_str(
+    path: &str,
+    src: &str,
+) -> Result<Vec<crate::toolchains::ToolchainInstance>> {
+    let manifest = ManifestData::<serde::de::IgnoredAny>::parse(path, src, "")?;
+    crate::toolchains::validate(path, &manifest.toolchains)
 }
 
 /// A size written as a byte count or as text such as `"50GB"`, checked

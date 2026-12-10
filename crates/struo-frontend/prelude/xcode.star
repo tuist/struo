@@ -11,13 +11,13 @@
 #   static library     -> apple_library
 #   unit-test bundle   -> apple_test_bundle (with the host application wired)
 #
-# The pbxproj is an OpenStep (NeXTSTEP) plist. Instead of parsing that format,
-# the resolver asks the macOS built-in `plutil` to convert it to JSON in one
-# step, then walks the object graph the same way Cargo walks `cargo metadata`.
+# The pbxproj is an OpenStep (NeXTSTEP) plist, which `plist_decode` reads on
+# any host. The resolver walks its object graph the same way Cargo walks
+# `cargo metadata`.
 # Schemes (`.xcscheme`) are read to discover which targets are testable so the
 # host application is wired for test bundles that declare a test host.
 
-_XCODE_TOOL = tool("xcode", executables = ["plutil", "xcrun"])
+_XCODE_TOOL = tool("xcode", executables = ["xcrun"])
 
 # ---------------------------------------------------------------------------
 # Paths and pbxproj reading
@@ -155,6 +155,9 @@ def _xcode_pbxproj_path(project_path):
         return xcproj_path
     return project_path + "/project.pbxproj"
 
+def _xcode_pbxproj_source(path):
+    return host_file_read(path)
+
 def _xcode_read_pbxproj(ctx, project_path):
     bundle = project_path
     if _ends_with(bundle, "/project.pbxproj") or _ends_with(bundle, "/project.xcproj"):
@@ -162,8 +165,13 @@ def _xcode_read_pbxproj(ctx, project_path):
     xcproj_path = bundle + "/project.xcproj"
     if host_file_exists(_xcode_abs(xcproj_path)):
         return _xcode_read_xcproj(ctx, xcproj_path)
-    raw = host_command(["plutil", "-convert", "json", "-o", "-", _xcode_abs(bundle + "/project.pbxproj")])
-    return json_decode(raw)
+    raw = _xcode_pbxproj_source(_xcode_abs(bundle + "/project.pbxproj"))
+    # Xcode writes the OpenStep format. Like Xcode, also accept the XML that
+    # older generators wrote and JSON.
+    if raw.lstrip().startswith("<"):
+        return plist_decode(raw, format = "xml")
+    decoded = json_decode(raw, capture_errors = True) if raw.lstrip().startswith("{") else {"error": True}
+    return plist_decode(raw, format = "openstep") if decoded["error"] != None else decoded["value"]
 
 # ---------------------------------------------------------------------------
 # New Xcode 27.2 `project.xcproj` (JSON) reader
@@ -970,8 +978,8 @@ _XCODE_ORDERED_SETTINGS = [_XCODE_SWIFT_CONDITIONS, _XCODE_CLANG_DEFINITIONS, _X
 _XCODE_ORDERED_ASSIGNMENTS = _XCODE_ORDERED_SETTINGS + [_XCODE_SUPPORTED_PLATFORMS]
 
 # Settings that Xcode stores as whitespace- or comma-separated lists even when
-# they look scalar in the editor. plutil surfaces these as JSON arrays when the
-# pbxproj writes them as `(a, b, c)`, and as strings otherwise.
+# they look scalar in the editor. The pbxproj holds these as arrays when it
+# writes them as `(a, b, c)`, and as strings otherwise.
 _XCODE_LIST_SETTINGS = {
     "SWIFT_INCLUDE_PATHS": True,
     "SWIFT_LOAD_BINARY_MACROS": True,
@@ -1609,6 +1617,9 @@ def _xcode_parse_int_or_zero(text):
     return int(text)
 
 def _xcode_toolchain_version(ctx):
+    facts = ctx.get("_xcode_facts")
+    if facts != None:
+        return _xcode_version_fields(facts["record"]["version"], facts["record"]["build"])
     # The host answers a repeated command from memory, so nothing is kept
     # here: module values are immutable once the module has loaded.
     raw = host_command(["xcrun", "xcodebuild", "-version"])
@@ -1625,6 +1636,9 @@ def _xcode_toolchain_version(ctx):
             build = stripped[len("Build version "):].strip()
     if not actual:
         return {}
+    return _xcode_version_fields(actual, build)
+
+def _xcode_version_fields(actual, build):
     parts = actual.split(".")
     major_num = _xcode_parse_int_or_zero(parts[0] if len(parts) >= 1 else "")
     minor_num = _xcode_parse_int_or_zero(parts[1] if len(parts) >= 2 else "")
@@ -1691,7 +1705,19 @@ def _xcode_setting_subs(ctx, target_name, product_name, sdkroot, settings = None
     # Command Line Tools has no platform bundles and is its own toolchain.
     sdkroot = sdkroot or ""
     developer_dir = ""
-    if "/Platforms/" in sdkroot:
+    facts = ctx.get("_xcode_facts")
+    if facts != None and sdk_name:
+        # The facts name every directory by its root, and the guard removes
+        # `TOOLCHAINS`, so the default toolchain is the one that compiles.
+        component, sdk = _apple_facts_sdk(facts, sdk_name)
+        default_toolchain = _apple_facts_text(facts, "developer_dir", facts["record"]["default_toolchain"])
+        subs.setdefault("DEVELOPER_DIR", _apple_facts_text(facts, "developer_dir"))
+        subs.setdefault("PLATFORM_DIR", _apple_facts_text(facts, component))
+        subs.setdefault("TOOLCHAIN_DIR", default_toolchain)
+        subs.setdefault("DT_TOOLCHAIN_DIR", default_toolchain)
+        if sdk_settings == None:
+            sdk_settings = sdk["settings"]
+    elif "/Platforms/" in sdkroot:
         developer_dir = sdkroot.split("/Platforms/")[0]
         default_toolchain = developer_dir + "/Toolchains/XcodeDefault.xctoolchain"
         if "/Developer/SDKs/" in sdkroot:
@@ -2718,12 +2744,26 @@ def _xcode_string_catalog_sources(ctx, resources, target_sources, settings, targ
         sources.append(output)
     return {"actions": actions, "sources": sources}
 
+# The Swift files `intentbuilderc generate -language Swift` writes for an
+# intent definition, without running it: one per intent that is not a system
+# intent, one per enum that generates a header, and one per custom type.
+def _xcode_intent_generated_files(definition):
+    model = _apple_plist_file(definition)
+    if model.get("INIntentDefinitionManualCodegen") == True:
+        return []
+    names = [intent["INIntentName"] + "Intent" for intent in model.get("INIntents") or [] if intent.get("INIntentType") != "System"]
+    names += [enum["INEnumName"] for enum in model.get("INEnums") or [] if enum.get("INEnumGeneratesHeader") == True]
+    names += [kind["INTypeName"] for kind in model.get("INTypes") or []]
+    return [name + ".swift" for name in names]
+
 def _xcode_intent_sources(ctx, definitions, target_name):
     actions = []
     sources = []
     if not definitions:
         return {"actions": actions, "sources": sources}
-    intentbuilderc = host_command([host_which("xcrun"), "--find", "intentbuilderc"]).strip()
+    # With committed facts no Xcode runs during loading, so the outputs come
+    # from the definition itself rather than from a dry run.
+    intentbuilderc = "" if ctx.get("_xcode_facts") else host_command([host_which("xcrun"), "--find", "intentbuilderc"]).strip()
     target_dir = ".struo/out/" + ((ctx["label"]["package"] + "/") if ctx["label"]["package"] else "") + _xcode_sanitized_target_name(target_name) + "/Intents"
     for definition in definitions:
         stem = _basename(definition)
@@ -2733,8 +2773,8 @@ def _xcode_intent_sources(ctx, definitions, target_name):
         absolute_output = _xcode_abs(out_dir)
         args = ["generate", "-input", _xcode_abs(definition), "-output", absolute_output, "-language", "Swift"]
         outputs = []
-        for line in host_command([intentbuilderc] + args + ["-dryRun"]).split("\n"):
-            output = line.strip()
+        planned = [line.strip() for line in host_command([intentbuilderc] + args + ["-dryRun"]).split("\n")] if intentbuilderc else _xcode_intent_generated_files(_xcode_abs(definition))
+        for output in planned:
             if output and output.endswith(".swift"):
                 outputs.append(out_dir + "/" + _basename(output))
         if not outputs:
@@ -5066,8 +5106,7 @@ def _xcode_xcframework_selected_library(spec):
     absolute_info = _xcode_abs(bundle + "/Info.plist")
     if not host_file_exists(absolute_info):
         return None
-    host_file_sha256(absolute_info)
-    data = json_decode(host_command(["plutil", "-convert", "json", "-o", "-", absolute_info]))
+    data = _apple_plist_file(absolute_info)
     platform = attrs.get("platform") or ""
     sdk_variant = attrs.get("sdk_variant") or "simulator"
     wanted_arch = attrs.get("arch") or _apple_default_arch(platform, sdk_variant)
@@ -5330,7 +5369,10 @@ def _xcode_xcframework_serialized_imports(spec, module_files):
             [host_which("sh"), "-c", "cat \"$@\" 2>/dev/null; exit 0", "swift-interface-read"] + interface_files,
         )
         interface_imports = _xcode_swiftinterface_imports(text)
-    if not module_files:
+    # The compiler probe needs an installed Xcode, so with committed facts the
+    # textual interfaces are the only source and binary-only modules
+    # contribute no edges.
+    if not module_files or _apple_xcode_facts():
         return interface_imports
     attrs = spec.get("attrs") or {}
     sdk_names = _XCODE_PROBE_SDKS.get(attrs.get("platform") or "ios")
@@ -6954,11 +6996,12 @@ def _xcode_test_host_ref(objects, target, settings, name_map, subs):
 def _xcode_workspace_resolver(ctx):
     ctx = dict(ctx)
     ctx["_xcconfig_cache"] = {}
-    # `plutil` may be present off macOS, but only Xcode's `xcrun` supplies the
-    # SDK and compiler information this resolver needs. Probe it first so the
-    # generic resolver machinery can surface a structured unavailable-tool
-    # diagnostic instead of executing an incompatible `plutil`.
-    host_which("xcrun")
+    ctx["_xcode_facts"] = _apple_xcode_facts()
+    # Without committed facts, only Xcode's `xcrun` supplies the SDK and
+    # compiler information this resolver needs. Probe it first so the generic
+    # resolver machinery can surface a structured unavailable-tool diagnostic.
+    if ctx["_xcode_facts"] == None:
+        host_which("xcrun")
     entry_path = _xcode_project_path(ctx)
     explicit_configuration = ctx["attr"].get("configuration") or ""
     configuration = explicit_configuration or "Debug"
@@ -7814,8 +7857,14 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
     sdk_name = parameters["sdk"]
     build_arch = parameters["arch"]
     settings = _xcode_select_conditional_settings(settings, parameters)
-    resolved_sdkroot = host_command([host_which("xcrun"), "--sdk", sdk_name, "--show-sdk-path"], env = _developer_env(ctx["attr"].get("xcode_developer_dir") or "")).strip() if sdk_name else sdkroot
-    sdk_settings = _xcode_sdk_settings(resolved_sdkroot)
+    facts = ctx.get("_xcode_facts")
+    if facts != None and sdk_name:
+        component, sdk = _apple_facts_sdk(facts, sdk_name)
+        resolved_sdkroot = _apple_facts_text(facts, component, sdk["sdk"])
+        sdk_settings = sdk["settings"]
+    else:
+        resolved_sdkroot = host_command([host_which("xcrun"), "--sdk", sdk_name, "--show-sdk-path"], env = _developer_env(ctx["attr"].get("xcode_developer_dir") or "")).strip() if sdk_name else sdkroot
+        sdk_settings = _xcode_sdk_settings(resolved_sdkroot)
     canonical_sdk = sdk_settings.get("CanonicalName") or sdk_name
     sdk_names = [canonical_sdk] if canonical_sdk else []
     if str(sdk_settings.get("IsBaseSDK", sdk_settings.get("isBaseSDK"))).lower() in ["true", "yes", "1"]:
@@ -8083,7 +8132,7 @@ def _xcode_workspace_impl(ctx):
 # ---------------------------------------------------------------------------
 
 xcode_workspace = target_kind(
-    docs = "Native Xcode project seed. Its resolver reads `project.pbxproj` through `plutil`, flattens `.xcconfig` includes and layered build settings, resolves file references including Xcode file-system synchronized groups, and lowers every native target into the existing Apple target kinds so Struo can compile and test the project directly.",
+    docs = "Native Xcode project seed. Its resolver reads `project.pbxproj`, flattens `.xcconfig` includes and layered build settings, resolves file references including Xcode file-system synchronized groups, and lowers every native target into the existing Apple target kinds so Struo can compile and test the project directly.",
     attrs = [
         attr("project", "string", docs = "Package-relative path to the `.xcodeproj` or `.xcworkspace` directory, such as `App.xcodeproj`. Inferred when omitted from the single top-level `*.xcworkspace`, or else the single top-level `*.xcodeproj`.", configurable = False),
         attr("configuration", "string", docs = "Xcode build configuration whose settings drive target lowering. Defaults to `Debug`, with test bundles and the targets they reach built with their schemes' Test action configuration; when set, it applies to tests too.", configurable = False),
@@ -8143,7 +8192,7 @@ xcode = native_project(
     export_roots = ["Tuist/.build/tuist-derived", "Tuist/.build/checkouts"],
     on_match = "all",
     max_depth = 16,
-    requires_tools = ["plutil", "xcrun"],
+    requires_tools = ["xcrun"],
     owns_descendants = True,
 )
 
@@ -8164,7 +8213,7 @@ xcode_workspace_file = native_project(
     export_roots = ["Tuist/.build/tuist-derived", "Tuist/.build/checkouts"],
     on_match = "all",
     max_depth = 16,
-    requires_tools = ["plutil", "xcrun"],
+    requires_tools = ["xcrun"],
     owns_descendants = True,
 )
 
@@ -8183,4 +8232,150 @@ xcode_new_format = native_project(
     max_depth = 16,
     requires_tools = ["xcrun"],
     owns_descendants = True,
+)
+
+# The Xcode toolchain family. A record describes one Xcode installation:
+# `contents` is the application's Contents directory and `developer_dir` its
+# `Developer` directory, and the record holds the version and build. Each SDK
+# platform the instance lists is a component whose root is the platform
+# directory inside that same `developer_dir`, and its record holds the SDK
+# settings build settings derive from. Every path in a record is relative to
+# one of these roots.
+_XCODE_FACTS_PLATFORMS = {
+    "appletvos": "AppleTVOS",
+    "appletvsimulator": "AppleTVSimulator",
+    "driverkit": "DriverKit",
+    "iphoneos": "iPhoneOS",
+    "iphonesimulator": "iPhoneSimulator",
+    "macosx": "MacOSX",
+    "watchos": "WatchOS",
+    "watchsimulator": "WatchSimulator",
+    "xros": "XROS",
+    "xrsimulator": "XRSimulator",
+}
+
+_XCODE_FACTS_SDK_SETTINGS = [
+    "CanonicalName",
+    "DefaultDeploymentTarget",
+    "DisplayName",
+    "IsBaseSDK",
+    "MaximumDeploymentTarget",
+    "PropertyConditionFallbackNames",
+    "Version",
+]
+
+def _xcode_facts_sdk(component):
+    return "Developer/SDKs/" + _XCODE_FACTS_PLATFORMS[component] + ".sdk"
+
+def _xcode_facts_component(component):
+    sdk = _xcode_facts_sdk(component)
+    return {
+        "roots": {component: {"within": "developer_dir", "path": "Platforms/" + _XCODE_FACTS_PLATFORMS[component] + ".platform"}},
+        "evidence": {component: [
+            {"kind": "file", "path": "Info.plist"},
+            {"kind": "file", "path": "version.plist"},
+            {"kind": "tree", "path": sdk},
+            {"kind": "tree", "path": "Developer/Library"},
+            {"kind": "tree", "path": "Developer/usr"},
+        ]},
+        "read": {component: [
+            sdk + "/SDKSettings.json",
+            sdk + "/System/Library/CoreServices/SystemVersion.plist",
+        ]},
+    }
+
+def _xcode_facts_version(files):
+    text = files.get("version.plist")
+    if not text:
+        return None
+    info = plist_decode(text)
+    if info.get("ProjectName") != "IDEApplication" or not info.get("CFBundleShortVersionString"):
+        return None
+    return {"version": info["CFBundleShortVersionString"], "build": info.get("ProductBuildVersion") or ""}
+
+def _xcode_facts_accepts(selector, candidates):
+    found = []
+    for index, candidate in enumerate(candidates["contents"]):
+        version = _xcode_facts_version(candidate["files"])
+        if version == None:
+            continue
+        if version["version"] == selector.get("version") and selector.get("build", version["build"]) == version["build"]:
+            return {"contents": index}
+        found.append("%s (%s)" % (version["version"], version["build"]))
+    listed = ", ".join(sorted(found)) if found else "no Xcode"
+    if not selector.get("version"):
+        return "select the Xcode with `select = { version = ..., build = ... }`; installed: " + listed
+    return "installed: " + listed
+
+# A Swift interface the default toolchain builds and ships itself, whose
+# header names the compiler that built it, as `swiftc --version` does.
+_XCODE_FACTS_SWIFT_INTERFACE = "Toolchains/XcodeDefault.xctoolchain/usr/lib/swift/macosx/Cxx.swiftmodule/arm64-apple-macos.swiftinterface"
+
+def _xcode_facts_swift_version(files):
+    for line in (files.get(_XCODE_FACTS_SWIFT_INTERFACE) or "").split("\n")[:5]:
+        if "Apple Swift version " in line:
+            return line.split("Apple Swift version ")[1].split(" ")[0]
+    fail("the default toolchain has no readable `%s`, which names its Swift version" % _XCODE_FACTS_SWIFT_INTERFACE)
+
+def _xcode_facts_producer(selector, installation):
+    files = installation["files"]
+    version = _xcode_facts_version(files["contents"])
+    components = {}
+    for component in installation["components"]:
+        sdk = _xcode_facts_sdk(component)
+        read = files[component]
+        if sdk + "/SDKSettings.json" not in read:
+            fail("the %s SDK of Xcode %s has no readable SDKSettings.json" % (component, version["version"]))
+        raw = json_decode(read[sdk + "/SDKSettings.json"])
+        settings = {key: raw[key] for key in _XCODE_FACTS_SDK_SETTINGS if key in raw}
+        platform = ""
+        for character in (raw.get("CanonicalName") or "").elems():
+            if character.isdigit() or character == ".":
+                break
+            platform += character
+        supported = (raw.get("SupportedTargets") or {}).get(platform)
+        if supported != None:
+            settings["SupportedTargets"] = {platform: supported}
+        system = read.get(sdk + "/System/Library/CoreServices/SystemVersion.plist")
+        components[component] = {
+            "sdk": sdk,
+            "settings": settings,
+            "build": (plist_decode(system).get("ProductBuildVersion") or "") if system else "",
+        }
+    return {
+        "record": {
+            "version": version["version"],
+            "build": version["build"],
+            "default_toolchain": "Toolchains/XcodeDefault.xctoolchain",
+            "swift_version": _xcode_facts_swift_version(files["developer_dir"]),
+        },
+        "components": components,
+    }
+
+xcode_toolchain = toolchain_family(
+    name = "xcode",
+    schema = "struo.xcode.facts.v1",
+    docs = "One Xcode installation, selected by `version` and optionally `build`. Components are SDK platforms such as iphoneos, iphonesimulator and macosx.",
+    roots = {
+        "contents": {"candidates": ["/Applications/*.app/Contents"]},
+        "developer_dir": {"within": "contents", "path": "Developer"},
+    },
+    evidence = {
+        "contents": [
+            {"kind": "file", "path": "version.plist"},
+            {"kind": "tree", "path": "SharedFrameworks"},
+        ],
+        "developer_dir": [
+            {"kind": "tree", "path": "usr/bin"},
+            {"kind": "tree", "path": "usr/lib"},
+            {"kind": "tree", "path": "Toolchains/XcodeDefault.xctoolchain/usr/bin"},
+            {"kind": "tree", "path": "Toolchains/XcodeDefault.xctoolchain/usr/lib"},
+        ],
+    },
+    read = {"contents": ["version.plist"], "developer_dir": [_XCODE_FACTS_SWIFT_INTERFACE]},
+    components = {component: _xcode_facts_component(component) for component in _XCODE_FACTS_PLATFORMS},
+    default_components = ["iphoneos", "iphonesimulator", "macosx"],
+    action_env = {"DEVELOPER_DIR": [{"root": "developer_dir"}], "TOOLCHAINS": None},
+    accepts = _xcode_facts_accepts,
+    producer = _xcode_facts_producer,
 )

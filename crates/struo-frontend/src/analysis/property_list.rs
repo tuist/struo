@@ -11,6 +11,8 @@ use starlark::values::list::ListRef;
 use starlark::values::tuple::TupleRef;
 use starlark::values::{UnpackValue, Value};
 
+mod openstep;
+
 /// The `id-signedData` object identifier, 1.2.840.113549.1.7.2.
 const SIGNED_DATA_OID: &[u8] = &[0x2a, 0x86, 0x48, 0x86, 0xf7, 0x0d, 0x01, 0x07, 0x02];
 const MAX_BER_DEPTH: usize = 32;
@@ -57,12 +59,17 @@ pub(super) fn cms_signed_content(bytes: &[u8]) -> Result<Vec<u8>> {
     Ok(out)
 }
 
-/// Decode an XML property list into JSON-shaped data. Dates become RFC 3339
-/// strings and data becomes standard base64 strings.
+/// Decode an XML or old-style ASCII property list into JSON-shaped data.
+/// Dates become RFC 3339 strings and data becomes standard base64 strings.
 ///
 /// Element nesting is measured before the property list is parsed, so a
 /// hostile document is rejected before a tree is built and later dropped.
-pub(super) fn plist_to_json(source: &str) -> Result<JsonValue> {
+pub(super) fn plist_to_json(source: &str, format: &str) -> Result<JsonValue> {
+    match format {
+        "xml" => {}
+        "openstep" => return openstep::openstep_to_json(source),
+        other => bail!("unknown property list format `{other}`; use `xml` or `openstep`"),
+    }
     check_xml_depth(source)?;
     let value =
         plist::Value::from_reader_xml(source.as_bytes()).context("decoding property list")?;
@@ -409,7 +416,7 @@ mod tests {
 <key>blob</key><data>AAEC</data>
 <key>when</key><date>2027-01-02T03:04:05Z</date>
 </dict></plist>"#;
-        let json = plist_to_json(std::str::from_utf8(source).unwrap()).unwrap();
+        let json = plist_to_json(std::str::from_utf8(source).unwrap(), "xml").unwrap();
         assert_eq!(
             json,
             serde_json::json!({
@@ -467,7 +474,7 @@ mod tests {
             "<array>".repeat(depth),
             "</array>".repeat(depth)
         );
-        let error = plist_to_json(&source).unwrap_err();
+        let error = plist_to_json(&source, "xml").unwrap_err();
         assert!(
             error.to_string().contains("nested more than 256"),
             "{error}"
@@ -477,6 +484,6 @@ mod tests {
             "<array>".repeat(256),
             "</array>".repeat(256)
         );
-        assert!(plist_to_json(&nested).is_ok());
+        assert!(plist_to_json(&nested, "xml").is_ok());
     }
 }

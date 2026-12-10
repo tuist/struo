@@ -81,7 +81,7 @@ bundles. When several schemes reference the same bundle, only exclusions common
 to every reference are applied, so one scheme cannot silently suppress another
 scheme's tests. Referenced test plans retain their own test settings.
 
-The resolver converts `project.pbxproj` with `plutil`, flattens layered build
+The resolver reads `project.pbxproj` on any host, flattens layered build
 settings from the project, the target, and any `.xcconfig` includes, resolves
 file references from both classic build phases and Xcode 16 file-system
 synchronized groups, reads schemes to identify testable targets, replays shell
@@ -218,7 +218,7 @@ bundle. Explicit Frameworks copies still select what the bundle embeds.
 
 | Tool | Executables |
 | --- | --- |
-| `xcode` | `plutil`, `xcrun` |
+| `xcode` | `xcrun` |
 
 ## Limitations
 

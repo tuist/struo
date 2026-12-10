@@ -6,9 +6,9 @@ fn xcode_rejects_unsupported_native_products_instead_of_omitting_targets() {
         r#"
 def host_which(name):
     return name
+def _xcode_pbxproj_source(path):
+    return '{"rootObject":"ROOT","objects":{"ROOT":{"isa":"PBXProject","targets":["APP"]},"APP":{"isa":"PBXNativeTarget","name":"ReproApp","productType":"com.apple.product-type.future-product"}}}'
 def host_command(argv, **kwargs):
-    if argv[0] == "plutil":
-        return '{"rootObject":"ROOT","objects":{"ROOT":{"isa":"PBXProject","targets":["APP"]},"APP":{"isa":"PBXNativeTarget","name":"ReproApp","productType":"com.apple.product-type.future-product"}}}'
     fail("unexpected host command: " + repr(argv))
 ctx = {"label": {"id": "app/xcode", "name": "xcode", "package": "app"}, "attr": {"project": "Repro.xcodeproj"}}
 result = repr(_xcode_workspace_resolver(ctx))
@@ -2841,8 +2841,10 @@ def workspace_root():
     return "/repo"
 def host_which(name):
     return "/tools/" + name
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    return {pbxproj:?} if argv[0] == "plutil" else "/sdk"
+    return "/sdk"
 def host_file_exists(path):
     return path.endswith(".c") or path.endswith(".swift") or path.endswith(".h") or path.endswith(".modulemap")
 def host_file_read(path):
@@ -3021,9 +3023,9 @@ fn build_xcode_swift_debug_actions(
         r#"{}
 def host_which(name):
     return "/tools/" + name
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    if argv[0] == "plutil":
-        return {pbxproj:?}
     if "xcodebuild" in argv and "-version" in argv:
         return "Xcode 27.2\nBuild version 27B52\n"
     if "--find" in argv:
@@ -3350,9 +3352,9 @@ fn xcode_clang_actions_preserve_native_optimization_and_debug_settings() {
                 r#"{}
 def host_which(name):
     return "/tools/" + name
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    if argv[0] == "plutil":
-        return {pbxproj:?}
     if "xcodebuild" in argv and "-version" in argv:
         return "Xcode 27.2\nBuild version 27B52\n"
     if "--find" in argv:
@@ -3603,9 +3605,9 @@ def workspace_root():
     return {workspace_root:?}
 def host_which(name):
     return "/tools/" + name
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    if "plutil" in argv[0]:
-        return {pbxproj:?}
     if "--find" in argv:
         return "/tools/" + argv[-1]
     if "--show-sdk-path" in argv:
@@ -3753,8 +3755,10 @@ fn xcode_unit_tests_preserve_the_authored_copy_in_a_mixed_framework_collision() 
         r#"
 def workspace_root():
     return "/repo"
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    return {pbxproj:?} if argv[0].endswith("plutil") else "/Developer/SDK"
+    return "/Developer/SDK"
 def host_file_exists(path):
     return path.endswith(".swift")
 ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "Example.xcodeproj", "sdk_variant": "simulator"}}}}
@@ -3849,8 +3853,10 @@ fn xcode_distinguishes_watch_embedding_from_a_build_only_dependency() {
             r#"
 def workspace_root():
     return "/repo"
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    return {pbxproj:?} if argv[0].endswith("plutil") else "/Developer/SDK"
+    return "/Developer/SDK"
 def host_file_exists(path):
     return path.endswith(".swift")
 ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "Pair.xcodeproj", "sdk_variant": "device"}}}}
@@ -4030,15 +4036,17 @@ def workspace_root():
     return "/repo"
 def host_arch():
     return "arm64"
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
+def _apple_plist_file(path):
+    return json_decode(_json_encode({{"AvailableLibraries": [
+        {{"SupportedPlatform": "ios", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64", "x86_64"], "LibraryIdentifier": "ios-simulator", "LibraryPath": "Vendor.framework"}},
+        {{"SupportedPlatform": "watchos", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64", "x86_64"], "LibraryIdentifier": "watchos-simulator", "LibraryPath": "Vendor.framework"}},
+    ]}}))
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    if argv[-1].endswith("Vendor.xcframework/Info.plist"):
-        return _json_encode({{"AvailableLibraries": [
-            {{"SupportedPlatform": "ios", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64", "x86_64"], "LibraryIdentifier": "ios-simulator", "LibraryPath": "Vendor.framework"}},
-            {{"SupportedPlatform": "watchos", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64", "x86_64"], "LibraryIdentifier": "watchos-simulator", "LibraryPath": "Vendor.framework"}},
-        ]}})
     if argv[0].endswith("find"):
         return ""
-    return {pbxproj:?} if argv[0].endswith("plutil") else "/Developer/SDK"
+    return "/Developer/SDK"
 def _xcode_xcframework_provided_modules(spec):
     return ["Vendor"]
 def host_file_exists(path):
@@ -4111,8 +4119,10 @@ fn xcode_shared_framework_keeps_its_default_sdk() {
             r#"
 def workspace_root():
     return "/repo"
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    return {pbxproj:?} if argv[0].endswith("plutil") else "/Developer/SDK"
+    return "/Developer/SDK"
 def host_file_exists(path):
     return path.endswith(".swift")
 ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "Example.xcodeproj"}}}}
@@ -4152,6 +4162,8 @@ fn xcode_inherits_project_development_language_through_target_xcconfigs() {
 def workspace_root():
     return "/repo"
 objects = json_decode({objects:?})
+def _xcode_pbxproj_source(path):
+    return _json_encode({{"rootObject": "ROOT", "objects": objects}})
 def host_command(argv, **kwargs):
     return _json_encode({{"rootObject": "ROOT", "objects": objects}})
 def host_file_exists(path):
@@ -4244,6 +4256,8 @@ fn xcode_preserves_quoted_swift_flags_across_setting_layers() {
 def workspace_root():
     return "/repo"
 project = json_decode({pbxproj:?})
+def _xcode_pbxproj_source(path):
+    return _json_encode(project)
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     return _json_encode(project)
 def host_file_exists(path):
@@ -4436,6 +4450,8 @@ fn xcode_preserves_swift_flag_quotes_in_clang_definition_references() {
         r#"
 def workspace_root():
     return "/repo"
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     return {pbxproj:?}
 def host_file_exists(path):
@@ -4497,6 +4513,8 @@ fn xcode_host_tool_expands_list_valued_macro_modules() {
         r#"
 def workspace_root():
     return "/repo"
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     return {pbxproj:?}
 def host_file_exists(path):
@@ -4537,11 +4555,11 @@ def workspace_root():
     return "/repo"
 def host_which(name):
     return name
+def _xcode_pbxproj_source(path):
+    return _json_encode({{"rootObject": "ROOT", "objects": objects}})
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     if argv[-1].endswith("/SDKSettings.plist"):
         return _json_encode({{"CanonicalName": "iphonesimulator27.2", "IsBaseSDK": True, "PropertyConditionFallbackNames": ["embeddedsimulator"]}})
-    if argv[0] == "plutil":
-        return _json_encode({{"rootObject": "ROOT", "objects": objects}})
     if argv[-1] == "--show-sdk-path" and argv[2] == "iphonesimulator":
         return "/Developer/SDKs/iPhoneSimulator.sdk"
     return ""
@@ -4761,6 +4779,8 @@ fn prelude_xcode_lowers_list_valued_swift_conditions_after_inheritance() {
         r#"
 def workspace_root():
     return "/repo"
+def _xcode_pbxproj_source(path):
+    return _json_encode({{"rootObject": "ROOT", "objects": objects}})
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     return _json_encode({{"rootObject": "ROOT", "objects": objects}})
 def host_file_exists(path):
@@ -4928,9 +4948,11 @@ def host_arch():
     return "arm64"
 ARCHIVE_MAP = {archive_map:?}
 ARCHIVE_MAP_PATH = "/repo/Vendor.xcframework/macos/Headers/module.modulemap"
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
+def _apple_plist_file(path):
+    return json_decode(_json_encode({{"AvailableLibraries": [{{"SupportedPlatform": "macos", "SupportedArchitectures": ["arm64", "x86_64"], "LibraryIdentifier": "macos", "LibraryPath": "libVendor.a" if ARCHIVE_MAP else "Authored.framework", "HeadersPath": "Headers" if ARCHIVE_MAP else ""}}]}}))
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    if argv[0] == "plutil" and argv[-1].endswith(".xcframework/Info.plist"):
-        return _json_encode({{"AvailableLibraries": [{{"SupportedPlatform": "macos", "SupportedArchitectures": ["arm64", "x86_64"], "LibraryIdentifier": "macos", "LibraryPath": "libVendor.a" if ARCHIVE_MAP else "Authored.framework", "HeadersPath": "Headers" if ARCHIVE_MAP else ""}}]}})
     if argv[0] == "find":
         return ARCHIVE_MAP_PATH if ARCHIVE_MAP else ""
     return {pbxproj:?}
@@ -5061,6 +5083,8 @@ def host_which(name):
     return name
 def host_arch():
     return "arm64"
+def _xcode_pbxproj_source(path):
+    return {project:?}
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     return {project:?}
 def host_file_exists(path):
@@ -5172,9 +5196,11 @@ def host_arch():
     return "arm64"
 def host_which(name):
     return name
+def _xcode_pbxproj_source(path):
+    return _json_encode({{"rootObject": "ROOT", "objects": objects}})
+def _apple_plist_file(path):
+    return json_decode(_json_encode({{"AvailableLibraries": [{{"SupportedPlatform": "macos", "SupportedArchitectures": ["arm64", "x86_64"], "LibraryIdentifier": "macos", "LibraryPath": "Authored.framework"}}]}}))
 def host_command(argv, **kwargs):
-    if argv[-1].endswith(".xcframework/Info.plist"):
-        return _json_encode({{"AvailableLibraries": [{{"SupportedPlatform": "macos", "SupportedArchitectures": ["arm64", "x86_64"], "LibraryIdentifier": "macos", "LibraryPath": "Authored.framework"}}]}})
     if argv[0] == "find":
         return "\n".join([path for path in SLICE_FILES if path == argv[2] or path.startswith(argv[2] + "/")])
     return _json_encode({{"rootObject": "ROOT", "objects": objects}})
@@ -5280,9 +5306,11 @@ def host_arch():
     return "arm64"
 def host_which(name):
     return name
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
+def _apple_plist_file(path):
+    return json_decode(_json_encode({{"AvailableLibraries": [{{"SupportedPlatform": "macos", "SupportedArchitectures": ["arm64"], "LibraryIdentifier": "macos", "LibraryPath": "libVendor.a", "HeadersPath": "Headers"}}]}}))
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    if argv[0] == "plutil" and argv[-1].endswith(".xcframework/Info.plist"):
-        return _json_encode({{"AvailableLibraries": [{{"SupportedPlatform": "macos", "SupportedArchitectures": ["arm64"], "LibraryIdentifier": "macos", "LibraryPath": "libVendor.a", "HeadersPath": "Headers"}}]}})
     return {pbxproj:?}
 def _xcode_scheme_paths(ctx):
     return ["Reader.xcscheme"]
@@ -5544,6 +5572,8 @@ fn scheme_configuration_keeps_the_declared_swift_module_instead_of_its_namesake(
         r#"
 def workspace_root():
     return "/repo"
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     return {pbxproj:?}
 def _xcode_scheme_paths(ctx):
@@ -5593,11 +5623,13 @@ def host_arch():
     return "arm64"
 def host_which(name):
     return name
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
+def _apple_plist_file(path):
+    return json_decode(_json_encode({{"AvailableLibraries": [{{"SupportedPlatform": "macos", "SupportedArchitectures": ["arm64"], "LibraryIdentifier": "macos", "LibraryPath": slice["library"], "HeadersPath": "Headers"}}]}}))
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     if slice["deferred"]:
         fail("deferred graph callbacks cannot run host processes: " + repr(argv))
-    if argv[-1].endswith(".xcframework/Info.plist"):
-        return _json_encode({{"AvailableLibraries": [{{"SupportedPlatform": "macos", "SupportedArchitectures": ["arm64"], "LibraryIdentifier": "macos", "LibraryPath": slice["library"], "HeadersPath": "Headers"}}]}})
     if argv[0] == "find":
         return "/repo/Shared.xcframework/macos/Headers/module.modulemap"
     if argv[-1] == "--version":
@@ -5738,6 +5770,8 @@ fn xcode_paths_outside_the_project_package_resolve_against_the_project_directory
         r#"{}
 def workspace_root():
     return "/repo"
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}.replace("Sources/Bridge.h", bridge[0])
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     return {pbxproj:?}.replace("Sources/Bridge.h", bridge[0])
 def host_file_exists(path):
@@ -5844,9 +5878,11 @@ def workspace_root():
     return "/workspace"
 def host_which(name):
     return name
+def _xcode_pbxproj_source(path):
+    if path != "/workspace/nested/Demo.xcodeproj/project.pbxproj":
+        fail("unexpected project file: " + path)
+    return _json_encode(project)
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    if argv == ["plutil", "-convert", "json", "-o", "-", "/workspace/nested/Demo.xcodeproj/project.pbxproj"]:
-        return _json_encode(project)
     if argv == ["xcrun", "--sdk", "macosx", "--show-sdk-path"]:
         return "/SDK"
     if argv == ["xcrun", "xcodebuild", "-version"]:
@@ -5922,9 +5958,11 @@ fn xcode_detached_external_resources_keep_legacy_package_relative_lookup() {
         r#"{prelude}
 def host_which(name):
     return name
+def _xcode_pbxproj_source(path):
+    if path != workspace_root() + "/App/Demo.xcodeproj/project.pbxproj":
+        fail("unexpected project file: " + path)
+    return {pbxproj:?}
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    if argv == ["plutil", "-convert", "json", "-o", "-", workspace_root() + "/App/Demo.xcodeproj/project.pbxproj"]:
-        return {pbxproj:?}
     if argv == ["xcrun", "--sdk", "macosx", "--show-sdk-path"]:
         return "/SDK"
     if argv == ["xcrun", "xcodebuild", "-version"]:
@@ -5982,8 +6020,10 @@ fn xcode_remote_package_header_search_paths_follow_srcroot() {
             r#"{}
 def workspace_root():
     return "/repo"
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
-    return {pbxproj:?} if argv[0] == "plutil" else "/sdk"
+    return "/sdk"
 ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "{project_dir}/CLib.xcodeproj"}}}}
 lib = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "CLib"][0]
 result = _json_encode([lib["srcs"], lib["attrs"]["clang_flags"], lib["attrs"]["private_header_dirs"]])
@@ -6081,9 +6121,9 @@ fn xcode_setting_path_fixture(
         r#"
 def workspace_root():
     return "/repo"
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
 def host_command(argv, env = None, **kwargs):
-    if argv[0] == "plutil":
-        return {pbxproj:?}
     return "/sdk" if argv[-1] == "--show-sdk-path" else ""
 def host_which(name):
     return name

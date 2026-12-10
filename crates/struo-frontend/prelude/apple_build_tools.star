@@ -237,7 +237,7 @@ def _apple_package_plugin_impl(ctx):
         ] + sources,
         inputs = sources,
         outputs = [executable],
-        env = swiftc["env"],
+        env = swiftc["env"], requires_toolchain = _apple_requires(swiftc),
         toolchain_identity = swiftc["identity"],
         identifier = "compile_package_plugin",
         display_name = "Compile package plugin · " + name,
@@ -249,7 +249,7 @@ def _apple_package_plugin_impl(ctx):
         argv = list(swiftc["argv"]) + ["-O", "-module-name", "StruoPluginHost", "-o", host, host_source],
         inputs = [host_source],
         outputs = [host],
-        env = swiftc["env"],
+        env = swiftc["env"], requires_toolchain = _apple_requires(swiftc),
         toolchain_identity = swiftc["identity"],
         identifier = "compile_package_plugin_host",
         display_name = "Compile package plugin host · " + name,
@@ -271,7 +271,10 @@ def _apple_package_plugin_impl(ctx):
         "plugin_executable": executable,
         "plugin_host": host,
         "plugin_tools": tools,
-        "plugin_search_directories": [_parent_dir(swiftc["swiftc_path"])],
+        # A toolchain from committed facts has no path at analysis time, and the
+        # plugin request is a written file, so the plugin finds its tools there
+        # only through the host PATH.
+        "plugin_search_directories": [] if swiftc.get("toolchain") else [_parent_dir(swiftc["swiftc_path"])],
     }
 
 def _apple_plugin_wire_path(state, path):
@@ -477,7 +480,7 @@ def apple_build_tool_commands(ctx):
             outputs = outputs,
             create_dirs = _unique([_parent_dir(path) for path in outputs] + ([_apple_build_tool_local_path(command["directory"])] if command["prebuild"] else [])),
             cwd = _apple_build_tool_local_path(command["cwd"] or args["package_path"]),
-            env = command["env"],
+            env = command["env"], requires_toolchain = _apple_requires(command),
             cacheable = False,
             inherit_parent_env = True,
             sandbox = "off",

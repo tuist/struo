@@ -51,6 +51,8 @@ pub(super) fn tool_requires_allow_run(name: &str) -> bool {
             | "struo_activate_triggers"
             | "struo_run_trigger"
             | "struo_export_graph_repro"
+            | "struo_refresh_toolchain_facts"
+            | "struo_edit_toolchain"
     )
 }
 
@@ -70,6 +72,7 @@ fn tool_annotations(name: &str) -> Value {
                 | "struo_list_triggers"
                 | "struo_validate_trigger"
                 | "struo_plan_trigger"
+                | "struo_check_toolchain_facts"
         );
     let destructive = matches!(
         name,
@@ -87,6 +90,8 @@ fn tool_annotations(name: &str) -> Value {
                 | "struo_runtime_status"
                 | "struo_runtime_logs"
                 | "struo_materialize_example"
+                | "struo_refresh_toolchain_facts"
+                | "struo_edit_toolchain"
         );
     json!({
         "readOnlyHint": read_only,
@@ -642,12 +647,60 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_export_graph_repro",
             description: "Export a redacted reproduction of the workspace's native projects and draft an issue to report a graph problem.",
-            long_description: "Requires `struo mcp --allow-run`. Matches `struo query graph-repro --format json`. Use it when a native project's graph fails to load or disagrees with what the native build system builds, instead of changing the project to work around Struo. Writes `.struo/graph-repro`, replacing only the files of an earlier export there, and shares nothing. `workspace/` mirrors every native project: files matching the native project's declared manifests keep their contents, and every other file becomes an empty placeholder at the same path, so globs and resolvers see the same tree without source code. `repro.json` records the Struo version, host platform, the loaded graph with absolute workspace and home paths replaced by `$WORKSPACE` and `$HOME`, diagnostics, and the loading error when there is one. Credentials in copied URLs and values of environment attributes are replaced with `<redacted>`. `ISSUE.md` drafts an issue from those facts alone, and `graph-repro.tar.gz` packs the export to attach to it. The result's `issue` gives the repository, title, body file, and a prefilled link. Ask the user to review the copied files and `repro.json` before opening the issue, and to attach the archive in the browser.",
+            long_description: "Requires `struo mcp --allow-run`. Matches `struo query graph-repro --format json`. Use it when a native project's graph fails to load or disagrees with what the native build system builds, instead of changing the project to work around Struo. Writes `.struo/graph-repro`, replacing only the files of an earlier export there, and shares nothing. `workspace/` mirrors every native project: files matching the native project's declared manifests, and committed toolchain facts with their sidecars, keep their contents, and every other file becomes an empty placeholder at the same path, so globs and resolvers see the same tree without source code. `repro.json` records the Struo version, host platform, the loaded graph with absolute workspace and home paths replaced by `$WORKSPACE` and `$HOME`, diagnostics, and the loading error when there is one. Credentials in copied URLs and values of environment attributes are replaced with `<redacted>`. `ISSUE.md` drafts an issue from those facts alone, and `graph-repro.tar.gz` packs the export to attach to it. The result's `issue` gives the repository, title, body file, and a prefilled link. Ask the user to review the copied files and `repro.json` before opening the issue, and to attach the archive in the browser.",
             input_schema: json!({
                 "type": "object",
                 "properties": {}
             }),
             example_return: "{\n  \"schema\": \"struo.graph_repro_export.v1\",\n  \"directory\": \"/work/project/.struo/graph-repro\",\n  \"archive\": \"/work/project/.struo/graph-repro/graph-repro.tar.gz\",\n  \"copied\": [\"project.lock\", \"project.native\"],\n  \"redacted_count\": 42,\n  \"target_count\": null,\n  \"load_error\": \"loading graph: target kind resolver failed for `native`\",\n  \"issue\": {\n    \"repository\": \"tuist/struo\",\n    \"title\": \"Native graph fails to load: native\",\n    \"body_path\": \"/work/project/.struo/graph-repro/ISSUE.md\",\n    \"url\": \"https://github.com/tuist/struo/issues/new?title=...\"\n  }\n}",
+        },
+        ToolDefinition {
+            name: "struo_query_toolchain_facts",
+            description: "Report whether each toolchain instance's committed facts are valid.",
+            long_description: "Matches `struo query toolchain-facts [instance]`. Reads the root `[toolchains.<name>]` instances and their committed facts files without running any toolchain. Each instance is `valid`, `missing`, `stale` or `unsupported`; invalid ones carry a diagnostic `code`, `message` and `repairs`, such as the refresh command to run on a machine with the toolchain. `ok` is false when any instance is not valid. The family's record schema is not checked here; only the target kind that reads a record knows which schemas it accepts.",
+            input_schema: json!({"type": "object", "properties": {"instance": {"type": "string"}}}),
+            example_return: "{\n  \"schema\": \"struo.toolchain_facts.v1\",\n  \"ok\": false,\n  \"instances\": [\n    {\"instance\": {\"name\": \"compiler-12\", \"family\": \"example-compiler\"}, \"state\": \"stale\", \"code\": \"toolchain_facts_stale\", \"repairs\": [\"run `struo edit refresh-toolchain-facts compiler-12` on a machine with the toolchain\"]}\n  ]\n}",
+        },
+        ToolDefinition {
+            name: "struo_check_toolchain_facts",
+            description: "Measure installed toolchains again and compare them with their committed facts, writing nothing.",
+            long_description: "Matches `struo query check-toolchain-facts [instance] [--executor NAME]...`. Measures each installation on two sources with different image identities, bypassing every cache, evaluates its family's producer on both, and writes nothing. `executors` names up to two infrastructures whose executors Struo supervises; the host Struo runs on is the other source when fewer are named. Each instance reports both sources' places, image identities and record digests under `sources`. It fails with `toolchain_facts_unverifiable` when no two eligible sources have different identities, `toolchain_facts_disagree` when their records differ, and `toolchain_facts_stale` when the record they agree on differs from the committed one.",
+            input_schema: json!({"type": "object", "properties": {
+                "instance": {"type": "string"},
+                "executors": {"type": "array", "items": {"type": "string"}, "maxItems": 2}
+            }}),
+            example_return: "{\"ok\": false, \"instances\": [{\"instance\": \"compiler-12\", \"outcome\": \"failed\", \"code\": \"toolchain_facts_stale\", \"sources\": [{\"place\": \"a worker of infrastructure `pool`\", \"identity\": \"image sha256:...\", \"digest\": \"sha256:...\"}, {\"place\": \"this host\", \"identity\": \"host ...\", \"digest\": \"sha256:...\"}]}]}",
+        },
+        ToolDefinition {
+            name: "struo_refresh_toolchain_facts",
+            description: "Regenerate and commit the facts files of toolchain instances.",
+            long_description: "Requires `struo mcp --allow-run`. Matches `struo edit refresh-toolchain-facts [instance...]`. Measures each installation, evaluates its family's producer, and commits each instance's record and sidecars atomically and independently, reporting `committed`, `unchanged` or `failed` per instance. Rerunning after a lost response is safe. A concurrent edit of the facts file or of the instance in `struo.toml` fails with `toolchain_facts_conflict` and leaves the files untouched. `executors` names an infrastructure whose executor measures the installation on one of its workers, so a machine without the toolchain can refresh it; it defaults to the host Struo runs on. An executor whose commands Struo does not supervise fails with `toolchain_guard_unavailable`. `verify` measures and produces on two sources with different image identities, bypassing caches, and commits only when both records agree: the named executor and this host, or two named executors. It reports both sources under `sources`, and fails with `toolchain_facts_unverifiable` or `toolchain_facts_disagree` without writing.",
+            input_schema: json!({"type": "object", "properties": {
+                "instances": {"type": "array", "items": {"type": "string"}},
+                "executors": {"type": "array", "items": {"type": "string"}, "maxItems": 2},
+                "verify": {"type": "boolean"},
+                "force": {"type": "boolean"},
+                "add_set": {"type": "boolean"},
+                "prune_sets": {"type": "boolean"}
+            }}),
+            example_return: "{\"ok\": true, \"instances\": [{\"instance\": \"compiler-12\", \"outcome\": \"unchanged\", \"digest\": \"sha256:...\"}]}",
+        },
+        ToolDefinition {
+            name: "struo_edit_toolchain",
+            description: "Add, change or remove one toolchain instance in the root struo.toml.",
+            long_description: "Requires `struo mcp --allow-run`. Matches `struo edit toolchain <instance>`. Fields left out keep their value; `select`, `platforms` and `components` replace the whole value. `clear_components` removes `components` so the family's defaults apply, and `remove` deletes the instance. The result is validated with the rules that load the manifest; on failure the file is untouched and `diagnostics` explain the repair.",
+            input_schema: json!({"type": "object", "properties": {
+                "instance": {"type": "string"},
+                "family": {"type": "string"},
+                "select": {"type": "object"},
+                "platforms": {"type": "array", "items": {"type": "string"}},
+                "components": {"type": "array", "items": {"type": "string"}},
+                "clear_components": {"type": "boolean"},
+                "facts": {"type": "string"},
+                "default": {"type": "boolean"},
+                "remove": {"type": "boolean"}
+            }, "required": ["instance"]}),
+            example_return: "{\"ok\": true, \"applied\": true, \"changed\": true, \"path\": \"/work/project/struo.toml\"}",
         },
         ToolDefinition {
             name: "struo_validate_script",
@@ -966,6 +1019,61 @@ mod tests {
                 !gated,
                 "{name}"
             );
+        }
+    }
+
+    #[test]
+    fn toolchain_tools_have_matching_cli_paths_and_mutation_gates() {
+        let cases: &[(&str, &[&str], &[&str], bool)] = &[
+            (
+                "struo_query_toolchain_facts",
+                &["query", "toolchain-facts", "compiler-12"],
+                &["query", "toolchain-facts"],
+                false,
+            ),
+            (
+                "struo_check_toolchain_facts",
+                &["query", "check-toolchain-facts", "--executor", "pool"],
+                &["query", "check-toolchain-facts"],
+                false,
+            ),
+            (
+                "struo_refresh_toolchain_facts",
+                &[
+                    "edit",
+                    "refresh-toolchain-facts",
+                    "a",
+                    "b",
+                    "--force",
+                    "--verify",
+                ],
+                &["edit", "refresh-toolchain-facts"],
+                true,
+            ),
+            (
+                "struo_edit_toolchain",
+                &[
+                    "edit",
+                    "toolchain",
+                    "compiler-12",
+                    "--platform",
+                    "linux-x86_64",
+                ],
+                &["edit", "toolchain"],
+                true,
+            ),
+        ];
+        let catalog = tool_definitions(true);
+        for (name, arguments, path, gated) in cases {
+            let argv = std::iter::once("struo")
+                .chain(arguments.iter().copied())
+                .map(std::ffi::OsStr::new)
+                .collect::<Vec<_>>();
+            let cli = crate::cli::Cli::try_parse_from(&argv).unwrap();
+            assert_eq!(cli.surface_path(), *path, "{name}");
+            let definition = catalog.iter().find(|tool| tool["name"] == *name).unwrap();
+            assert_eq!(tool_requires_allow_run(name), *gated, "{name}");
+            assert_eq!(definition["annotations"]["readOnlyHint"], !gated, "{name}");
         }
     }
 

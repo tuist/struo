@@ -59,6 +59,76 @@ pub enum EditCmd {
         file: Option<PathBuf>,
     },
 
+    /// Regenerate the committed facts of `[toolchains.<name>]` instances.
+    ///
+    /// Measures each installation, evaluates its family's producer, and
+    /// commits each instance's record and sidecars atomically. Rerunning is
+    /// safe: unchanged installations leave the files untouched.
+    RefreshToolchainFacts {
+        /// Instances to refresh. Refreshes every instance when omitted.
+        #[usage(value_name = "INSTANCE")]
+        instances: Vec<String>,
+        /// Infrastructure whose executor measures the installation on one of
+        /// its workers. Defaults to the local host. With --verify, repeat it
+        /// to name a second infrastructure instead of the local host.
+        #[usage(long = "executor", value_name = "NAME")]
+        executors: Vec<String>,
+        /// Measure on two sources with different image identities, bypassing
+        /// caches, and commit only when both produce the same record.
+        #[usage(long)]
+        verify: bool,
+        /// Regenerate even when the committed record matches the installation.
+        #[usage(long)]
+        force: bool,
+        /// Add the measured evidence set to a family that accepts several.
+        #[usage(long)]
+        add_set: bool,
+        /// Keep only the evidence sets that eligible executors still observe.
+        #[usage(long)]
+        prune_sets: bool,
+    },
+
+    /// Add, change or remove one `[toolchains.<name>]` instance in the root `struo.toml`.
+    ///
+    /// Fields left out keep their value. The result is validated with the
+    /// same rules that load the manifest, and the file is left untouched when
+    /// it fails.
+    Toolchain {
+        /// Instance name.
+        instance: String,
+        /// Toolchain family, as a target kind defines it.
+        #[usage(long)]
+        family: Option<String>,
+        /// Selector field. Repeat for several; replaces the whole `select` table.
+        #[usage(long = "select", value_name = "KEY=VALUE")]
+        select: Vec<String>,
+        /// Execution platform the facts cover. Repeat for several; replaces the list.
+        #[usage(long = "platform", value_name = "OS-ARCH")]
+        platforms: Vec<String>,
+        /// Component the facts cover. Repeat for several; replaces the list.
+        #[usage(
+            long = "component",
+            value_name = "NAME",
+            conflicts = "clear_components"
+        )]
+        components: Vec<String>,
+        /// Remove `components`, so the family's defaults apply.
+        #[usage(long)]
+        clear_components: bool,
+        /// Workspace-relative path of the facts file.
+        #[usage(long, value_name = "PATH")]
+        facts: Option<String>,
+        /// Mark this instance as its family's default.
+        #[usage(long, conflicts = "no_default")]
+        default: bool,
+        /// Stop marking this instance as its family's default.
+        #[usage(long)]
+        no_default: bool,
+        /// Remove the instance.
+        #[usage(long)]
+        remove: bool,
+    },
+
     /// Materialize a target kind starter inside the workspace.
     ///
     /// Copies the complete example bundle without printing file contents.
@@ -84,6 +154,8 @@ impl EditCmd {
             Self::ActivateTriggers { .. } => vec!["activate-triggers"],
             Self::Apply { .. } => vec!["apply"],
             Self::MaterializeExample { .. } => vec!["materialize-example"],
+            Self::RefreshToolchainFacts { .. } => vec!["refresh-toolchain-facts"],
+            Self::Toolchain { .. } => vec!["toolchain"],
         }
     }
 }

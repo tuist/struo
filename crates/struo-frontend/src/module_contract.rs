@@ -452,8 +452,8 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Walk one workspace-relative directory without following symbolic links.",
             ),
             entry(
-                "json_decode(source)",
-                "Decode structured JSON data for a resolver.",
+                "json_decode(source, *, toolchain_paths = False)",
+                "Decode structured JSON data for a resolver. toolchain_paths = True turns strings that start with a toolchain placeholder into toolchain_path values.",
             ),
             entry(
                 "toml_decode(source)",
@@ -476,8 +476,8 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Decode JSON-compatible YAML data for a resolver without including source text in errors.",
             ),
             entry(
-                "plist_decode(source)",
-                "Decode an XML property list for a resolver.",
+                "plist_decode(source, *, format = \"xml\", toolchain_paths = False)",
+                "Decode an XML property list, or with format = \"openstep\" an old-style ASCII one whose scalars are all strings, for a resolver. toolchain_paths = True turns strings that start with a toolchain placeholder into toolchain_path values.",
             ),
             entry(
                 "plist_encode(value)",
@@ -500,6 +500,42 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
             entry(
                 "action_history_key(namespace, components)",
                 "Return a producer-owned cross-run history descriptor for run_action(history = ...), never an execution/cache identity. Namespaces are ASCII tokens of 1–64 bytes with a derivation version. Hash 1–8 canonical JSON string components with SHA-256; at most 2048 component bytes and no controls. Include stable logical owner, native step and structural output variant, never run IDs, indices, cache digests, private paths, credentials or content revisions. Invalid keys become absent. Deferred children do not inherit keys; cached outcomes retain them. Legacy actions remain ungrouped. Bump the namespace when changing derivation.",
+            ),
+            entry(
+                "toolchain_facts(family, *, schema, reads = [], instance = None)",
+                "Return the committed facts record of the root [toolchains.<name>] instance of family the target uses, or None when none is declared. Reads files only and never runs the toolchain. The record must match the instance's family, select, platforms and components, its digest and the schema or one of reads; sidecars are verified and returned under sidecars. Mismatches fail with toolchain_facts_stale naming the refresh command; newer formats fail with toolchain_facts_unsupported.",
+            ),
+            entry(
+                "toolchain_path(instance, root, path)",
+                "Return an opaque path inside root `root` of toolchain instance `instance`, where `path` is root-relative and must be covered by the evidence of the instance's committed facts record. It supports equality, ordering, hashing, parent() and join(relative), which stay inside the root, and goes into run_action argv and env. String operations fail. Only the toolchain guard on the executing host resolves it.",
+            ),
+            entry(
+                "is_toolchain_path(value)",
+                "Return whether value is a toolchain_path.",
+            ),
+            entry(
+                "toolchain_path_parts(value)",
+                "Return (instance, root, path) of a toolchain_path; path is root-relative and never names where the toolchain is installed.",
+            ),
+            entry(
+                "toolchain_family(name, schema, roots, evidence, producer, components = {}, default_components = [], read = {}, action_env = {}, accepts = None, actions = None, docs = \"\")",
+                "Declare a toolchain family. Refresh locates each root (absolute candidate globs, or a fixed path within another root of the same installation), reads the listed files at every candidate, lets accepts(selector, candidates) pick one installation, hashes only its evidence, runs the producer actions actions(selector, installation) declares, and assembles the record around what producer(selector, installation) returns from the files and the actions' outputs.",
+            ),
+            entry(
+                "producer_action(argv, env = {}, normalize = False)",
+                "Declare a command a toolchain family's actions function runs on the accepted installation. Spell roots with the placeholders in installation[\"paths\"]. It runs under the toolchain guard against the accepted evidence with no inputs, the network denied and a scratch HOME and TMPDIR, is cached under that evidence, and its standard output reaches the producer under installation[\"outputs\"]. normalize = True rewrites root spellings in the output to placeholders.",
+            ),
+            entry(
+                "toolchain_text(value)",
+                "Return the placeholder text of a toolchain_path or toolchain_arg, for code that builds arguments by string expansion. run_action accepts the text in argv, env and argument files when the action requires the instance, and checks every path in it, up to whitespace or one of :;,=#\"'(){}, against the evidence. Host reads, host commands and write_path content reject it.",
+            ),
+            entry(
+                "toolchain_arg(template, *paths)",
+                "Return one argument with each {} in template replaced by a toolchain_path, such as toolchain_arg(\"--include={}\", headers).",
+            ),
+            entry(
+                "toolchain_requirement(instance, platform, components, *, identity = \"evidence\")",
+                "Return a requirement for run_action(requires_toolchain = [...]): the action runs on platform against instance using components ([] for none). Its execution identity, from the record's evidence digests, action_env and depends_on instances, enters the action key; the record's other fields do not. identity = \"values\" also keys on checked selector values.",
             ),
             entry(
                 "local_execution_state_enabled()",
@@ -574,8 +610,8 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Build a structured argument list, optionally backed by an argument file.",
             ),
             entry(
-                "run_action(argv, inputs = [], outputs = [], clean_paths = [], create_dirs = [], cwd = None, env = {}, toolchain_identity = None, identifier = None, cacheable = True, inherit_parent_env = False, depends_on_prior_actions = True, stdout = None, stderr = None, sandbox = None, network = None, success_exit_codes = [0], *, display_name = None, source_files = [], presentation = None, history = None, resources = None, local_state = None)",
-                "Declare a direct executable invocation with explicit inputs, outputs, setup, caching, sandbox policy, and exit codes that indicate valid outputs. Optional resources is a dictionary containing only cpu_slots (positive integer, default 1), memory_bytes (nonnegative integer, default 0 for the pool's undeclared estimate, normally 250 MiB), and slots (string-to-nonnegative-integer dictionary; zero removes a slot). Estimates are clamped to available pool capacity, not guaranteed minimums. Unknown keys and invalid values fail analysis. `inherit_parent_env` is available only to uncached local run actions. Explicit `env` values take precedence. Use `struo query validate-actions` to investigate filesystem contract drift without changing the sandbox policy.",
+                "run_action(argv, inputs = [], outputs = [], clean_paths = [], create_dirs = [], cwd = None, env = {}, toolchain_identity = None, identifier = None, cacheable = True, inherit_parent_env = False, depends_on_prior_actions = True, stdout = None, stderr = None, sandbox = None, network = None, success_exit_codes = [0], *, display_name = None, source_files = [], presentation = None, history = None, resources = None, local_state = None, requires_toolchain = [], relocatable = False, normalize_roots = [])",
+                "Declare a direct executable invocation with explicit inputs, outputs, setup, caching, sandbox policy, and exit codes that indicate valid outputs. Optional resources is a dictionary containing only cpu_slots (positive integer, default 1), memory_bytes (nonnegative integer, default 0 for the pool's undeclared estimate, normally 250 MiB), and slots (string-to-nonnegative-integer dictionary; zero removes a slot). Estimates are clamped to available pool capacity, not guaranteed minimums. Unknown keys and invalid values fail analysis. `inherit_parent_env` is available only to uncached local run actions. Explicit `env` values take precedence. Use `struo query validate-actions` to investigate filesystem contract drift without changing the sandbox policy. requires_toolchain lists toolchain_requirement values; argv and env may then contain toolchain_path and toolchain_arg values naming roots of those instances, and the toolchain's action_env variables cannot be set in env. relocatable = True asserts the outputs embed no toolchain root; normalize_roots names declared outputs whose root spellings are rewritten to placeholders.",
             ),
         ],
         lint_contract: vec![

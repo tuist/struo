@@ -120,6 +120,10 @@ pub enum ManifestSchemaError {
     LocalExecutionStateInPackage,
     #[error("[local_execution_state] enabled = true requires an explicit positive max_size, such as \"2GiB\"")]
     LocalExecutionStateBudget,
+    #[error("toolchain instances are only loaded from the root struo.toml")]
+    ToolchainsInPackage,
+    #[error("[toolchains.{instance}] {message}")]
+    ToolchainInvalid { instance: String, message: String },
     #[error("use either [modules] or [rules], not both")]
     ModulesAndRulesBothSet,
     #[error("target name is required")]

@@ -12,6 +12,7 @@ use starlark::values::Value;
 use super::observation::{
     observe_host_path, observe_platform, observed_which, read_host_dir_names,
 };
+use super::toolchain_path::reject_toolchain_text;
 use super::{
     cached_host_tree_digest, ensure_host_process_allowed, file_sha256_hex, git_checkouts,
     host_arch_str, host_os_str, inherited_environment_sha256, read_bounded_host_file,
@@ -380,6 +381,14 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
             .map(|value| unpack_string_dict(value, "files"))
             .transpose()?
             .unwrap_or_default();
+        reject_toolchain_text(
+            "host_command",
+            argv.iter()
+                .chain(files.keys())
+                .chain(files.values())
+                .map(String::as_str)
+                .chain(cwd),
+        )?;
         anyhow::ensure!(
             !read_only_workspace || files.is_empty(),
             "files are not supported with read_only_workspace"
@@ -388,6 +397,7 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
             .map(|value| unpack_string_dict(value, "env"))
             .transpose()?
             .unwrap_or_default();
+        reject_toolchain_text("host_command env", env.values().map(String::as_str))?;
         let merge_stderr = merge_stderr.unwrap_or(false);
         anyhow::ensure!(
             read_only_workspace
@@ -570,6 +580,16 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
             .map(|value| unpack_string_dict(value, "env"))
             .transpose()?
             .unwrap_or_default();
+        reject_toolchain_text(
+            "host_cached_command",
+            argv.iter()
+                .chain(&inputs)
+                .chain(files.keys())
+                .chain(files.values())
+                .chain(env.values())
+                .map(String::as_str)
+                .chain(cwd),
+        )?;
         let merge_stderr = merge_stderr.unwrap_or(false);
         let check = check.unwrap_or(true);
         if cwd.is_some_and(|path| !Path::new(path).is_absolute()) {
@@ -744,6 +764,7 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         if !analysis_active() {
             return Ok(String::new());
         }
+        reject_toolchain_text("host_tree_sha256", [path])?;
         let source = Path::new(path);
         if !source.is_absolute() || !source.is_dir() {
             anyhow::bail!("host_tree_sha256 requires an absolute directory path");
@@ -962,6 +983,7 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         if !analysis_active() {
             return Ok(heap.alloc(Vec::<String>::new()));
         }
+        reject_toolchain_text("host_read_dir", [path])?;
         let excluded = exclude
             .map(|value| unpack_string_list(value, "exclude"))
             .transpose()?

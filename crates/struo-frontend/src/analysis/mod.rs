@@ -62,6 +62,7 @@ pub use store::{
     Observation, ReceiptHostObservations,
 };
 pub use transitive_set::{transitive_sets_available, Node, TransitiveSets};
+pub(crate) use values::json_to_value;
 /// If `value` is the canonical select-shape Map (`{ "select": { ... }
 /// }`), return the inner branch map. Otherwise return `None`. The
 /// resolution mechanism itself lives in the Starlark prelude so that

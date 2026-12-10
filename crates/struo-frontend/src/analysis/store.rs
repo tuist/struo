@@ -327,6 +327,10 @@ pub struct DeclaredAction {
     pub untracked_entries: Vec<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub toolchain_identity: Option<String>,
+    /// Toolchain installations the command runs against, which only the
+    /// toolchain guard may resolve on the executing host.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub toolchain: Option<DeclaredToolchainUse>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub identifier: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -337,6 +341,43 @@ pub struct DeclaredAction {
     pub input_discovery: Option<DeclaredInputDiscovery>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ready_outputs: Vec<DeclaredReadyOutput>,
+}
+
+/// The toolchain requirements of one command action.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredToolchainUse {
+    pub requirements: Vec<DeclaredToolchainRequirement>,
+    /// The outputs must not embed any toolchain root, so the key leaves out
+    /// where the toolchain is installed.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub relocatable: bool,
+    /// Outputs whose root spellings the guard rewrites to placeholders
+    /// instead of failing the action.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub normalize_roots: Vec<String>,
+}
+
+/// One checked toolchain instance, resolved against its committed facts.
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredToolchainRequirement {
+    pub instance: String,
+    pub platform: String,
+    pub components: Vec<String>,
+    /// `evidence`, or `values` to also key on checked selector values.
+    pub identity: String,
+    /// Digest of the evidence, environment and dependencies the guard checks.
+    pub execution_identity: String,
+    /// Variables the guard sets (`Some`) or removes (`None`), spelled with
+    /// toolchain placeholders.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub action_env: BTreeMap<String, Option<String>>,
+    /// Every root the action may use, across components and `depends_on`
+    /// instances, with how the guard locates it and the evidence digest it
+    /// must find there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub guard_roots: Vec<struo_core::toolchain_guard::Root>,
 }
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]

@@ -10,12 +10,11 @@ finds there.
 ## Prerequisites
 
 Reading an Xcode project requires a macOS host with Xcode and its command-line
-tools. Struo uses `plutil` to read `project.pbxproj` and `xcrun` to locate
+tools. Struo reads `project.pbxproj` itself and uses `xcrun` to locate
 compilers and software development kits:
 
 ```sh
 xcrun --find swiftc
-plutil -help
 ```
 
 Struo reads the project as it stands on disk. It selects Swift package
@@ -45,7 +44,7 @@ into something like this:
 ```text
 targets:
   xcode (xcode_workspace) [build]
-    tool xcode: plutil, xcrun
+    tool xcode: xcrun
   Client (apple_application) [build, run]
   BrowserKit (apple_library) [build]
   Tabs (apple_library) [build]

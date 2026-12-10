@@ -25,6 +25,7 @@ pub mod swift;
 pub(crate) mod test_coverage;
 pub mod test_schedule;
 pub mod toolchain;
+pub(crate) mod toolchain_facts;
 pub mod triggers;
 pub mod util;
 pub mod verification;

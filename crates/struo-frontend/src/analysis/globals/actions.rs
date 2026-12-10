@@ -23,7 +23,7 @@ use crate::analysis::store::{
     DeclaredReadyOutput,
 };
 use crate::analysis::transitive_set;
-use crate::analysis::values::{unpack_string_dict, unpack_string_list};
+use crate::analysis::values::unpack_string_list;
 
 #[starlark_module]
 pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
@@ -131,6 +131,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                     track_reads: false,
                     untracked_entries: Vec::new(),
                     toolchain_identity: None,
+                    toolchain: None,
                     identifier: Some(format!("expand_actions:{implementation}")),
                     display_name: None,
                     source_files: Vec::new(),
@@ -260,6 +261,9 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] local_state: Option<Value<'v>>,
         #[starlark(require = named)] track_reads: Option<bool>,
         #[starlark(require = named)] untracked_entries: Option<Value<'v>>,
+        #[starlark(require = named)] requires_toolchain: Option<Value<'v>>,
+        #[starlark(require = named)] relocatable: Option<bool>,
+        #[starlark(require = named)] normalize_roots: Option<Value<'v>>,
     ) -> anyhow::Result<NoneType> {
         validate_sandbox(sandbox.as_deref())?;
         validate_network(network.as_deref())?;
@@ -272,6 +276,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
             })
             .transpose()?;
         let resources = unpack_resources(resources)?;
+        let argv_value = argv;
         let argv = unpack_action_argv(argv, "argv")?;
         let inputs = inputs
             .map(|value| super::super::DeclaredInputs::unpack(value, "inputs"))
@@ -300,9 +305,27 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
             ),
         };
         let env = env
-            .map(|value| unpack_string_dict(value, "env"))
+            .map(super::toolchain_path::unpack_action_env)
             .transpose()?
             .unwrap_or_default();
+        let toolchain = super::toolchain_path::declared_use(
+            requires_toolchain,
+            relocatable.unwrap_or(false),
+            normalize_roots
+                .map(|value| unpack_string_list(value, "normalize_roots"))
+                .transpose()?
+                .unwrap_or_default(),
+            argv_value,
+            || {
+                argv.args
+                    .iter()
+                    .chain(argv.arg_files.iter().flat_map(|file| file.args.iter()))
+                    .cloned()
+                    .collect()
+            },
+            &env,
+            &outputs,
+        )?;
         let cacheable = cacheable.unwrap_or(true);
         let inherit_parent_env = inherit_parent_env.unwrap_or(false);
         anyhow::ensure!(
@@ -452,6 +475,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
             track_reads,
             untracked_entries,
             toolchain_identity,
+            toolchain,
             identifier,
             display_name,
             source_files: unpack_source_files(source_files)?,

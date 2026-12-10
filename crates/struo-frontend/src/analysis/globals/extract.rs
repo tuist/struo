@@ -74,6 +74,7 @@ pub(super) fn extract_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some(
                 identifier.unwrap_or_else(|| format!("extract_archive:{destination}")),
             ),

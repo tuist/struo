@@ -106,6 +106,32 @@ def native_project(target_kind, markers, name = None, target_name = None, docs =
         "package_claimed_by": package_claimed_by,
     }
 
+def toolchain_family(name, schema, roots, evidence, producer, components = {}, default_components = [], read = {}, action_env = {}, accepts = None, actions = None, docs = ""):
+    return {
+        "_struo_toolchain_family": True,
+        "name": name,
+        "schema": schema,
+        "roots": roots,
+        "evidence": evidence,
+        "read": read,
+        "components": components,
+        "default_components": default_components,
+        "action_env": action_env,
+        "accepts": accepts,
+        "producer": producer,
+        "actions": actions,
+        "docs": docs,
+    }
+
+def producer_action(argv, env = {}, normalize = False):
+    if type(argv) != "list" or not argv or any([type(arg) != "string" for arg in argv]):
+        fail("producer_action argv must be a non-empty list of strings")
+    if type(env) != "dict" or any([type(key) != "string" or type(value) != "string" for key, value in env.items()]):
+        fail("producer_action env must map strings to strings")
+    if type(normalize) != "bool":
+        fail("producer_action normalize must be a bool")
+    return {"argv": argv, "env": env, "normalize": normalize}
+
 # Version managers that put a shim named after each tool on PATH, a symbolic
 # link to the manager itself, which picks the real binary from the user's
 # environment and configuration. An action runs with neither, so the shim

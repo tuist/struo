@@ -196,6 +196,22 @@ def _xctoolchain_bin(xcode_developer_dir, name):
 def _resolve_swiftc(platform, sdk_variant, xcode_developer_dir):
     if _apple_execution_os() == "linux":
         return _apple_linux_swiftc(platform, sdk_variant, xcode_developer_dir)
+    facts = _apple_xcode_facts()
+    if facts:
+        sdk = _apple_sdk_name(platform, sdk_variant)
+        sdk_path = _apple_facts_sdk_path(facts, sdk)
+        swiftc_path = _apple_facts_tool(facts, "swiftc")
+        action_env = _apple_facts_compiler_env(facts, sdk_path)
+        return {
+            "argv": [swiftc_path, "-disable-sandbox", "-sdk", sdk_path],
+            "swiftc_path": swiftc_path,
+            "sdk_name": sdk,
+            "sdk_path": sdk_path,
+            # The requirement keys the action on the installation itself.
+            "identity": "struo.apple.swiftc.facts.v1\x00" + swiftc_path,
+            "env": action_env,
+            "toolchain": _apple_facts_use(facts, [sdk]),
+        }
     sdk = _apple_sdk_name(platform, sdk_variant)
     env = _developer_env(xcode_developer_dir)
     if xcode_developer_dir:
@@ -243,6 +259,20 @@ def _filter_assembly_sources(paths):
 def _resolve_clang(platform, sdk_variant, xcode_developer_dir):
     if _apple_execution_os() == "linux":
         return _apple_linux_clang(platform, sdk_variant, xcode_developer_dir)
+    facts = _apple_xcode_facts()
+    if facts:
+        sdk = _apple_sdk_name(platform, sdk_variant)
+        sdk_path = _apple_facts_sdk_path(facts, sdk)
+        clang_path = _apple_facts_tool(facts, "clang")
+        return {
+            "clang_path": clang_path,
+            "clangxx_path": _apple_facts_tool(facts, "clang++"),
+            "sdk_name": sdk,
+            "sdk_path": sdk_path,
+            "identity": "struo.apple.clang.facts.v1\x00" + clang_path,
+            "env": _apple_facts_compiler_env(facts, sdk_path),
+            "toolchain": _apple_facts_use(facts, [sdk]),
+        }
     sdk = _apple_sdk_name(platform, sdk_variant)
     env = _developer_env(xcode_developer_dir)
     if xcode_developer_dir:
@@ -269,6 +299,10 @@ def _resolve_clang(platform, sdk_variant, xcode_developer_dir):
 def _resolve_libtool(platform, sdk_variant, xcode_developer_dir):
     if _apple_execution_os() == "linux":
         return _apple_linux_tool("libtool", platform, sdk_variant, xcode_developer_dir)
+    facts = _apple_xcode_facts()
+    if facts:
+        path = _apple_facts_tool(facts, "libtool")
+        return {"argv": [path, "-D"], "libtool_path": path, "identity": "struo.apple.libtool.facts.v1\x00" + path, "env": _developer_env(""), "toolchain": _apple_facts_use(facts, [])}
     sdk = _apple_sdk_name(platform, sdk_variant)
     env = _developer_env(xcode_developer_dir)
     if xcode_developer_dir:
@@ -287,6 +321,10 @@ def _resolve_libtool(platform, sdk_variant, xcode_developer_dir):
 def _resolve_lipo(platform, sdk_variant, xcode_developer_dir):
     if _apple_execution_os() == "linux":
         return _apple_linux_tool("lipo", platform, sdk_variant, xcode_developer_dir)
+    facts = _apple_xcode_facts()
+    if facts:
+        path = _apple_facts_tool(facts, "lipo")
+        return {"argv": [path], "lipo_path": path, "identity": "struo.apple.lipo.facts.v1\x00" + path, "env": _developer_env(""), "toolchain": _apple_facts_use(facts, [])}
     sdk = _apple_sdk_name(platform, sdk_variant)
     env = _developer_env(xcode_developer_dir)
     if xcode_developer_dir:
@@ -306,6 +344,9 @@ def _resolve_codesign(xcode_developer_dir):
     worker = _apple_execution_toolchain()
     if worker:
         return {"codesign_path": _apple_worker_program("rcodesign"), "backend": "rcodesign", "identity": _apple_worker_identity(), "env": dict(worker.get("env") or {}, PATH = worker["tools"] + ":" + worker["bin"] + ":/usr/bin:/bin")}
+    if _apple_xcode_facts():
+        # codesign ships with macOS, not Xcode, so the instance does not cover it.
+        return {"codesign_path": "/usr/bin/codesign", "identity": "struo.apple.codesign.system.v1", "env": _developer_env("")}
     if host_os() == "linux":
         path = host_which("rcodesign")
         return {
@@ -330,6 +371,8 @@ def _resolve_codesign(xcode_developer_dir):
 def _resolve_derq(xcode_developer_dir):
     if _apple_execution_toolchain():
         fail("DER entitlement processing is not supported by the Linux execution toolchain; use ad-hoc signing without DER entitlements")
+    if _apple_xcode_facts():
+        return {"path": "/usr/bin/derq", "identity": "struo.apple.derq.system.v1", "env": _developer_env("")}
     env = _developer_env(xcode_developer_dir)
     xcrun = host_which("xcrun")
     path = host_command([xcrun, "--find", "derq"], env = env).strip()
@@ -347,6 +390,10 @@ def _apple_actool_paths(paths):
 def _resolve_actool(xcode_developer_dir):
     if _apple_execution_os() == "linux":
         return _apple_linux_resource_tool("actool", xcode_developer_dir)
+    facts = _apple_xcode_facts()
+    if facts:
+        path = _apple_facts_tool(facts, "actool", developer = True)
+        return {"actool_path": path, "identity": "struo.apple.actool.facts.v1\x00" + path, "env": _developer_env(""), "toolchain": _apple_facts_use(facts)}
     env = _developer_env(xcode_developer_dir)
     xcrun = host_which("xcrun")
     actool_path = host_command([xcrun, "--find", "actool"], env = env).strip()
@@ -360,6 +407,10 @@ def _resolve_actool(xcode_developer_dir):
 def _resolve_momc(xcode_developer_dir):
     if _apple_execution_os() == "linux":
         return _apple_linux_resource_tool("momc", xcode_developer_dir)
+    facts = _apple_xcode_facts()
+    if facts:
+        path = _apple_facts_tool(facts, "momc", developer = True)
+        return {"path": path, "identity": "struo.apple.momc.facts.v1\x00" + path, "env": _developer_env(""), "toolchain": _apple_facts_use(facts)}
     env = _developer_env(xcode_developer_dir)
     xcrun = host_which("xcrun")
     path = host_command([xcrun, "--find", "momc"], env = env).strip()
@@ -368,6 +419,10 @@ def _resolve_momc(xcode_developer_dir):
 def _resolve_ibtool(xcode_developer_dir):
     if _apple_execution_os() == "linux":
         return _apple_linux_resource_tool("ibtool", xcode_developer_dir)
+    facts = _apple_xcode_facts()
+    if facts:
+        path = _apple_facts_tool(facts, "ibtool", developer = True)
+        return {"path": path, "identity": "struo.apple.ibtool.facts.v1\x00" + path, "env": _developer_env(""), "toolchain": _apple_facts_use(facts)}
     env = _developer_env(xcode_developer_dir)
     if xcode_developer_dir:
         path = xcode_developer_dir + "/usr/bin/ibtool"
@@ -379,6 +434,10 @@ def _resolve_ibtool(xcode_developer_dir):
 def _resolve_intentbuilderc(xcode_developer_dir):
     if _apple_execution_os() == "linux":
         fail("Intent definition code generation requires macOS; provide generated sources when building on Linux")
+    facts = _apple_xcode_facts()
+    if facts:
+        path = _apple_facts_tool(facts, "intentbuilderc", developer = True)
+        return {"path": path, "identity": "struo.apple.intentbuilderc.facts.v1\x00" + path, "env": _developer_env(""), "toolchain": _apple_facts_use(facts)}
     env = _developer_env(xcode_developer_dir)
     xcrun = host_which("xcrun")
     path = host_command([xcrun, "--find", "intentbuilderc"], env = env).strip()
@@ -387,6 +446,10 @@ def _resolve_intentbuilderc(xcode_developer_dir):
 def _resolve_xcstringstool(xcode_developer_dir):
     if _apple_execution_os() == "linux":
         fail("String catalog compilation requires Xcode on macOS")
+    facts = _apple_xcode_facts()
+    if facts:
+        path = _apple_facts_tool(facts, "xcstringstool", developer = True)
+        return {"path": path, "identity": "struo.apple.xcstringstool.facts.v1\x00" + path, "env": _developer_env(""), "toolchain": _apple_facts_use(facts)}
     env = _developer_env(xcode_developer_dir)
     path = host_command([host_which("xcrun"), "--find", "xcstringstool"], env = env).strip()
     return {"path": path, "env": env, "identity": "struo.apple.xcstringstool.v1\x00" + path + "\x00" + host_file_sha256(path)}
@@ -394,6 +457,8 @@ def _resolve_xcstringstool(xcode_developer_dir):
 def _resolve_osacompile(xcode_developer_dir):
     if _apple_execution_os() == "linux":
         fail("AppleScript compilation requires macOS")
+    if _apple_xcode_facts():
+        return {"path": "/usr/bin/osacompile", "identity": "struo.apple.osacompile.system.v1", "env": _developer_env("")}
     env = _developer_env(xcode_developer_dir)
     path = host_command([host_which("xcrun"), "--find", "osacompile"], env = env).strip()
     return {"path": path, "env": env, "identity": "struo.apple.osacompile.v1\x00" + path + "\x00" + host_file_sha256(path)}
@@ -422,6 +487,23 @@ def _apple_actool_target_devices(platform, families):
 def _resolve_apple_thinning_tools(xcode_developer_dir):
     if _apple_execution_os() == "linux":
         fail("Apple app thinning requires Xcode on macOS; build the application bundle on Linux without apple_thinned_package")
+    facts = _apple_xcode_facts()
+    if facts:
+        # ruby, zip and codesign ship with macOS, not Xcode.
+        path = _apple_facts_toolchain_bin(facts) + ":/usr/bin:/bin"
+        return {
+            "ruby": "/usr/bin/ruby",
+            "ipatool": _apple_facts_tool(facts, "ipatool", developer = True),
+            "zip": "/usr/bin/zip",
+            "codesign": "/usr/bin/codesign",
+            # The record's evidence covers each SDK, not these directories, so
+            # the adapter finds them in the developer directory the guard sets.
+            "toolchain_dir": facts["record"]["default_toolchain"] + "/usr",
+            "platforms_dir": "Platforms",
+            "identity": "struo.apple.thinning.facts.v1\x00" + facts["evidence"]["_installation"] + "\x00" + path,
+            "env": {"PATH": path, "LANG": "C", "LC_ALL": "C", "TZ": "UTC"},
+            "toolchain": _apple_facts_use(facts),
+        }
     env = _developer_env(xcode_developer_dir)
     xcrun = host_which("xcrun")
     if xcode_developer_dir:
@@ -475,6 +557,14 @@ def _swift_toolchain_dir(swiftc_path):
     if not _ends_with(swiftc_path, suffix):
         fail("unable to derive Swift toolchain path from swiftc at " + swiftc_path)
     return swiftc_path[:len(swiftc_path) - len(suffix)]
+
+# The platform directory that holds `swiftc`'s SDK, such as
+# `iPhoneSimulator.platform`, where XCTest and Swift Testing live.
+def _apple_sdk_platform_path(swiftc):
+    facts = _apple_xcode_facts() if swiftc.get("toolchain") else None
+    if facts:
+        return _apple_facts_text(facts, _apple_facts_sdk(facts, swiftc["sdk_name"])[0])
+    return host_command([host_which("xcrun"), "--sdk", swiftc["sdk_name"], "--show-sdk-platform-path"], env = swiftc["env"]).strip()
 
 def _swift_testing_macros_plugin(swiftc_path):
     return _swift_toolchain_dir(swiftc_path) + "/usr/lib/swift/host/plugins/testing/libTestingMacros.dylib"
@@ -752,6 +842,9 @@ def _swift_testing_library_dir(swiftc_path, sdk_name):
     # installed beside Xcode instead ships its own copy next to the compiler,
     # and its macro plugin expands to code only that copy declares. The two
     # move independently, so the compiler's own library wins when it has one.
+    if _apple_xcode_facts() and not _apple_execution_toolchain():
+        # The facts describe Xcode's default toolchain, which never has its own.
+        return ""
     directory = _swift_toolchain_dir(swiftc_path) + "/usr/lib/swift/" + sdk_name + "/testing"
     if host_file_exists(directory + "/libTesting.dylib"):
         return directory
@@ -2286,10 +2379,10 @@ def _apple_library_impl(ctx):
     testing_macros_plugin = ""
     testing_library_dir = ""
     if swift_testing or xctest_support:
-        if xcode_developer_dir:
+        if xcode_developer_dir and not swiftc.get("toolchain"):
             testing_platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
         else:
-            testing_platform_path = host_command([host_which("xcrun"), "--sdk", swiftc["sdk_name"], "--show-sdk-platform-path"], env = swiftc["env"]).strip()
+            testing_platform_path = _apple_sdk_platform_path(swiftc)
         testing_framework_dir = testing_platform_path + "/Developer/Library/Frameworks"
         testing_usr_lib_dir = testing_platform_path + "/Developer/usr/lib"
     if swift_testing:
@@ -2882,7 +2975,7 @@ def _apple_library_impl(ctx):
                 inputs = list(swift_objects),
                 outputs = [swift_archive],
                 depends_on_prior_actions = not split_swift_module,
-                env = swift_libtool["env"],
+                env = swift_libtool["env"], requires_toolchain = _apple_requires(swift_libtool),
                 toolchain_identity = swift_libtool["identity"],
                 identifier = "libtool_swift_archive_" + module_name + arch_suffix,
             )
@@ -3003,7 +3096,7 @@ def _apple_library_impl(ctx):
                         inputs = inputs,
                         outputs = [obj],
                         depends_on_prior_actions = False,
-                        env = clang["env"],
+                        env = clang["env"], requires_toolchain = _apple_requires(clang),
                         sandbox = "off",
                         toolchain_identity = clang["identity"],
                         identifier = "clang_compile_" + module_name + arch_suffix + "_" + sanitised,
@@ -3017,7 +3110,7 @@ def _apple_library_impl(ctx):
                         inputs = inputs,
                         outputs = [obj],
                         depends_on_prior_actions = False,
-                        env = clang["env"],
+                        env = clang["env"], requires_toolchain = _apple_requires(clang),
                         toolchain_identity = clang["identity"],
                         identifier = "clang_compile_" + module_name + arch_suffix + "_" + sanitised,
                     )
@@ -3054,7 +3147,7 @@ def _apple_library_impl(ctx):
                 argv = libtool_argv,
                 inputs = libtool_inputs,
                 outputs = [per_arch_archive],
-                env = libtool["env"],
+                env = libtool["env"], requires_toolchain = _apple_requires(libtool),
                 toolchain_identity = libtool["identity"],
                 identifier = "libtool_merge_" + module_name + arch_suffix,
             )
@@ -3070,7 +3163,7 @@ def _apple_library_impl(ctx):
                 argv = libtool_argv,
                 inputs = list(arch_clang_objects),
                 outputs = [per_arch_archive],
-                env = libtool["env"],
+                env = libtool["env"], requires_toolchain = _apple_requires(libtool),
                 toolchain_identity = libtool["identity"],
                 identifier = "libtool_archive_" + module_name + arch_suffix,
             )
@@ -3102,7 +3195,7 @@ def _apple_library_impl(ctx):
             argv = lipo_argv,
             inputs = list(per_arch_archives),
             outputs = [archive],
-            env = lipo["env"],
+            env = lipo["env"], requires_toolchain = _apple_requires(lipo),
             toolchain_identity = lipo["identity"],
             identifier = "lipo_" + module_name,
         )
@@ -3277,6 +3370,10 @@ def _apple_clang_profile_runtime(platform, sdk_variant, xcode_developer_dir):
         sdk = _apple_worker_sdk(platform, sdk_variant, xcode_developer_dir)
         path = (sdk.get("profile_runtimes") or {}).get(suffix)
         return _apple_worker_path(path, "profile_runtimes." + suffix) if path else ""
+    if _apple_xcode_facts():
+        # The facts do not name the versioned clang resource directory, so
+        # links leave the inert runtime out, as with a mocked toolchain.
+        return ""
     if host_os() == "linux":
         sdk = _apple_linux_sdk(platform, sdk_variant, xcode_developer_dir)
         path = sdk["resource_dir"] + "/clang/lib/darwin/libclang_rt.profile_" + suffix + ".a"
@@ -3301,6 +3398,17 @@ def _apple_xcframework_platform(platform):
     if platform == "visionos" or platform == "xros":
         return "xros"
     return platform
+
+# A property list file on this host, decoded without Xcode. Binary property
+# lists are not text, so only a host with `plutil` reads them.
+def _apple_plist_file(path):
+    text = host_file_read(path, capture_errors = True)["value"]
+    if text != None and not text.startswith("bplist"):
+        return plist_decode(text, format = "openstep" if not text.lstrip().startswith("<") else "xml")
+    plutil = host_which_optional("plutil")
+    if not plutil:
+        fail("`%s` is a binary property list, which only a host with `plutil` reads; convert it to XML with `plutil -convert xml1`" % path)
+    return json_decode(host_command([plutil, "-convert", "json", "-o", "-", path]))
 
 def _apple_xcframework_select_library(data, platform, sdk_variant, arch):
     wanted_platform = _apple_xcframework_platform(platform)
@@ -3437,8 +3545,7 @@ def _apple_xcframework_import_impl(ctx):
     absolute_info = workspace_root() + "/" + info
     if not host_file_exists(absolute_info):
         fail(ctx["label"]["id"] + ": XCFramework bundle is missing Info.plist: `" + bundle + "`")
-    plutil = host_which("plutil")
-    data = json_decode(host_command([plutil, "-convert", "json", "-o", "-", absolute_info]))
+    data = _apple_plist_file(absolute_info)
     wanted_platform = _apple_xcframework_platform(platform)
     wanted_variant = "simulator" if sdk_variant == "simulator" and wanted_platform != "macos" else ""
     wanted_arch = attrs.get("arch") or _apple_default_arch(platform, sdk_variant)
@@ -3864,7 +3971,7 @@ def _apple_version_file_value(path, key):
     entry = _apple_plist_entry(contents, key)
     return contents[entry[1]:entry[2]].strip() if entry != None else ""
 
-def _apple_xcode_build_plist_entries(sdk_path):
+def _apple_xcode_build_plist_entries(sdk_path, sdk_name = ""):
     # The build environment keys Xcode writes into every product's Info.plist.
     # Each comes from the version file of the selected SDK, the Xcode that
     # contains it, or the build machine, and is omitted when that file is
@@ -3872,6 +3979,23 @@ def _apple_xcode_build_plist_entries(sdk_path):
     # not readable from the coordinator, so its builds omit them all.
     if _apple_execution_toolchain():
         return {}
+    facts = _apple_xcode_facts()
+    if facts:
+        # The facts record the SDK and Xcode builds. The build machine's OS
+        # is not part of them, so `BuildMachineOSBuild` is left out.
+        sdk = _apple_facts_sdk(facts, sdk_name)[1]
+        settings = sdk.get("settings") or {}
+        entries = {
+            "DTSDKName": settings.get("CanonicalName") or "",
+            "DTPlatformVersion": settings.get("Version") or "",
+            "DTSDKBuild": sdk.get("build") or "",
+            "DTPlatformBuild": sdk.get("build") or "",
+            "DTXcodeBuild": facts["record"]["build"],
+            "DTCompiler": "com.apple.compilers.llvm.clang.1_0",
+        }
+        parts = (facts["record"]["version"].split(".") + ["0", "0"])[:3]
+        entries["DTXcode"] = ("0" + parts[0])[-2:] + parts[1][:1] + parts[2][:1]
+        return {key: value for key, value in entries.items() if value}
     entries = {}
     settings_path = sdk_path + "/SDKSettings.json"
     if host_file_exists(settings_path):
@@ -4071,7 +4195,7 @@ def _apple_materialize_resources(ctx, raw_resources, destination, platform, mini
                     inputs = [source],
                     outputs = [output],
                     create_dirs = [_parent_dir(output)],
-                    env = osacompile["env"],
+                    env = osacompile["env"], requires_toolchain = _apple_requires(osacompile),
                     toolchain_identity = osacompile["identity"],
                     identifier = identifier_prefix + "_applescript_" + source,
                 )
@@ -4095,7 +4219,7 @@ def _apple_materialize_resources(ctx, raw_resources, destination, platform, mini
                         inputs = [source],
                         outputs = catalog_outputs,
                         create_dirs = [output_dir],
-                        env = xcstringstool["env"],
+                        env = xcstringstool["env"], requires_toolchain = _apple_requires(xcstringstool),
                         toolchain_identity = xcstringstool["identity"],
                         depends_on_prior_actions = False,
                         identifier = identifier_prefix + "_strings_" + source,
@@ -4150,7 +4274,7 @@ def _apple_materialize_resources(ctx, raw_resources, destination, platform, mini
                     outputs = [output],
                     create_dirs = [_parent_dir(output)],
                     clean_paths = [output] if link_watch_storyboard else [],
-                    env = ibtool["env"],
+                    env = ibtool["env"], requires_toolchain = _apple_requires(ibtool),
                     toolchain_identity = ibtool["identity"],
                     intermediate = link_watch_storyboard,
                     depends_on_prior_actions = False,
@@ -4200,7 +4324,7 @@ def _apple_materialize_resources(ctx, raw_resources, destination, platform, mini
                 inputs = model_inputs,
                 outputs = [output],
                 create_dirs = [destination_path],
-                env = momc["env"],
+                env = momc["env"], requires_toolchain = _apple_requires(momc),
                 toolchain_identity = momc["identity"],
                 identifier = identifier_prefix + "_model_" + model_name,
             )
@@ -4223,7 +4347,7 @@ def _apple_materialize_resources(ctx, raw_resources, destination, platform, mini
             inputs = catalogs,
             outputs = [asset_car],
             create_dirs = [output_dir],
-            env = actool["env"],
+            env = actool["env"], requires_toolchain = _apple_requires(actool),
             toolchain_identity = actool["identity"],
             depends_on_prior_actions = False,
             identifier = identifier_prefix + "_asset_catalogs",
@@ -4276,7 +4400,7 @@ def apple_watch_storyboards_link_plan(ctx):
         inputs = ctx["inputs"],
         outputs = [bundle],
         sandbox = "copied-inputs",
-        env = ibtool["env"],
+        env = ibtool["env"], requires_toolchain = _apple_requires(ibtool),
         toolchain_identity = ibtool["identity"],
         identifier = "apple_resource_bundle_link_storyboards_" + args["module"],
     )
@@ -4481,7 +4605,7 @@ def _apple_sandboxed_test_host(ctx, host_application, xcode_developer_dir):
         argv = _apple_codesign_argv(codesign, copy, entitlements),
         inputs = _unique(copied + [entitlements]),
         outputs = [executable, signature],
-        env = codesign["env"],
+        env = codesign["env"], requires_toolchain = _apple_requires(codesign),
         toolchain_identity = codesign["identity"],
         identifier = "apple_test_host_codesign:" + ctx["label"]["id"],
     )
@@ -4901,10 +5025,10 @@ def _apple_mixed_framework_impl(ctx):
             framework_search_dirs.append(search_dir)
             link_argv.extend(["-F", search_dir])
     if attrs.get("xctest_support") or "XCTest" in (library.get("transitive_sdk_frameworks") or []):
-        if xcode_developer_dir:
+        if xcode_developer_dir and not swiftc.get("toolchain"):
             testing_platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
         else:
-            testing_platform_path = host_command([host_which("xcrun"), "--sdk", swiftc["sdk_name"], "--show-sdk-platform-path"], env = swiftc["env"]).strip()
+            testing_platform_path = _apple_sdk_platform_path(swiftc)
         testing_framework_dir = testing_platform_path + "/Developer/Library/Frameworks"
         testing_usr_lib_dir = testing_platform_path + "/Developer/usr/lib"
         link_argv.extend(["-F", testing_framework_dir, "-L", testing_usr_lib_dir, "-Xlinker", "-rpath", "-Xlinker", testing_framework_dir, "-Xlinker", "-rpath", "-Xlinker", testing_usr_lib_dir])
@@ -4945,7 +5069,7 @@ def _apple_mixed_framework_impl(ctx):
         argv = link_argv,
         inputs = link_inputs,
         outputs = [dylib],
-        env = swiftc["env"],
+        env = swiftc["env"], requires_toolchain = _apple_requires(swiftc),
         toolchain_identity = swiftc["identity"],
         identifier = "apple_framework_link_" + module_name,
     )
@@ -5060,7 +5184,7 @@ def _apple_mixed_framework_impl(ctx):
             inputs = asset_catalogs,
             outputs = [asset_car, asset_partial_plist],
             create_dirs = [framework_path],
-            env = actool["env"],
+            env = actool["env"], requires_toolchain = _apple_requires(actool),
             toolchain_identity = actool["identity"],
             depends_on_prior_actions = False,
             identifier = "apple_framework_assets_" + module_name,
@@ -5083,7 +5207,7 @@ def _apple_mixed_framework_impl(ctx):
         argv = _apple_codesign_argv(codesign, framework_path),
         inputs = framework_files,
         outputs = [dylib, cs_stamp],
-        env = codesign["env"],
+        env = codesign["env"], requires_toolchain = _apple_requires(codesign),
         toolchain_identity = codesign["identity"],
         identifier = "apple_framework_codesign_" + module_name,
     )
@@ -5449,10 +5573,10 @@ def _apple_framework_impl(ctx):
     testing_framework_dir = ""
     testing_usr_lib_dir = ""
     if swift_testing or xctest_support:
-        if xcode_developer_dir:
+        if xcode_developer_dir and not swiftc.get("toolchain"):
             testing_platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
         else:
-            testing_platform_path = host_command([host_which("xcrun"), "--sdk", swiftc["sdk_name"], "--show-sdk-platform-path"], env = swiftc["env"]).strip()
+            testing_platform_path = _apple_sdk_platform_path(swiftc)
         testing_framework_dir = testing_platform_path + "/Developer/Library/Frameworks"
         testing_usr_lib_dir = testing_platform_path + "/Developer/usr/lib"
     swift_identity = ["-module-name", module_name]
@@ -5609,7 +5733,7 @@ def _apple_framework_impl(ctx):
             inputs = _unique(link_inputs + [swift_object_dir]),
             outputs = [dylib],
             depends_on_prior_actions = False,
-            env = swiftc["env"],
+            env = swiftc["env"], requires_toolchain = _apple_requires(swiftc),
             toolchain_identity = swiftc["identity"],
             identifier = "apple_framework_link_" + module_name,
             display_name = "Link Swift framework · " + module_name,
@@ -5668,7 +5792,7 @@ def _apple_framework_impl(ctx):
         argv = _apple_codesign_argv(codesign, ctx["build_dir"] + "/" + framework_dir),
         inputs = signing_inputs,
         outputs = [dylib, cs_stamp],
-        env = codesign["env"],
+        env = codesign["env"], requires_toolchain = _apple_requires(codesign),
         toolchain_identity = codesign["identity"],
         identifier = "apple_framework_codesign_" + module_name,
     )
@@ -5782,7 +5906,7 @@ def _apple_embed_framework_bundles(ctx, bundles, bundle_dir, frameworks_dir, cod
             argv = _apple_codesign_argv(codesign, embedded_framework_path),
             inputs = [embedded_framework_path],
             outputs = [embedded_stamp],
-            env = codesign["env"],
+            env = codesign["env"], requires_toolchain = _apple_requires(codesign),
             toolchain_identity = codesign["identity"],
             depends_on_prior_actions = False,
             identifier = identifier_prefix + "_" + _basename(embedded_framework_path),
@@ -5831,7 +5955,7 @@ def _apple_embed_resource_bundles(ctx, deps, bundle_dir, codesign, identifier_pr
             argv = _apple_codesign_argv(codesign, embedded_path),
             inputs = [embedded_path],
             outputs = [embedded_path, embedded_stamp],
-            env = codesign["env"],
+            env = codesign["env"], requires_toolchain = _apple_requires(codesign),
             toolchain_identity = codesign["identity"],
             depends_on_prior_actions = False,
             identifier = identifier_prefix + "_sign_" + _basename(embedded_path),
@@ -6184,30 +6308,38 @@ def _apple_run_build_actions(ctx, actions, identifier_prefix, product_inputs = [
         argv = action.get("argv") or []
         action_env = action.get("env") or {}
         identity = None
+        resolved_tool = None
         if not argv and action.get("tool") == "momc":
             momc = _resolve_momc(ctx["attr"].get("xcode_developer_dir") or "")
             argv = [momc["path"]] + (action.get("args") or [])
             action_env = dict(momc["env"])
             action_env.update(action.get("env") or {})
             identity = momc["identity"]
+            resolved_tool = momc
         if not argv and action.get("tool") == "intentbuilderc":
             intentbuilderc = _resolve_intentbuilderc(ctx["attr"].get("xcode_developer_dir") or "")
             argv = [intentbuilderc["path"]] + (action.get("args") or [])
             action_env = dict(intentbuilderc["env"])
             action_env.update(action.get("env") or {})
             identity = intentbuilderc["identity"]
+            resolved_tool = intentbuilderc
         if not argv and action.get("tool") == "xcstringstool":
             xcstringstool = _resolve_xcstringstool(ctx["attr"].get("xcode_developer_dir") or "")
             argv = [xcstringstool["path"]] + (action.get("args") or [])
             action_env = dict(xcstringstool["env"])
             action_env.update(action.get("env") or {})
             identity = xcstringstool["identity"]
+            resolved_tool = xcstringstool
         if not argv:
             shell = action.get("shell") or host_which("sh")
             if "/" not in shell:
                 shell = host_which(shell)
             argv = [shell, "-c", action.get("script") or ""]
             identity = "struo.apple.prebuild.shell.v1\0" + shell + "\0" + host_file_sha256(shell)
+        requires_toolchain = _apple_requires(resolved_tool) or _apple_requires_text(argv, action_env)
+        if requires_toolchain:
+            # The toolchain guard sets these from the instance.
+            action_env = {name: value for name, value in action_env.items() if name not in ["DEVELOPER_DIR", "TOOLCHAINS"]}
         cacheable = action.get("cacheable") == True
         outputs = action.get("outputs") or []
         inputs = _unique((action.get("inputs") or []) + product_inputs)
@@ -6240,6 +6372,7 @@ def _apple_run_build_actions(ctx, actions, identifier_prefix, product_inputs = [
             outputs = outputs,
             cwd = action.get("cwd") or None,
             env = action_env,
+            requires_toolchain = requires_toolchain,
             cacheable = cacheable,
             inherit_parent_env = action.get("script") != None or not cacheable,
             sandbox = "copied-inputs" if cacheable and action.get("script") == None else "off",
@@ -6617,7 +6750,7 @@ def _apple_application_impl(ctx):
                 outputs = [asset_symbols],
                 create_dirs = [ctx["build_dir"] + "/AssetSymbolsCompile"],
                 clean_paths = [ctx["build_dir"] + "/AssetSymbolsCompile"],
-                env = actool["env"],
+                env = actool["env"], requires_toolchain = _apple_requires(actool),
                 toolchain_identity = actool["identity"],
                 identifier = "apple_application_asset_symbols_" + product_name,
             )
@@ -6650,7 +6783,7 @@ def _apple_application_impl(ctx):
             argv = car_argv,
             inputs = asset_catalogs,
             outputs = [asset_car, car_partial_plist],
-            env = actool["env"],
+            env = actool["env"], requires_toolchain = _apple_requires(actool),
             toolchain_identity = actool["identity"],
             depends_on_prior_actions = False,
             identifier = "apple_application_assets_" + product_name,
@@ -6689,7 +6822,7 @@ def _apple_application_impl(ctx):
             display_name = "Launch application · " + ctx["label"]["name"],
             argv = [host_which("sh"), "-c", _apple_application_run_script(ctx["label"]["id"], platform, sdk_variant, runner_xcrun, app_path, bundle_id, run_dir, run_record, run_log, run_visible, minimum_os, attrs.get("device_type") or "", attrs.get("os_version") or "")],
             outputs = [run_dir, run_record, run_log],
-            env = compiler["env"],
+            env = compiler["env"], requires_toolchain = _apple_requires(compiler),
             cacheable = False,
             resources = {"slots": {_APPLE_SIMULATOR_CREATION_SLOT: 1}} if runner_xcrun else {},
             toolchain_identity = "struo.apple.application.run.v1\x00" + compiler["identity"],
@@ -6737,7 +6870,7 @@ def _apple_application_impl(ctx):
                 argv = [derq["path"], "query", "-f", "xml", "-i", processed_entitlements, "-o", der_entitlements, "--raw"],
                 inputs = [processed_entitlements],
                 outputs = [der_entitlements],
-                env = derq["env"],
+                env = derq["env"], requires_toolchain = _apple_requires(derq),
                 toolchain_identity = derq["identity"],
                 identifier = "apple_application_der_entitlements_" + product_name,
             )
@@ -7188,7 +7321,7 @@ def _apple_application_impl(ctx):
                 argv = argv,
                 inputs = inputs,
                 outputs = [obj],
-                env = clang["env"],
+                env = clang["env"], requires_toolchain = _apple_requires(clang),
                 toolchain_identity = clang["identity"],
                 depends_on_prior_actions = False,
                 resources = {"memory_bytes": 1024 * 1024 * 1024},
@@ -7225,7 +7358,7 @@ def _apple_application_impl(ctx):
             inputs = _unique(link_inputs),
             outputs = [executable],
             depends_on_prior_actions = False,
-            env = swiftc["env"],
+            env = swiftc["env"], requires_toolchain = _apple_requires(swiftc),
             toolchain_identity = swiftc["identity"],
             identifier = "apple_application_link_" + product_name,
             display_name = "Link Swift application · " + product_name,
@@ -7269,7 +7402,7 @@ def _apple_application_impl(ctx):
             inputs = _unique(clang_objects + dep_archives + dep_framework_files + _apple_link_option_inputs(link_input_flags) + ([processed_entitlements, der_entitlements] if embeds_simulator_entitlements else [])),
             outputs = [executable],
             depends_on_prior_actions = False,
-            env = link_tool["env"],
+            env = link_tool["env"], requires_toolchain = _apple_requires(link_tool),
             toolchain_identity = link_tool["identity"],
             identifier = "apple_application_clang_link_" + product_name,
             display_name = "Link application · " + product_name,
@@ -7303,7 +7436,7 @@ def _apple_application_impl(ctx):
         resource_files, embedded_frameworks, embedded_resource_bundles, watch_storyboards = materialize_application_contents()
 
     device_family_codes = [{"integer": _APPLE_DEVICE_FAMILY_CODES[family]} for family in families if _APPLE_DEVICE_FAMILY_CODES.get(family)]
-    xcode_entries = _apple_xcode_build_plist_entries(link_tool["sdk_path"])
+    xcode_entries = _apple_xcode_build_plist_entries(link_tool["sdk_path"], link_tool.get("sdk_name") or "")
     build_entries = dict(xcode_entries)
     build_entries.update({
         "LSMinimumSystemVersion" if is_macos else "MinimumOSVersion": minimum_os,
@@ -7397,7 +7530,7 @@ def _apple_application_impl(ctx):
             outputs = [linked_watch_storyboards],
             create_dirs = [linked_watch_storyboards],
             sandbox = "copied-inputs",
-            env = ibtool["env"],
+            env = ibtool["env"], requires_toolchain = _apple_requires(ibtool),
             toolchain_identity = ibtool["identity"],
             depends_on_prior_actions = False,
             intermediate = True,
@@ -7463,7 +7596,7 @@ def _apple_application_impl(ctx):
         argv = codesign_argv,
         inputs = cs_inputs,
         outputs = [executable, app_cs_stamp],
-        env = codesign["env"],
+        env = codesign["env"], requires_toolchain = _apple_requires(codesign),
         toolchain_identity = codesign["identity"],
         identifier = "apple_application_codesign_" + product_name,
     )
@@ -7573,6 +7706,11 @@ def safe_name(value)
   value.gsub(/[^A-Za-z0-9._-]+/, "-").gsub(/^-+|-+$/, "")
 end
 
+# A relative directory lies inside the developer directory the action runs with.
+def developer_path(path)
+  path.start_with?("/") ? path : File.join(ENV.fetch("DEVELOPER_DIR"), path)
+end
+
 begin
   ipatool_argv = [
     options.fetch(:ipatool),
@@ -7580,8 +7718,8 @@ begin
     "--create-thinned=#{options.fetch(:device)}",
     "--validate-output",
     "--validate-output-zero-variants",
-    "--toolchain=#{options.fetch(:toolchain)}",
-    "--platforms=#{options.fetch(:platforms)}",
+    "--toolchain=#{developer_path(options.fetch(:toolchain))}",
+    "--platforms=#{developer_path(options.fetch(:platforms))}",
     "--json=#{options.fetch(:report)}",
     "--output=#{options.fetch(:variants)}",
     "--quiet",
@@ -7742,7 +7880,7 @@ def _apple_thinned_package_impl(ctx):
         outputs = [packages, manifest],
         clean_paths = [scratch, packages, manifest],
         create_dirs = [scratch],
-        env = tools["env"],
+        env = tools["env"], requires_toolchain = _apple_requires(tools),
         toolchain_identity = tools["identity"] + "\x00device\x00" + device_model,
         identifier = "apple_thinned_package:" + ctx["label"]["id"],
     )
@@ -7857,11 +7995,11 @@ def _apple_test_bundle_impl(ctx):
     # XCTest lives in the platform's developer-frameworks tree, not the
     # SDK's default search path. With a developer dir we resolve it
     # directly; otherwise we ask xcrun for `--show-sdk-platform-path`.
-    if xcode_developer_dir:
+    if xcode_developer_dir and not swiftc.get("toolchain"):
         platform_path = _developer_platform_path(xcode_developer_dir, swiftc["sdk_name"])
     else:
         xcrun = host_which("xcrun")
-        platform_path = host_command([xcrun, "--sdk", swiftc["sdk_name"], "--show-sdk-platform-path"], env = swiftc["env"]).strip()
+        platform_path = _apple_sdk_platform_path(swiftc)
     xctest_framework_dir = platform_path + "/Developer/Library/Frameworks"
     xctest_usr_lib_dir = platform_path + "/Developer/usr/lib"
     testing_macros_plugin = _swift_testing_macros_plugin(swiftc["swiftc_path"])
@@ -8193,7 +8331,7 @@ def _apple_test_bundle_impl(ctx):
                 argv = argv,
                 inputs = inputs,
                 outputs = [obj],
-                env = clang["env"],
+                env = clang["env"], requires_toolchain = _apple_requires(clang),
                 toolchain_identity = clang["identity"],
                 resources = {"memory_bytes": 1024 * 1024 * 1024},
                 identifier = "apple_test_bundle_clang_compile_" + module_name + "_" + sanitised,
@@ -8232,7 +8370,7 @@ def _apple_test_bundle_impl(ctx):
             inputs = swift_inputs,
             outputs = [test_binary],
             resources = {"memory_bytes": 2 * 1024 * 1024 * 1024},
-            env = link_tool["env"],
+            env = link_tool["env"], requires_toolchain = _apple_requires(link_tool),
             toolchain_identity = link_tool["identity"],
             identifier = "apple_test_bundle_link_" + module_name,
             display_name = "Link test bundle · " + module_name,
@@ -8299,7 +8437,7 @@ def _apple_test_bundle_impl(ctx):
             inputs = asset_catalogs,
             outputs = [asset_car, asset_partial_plist],
             create_dirs = [ctx["build_dir"] + "/" + resource_destination],
-            env = actool["env"],
+            env = actool["env"], requires_toolchain = _apple_requires(actool),
             toolchain_identity = actool["identity"],
             identifier = "apple_test_bundle_assets_" + module_name,
         )
@@ -8339,7 +8477,7 @@ def _apple_test_bundle_impl(ctx):
         argv = [codesign["codesign_path"], "--force", "--sign", "-", "--timestamp=none", test_bundle_path],
         inputs = test_codesign_inputs,
         outputs = [test_binary, test_cs_stamp],
-        env = codesign["env"],
+        env = codesign["env"], requires_toolchain = _apple_requires(codesign),
         toolchain_identity = codesign["identity"],
         identifier = "apple_test_bundle_codesign_" + module_name,
     )
@@ -8407,7 +8545,7 @@ def _apple_test_bundle_impl(ctx):
             argv = [codesign["codesign_path"], "--force", "--sign", "-", "--timestamp=none", runner_application_path],
             inputs = runner_codesign_inputs,
             outputs = [runner_executable, runner_cs_stamp],
-            env = codesign["env"],
+            env = codesign["env"], requires_toolchain = _apple_requires(codesign),
             toolchain_identity = codesign["identity"],
             identifier = "apple_ui_test_runner_codesign_" + module_name,
         )
@@ -9098,7 +9236,8 @@ def _swiftpm_swift_executable(requested_swift, xcode_developer_dir, swiftc_path)
     return swift
 
 def _swiftpm_compiler_tools_version(compiler):
-    version = host_command([compiler["swiftc_path"], "--version"], env = compiler["env"]).strip().split("version ")[1].split(" ")[0]
+    facts = _apple_xcode_facts() if compiler.get("toolchain") else None
+    version = facts["record"]["swift_version"] if facts else host_command([compiler["swiftc_path"], "--version"], env = compiler["env"]).strip().split("version ")[1].split(" ")[0]
     core = version.split("+")[0].split("-")[0]
     if len(core.split(".")) == 2:
         version = core + ".0" + version[len(core):]
@@ -9653,7 +9792,7 @@ def _apple_executable_impl(ctx):
             display_name = "Run executable · " + ctx["label"]["name"],
             argv = [host_which("sh"), "-c", script],
             outputs = [run_dir, run_record, run_log],
-            env = compiler["env"],
+            env = compiler["env"], requires_toolchain = _apple_requires(compiler),
             cacheable = False,
             toolchain_identity = "struo.apple.executable.run.v1\x00" + compiler["identity"],
             identifier = "apple_executable_run_" + product_name,
@@ -9838,7 +9977,7 @@ def _apple_executable_impl(ctx):
                 argv = compile_args + flags + [src, "-o", obj],
                 inputs = [src] + compile_inputs,
                 outputs = [obj],
-                env = compiler["env"],
+                env = compiler["env"], requires_toolchain = _apple_requires(compiler),
                 toolchain_identity = compiler["identity"],
                 display_name = "Compile " + src,
                 presentation = presentation,
@@ -9850,7 +9989,7 @@ def _apple_executable_impl(ctx):
             argv = argv + objects,
             inputs = _unique(objects + dep_archives + dep_framework_files + _apple_link_option_inputs(link_flags)),
             outputs = [executable],
-            env = compiler["env"],
+            env = compiler["env"], requires_toolchain = _apple_requires(compiler),
             toolchain_identity = compiler["identity"],
             display_name = "Link C executable · " + product_name,
             presentation = presentation,
@@ -9887,7 +10026,7 @@ def _apple_executable_impl(ctx):
         argv = codesign_argv,
         inputs = _unique([executable] + script_outputs),
         outputs = [executable],
-        env = codesign["env"],
+        env = codesign["env"], requires_toolchain = _apple_requires(codesign),
         toolchain_identity = codesign["identity"],
         identifier = "apple_executable_codesign_" + product_name,
     )

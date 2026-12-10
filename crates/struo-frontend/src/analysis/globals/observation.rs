@@ -38,6 +38,7 @@ pub(super) fn observe_absent_link_target(path: &Path) {
 }
 
 pub(super) fn observe_host_path(path: &Path) -> Result<()> {
+    super::toolchain_path::reject_toolchain_text("a host read", [path.to_string_lossy().as_ref()])?;
     with_store(|store| {
         let store = store.ok_or_else(|| anyhow!("host path observed outside analysis"))?;
         store.host_cache.observe_path(path);

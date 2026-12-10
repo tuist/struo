@@ -371,7 +371,7 @@ fn every_schema_example_loads_without_diagnostics() {
                     .any(|platform| platform == std::env::consts::OS)
             {
                 // Platform-specific starters (for example an Xcode project whose
-                // resolver reads `project.pbxproj` through `plutil`) only load
+                // resolver probes Xcode without committed facts) only load
                 // where their toolchain exists. They still materialize and carry
                 // meta everywhere; their resolution is covered on the platforms
                 // they name.

@@ -424,13 +424,13 @@ def host_file_exists(path):
     return True
 def host_which(name):
     return name
+def _apple_plist_file(path):
+    return json_decode(_json_encode({{"AvailableLibraries": [
+        {{"LibraryIdentifier": "ios-" + arch + suffix, "LibraryPath": "libValue.a", "SupportedPlatform": "ios", "SupportedPlatformVariant": variant, "SupportedArchitectures": [arch]}}
+        for arch in ["arm64", "x86_64"]
+        for variant, suffix in [("simulator", "-simulator"), ("", "")]
+    ]}}))
 def host_command(argv, env = None, merge_stderr = None):
-    if argv[0] == "plutil":
-        return _json_encode({{"AvailableLibraries": [
-            {{"LibraryIdentifier": "ios-" + arch + suffix, "LibraryPath": "libValue.a", "SupportedPlatform": "ios", "SupportedPlatformVariant": variant, "SupportedArchitectures": [arch]}}
-            for arch in ["arm64", "x86_64"]
-            for variant, suffix in [("simulator", "-simulator"), ("", "")]
-        ]}})
     if argv[0] == "find":
         return argv[2] + "/libValue.a\n"
     fail("unexpected host command: " + str(argv))

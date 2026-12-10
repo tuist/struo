@@ -97,6 +97,7 @@ pub(super) fn git_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some(identifier.unwrap_or_else(|| format!("git_acquire:{destination}"))),
             display_name: display_name.or_else(|| {
                 Some(format!(

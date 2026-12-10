@@ -14,6 +14,9 @@ mod graph;
 mod infrastructure_editor;
 mod infrastructure_snapshot;
 mod loading;
+mod toolchain_editor;
+mod toolchain_family;
+mod toolchain_record;
 pub use loading::{LoadingInputs, WorkspaceReading};
 mod manifest;
 mod manifest_editor;
@@ -30,6 +33,7 @@ mod script;
 mod target;
 mod target_ref;
 mod target_validator;
+mod toolchains;
 mod triggers;
 mod workspace;
 mod workspace_validator;
@@ -70,8 +74,9 @@ pub use infrastructure_editor::{apply_infrastructure_binding, InfrastructureBind
 pub use infrastructure_snapshot::InfrastructureSnapshot;
 pub use manifest::{
     load_cache_provider_toml_str, load_infrastructure_toml_str, load_local_execution_state,
-    load_toml_str, load_workspace_configuration, load_workspace_configuration_recorded, parse_size,
-    BuildConfiguration, ConfigurationOverrides, LocalExecutionStateConfig,
+    load_toml_str, load_toolchains_toml_str, load_workspace_configuration,
+    load_workspace_configuration_recorded, parse_size, BuildConfiguration, ConfigurationOverrides,
+    LocalExecutionStateConfig,
 };
 pub use manifest_editor::{
     apply_operations, apply_operations_with_schemas, EditOperation, TargetSpec, TargetUpdate,
@@ -84,6 +89,16 @@ pub use target_ref::{
     target_id, validate_target_name, TargetIdError,
 };
 pub use target_validator::validate_target;
+pub use toolchain_editor::{apply_toolchain_edit, ToolchainEdit};
+pub use toolchain_family::{
+    host_toolchain_platform, FamilyFailure, FamilyRefresh, HostProbe, InstallationProbe,
+    NoProducerActions, ProducedFacts, ProducerAction, ProducerRunner,
+};
+pub use toolchain_record::{
+    canonical_json, canonical_sha256, evidence_digest, refresh_command, scope_guard_roots,
+    seal_scope_evidence, toolchain_facts_status, ToolchainFactsStatus, TOOLCHAIN_FACTS_FORMAT,
+};
+pub use toolchains::{select_instance, ToolchainInstance, TOOLCHAIN_PLATFORMS};
 pub use triggers::{
     apply_trigger_operations, load_triggers_toml_str, validate_triggers, TriggerConfiguration,
     TriggerEditOperation, TriggerInvocation, TriggerOn, TriggerSpec,

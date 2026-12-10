@@ -131,7 +131,16 @@ FileHandle.standardOutput.write(encoded)
 def _swiftpm_native_observation(swift, environment, request):
     python = ""
     xcrun = host_which_optional("xcrun") if host_os() == "macos" else ""
-    if xcrun:
+    if _apple_is_toolchain_text(swift):
+        # The selected Swift exists only where actions run. The observation
+        # reads this host's user configuration, so the host's own observer
+        # answers it, without the placeholder-bearing toolchain variables.
+        environment = {name: value for name, value in environment.items() if not _apple_is_toolchain_text(value)}
+        if host_os() != "macos":
+            return _swiftpm_host_observation(environment, request)
+        python = "/usr/bin/python3" if host_path_exists("/usr/bin/python3") else ""
+        swift = host_which_optional("swift")
+    elif xcrun:
         native_swift = host_command([xcrun, "--find", "swift"], env = environment, check = False, max_output_bytes = 4096).strip()
         if swift == native_swift:
             python = host_which_optional("python3")
@@ -144,6 +153,8 @@ def _swiftpm_native_observation(swift, environment, request):
         cwd = private_path("native-observation"),
     ).strip() != "struo-darwin-observer-v1":
         python = ""
+    if not python and not swift:
+        fail("Swift native configuration capture on macOS needs `/usr/bin/python3` or a host `swift` when the toolchain comes from committed facts")
     argv = [python, "-I", "-S", "-c", _SWIFTPM_DARWIN_OBSERVATION] if python else [swift, "-module-cache-path", private_path("module-cache"), "-e", _SWIFTPM_NATIVE_OBSERVATION]
     result = json_decode(host_command(
         argv,
@@ -156,6 +167,117 @@ def _swiftpm_native_observation(swift, environment, request):
         for path in anchor["missing"]:
             if host_path_exists(path):
                 fail("Swift native location appeared during configuration capture")
+    return result
+
+# The native observation answered with Struo's own host reads, for a host
+# that is not macOS and has no Swift: the toolchain comes from committed facts,
+# and SwiftPM there keeps its configuration under `~/.swiftpm` or
+# `XDG_CONFIG_HOME`, with no `Library` directory. It returns the same shape,
+# limits and alias rejection as the Swift and Python observers.
+def _swiftpm_host_observation(environment, request):
+    budget = {"bytes": 0}
+    def admit(text):
+        budget["bytes"] += len(text)
+        if budget["bytes"] > 262144:
+            fail("Swift native configuration capture failed: native configuration capture exceeds 256 KiB")
+    def valid(path):
+        if not path.startswith("/") or "\x00" in path or (path != "/" and any([part in ["", ".", ".."] for part in path[1:].split("/")])):
+            fail("Swift native configuration capture failed: invalid native configuration path")
+    def inspect(path):
+        valid(path)
+        if path == "/":
+            fail("Swift native configuration capture failed: native configuration cannot inspect the filesystem root")
+        current = ""
+        for component in path[1:].split("/"):
+            current += "/" + component
+            if not host_path_exists(current):
+                return False
+            if host_symlink_target(current):
+                fail("Swift native configuration capture failed: native configuration aliases are unsupported: " + current)
+        return True
+    anchors = []
+    def anchor(raw):
+        valid(raw)
+        existing = raw.rstrip("/") or "/"
+        suffix = ""
+        missing = []
+        for _ in range(len(raw.split("/"))):
+            if existing == "/" or host_path_exists(existing):
+                break
+            missing.append(existing)
+            parent, _, name = existing.rpartition("/")
+            suffix = "/" + name + suffix
+            existing = parent or "/"
+        resolved = host_path_canonicalize(existing)
+        anchors.append({"path": existing, "resolved": resolved, "missing": missing})
+        return (resolved.rstrip("/") + suffix) if suffix else resolved
+    result = {}
+    plan = request
+    roots = {}
+    if request["operation"] == "registry":
+        home = anchor(environment["HOME"])
+        roots["\x00home"] = home.rstrip("/")
+        plan = request["fallback"]
+        locations = {"schema": 1, "home": home, "library": None, "cache": None}
+        if "XDG_CONFIG_HOME" in environment:
+            xdg = anchor(environment["XDG_CONFIG_HOME"])
+            roots["\x00xdg"] = xdg.rstrip("/")
+            locations["xdg_config_home"] = xdg
+        result["locations"] = locations
+        result["anchor_observations"] = anchors
+    def paths(kind):
+        common = request.get("common_files") or [] if "files" in plan and kind == "files" else []
+        expanded = []
+        for path in plan[kind] + common:
+            if path.startswith("\x00"):
+                root, _, rest = path.partition("/")
+                if root not in roots:
+                    fail("Swift native configuration capture failed: unknown native location root")
+                path = roots[root] + "/" + rest
+            expanded.append(path)
+        return sorted(_unique(expanded))
+    files = {}
+    for path in paths("files"):
+        admit(path)
+        if not inspect(path):
+            files[path] = None
+            continue
+        if not host_file_exists(path, no_follow = True):
+            fail("Swift native configuration capture failed: native configuration must be a regular file: " + path)
+        if host_file_size(path) > 65536:
+            fail("Swift native configuration capture failed: native configuration file exceeds 64 KiB: " + path)
+        contents = host_file_read(path, capture_errors = True)
+        if contents["value"] == None:
+            fail("Swift native configuration capture failed: native configuration is not UTF-8: " + path)
+        admit(contents["value"])
+        files[path] = {"contents": contents["value"], "mode": host_file_mode(path)}
+    directories = {}
+    for path in paths("directories"):
+        admit(path)
+        if not inspect(path):
+            directories[path] = None
+            continue
+        if not host_directory_exists(path, no_follow = True):
+            fail("Swift native configuration capture failed: native configuration must be a directory: " + path)
+        names = host_read_dir(path)
+        if len(names) > 4096:
+            fail("Swift native configuration capture failed: native configuration directory exceeds 4096 entries")
+        entries = []
+        for name in names:
+            admit(name)
+            child = path + "/" + name
+            if host_symlink_target(child):
+                kind = "SymbolicLink"
+            elif host_directory_exists(child, no_follow = True):
+                kind = "Directory"
+            elif host_file_exists(child, no_follow = True):
+                kind = "Regular"
+            else:
+                kind = "Unknown"
+            entries.append({"name": name, "kind": "NSFileType" + kind})
+        directories[path] = {"entries": sorted(entries, key = lambda entry: unicode_normalize(entry["name"])), "mode": host_path_mode(path)}
+    result["files"] = files
+    result["directories"] = directories
     return result
 
 def _swiftpm_native_context(swift, environment):

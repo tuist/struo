@@ -17,6 +17,15 @@ use tempfile::TempDir;
 #[path = "prelude/host_queries.rs"]
 mod host_queries;
 
+#[path = "prelude/toolchain_facts.rs"]
+mod toolchain_facts;
+
+#[path = "prelude/toolchain_path.rs"]
+mod toolchain_path;
+
+#[path = "prelude/xcode_facts.rs"]
+mod xcode_facts;
+
 #[path = "prelude/text_codecs.rs"]
 mod text_codecs;
 
@@ -18147,9 +18156,9 @@ def host_file_exists(path):
 def host_which(name):
     return name
 
+def _apple_plist_file(path):
+    return json_decode({available_libraries:?})
 def host_command(argv, env = None, merge_stderr = None):
-    if argv[0] == "plutil":
-        return {available_libraries:?}
     if argv[0] == "find":
         return "/workspace/Primary.xcframework/ios-arm64-simulator/Primary.framework/Primary\n/workspace/Primary.xcframework/ios-arm64-simulator/Primary.framework/Modules/Primary.swiftmodule/arm64-apple-ios-simulator.swiftmodule\n"
     if argv[0] == "file":
@@ -18333,9 +18342,9 @@ def host_file_read(path):
         return "module URLPredictorRust {{\n  header \\\"ddg_url_predictor.h\\\"\n  export *\n}}\n"
     fail("unexpected host_file_read: " + path)
 
+def _apple_plist_file(path):
+    return json_decode({available_libraries:?})
 def host_command(argv, env = None, merge_stderr = None):
-    if argv[0] == "plutil":
-        return {available_libraries:?}
     if argv[0] == "find":
         return {slice_files:?}
     if "--version" in argv:
@@ -19752,12 +19761,12 @@ def host_which(name):
 def host_read_dir(path):
     return []
 
+def _apple_plist_file(path):
+    if "WrongVariant" in path:
+        return json_decode('{{"AvailableLibraries": [{{"LibraryIdentifier": "macos-arm64", "LibraryPath": "libBinary.a", "HeadersPath": "Headers", "SupportedPlatform": "macos", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64"]}}]}}')
+    library = "Binary.framework" if "SwiftWrapper" in path else "libBinary.a"
+    return json_decode('{{"AvailableLibraries": [{{"LibraryIdentifier": "macos-x86_64", "LibraryPath": "Wrong.framework", "SupportedPlatform": "macos", "SupportedArchitectures": ["x86_64"]}}, {{"LibraryIdentifier": "macos-arm64", "LibraryPath": "' + library + '", "HeadersPath": "Headers", "SupportedPlatform": "macos", "SupportedArchitectures": ["arm64"]}}]}}')
 def host_command(argv):
-    if argv[0] == "plutil":
-        if "WrongVariant" in argv[-1]:
-            return '{{"AvailableLibraries": [{{"LibraryIdentifier": "macos-arm64", "LibraryPath": "libBinary.a", "HeadersPath": "Headers", "SupportedPlatform": "macos", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64"]}}]}}'
-        library = "Binary.framework" if "SwiftWrapper" in argv[-1] else "libBinary.a"
-        return '{{"AvailableLibraries": [{{"LibraryIdentifier": "macos-x86_64", "LibraryPath": "Wrong.framework", "SupportedPlatform": "macos", "SupportedArchitectures": ["x86_64"]}}, {{"LibraryIdentifier": "macos-arm64", "LibraryPath": "' + library + '", "HeadersPath": "Headers", "SupportedPlatform": "macos", "SupportedArchitectures": ["arm64"]}}]}}'
     if argv[0] == "find" and argv[2].endswith("/macos-arm64"):
         root = argv[2]
         return "\n".join([root, root + "/Headers", root + "/Headers/module.modulemap", root + "/Unused", root + "/Unused/module.modulemap"])
@@ -19889,12 +19898,12 @@ def host_arch():
 def host_which(name):
     return "/usr/bin/" + name
 
+def _apple_plist_file(path):
+    return json_decode('{{"AvailableLibraries": [{{"LibraryIdentifier": "ios-arm64-simulator", "SupportedPlatform": "ios", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64"]}}]}}')
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     tool = argv[0].split("/")[-1]
     if tool == "realpath":
         return argv[1] + "\n"
-    if tool == "plutil":
-        return '{{"AvailableLibraries": [{{"LibraryIdentifier": "ios-arm64-simulator", "SupportedPlatform": "ios", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64"]}}]}}'
     if tool == "find":
         if argv[-1] == "*.swiftinterface":
             return ""
@@ -20097,10 +20106,10 @@ def host_arch():
 def host_which(name):
     return "/usr/bin/" + name
 
+def _apple_plist_file(path):
+    return json_decode('{{"AvailableLibraries": [{{"LibraryIdentifier": "ios-arm64_x86_64-simulator", "SupportedPlatform": "ios", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64", "x86_64"]}}]}}')
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     tool = argv[0].split("/")[-1]
-    if tool == "plutil":
-        return '{{"AvailableLibraries": [{{"LibraryIdentifier": "ios-arm64_x86_64-simulator", "SupportedPlatform": "ios", "SupportedPlatformVariant": "simulator", "SupportedArchitectures": ["arm64", "x86_64"]}}]}}'
     if tool == "find":
         if argv[-1] == "*.swiftmodule":
             return ""
@@ -20632,6 +20641,9 @@ fn prelude_xcode_workspace_resolver_lowers_native_targets() {
         r#"{prelude}
 def workspace_root():
     return ""
+
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
 
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     return {pbxproj:?}

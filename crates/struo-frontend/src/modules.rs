@@ -540,6 +540,14 @@ fn is_target_kind_value(value: Value<'_>) -> bool {
         .unwrap_or(false)
 }
 
+pub(crate) fn is_toolchain_family_value(value: Value<'_>) -> bool {
+    DictRef::from_value(value).is_some_and(|dict| {
+        dict.get_str("_struo_toolchain_family")
+            .and_then(Value::unpack_bool)
+            .unwrap_or(false)
+    })
+}
+
 fn is_native_project_value(value: Value<'_>) -> bool {
     let Some(dict) = DictRef::from_value(value) else {
         return false;

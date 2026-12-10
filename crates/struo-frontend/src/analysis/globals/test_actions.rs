@@ -58,6 +58,7 @@ pub(super) fn test_action_globals(builder: &mut GlobalsBuilder) {
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,
+            toolchain: None,
             identifier: Some(format!("merge_test_coverage:{target}")),
             display_name: Some(format!("Collect test coverage · {target}")),
             source_files: Vec::new(),

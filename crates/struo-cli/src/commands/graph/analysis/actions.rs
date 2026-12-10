@@ -1068,9 +1068,26 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<DeclaredActio
         sandbox,
     )
     .with_context(|| format!("building action {index} for {target_id} ({identifier_for_error})"))?;
+    let mut action = prepared.action;
+    // A remote worker pins its own roots when the action is placed, so only
+    // a local run hashes this host's installations, under the preparation
+    // permit.
+    let runs_locally = match producers.execution() {
+        Some(execution) => {
+            struo_core::Executor::from_binding(execution)? == struo_core::Executor::Local
+        }
+        None => true,
+    };
+    if runs_locally && lowering::needs_host_pin(&action) {
+        action = tokio::task::spawn_blocking(move || {
+            lowering::pin_toolchain_roots_to_host(&mut action);
+            action
+        })
+        .await
+        .context("pinning toolchain roots to this host")?;
+    }
     drop(preparation);
     let prepare_ms = i64::try_from(prepare_started.elapsed().as_millis()).unwrap_or(i64::MAX);
-    let mut action = prepared.action;
     if let Action::RunCommand { remote, inputs, .. } = &mut action {
         if let Some(execution) = producers.execution() {
             *remote = Some(Box::new(execution.clone()));
