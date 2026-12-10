@@ -360,9 +360,10 @@ def _cargo_graph_consumer_lowering(args, answer):
             for name, kind in consumer["promises"].items():
                 if kind == "rust_library":
                     promises[library + "-host" + name.removeprefix(library)] = "rust_library"
+        examples = _cargo_example_names([package])
         if consumer["name"] and identity in dev_variants:
             for name, kind in list(promises.items()):
-                if kind != "rust_test":
+                if kind != "rust_test" and name not in examples:
                     promises[name + "-dev"] = kind
         consumers.append(dict(consumer, promises = promises))
     if not any([unit["context"] == "host" for unit in answer["units"]]):
@@ -399,7 +400,8 @@ def _cargo_graph_consumer_lowering(args, answer):
                     if boundary != None and dependency.get("cargo_kind") in [None, "normal"]:
                         demands.setdefault(scope, []).append(boundary)
         # Libraries and binaries wait only on what `cargo build` compiles for them.
-        build_deps = {name: sorted(_unique(demands.get("test" if kind == "rust_test" or name.endswith("-dev") else "build", []))) for name, kind in consumer["promises"].items()}
+        examples = _cargo_example_names([prepared[identity]]) if identity in prepared else {}
+        build_deps = {name: sorted(_unique(demands.get("test" if kind == "rust_test" or name.endswith("-dev") or name in examples else "build", []))) for name, kind in consumer["promises"].items()}
         build_deps = {name: refs for name, refs in build_deps.items() if refs}
         deferred.append(defer_graph(key = gate, after = sorted(read), read = read, implementation = "cargo_graph_lower", promises = promises, build_deps = {name: build_deps.get(name, []) + committed.get(name, []) for name in consumer["promises"] if name in build_deps or name in committed}, args = dict(args, acquisitions = acquisitions, emit = [list(identity) for identity in sorted(descendants)], consumer = consumer["name"], gate = gate, ready = consumer.get("ready"), unit_identity = consumer["identity"], demands = build_deps)))
     deferred.append(defer_graph(key = args["definitions"], after = completed, implementation = "cargo_graph_definitions_complete", promises = {args["definitions"]: "cargo_graph_definitions"}, args = {"definitions": args["definitions"]}))
@@ -482,7 +484,7 @@ def cargo_graph_lower(ctx):
     emitted = emit(metadata, host_metadata)
     if dev_variants:
         build_targets = emit(dict(metadata, resolve = {"nodes": _cargo_local_nodes(answer["packages"], built, ids, "target")}), dict(metadata, resolve = {"nodes": _cargo_local_nodes(answer["packages"], built, ids, "host")}))["targets"]
-        emitted = dict(emitted, targets = _cargo_dev_variant_targets(build_targets, emitted["targets"], dev_variants))
+        emitted = dict(emitted, targets = _cargo_dev_variant_targets(build_targets, emitted["targets"], dev_variants, _cargo_example_names(metadata["packages"])))
     duplicate_counts = _cargo_duplicate_counts(metadata["packages"], {member: True for member in members})
     by_name = {_cargo_target_name(package, duplicate_counts, _rust_target(original)): producers.get(_cargo_solver_identity(package)) for package in metadata["packages"] if package.get("source") != None}
     for target in emitted["targets"]:

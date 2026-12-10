@@ -610,6 +610,7 @@ fn cargo_local_development_features_reach_only_tests() {
         ("a/src/lib.rs", ""),
         ("b/Cargo.toml", "[package]\nname='b'\nversion='1.0.0'\nedition='2021'\n[dependencies]\na={path='../a'}\n[dev-dependencies]\na={path='../a',features=['x']}\n"),
         ("b/src/lib.rs", ""),
+        ("b/examples/demo.rs", "fn main() {}"),
         ("extra/Cargo.toml", "[package]\nname='extra'\nversion='1.0.0'\nedition='2021'\n"),
         ("extra/src/lib.rs", ""),
     ] {
@@ -647,7 +648,8 @@ fn cargo_local_development_features_reach_only_tests() {
     let answer = with_active_store(store_for(root.path(), ""), || eval_prelude_source_to_repr(format!(r#"
 {prelude}
 ctx = {{"label": {{"id": "cargo", "name": "cargo", "package": ""}}, "attr": {{}}, "files": {{"Cargo.toml": {manifest:?}}}}}
-result = _json_encode({{t["name"]: [t["attrs"].get("features"), sorted(t.get("deps") or [])] for t in _cargo_workspace_resolver(ctx)["targets"]}})
+resolved = _cargo_workspace_resolver(ctx)
+result = _json_encode(dict({{t["name"]: [t["attrs"].get("features"), sorted(t.get("deps") or [])] for t in resolved["targets"]}}, roots = sorted(resolved["roots"])))
 "#, prelude = all_prelude_source(), manifest = std::fs::read_to_string(root.path().join("Cargo.toml")).unwrap()))).1.unwrap();
     let targets: serde_json::Value = serde_json::from_str(&answer).unwrap();
     assert_eq!(targets["cargo_a"], json!([[], []]));
@@ -655,4 +657,9 @@ result = _json_encode({{t["name"]: [t["attrs"].get("features"), sorted(t.get("de
     assert_eq!(targets["cargo_a-dev"], json!([["x"], ["./extra-1.0.0"]]));
     assert_eq!(targets["cargo_b_unit_tests"][1], json!(["./cargo_a-dev"]));
     assert_eq!(targets["cargo_a_unit_tests"][0], json!(["x"]));
+    assert_eq!(
+        targets["cargo_b_bin_demo"][1],
+        json!(["./cargo_a-dev", "./cargo_b-dev"])
+    );
+    assert_eq!(targets["roots"], json!(["cargo_a", "cargo_b"]));
 }

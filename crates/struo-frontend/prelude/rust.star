@@ -4817,7 +4817,7 @@ def _cargo_workspace_resolver(ctx):
     resolved = _cargo_resolved_metadata(ctx, vendor_dir, not vendor_dir)
     emitted = _cargo_workspace_emit(ctx, resolved)
     if resolved.get("build") != None:
-        emitted = dict(emitted, targets = _cargo_dev_variant_targets(_cargo_workspace_emit(ctx, resolved["build"])["targets"], emitted["targets"], resolved["dev_variants"]))
+        emitted = dict(emitted, targets = _cargo_dev_variant_targets(_cargo_workspace_emit(ctx, resolved["build"])["targets"], emitted["targets"], resolved["dev_variants"], _cargo_example_names(resolved["metadata"].get("packages") or [])))
     return emitted
 
 # Maps each package that compiles differently under `cargo test` to the names
@@ -4838,14 +4838,19 @@ def _cargo_dev_variant_keys(packages, variant_ids, target = ""):
             keys[_json_encode([package["name"], package["version"], package.get("source") or ""])] = [name, name + "-host"]
     return keys
 
-# Libraries and binaries come from the graph `cargo build` selects. Tests come
-# from the graph `cargo test` selects, in which each package listed in
-# `variants` compiles again as `<name>-dev` with its development features.
-# Every other target is the same in both graphs.
-def _cargo_dev_variant_targets(build_targets, test_targets, variants):
+# Examples, like tests, build only under `cargo test` and link development
+# dependencies.
+def _cargo_example_names(packages):
+    return {_cargo_workspace_target_name(package, target, "binary", {}): True for package in packages if package.get("workspace_member", False) for target in package.get("targets") or [] if "example" in (target.get("kind") or [])}
+
+# Libraries and binaries come from the graph `cargo build` selects. Tests and
+# examples come from the graph `cargo test` selects, in which each package
+# listed in `variants` compiles again as `<name>-dev` with its development
+# features. Every other target is the same in both graphs.
+def _cargo_dev_variant_targets(build_targets, test_targets, variants, examples):
     def owned(target):
         attrs = target["attrs"]
-        if target["kind"] == "rust_test":
+        if target["kind"] == "rust_test" or target["name"] in examples:
             return False
         if attrs.get("cargo_package") != None:
             return _json_encode(["member", attrs["cargo_package"]]) in variants
@@ -4980,7 +4985,8 @@ def _cargo_workspace_emit(ctx, resolved):
             targets.extend(specs)
             if kind == "test":
                 test_roots.extend([spec["name"] for spec in specs])
-            if kind != "test" and default_member_ids.get(package.get("id")):
+            # `cargo build` compiles libraries and binaries, never examples.
+            if kind != "test" and "example" not in (target.get("kind") or []) and default_member_ids.get(package.get("id")):
                 roots.extend([spec["name"] for spec in specs])
 
             if kind == "library" and package.get("_graph_member_host", False):
