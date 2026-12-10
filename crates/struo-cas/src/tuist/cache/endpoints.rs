@@ -298,6 +298,18 @@ impl TuistCache {
             .map(String::as_str)
     }
 
+    /// A request to the account's REST API at `api/accounts/<account>/<path>`,
+    /// signed with the session the cache uses. The caller sets its timeout.
+    pub async fn account_request(
+        &self,
+        method: Method,
+        path: &str,
+    ) -> Result<reqwest::RequestBuilder> {
+        let url = self.server_url(&format!("api/accounts/{}/{path}", self.account()))?;
+        let token = self.auth_token().await?;
+        self.authorized_request(method, url, token).await
+    }
+
     pub(super) async fn authorized_request(
         &self,
         method: Method,
