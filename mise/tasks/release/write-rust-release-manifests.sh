@@ -40,6 +40,7 @@ manifest_files=(
   crates/struo-cache-core/struo.toml
   crates/struo-cas/struo.toml
   crates/struo-host-tree/struo.toml
+  crates/struo-toolchain-guard/struo.toml
   crates/struo-core/struo.toml
   crates/struo-presentation/struo.toml
   crates/struo-events-client/struo.toml
@@ -205,6 +206,51 @@ CARGO_PKG_VERSION = "${version}"
 # struo release generated targets end
 EOF
 
+cat >>crates/struo-toolchain-guard/struo.toml <<EOF
+# struo release generated targets start
+[[target]]
+name = "struo_toolchain_guard_${suffix}"
+kind = "rust_library"
+deps = ["${dependency_target}"]
+srcs = ["src/**/*.rs"]
+
+[target.attrs]
+crate_name = "struo_toolchain_guard"
+crate_root = "src/lib.rs"
+edition = "2021"
+target = "${target}"
+rustc_flags = ${crate_flags}
+cargo_package = "struo-toolchain-guard"
+
+[target.attrs.rustc_env]
+CARGO_MANIFEST_DIR = "crates/struo-toolchain-guard"
+CARGO_PKG_NAME = "struo-toolchain-guard"
+CARGO_PKG_VERSION = "${version}"
+
+[[target]]
+name = "struo_toolchain_guard_bin_${suffix}"
+kind = "rust_binary"
+deps = [
+  "crates/struo-toolchain-guard/struo_toolchain_guard_${suffix}",
+  "${dependency_target}",
+]
+srcs = ["src/main.rs"]
+
+[target.attrs]
+crate_name = "struo_toolchain_guard"
+crate_root = "src/main.rs"
+edition = "2021"
+target = "${target}"
+rustc_flags = ${crate_flags}
+cargo_package = "struo-toolchain-guard"
+
+[target.attrs.rustc_env]
+CARGO_MANIFEST_DIR = "crates/struo-toolchain-guard"
+CARGO_PKG_NAME = "struo-toolchain-guard"
+CARGO_PKG_VERSION = "${version}"
+# struo release generated targets end
+EOF
+
 cat >>crates/struo-presentation/struo.toml <<EOF
 # struo release generated targets start
 [[target]]
@@ -237,6 +283,7 @@ deps = [
   "crates/struo-presentation/struo_presentation_${suffix}",
   "crates/struo-cas/struo_cas_${suffix}",
   "crates/struo-host-tree/struo_host_tree_${suffix}",
+  "crates/struo-toolchain-guard/struo_toolchain_guard_${suffix}",
   "${dependency_target}",
 ]
 srcs = ["src/**/*.rs"]

@@ -25,6 +25,7 @@ Describe 'release SDK packaging scripts'
       "$WORKSPACE/crates/struo-core" \
       "$WORKSPACE/crates/struo-frontend" \
       "$WORKSPACE/crates/struo-host-tree" \
+      "$WORKSPACE/crates/struo-toolchain-guard" \
       "$WORKSPACE/crates/struo-presentation" \
       "$WORKSPACE/crates/struo" \
       "$WORKSPACE/crates/struo-cli" \
@@ -39,6 +40,7 @@ Describe 'release SDK packaging scripts'
       "$WORKSPACE/crates/struo-core/struo.toml" \
       "$WORKSPACE/crates/struo-frontend/struo.toml" \
       "$WORKSPACE/crates/struo-host-tree/struo.toml" \
+      "$WORKSPACE/crates/struo-toolchain-guard/struo.toml" \
       "$WORKSPACE/crates/struo-presentation/struo.toml" \
       "$WORKSPACE/crates/struo/struo.toml" \
       "$WORKSPACE/crates/struo-cli/struo.toml" \

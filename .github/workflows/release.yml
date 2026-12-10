@@ -100,6 +100,20 @@ jobs:
           name: macos-bootstrap-struo
           path: dist/bootstrap/struo
           retention-days: 1
+      # Remote macOS workers run toolchain actions under this guard, which
+      # struo uploads to them, so every other archive ships a copy.
+      - name: Build the macOS worker toolchain guard
+        run: |
+          set -euo pipefail
+          rustup target add aarch64-apple-darwin
+          mise exec -- cargo build --locked --release --package struo-toolchain-guard --target aarch64-apple-darwin
+          mkdir -p dist/worker-guards
+          cp target/aarch64-apple-darwin/release/struo-toolchain-guard dist/worker-guards/struo-toolchain-guard-aarch64-apple-darwin
+      - uses: actions/upload-artifact@v7
+        with:
+          name: worker-toolchain-guards
+          path: dist/worker-guards/
+          retention-days: 1
 
   build:
     name: Build ${{ matrix.target }}
@@ -192,8 +206,23 @@ jobs:
           echo "STRUO_BIN=${struo_bin}" >> "$GITHUB_ENV"
         env:
           GH_TOKEN: ${{ github.token }}
+      # The aarch64-apple-darwin archive's own guard serves macOS workers.
+      - name: Download worker toolchain guards
+        if: matrix.target != 'aarch64-apple-darwin'
+        uses: actions/download-artifact@v8
+        with:
+          name: worker-toolchain-guards
+          path: worker-guards
       - name: Package release archive
-        run: mise run release:package --target "${{ matrix.target }}" --version "${{ needs.detect.outputs.next-version }}"
+        run: |
+          set -euo pipefail
+          worker_guards=()
+          for guard in worker-guards/struo-toolchain-guard-*; do
+            if [[ -f "${guard}" ]]; then
+              worker_guards+=(--worker-guard "${guard}")
+            fi
+          done
+          mise run release:package --target "${{ matrix.target }}" --version "${{ needs.detect.outputs.next-version }}" "${worker_guards[@]+"${worker_guards[@]}"}"
         env:
           GH_TOKEN: ${{ github.token }}
           # Stamped into the struo-cli binary by `crates/struo-cli/build.rs`

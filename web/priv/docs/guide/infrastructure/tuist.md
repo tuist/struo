@@ -288,9 +288,10 @@ paying for each action. A refused boot does not count as a failure. After a
 minute, one action tries a sandbox again; if it succeeds, Struo places actions
 there again.
 
-The client uploads the guard built for the sandboxes, Apple silicon macOS. Set
-`STRUO_WORKER_TOOLCHAIN_GUARD` to that build, or install
-`struo-toolchain-guard-aarch64-apple-darwin` next to `struo`.
+The client uploads the guard built for the sandboxes, Apple silicon macOS.
+Struo releases ship it next to `struo` on every platform, so an installed Struo
+needs no setup. A Struo built from source needs
+`STRUO_WORKER_TOOLCHAIN_GUARD` set to an Apple silicon build of the guard.
 
 ### Follow runs live
 

@@ -365,19 +365,25 @@ jobs:
           host_target="$(rustc -vV | sed -n 's/^host: //p')"
           suffix="$(printf '%s' "${host_target}" | tr '.-' '__')"
           target_id="crates/struo-cli/struo_cli_${suffix}"
+          guard_target_id="crates/struo-toolchain-guard/struo_toolchain_guard_bin_${suffix}"
           trap './mise/tasks/release/write-rust-release-manifests.sh --clear >/dev/null 2>&1 || true' EXIT
           ./mise/tasks/release/prepare-rust-graph-deps.sh --target "${host_target}"
           ./mise/tasks/release/write-rust-release-manifests.sh --target "${host_target}" --version 0.0.0
           "${struo_bin}" build "${target_id}" --format json --quiet
+          "${struo_bin}" build "${guard_target_id}" --format json --quiet
           mkdir -p target/release
           cp ".struo/out/${target_id}/struo" target/release/struo
+          # Toolchain actions run under the guard, which struo finds next to itself.
+          cp ".struo/out/${guard_target_id}/struo_toolchain_guard" target/release/struo-toolchain-guard
         env:
           GH_TOKEN: ${{ github.token }}
           STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
       - uses: actions/upload-artifact@v7
         with:
           name: struo-${{ matrix.os }}
-          path: target/release/struo
+          path: |
+            target/release/struo
+            target/release/struo-toolchain-guard
       # Dogfood the binary on the machine that built it rather than paying
       # for another runner to download it.
       - name: Dogfood the release binary
@@ -415,7 +421,7 @@ jobs:
         with:
           name: struo-${{ matrix.os }}
           path: target/release
-      - run: chmod +x target/release/struo
+      - run: chmod +x target/release/struo target/release/struo-toolchain-guard
       - name: Build the pinned bridge and exercise the deferred starter
         shell: bash
         run: |
@@ -572,7 +578,7 @@ jobs:
         with:
           name: struo-${{ matrix.os }}
           path: target/release
-      - run: chmod +x target/release/struo
+      - run: chmod +x target/release/struo target/release/struo-toolchain-guard
       - run: mise exec -- mix local.hex --force
       # The Rebar compile-hook specs skip without Mix's local Rebar 3.
       - run: mise exec -- mix local.rebar --force
@@ -670,7 +676,7 @@ jobs:
         with:
           name: struo-tuist-macos
           path: target/release
-      - run: chmod +x target/release/struo
+      - run: chmod +x target/release/struo target/release/struo-toolchain-guard
       - run: mise exec -- mix local.hex --force
       - run: mise exec -- mix local.rebar --force
       - uses: actions/setup-java@v6
@@ -764,7 +770,7 @@ jobs:
           test -c /dev/kvm
           sudo chown "$(id -u):$(id -g)" /dev/kvm
           test -r /dev/kvm && test -w /dev/kvm
-          chmod +x target/release/struo
+          chmod +x target/release/struo target/release/struo-toolchain-guard
       - name: Exercise real guest execution and cache restoration
         run: mise exec shellspec -- shellspec --tag microsandbox --output junit --reportdir report/shellspec spec/exec_spec.sh
         env:
