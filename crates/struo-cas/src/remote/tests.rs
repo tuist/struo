@@ -348,9 +348,50 @@ async fn directory_stores_round_trip_multipart_uploads() {
     );
     assert_eq!(remote.head("cas/missing").await.unwrap(), None);
     assert!(remote.get("cas/missing").await.unwrap().is_none());
+    let stored = std::fs::read(directory.path().join("cache/v2/cas/abc")).unwrap();
+    assert!(stored.starts_with(crate::blob::ZSTD_BLOB_MAGIC));
+    assert!(
+        stored.len() < bytes.len() / 4,
+        "{} stored bytes",
+        stored.len()
+    );
+    let mut body = remote.get("cas/abc").await.unwrap().unwrap();
+    assert_eq!(body.size, bytes.len() as u64);
+    let mut restored = Vec::new();
+    tokio::io::AsyncReadExt::read_to_end(&mut body.reader, &mut restored)
+        .await
+        .unwrap();
+    assert_eq!(restored, bytes);
+
+    let record = br#"{"exit_code":0}"#.to_vec();
+    remote
+        .put_bytes("ac/abc", Bytes::from(record.clone()))
+        .await
+        .unwrap();
     assert_eq!(
-        std::fs::read(directory.path().join("cache/v1/cas/abc")).unwrap(),
-        bytes
+        std::fs::read(directory.path().join("cache/v2/ac/abc")).unwrap(),
+        record
+    );
+    assert_eq!(
+        remote.head("ac/abc").await.unwrap(),
+        Some(record.len() as u64)
+    );
+}
+
+#[tokio::test]
+async fn a_blob_object_without_its_header_is_corrupt_not_a_miss() {
+    let directory = TempDir::new().unwrap();
+    let url = format!("file://{}/cache", directory.path().display());
+    let remote = ObjectStoreRemote::from_url(&url, &BTreeMap::new()).unwrap();
+    std::fs::create_dir_all(directory.path().join("cache/v2/cas")).unwrap();
+    std::fs::write(directory.path().join("cache/v2/cas/abc"), b"raw bytes").unwrap();
+    assert_eq!(
+        remote.head("cas/abc").await.unwrap_err().kind(),
+        ErrorKind::Corrupt
+    );
+    assert_eq!(
+        remote.get("cas/abc").await.err().unwrap().kind(),
+        ErrorKind::Corrupt
     );
 }
 

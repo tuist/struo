@@ -147,8 +147,8 @@ fn cargo_registry_sources_restore_from_a_conditional_shared_store_without_the_or
     let second_source = format!(
         "mod restored {{ include!({include_path:?}); }}\nfn main() {{ assert_eq!(restored::value(), fast::value()); println!(\"{{}}\", restored::value()); }}\n"
     );
-    assert!(store.path().join("v1/cas").is_dir());
-    assert!(store.path().join("v1/ac").is_dir());
+    assert!(store.path().join("v2/cas").is_dir());
+    assert!(store.path().join("v2/ac").is_dir());
     let first_root = first.root.path().to_path_buf();
     let first_home = first.home.path().to_path_buf();
     drop(first);

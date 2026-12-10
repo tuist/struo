@@ -2,8 +2,13 @@
 //! Storage buckets, plus local directories, through the `object_store` crate.
 
 use std::collections::BTreeMap;
+use std::fmt;
+use std::io::Write as _;
 use std::path::Path;
 use std::sync::Arc;
+
+use async_compression::codecs::zstd::params::DParameter;
+use async_compression::tokio::bufread::ZstdDecoder;
 
 use bytes::Bytes;
 use futures::TryStreamExt;
@@ -13,14 +18,16 @@ use object_store::gcp::GoogleCloudStorageBuilder;
 use object_store::local::LocalFileSystem;
 use object_store::path::Path as ObjectPath;
 use object_store::{
-    ObjectStore, ObjectStoreExt, ObjectStoreScheme, PutMode, PutOptions, PutPayload, WriteMultipart,
+    GetOptions, GetRange, ObjectStore, ObjectStoreExt, ObjectStoreScheme, PutMode, PutOptions,
+    PutPayload, WriteMultipart,
 };
 use reqwest::Url;
-use tokio::io::AsyncReadExt;
-use tokio_util::io::StreamReader;
+use tokio::io::{AsyncReadExt, BufReader};
+use tokio_util::io::{ReaderStream, StreamReader};
 
 use super::aws_credentials::{self, AwsChainCredentials};
 use super::{RemoteBody, RemoteStore};
+use crate::blob::{raw_size_from_header, zstd_blob_header, ZSTD_BLOB_HEADER_LEN};
 use crate::{Error, ErrorKind, Result};
 
 mod client;
@@ -29,7 +36,16 @@ mod client;
 mod credential_tests;
 
 /// Namespace for the key layout and record format this client writes.
-const LAYOUT_VERSION: &str = "v1";
+///
+/// `v2` stores each blob as a zstd frame behind the wrapped-blob header, which
+/// records the decoded length, so a restore moves compressed bytes and a
+/// lookup reads the length from the header instead of the object size.
+const LAYOUT_VERSION: &str = "v2";
+const BLOB_ZSTD_LEVEL: i32 = 3;
+/// Decoder window limit, matching the HTTP cache's.
+const BLOB_WINDOW_LOG_MAX: u32 = 23;
+/// What one zstd encoder at `BLOB_ZSTD_LEVEL` holds, with headroom.
+const ENCODER_MEMORY: u64 = 8 * 1024 * 1024;
 const MIN_PART_BYTES: u64 = 8 * 1024 * 1024;
 /// S3 accepts at most 10,000 parts; leave headroom.
 const MAX_PARTS: u64 = 9_000;
@@ -174,7 +190,52 @@ impl ObjectStoreRemote {
     fn part_bytes(size: u64) -> u64 {
         MIN_PART_BYTES.max(size.div_ceil(MAX_PARTS))
     }
+
+    fn corrupt(&self, operation: &'static str) -> Error {
+        Error::remote(
+            self.provider,
+            operation,
+            ErrorKind::Corrupt,
+            "blob object does not start with its length header",
+        )
+    }
+
+    async fn encode_blob(&self, bytes: Bytes) -> Result<Bytes> {
+        tokio::task::spawn_blocking(move || {
+            let mut encoded = zstd_blob_header(bytes.len() as u64);
+            zstd::stream::copy_encode(&bytes[..], &mut encoded, BLOB_ZSTD_LEVEL)?;
+            Ok::<_, std::io::Error>(Bytes::from(encoded))
+        })
+        .await
+        .ok()
+        .and_then(std::result::Result::ok)
+        .ok_or_else(|| {
+            Error::remote(
+                self.provider,
+                "put",
+                ErrorKind::Io,
+                "compressing the blob failed",
+            )
+        })
+    }
 }
+
+/// Content keys hold blobs; every other key holds a record stored as is.
+fn is_blob(key: &str) -> bool {
+    key.starts_with("cas/")
+}
+
+/// A failure of the object's byte stream rather than of its content.
+#[derive(Debug)]
+struct StreamFailed;
+
+impl fmt::Display for StreamFailed {
+    fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+        formatter.write_str("object data stream failed; check connectivity and credentials")
+    }
+}
+
+impl std::error::Error for StreamFailed {}
 
 #[async_trait::async_trait]
 impl RemoteStore for ObjectStoreRemote {
@@ -183,6 +244,25 @@ impl RemoteStore for ObjectStoreRemote {
     }
 
     async fn head(&self, key: &str) -> Result<Option<u64>> {
+        if is_blob(key) {
+            let options = GetOptions {
+                range: Some(GetRange::Bounded(0..ZSTD_BLOB_HEADER_LEN as u64)),
+                ..GetOptions::default()
+            };
+            return match self.store.get_opts(&self.location(key), options).await {
+                Ok(result) => {
+                    let header = result
+                        .bytes()
+                        .await
+                        .map_err(|error| self.error("head", &error))?;
+                    raw_size_from_header(&header)
+                        .map(Some)
+                        .ok_or_else(|| self.corrupt("head"))
+                }
+                Err(object_store::Error::NotFound { .. }) => Ok(None),
+                Err(error) => Err(self.error("head", &error)),
+            };
+        }
         match self.store.head(&self.location(key)).await {
             Ok(meta) => Ok(Some(meta.size)),
             Err(object_store::Error::NotFound { .. }) => Ok(None),
@@ -197,16 +277,55 @@ impl RemoteStore for ObjectStoreRemote {
             Err(error) => return Err(self.error("get", &error)),
         };
         let size = result.meta.size;
-        let stream = result.into_stream().map_err(|_| {
-            std::io::Error::other("object data stream failed; check connectivity and credentials")
+        let stream = result
+            .into_stream()
+            .map_err(|_| std::io::Error::other(StreamFailed));
+        let mut reader = StreamReader::new(stream);
+        if !is_blob(key) {
+            return Ok(Some(RemoteBody {
+                size,
+                reader: Box::pin(reader),
+            }));
+        }
+        let mut header = [0_u8; ZSTD_BLOB_HEADER_LEN];
+        if let Err(error) = reader.read_exact(&mut header).await {
+            return Err(if error.kind() == std::io::ErrorKind::UnexpectedEof {
+                self.corrupt("get")
+            } else {
+                Error::remote(
+                    self.provider,
+                    "get",
+                    ErrorKind::Unavailable,
+                    StreamFailed.to_string(),
+                )
+            });
+        }
+        let size = raw_size_from_header(&header).ok_or_else(|| self.corrupt("get"))?;
+        let decoder = ZstdDecoder::with_params(
+            BufReader::new(reader),
+            &[DParameter::window_log_max(BLOB_WINDOW_LOG_MAX)],
+        );
+        // Ingest reads `InvalidData` as corrupt content and anything else as
+        // a transport failure, so only the stream's own failures stay as they are.
+        let chunks = ReaderStream::new(decoder).map_err(|error| {
+            if matches!(error.get_ref(), Some(source) if source.is::<StreamFailed>()) {
+                error
+            } else {
+                std::io::Error::new(std::io::ErrorKind::InvalidData, error)
+            }
         });
         Ok(Some(RemoteBody {
             size,
-            reader: Box::pin(StreamReader::new(stream)),
+            reader: Box::pin(StreamReader::new(chunks)),
         }))
     }
 
     async fn put_bytes(&self, key: &str, bytes: Bytes) -> Result<()> {
+        let bytes = if is_blob(key) {
+            self.encode_blob(bytes).await?
+        } else {
+            bytes
+        };
         self.store
             .put(&self.location(key), PutPayload::from(bytes))
             .await
@@ -270,6 +389,12 @@ impl RemoteStore for ObjectStoreRemote {
         );
         let mut buffer = vec![0; READ_CHUNK];
         let mut sent = 0_u64;
+        let mut encoder = if is_blob(key) {
+            writer.write(&zstd_blob_header(size));
+            Some(zstd::stream::write::Encoder::new(Vec::new(), BLOB_ZSTD_LEVEL).map_err(io_error)?)
+        } else {
+            None
+        };
         let outcome = async {
             loop {
                 let count = file.read(&mut buffer).await.map_err(io_error)?;
@@ -286,12 +411,22 @@ impl RemoteStore for ObjectStoreRemote {
                     .wait_for_capacity(PARTS_IN_FLIGHT)
                     .await
                     .map_err(|error| self.error("put", &error))?;
-                writer.write(&buffer[..count]);
+                match encoder.as_mut() {
+                    Some(encoder) => {
+                        encoder.write_all(&buffer[..count]).map_err(io_error)?;
+                        writer.write(encoder.get_ref());
+                        encoder.get_mut().clear();
+                    }
+                    None => writer.write(&buffer[..count]),
+                }
             }
             if sent != size {
                 return Err(io_error(std::io::Error::other(
                     "file changed size during upload",
                 )));
+            }
+            if let Some(encoder) = encoder.take() {
+                writer.write(&encoder.finish().map_err(io_error)?);
             }
             Ok(())
         }
@@ -314,11 +449,16 @@ impl RemoteStore for ObjectStoreRemote {
     fn upload_memory(&self, size: u64) -> u64 {
         let part = Self::part_bytes(size);
         if size <= part {
-            size
+            // The file and its compressed copy.
+            size.saturating_mul(2)
+                .saturating_add(ZSTD_BLOB_HEADER_LEN as u64)
+                .saturating_add(ENCODER_MEMORY)
         } else {
-            // Parts in flight, the part being filled, and the read buffer.
+            // Parts in flight, the part being filled, the read buffer, and
+            // the encoder.
             part.saturating_mul(PARTS_IN_FLIGHT as u64 + 1)
                 .saturating_add(READ_CHUNK as u64)
+                .saturating_add(ENCODER_MEMORY)
         }
     }
 }
@@ -455,7 +595,7 @@ mod tests {
         );
         assert_eq!(
             remote.location("cas/abcd").as_ref(),
-            "team/cache/v1/cas/abcd"
+            "team/cache/v2/cas/abcd"
         );
     }
 

@@ -63,6 +63,14 @@ pub(crate) fn decode_bytes(stored: Vec<u8>) -> io::Result<Vec<u8>> {
     Ok(decoded)
 }
 
+/// The header of a zstd-wrapped blob whose decoded body is `raw_len` bytes.
+pub(crate) fn zstd_blob_header(raw_len: u64) -> Vec<u8> {
+    let mut header = Vec::with_capacity(ZSTD_BLOB_HEADER_LEN);
+    header.extend_from_slice(ZSTD_BLOB_MAGIC);
+    header.extend_from_slice(&raw_len.to_le_bytes());
+    header
+}
+
 pub(crate) fn raw_size_from_header(header: &[u8]) -> Option<u64> {
     header
         .starts_with(ZSTD_BLOB_MAGIC)

@@ -55,17 +55,27 @@ The [object storage provider](/guide/infrastructure/object-storage) needs no
 service-side code. It writes plain objects under the configured prefix:
 
 ```text
-<prefix>/v1/cas/<struo-digest-hex>   exact uncompressed blob bytes
-<prefix>/v1/ac/<action-digest-hex>   native action result as JSON
+<prefix>/v2/cas/<struo-digest-hex>   header, then the blob as one zstd stream
+<prefix>/v2/ac/<action-digest-hex>   native action result as JSON
 ```
+
+A blob object starts with a 26-byte header: the 17 bytes
+`struo.cas.zstd.v1` followed by a NUL byte, then the blob's uncompressed length as
+an unsigned 64-bit little-endian integer. The rest of the object is a zstd
+stream that decodes to exactly that many bytes, with a window of at most
+8 MiB. Struo reads the header with a ranged read to learn a blob's size, and
+decodes the stream as it downloads, so a restore transfers compressed bytes.
+An object without the header is corrupt, not a miss.
 
 The action result JSON is the native record described above. Struo uploads
 every referenced blob before the record, checks that a remote record's blobs
 exist before reusing it, and verifies each downloaded blob's size and BLAKE3
 digest before it enters the local cache. A missing object is the only miss;
 authentication and permission errors are refusals, and other failures after
-retries are outages. `v1` versions the layout, so a later incompatible layout
-uses a new namespace instead of reinterpreting existing objects.
+retries are outages. `v2` versions the layout, so a later incompatible layout
+uses a new namespace instead of reinterpreting existing objects. Struo no
+longer reads the uncompressed `v1` layout; a bucket written by an older
+release starts cold under `v2`.
 Credentials come from the client environment, never from the record or the
 key: the AWS SDK credential chain for S3, including `~/.aws` profiles and SSO
 sessions, and each service's standard environment variables and ambient
