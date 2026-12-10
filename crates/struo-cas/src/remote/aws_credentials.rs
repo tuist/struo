@@ -22,6 +22,7 @@ const REFRESH_MARGIN: Duration = Duration::from_mins(5);
 /// caches them until shortly before they expire.
 pub(super) struct AwsChainCredentials {
     profile: Option<String>,
+    region: Option<String>,
     chain: OnceCell<Box<dyn ProvideCredentials>>,
     cached: Mutex<Option<(Arc<AwsCredential>, Option<SystemTime>)>>,
 }
@@ -36,9 +37,12 @@ impl std::fmt::Debug for AwsChainCredentials {
 
 impl AwsChainCredentials {
     /// Use `profile`, or `AWS_PROFILE` and then `default` when it is `None`.
-    pub(super) fn new(profile: Option<String>) -> Self {
+    /// `region` is where the chain's own service calls, such as STS, go;
+    /// without one the chain resolves it, ending at EC2 instance metadata.
+    pub(super) fn new(profile: Option<String>, region: Option<String>) -> Self {
         Self {
             profile,
+            region,
             chain: OnceCell::new(),
             cached: Mutex::new(None),
         }
@@ -48,6 +52,7 @@ impl AwsChainCredentials {
     pub(super) fn with_provider(provider: impl ProvideCredentials + 'static) -> Self {
         Self {
             profile: None,
+            region: None,
             chain: OnceCell::new_with(Some(Box::new(provider))),
             cached: Mutex::new(None),
         }
@@ -59,6 +64,9 @@ impl AwsChainCredentials {
                 let mut builder = DefaultCredentialsChain::builder();
                 if let Some(profile) = &self.profile {
                     builder = builder.profile_name(profile);
+                }
+                if let Some(region) = &self.region {
+                    builder = builder.region(aws_config::Region::new(region.clone()));
                 }
                 Box::new(builder.build().await) as Box<dyn ProvideCredentials>
             })

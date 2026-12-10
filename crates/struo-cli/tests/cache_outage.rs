@@ -204,3 +204,45 @@ async fn cache_refusals_and_corruption_do_not_execute_actions() {
         }
     }
 }
+
+/// An S3 cache whose configuration names its region never asks EC2 instance
+/// metadata for one. Off EC2 that probe cost about a second of timeouts
+/// before the first cache request of every build.
+#[test]
+fn an_s3_cache_with_a_configured_region_never_probes_instance_metadata() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("struo.toml"),
+        "[infrastructures.shared]\nkind = \"object_store\"\nurl = \"s3://bucket/cache\"\noptions = { endpoint = \"http://127.0.0.1:9\", region = \"us-east-1\", allow_http = \"true\" }\n\n[infrastructure.cache]\nprovider = \"shared\"\n",
+    )
+    .unwrap();
+    let metadata = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    metadata.set_nonblocking(true).unwrap();
+    let output = Command::new(env!("CARGO_BIN_EXE_struo"))
+        .args(["cache", "blob", "exists", &"0".repeat(64)])
+        .current_dir(root.path())
+        .env_clear()
+        .env("PATH", std::env::var_os("PATH").unwrap_or_default())
+        .env("HOME", home.path())
+        .env("XDG_CACHE_HOME", home.path().join("cache"))
+        .env("XDG_STATE_HOME", home.path().join("state"))
+        .env("XDG_CONFIG_HOME", home.path().join("config"))
+        .env("AWS_ACCESS_KEY_ID", "id")
+        .env("AWS_SECRET_ACCESS_KEY", "secret")
+        .env(
+            "AWS_EC2_METADATA_SERVICE_ENDPOINT",
+            format!("http://{}", metadata.local_addr().unwrap()),
+        )
+        .output()
+        .unwrap();
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("s3"),
+        "the cache request was not attempted: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert!(
+        metadata.accept().is_err(),
+        "struo asked instance metadata for a region"
+    );
+}

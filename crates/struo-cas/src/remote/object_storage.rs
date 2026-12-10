@@ -511,23 +511,34 @@ fn s3_store(url: &str, options: &BTreeMap<String, String>) -> Result<object_stor
             ));
         }
     } else {
-        let region_configured = [
+        let option_region = [
             "region",
             "aws_region",
             "default_region",
             "aws_default_region",
         ]
         .iter()
-        .any(|key| options.contains_key(*key))
-            || ["AWS_REGION", "AWS_DEFAULT_REGION"]
-                .iter()
-                .any(|name| std::env::var_os(name).is_some_and(|value| !value.is_empty()));
-        if !region_configured {
-            if let Some(region) = aws_credentials::profile_region(profile.as_deref()) {
+        .find_map(|key| options.get(*key).filter(|value| !value.is_empty()))
+        .cloned();
+        let environment_region = ["AWS_REGION", "AWS_DEFAULT_REGION"]
+            .iter()
+            .find_map(|name| std::env::var(name).ok().filter(|value| !value.is_empty()));
+        let profile_region = environment_region
+            .is_none()
+            .then(|| aws_credentials::profile_region(profile.as_deref()))
+            .flatten();
+        if option_region.is_none() {
+            if let Some(region) = &profile_region {
                 builder = builder.with_region(region);
             }
         }
-        builder = builder.with_credentials(Arc::new(AwsChainCredentials::new(profile)));
+        // The region the SDK's own chain would find without asking EC2
+        // instance metadata, then the store's. Left unset, the chain probes
+        // instance metadata, which off EC2 costs about a second of timeouts
+        // before the first request.
+        let chain_region = environment_region.or(profile_region).or(option_region);
+        builder =
+            builder.with_credentials(Arc::new(AwsChainCredentials::new(profile, chain_region)));
     }
     configure(
         builder,
