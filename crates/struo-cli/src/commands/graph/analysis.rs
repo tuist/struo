@@ -1538,10 +1538,13 @@ async fn intermediate_outputs_cached(
 /// concurrently, bounded by how many actions may run at once.
 async fn materialize_cached_outputs(outcome: &BuildOutcome, repair: Repair<'_>) -> Result<()> {
     if outcome.cache_keys.is_empty() {
-        // Actionless workspace roots select their dependency outputs.
+        // Actionless workspace roots select their dependency outputs. Inputs
+        // already on disk are skipped, as action inputs are: a producer still
+        // running holds their locks until it exits.
         let results = outcome
             .available_inputs
             .iter()
+            .filter(|(_, input)| !input.materialized)
             .map(|(path, input)| ActionResult {
                 exit_code: 0,
                 stdout: None,

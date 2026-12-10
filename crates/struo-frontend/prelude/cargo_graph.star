@@ -115,8 +115,12 @@ cargo_graph_definitions = target_kind(
     impl = _cargo_graph_definitions_impl,
 )
 
+# A boundary only demands its crate. Releasing it at the crate's `.rmeta` lets a
+# workspace crate start compiling there, as Cargo pipelines it; a consumer that
+# needs the full output still waits on its own inputs.
 cargo_compile_unit = target_kind(
     docs = "Manifest-ready selected Cargo compile unit, demanded independently of its consumer definition.",
+    accepts_ready_dependencies = True,
     deps = [dep("deps", ["rust_crate", "rust_proc_macro"], "The exact selected compile unit.")],
     providers = ["cargo_compile_unit"],
     capabilities = [capability("build", [])],

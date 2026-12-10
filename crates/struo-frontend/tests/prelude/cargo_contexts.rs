@@ -715,3 +715,17 @@ result = _json_encode({{"status": answer["status"], "features": sorted(_unique([
         }
     }
 }
+
+// Workspace crates demand each selected registry crate through a
+// `cargo_compile_unit` boundary. If the boundary waited for the crate's full
+// output, every workspace crate would start only after its dependencies'
+// codegen, where Cargo starts it at their `.rmeta`.
+#[test]
+fn cargo_compile_unit_boundaries_release_at_early_outputs() {
+    let answer = eval_prelude_source_to_repr(format!(
+        "{prelude}\nresult = _json_encode(cargo_compile_unit[\"accepts_ready_dependencies\"])\n",
+        prelude = all_prelude_source()
+    ))
+    .unwrap();
+    assert_eq!(answer, "true");
+}

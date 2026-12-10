@@ -97,6 +97,18 @@ producer = target_kind(attrs = [attr("mode", "string", required = True), attr("p
 consumer = target_kind(accepts_ready_dependencies = True, deps = [dep("deps", ["artifact"])], providers = ["leaf"], capabilities = [capability("build", ["default"])], impl = _consumer)
 link = target_kind(accepts_ready_dependencies = True, deps = [dep("deps", ["artifact"])], providers = ["leaf"], capabilities = [capability("build", ["default"])], impl = _link)
 ordinary = target_kind(deps = [dep("deps", ["artifact"])], providers = ["leaf"], capabilities = [capability("build", ["default"])], impl = _ordinary)
+gate = target_kind(accepts_ready_dependencies = True, deps = [dep("deps", ["artifact"])], providers = ["gate"], capabilities = [capability("build", ["default"])], impl = lambda ctx: {})
+
+def _gated(ctx):
+    dep = [dep for dep in ctx["deps"] if "metadata" in dep][0]
+    run_action(
+        argv = ["/bin/sh", "-c", "set -eu; test \"$(cat artifacts/metadata)\" = metadata; if [ -f producer-finished ]; then printf complete; else printf overlap; fi > consumer-mode"],
+        inputs = [dep["metadata"], dep["inherited"]],
+        outputs = ["consumer-mode"],
+    )
+    return {}
+
+gated = target_kind(accepts_ready_dependencies = True, deps = [dep("deps", ["artifact", "gate"])], providers = ["leaf"], capabilities = [capability("build", ["default"])], impl = _gated)
 root = target_kind(deps = [dep("deps", ["leaf", "deferring"])], capabilities = [capability("build", ["default"])], impl = lambda ctx: {})
 
 def _deferring(ctx):
@@ -124,6 +136,10 @@ impl Workspace {
     }
 
     fn with_options(mode: &str, private: bool, deferred: bool) -> Self {
+        Self::with_gate(mode, private, deferred, false)
+    }
+
+    fn with_gate(mode: &str, private: bool, deferred: bool, gated: bool) -> Self {
         let root = tempfile::tempdir().unwrap();
         std::fs::create_dir(root.path().join("modules")).unwrap();
         std::fs::write(root.path().join("modules/kinds.star"), MODULE).unwrap();
@@ -146,7 +162,11 @@ mode = "{mode}"
 private = {private}
 [[target]]
 name = "consumer"
-kind = "consumer"
+kind = "{consumer}"
+deps = ["producer"{gate}]
+[[target]]
+name = "gate"
+kind = "gate"
 deps = ["producer"]
 [[target]]
 name = "link"
@@ -170,6 +190,8 @@ kind = "deferring"
                     ""
                 },
                 deferring = if deferred { ", \"deferring\"" } else { "" },
+                consumer = if gated { "gated" } else { "consumer" },
+                gate = if gated { ", \"gate\"" } else { "" },
             ),
         )
         .unwrap();
@@ -245,6 +267,16 @@ fn a_graph_with_deferred_targets_still_releases_metadata_early() {
         assert_eq!(workspace.read("consumer-mode"), "overlap");
         assert_eq!(workspace.read("linked"), "linked");
     }
+}
+
+// A consumer that also waits on an actionless gate over the same producer,
+// such as a build-graph demand boundary, still starts at the early output.
+#[test]
+fn an_actionless_gate_passes_early_outputs_through() {
+    let workspace = Workspace::with_gate("overlap", false, true, true);
+    success(&workspace.build(&[]));
+    assert_eq!(workspace.read("consumer-mode"), "overlap");
+    assert_eq!(workspace.read("linked"), "linked");
 }
 
 #[test]
