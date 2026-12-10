@@ -16,6 +16,7 @@ pub(super) fn with_output_lock<T>(
     };
     let file = workspace.open_or_create_file(path).map_err(error)?;
     let mut lock = fd_lock::RwLock::new(file);
+    let _gate = crate::outputs::output_restore_gate();
     let started = Instant::now();
     loop {
         check()?;

@@ -173,11 +173,24 @@ async fn restore_scoped(
     })
 }
 
+/// Serializes this process's holders of the output restore lock.
+///
+/// The file lock only excludes other processes well: a holder in this
+/// process can only be waited for by polling it. Queueing here first hands
+/// the lock over as soon as it is released, so only contention with other
+/// processes polls.
+pub(crate) fn output_restore_gate() -> std::sync::MutexGuard<'static, ()> {
+    static GATE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    GATE.lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 pub(crate) fn with_output_lock<T>(
     workspace_root: &Path,
     operation: impl FnOnce() -> Result<T>,
 ) -> Result<T> {
     let mut lock = output_restore_lock(workspace_root)?;
+    let _gate = output_restore_gate();
     let started = std::time::Instant::now();
     loop {
         match lock.try_write() {
@@ -888,6 +901,46 @@ mod tests {
         let cas_root = tmp.path().join("cas");
         std::fs::create_dir(&workspace).unwrap();
         (tmp, workspace, CacheProvider::Local(Cas::open(cas_root)))
+    }
+
+    /// A restore waiting on another restore in the same process takes the
+    /// output lock as soon as it is released. Polling for it took up to
+    /// 20 ms per handover.
+    #[test]
+    fn output_restores_in_one_process_hand_over_without_polling() {
+        use std::sync::mpsc;
+        use std::time::{Duration, Instant};
+        let workspace = TempDir::new().unwrap();
+        let workspace = workspace.path();
+        let rounds = 10;
+        let (holding, wait) = mpsc::channel();
+        let (taken, next) = mpsc::channel();
+        let started = Instant::now();
+        std::thread::scope(|scope| {
+            scope.spawn(move || {
+                for _ in 0..rounds {
+                    with_output_lock(workspace, || {
+                        holding.send(()).unwrap();
+                        std::thread::sleep(Duration::from_millis(2));
+                        Ok(())
+                    })
+                    .unwrap();
+                    next.recv().unwrap();
+                }
+            });
+            scope.spawn(move || {
+                for _ in 0..rounds {
+                    wait.recv().unwrap();
+                    with_output_lock(workspace, || Ok(())).unwrap();
+                    taken.send(()).unwrap();
+                }
+            });
+        });
+        assert!(
+            started.elapsed() < Duration::from_millis(100),
+            "{rounds} handovers took {:?}",
+            started.elapsed()
+        );
     }
 
     #[tokio::test]
