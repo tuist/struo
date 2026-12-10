@@ -66,25 +66,32 @@ pub(super) async fn build_target(
 ) -> Result<CapabilityRunRecord> {
     build_target_deferring(workspace, cache, target, session, sandbox)
         .await
-        .map(|(record, _)| record)
+        .map(|(record, _, _)| record)
 }
 
 /// Build a target, also answering which of its outputs the build left in the
-/// cache rather than on disk.
+/// cache rather than on disk, and which dependency outputs a target without
+/// actions of its own restored to disk instead.
 pub(super) async fn build_target_deferring(
     workspace: &Path,
     cache: &CacheProvider,
     target: &GraphTarget,
     session: &analysis::BuildSession,
     sandbox: SandboxMode,
-) -> Result<(CapabilityRunRecord, BTreeSet<String>)> {
+) -> Result<(CapabilityRunRecord, BTreeSet<String>, Vec<String>)> {
     let capability = ensure_capability(target, "build")?;
     if let Some(outcome) = session.build_with_analysis(target).await? {
-        Ok(build_outcome_record(target, capability, outcome))
+        let selected = if outcome.cache_keys.is_empty() {
+            outcome.available_inputs.keys().cloned().collect()
+        } else {
+            Vec::new()
+        };
+        let (record, deferred) = build_outcome_record(target, capability, outcome);
+        Ok((record, deferred, selected))
     } else {
         run_target_capability(workspace, cache, target, "build", sandbox, session)
             .await
-            .map(|record| (record, BTreeSet::new()))
+            .map(|record| (record, BTreeSet::new(), Vec::new()))
     }
 }
 

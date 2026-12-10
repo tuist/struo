@@ -54,6 +54,11 @@ pub(super) struct BuildReceipt {
     /// later actions of the same target read them.
     #[serde(default)]
     deferred: BTreeSet<String>,
+    /// Dependency outputs a target without actions of its own restored to
+    /// disk, such as a workspace aggregate. A hit requires them as it
+    /// requires declared outputs.
+    #[serde(default)]
+    selected: Vec<String>,
     /// Cache keys of the actions behind the build, so a hit can count them as
     /// used and the cache does not evict work every invocation relies on.
     #[serde(default)]
@@ -75,6 +80,7 @@ pub(super) struct Observations<'a> {
     pub source_digests: &'a BTreeMap<String, Digest>,
     pub produced: &'a BTreeMap<String, Digest>,
     pub deferred: &'a BTreeSet<String>,
+    pub selected: &'a [String],
     pub actions: Vec<Digest>,
 }
 
@@ -125,7 +131,7 @@ pub(super) async fn load(
         Some("host path")
     } else if receipt.executable_fingerprint != executable_fingerprint()? {
         Some("executable")
-    } else if receipt.record.outputs.is_empty() {
+    } else if receipt.record.outputs.is_empty() && receipt.selected.is_empty() {
         Some("no declared outputs")
     } else if !outputs_present(workspace, &receipt) {
         Some("output")
@@ -264,6 +270,7 @@ pub(super) async fn store(
         source_digests: observations.source_digests.clone(),
         produced: observations.produced.clone(),
         deferred: observations.deferred.clone(),
+        selected: observations.selected.to_vec(),
         actions: observations.actions,
         // The build that writes the receipt just looked its actions up.
         actions_marked_unix_ms: unix_ms(SystemTime::now()),
@@ -366,6 +373,7 @@ fn outputs_present(workspace: &Path, receipt: &BuildReceipt) -> bool {
         .outputs
         .iter()
         .filter(|output| !receipt.deferred.contains(*output))
+        .chain(&receipt.selected)
         .all(|output| workspace.join(output).symlink_metadata().is_ok())
 }
 
@@ -637,6 +645,7 @@ mod tests {
                         source_digests: &source_digests,
                         produced: &BTreeMap::new(),
                         deferred: &deferred,
+                        selected: &[],
                         actions: Vec::new(),
                     },
                     &record,
@@ -723,6 +732,7 @@ mod tests {
                         source_digests: &BTreeMap::new(),
                         produced: &BTreeMap::new(),
                         deferred: &BTreeSet::new(),
+                        selected: &[],
                         actions: Vec::new(),
                     },
                     &record(),
@@ -802,6 +812,7 @@ mod tests {
                 source_digests: &source_digests,
                 produced: &BTreeMap::new(),
                 deferred: &BTreeSet::new(),
+                selected: &[],
                 actions: Vec::new(),
             },
             &record(),
@@ -914,6 +925,7 @@ mod tests {
                 source_digests: &source_digests,
                 produced: &BTreeMap::new(),
                 deferred: &BTreeSet::new(),
+                selected: &[],
                 actions: Vec::new(),
             },
             &record(),
@@ -982,6 +994,7 @@ mod tests {
                 source_digests: &source_digests,
                 produced: &BTreeMap::new(),
                 deferred: &BTreeSet::new(),
+                selected: &[],
                 actions: Vec::new(),
             },
             &empty_output_record,
@@ -1006,6 +1019,67 @@ mod tests {
         )
         .await
         .is_none());
+    }
+
+    /// A target without actions of its own, such as a workspace aggregate,
+    /// reuses its receipt while the dependency outputs it restored are on
+    /// disk, and validates again once one is gone.
+    #[tokio::test]
+    async fn receipt_of_an_aggregate_requires_its_selected_dependency_outputs() {
+        let temporary = TempDir::new().unwrap();
+        let snapshot = snapshot(3, 5);
+        let environment = BTreeMap::new();
+        let no_host_paths = BTreeSet::new();
+        let source_digests = BTreeMap::new();
+        let selected = vec![".struo/out/lib/liblib.rlib".to_string()];
+        let output = temporary.path().join(&selected[0]);
+        std::fs::create_dir_all(output.parent().unwrap()).unwrap();
+        std::fs::write(&output, b"rlib").unwrap();
+        let mut aggregate = record();
+        aggregate.outputs.clear();
+        store(
+            temporary.path(),
+            "app",
+            SandboxMode::Off,
+            TEST_CONFIGURATION_PATH_SUFFIX,
+            test_configuration_digest(),
+            &snapshot,
+            Observations {
+                environment: &environment,
+                host_paths: &no_host_paths,
+                host_answers: Some(&ReceiptHostObservations::default()),
+                source_digests: &source_digests,
+                produced: &BTreeMap::new(),
+                deferred: &BTreeSet::new(),
+                selected: &selected,
+                actions: Vec::new(),
+            },
+            &aggregate,
+        )
+        .await;
+        let cache = CacheProvider::open_local(temporary.path().join("cas"));
+        let load_receipt = || async {
+            let receipt = read(
+                temporary.path(),
+                "app",
+                SandboxMode::Off,
+                TEST_CONFIGURATION_PATH_SUFFIX,
+            )
+            .await;
+            load(
+                &cache,
+                temporary.path(),
+                "app",
+                SandboxMode::Off,
+                TEST_CONFIGURATION_PATH_SUFFIX,
+                Some(&snapshot),
+                receipt,
+            )
+            .await
+        };
+        assert!(load_receipt().await.is_some());
+        std::fs::remove_file(&output).unwrap();
+        assert!(load_receipt().await.is_none());
     }
 
     /// A hit counts the build's actions as used so the cache keeps them,
@@ -1065,6 +1139,7 @@ mod tests {
                 source_digests: &source_digests,
                 produced: &BTreeMap::new(),
                 deferred: &BTreeSet::new(),
+                selected: &[],
                 actions: vec![action],
             },
             &record(),
@@ -1158,6 +1233,7 @@ mod tests {
                 source_digests: &source_digests,
                 produced: &BTreeMap::new(),
                 deferred: &BTreeSet::new(),
+                selected: &[],
                 actions: Vec::new(),
             },
             &record(),

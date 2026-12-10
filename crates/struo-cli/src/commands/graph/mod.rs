@@ -339,7 +339,7 @@ pub async fn build(
         }
     };
     let target = target.as_ref();
-    let (record, deferred) =
+    let (record, deferred, selected) =
         match build_target_deferring(workspace, cache, target, &session, sandbox).await {
             Ok(built) => built,
             Err(error) => {
@@ -420,7 +420,14 @@ pub async fn build(
             let host_paths = session.observed_host_paths();
             let source_digests =
                 session.observed_source_digests(final_snapshot.source_changes.as_deref());
-            let produced = session.recorded_output_digests(&record.outputs);
+            let produced = session.recorded_output_digests(
+                &record
+                    .outputs
+                    .iter()
+                    .chain(&selected)
+                    .cloned()
+                    .collect::<Vec<_>>(),
+            );
             build_receipt::store(
                 workspace,
                 target_id,
@@ -435,6 +442,7 @@ pub async fn build(
                     source_digests: &source_digests,
                     produced: &produced,
                     deferred: &deferred,
+                    selected: &selected,
                     actions: session.used_action_digests(),
                 },
                 &record,

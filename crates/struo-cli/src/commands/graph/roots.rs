@@ -231,6 +231,7 @@ async fn build_roots_on(
                                 source_digests: &source_digests,
                                 produced: &produced,
                                 deferred,
+                                selected: &[],
                                 actions: actions.clone(),
                             },
                             record,
