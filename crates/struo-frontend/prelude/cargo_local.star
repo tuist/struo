@@ -87,7 +87,10 @@ def _cargo_local_packages(ctx, manifest, external = False):
     documents = {}
     document = _cargo_local_document(ctx, manifest, documents)
     root, document = _cargo_local_workspace(ctx, root, document, documents)
-    if document.get("patch") or document.get("replace"):
+    if document.get("replace"):
+        return None
+    patches = _cargo_local_patches(document.get("patch") or {}, root, configuration)
+    if patches == None:
         return None
     workspace = document.get("workspace") or {}
     owner_root = _cargo_owner_relative_path(ctx, root)
@@ -112,7 +115,7 @@ def _cargo_local_packages(ctx, manifest, external = False):
             excluded[directory.rstrip("/")] = True
     for path in glob(patterns, exclude = excludes, workspace_relative = workspace_relative):
         members[_parent_dir(_cargo_local_canonical_path(_workspace_absolute(path)))] = True
-    pending = sorted(members)
+    pending = sorted(members) + sorted(patches)
     seen = {}
     packages = []
     for _ in range(10000):
@@ -136,7 +139,8 @@ def _cargo_local_packages(ctx, manifest, external = False):
             continue
         seen[path] = True
         doc = _cargo_local_document(ctx, path + "/Cargo.toml", documents)
-        if doc.get("patch") or doc.get("replace"):
+        # Like Cargo, only the workspace root's `[patch]` applies.
+        if doc.get("replace"):
             return None
         registries = {name: value["index"] for name, value in (_cargo_config_document(ctx).get("registries") or {}).items() if value.get("index")}
         package_root, package_workspace = _cargo_local_workspace(ctx, path, doc, documents)
@@ -160,8 +164,33 @@ def _cargo_local_packages(ctx, manifest, external = False):
                 members[source] = True
             dependencies.append(dict(dependency, source = "path+" + source))
             pending.append(source)
-        packages.append(dict(package, source = "path+" + path, workspace_member = path in members, dependencies = dependencies, targets = targets, proc_macro = any(["proc-macro" in target["kind"] for target in targets])))
+        patched = patches.get(path) or {}
+        for name in patched:
+            if name != package["name"]:
+                _diagnostic_fail("cargo.patch", "manifest", "Cargo patch `" + name + "` points at package `" + package["name"] + "`", "Name the patch after the package at its path, or set `package = \"" + package["name"] + "\"`.")
+        packages.append(dict(package, source = "path+" + path, workspace_member = path in members, dependencies = dependencies, targets = targets, proc_macro = any(["proc-macro" in target["kind"] for target in targets]), patch_sources = sorted(_unique([source for sources in patched.values() for source in sources]))))
     fail("Cargo local manifest discovery exceeded 10000 packages")
+
+# The root manifest's `[patch.<registry>]` path entries, keyed by canonical
+# package directory, then package name, then the registry sources they patch.
+# Git and URL-keyed patches return None, so callers keep the existing
+# unsupported-resolution failure.
+def _cargo_local_patches(table, root, configuration):
+    registries = configuration.get("registries") or {}
+    patches = {}
+    for key, entries in table.items():
+        if key == "crates-io":
+            source = _CARGO_CRATES_IO_SOURCES[0]
+        elif (registries.get(key) or {}).get("index"):
+            source = _cargo_registry_source(registries[key]["index"])
+        else:
+            return None
+        for alias, spec in entries.items():
+            if type(spec) != "dict" or spec.get("path") == None or "git" in spec:
+                return None
+            path = _cargo_local_canonical_path(_cargo_manifest_path(root, spec["path"]))
+            patches.setdefault(path, {}).setdefault(spec.get("package", alias), []).append(source)
+    return patches
 
 def _cargo_local_platform(rustc, triple):
     cfg = {}

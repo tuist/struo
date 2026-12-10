@@ -168,6 +168,37 @@ fn rust_local_state_survives_source_and_dependency_content_edits_but_not_configu
 }
 
 #[test]
+fn rust_local_state_covers_optimized_development_profiles() {
+    // Cargo keeps incremental state for a dev profile at any opt-level, as
+    // in workspaces that set `[profile.dev] opt-level = 3`.
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
+    for (key, flags) in [
+        (
+            "_cargo_profile_flags",
+            vec!["-Copt-level=3", "-Cdebuginfo=2"],
+        ),
+        ("rustc_flags", vec!["-O"]),
+    ] {
+        let mut attrs =
+            serde_json::json!({"crate_root": "lib.rs", "target": "wasm32-unknown-unknown"});
+        attrs[key] = serde_json::json!(flags);
+        let action = compile(workspace.path(), true, attrs, "rlib").unwrap();
+        let state = action
+            .local_state
+            .as_ref()
+            .unwrap_or_else(|| panic!("{flags:?}"));
+        assert!(
+            action
+                .argv
+                .iter()
+                .any(|arg| arg == &format!("incremental={}", state.path)),
+            "{flags:?}"
+        );
+    }
+}
+
+#[test]
 fn rust_local_state_excludes_unsupported_variants() {
     let workspace = TempDir::new().unwrap();
     std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
@@ -182,7 +213,6 @@ fn rust_local_state_excludes_unsupported_variants() {
         );
     }
     for flags in [
-        vec!["-O"],
         vec!["-Clto=thin"],
         vec!["--codegen", "lto"],
         vec!["-C=lto=fat"],

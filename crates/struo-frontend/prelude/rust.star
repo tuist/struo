@@ -2037,7 +2037,9 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
         return None
     if "release" in _configuration_tokens(ctx, []):
         return None
-    if _rust_codegen_flag(flags, "opt-level") not in ("", "0") or _rust_codegen_flag(flags, "lto") not in ("", "off", "no", "false", "n", "0"):
+    # Cargo keeps incremental state for a development profile at any
+    # optimization level; only LTO makes it ineligible.
+    if _rust_codegen_flag(flags, "lto") not in ("", "off", "no", "false", "n", "0"):
         return None
     if any([flag.startswith("-Z") for flag in flags]):
         return None
@@ -3387,18 +3389,17 @@ _CARGO_DEBUGINFO = {
 }
 
 # The rustc flags Cargo passes for a profile. An opt-level or debug assertion
-# setting equal to rustc's own default emits nothing; an explicit `debug`
-# always emits `-Cdebuginfo`, so build scripts see the matching `DEBUG`.
+# setting equal to rustc's own default emits nothing. `debug` always emits
+# `-Cdebuginfo`, defaulting to the dev profile's full debug info, so build
+# scripts see the matching `DEBUG`.
 def _cargo_profile_rustc_flags(settings):
     flags = []
     opt_level = str(settings.get("opt-level", 0))
     if opt_level != "0":
         flags.append("-Copt-level=" + opt_level)
-    debug = settings.get("debug")
-    if debug != None:
-        key = str(debug).lower() if type(debug) == type(True) else str(debug)
-        debuginfo = _CARGO_DEBUGINFO.get(key, key)
-        flags.append("-Cdebuginfo=" + debuginfo)
+    debug = settings.get("debug", True)
+    key = str(debug).lower() if type(debug) == type(True) else str(debug)
+    flags.append("-Cdebuginfo=" + _CARGO_DEBUGINFO.get(key, key))
     debug_assertions = settings.get("debug-assertions", True)
     if debug_assertions != (opt_level == "0"):
         flags.append("-Cdebug-assertions=" + ("on" if debug_assertions else "off"))
@@ -3873,8 +3874,14 @@ def _cargo_host_dependency_ids(packages, nodes, host_nodes = None, workspace_mem
             continue
         if _cargo_package_is_proc_macro(package):
             stack.append(package_id)
+        node = nodes.get(package_id) or {}
+        # A package compiled only for the host, such as a proc macro's
+        # dev-dependency, links its dependencies' host variants.
+        if node.get("_graph_host_only", False):
+            for dep in (host_nodes.get(package_id) or node).get("deps") or []:
+                if _cargo_dep_is_runtime(dep) and package_by_id.get(dep.get("pkg")) != None:
+                    stack.append(dep.get("pkg"))
         if _cargo_build_script_target(package) != None:
-            node = nodes.get(package_id) or {}
             for dep in node.get("deps") or []:
                 if _cargo_dep_is_build(dep):
                     dep_id = dep.get("pkg")
@@ -4091,7 +4098,7 @@ def _cargo_metadata_dep_refs(node, id_to_target_name, include_runtime, include_b
         target_name = id_to_target_name.get(dep_id)
         if target_name == None:
             if fail_missing:
-                fail("Cargo metadata dependency `" + (dep.get("name") or dep_id or "unknown") + "` has no generated target")
+                fail("Cargo metadata dependency `" + (dep.get("name") or dep_id or "unknown") + "` of `" + (node.get("id") or "unknown") + "` has no generated target")
             continue
         deps.append("./" + target_name)
         local_name = dep.get("name")

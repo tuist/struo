@@ -715,9 +715,14 @@ requests.
 
 ## Limitations
 
-- Graph resolution does not implement manifest `[patch]` or `[replace]`
-  overrides. Import a provenance-bound metadata snapshot for these projects;
-  Struo never invokes Cargo to substitute a native graph automatically.
+- Graph resolution applies `path` entries of the workspace root's
+  `[patch.crates-io]` and `[patch.<registry>]` tables, as Cargo does: a
+  patched package replaces the registry release wherever its version matches
+  the requirement, including in dependencies of registry packages. Git and
+  URL-keyed patches, `[replace]`, and lockfile proposals for patched
+  workspaces are not implemented. Import a provenance-bound metadata snapshot
+  for these projects; Struo never invokes Cargo to substitute a native graph
+  automatically.
 - Dependency declarations with `artifact`, including inherited workspace
   declarations and combinations with `lib` or `target`, fail with
   `cargo.artifact_dependency`. Artifact compilation units are not approximated
@@ -739,8 +744,6 @@ requests.
   profiles, `panic`, and `lto` settings are not applied. As in Cargo,
   objects leave out LLVM bitcode unless the profile enables `lto`, which keeps
   build outputs and the cache roughly half the size.
-- A `debug` setting is applied only when a profile names it. Without one,
-  crates compile without debug info, while Cargo's `dev` profile includes it.
 - Build scripts themselves compile without profile settings, so
   `build-override` reaches procedural macros and host crates but not the
   build script binaries.
@@ -762,8 +765,9 @@ existing stateless compiler command. Enabling the feature adds rustc's
 `-C incremental` option to eligible compile actions before response-file
 generation.
 
-The initial subset includes workspace `rlib` and binary compilation at
-optimization level zero, without LTO or a `release` configuration token.
+The initial subset includes workspace `rlib` and binary compilation at any
+optimization level, as Cargo's development profile does, without LTO or a
+`release` configuration token.
 Downloaded or materialized dependency sources, test compilation, proc macros,
 other crate types, coverage and unstable `-Z` options stay stateless. Eligible
 crates can consume proc-macro dependencies and build-script directives. Struo

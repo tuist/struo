@@ -500,7 +500,8 @@ def _cargo_graph_resolver(ctx, publish = False):
     if _rust_attr(ctx, "metadata_file", "") or _rust_attr(ctx, "vendor_dir", ""):
         return None
     local = _cargo_local_packages(ctx, _package_relative(ctx, _rust_attr(ctx, "manifest", "Cargo.toml")), external = True)
-    if local == None:
+    # Builds apply `[patch]`; lockfile proposals cannot record it yet.
+    if local == None or (publish and local["document"].get("patch")):
         fail("Cargo graph patch/replace resolution is not implemented; native resolution will not be invoked")
     packages = local["packages"]
     if not publish and not any([dependency.get("source") and not dependency["source"].startswith("path+") for package in packages for dependency in package["dependencies"] if dependency.get("kind") != "dev" or package["workspace_member"]]):

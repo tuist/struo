@@ -29,6 +29,8 @@ def _cargo_solver_source_cost(source, charged_paths):
     return len(source)
 
 def _cargo_solver_version_matches(request, package, budget):
+    if request.get("any_version", False):
+        return True
     if not _cargo_solver_spend(budget, max(1, len(request["comparators"])) * (len(package["version"]) + len(request.get("req", "*")))):
         return False
     return _cargo_version_matches(request["comparators"], package["parsed"])
@@ -165,6 +167,10 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
         pins[identity] = True
     indexed = {}
     identities = {}
+    patched = {}
+    for package in packages:
+        for source in package.get("patch_sources") or []:
+            patched.setdefault((package["name"], source), []).append(package["source"])
     for package in packages:
         identity = _cargo_solver_identity(package)
         if not _cargo_solver_spend(budget, len(identity[0]) + len(identity[1]) + _cargo_solver_source_cost(identity[2], charged_paths) + len(package.get("links") or "") + len(package.get("dependencies", []))):
@@ -232,17 +238,27 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
             continue
         request = state["pending"].pop()
         last_request = request[2]
-        if metadata_available != None and not last_request["source"].startswith("path+") and (last_request["name"], last_request["source"]) not in metadata_available and (None, last_request["source"]) not in metadata_available:
-            missing = {"name": last_request["name"], "source": last_request["source"]}
-            if not last_request["source"].startswith(("registry+", "sparse+")):
-                return _cargo_solver_metadata_request(state) if state["metadata"] else {"status": "needs_metadata", "request": missing, "requests": [missing]}
-            if not _cargo_solver_spend(budget, 1 + len(missing["name"]) + len(missing["source"])):
-                return _cargo_solver_failure("limit", last_request, "Cargo metadata discovery exhausted its work budget")
-            state["metadata"].setdefault((missing["name"], missing["source"]), missing)
-            continue
-        candidates = _cargo_solver_candidates(last_request, request[0], indexed, state, locks, budget)
-        if candidates == None:
-            return _cargo_solver_failure("limit", last_request, "Cargo version selection exhausted max_work=" + str(max_work))
+        # As in Cargo, a `[patch]` package whose version matches the request
+        # replaces the patched source's candidates; otherwise the patched
+        # source answers as usual.
+        candidates = []
+        for source in patched.get((last_request["name"], last_request["source"])) or []:
+            found = _cargo_solver_candidates(dict(last_request, source = source), request[0], indexed, state, locks, budget)
+            if found == None:
+                return _cargo_solver_failure("limit", last_request, "Cargo version selection exhausted max_work=" + str(max_work))
+            candidates.extend(found)
+        if not candidates:
+            if metadata_available != None and not last_request["source"].startswith("path+") and (last_request["name"], last_request["source"]) not in metadata_available and (None, last_request["source"]) not in metadata_available:
+                missing = {"name": last_request["name"], "source": last_request["source"]}
+                if not last_request["source"].startswith(("registry+", "sparse+")):
+                    return _cargo_solver_metadata_request(state) if state["metadata"] else {"status": "needs_metadata", "request": missing, "requests": [missing]}
+                if not _cargo_solver_spend(budget, 1 + len(missing["name"]) + len(missing["source"])):
+                    return _cargo_solver_failure("limit", last_request, "Cargo metadata discovery exhausted its work budget")
+                state["metadata"].setdefault((missing["name"], missing["source"]), missing)
+                continue
+            candidates = _cargo_solver_candidates(last_request, request[0], indexed, state, locks, budget)
+            if candidates == None:
+                return _cargo_solver_failure("limit", last_request, "Cargo version selection exhausted max_work=" + str(max_work))
         key = (request[0], request[1])
         if key in bindings:
             candidates = [p for p in candidates if p["identity"] == bindings[key]]

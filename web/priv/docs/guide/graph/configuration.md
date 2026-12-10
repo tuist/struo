@@ -97,8 +97,9 @@ max_size = "2GiB"
 ```
 
 Choose a positive disk budget. The default remains stateless compilation.
-The initial Rust subset covers non-LTO, unoptimized development workspace
-libraries and binaries, with exclusions for tests and compiler plugins.
+The initial Rust subset covers non-LTO development workspace libraries and
+binaries at any optimization level, with exclusions for tests and compiler
+plugins.
 Build-script directives contribute to state compatibility. Stateful results
 and their dependents stay local to the workspace;
 pure dependencies keep normal shared caching. Unsupported executor or sandbox

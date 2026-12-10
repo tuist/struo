@@ -11912,6 +11912,57 @@ result = repr([names(False), names(True)])
 }
 
 #[test]
+fn prelude_cargo_host_only_package_links_host_variants_of_its_dependencies() {
+    // A package only the host compiles, such as a proc macro's
+    // dev-dependency, links its dependencies' host variants.
+    let prelude = all_prelude_source();
+    let source = format!(
+        r#"{prelude}
+def package(name):
+    return {{
+        "id": "registry+https://registry.example/index#" + name + "@1.0.0",
+        "name": name,
+        "version": "1.0.0",
+        "source": "registry+https://registry.example/index",
+        "manifest_path": "/workspace/vendor/" + name + "/Cargo.toml",
+        "targets": [{{
+            "name": name,
+            "kind": ["lib"],
+            "crate_types": ["lib"],
+            "src_path": "/workspace/vendor/" + name + "/src/lib.rs",
+            "edition": "2021",
+        }}],
+    }}
+owner = package("owner")
+helper = package("helper")
+metadata = {{
+    "packages": [owner, helper],
+    "resolve": {{"nodes": [
+        {{
+            "id": owner["id"],
+            "features": [],
+            "_graph_host_only": True,
+            "deps": [{{"name": "helper", "pkg": helper["id"], "dep_kinds": [{{"kind": None}}]}}],
+        }},
+        {{"id": helper["id"], "features": [], "deps": []}},
+    ]}},
+}}
+resolution = _cargo_metadata_resolution({{
+    "label": {{"package": "", "name": "deps", "id": "deps"}},
+    "attrs": {{"vendor_dir": "vendor", "split_host_variants": True}},
+}}, metadata)
+owner_spec = [spec for spec in resolution["specs"] if spec["name"] == "owner-1.0.0"][0]
+result = repr([sorted([spec["name"] for spec in resolution["specs"]]), owner_spec["deps"]])
+"#
+    );
+
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[["helper-1.0.0", "helper-1.0.0-host", "owner-1.0.0"], ["./helper-1.0.0-host"]]"#
+    );
+}
+
+#[test]
 fn prelude_cargo_metadata_rejects_missing_generated_dependencies() {
     let prelude = all_prelude_source();
     let error = eval_prelude_function_in(

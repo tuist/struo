@@ -24,6 +24,7 @@ def _cargo_selection_packages(packages, budget):
                 "name": dependency["name"],
                 "source": dependency["source"],
                 "req": dependency.get("req", "*"),
+                "any_version": dependency.get("any_version", False),
                 "alias": alias,
                 "rename": dependency.get("rename"),
                 "features": dependency.get("features") or [],

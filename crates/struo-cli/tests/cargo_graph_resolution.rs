@@ -256,6 +256,11 @@ fn registered_cargo_registry_uses_configured_named_registries() {
 }
 
 #[test]
+fn registered_cargo_registry_applies_root_patches_to_registry_dependencies() {
+    registry_scenario("patch");
+}
+
+#[test]
 fn registered_cargo_registry_preserves_nonmember_path_sources() {
     registry_scenario("path");
 }
@@ -429,7 +434,11 @@ fn registry_scenario(mode: &str) {
     let (leaf, leaf_checksum) = package_archive(
         "leaf",
         "[package]\nname='leaf'\nversion='1.0.0'\nedition='2021'\n[features]\nanswer=[]\n",
-        "#[cfg(feature=\"answer\")] pub fn value() -> u32 { 42 }\n",
+        if mode == "patch" {
+            "compile_error!(\"the registry release replaced by [patch] was compiled\");\n"
+        } else {
+            "#[cfg(feature=\"answer\")] pub fn value() -> u32 { 42 }\n"
+        },
     );
     let features = if mode == "host_features" || mode == "member_host_features" {
         serde_json::json!({"answer":[], "host-api":["dep:renamed","renamed/answer"]})
@@ -669,6 +678,23 @@ fn registry_scenario(mode: &str) {
             root.path(),
             "build.rs",
             "fn main() { helper::consume(fast::Token); }\n",
+        );
+    }
+    if mode == "patch" {
+        write_file(
+            root.path(),
+            "Cargo.toml",
+            "[package]\nname='app'\nversion='1.0.0'\nedition='2021'\n[dependencies]\nfast={version='1',features=['answer']}\n[patch.crates-io]\nleaf={path='patched/leaf'}\n",
+        );
+        write_file(
+            root.path(),
+            "patched/leaf/Cargo.toml",
+            "[package]\nname='leaf'\nversion='1.0.1'\nedition='2021'\n[features]\nanswer=[]\n",
+        );
+        write_file(
+            root.path(),
+            "patched/leaf/src/lib.rs",
+            "#[cfg(feature=\"answer\")] pub fn value() -> u32 { 42 }\n",
         );
     }
     if mode == "host_features" {
@@ -1025,6 +1051,17 @@ fn registry_scenario(mode: &str) {
             .any(|path| path == "/index/un/ne/unneeded" || path == "/index/mi/ss/missing"),
         "queried dependencies of an unselectable candidate"
     );
+    if mode == "patch" {
+        assert!(
+            !registry
+                .requests
+                .lock()
+                .unwrap()
+                .iter()
+                .any(|path| path == "/crates/leaf/1.0.0/download"),
+            "downloaded the registry release that [patch] replaces"
+        );
+    }
     if mode == "historical_available" {
         assert!(
             unused_registry

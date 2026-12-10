@@ -330,11 +330,11 @@ const ROOT_EXCLUDES: &str =
 fn cargo_workspace_bounds_each_package_by_cargo_rules() {
     let result = root_package_workspace("[workspace]", "{}").unwrap();
     for expected in [
-        format!(r#"["cargo_app", {ROOT_EXCLUDES}, ["-Cembed-bitcode=no"], None]"#),
+        format!(r#"["cargo_app", {ROOT_EXCLUDES}, ["-Cdebuginfo=2", "-Cembed-bitcode=no"], None]"#),
         // A crate no manifest refers to, such as a test fixture, stays an
         // input of the package around it.
-        r#"["cargo_util", ["crates/util/leaf/**", "crates/util/target/**"], ["-Ccodegen-units=1", "-Cembed-bitcode=no"], None]"#.to_string(),
-        r#"["cargo_leaf", ["crates/util/leaf/target/**"], ["-Cembed-bitcode=no"], None]"#.to_string(),
+        r#"["cargo_util", ["crates/util/leaf/**", "crates/util/target/**"], ["-Cdebuginfo=2", "-Ccodegen-units=1", "-Cembed-bitcode=no"], None]"#.to_string(),
+        r#"["cargo_leaf", ["crates/util/leaf/target/**"], ["-Cdebuginfo=2", "-Cembed-bitcode=no"], None]"#.to_string(),
     ] {
         assert!(result.contains(&expected), "missing {expected} in {result}");
     }
@@ -396,8 +396,8 @@ opt-level = 1
         r#"["cargo_derive", ["crates/derive/target/**"], ["-Cdebuginfo=0", "-Cembed-bitcode=no"], None]"#.to_string(),
         // A `name@version` override applies only to that version.
         r#"["serde", None, ["-Copt-level=3", "-Cdebuginfo=0", "-Cdebug-assertions=on", "-Ccodegen-units=4", "-Cembed-bitcode=no"], None]"#.to_string(),
-        format!(r#"["cargo_app", {ROOT_EXCLUDES}, ["-Copt-level=3", "-Cdebug-assertions=on", "-Ccodegen-units=4", "-Cembed-bitcode=no"], None]"#),
-        format!(r#"["cargo_app_unit_tests", {ROOT_EXCLUDES}, ["-Copt-level=1", "-Cdebug-assertions=on", "-Ccodegen-units=4", "-Cembed-bitcode=no"], None]"#),
+        format!(r#"["cargo_app", {ROOT_EXCLUDES}, ["-Copt-level=3", "-Cdebuginfo=2", "-Cdebug-assertions=on", "-Ccodegen-units=4", "-Cembed-bitcode=no"], None]"#),
+        format!(r#"["cargo_app_unit_tests", {ROOT_EXCLUDES}, ["-Copt-level=1", "-Cdebuginfo=2", "-Cdebug-assertions=on", "-Ccodegen-units=4", "-Cembed-bitcode=no"], None]"#),
     ] {
         assert!(result.contains(&expected), "missing {expected} in {result}");
     }
@@ -411,8 +411,8 @@ lto = "thin"
 "#;
     let result = root_package_workspace(manifest, "{}").unwrap();
     for expected in [
-        r#"["serde", None, None, None]"#.to_string(),
-        format!(r#"["cargo_app", {ROOT_EXCLUDES}, None, None]"#),
+        r#"["serde", None, ["-Cdebuginfo=2"], None]"#.to_string(),
+        format!(r#"["cargo_app", {ROOT_EXCLUDES}, ["-Cdebuginfo=2"], None]"#),
         // Cargo never runs LTO for crates compiled for the execution host.
         r#"["quote", None, ["-Cdebuginfo=0", "-Cembed-bitcode=no"], None]"#.to_string(),
     ] {
@@ -472,12 +472,12 @@ fn cargo_build_script_data_reaches_only_the_named_build_script_package() {
     let result = root_package_workspace("[workspace]", r#"{"app": ["proto/**"]}"#).unwrap();
     assert!(
         result.contains(&format!(
-            r#"["cargo_app", {ROOT_EXCLUDES}, ["-Cembed-bitcode=no"], ["proto/**"]]"#
+            r#"["cargo_app", {ROOT_EXCLUDES}, ["-Cdebuginfo=2", "-Cembed-bitcode=no"], ["proto/**"]]"#
         )),
         "{result}"
     );
     assert!(
-        result.contains(r#"["cargo_util", ["crates/util/leaf/**", "crates/util/target/**"], ["-Ccodegen-units=1", "-Cembed-bitcode=no"], None]"#),
+        result.contains(r#"["cargo_util", ["crates/util/leaf/**", "crates/util/target/**"], ["-Cdebuginfo=2", "-Ccodegen-units=1", "-Cembed-bitcode=no"], None]"#),
         "{result}"
     );
 

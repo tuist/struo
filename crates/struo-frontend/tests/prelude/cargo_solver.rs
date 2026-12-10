@@ -54,6 +54,41 @@ result = repr((answer["status"], [(p["name"], p["version"]) for p in answer["pac
 }
 
 #[test]
+fn cargo_solver_applies_matching_patches_and_versionless_requirements_like_native_cargo() {
+    let result = solve(
+        r#"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+patched = "path+/ws/serde"
+mock = "path+/ws/mock"
+packages = [
+    {"name": "json", "version": "1.0.0", "source": source, "dependencies": [{"name": "serde", "req": "^1.0.100", "source": source}]},
+    {"name": "legacy", "version": "1.0.0", "source": source, "dependencies": [{"name": "serde", "req": "^2", "source": source}]},
+    {"name": "serde", "version": "1.0.200", "source": source},
+    {"name": "serde", "version": "2.0.0", "source": source},
+    {"name": "serde", "version": "1.0.150", "source": patched, "patch_sources": [source]},
+    {"name": "mock", "version": "0.1.0-beta.3", "source": mock},
+]
+roots = [
+    {"name": "json", "req": "1", "source": source},
+    {"name": "legacy", "req": "1", "source": source},
+    {"name": "mock", "req": "*", "source": mock, "any_version": True},
+]
+answer = _cargo_resolve_versions(roots, packages)
+explicit = _cargo_resolve_versions([{"name": "mock", "req": "*", "source": mock}], packages)
+result = repr((answer["status"], [(p["name"], p["version"], p["source"]) for p in answer["packages"]], explicit["status"]))
+"#,
+    );
+    // A patch whose version matches replaces the newer registry release; a
+    // request it does not match still selects the registry. A path
+    // dependency without a version matches a prerelease, while an explicit
+    // `*` does not.
+    assert_eq!(
+        result,
+        r#"("resolved", [("json", "1.0.0", "registry+https://github.com/rust-lang/crates.io-index"), ("legacy", "1.0.0", "registry+https://github.com/rust-lang/crates.io-index"), ("mock", "0.1.0-beta.3", "path+/ws/mock"), ("serde", "1.0.150", "path+/ws/serde"), ("serde", "2.0.0", "registry+https://github.com/rust-lang/crates.io-index")], "conflict")"#
+    );
+}
+
+#[test]
 fn cargo_solver_prefers_lock_pins_but_updates_incompatible_requirements() {
     let result = solve(
         r#"

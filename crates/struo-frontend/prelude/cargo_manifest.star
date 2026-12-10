@@ -66,6 +66,9 @@ def _cargo_manifest_dependency(alias, value, kind, target, root, shared, workspa
         "name": name,
         "rename": alias if "package" in base else None,
         "req": req,
+        # Cargo matches a dependency without a version to any version of its
+        # package, prereleases included, unlike an explicit `*`.
+        "any_version": "version" not in base,
         "kind": kind,
         "target": target,
         "source": source,
