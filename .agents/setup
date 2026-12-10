@@ -14,7 +14,7 @@ step() {
 }
 
 install_apt_packages() {
-  local packages=(libcap-ng-dev libasound2-dev ca-certificates)
+  local packages=(libcap-ng-dev libasound2-dev ca-certificates bubblewrap)
   local missing=()
   for package in "${packages[@]}"; do
     dpkg-query -W -f='${Status}' "$package" 2>/dev/null | grep -q "install ok installed" || missing+=("$package")
