@@ -729,3 +729,60 @@ fn cargo_compile_unit_boundaries_release_at_early_outputs() {
     .unwrap();
     assert_eq!(answer, "true");
 }
+
+// Each Cargo lowering solves the whole graph again, so consumers that wait on
+// the same archives share one lowering. A consumer must still wait only on the
+// archives its own slice needs, or a slow unrelated download would hold it.
+#[test]
+fn cargo_consumers_with_the_same_archives_share_one_lowering() {
+    let answer: serde_json::Value = serde_json::from_str(&eval_prelude_source_to_repr(format!(
+        r#"{prelude}
+a = ("a", "1.0.0", "path+/elsewhere/a")
+b = ("b", "1.0.0", "path+/elsewhere/b")
+x = ("x", "1.0.0", "registry+https://example.invalid/index")
+y = ("y", "1.0.0", "registry+https://example.invalid/index")
+deps = {{a: [x, y], b: [y], x: [], y: []}}
+def package(identity):
+    return {{"name": identity[0], "version": identity[1], "source": identity[2], "workspace_member": identity[2].startswith("path+"), "targets": [], "dependencies": [{{"cargo_kind": None}} for _ in deps[identity]], "dependency_edges": [{{"package": list(child)}} for child in deps[identity]]}}
+packages = [package(identity) for identity in [a, b, x, y]]
+units = [{{"package": list(identity), "context": "target", "features": [], "dependencies": [{{"slot": slot, "package": list(child), "context": "target"}} for slot, child in enumerate(deps[identity])]}} for identity in [a, b, x, y]]
+answer = {{"selection": {{"packages": packages}}, "units": units, "build_units": units, "packages": packages}}
+args = {{
+    "ctx": {{"label": {{"name": "ws", "id": "ws"}}, "attr": {{}}}},
+    "consumers": [{{"identity": list(a), "name": "a", "promises": {{"a": "rust_library"}}}}, {{"identity": list(b), "name": "b", "promises": {{"b": "rust_library"}}}}],
+    "packages": packages,
+    "split_host": False,
+    "acquisitions": [{{"producer": "fetch_x", "identity": list(x)}}, {{"producer": "fetch_y", "identity": list(y)}}],
+    "definitions": "ws_definitions",
+}}
+lowerings = [{{"after": request["after"], "consumers": sorted([lowering["consumer"] or lowering["ready"] for lowering in request["args"].get("lowerings") or [request["args"]]])}} for request in _cargo_graph_consumer_lowering(args, answer) if request["implementation"] == "cargo_graph_lower"]
+result = _json_encode(sorted(lowerings, key = lambda lowering: lowering["after"]))
+"#,
+        prelude = all_prelude_source()
+    ))
+    .unwrap())
+    .unwrap();
+    assert_eq!(answer.as_array().map(Vec::len), Some(3), "{answer}");
+    let waits = answer
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|lowering| {
+            (
+                lowering["after"].clone(),
+                lowering["consumers"].as_array().unwrap().len(),
+            )
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(
+        waits,
+        vec![
+            (json!(["./fetch_x"]), 1),
+            (json!(["./fetch_x", "./fetch_y"]), 1),
+            (json!(["./fetch_y"]), 2),
+        ],
+        "{answer}"
+    );
+    let shared = &answer.as_array().unwrap()[2]["consumers"];
+    assert!(shared.as_array().unwrap().contains(&json!("b")), "{answer}");
+}

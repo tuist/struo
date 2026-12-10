@@ -381,6 +381,7 @@ def _cargo_graph_consumer_lowering(args, answer):
     prepared = {_cargo_solver_identity(package): package for package in answer["packages"]}
     units = {tuple(unit["package"]): unit for unit in answer["units"] if unit["context"] == "target"}
     build_units = {tuple(unit["package"]): unit for unit in answer["build_units"] if unit["context"] == "target"}
+    groups = {}
     for consumer in consumers:
         descendants = _cargo_graph_closure([tuple(consumer["identity"])], edges, budget)
         # Incoming contexts and shared features depend on every ancestor of the emitted closure.
@@ -407,7 +408,20 @@ def _cargo_graph_consumer_lowering(args, answer):
         examples = _cargo_example_names([prepared[identity]]) if identity in prepared else {}
         build_deps = {name: sorted(_unique(demands.get("test" if kind == "rust_test" or name.endswith("-dev") or name in examples else "build", []))) for name, kind in consumer["promises"].items()}
         build_deps = {name: refs for name, refs in build_deps.items() if refs}
-        deferred.append(defer_graph(key = gate, after = sorted(read), read = read, implementation = "cargo_graph_lower", promises = promises, build_deps = {name: build_deps.get(name, []) + committed.get(name, []) for name in consumer["promises"] if name in build_deps or name in committed}, args = dict(args, dev_variants = [list(identity) for identity in sorted(dev_variants)], acquisitions = acquisitions, emit = [list(identity) for identity in sorted(descendants)], consumer = consumer["name"], gate = gate, ready = consumer.get("ready"), unit_identity = consumer["identity"], demands = build_deps)))
+        group = groups.setdefault(_json_encode(sorted(read)), {"read": read, "acquisitions": acquisitions, "promises": {}, "build_deps": {}, "lowerings": []})
+        group["promises"].update(promises)
+        for name in consumer["promises"]:
+            if name in build_deps or name in committed:
+                group["build_deps"][name] = build_deps.get(name, []) + committed.get(name, [])
+        group["lowerings"].append({"emit": [list(identity) for identity in sorted(descendants)], "consumer": consumer["name"], "gate": gate, "ready": consumer.get("ready"), "unit_identity": consumer["identity"], "demands": build_deps})
+    # Consumers that wait on the same archives share one lowering, which
+    # solves the graph once and emits each of their slices. Each consumer
+    # still waits only on the archives its slice needs.
+    for key in sorted(groups):
+        group = groups[key]
+        gates = sorted([lowering["gate"] for lowering in group["lowerings"]])
+        name = gates[0] if len(gates) == 1 else _cargo_graph_name(args["ctx"], ["lower", gates])
+        deferred.append(defer_graph(key = name, after = sorted(group["read"]), read = group["read"], implementation = "cargo_graph_lower", promises = group["promises"], build_deps = group["build_deps"], args = dict(args, dev_variants = [list(identity) for identity in sorted(dev_variants)], acquisitions = group["acquisitions"], lowerings = group["lowerings"])))
     deferred.append(defer_graph(key = args["definitions"], after = completed, implementation = "cargo_graph_definitions_complete", promises = {args["definitions"]: "cargo_graph_definitions"}, args = {"definitions": args["definitions"]}))
     return deferred
 
@@ -480,10 +494,18 @@ def cargo_graph_lower(ctx):
     # as which registry packages are procedural macros, so it can disagree.
     dev_variants = _cargo_dev_variant_keys(metadata["packages"], {ids[tuple(identity)]: True for identity in args["dev_variants"] if tuple(identity) in ids}, _rust_target(args["ctx"]))
     original = args["ctx"]
+    lowerings = args.get("lowerings")
+    if lowerings == None and args.get("emit") != None:
+        lowerings = [{field: args.get(field) for field in ["emit", "consumer", "gate", "ready", "unit_identity", "demands"]}]
     emit_package_ids = None
-    if args.get("emit") != None:
-        emitted_ids = {ids[tuple(identity)]: True for identity in args["emit"] if tuple(identity) in ids}
-        emit_package_ids = {package["id"]: True for package in metadata["packages"] if (package["id"] in emitted_ids and package["id"] not in members) or (package["id"] in members and package["name"] == args["consumer"])}
+    if lowerings != None:
+        emit_package_ids = {}
+        for lowering in lowerings:
+            emitted_ids = {ids[tuple(identity)]: True for identity in lowering["emit"] if tuple(identity) in ids}
+            lowering["_emitted_ids"] = emitted_ids
+            for package in metadata["packages"]:
+                if (package["id"] in emitted_ids and package["id"] not in members) or (package["id"] in members and package["name"] == lowering["consumer"]):
+                    emit_package_ids[package["id"]] = True
     def emit(metadata, host_metadata):
         resolution = _cargo_metadata_resolution(dict(original, attrs = dict(original["attrs"], split_host_variants = split_host)), metadata, host_metadata, emit_package_ids = emit_package_ids)
         return _cargo_workspace_emit(original, dict(resolution, metadata = metadata, host_metadata = host_metadata, split_host = split_host, emit_package_ids = emit_package_ids))
@@ -498,26 +520,42 @@ def cargo_graph_lower(ctx):
         producer = by_name.get(target["name"].removesuffix("-dev").removesuffix("-host"))
         if producer:
             target.setdefault("dependencies", {})["source_deps"] = ["./" + producer]
-    if args.get("emit") != None:
-        committed = _cargo_graph_committed(args)
-        names = {_cargo_target_name(package, duplicate_counts, _rust_target(original)): True for package in metadata["packages"] if package["id"] in emitted_ids and package["id"] not in members}
-        targets = [target for target in emitted["targets"] if target["attrs"].get("cargo_package") == args["consumer"] or target["name"].removesuffix("-dev").removesuffix("-host") in names]
-        for target in targets:
-            if target["attrs"].get("cargo_package") == args["consumer"]:
-                target.setdefault("dependencies", {})["resolution_deps"] = ["./" + args["definitions"]]
-                if target["name"] in committed:
-                    target["dependencies"]["acquisition_deps"] = committed[target["name"]]
-                if target["name"] in args["demands"]:
-                    target["dependencies"]["readiness_deps"] = args["demands"][target["name"]]
-        targets.append({"name": args["gate"], "kind": "cargo_graph_definitions"})
-        if args.get("ready") != None:
-            package = [package for package in metadata["packages"] if package["id"] == ids[tuple(args["unit_identity"])]][0]
-            name = _cargo_target_name(package, duplicate_counts, _rust_target(original))
-            if name not in [target["name"] for target in targets]:
+    if lowerings == None:
+        return {"targets": emitted["targets"]}
+    committed = _cargo_graph_committed(args)
+    package_names = {package["id"]: _cargo_target_name(package, duplicate_counts, _rust_target(original)) for package in metadata["packages"]}
+    by_consumer = {}
+    for lowering in lowerings:
+        by_consumer.setdefault(lowering["consumer"], []).append(lowering)
+    selected = {}
+    for lowering in lowerings:
+        for package_id in lowering["_emitted_ids"]:
+            if package_id not in members:
+                selected[package_names[package_id]] = True
+    targets = []
+    emitted_names = {}
+    for target in emitted["targets"]:
+        package = target["attrs"].get("cargo_package")
+        owners = by_consumer.get(package) if package != None else None
+        if not owners and target["name"].removesuffix("-dev").removesuffix("-host") not in selected:
+            continue
+        if owners:
+            target.setdefault("dependencies", {})["resolution_deps"] = ["./" + args["definitions"]]
+            if target["name"] in committed:
+                target["dependencies"]["acquisition_deps"] = committed[target["name"]]
+            for lowering in owners:
+                if target["name"] in lowering["demands"]:
+                    target["dependencies"]["readiness_deps"] = lowering["demands"][target["name"]]
+        targets.append(target)
+        emitted_names[target["name"]] = True
+    for lowering in lowerings:
+        targets.append({"name": lowering["gate"], "kind": "cargo_graph_definitions"})
+        if lowering.get("ready") != None:
+            name = package_names[ids[tuple(lowering["unit_identity"])]]
+            if name not in emitted_names:
                 fail("Cargo manifest-ready boundary has no selected compile unit")
-            targets.append({"name": args["ready"], "kind": "cargo_compile_unit", "deps": ["./" + name]})
-        return {"targets": targets}
-    return {"targets": emitted["targets"]}
+            targets.append({"name": lowering["ready"], "kind": "cargo_compile_unit", "deps": ["./" + name]})
+    return {"targets": targets}
 
 def _cargo_graph_resolver(ctx, publish = False):
     if not _rust_attr(ctx, "metadata_refresh", "retained-v1").strip():
