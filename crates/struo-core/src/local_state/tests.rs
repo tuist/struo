@@ -94,9 +94,24 @@ async fn aliases_pins_reservations_eviction_and_actual_overrun() {
     assert!(state.clone().begin(A, "same", 0).await.is_err());
     let other_manager = LocalExecutionState::open(workspace.path(), BUDGET).unwrap();
     assert!(other_manager.begin(A, "same", 0).await.is_err());
-    assert!(state.begin(B, "same", 80 * 1024).await.is_err());
+    // Growth that cannot fit beside an active writer waits for its release,
+    // while growth beyond the whole budget fails at once.
+    assert!(state.begin(B, "same", 2 * BUDGET).await.is_err());
+    let waiting = tokio::spawn({
+        let state = state.clone();
+        async move { state.begin(B, "same", 80 * 1024).await }
+    });
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!waiting.is_finished());
     assert!(workspace.path().join(A).is_dir());
     a.commit().await.unwrap();
+    drop(
+        tokio::time::timeout(Duration::from_secs(5), waiting)
+            .await
+            .unwrap()
+            .unwrap()
+            .unwrap(),
+    );
     let b = state.begin(B, "same", 0).await.unwrap();
     fs::write(workspace.path().join(B).join("large"), vec![0; 90 * 1024]).unwrap();
     b.commit().await.unwrap();

@@ -59,7 +59,7 @@ impl LocalStateTransaction {
         let entry = entries.get_mut(&self.family).unwrap();
         entry.used = used;
         entry.growth = 0;
-        if let Err(error) = self.state.reserve(&mut entries, &self.family, 0) {
+        if let Err(error) = self.state.reserve(&mut entries, &self.family, 0, false) {
             records::remove_data(&self.state.data_path(&self.family))?;
             entries.remove(&self.family);
             return Err(error);
@@ -93,5 +93,6 @@ impl Drop for LocalStateTransaction {
             entry.growth = 0;
             entry.uncertain = !self.record.ready;
         }
+        self.state.0.released.notify_waiters();
     }
 }

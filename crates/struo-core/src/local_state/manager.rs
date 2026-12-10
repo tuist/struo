@@ -30,7 +30,20 @@ struct Inner {
     max_size: u64,
     _gate: Arc<KernelLease>,
     entries: Mutex<BTreeMap<String, Entry>>,
+    released: tokio::sync::Notify,
 }
+
+/// The budget is held by other active writers; their release can admit this one.
+#[derive(Debug)]
+struct BudgetBusy;
+
+impl std::fmt::Display for BudgetBusy {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str("local execution state budget is held by active writers")
+    }
+}
+
+impl std::error::Error for BudgetBusy {}
 
 struct Entry {
     used: u64,
@@ -169,10 +182,11 @@ impl LocalExecutionState {
             max_size,
             _gate: gate,
             entries: Mutex::new(entries),
+            released: tokio::sync::Notify::new(),
         });
         managers.insert(workspace, Arc::downgrade(&inner));
         let state = Self(inner);
-        state.reserve(&mut state.0.entries.lock().unwrap(), "", 0)?;
+        state.reserve(&mut state.0.entries.lock().unwrap(), "", 0, false)?;
         Ok(state)
     }
 
@@ -197,6 +211,9 @@ impl LocalExecutionState {
             let state = self.clone();
             let family = family.clone();
             let compatibility = compatibility.to_owned();
+            let released = self.0.released.notified();
+            tokio::pin!(released);
+            released.as_mut().enable();
             match tokio::task::spawn_blocking(move || {
                 state.begin_sync(family, compatibility, estimated_growth_bytes)
             })
@@ -206,10 +223,17 @@ impl LocalExecutionState {
                 Err(error)
                     if error
                         .downcast_ref::<std::io::Error>()
-                        .is_some_and(|e| e.kind() == std::io::ErrorKind::WouldBlock) => {}
+                        .is_some_and(|e| e.kind() == std::io::ErrorKind::WouldBlock) =>
+                {
+                    tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+                }
+                // Wait for an active writer to release its reservation.
+                Err(error) if error.is::<BudgetBusy>() => {
+                    let _ =
+                        tokio::time::timeout(std::time::Duration::from_millis(250), released).await;
+                }
                 Err(error) => return Err(error),
             }
-            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
         }
     }
 
@@ -235,6 +259,33 @@ impl LocalExecutionState {
             Ok(old) if old.compatibility != compatibility => Some("compatibility"),
             _ => None,
         };
+        ensure!(
+            entries.contains_key(&family) || entries.len() < MAX_FAMILIES,
+            "too many local state families; clear inactive state"
+        );
+        // Admit before marking the family dirty, so an attempt that waits for
+        // budget keeps its retained state.
+        let used = if reason.is_some() {
+            0
+        } else {
+            records::usage(&path, 0)?
+        };
+        entries.insert(
+            family.clone(),
+            Entry {
+                used,
+                growth: 0,
+                pinned: true,
+                uncertain: false,
+                touched: now(),
+            },
+        );
+        if let Err(error) = self.reserve(&mut entries, &family, growth, true) {
+            if let Some(entry) = entries.get_mut(&family) {
+                entry.pinned = false;
+            }
+            return Err(error);
+        }
         let record = Record {
             workspace: self.0.key.to_string(),
             boot: self.0.boot.clone(),
@@ -243,27 +294,14 @@ impl LocalExecutionState {
             used: 0,
             touched: now(),
         };
-        records::write(&self.record_path(&family), &record)?;
-        if let Some(reason) = reason {
-            tracing::info!(family, reason, "resetting local execution state");
-            records::remove_data(&path)?;
-        }
-        records::directory(&path)?;
-        ensure!(
-            entries.contains_key(&family) || entries.len() < MAX_FAMILIES,
-            "too many local state families; clear inactive state"
-        );
-        entries.insert(
-            family.clone(),
-            Entry {
-                used: records::usage(&path, 0)?,
-                growth: 0,
-                pinned: true,
-                uncertain: false,
-                touched: now(),
-            },
-        );
-        if let Err(error) = self.reserve(&mut entries, &family, growth) {
+        let prepared = records::write(&self.record_path(&family), &record).and_then(|()| {
+            if let Some(reason) = reason {
+                tracing::info!(family, reason, "resetting local execution state");
+                records::remove_data(&path)?;
+            }
+            records::directory(&path)
+        });
+        if let Err(error) = prepared {
             entries.get_mut(&family).unwrap().pinned = false;
             return Err(error);
         }
@@ -282,6 +320,7 @@ impl LocalExecutionState {
         entries: &mut BTreeMap<String, Entry>,
         family: &str,
         growth: u64,
+        wait_for_writers: bool,
     ) -> Result<()> {
         for (name, entry) in entries
             .iter_mut()
@@ -309,6 +348,12 @@ impl LocalExecutionState {
                 .min_by_key(|(_, entry)| entry.touched)
                 .map(|(name, _)| name.clone());
             let Some(victim) = victim else {
+                let writers = entries
+                    .iter()
+                    .any(|(name, entry)| entry.pinned && name.as_str() != family);
+                if wait_for_writers && writers && growth <= self.0.max_size {
+                    return Err(BudgetBusy.into());
+                }
                 anyhow::bail!(
                     "local execution state disk budget {} bytes cannot admit {growth} bytes growth for {family}; increase local_execution_state.max_size, clear inactive state, or disable local execution state",
                     self.0.max_size
