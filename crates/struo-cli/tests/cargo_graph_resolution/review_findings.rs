@@ -400,3 +400,81 @@ fn cargo_deferred_configuration_changes_rebuild_retained_dependencies() {
     }
     assert!(!root.path().join("Cargo.lock").exists());
 }
+
+// Shaped like tokio-rs/tracing: member `lib` reaches the registry procedural
+// macro `derive` through `wrap`, and the member procedural macro `attrs`
+// reaches `lib` through its development dependencies. `derive` enables `full`
+// on `base`, which `attrs` links without it. Only the archive says `derive` is
+// a procedural macro, so every lowering must agree with the plan on which
+// packages compile again for tests.
+#[test]
+fn cargo_registry_procedural_macros_keep_development_variants_consistent() {
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let mut files = BTreeMap::new();
+    let mut publish = |name: &str,
+                       manifest: &str,
+                       source: &str,
+                       deps: serde_json::Value,
+                       features: serde_json::Value| {
+        let (archive, checksum) = package_archive(name, manifest, source);
+        files.insert(format!("/crates/{name}/1.0.0/download"), archive);
+        files.insert(
+            format!("/index/{}/{}/{name}", &name[..2], &name[2..4]),
+            format!("{}\n", serde_json::json!({"name":name,"vers":"1.0.0","deps":deps,"cksum":checksum,"features":features,"yanked":false})).into_bytes(),
+        );
+    };
+    publish(
+        "base",
+        "[package]\nname='base'\nversion='1.0.0'\nedition='2021'\n[features]\nfull=[]\n",
+        "pub fn value() -> u8 { 42 }\n",
+        serde_json::json!([]),
+        serde_json::json!({"full": []}),
+    );
+    publish(
+        "derive",
+        "[package]\nname='derive'\nversion='1.0.0'\nedition='2021'\n[lib]\nproc-macro=true\n[dependencies]\nbase={version='1',features=['full']}\n",
+        "extern crate proc_macro;\n#[proc_macro]\npub fn noop(_: proc_macro::TokenStream) -> proc_macro::TokenStream { let _ = base::value(); proc_macro::TokenStream::new() }\n",
+        serde_json::json!([{"name":"base","req":"^1","features":["full"],"default_features":true,"optional":false,"target":null,"kind":"normal","registry":null}]),
+        serde_json::json!({}),
+    );
+    publish(
+        "wrap",
+        "[package]\nname='wrap'\nversion='1.0.0'\nedition='2021'\n[dependencies]\nderive='1'\n",
+        "pub use derive::noop;\n",
+        serde_json::json!([{"name":"derive","req":"^1","features":[],"default_features":true,"optional":false,"target":null,"kind":"normal","registry":null}]),
+        serde_json::json!({}),
+    );
+    let registry = Registry::new(files);
+    write_file(
+        root.path(),
+        ".cargo/config.toml",
+        &format!(
+            "[source.crates-io]\nreplace-with='fixture'\n[source.fixture]\nregistry='sparse+{}/index/'\n",
+            registry.url
+        ),
+    );
+    write_file(
+        root.path(),
+        "Cargo.toml",
+        "[workspace]\nmembers=['attrs','lib']\nresolver='2'\n",
+    );
+    write_file(root.path(), "attrs/Cargo.toml", "[package]\nname='attrs'\nversion='1.0.0'\nedition='2021'\n[lib]\nproc-macro=true\n[dependencies]\nbase='1'\n[dev-dependencies]\nlib={path='../lib'}\n");
+    write_file(
+        root.path(),
+        "attrs/src/lib.rs",
+        "extern crate proc_macro;\n#[proc_macro_attribute]\npub fn mark(_: proc_macro::TokenStream, item: proc_macro::TokenStream) -> proc_macro::TokenStream { let _ = base::value(); item }\n",
+    );
+    write_file(
+        root.path(),
+        "lib/Cargo.toml",
+        "[package]\nname='lib'\nversion='1.0.0'\nedition='2021'\n[dependencies]\nwrap='1'\n",
+    );
+    write_file(root.path(), "lib/src/lib.rs", "wrap::noop!();\n");
+    success(&invoke(root.path(), home.path(), &["build", "cargo"]));
+    success(&invoke(
+        root.path(),
+        home.path(),
+        &["build", "cargo_attrs_unit_tests"],
+    ));
+}

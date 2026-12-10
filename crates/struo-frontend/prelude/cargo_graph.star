@@ -403,7 +403,7 @@ def _cargo_graph_consumer_lowering(args, answer):
         examples = _cargo_example_names([prepared[identity]]) if identity in prepared else {}
         build_deps = {name: sorted(_unique(demands.get("test" if kind == "rust_test" or name.endswith("-dev") or name in examples else "build", []))) for name, kind in consumer["promises"].items()}
         build_deps = {name: refs for name, refs in build_deps.items() if refs}
-        deferred.append(defer_graph(key = gate, after = sorted(read), read = read, implementation = "cargo_graph_lower", promises = promises, build_deps = {name: build_deps.get(name, []) + committed.get(name, []) for name in consumer["promises"] if name in build_deps or name in committed}, args = dict(args, acquisitions = acquisitions, emit = [list(identity) for identity in sorted(descendants)], consumer = consumer["name"], gate = gate, ready = consumer.get("ready"), unit_identity = consumer["identity"], demands = build_deps)))
+        deferred.append(defer_graph(key = gate, after = sorted(read), read = read, implementation = "cargo_graph_lower", promises = promises, build_deps = {name: build_deps.get(name, []) + committed.get(name, []) for name in consumer["promises"] if name in build_deps or name in committed}, args = dict(args, dev_variants = [list(identity) for identity in sorted(dev_variants)], acquisitions = acquisitions, emit = [list(identity) for identity in sorted(descendants)], consumer = consumer["name"], gate = gate, ready = consumer.get("ready"), unit_identity = consumer["identity"], demands = build_deps)))
     deferred.append(defer_graph(key = args["definitions"], after = completed, implementation = "cargo_graph_definitions_complete", promises = {args["definitions"]: "cargo_graph_definitions"}, args = {"definitions": args["definitions"]}))
     return deferred
 
@@ -471,7 +471,10 @@ def cargo_graph_lower(ctx):
     metadata = {"packages": [dict(package, id = ids[_cargo_solver_identity(package)], source = None if package["source"].startswith("path+") else package["source"], _graph_host_source_root = _cargo_package_root(package) if package["source"].startswith("path+") else "", _graph_share_host = not args["split_host"] and _cargo_solver_identity(package) not in variants, _graph_member_host = (args["split_host"] or _cargo_solver_identity(package) in variants) and (_cargo_solver_identity(package), "host") in units and not package.get("proc_macro", False)) for package in packages], "_struo_workspace_inputs": args["local"]["manifest_inputs"], "workspace_root": args["local"]["root"], "workspace_members": members, "workspace_default_members": [ids[_cargo_solver_identity(package)] for package in packages if package.get("workspace_member", False) and _parent_dir(package["manifest_path"]) in args["local"]["default_members"]], "resolve": {"nodes": _cargo_local_nodes(answer["packages"], units, ids, "target")}}
     host_metadata = dict(metadata, resolve = {"nodes": _cargo_local_nodes(answer["packages"], units, ids, "host")})
     built = {(tuple(unit["package"]), unit["context"]): unit for unit in answer["build_units"]}
-    dev_variants = _cargo_dev_variant_keys(metadata["packages"], {ids[identity]: True for identity in _cargo_dev_variants(answer["packages"], answer["build_units"], answer["units"]) if identity in ids}, _rust_target(args["ctx"]))
+    # Every lowering names the same `-dev` variants as the plan that promised
+    # them. Re-solving here sees only the archives this lowering acquired, such
+    # as which registry packages are procedural macros, so it can disagree.
+    dev_variants = _cargo_dev_variant_keys(metadata["packages"], {ids[tuple(identity)]: True for identity in args["dev_variants"] if tuple(identity) in ids}, _rust_target(args["ctx"]))
     original = args["ctx"]
     emit_package_ids = None
     if args.get("emit") != None:
