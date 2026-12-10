@@ -1,6 +1,8 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::fs::{File, OpenOptions, TryLockError};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, PoisonError, Weak};
 
 use anyhow::{Context, Result};
 use struo_cas::Digest;
@@ -9,8 +11,60 @@ mod cache;
 pub(super) use cache::LockPlanCache;
 
 pub(super) struct OutputLock {
-    file: File,
+    file: Arc<LockFile>,
     exclusive: bool,
+    held: AtomicBool,
+}
+
+/// One open lock file per path for the whole process, shared by every
+/// holder in it. Each holder opening its own descriptor ran a large graph
+/// out of descriptors, since concurrent restores all lock the same
+/// ancestors. The file holds the cross-process lock while any holder here
+/// does; `holders` excludes holders within the process the way separate
+/// descriptors did.
+struct LockFile {
+    file: File,
+    holders: Mutex<Holders>,
+}
+
+#[derive(Default)]
+struct Holders {
+    shared: usize,
+    exclusive: bool,
+}
+
+static OPEN: Mutex<Option<HashMap<PathBuf, Weak<LockFile>>>> = Mutex::new(None);
+
+impl LockFile {
+    fn open(path: &Path) -> Result<Arc<Self>> {
+        let mut open = OPEN.lock().unwrap_or_else(PoisonError::into_inner);
+        let open = open.get_or_insert_with(HashMap::new);
+        if let Some(file) = open.get(path).and_then(Weak::upgrade) {
+            return Ok(file);
+        }
+        let file = OpenOptions::new()
+            .create(true)
+            .truncate(false)
+            .read(true)
+            .write(true)
+            .open(path)
+            .with_context(|| format!("opening action lock `{}`", path.display()))?;
+        let file = Arc::new(Self {
+            file,
+            holders: Mutex::new(Holders::default()),
+        });
+        if open.len() >= 1024 {
+            open.retain(|_, file| file.strong_count() > 0);
+        }
+        open.insert(path.to_path_buf(), Arc::downgrade(&file));
+        Ok(file)
+    }
+}
+
+impl Drop for OutputLock {
+    fn drop(&mut self) {
+        let _ = self.unlock();
+    }
 }
 
 impl OutputLock {
@@ -56,15 +110,51 @@ impl OutputLock {
     }
 
     pub(super) fn try_lock(&self) -> std::result::Result<(), TryLockError> {
-        if self.exclusive {
-            self.file.try_lock()
-        } else {
-            self.file.try_lock_shared()
+        if self.held.load(Ordering::SeqCst) {
+            return Ok(());
         }
+        let mut holders = self
+            .file
+            .holders
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if self.exclusive {
+            if holders.exclusive || holders.shared > 0 {
+                return Err(TryLockError::WouldBlock);
+            }
+            self.file.file.try_lock()?;
+            holders.exclusive = true;
+        } else {
+            if holders.exclusive {
+                return Err(TryLockError::WouldBlock);
+            }
+            if holders.shared == 0 {
+                self.file.file.try_lock_shared()?;
+            }
+            holders.shared += 1;
+        }
+        self.held.store(true, Ordering::SeqCst);
+        Ok(())
     }
 
     pub(super) fn unlock(&self) -> std::io::Result<()> {
-        self.file.unlock()
+        if !self.held.swap(false, Ordering::SeqCst) {
+            return Ok(());
+        }
+        let mut holders = self
+            .file
+            .holders
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        if self.exclusive {
+            holders.exclusive = false;
+        } else {
+            holders.shared = holders.shared.saturating_sub(1);
+            if holders.shared > 0 {
+                return Ok(());
+            }
+        }
+        self.file.file.unlock()
     }
 }
 
@@ -102,16 +192,10 @@ impl LockPlan {
         self.paths
             .iter()
             .map(|(path, exclusive)| {
-                let file = OpenOptions::new()
-                    .create(true)
-                    .truncate(false)
-                    .read(true)
-                    .write(true)
-                    .open(path)
-                    .with_context(|| format!("opening action lock `{}`", path.display()))?;
                 Ok(OutputLock {
-                    file,
+                    file: LockFile::open(path)?,
                     exclusive: *exclusive && !shared,
+                    held: AtomicBool::new(false),
                 })
             })
             .collect()

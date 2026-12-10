@@ -175,6 +175,39 @@ mod tests {
         }
     }
 
+    /// Holders in one process share one descriptor per lock path, so a
+    /// graph with many concurrent restores of the same ancestors does not
+    /// run out of descriptors, and still exclude each other as before.
+    #[test]
+    fn holders_of_one_lock_share_its_descriptor_and_still_exclude() {
+        let workspace = tempfile::tempdir().unwrap();
+        let digest = Digest::of_bytes(b"output");
+        let mut readers = (0..64)
+            .map(|_| OutputLock::open_shared(workspace.path(), ["out/tree/file"]).unwrap())
+            .collect::<Vec<_>>();
+        for lock in readers.iter().flatten() {
+            lock.try_lock().unwrap();
+        }
+        assert!(readers
+            .iter()
+            .all(|locks| Arc::ptr_eq(&locks[0].file, &readers[0][0].file)));
+        let writer = OutputLock::open_all(workspace.path(), digest, ["out/tree"]).unwrap();
+        let busy = writer.iter().find(|lock| lock.exclusive).unwrap();
+        let last = readers.pop().unwrap();
+        drop(readers);
+        assert!(matches!(busy.try_lock(), Err(TryLockError::WouldBlock)));
+        drop(last);
+        busy.try_lock().unwrap();
+        let other = OutputLock::open_all(workspace.path(), digest, ["out/tree"]).unwrap();
+        let contender = other.iter().find(|lock| lock.exclusive).unwrap();
+        assert!(matches!(
+            contender.try_lock(),
+            Err(TryLockError::WouldBlock)
+        ));
+        drop(writer);
+        contender.try_lock().unwrap();
+    }
+
     #[test]
     fn insufficient_budget_and_different_workspaces_still_use_the_correct_locks() {
         let first = tempfile::tempdir().unwrap();
