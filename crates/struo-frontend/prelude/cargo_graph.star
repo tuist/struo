@@ -347,6 +347,7 @@ def _cargo_graph_consumer_lowering(args, answer):
     consumers = []
     selected_units = {(tuple(unit["package"]), unit["context"]): unit for unit in answer["units"]}
     variants = _cargo_host_variants(selected_units, budget)
+    dev_variants = _cargo_dev_variants(answer["packages"], answer["build_units"], answer["units"])
     committed = _cargo_graph_committed(args)
     for consumer in args["consumers"]:
         identity = tuple(consumer["identity"])
@@ -359,6 +360,10 @@ def _cargo_graph_consumer_lowering(args, answer):
             for name, kind in consumer["promises"].items():
                 if kind == "rust_library":
                     promises[library + "-host" + name.removeprefix(library)] = "rust_library"
+        if consumer["name"] and identity in dev_variants:
+            for name, kind in list(promises.items()):
+                if kind != "rust_test":
+                    promises[name + "-dev"] = kind
         consumers.append(dict(consumer, promises = promises))
     if not any([unit["context"] == "host" for unit in answer["units"]]):
         for unit in answer["units"]:
@@ -370,6 +375,7 @@ def _cargo_graph_consumer_lowering(args, answer):
             consumers.append({"identity": list(identity), "name": "", "promises": {ready: "cargo_compile_unit"}, "ready": ready})
     prepared = {_cargo_solver_identity(package): package for package in answer["packages"]}
     units = {tuple(unit["package"]): unit for unit in answer["units"] if unit["context"] == "target"}
+    build_units = {tuple(unit["package"]): unit for unit in answer["build_units"] if unit["context"] == "target"}
     for consumer in consumers:
         descendants = _cargo_graph_closure([tuple(consumer["identity"])], edges, budget)
         # Incoming contexts and shared features depend on every ancestor of the emitted closure.
@@ -384,14 +390,17 @@ def _cargo_graph_consumer_lowering(args, answer):
         completed.append("./" + gate)
         promises = dict(consumer["promises"])
         promises[gate] = "cargo_graph_definitions"
-        demands = []
+        demands = {}
         if "ready" not in consumer:
-            for edge in (units.get(identity) or {}).get("dependencies", []):
-                dependency = prepared[identity]["dependencies"][edge["slot"]]
-                boundary = boundaries.get(tuple(edge["package"]))
-                if boundary != None and dependency.get("cargo_kind") in [None, "normal"]:
-                    demands.append(boundary)
-        build_deps = {name: sorted(_unique(demands)) for name in consumer["promises"]} if demands else {}
+            for scope, scoped in [("test", units), ("build", build_units)]:
+                for edge in (scoped.get(identity) or {}).get("dependencies", []):
+                    dependency = prepared[identity]["dependencies"][edge["slot"]]
+                    boundary = boundaries.get(tuple(edge["package"]))
+                    if boundary != None and dependency.get("cargo_kind") in [None, "normal"]:
+                        demands.setdefault(scope, []).append(boundary)
+        # Libraries and binaries wait only on what `cargo build` compiles for them.
+        build_deps = {name: sorted(_unique(demands.get("test" if kind == "rust_test" or name.endswith("-dev") else "build", []))) for name, kind in consumer["promises"].items()}
+        build_deps = {name: refs for name, refs in build_deps.items() if refs}
         deferred.append(defer_graph(key = gate, after = sorted(read), read = read, implementation = "cargo_graph_lower", promises = promises, build_deps = {name: build_deps.get(name, []) + committed.get(name, []) for name in consumer["promises"] if name in build_deps or name in committed}, args = dict(args, acquisitions = acquisitions, emit = [list(identity) for identity in sorted(descendants)], consumer = consumer["name"], gate = gate, ready = consumer.get("ready"), unit_identity = consumer["identity"], demands = build_deps)))
     deferred.append(defer_graph(key = args["definitions"], after = completed, implementation = "cargo_graph_definitions_complete", promises = {args["definitions"]: "cargo_graph_definitions"}, args = {"definitions": args["definitions"]}))
     return deferred
@@ -459,24 +468,31 @@ def cargo_graph_lower(ctx):
     members = [ids[_cargo_solver_identity(package)] for package in packages if package.get("workspace_member", False)]
     metadata = {"packages": [dict(package, id = ids[_cargo_solver_identity(package)], source = None if package["source"].startswith("path+") else package["source"], _graph_host_source_root = _cargo_package_root(package) if package["source"].startswith("path+") else "", _graph_share_host = not args["split_host"] and _cargo_solver_identity(package) not in variants, _graph_member_host = (args["split_host"] or _cargo_solver_identity(package) in variants) and (_cargo_solver_identity(package), "host") in units and not package.get("proc_macro", False)) for package in packages], "_struo_workspace_inputs": args["local"]["manifest_inputs"], "workspace_root": args["local"]["root"], "workspace_members": members, "workspace_default_members": [ids[_cargo_solver_identity(package)] for package in packages if package.get("workspace_member", False) and _parent_dir(package["manifest_path"]) in args["local"]["default_members"]], "resolve": {"nodes": _cargo_local_nodes(answer["packages"], units, ids, "target")}}
     host_metadata = dict(metadata, resolve = {"nodes": _cargo_local_nodes(answer["packages"], units, ids, "host")})
+    built = {(tuple(unit["package"]), unit["context"]): unit for unit in answer["build_units"]}
+    dev_variants = _cargo_dev_variant_keys(metadata["packages"], {ids[identity]: True for identity in _cargo_dev_variants(answer["packages"], answer["build_units"], answer["units"]) if identity in ids}, _rust_target(args["ctx"]))
     original = args["ctx"]
     emit_package_ids = None
     if args.get("emit") != None:
         emitted_ids = {ids[tuple(identity)]: True for identity in args["emit"] if tuple(identity) in ids}
         emit_package_ids = {package["id"]: True for package in metadata["packages"] if (package["id"] in emitted_ids and package["id"] not in members) or (package["id"] in members and package["name"] == args["consumer"])}
-    resolution = _cargo_metadata_resolution(dict(original, attrs = dict(original["attrs"], split_host_variants = split_host)), metadata, host_metadata, emit_package_ids = emit_package_ids)
-    resolved = dict(resolution, metadata = metadata, host_metadata = host_metadata, split_host = split_host, emit_package_ids = emit_package_ids)
-    emitted = _cargo_workspace_emit(original, resolved)
+    def emit(metadata, host_metadata):
+        resolution = _cargo_metadata_resolution(dict(original, attrs = dict(original["attrs"], split_host_variants = split_host)), metadata, host_metadata, emit_package_ids = emit_package_ids)
+        return _cargo_workspace_emit(original, dict(resolution, metadata = metadata, host_metadata = host_metadata, split_host = split_host, emit_package_ids = emit_package_ids))
+
+    emitted = emit(metadata, host_metadata)
+    if dev_variants:
+        build_targets = emit(dict(metadata, resolve = {"nodes": _cargo_local_nodes(answer["packages"], built, ids, "target")}), dict(metadata, resolve = {"nodes": _cargo_local_nodes(answer["packages"], built, ids, "host")}))["targets"]
+        emitted = dict(emitted, targets = _cargo_dev_variant_targets(build_targets, emitted["targets"], dev_variants))
     duplicate_counts = _cargo_duplicate_counts(metadata["packages"], {member: True for member in members})
     by_name = {_cargo_target_name(package, duplicate_counts, _rust_target(original)): producers.get(_cargo_solver_identity(package)) for package in metadata["packages"] if package.get("source") != None}
     for target in emitted["targets"]:
-        producer = by_name.get(target["name"].removesuffix("-host"))
+        producer = by_name.get(target["name"].removesuffix("-dev").removesuffix("-host"))
         if producer:
             target.setdefault("dependencies", {})["source_deps"] = ["./" + producer]
     if args.get("emit") != None:
         committed = _cargo_graph_committed(args)
         names = {_cargo_target_name(package, duplicate_counts, _rust_target(original)): True for package in metadata["packages"] if package["id"] in emitted_ids and package["id"] not in members}
-        targets = [target for target in emitted["targets"] if target["attrs"].get("cargo_package") == args["consumer"] or target["name"].removesuffix("-host") in names]
+        targets = [target for target in emitted["targets"] if target["attrs"].get("cargo_package") == args["consumer"] or target["name"].removesuffix("-dev").removesuffix("-host") in names]
         for target in targets:
             if target["attrs"].get("cargo_package") == args["consumer"]:
                 target.setdefault("dependencies", {})["resolution_deps"] = ["./" + args["definitions"]]

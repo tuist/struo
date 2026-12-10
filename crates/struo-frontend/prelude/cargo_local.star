@@ -285,4 +285,11 @@ def _cargo_local_metadata(ctx, manifest, rustc, host_triple):
         "resolve": {"nodes": _cargo_local_nodes(answer["packages"], units, ids, "target")},
     }
     host_metadata = dict(metadata, resolve = {"nodes": _cargo_local_nodes(answer["packages"], units, ids, "host")})
-    return {"metadata": metadata, "host_metadata": host_metadata, "split_host": force_split or bool(variants), "lock": toml_decode(lock_text) if lock_text != None else {}}
+    local = {"metadata": metadata, "host_metadata": host_metadata, "split_host": force_split or bool(variants), "lock": toml_decode(lock_text) if lock_text != None else {}}
+    dev_variants = _cargo_dev_variants(answer["packages"], answer["build_units"], answer["units"])
+    if dev_variants:
+        built = {(tuple(unit["package"]), unit["context"]): unit for unit in answer["build_units"]}
+        local["build_metadata"] = dict(metadata, resolve = {"nodes": _cargo_local_nodes(answer["packages"], built, ids, "target")})
+        local["build_host_metadata"] = dict(metadata, resolve = {"nodes": _cargo_local_nodes(answer["packages"], built, ids, "host")})
+        local["dev_variants"] = _cargo_dev_variant_keys(metadata["packages"], {ids[identity]: True for identity in dev_variants}, _rust_target(ctx))
+    return local

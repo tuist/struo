@@ -169,6 +169,34 @@ def _cargo_host_variants(units, budget):
             break
     return variants
 
+# `cargo build` leaves development dependencies out of feature resolution and
+# `cargo test` folds them in, so a package can compile with other features or
+# dependencies once tests join the build. Returns the packages whose libraries
+# and binaries differ between `build_units` and `units`, directly or through a
+# dependency that differs.
+def _cargo_dev_variants(packages, build_units, units):
+    kinds = {_cargo_solver_identity(package): [dependency.get("cargo_kind") for dependency in package.get("dependencies") or []] for package in packages}
+    built = {(tuple(unit["package"]), unit["context"]): unit for unit in build_units}
+
+    def edges(unit):
+        slots = kinds[tuple(unit["package"])]
+        return [(edge["slot"], tuple(edge["package"]), edge["context"]) for edge in unit["dependencies"] if slots[edge["slot"]] != "dev"]
+
+    variants = {}
+    for unit in units:
+        other = built.get((tuple(unit["package"]), unit["context"]))
+        if other != None and (unit["features"] != other["features"] or edges(unit) != edges(other)):
+            variants[tuple(unit["package"])] = True
+    for _ in range(len(units) + 1):
+        previous = len(variants)
+        for unit in units:
+            identity = tuple(unit["package"])
+            if identity not in variants and (identity, unit["context"]) in built and any([edge[1] in variants for edge in edges(unit)]):
+                variants[identity] = True
+        if len(variants) == previous:
+            break
+    return variants
+
 def _cargo_resolve_manifest_graph(packages, roots, locked = [], resolver = "2", host = {}, target = {}, dev_units = False, max_work = 100000, incompatible_rust_versions = None, rustc_version = None, metadata_available = None, validated_registry = False, workspace_root = None):
     if resolver not in ["1", "2", "3"]:
         fail("unsupported Cargo resolver `" + resolver + "`")
@@ -209,4 +237,10 @@ def _cargo_resolve_manifest_graph(packages, roots, locked = [], resolver = "2", 
     units = _cargo_compile_contexts(prepared, selection, roots, resolver, host, target, dev_units, budget)
     if units == None:
         return _cargo_solver_failure("limit", {}, "Cargo context activation exhausted its work budget")
-    return {"status": "resolved", "packages": prepared, "selection": selection, "units": units}
+    answer = {"status": "resolved", "packages": prepared, "selection": selection, "units": units}
+    if dev_units:
+        build_units = _cargo_compile_contexts(prepared, selection, roots, resolver, host, target, False, budget)
+        if build_units == None:
+            return _cargo_solver_failure("limit", {}, "Cargo context activation exhausted its work budget")
+        answer["build_units"] = build_units
+    return answer

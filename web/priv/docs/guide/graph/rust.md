@@ -100,6 +100,13 @@ and `cargo_hello_bin_hello_unit_tests`.
 Targets gated by Cargo `required-features` appear only when every required
 feature is selected.
 
+Libraries and binaries compile with the features and dependencies that
+`cargo build` selects, which leaves development dependencies out. Tests use
+the selection of `cargo test`, which folds them in. When a development
+dependency turns on extra features of a package, that package also gets a
+`-dev` target, such as `cargo_core-dev`, that only tests link, so building
+the workspace never compiles what only its tests need.
+
 ### Build, run, and test
 
 Use a generated identifier to build, run, or test one target:

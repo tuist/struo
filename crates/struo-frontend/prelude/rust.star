@@ -3132,7 +3132,13 @@ def _cargo_resolved_metadata(ctx, default_vendor_dir = "third_party/rust/vendor"
         "locked_packages": metadata["packages"] if local != None else lock.get("package") or [],
     }
     resolution = _cargo_metadata_resolution(resolver_ctx, metadata, host_metadata, materialize_sources)
+    build = None
+    if local != None and local.get("dev_variants"):
+        build_resolution = _cargo_metadata_resolution(resolver_ctx, local["build_metadata"], local["build_host_metadata"], materialize_sources)
+        build = dict(build_resolution, metadata = local["build_metadata"], host_metadata = local["build_host_metadata"], split_host = split_host)
     return {
+        "build": build,
+        "dev_variants": local.get("dev_variants") if local != None else None,
         "metadata": metadata,
         "host_metadata": host_metadata,
         "specs": resolution["specs"],
@@ -4809,7 +4815,61 @@ def _cargo_workspace_resolver(ctx):
         return graph
     vendor_dir = _rust_attr(ctx, "vendor_dir", "")
     resolved = _cargo_resolved_metadata(ctx, vendor_dir, not vendor_dir)
-    return _cargo_workspace_emit(ctx, resolved)
+    emitted = _cargo_workspace_emit(ctx, resolved)
+    if resolved.get("build") != None:
+        emitted = dict(emitted, targets = _cargo_dev_variant_targets(_cargo_workspace_emit(ctx, resolved["build"])["targets"], emitted["targets"], resolved["dev_variants"]))
+    return emitted
+
+# Maps each package that compiles differently under `cargo test` to the names
+# of its library targets, so every lowering can point test dependencies at the
+# `-dev` variants, including lowerings that do not emit that package.
+def _cargo_dev_variant_keys(packages, variant_ids, target = ""):
+    members = {package["id"]: True for package in packages if package.get("workspace_member", False)}
+    duplicate_counts = _cargo_duplicate_counts(packages, members)
+    keys = {}
+    for package in packages:
+        if package["id"] not in variant_ids:
+            continue
+        if package["id"] in members:
+            library = [_cargo_workspace_name(package["name"])] if _cargo_workspace_library_target(package) != None else []
+            keys[_json_encode(["member", package["name"]])] = library + [name + "-host" for name in library]
+        else:
+            name = _cargo_target_name(package, duplicate_counts, target)
+            keys[_json_encode([package["name"], package["version"], package.get("source") or ""])] = [name, name + "-host"]
+    return keys
+
+# Libraries and binaries come from the graph `cargo build` selects. Tests come
+# from the graph `cargo test` selects, in which each package listed in
+# `variants` compiles again as `<name>-dev` with its development features.
+# Every other target is the same in both graphs.
+def _cargo_dev_variant_targets(build_targets, test_targets, variants):
+    def owned(target):
+        attrs = target["attrs"]
+        if target["kind"] == "rust_test":
+            return False
+        if attrs.get("cargo_package") != None:
+            return _json_encode(["member", attrs["cargo_package"]]) in variants
+        return _json_encode([attrs.get("package_name"), attrs.get("version"), attrs.get("source") or ""]) in variants
+
+    renamed = {name: name + "-dev" for names in variants.values() for name in names}
+    for target in test_targets:
+        if owned(target):
+            renamed[target["name"]] = target["name"] + "-dev"
+
+    def rename(ref):
+        name = ref.removeprefix("./")
+        return "./" + renamed[name] if ref.startswith("./") and name in renamed else ref
+
+    targets = [target for target in build_targets if owned(target)]
+    for target in test_targets:
+        target = dict(target, name = renamed.get(target["name"], target["name"]), deps = [rename(ref) for ref in target.get("deps") or []])
+        if target.get("dependencies"):
+            target["dependencies"] = {role: [rename(ref) for ref in refs] for role, refs in target["dependencies"].items()}
+        aliases = target["attrs"].get("crate_aliases")
+        if aliases:
+            target["attrs"] = dict(target["attrs"], crate_aliases = {renamed.get(name, name): alias for name, alias in aliases.items()})
+        targets.append(target)
+    return targets
 
 def _cargo_workspace_emit(ctx, resolved):
     ctx = dict(ctx, _cargo_path_memo = {})

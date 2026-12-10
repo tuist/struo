@@ -600,3 +600,59 @@ result = _json_encode(sorted([t["name"] for t in _cargo_manifest_targets(package
         );
     }
 }
+
+#[test]
+fn cargo_local_development_features_reach_only_tests() {
+    let root = TempDir::new().unwrap();
+    for (path, text) in [
+        ("Cargo.toml", "[workspace]\nmembers=['a','b']\nexclude=['extra']\nresolver='2'\n"),
+        ("a/Cargo.toml", "[package]\nname='a'\nversion='1.0.0'\nedition='2021'\n[features]\nx=['dep:extra']\n[dependencies]\nextra={path='../extra',optional=true}\n"),
+        ("a/src/lib.rs", ""),
+        ("b/Cargo.toml", "[package]\nname='b'\nversion='1.0.0'\nedition='2021'\n[dependencies]\na={path='../a'}\n[dev-dependencies]\na={path='../a',features=['x']}\n"),
+        ("b/src/lib.rs", ""),
+        ("extra/Cargo.toml", "[package]\nname='extra'\nversion='1.0.0'\nedition='2021'\n"),
+        ("extra/src/lib.rs", ""),
+    ] {
+        let path = root.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+    let tree = |edges: &str| {
+        let native = Command::new("cargo")
+            .args([
+                "tree",
+                "--offline",
+                "--workspace",
+                "-e",
+                edges,
+                "--prefix",
+                "none",
+                "--format",
+                "{p}|{f}",
+            ])
+            .current_dir(root.path())
+            .env("CARGO_HOME", root.path().join("home"))
+            .output()
+            .unwrap();
+        assert!(
+            native.status.success(),
+            "{}",
+            String::from_utf8_lossy(&native.stderr)
+        );
+        String::from_utf8(native.stdout).unwrap()
+    };
+    let build = tree("no-dev");
+    assert!(!build.contains("extra"), "{build}");
+    assert!(tree("all").contains("|x"));
+    let answer = with_active_store(store_for(root.path(), ""), || eval_prelude_source_to_repr(format!(r#"
+{prelude}
+ctx = {{"label": {{"id": "cargo", "name": "cargo", "package": ""}}, "attr": {{}}, "files": {{"Cargo.toml": {manifest:?}}}}}
+result = _json_encode({{t["name"]: [t["attrs"].get("features"), sorted(t.get("deps") or [])] for t in _cargo_workspace_resolver(ctx)["targets"]}})
+"#, prelude = all_prelude_source(), manifest = std::fs::read_to_string(root.path().join("Cargo.toml")).unwrap()))).1.unwrap();
+    let targets: serde_json::Value = serde_json::from_str(&answer).unwrap();
+    assert_eq!(targets["cargo_a"], json!([[], []]));
+    assert_eq!(targets["cargo_b"], json!([[], ["./cargo_a"]]));
+    assert_eq!(targets["cargo_a-dev"], json!([["x"], ["./extra-1.0.0"]]));
+    assert_eq!(targets["cargo_b_unit_tests"][1], json!(["./cargo_a-dev"]));
+    assert_eq!(targets["cargo_a_unit_tests"][0], json!(["x"]));
+}
