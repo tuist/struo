@@ -20,7 +20,6 @@ fn cargo_cache_uses_local_metadata_and_archives_or_fetches_on_miss() {
             .into(),
         );
         let cache = root.path().join("registry");
-        let index = cache.join("index/index.crates.io-1949cf8c6b5b557f/.cache/le/af/leaf");
         let crate_file = cache.join("cache/index.crates.io-1949cf8c6b5b557f/leaf-1.0.0.crate");
         if case != "absent" {
             let mut cached = record.clone();
@@ -29,12 +28,11 @@ fn cargo_cache_uses_local_metadata_and_archives_or_fetches_on_miss() {
             } else if case == "wrong-pin" {
                 cached["cksum"] = serde_json::json!("0".repeat(64));
             }
-            std::fs::create_dir_all(index.parent().unwrap()).unwrap();
-            std::fs::write(
-                index,
-                format!("\x03\x02\0\0\0etag: fixture\x001.0.0\0{cached}\0"),
-            )
-            .unwrap();
+            write_file(
+                &cache,
+                "index/index.crates.io-1949cf8c6b5b557f/.cache/le/af/leaf",
+                &format!("\x03\x02\0\0\0etag: fixture\x001.0.0\0{cached}\0"),
+            );
             std::fs::create_dir_all(crate_file.parent().unwrap()).unwrap();
             std::fs::write(
                 &crate_file,
