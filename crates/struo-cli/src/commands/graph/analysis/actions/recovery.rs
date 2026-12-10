@@ -655,9 +655,8 @@ impl Repair<'_> {
                 .inner
                 .lock_plans
                 .get_or_init(|| LockPlanCache::new(Arc::clone(resources.host())));
-            let locks = plans.open_shared(self.workspace, &result.outputs)?;
             let matches = with_output_locks_and_permit(
-                locks,
+                || plans.open_shared(self.workspace, &result.outputs),
                 Digest::of_bytes(b"output-validation"),
                 || resources.acquire_materialization(),
                 |lease| async move {
@@ -1096,27 +1095,39 @@ where
     F: FnOnce(struo_core::ExecutionPermit) -> Fut,
     Fut: Future<Output = Result<T>>,
 {
-    let mut locks = OutputLock::open_all(workspace, digest, outputs)?;
-    locks.extend(OutputLock::open_slots(request)?);
-    with_output_locks_and_permit(locks, digest, acquire, work).await
+    let open = || {
+        let mut locks = OutputLock::open_all(workspace, digest, outputs)?;
+        locks.extend(OutputLock::open_slots(request)?);
+        Ok(locks)
+    };
+    with_output_locks_and_permit(open, digest, acquire, work).await
 }
 
-async fn with_output_locks_and_permit<T, A, Admit, F, Fut>(
-    locks: Vec<OutputLock>,
+/// Opens the lock files only once admitted, so work waiting for a permit
+/// holds no descriptors and open locks stay bounded by admitted work.
+async fn with_output_locks_and_permit<T, O, A, Admit, F, Fut>(
+    open: O,
     digest: Digest,
     acquire: A,
     work: F,
 ) -> Result<T>
 where
+    O: FnOnce() -> Result<Vec<OutputLock>>,
     A: Fn() -> Admit,
     Admit: Future<Output = struo_core::ExecutionPermit>,
     F: FnOnce(struo_core::ExecutionPermit) -> Fut,
     Fut: Future<Output = Result<T>>,
 {
-    let locks = Arc::new(locks);
+    let mut open = Some(open);
+    let mut opened: Option<Arc<Vec<OutputLock>>> = None;
     let mut work = Some(work);
     loop {
         let permit = acquire().await;
+        if opened.is_none() {
+            let open = open.take().context("action locks already opened")?;
+            opened = Some(Arc::new(open()?));
+        }
+        let locks = Arc::clone(opened.as_ref().context("action locks not opened")?);
         let busy = try_lock_all(&locks).with_context(|| format!("locking action {digest}"))?;
         let Some(busy) = busy else {
             let permit = permit.with_lifetime_owner(Arc::clone(&locks));

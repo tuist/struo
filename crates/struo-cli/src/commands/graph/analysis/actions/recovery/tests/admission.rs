@@ -201,3 +201,45 @@ fn registry_clones_share_exactly_the_callers_host_pool() {
     ));
     assert!(producers.executors(&Workspace::resources()).is_err());
 }
+
+/// Work queued for admission opens no lock files, so a large graph cannot
+/// run out of descriptors while most of its actions wait for a permit.
+#[tokio::test]
+async fn queued_work_opens_its_locks_only_once_admitted() {
+    let workspace = tempfile::tempdir().unwrap();
+    let resources = struo_core::ExecutorResources::new(Arc::new(ResourcePool::new(
+        struo_core::ResourceLimits::new(1, 1 << 30),
+    )));
+    let held = resources
+        .acquire(struo_core::Executor::Local, &whole_pool())
+        .await;
+    let opened = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let queued = {
+        let (opened, workspace) = (Arc::clone(&opened), workspace.path().to_path_buf());
+        let resources = resources.clone();
+        tokio::spawn(async move {
+            let request = whole_pool();
+            with_output_locks_and_permit(
+                || {
+                    opened.store(true, std::sync::atomic::Ordering::SeqCst);
+                    OutputLock::open_all(&workspace, Digest::of_bytes(b"queued"), ["out.txt"])
+                },
+                Digest::of_bytes(b"queued"),
+                || resources.acquire(struo_core::Executor::Local, &request),
+                |_permit| async { Ok(()) },
+            )
+            .await
+        })
+    };
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    assert!(!queued.is_finished());
+    assert!(!opened.load(std::sync::atomic::Ordering::SeqCst));
+    assert!(!workspace.path().join(".struo/locks/actions").exists());
+    drop(held);
+    tokio::time::timeout(Duration::from_secs(5), queued)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert!(opened.load(std::sync::atomic::Ordering::SeqCst));
+}
