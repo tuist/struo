@@ -93,7 +93,14 @@ fn the_last_reader_moves_an_unretained_outcome() {
     ]);
     let reachable = targets.keys().cloned().collect();
     let retained = HashSet::from(["root".to_string()]);
-    let mut state = BuildState::new(&targets, &reachable, &retained, HashMap::new()).unwrap();
+    let mut state = BuildState::new(
+        &targets,
+        &reachable,
+        &retained,
+        HashMap::new(),
+        Waits::default(),
+    )
+    .unwrap();
     let outcome = outcome();
     let provider_pointer = std::ptr::from_ref(outcome.provider.as_ref());
     state.record_completion("dep", outcome).unwrap();
@@ -121,7 +128,14 @@ fn repeated_roles_keep_an_outcome_alive_until_every_edge_is_read() {
         ("root".to_string(), Arc::clone(&root)),
     ]);
     let reachable = targets.keys().cloned().collect();
-    let mut state = BuildState::new(&targets, &reachable, &HashSet::new(), HashMap::new()).unwrap();
+    let mut state = BuildState::new(
+        &targets,
+        &reachable,
+        &HashSet::new(),
+        HashMap::new(),
+        Waits::default(),
+    )
+    .unwrap();
     state.record_completion("dep", outcome()).unwrap();
     assert_eq!(state.remaining_readers["dep"], 3);
     assert_eq!(state.remaining_deps["root"], 0);
@@ -146,7 +160,14 @@ fn a_retained_outcome_survives_its_last_dependency_reader() {
         ("root".to_string(), Arc::clone(&root)),
     ]);
     let reachable = targets.keys().cloned().collect();
-    let mut state = BuildState::new(&targets, &reachable, &reachable, HashMap::new()).unwrap();
+    let mut state = BuildState::new(
+        &targets,
+        &reachable,
+        &reachable,
+        HashMap::new(),
+        Waits::default(),
+    )
+    .unwrap();
     state.record_completion("dep", outcome()).unwrap();
 
     let inputs = state.dependency_inputs(&root, &reachable).unwrap();
@@ -174,7 +195,14 @@ fn overlapping_dependency_inputs_preserve_edge_precedence() {
         ]);
         let reachable = targets.keys().cloned().collect();
         let retained = if retain { &reachable } else { &HashSet::new() };
-        let mut state = BuildState::new(&targets, &reachable, retained, HashMap::new()).unwrap();
+        let mut state = BuildState::new(
+            &targets,
+            &reachable,
+            retained,
+            HashMap::new(),
+            Waits::default(),
+        )
+        .unwrap();
         for name in ["normal", "role", "definition"] {
             let mut outcome = outcome();
             let input = AvailableInput {
@@ -229,6 +257,7 @@ fn restored_outcomes_release_all_repeated_edges_but_not_unfinished_dependencies(
         &reachable,
         &HashSet::new(),
         HashMap::from([("done".to_string(), outcome())]),
+        Waits::default(),
     )
     .unwrap();
     assert_eq!(state.completed, 1);
@@ -255,7 +284,14 @@ fn incomplete_dependency_identity_survives_intermediate_target_completion() {
         ("root".to_string(), Arc::clone(&root)),
     ]);
     let reachable = targets.keys().cloned().collect();
-    let mut state = BuildState::new(&targets, &reachable, &HashSet::new(), HashMap::new()).unwrap();
+    let mut state = BuildState::new(
+        &targets,
+        &reachable,
+        &HashSet::new(),
+        HashMap::new(),
+        Waits::default(),
+    )
+    .unwrap();
     state.dependency_inputs(&producer, &reachable).unwrap();
     state
         .record_early(early("producer"), &HashSet::from(["middle".to_string()]))
@@ -305,8 +341,14 @@ fn repeated_input_sets_preserve_order_and_subsets() {
             targets.insert(name.into(), root);
         }
         let reachable = targets.keys().cloned().collect();
-        let mut state =
-            BuildState::new(&targets, &reachable, &HashSet::new(), HashMap::new()).unwrap();
+        let mut state = BuildState::new(
+            &targets,
+            &reachable,
+            &HashSet::new(),
+            HashMap::new(),
+            Waits::default(),
+        )
+        .unwrap();
         let normal_ids = ["normal".to_string()];
         for id in definitions.iter().chain(&normal_ids) {
             let mut result = outcome();
@@ -402,8 +444,14 @@ fn partial_definition_inputs_do_not_replace_completed_outputs() {
             targets.insert(name.into(), root);
         }
         let reachable = targets.keys().cloned().collect();
-        let mut state =
-            BuildState::new(&targets, &reachable, &HashSet::new(), HashMap::new()).unwrap();
+        let mut state = BuildState::new(
+            &targets,
+            &reachable,
+            &HashSet::new(),
+            HashMap::new(),
+            Waits::default(),
+        )
+        .unwrap();
         state
             .dependency_inputs(&targets["producer"], &reachable)
             .unwrap();
@@ -455,6 +503,7 @@ fn an_expansion_updates_state_as_a_rebuild_would() {
         &reachable_before,
         &reachable_before,
         HashMap::new(),
+        Waits::default(),
     )
     .unwrap();
     state.record_completion("base", outcome()).unwrap();
@@ -483,6 +532,7 @@ fn an_expansion_updates_state_as_a_rebuild_would() {
         &reachable_after,
         &reachable_after,
         HashMap::from([("base".to_string(), outcome())]),
+        Waits::default(),
     )
     .unwrap();
     let sorted = |dependents: &FxHashMap<String, Vec<Arc<str>>>| {
@@ -508,4 +558,61 @@ fn an_expansion_updates_state_as_a_rebuild_would() {
     assert_eq!(state.critical_depths, rebuilt.critical_depths);
     assert_eq!(ready(&state), BTreeSet::from([(3, "fresh".to_string())]));
     assert_eq!(ready(&state), ready(&rebuilt));
+}
+
+// A role the target kind marks as not waiting no longer holds the target
+// back, so a compile starts before an unrelated definition gate completes.
+// The gate stays in the build, and the role still waits on other kinds.
+#[test]
+fn a_target_starts_without_dependencies_on_roles_it_does_not_wait_for() {
+    let mut other = target("other", &[], &[("resolution", vec!["gate"])])
+        .as_ref()
+        .clone();
+    other.kind = "other".to_string();
+    let compile = target("compile", &["source"], &[("resolution", vec!["gate"])]);
+    let targets = HashMap::from([
+        ("source".to_string(), target("source", &[], &[])),
+        ("gate".to_string(), target("gate", &["slow"], &[])),
+        ("slow".to_string(), target("slow", &[], &[])),
+        ("compile".to_string(), Arc::clone(&compile)),
+        ("other".to_string(), Arc::new(other)),
+    ]);
+    let reachable = targets.keys().cloned().collect::<HashSet<_>>();
+    let waits = Waits::new(HashSet::from([(
+        "test".to_string(),
+        "resolution".to_string(),
+    )]));
+    let mut state =
+        BuildState::new(&targets, &reachable, &HashSet::new(), HashMap::new(), waits).unwrap();
+    let mut ready =
+        std::iter::from_fn(|| state.ready.pop().map(|(_, id)| id.0)).collect::<Vec<_>>();
+    ready.sort();
+    assert_eq!(ready, ["slow", "source"]);
+
+    state.record_completion("source", outcome()).unwrap();
+    assert_eq!(state.ready.pop().unwrap().1 .0, "compile");
+    assert!(
+        state.ready.is_empty(),
+        "the other kind still waits on the gate"
+    );
+    let inputs = state.dependency_inputs(&compile, &reachable).unwrap();
+    assert_eq!(
+        inputs
+            .action_digests
+            .iter()
+            .map(|(id, _)| id.as_str())
+            .collect::<Vec<_>>(),
+        ["source"]
+    );
+    assert!(!inputs.providers_by_role.contains_key("resolution"));
+
+    state.record_completion("compile", outcome()).unwrap();
+    state.record_completion("slow", outcome()).unwrap();
+    assert_eq!(state.ready.pop().unwrap().1 .0, "gate");
+    state.record_completion("gate", outcome()).unwrap();
+    assert_eq!(state.ready.pop().unwrap().1 .0, "other");
+    assert!(
+        state.completed < reachable.len(),
+        "the build waits for every target"
+    );
 }

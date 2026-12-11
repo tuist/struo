@@ -49,7 +49,14 @@ record = target_kind(capabilities = [capability("build", [])], impl = _record)
             .unwrap();
         let reachable = targets.keys().cloned().collect::<HashSet<_>>();
         let mut state = DeferredState {
-            builds: BuildState::new(&targets, &reachable, &reachable, HashMap::new()).unwrap(),
+            builds: BuildState::new(
+                &targets,
+                &reachable,
+                &reachable,
+                HashMap::new(),
+                Waits::default(),
+            )
+            .unwrap(),
             partial_requests: PartialReadiness::new(&targets, &reachable, &HashMap::new()),
             targets: targets.clone(),
             reachable: reachable.clone(),

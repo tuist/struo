@@ -504,6 +504,23 @@ impl AnalysisEngine {
         }
     }
 
+    /// The `(kind, role)` pairs whose dependencies their target does not
+    /// wait for.
+    #[must_use]
+    pub fn roles_without_waiting(&self) -> std::collections::HashSet<(String, String)> {
+        self.target_kind_schemas()
+            .into_iter()
+            .flatten()
+            .flat_map(|schema| {
+                schema
+                    .deps
+                    .iter()
+                    .filter(|dep| !dep.waits)
+                    .map(|dep| (schema.kind.clone(), dep.name.clone()))
+            })
+            .collect()
+    }
+
     pub fn target_kind_accepts_ready_dependencies(&self, kind: &str) -> bool {
         match self.compiled_if_ready() {
             Some(compiled) => compiled

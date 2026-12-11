@@ -696,6 +696,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] extract: Option<Value<'v>>,
         #[starlark(require = named)] strip_components: Option<i32>,
         #[starlark(require = named)] authorization_env: Option<String>,
+        #[starlark(require = named)] memory_bytes: Option<i64>,
         #[starlark(require = named)] identifier: Option<String>,
         #[starlark(require = named)] presentation: Option<Value<'v>>,
         #[starlark(require = named)] display_name: Option<String>,
@@ -704,6 +705,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
         if !analysis_active() {
             return Ok(NoneType);
         }
+        let memory_bytes = network_memory(memory_bytes, "download")?;
         let urls = unpack_string_list(urls, "urls")?;
         let integrity = unpack_integrity(integrity)?;
         let extract = match extract.filter(|value| !value.is_none()) {
@@ -724,6 +726,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
                 authorization_env,
                 identifier,
                 cacheable: true,
+                memory_bytes,
             },
             presentation,
             display_name,
@@ -886,6 +889,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
                 authorization_env,
                 identifier,
                 cacheable: cacheable.unwrap_or(true),
+                memory_bytes: 0,
             },
             presentation,
             display_name,
@@ -903,6 +907,27 @@ struct DownloadDeclaration<'a> {
     authorization_env: Option<String>,
     identifier: Option<String>,
     cacheable: bool,
+    memory_bytes: u64,
+}
+
+/// The memory a network fetch reserves while it waits, from an optional
+/// positive `memory_bytes`. Unset keeps the default action estimate.
+/// Only the declared memory reaches the network action; leaving it undeclared
+/// keeps the stored declaration unchanged.
+pub(super) fn network_resources(memory_bytes: u64) -> struo_core::ResourceRequest {
+    if memory_bytes == 0 {
+        struo_core::ResourceRequest::default()
+    } else {
+        struo_core::ResourceRequest::network(memory_bytes)
+    }
+}
+
+pub(super) fn network_memory(memory_bytes: Option<i64>, primitive: &str) -> anyhow::Result<u64> {
+    match memory_bytes.map(u64::try_from) {
+        None => Ok(0),
+        Some(Ok(bytes)) if bytes > 0 => Ok(bytes),
+        Some(_) => Err(anyhow!("{primitive} memory_bytes must be positive")),
+    }
 }
 
 fn record_download(
@@ -920,6 +945,7 @@ fn record_download(
         authorization_env,
         identifier,
         cacheable,
+        memory_bytes,
     } = declaration;
     if urls.is_empty() || urls.iter().any(|url| url.trim().is_empty()) {
         return Err(anyhow!(
@@ -942,7 +968,7 @@ fn record_download(
         ready_outputs: Vec::new(),
         presentation: unpack_presentation(presentation),
         history: None,
-        resources: struo_core::ResourceRequest::default(),
+        resources: network_resources(memory_bytes),
         local_state: None,
         operation: Some(DeclaredActionOperation::Download {
             urls,

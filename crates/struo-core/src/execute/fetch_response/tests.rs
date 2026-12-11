@@ -26,6 +26,7 @@ pub(super) fn action(url: String) -> Action {
         integrity: None,
         authorization_env: None,
         input_digest: None,
+        resources: crate::ResourceRequest::network(0),
     }
 }
 

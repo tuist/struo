@@ -172,7 +172,11 @@ pub(super) fn prepare_declared_action_with_inputs(
     let input_digest = input_fingerprint.input_digest;
     let action = match &declared.operation {
         None => lower_command(declared, Some(input_digest), sandbox_override)?,
-        Some(operation) => operation_to_action(operation.clone(), input_digest)?,
+        Some(operation) => {
+            let mut action = operation_to_action(operation.clone(), input_digest)?;
+            action.reserve_network_memory(declared.resources.memory_bytes);
+            action
+        }
     };
     Ok(PreparedDeclaredAction {
         action,
@@ -551,6 +555,7 @@ pub(super) fn operation_to_action(
             authorization_env,
             cache_only,
             input_digest: Some(input_digest),
+            resources: struo_core::ResourceRequest::network(0),
         },
         DeclaredActionOperation::Download {
             urls,
@@ -567,6 +572,7 @@ pub(super) fn operation_to_action(
             destination: workspace_path(&destination, "download destination")?,
             authorization_env,
             input_digest: Some(input_digest),
+            resources: struo_core::ResourceRequest::network(0),
         },
         DeclaredActionOperation::ExtractZip {
             source,

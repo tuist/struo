@@ -33,11 +33,17 @@ static FILESYSTEM_RESOURCE_REQUEST: LazyLock<ResourceRequest> = LazyLock::new(||
 /// for that caps concurrent fetches at the CPU count, so these reserve the
 /// default memory estimate, which also bounds their response buffers, and no
 /// CPU slot.
-static NETWORK_RESOURCE_REQUEST: LazyLock<ResourceRequest> = LazyLock::new(|| ResourceRequest {
-    cpu_slots: 0,
-    memory_bytes: 0,
-    slots: BTreeMap::new(),
-});
+/// A target kind that knows its responses are small, such as one registry
+/// archive, can declare a smaller estimate so more fetches run at once.
+static NETWORK_RESOURCE_REQUEST: LazyLock<ResourceRequest> = LazyLock::new(network_resources);
+
+fn network_resources() -> ResourceRequest {
+    ResourceRequest::network(0)
+}
+
+fn is_network_resources(request: &ResourceRequest) -> bool {
+    *request == *NETWORK_RESOURCE_REQUEST
+}
 
 fn default_success_exit_codes() -> Vec<i32> {
     vec![0]
@@ -365,6 +371,12 @@ pub enum Action {
         authorization_env: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<Digest>,
+        /// Admission only; excluded from the cache key.
+        #[serde(
+            default = "network_resources",
+            skip_serializing_if = "is_network_resources"
+        )]
+        resources: ResourceRequest,
     },
     /// Downloads a checksum-pinned file from the first of `urls` that serves
     /// it, and keeps it as a file or expands it as an archive into a
@@ -391,6 +403,12 @@ pub enum Action {
         authorization_env: Option<String>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<Digest>,
+        /// Admission only; excluded from the cache key.
+        #[serde(
+            default = "network_resources",
+            skip_serializing_if = "is_network_resources"
+        )]
+        resources: ResourceRequest,
     },
     ExtractZip {
         source: WorkspacePath,
@@ -715,11 +733,13 @@ impl Action {
             if let Action::FetchResponse {
                 authorization_env,
                 cache_only,
+                resources,
                 ..
             } = &mut keyed
             {
                 *authorization_env = None;
                 *cache_only = false;
+                *resources = network_resources();
             }
             return keyed.digest_in(b"struo.action.fetch_response.v1\0");
         }
@@ -728,11 +748,13 @@ impl Action {
             if let Action::Download {
                 urls,
                 authorization_env,
+                resources,
                 ..
             } = &mut keyed
             {
                 urls.clear();
                 *authorization_env = None;
+                *resources = network_resources();
             }
             return keyed.digest_in(b"struo.action.download.v1\0");
         }
@@ -884,6 +906,15 @@ impl Action {
         Ok(())
     }
 
+    /// Reserve `memory_bytes` for a network fetch instead of the default
+    /// estimate. The reservation also bounds the fetch's response and archive
+    /// metadata buffers. Other actions are unchanged.
+    pub fn reserve_network_memory(&mut self, memory_bytes: u64) {
+        if let Action::FetchResponse { resources, .. } | Action::Download { resources, .. } = self {
+            *resources = ResourceRequest::network(memory_bytes);
+        }
+    }
+
     pub fn resource_request(&self) -> &ResourceRequest {
         match self {
             Action::RunCommand { resources, .. } => resources,
@@ -899,9 +930,10 @@ impl Action {
             | Action::ExtractArchive { .. }
             | Action::ExtractZip { .. }
             | Action::GitAcquire { .. } => &DEFAULT_RESOURCE_REQUEST,
-            Action::FetchResponse { .. }
-            | Action::Download { .. }
-            | Action::DownloadFile { .. } => &NETWORK_RESOURCE_REQUEST,
+            Action::FetchResponse { resources, .. } | Action::Download { resources, .. } => {
+                resources
+            }
+            Action::DownloadFile { .. } => &NETWORK_RESOURCE_REQUEST,
         }
     }
 
@@ -978,6 +1010,7 @@ mod tests {
             destination: WorkspacePath::try_from("out").unwrap(),
             authorization_env: authorization_env.map(ToString::to_string),
             input_digest: None,
+            resources: crate::ResourceRequest::network(0),
         }
     }
 
@@ -994,6 +1027,24 @@ mod tests {
             base.digest(),
             download(&["https://a.example/x.tgz"], None, 0).digest()
         );
+    }
+
+    #[test]
+    fn a_network_reservation_gates_admission_without_keying_the_action() {
+        let base = download(&["https://a.example/x.tgz"], None, 1);
+        let mut reserved = base.clone();
+        reserved.reserve_network_memory(64 * 1024 * 1024);
+        assert_eq!(base.digest(), reserved.digest());
+        assert_eq!(base.resource_request(), &ResourceRequest::network(0));
+        assert_eq!(
+            reserved.resource_request(),
+            &ResourceRequest::network(64 * 1024 * 1024)
+        );
+        let stored = serde_json::to_value(&base).unwrap();
+        assert!(stored.get("resources").is_none(), "{stored}");
+        let restored: Action =
+            serde_json::from_value(serde_json::to_value(&reserved).unwrap()).unwrap();
+        assert_eq!(restored.resource_request(), reserved.resource_request());
     }
 
     #[test]

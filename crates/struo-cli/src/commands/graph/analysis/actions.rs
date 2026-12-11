@@ -1441,6 +1441,7 @@ async fn resolve_cacheable_declared_action(
     declared: &DeclaredAction,
 ) -> Result<(struo_core::Outcome, pending_outputs::Restoration)> {
     if matches!(action, Action::FetchResponse { .. }) {
+        super::window::yield_for_network();
         let resources = context.producers.executors(context.resources)?;
         context
             .producers
@@ -1481,6 +1482,12 @@ async fn resolve_cacheable_declared_action(
     // Inputs go on disk before admission: restoring one can mean running its
     // producer again, which needs capacity of its own.
     let restored_outputs = preparation::restore(context, declared).await?;
+    if matches!(
+        action,
+        Action::Download { .. } | Action::DownloadFile { .. }
+    ) {
+        super::window::yield_for_network();
+    }
     let resources = context.producers.executors(context.resources)?;
     let executor = struo_core::Executor::resolve(action)?;
     if executor.resource_domain() == struo_core::ResourceDomain::Host {

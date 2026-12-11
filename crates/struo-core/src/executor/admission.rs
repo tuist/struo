@@ -444,6 +444,7 @@ mod tests {
             destination: crate::WorkspacePath::try_from("archive").unwrap(),
             authorization_env: None,
             input_digest: None,
+            resources: crate::ResourceRequest::network(0),
         };
         let first = tokio::time::timeout(
             Duration::from_secs(1),

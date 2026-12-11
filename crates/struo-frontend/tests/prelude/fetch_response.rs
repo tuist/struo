@@ -137,3 +137,102 @@ fn metadata_response_rejects_unsafe_or_unbounded_declarations() {
         assert!(store.actions.is_empty(), "{changed}");
     }
 }
+
+// A network fetch's reservation only gates how many run at once, so a target
+// kind can declare a small one for small responses. It never holds a CPU slot.
+#[test]
+fn network_fetches_reserve_the_memory_their_kind_declares() {
+    let (store, result) = declaration(
+        r#"url = "https://example.invalid/index", destination = "out/index",
+        trust_identity = "t", refresh_identity = "r", max_bytes = 4096, memory_bytes = 65536"#,
+    );
+    result.unwrap();
+    assert_eq!(
+        store.actions[0].resources,
+        struo_core::ResourceRequest::network(65536)
+    );
+    let (store, result) = declaration(
+        r#"url = "https://example.invalid/index", destination = "out/index",
+        trust_identity = "t", refresh_identity = "r", max_bytes = 4096"#,
+    );
+    result.unwrap();
+    assert_eq!(
+        store.actions[0].resources,
+        struo_core::ResourceRequest::default()
+    );
+    for memory in ["0", "-1"] {
+        let (_, result) = declaration(&format!(
+            r#"url = "https://example.invalid/index", destination = "out/index",
+            trust_identity = "t", refresh_identity = "r", max_bytes = 4096, memory_bytes = {memory}"#
+        ));
+        assert!(
+            result
+                .unwrap_err()
+                .to_string()
+                .contains("fetch_response memory_bytes must be positive"),
+            "memory_bytes = {memory}"
+        );
+    }
+
+    let workspace = TempDir::new().unwrap();
+    let (store, result) = with_active_store(store_for(workspace.path(), "archive"), || {
+        Module::with_temp_heap(|module| {
+            let ast = AstModule::parse(
+                "download.star",
+                format!(
+                    r#"download(urls = ["https://example.invalid/a.tgz"], destination = "out/a",
+                    integrity = {{"sha256": "{}"}}, extract = "tar.gz", memory_bytes = 1048576)"#,
+                    "ab".repeat(32)
+                ),
+                &Dialect::Standard,
+            )?;
+            Evaluator::new(&module).eval_module(ast, &globals_for_prelude())?;
+            starlark::Result::Ok(())
+        })
+    });
+    result.unwrap();
+    assert_eq!(
+        store.actions[0].resources,
+        struo_core::ResourceRequest::network(1_048_576)
+    );
+}
+
+// The default estimate admitted only about 42 crate downloads at once on a
+// 16 GB host, so a cold build waited on downloads queued behind each other.
+#[test]
+fn cargo_registry_fetches_declare_estimates_that_keep_their_bounds() {
+    let source = format!(
+        r#"{prelude}
+_cargo_registry_metadata_impl({{"label": {{"id": "index"}}, "attr": {{"url": "https://index.crates.io/3/l/log"}}}})
+_cargo_source_impl({{"label": {{"id": "source"}}, "attr": {{"url": "https://static.crates.io/crates/log/0.4.0/download", "checksum": "{checksum}"}}}})
+result = repr("ok")
+"#,
+        prelude = all_prelude_source(),
+        checksum = "ab".repeat(32),
+    );
+    let workspace = TempDir::new().unwrap();
+    let (store, result) = with_active_store(store_for(workspace.path(), "index"), || {
+        eval_prelude_source_to_repr(source)
+    });
+    assert_eq!(result.unwrap(), r#""ok""#);
+    let memory = |kind: &str| {
+        store
+            .actions
+            .iter()
+            .find(|action| {
+                serde_json::to_value(action.operation.as_ref().unwrap()).unwrap()["kind"] == kind
+            })
+            .unwrap()
+            .resources
+            .clone()
+    };
+    // A fetch buffers at most a sixteenth of its reservation: 8 MiB here.
+    assert_eq!(
+        memory("fetch_response"),
+        struo_core::ResourceRequest::network(128 * 1024 * 1024)
+    );
+    assert_eq!(
+        memory("download"),
+        struo_core::ResourceRequest::network(64 * 1024 * 1024)
+    );
+}

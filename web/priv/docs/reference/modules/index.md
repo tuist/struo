@@ -1088,6 +1088,12 @@ Use `min_count` and `max_count` on `dep(...)` when a dependency role requires
 a bounded number of targets. For example,
 `dep("deps", ["application"], min_count = 1, max_count = 1)` requires exactly
 one default dependency and reports an attribute-scoped repair before analysis.
+Set `waits = False` on `dep(...)` for a role whose targets must finish before
+the build succeeds but that the target itself does not read, such as a
+completion gate. The target then starts as soon as its other dependencies are
+ready, and its analysis receives no providers, outputs or action digests from
+that role. The build still schedules those dependencies and reports success
+only after they complete.
 
 ## Native Project Discovery Contract
 
@@ -3144,8 +3150,12 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
   `cache_only = True` permits only cached source restoration. A missing result
   or evicted tree fails before reading the origin; it does not change action
   identity. Restore the cached bytes or explicitly allow acquisition to retry.
-- `fetch_response(*, url, destination, trust_identity, refresh_identity, max_bytes, git_revision = None, git_object_prefix = False, request_headers = {}, response_headers = [], allow_not_found = False, capture_errors = False, follow_redirects = False, cache_only = False, integrity = None, authorization_env = None)`
+- `fetch_response(*, url, destination, trust_identity, refresh_identity, max_bytes, git_revision = None, git_object_prefix = False, request_headers = {}, response_headers = [], allow_not_found = False, capture_errors = False, follow_redirects = False, cache_only = False, integrity = None, authorization_env = None, memory_bytes = None)`
   observes one HTTP(S) or absolute local file URL as a declared output tree.
+  `memory_bytes` is the memory the fetch reserves while it runs, instead of the
+  default action estimate. It decides how many fetches run at once and bounds
+  the response to a sixteenth of it, below `max_bytes` when smaller. It is not
+  part of the action's identity. Network fetches never hold a CPU slot.
   `git+https://` and `git+file://` observe a Git repository's raw reference
   advertisement, including symbolic references and peeled annotated tags.
   Struo runs a bounded, noninteractive `git ls-remote --symref` with isolated
@@ -3222,8 +3232,11 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
   The guarantee lasts while the observation record is retained. Streaming, staging and runtime
   byte and deadline budgets bound acquisition. Publication is atomic, and output
   paths cannot traverse symbolic links or overlap local source storage.
-- `download(*, urls, destination, integrity, extract = None, strip_components = 0, authorization_env = None)`
-  fetches content pinned by `integrity` into a declared output. `urls` is an
+- `download(*, urls, destination, integrity, extract = None, strip_components = 0, authorization_env = None, memory_bytes = None)`
+  fetches content pinned by `integrity` into a declared output. `memory_bytes`
+  is the memory the download reserves instead of the default action estimate;
+  it decides how many downloads run at once and bounds an archive's entry
+  metadata to a quarter of it. It is not part of the action's identity. `urls` is an
   ordered list of `http://`, `https://`, or absolute `file://` mirrors; a
   missing, unreachable, or mismatching mirror moves on to the next one, and the
   error names every mirror when none serves the pinned bytes. `integrity` is a

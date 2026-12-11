@@ -213,53 +213,58 @@ check = target_kind(
         )
         .unwrap();
         let pool = Arc::new(ResourcePool::new(ResourceLimits::new(1, 1024 << 20)));
-        struo_frontend::analysis::with_analysis_resources(pool.clone(), async {
-            let invocations: Vec<TriggerInvocation> = ["first", "second"]
-                .into_iter()
-                .map(|token| {
-                    serde_json::from_value(json!({
-                        "target": "check", "capability": "build",
-                        "configuration": {"os": "linux", "arch": "x86_64", "tokens": [token]},
-                    }))
-                    .unwrap()
-                })
-                .collect();
-            let cache = CacheProvider::open_local(external.path().join("cache"));
-            let batch = TriggerBatch::prepare(workspace.path(), &cache, &invocations)
-                .await
-                .unwrap();
-            let (mut available, mut high) = (0, pool.limits().memory_bytes);
-            while available < high {
-                let request = available + (high - available).div_ceil(2);
-                if pool
-                    .acquire_required(ResourceRequest::new(1, request))
-                    .now_or_never()
-                    .transpose()
-                    .unwrap()
-                    .is_some()
-                {
-                    available = request;
-                } else {
-                    high = request - 1;
-                }
-            }
-            std::fs::write(&memory, (available + 1).to_string()).unwrap();
-            let outcomes =
-                tokio::time::timeout(Duration::from_secs(5), batch.execute(workspace.path()))
-                    .await
-                    .expect("an impossible action must fail instead of waiting for retained state");
-            assert_eq!(outcomes.len(), 2);
-            for outcome in outcomes {
-                assert_eq!(outcome["status"], "failed", "{outcome}");
-                assert!(
-                    outcome["error"]
-                        .as_str()
+        Box::pin(struo_frontend::analysis::with_analysis_resources(
+            pool.clone(),
+            async {
+                let invocations: Vec<TriggerInvocation> = ["first", "second"]
+                    .into_iter()
+                    .map(|token| {
+                        serde_json::from_value(json!({
+                            "target": "check", "capability": "build",
+                            "configuration": {"os": "linux", "arch": "x86_64", "tokens": [token]},
+                        }))
                         .unwrap()
-                        .contains("cannot fit beside retained loading/discovery state"),
-                    "{outcome}"
-                );
-            }
-        })
+                    })
+                    .collect();
+                let cache = CacheProvider::open_local(external.path().join("cache"));
+                let batch = TriggerBatch::prepare(workspace.path(), &cache, &invocations)
+                    .await
+                    .unwrap();
+                let (mut available, mut high) = (0, pool.limits().memory_bytes);
+                while available < high {
+                    let request = available + (high - available).div_ceil(2);
+                    if pool
+                        .acquire_required(ResourceRequest::new(1, request))
+                        .now_or_never()
+                        .transpose()
+                        .unwrap()
+                        .is_some()
+                    {
+                        available = request;
+                    } else {
+                        high = request - 1;
+                    }
+                }
+                std::fs::write(&memory, (available + 1).to_string()).unwrap();
+                let outcomes =
+                    tokio::time::timeout(Duration::from_secs(5), batch.execute(workspace.path()))
+                        .await
+                        .expect(
+                            "an impossible action must fail instead of waiting for retained state",
+                        );
+                assert_eq!(outcomes.len(), 2);
+                for outcome in outcomes {
+                    assert_eq!(outcome["status"], "failed", "{outcome}");
+                    assert!(
+                        outcome["error"]
+                            .as_str()
+                            .unwrap()
+                            .contains("cannot fit beside retained loading/discovery state"),
+                        "{outcome}"
+                    );
+                }
+            },
+        ))
         .await;
     }
 }

@@ -29,7 +29,42 @@ struct EarlyOutcome {
     layer: Arc<InputLayer>,
 }
 
+/// The dependency roles whose targets start without waiting for them. A build
+/// still reaches those dependencies and finishes only after they complete;
+/// the target only gives up their providers, outputs and action digests.
+#[derive(Clone, Default)]
+pub(in super::super) struct Waits(Arc<HashSet<(String, String)>>);
+
+impl Waits {
+    pub(in super::super) fn new(roles: HashSet<(String, String)>) -> Self {
+        Self(Arc::new(roles))
+    }
+
+    fn on_role(&self, target: &GraphTarget, role: &str) -> bool {
+        self.0.is_empty() || !self.0.contains(&(target.kind.clone(), role.to_owned()))
+    }
+
+    /// The dependencies `target` waits for before it builds.
+    pub(in super::super) fn dependency_ids<'a>(
+        &'a self,
+        target: &'a GraphTarget,
+    ) -> impl Iterator<Item = &'a String> {
+        target
+            .deps
+            .iter()
+            .chain(
+                target
+                    .dependency_edges
+                    .iter()
+                    .filter(move |(role, _)| self.on_role(target, role))
+                    .flat_map(|(_, ids)| ids),
+            )
+            .chain(&target.definition_deps)
+    }
+}
+
 pub(super) struct BuildState {
+    waits: Waits,
     remaining_deps: FxHashMap<String, usize>,
     dependents: FxHashMap<String, Vec<Arc<str>>>,
     critical_depths: FxHashMap<String, usize>,
@@ -51,6 +86,7 @@ impl BuildState {
         reachable: &HashSet<String>,
         retained: &HashSet<String>,
         outcomes: HashMap<String, BuildOutcome>,
+        waits: Waits,
     ) -> Result<Self> {
         let mut dependents: FxHashMap<String, Vec<Arc<str>>> = reachable
             .iter()
@@ -63,8 +99,8 @@ impl BuildState {
                 .with_context(|| format!("target `{target_id}` vanished from graph"))?;
             let label: Arc<str> = Arc::from(target_id.as_str());
             let mut dep_count = 0;
-            for dep_id in target
-                .dependency_ids()
+            for dep_id in waits
+                .dependency_ids(target)
                 .filter(|dep_id| reachable.contains(*dep_id))
             {
                 dep_count += usize::from(!outcomes.contains_key(dep_id));
@@ -97,6 +133,7 @@ impl BuildState {
             .collect();
 
         Ok(Self {
+            waits,
             remaining_deps,
             dependents,
             critical_depths,
@@ -139,7 +176,7 @@ impl BuildState {
                 previous.label.id
             );
             self.remaining_deps.remove(&previous.label.id);
-            stale.extend(previous.dependency_ids().map(String::as_str));
+            stale.extend(self.waits.dependency_ids(previous).map(String::as_str));
         }
         for dep_id in stale {
             let Some(dependents) = self.dependents.get_mut(dep_id) else {
@@ -167,8 +204,9 @@ impl BuildState {
             self.dependents.entry(target_id.clone()).or_default();
             self.remaining_readers.entry(target_id.clone()).or_default();
             let mut dep_count = 0;
-            for dep_id in target
-                .dependency_ids()
+            for dep_id in self
+                .waits
+                .dependency_ids(target)
                 .filter(|dep_id| reachable.contains(*dep_id))
             {
                 dep_count += usize::from(!self.outcomes.contains_key(dep_id));
@@ -200,8 +238,9 @@ impl BuildState {
         }
         while let Some(target_id) = pending.pop() {
             let next = self.critical_depths[target_id].saturating_add(1);
-            for dep_id in targets[target_id]
-                .dependency_ids()
+            for dep_id in self
+                .waits
+                .dependency_ids(&targets[target_id])
                 .filter(|dep_id| reachable.contains(*dep_id))
             {
                 let depth = self.critical_depths.entry(dep_id.clone()).or_insert(0);

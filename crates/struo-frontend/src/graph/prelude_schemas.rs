@@ -359,6 +359,9 @@ pub(super) fn dep_schema_from_value(
         docs: field_string(value, path, "docs")?,
         min_count: field_non_negative_usize(value, path, "min_count")?,
         max_count: optional_field_non_negative_usize(value, path, "max_count")?,
+        waits: DictRef::from_value(value)
+            .and_then(|dict| dict.get_str("waits"))
+            .map_or(Ok(true), |_| field_bool(value, path, "waits"))?,
     };
     if schema
         .max_count

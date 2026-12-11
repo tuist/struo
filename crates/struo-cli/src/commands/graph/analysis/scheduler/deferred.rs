@@ -7,6 +7,7 @@ use struo_core::ResourcePermit;
 use struo_frontend::analysis::ExpandedGraph;
 use struo_frontend::deferred_graph::DeferredExpansion;
 
+use super::state::Waits;
 use super::{
     build_one, materialize_completed, Arc, BuildOutcome, BuildScheduler, BuildState, Context,
     GraphTarget, JoinSet, Ordering, Result, Reverse,
@@ -65,6 +66,7 @@ impl BuildScheduler<'_> {
             &reachable,
             &reachable,
             std::mem::take(&mut self.completed),
+            Waits::new(self.context.analyzer.roles_without_waiting()),
         )?;
         let mut running = JoinSet::<Result<Completion>>::new();
         let mut remembering = JoinSet::<()>::new();
@@ -106,15 +108,11 @@ impl BuildScheduler<'_> {
                     .get(self.root_id)
                     .is_some_and(|target| target.deferred.is_none())
             {
-                while remembering.join_next().await.is_some() {}
-                self.finish_replay(&state);
-                return Ok(state.builds.outcomes);
+                return Ok(self.finish(state, remembering).await);
             }
             state.schedule_ready(&self, &mut running)?;
             if state.builds.completed == state.reachable.len() {
-                while remembering.join_next().await.is_some() {}
-                self.finish_replay(&state);
-                return Ok(state.builds.outcomes);
+                return Ok(self.finish(state, remembering).await);
             }
             let joined = tokio::select! {
                 event = ready_outputs.recv() => {
@@ -122,6 +120,7 @@ impl BuildScheduler<'_> {
                     state.builds.record_early(event, &state.eligible)?;
                     continue;
                 }
+                () = self.window.yielded() => continue,
                 joined = running.join_next() => {
                     joined.context("cyclic or unresolved deferred graph promises")?
                 }
@@ -153,6 +152,16 @@ impl BuildScheduler<'_> {
 }
 
 impl BuildScheduler<'_> {
+    async fn finish(
+        &self,
+        state: DeferredState,
+        mut remembering: JoinSet<()>,
+    ) -> HashMap<String, BuildOutcome> {
+        while remembering.join_next().await.is_some() {}
+        self.finish_replay(&state);
+        state.builds.outcomes
+    }
+
     fn finish_replay(&self, state: &DeferredState) {
         if let Some(replay) = &self.context.replay {
             replay.finish(
@@ -176,7 +185,7 @@ impl DeferredState {
         scheduler: &BuildScheduler<'_>,
         running: &mut JoinSet<Result<Completion>>,
     ) -> Result<()> {
-        while running.len() < scheduler.max_in_flight
+        while scheduler.window.holding(running.len()) < scheduler.max_in_flight
             && scheduler
                 .context
                 .expansion_budget
@@ -192,7 +201,7 @@ impl DeferredState {
                 self.schedule_expansion(scheduler, target, partial, running)?;
             }
         }
-        while running.len() < scheduler.max_in_flight {
+        while scheduler.window.holding(running.len()) < scheduler.max_in_flight {
             let Some((_, Reverse(target_id))) = self.builds.ready.pop() else {
                 break;
             };
@@ -211,14 +220,14 @@ impl DeferredState {
             let inputs = self.builds.dependency_inputs(&target, &self.reachable)?;
             self.active.insert(target_id.clone());
             let context = scheduler.context.clone();
-            running.spawn(async move {
+            running.spawn(scheduler.window.hold(async move {
                 let (id, outcome) = build_one(context.clone(), target, inputs).await?;
                 materialize_completed(&context, &id, &outcome).await?;
                 if let Some(pipeline) = &context.pipeline {
                     pipeline.complete(&id, &outcome, true)?;
                 }
                 Ok(Completion::Built(id, Box::new(outcome)))
-            });
+            }));
         }
         Ok(())
     }
@@ -719,6 +728,7 @@ project = target_kind(resolver = _seed)
             &reachable,
             &reachable,
             HashMap::new(),
+            Waits::default(),
         ).unwrap();
         builds.record_completion("left", left).unwrap();
         let mut state = DeferredState {

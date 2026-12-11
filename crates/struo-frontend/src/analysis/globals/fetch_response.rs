@@ -29,6 +29,7 @@ pub(super) fn fetch_response_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named, default = false)] cache_only: bool,
         #[starlark(require = named)] integrity: Option<Value<'v>>,
         #[starlark(require = named)] authorization_env: Option<String>,
+        #[starlark(require = named)] memory_bytes: Option<i64>,
         #[starlark(require = named)] identifier: Option<String>,
         #[starlark(require = named)] presentation: Option<Value<'v>>,
         #[starlark(require = named)] display_name: Option<String>,
@@ -48,6 +49,7 @@ pub(super) fn fetch_response_globals(builder: &mut GlobalsBuilder) {
         response_headers.sort();
         response_headers.dedup();
         ensure!(max_bytes > 0, "fetch_response max_bytes must be positive");
+        let memory_bytes = super::file_actions::network_memory(memory_bytes, "fetch_response")?;
         ensure!(
             !trust_identity.trim().is_empty() && !refresh_identity.trim().is_empty(),
             "fetch_response trust_identity and refresh_identity must not be blank"
@@ -130,7 +132,7 @@ pub(super) fn fetch_response_globals(builder: &mut GlobalsBuilder) {
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
             history: None,
-            resources: struo_core::ResourceRequest::default(),
+            resources: super::file_actions::network_resources(memory_bytes),
             local_state: None,
             operation: Some(DeclaredActionOperation::FetchResponse {
                 url: url.to_owned(),

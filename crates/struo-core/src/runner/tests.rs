@@ -607,6 +607,7 @@ async fn download_and_extract_restores_a_cached_archive_directory() {
         destination: WorkspacePath::try_from("out/Vendor").unwrap(),
         authorization_env: Some("VENDOR_AUTHORIZATION".to_string()),
         input_digest: Some(Digest::of_bytes(b"vendor-archive")),
+        resources: crate::ResourceRequest::network(0),
     };
     std::env::set_var("VENDOR_AUTHORIZATION", "Bearer test-token");
     let runner = Runner::new(cache, tmp.path(), RunOpts::default());
@@ -646,6 +647,7 @@ async fn download_file_verifies_publishes_and_restores_bytes_without_extraction(
         destination,
         authorization_env: None,
         input_digest,
+        resources: crate::ResourceRequest::network(0),
     };
     assert_ne!(action.digest(), extract.digest());
     assert_eq!(action.input_digest(), input_digest);

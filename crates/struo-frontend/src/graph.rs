@@ -336,6 +336,21 @@ pub struct DepSchema {
     /// Maximum number of dependencies accepted by this edge.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub max_count: Option<usize>,
+    /// Whether the target waits for these dependencies before it builds.
+    /// When false, a build that reaches the target still builds them and
+    /// succeeds only after they do, but the target starts without them and
+    /// receives neither their providers nor their outputs.
+    #[serde(default = "default_true", skip_serializing_if = "is_true")]
+    pub waits: bool,
+}
+
+fn default_true() -> bool {
+    true
+}
+
+#[allow(clippy::trivially_copy_pass_by_ref)]
+fn is_true(value: &bool) -> bool {
+    *value
 }
 
 pub fn load_graph_workspace(root: &Path) -> Result<Vec<GraphTarget>> {

@@ -30,6 +30,7 @@ pub(super) struct BuildScheduler<'a> {
     /// Ready targets beyond this window wait without allocating task state.
     /// Action admission separately bounds processes, memory, and named slots.
     max_in_flight: usize,
+    window: Arc<super::window::Window>,
     resolve_only: bool,
     completed: HashMap<String, BuildOutcome>,
 }
@@ -52,6 +53,7 @@ impl<'a> BuildScheduler<'a> {
             retained,
             uncached_work,
             max_in_flight,
+            window: Arc::default(),
             resolve_only: false,
             completed: HashMap::new(),
         }
@@ -84,6 +86,7 @@ impl<'a> BuildScheduler<'a> {
             self.reachable,
             self.retained,
             std::mem::take(&mut self.completed),
+            state::Waits::new(self.context.analyzer.roles_without_waiting()),
         )?;
         let mut running = JoinSet::new();
         let eligible = self
@@ -128,6 +131,10 @@ impl<'a> BuildScheduler<'a> {
                     self.spawn_ready(&mut state, &mut running)?;
                     continue;
                 }
+                () = self.window.yielded() => {
+                    self.spawn_ready(&mut state, &mut running)?;
+                    continue;
+                }
                 joined = running.join_next() => joined.context("build task set ended unexpectedly")?,
             };
             let (target_id, outcome) = joined.context("joining graph build task")??;
@@ -162,7 +169,7 @@ impl<'a> BuildScheduler<'a> {
         state: &mut BuildState,
         running: &mut JoinSet<Result<(String, BuildOutcome)>>,
     ) -> Result<()> {
-        while running.len() < self.max_in_flight {
+        while self.window.holding(running.len()) < self.max_in_flight {
             let Some((critical_depth, Reverse(target_id))) = state.ready.pop() else {
                 break;
             };
@@ -197,7 +204,7 @@ impl<'a> BuildScheduler<'a> {
             let build = build_one(self.context.clone(), target, inputs);
             let materialize = self.retained.contains(&target_id);
             // Restoration stays in the task so unrelated completions can be joined.
-            running.spawn(async move {
+            running.spawn(self.window.hold(async move {
                 let bus = context.event_bus.clone();
                 let finish = Box::pin(async {
                     let (target_id, outcome) = build.await?;
@@ -216,7 +223,7 @@ impl<'a> BuildScheduler<'a> {
                     Ok((target_id, outcome))
                 });
                 crate::bus_events::observe_target_transfers(bus.as_ref(), &target_id, finish).await
-            });
+            }));
         }
         Ok(())
     }

@@ -37,6 +37,7 @@ async fn missing_observation_content_never_reobserves_or_replaces_retained_ident
         integrity: None,
         authorization_env: None,
         input_digest: None,
+        resources: struo_core::ResourceRequest::network(0),
     };
     let digest = action.digest();
     let retained = single_output("response", Digest::of_bytes(b"retained observation"));

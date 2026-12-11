@@ -32,6 +32,7 @@ mod roots;
 mod scheduler;
 mod source_digest_cache;
 mod target_outcomes;
+mod window;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ffi::OsString;

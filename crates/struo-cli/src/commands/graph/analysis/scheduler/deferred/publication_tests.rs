@@ -56,7 +56,14 @@ project = target_kind(resolver = _seed)
             .into_iter()
             .map(String::from)
             .collect::<HashSet<_>>();
-        let mut builds = BuildState::new(&targets, &reachable, &reachable, HashMap::new()).unwrap();
+        let mut builds = BuildState::new(
+            &targets,
+            &reachable,
+            &reachable,
+            HashMap::new(),
+            Waits::default(),
+        )
+        .unwrap();
         builds.record_completion("left", left).unwrap();
         let mut state = DeferredState {
             partial_requests: PartialReadiness::new(&targets, &reachable, &builds.outcomes),

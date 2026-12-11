@@ -39,6 +39,16 @@ impl ResourceRequest {
         }
     }
 
+    /// A network fetch spends its reservation waiting on the network, so it
+    /// holds no CPU slot. `memory_bytes` of 0 takes the default estimate.
+    pub fn network(memory_bytes: u64) -> Self {
+        Self {
+            cpu_slots: 0,
+            memory_bytes,
+            slots: BTreeMap::new(),
+        }
+    }
+
     /// Attach a named-slot requirement. Repeated keys overwrite to
     /// match how a plugin would tighten its own resource declaration;
     /// passing 0 removes the entry so callers can clear an inherited

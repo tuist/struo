@@ -5216,7 +5216,10 @@ _RUST_NAMED_DEP_ROLES = [
 _RUST_CARGO_DEP_ROLES = [
     dep("build_deps", _RUST_DEP_PROVIDERS, "Rust crates and procedural macros compiled for a Cargo build script and passed to its rustc invocation."),
     dep("source_deps", ["cargo_source"], "Content-pinned Cargo source producers retained as compile inputs."),
-    dep("resolution_deps", ["cargo_graph_definitions"], "Cargo definition-only completion retained for complete read-only graph replay."),
+    # The build still completes every definition, so a read-only command can
+    # replay the whole graph, but compiling a crate never waits for packages
+    # it does not depend on to be lowered.
+    dep("resolution_deps", ["cargo_graph_definitions"], "Cargo definition-only completion retained for complete read-only graph replay. The target does not wait for it.", waits = False),
     dep("readiness_deps", ["cargo_compile_unit"], "Selected Cargo compile units reachable before their consumer definition settles."),
     dep("acquisition_deps", ["cargo_source_set"], "Locked Cargo sources acquired while dependency selection is still being solved."),
     dep("build_script_deps", ["rust_build_script"], "The rust_build_script target that compiles this target's `build_script`, so the script compiles without waiting for normal dependencies.", max_count = 1),

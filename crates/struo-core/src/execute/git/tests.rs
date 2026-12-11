@@ -94,6 +94,7 @@ async fn git_reference_observation_retains_authority_across_ref_changes_and_evic
         integrity: None,
         authorization_env: None,
         input_digest: None,
+        resources: crate::ResourceRequest::network(0),
     };
     assert_eq!(runner.run(&action).await.unwrap().cache, CacheState::Miss);
     let body = std::fs::read_to_string(workspace.path().join("refs/body")).unwrap();

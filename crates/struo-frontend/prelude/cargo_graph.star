@@ -73,8 +73,18 @@ def _cargo_registry_metadata_impl(ctx):
     options = {"git_revision": ctx["attr"]["git_revision"]} if ctx["attr"].get("git_revision") != None else {}
     if ctx["attr"].get("git_object_prefix", False):
         options["git_object_prefix"] = True
-    fetch_response(url = ctx["attr"]["url"], destination = declare_output("response"), trust_identity = "cargo-registry-v1", refresh_identity = ctx["attr"].get("refresh") or "retained-v1", max_bytes = 8 * 1024 * 1024, allow_not_found = not ctx["attr"]["url"].startswith("git+"), **options)
+    # A fetch may buffer a sixteenth of its reservation, so this keeps the
+    # 8 MiB bound while admitting twice as many index fetches as the default.
+    fetch_response(url = ctx["attr"]["url"], destination = declare_output("response"), trust_identity = "cargo-registry-v1", refresh_identity = ctx["attr"].get("refresh") or "retained-v1", max_bytes = 8 * 1024 * 1024, memory_bytes = _CARGO_INDEX_FETCH_MEMORY, allow_not_found = not ctx["attr"]["url"].startswith("git+"), **options)
     return {}
+
+_CARGO_INDEX_FETCH_MEMORY = 128 * 1024 * 1024
+
+# A registry archive streams to disk while it is hashed and unpacked; its
+# reservation bounds the archive's entry metadata, a quarter of it, which
+# fits 32768 entries. The default estimate admitted only a few dozen
+# downloads at once.
+_CARGO_ARCHIVE_DOWNLOAD_MEMORY = 64 * 1024 * 1024
 
 def _cargo_source_impl(ctx):
     output = declare_output("source")
@@ -83,7 +93,7 @@ def _cargo_source_impl(ctx):
     if ctx["attr"].get("revision"):
         git_acquire(url = ctx["attr"]["url"], revision = ctx["attr"]["revision"], destination = output, submodules = "recursive")
     else:
-        download(urls = ctx["attr"].get("cache_urls", []) + [ctx["attr"]["url"]], destination = output, integrity = {"sha256": ctx["attr"]["checksum"]}, extract = "tar.gz", strip_components = 1)
+        download(urls = ctx["attr"].get("cache_urls", []) + [ctx["attr"]["url"]], destination = output, integrity = {"sha256": ctx["attr"]["checksum"]}, extract = "tar.gz", strip_components = 1, memory_bytes = _CARGO_ARCHIVE_DOWNLOAD_MEMORY)
     return {"source_root": output, "materialize_before_dependent_analysis": True}
 
 cargo_registry_metadata = target_kind(

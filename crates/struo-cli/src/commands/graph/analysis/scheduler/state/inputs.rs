@@ -17,8 +17,9 @@ impl BuildState {
         target: &GraphTarget,
         reachable: &HashSet<String>,
     ) -> Result<DependencyInputs> {
-        let early_dependencies = target
-            .dependency_ids()
+        let early_dependencies = self
+            .waits
+            .dependency_ids(target)
             .any(|id| self.early.contains_key(id) || self.incomplete_dependencies.contains(id));
         if early_dependencies {
             self.incomplete_dependencies.insert(target.label.id.clone());
@@ -37,6 +38,9 @@ impl BuildState {
             action_digests.push((dep_id.clone(), digest));
         }
         for (role, dep_ids) in &target.dependency_edges {
+            if !self.waits.on_role(target, role) {
+                continue;
+            }
             let mut role_providers = Vec::new();
             for dep_id in dep_ids.iter().filter(|dep_id| reachable.contains(*dep_id)) {
                 let (provider, digest) = self.read_dependency(dep_id, &mut layers)?;
