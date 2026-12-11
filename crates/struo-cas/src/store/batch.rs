@@ -78,10 +78,14 @@ impl Batch<'_> {
         #[cfg(target_vendor = "apple")]
         flush_devices(&self.devices)?;
         for (_, (temporary, destination)) in self.pending {
-            temporary.persist(&destination).map_err(|error| Error::Io {
-                path: destination.clone(),
-                source: error.error,
-            })?;
+            if let Err(error) = temporary.persist(&destination) {
+                if !filesystem::already_placed(&destination) {
+                    return Err(Error::Io {
+                        path: destination.clone(),
+                        source: error.error,
+                    });
+                }
+            }
             let parent = destination.parent().expect("blob shard has a parent");
             sync_directory(parent).map_err(|source| Error::Io {
                 path: parent.to_path_buf(),

@@ -90,10 +90,13 @@ where
             check(&sink.cancelled)?;
             let parent = destination.parent().expect("blob shard has a parent");
             std::fs::create_dir_all(parent)?;
-            std::fs::rename(
+            let renamed = std::fs::rename(
                 if compressed { &encoded_name } else { &raw_name },
                 &destination,
-            )?;
+            );
+            if renamed.is_err() && !crate::filesystem::already_placed(&destination) {
+                renamed?;
+            }
             sync_directory(parent)?;
         }
         Ok::<_, io::Error>(digest)

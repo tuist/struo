@@ -34,6 +34,15 @@ pub(crate) fn mark_used_blocking(path: &Path) {
     }
 }
 
+/// Whether a blob write that failed lost a race to a writer that placed the
+/// same blob first. Windows refuses to replace a file that another writer just
+/// renamed into place or that is open while its use is recorded. A blob is
+/// named by its content and only arrives by atomic rename, so the one present
+/// holds exactly the bytes the failed write would have placed.
+pub(crate) fn already_placed(path: &Path) -> bool {
+    path.try_exists().unwrap_or(false)
+}
+
 pub(crate) async fn mark_used(paths: Vec<PathBuf>) {
     let _ = tokio::task::spawn_blocking(move || {
         for path in &paths {

@@ -21,14 +21,11 @@ pub use staged::{StagedBlob, StagedBlobReader};
 
 const STREAM_CHUNK: usize = 256 * 1024;
 
-/// Accept a failed blob write when another writer placed the same blob first.
-/// Windows refuses to replace a file that another writer just renamed into
-/// place or that is open, such as while its use is being recorded. The
-/// digest names the content and blobs only arrive by atomic rename, so the
-/// blob already present is the one this write would have produced.
-async fn placed(written: Result<()>, path: &Path) -> Result<()> {
+/// Accept a failed blob write when another writer placed the same blob first;
+/// see [`crate::filesystem::already_placed`].
+fn placed(written: Result<()>, path: &Path) -> Result<()> {
     match written {
-        Err(_) if fs::try_exists(path).await.unwrap_or(false) => Ok(()),
+        Err(_) if crate::filesystem::already_placed(path) => Ok(()),
         written => written,
     }
 }
@@ -120,7 +117,7 @@ impl Cas {
             path: path.clone(),
             source,
         })?;
-        placed(write_durably(&path, stored.as_ref()).await, &path).await?;
+        placed(write_durably(&path, stored.as_ref()).await, &path)?;
         Ok(digest)
     }
 
@@ -141,8 +138,7 @@ impl Cas {
         placed(
             write_with_durable_contents(&path, stored.as_ref()).await,
             &path,
-        )
-        .await?;
+        )?;
         Ok(digest)
     }
 
@@ -199,7 +195,7 @@ impl Cas {
                     path: stored.to_path_buf(),
                     source,
                 })?;
-            placed(rename_into_place(&stored, &final_path).await, &final_path).await?;
+            placed(rename_into_place(&stored, &final_path).await, &final_path)?;
         }
         Ok(digest)
     }
@@ -232,7 +228,7 @@ impl Cas {
         if fs::try_exists(&final_path).await.unwrap_or(false) {
             mark_used(vec![final_path]).await;
         } else {
-            placed(rename_into_place(&stored, &final_path).await, &final_path).await?;
+            placed(rename_into_place(&stored, &final_path).await, &final_path)?;
         }
         Ok(digest)
     }

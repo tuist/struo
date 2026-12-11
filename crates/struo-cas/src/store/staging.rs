@@ -83,7 +83,10 @@ impl Cas {
         if tokio::fs::try_exists(&final_path).await.unwrap_or(false) {
             crate::filesystem::mark_used(vec![final_path]).await;
         } else {
-            rename_into_place(&staged.tmp, &final_path).await?;
+            let placed = rename_into_place(&staged.tmp, &final_path).await;
+            if placed.is_err() && !crate::filesystem::already_placed(&final_path) {
+                placed?;
+            }
         }
         Ok(staged.digest)
     }
