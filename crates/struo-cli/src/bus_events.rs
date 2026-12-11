@@ -148,8 +148,8 @@ impl Drop for SystemSamplerHandle {
 /// `"remote"` once that lands.
 #[derive(Clone)]
 pub struct WorkerSlots {
-    sender: tokio::sync::mpsc::UnboundedSender<String>,
-    receiver: std::sync::Arc<tokio::sync::Mutex<tokio::sync::mpsc::UnboundedReceiver<String>>>,
+    lanes: std::sync::Arc<tokio::sync::Semaphore>,
+    free: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<usize>>>,
 }
 
 impl WorkerSlots {
@@ -157,30 +157,32 @@ impl WorkerSlots {
     /// so `acquire` always eventually returns even under degenerate
     /// configuration.
     pub fn new(size: usize) -> Self {
-        let (sender, receiver) = tokio::sync::mpsc::unbounded_channel();
         let n = size.max(1);
-        for i in 0..n {
-            let _ = sender.send(format!("worker-{i}"));
-        }
         Self {
-            sender,
-            receiver: std::sync::Arc::new(tokio::sync::Mutex::new(receiver)),
+            lanes: std::sync::Arc::new(tokio::sync::Semaphore::new(n)),
+            free: std::sync::Arc::new(std::sync::Mutex::new((0..n).collect())),
         }
     }
 
     /// Await a free slot and take ownership of it for the duration of
-    /// the returned guard. Slot ids are returned to the pool when the
-    /// guard is dropped, so the next waiter picks them up in order.
+    /// the returned guard. The lowest free slot is taken, so a run that
+    /// never fills the pool reports the same few lanes.
     pub async fn acquire(&self) -> WorkerGuard {
-        let id = {
-            let mut rx = self.receiver.lock().await;
-            rx.recv()
-                .await
-                .expect("worker slot channel is never closed by the pool")
-        };
+        let permit = std::sync::Arc::clone(&self.lanes)
+            .acquire_owned()
+            .await
+            .expect("worker slot semaphore is never closed");
+        let lane = self
+            .free
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .pop_first()
+            .expect("a lane permit always has a free lane");
         WorkerGuard {
-            id,
-            release: self.sender.clone(),
+            id: format!("worker-{lane}"),
+            lane,
+            free: std::sync::Arc::clone(&self.free),
+            _permit: permit,
         }
     }
 }
@@ -189,7 +191,9 @@ impl WorkerSlots {
 /// [`WorkerGuard::worker_id`]; the slot returns to the pool on drop.
 pub struct WorkerGuard {
     id: String,
-    release: tokio::sync::mpsc::UnboundedSender<String>,
+    lane: usize,
+    free: std::sync::Arc<std::sync::Mutex<std::collections::BTreeSet<usize>>>,
+    _permit: tokio::sync::OwnedSemaphorePermit,
 }
 
 impl WorkerGuard {
@@ -200,7 +204,10 @@ impl WorkerGuard {
 
 impl Drop for WorkerGuard {
     fn drop(&mut self) {
-        let _ = self.release.send(std::mem::take(&mut self.id));
+        self.free
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(self.lane);
     }
 }
 
@@ -627,6 +634,22 @@ pub fn now_ms() -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn worker_slots_reuse_the_lowest_free_lane() {
+        let workers = WorkerSlots::new(8);
+        let first = workers.acquire().await;
+        let second = workers.acquire().await;
+        let third = workers.acquire().await;
+        assert_eq!(
+            [first.worker_id(), second.worker_id(), third.worker_id()],
+            ["worker-0", "worker-1", "worker-2"]
+        );
+        drop(second);
+        drop(first);
+        assert_eq!(workers.acquire().await.worker_id(), "worker-0");
+        assert_eq!(workers.acquire().await.worker_id(), "worker-0");
+    }
 
     #[tokio::test]
     async fn system_sampler_stops_during_initial_cpu_wait() {

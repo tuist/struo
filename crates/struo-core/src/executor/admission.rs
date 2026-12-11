@@ -428,6 +428,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn downloads_wait_for_memory_not_for_busy_cpus() {
+        const MIB: u64 = 1024 * 1024;
+        let resources = ExecutorResources::new(Arc::new(ResourcePool::new(
+            ResourceLimits::new(1, 40 * MIB).with_default_action_memory_bytes(16 * MIB),
+        )));
+        let command = resources
+            .acquire(Executor::Local, &ResourceRequest::new(1, MIB))
+            .await;
+        let download = crate::Action::Download {
+            urls: vec!["https://example.invalid/archive.tar.gz".to_string()],
+            integrity: crate::Integrity::new("sha256", &"0".repeat(64)).unwrap(),
+            extract: None,
+            strip_components: 0,
+            destination: crate::WorkspacePath::try_from("archive").unwrap(),
+            authorization_env: None,
+            input_digest: None,
+        };
+        let first = tokio::time::timeout(
+            Duration::from_secs(1),
+            resources.acquire(Executor::Local, download.resource_request()),
+        )
+        .await
+        .expect("a download must not wait for a CPU slot");
+        assert_eq!(first.host_request().cpu_slots, 0);
+        assert_eq!(first.host_request().memory_bytes, 16 * MIB);
+        let second = resources
+            .acquire(Executor::Local, download.resource_request())
+            .await;
+        blocked(resources.acquire(Executor::Local, download.resource_request())).await;
+        drop((command, first, second));
+    }
+
+    #[tokio::test]
     async fn hosted_adapters_and_clones_share_a_quota() {
         let resources = resources(8, 100).with_remote_concurrency(1);
         let permit = resources

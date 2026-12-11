@@ -44,6 +44,11 @@ impl ResourcePool {
         self.limits.max_parallel_actions()
     }
 
+    /// See [`ResourceLimits::max_admitted_actions`].
+    pub fn max_admitted_actions(&self) -> usize {
+        self.limits.max_admitted_actions()
+    }
+
     /// Copy of the budget this pool admits against.
     pub fn limits(&self) -> ResourceLimits {
         self.limits.clone()

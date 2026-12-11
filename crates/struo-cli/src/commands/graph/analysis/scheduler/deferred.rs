@@ -925,4 +925,39 @@ project = target_kind(resolver = _seed)
             expansion_fingerprint(&other).unwrap()
         );
     }
+
+    #[tokio::test]
+    async fn the_window_admits_work_that_reserves_no_cpu_slot() {
+        use crate::commands::graph::analysis::BuildSession;
+        use struo_cas::CacheProvider;
+        use struo_frontend::analysis::AnalysisOptions;
+
+        let workspace = tempfile::tempdir().unwrap();
+        std::fs::write(workspace.path().join("struo.toml"), "").unwrap();
+        let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+        let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
+        let session = BuildSession::new_with_options(
+            workspace.path(),
+            &cache,
+            graph,
+            AnalysisOptions::default(),
+            struo_core::SandboxMode::default(),
+        )
+        .await
+        .unwrap()
+        .with_resource_limits(
+            struo_core::ResourceLimits::new(1, 4 << 30).with_default_action_memory_bytes(1 << 30),
+        );
+        let targets = HashMap::new();
+        let reachable = HashSet::new();
+        let scheduler = BuildScheduler::new(
+            "root",
+            session.build_context(),
+            &targets,
+            &reachable,
+            &reachable,
+            &session.uncached_work,
+        );
+        assert_eq!(scheduler.max_in_flight, 4);
+    }
 }

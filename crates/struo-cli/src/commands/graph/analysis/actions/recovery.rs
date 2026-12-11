@@ -336,13 +336,14 @@ impl Producers {
         self.inner.remote_concurrency.get().copied()
     }
 
-    /// Targets and actions that may be in flight: every host slot plus every
-    /// remote request, so remote work does not wait on local CPU slots.
+    /// Targets and actions that may be in flight: every action the host admits
+    /// at once, counting those that reserve memory but no CPU slot, plus every
+    /// remote request, so neither waits on local CPU slots.
     pub(in crate::commands::graph::analysis) fn max_parallel_work(
         &self,
         host: &struo_core::ResourcePool,
     ) -> usize {
-        host.max_parallel_actions()
+        host.max_admitted_actions()
             .saturating_add(self.remote_concurrency().unwrap_or_default())
     }
 

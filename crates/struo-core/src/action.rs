@@ -28,6 +28,17 @@ static FILESYSTEM_RESOURCE_REQUEST: LazyLock<ResourceRequest> = LazyLock::new(||
     slots: BTreeMap::new(),
 });
 
+/// Fetching a response or a pinned download spends its reservation waiting on
+/// the network; hashing and extraction run as bytes arrive. Holding a CPU slot
+/// for that caps concurrent fetches at the CPU count, so these reserve the
+/// default memory estimate, which also bounds their response buffers, and no
+/// CPU slot.
+static NETWORK_RESOURCE_REQUEST: LazyLock<ResourceRequest> = LazyLock::new(|| ResourceRequest {
+    cpu_slots: 0,
+    memory_bytes: 0,
+    slots: BTreeMap::new(),
+});
+
 fn default_success_exit_codes() -> Vec<i32> {
     vec![0]
 }
@@ -887,10 +898,10 @@ impl Action {
             | Action::WriteArchive { .. }
             | Action::ExtractArchive { .. }
             | Action::ExtractZip { .. }
-            | Action::GitAcquire { .. }
-            | Action::FetchResponse { .. }
+            | Action::GitAcquire { .. } => &DEFAULT_RESOURCE_REQUEST,
+            Action::FetchResponse { .. }
             | Action::Download { .. }
-            | Action::DownloadFile { .. } => &DEFAULT_RESOURCE_REQUEST,
+            | Action::DownloadFile { .. } => &NETWORK_RESOURCE_REQUEST,
         }
     }
 

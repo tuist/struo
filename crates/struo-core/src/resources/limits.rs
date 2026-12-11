@@ -112,6 +112,20 @@ impl ResourceLimits {
             .min(usize::try_from(memory_slots).unwrap_or(usize::MAX))
             .max(1)
     }
+
+    /// How many default-sized actions the pool admits at once when they
+    /// reserve no CPU slot, as file writes and network fetches do: the memory
+    /// axis alone. Never fewer than [`Self::max_parallel_actions`], which it
+    /// equals when no memory budget is set.
+    pub fn max_admitted_actions(&self) -> usize {
+        if self.memory_bytes == 0 {
+            return self.max_parallel_actions();
+        }
+        let memory_slots = self.memory_bytes / self.undeclared_memory_bytes();
+        usize::try_from(memory_slots)
+            .unwrap_or(usize::MAX)
+            .max(self.max_parallel_actions())
+    }
 }
 
 impl Default for ResourceLimits {
@@ -193,5 +207,16 @@ mod tests {
         let configured = ResourceLimits::new(8, 1_000).with_default_action_memory_bytes(10);
         assert_eq!(configured.undeclared_memory_bytes(), 10);
         assert_eq!(configured.max_parallel_actions(), 8);
+    }
+
+    #[test]
+    fn actions_without_a_cpu_slot_are_bounded_by_memory_alone() {
+        let limits = ResourceLimits::new(2, 10 * DEFAULT_ACTION_MEMORY_BYTES);
+        assert_eq!(limits.max_parallel_actions(), 2);
+        assert_eq!(limits.max_admitted_actions(), 10);
+        let tight = ResourceLimits::new(8, 3 * DEFAULT_ACTION_MEMORY_BYTES);
+        assert_eq!(tight.max_admitted_actions(), 3);
+        let unbounded = ResourceLimits::new(4, 0);
+        assert_eq!(unbounded.max_admitted_actions(), 4);
     }
 }
