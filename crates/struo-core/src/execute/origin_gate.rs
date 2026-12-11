@@ -116,7 +116,7 @@ mod tests {
     async fn followers_stop_waiting_for_a_first_request_that_does_not_settle() {
         let _leader = first_request(&url("https://gate-five.test")).await;
         let follower = tokio::spawn(async { first_request(&url("https://gate-five.test")).await });
-        tokio::time::sleep(FIRST_REQUEST_WAIT - Duration::from_millis(1)).await;
+        tokio::time::sleep(FIRST_REQUEST_WAIT.saturating_sub(Duration::from_millis(1))).await;
         assert!(!follower.is_finished(), "a follower stopped waiting early");
         tokio::time::sleep(Duration::from_millis(2)).await;
         drop(
