@@ -13,6 +13,7 @@ mod extract;
 mod fetch_response;
 mod fs;
 pub(crate) mod git;
+mod origin_gate;
 mod sandbox;
 pub(crate) mod toolchain_guard;
 pub(crate) use toolchain_guard::describe as describe_marker;

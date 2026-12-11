@@ -103,7 +103,7 @@ pub(super) async fn http(
         }
         let response = match tokio::time::timeout_at(
             deadline.min(tokio::time::Instant::now() + limits.stall_timeout),
-            request.send(),
+            crate::execute::origin_gate::send(&url, request),
         )
         .await
         {

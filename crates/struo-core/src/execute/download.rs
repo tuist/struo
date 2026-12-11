@@ -253,6 +253,7 @@ async fn download_http(
     limits: RemoteIoLimits,
 ) -> Result<(Arc<DownloadedArchive>, String, Option<u64>)> {
     let client = http_client()?;
+    let origin = parsed.clone();
     let mut http = client.get(parsed);
     if let Some(name) = request.authorization_env {
         let value = std::env::var(name)
@@ -271,22 +272,25 @@ async fn download_http(
     // starts after the deadline and is not covered by it.
     let deadline = tokio::time::Instant::now() + limits.artifact_download_timeout;
     let download = async {
-        let response = tokio::time::timeout(limits.stall_timeout, http.send())
-            .await
-            .map_err(|_| download_stalled(limits))?
-            .map_err(|source| {
-                invalid(format!(
-                    "requesting `{display_url}`: {}",
-                    source.without_url()
-                ))
-            })?
-            .error_for_status()
-            .map_err(|source| {
-                invalid(format!(
-                    "requesting `{display_url}`: {}",
-                    source.without_url()
-                ))
-            })?;
+        let response = tokio::time::timeout(
+            limits.stall_timeout,
+            super::origin_gate::send(&origin, http),
+        )
+        .await
+        .map_err(|_| download_stalled(limits))?
+        .map_err(|source| {
+            invalid(format!(
+                "requesting `{display_url}`: {}",
+                source.without_url()
+            ))
+        })?
+        .error_for_status()
+        .map_err(|source| {
+            invalid(format!(
+                "requesting `{display_url}`: {}",
+                source.without_url()
+            ))
+        })?;
         let declared = response.content_length();
         check_download_size(declared.unwrap_or(0), limits)?;
         let archive = new_archive(lease, destination_parent, request, declared, limits).await?;
