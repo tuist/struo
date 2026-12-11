@@ -1306,7 +1306,7 @@ def _rust_build_script_profile_env(ctx):
     return {
         "DEBUG": "false" if debuginfo in ("0", "none", "false", "n", "no", "off") else "true",
         "OPT_LEVEL": _rust_codegen_flag(flags, "opt-level") or "0",
-        "PROFILE": "debug",
+        "PROFILE": "release" if "release" in _configuration_tokens(ctx, []) else "debug",
     }
 
 # Cargo hands a build script its job count as `NUM_JOBS`, and the `cc`,
@@ -3395,11 +3395,18 @@ def _cargo_config_env(ctx):
 # then `package."*"` for packages outside the workspace, then
 # `package.<name>` and `package."<name>@<version>"`. `.cargo/config.toml`
 # profiles merge field by field over the manifest's.
+# Cargo's built-in `release` profile. The `dev` profile's defaults are the
+# ones `_cargo_profile_rustc_flags` assumes for missing keys.
+_CARGO_RELEASE_PROFILE = {"opt-level": 3, "debug": False, "debug-assertions": False, "overflow-checks": False}
+
+# The `release` configuration token selects Cargo's `release` profile, as
+# `--release` does, for every target including tests.
 def _cargo_profile(ctx, name = "dev"):
-    profile = {}
+    release = "release" in _configuration_tokens(ctx, [])
+    profile = dict(_CARGO_RELEASE_PROFILE) if release else {}
     manifest = (ctx.get("files") or {}).get(_rust_attr(ctx, "manifest", "Cargo.toml"))
     documents = [toml_decode(manifest) if manifest != None else {}, _cargo_config_document(ctx)]
-    for profile_name in (["dev", "test"] if name == "test" else ["dev"]):
+    for profile_name in (["release"] if release else ["dev", "test"] if name == "test" else ["dev"]):
         for document in documents:
             table = (document.get("profile") or {}).get(profile_name)
             if type(table) == type({}):

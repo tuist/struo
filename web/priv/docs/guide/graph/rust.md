@@ -253,6 +253,21 @@ cross-compilation targets, `cargo check`, `cargo run`, `cargo clippy`, and a
 manifest path outside the workspace root, runs the system `cargo` with its
 original arguments and exit status. See [`struo cargo`](/reference/cli/cargo).
 
+### Build with the release profile
+
+Pass the `release` configuration token to build with Cargo's `release`
+profile, as `cargo build --release` does:
+
+```sh
+struo build --config token=release cargo
+```
+
+Libraries, binaries, and tests then take the `release` profile's settings
+from `Cargo.toml` and Cargo configuration over Cargo's built-in release
+defaults, and build scripts see `PROFILE=release`. Release outputs live apart
+from development outputs, so switching between the two reuses both.
+`struo cargo build --release` still runs the system `cargo`.
+
 ### Select features or a compilation target
 
 Declare an explicit `cargo_workspace` seed in `struo.toml` to select Cargo
@@ -748,8 +763,8 @@ requests.
   compiler reported reading. A file a procedural macro or a test reaches
   through a path it never writes out in full selects nothing unless it sits
   in one of those directories.
-- Only the `dev` and `test` profiles are read. `--release` and custom
-  profiles, `panic`, and `lto` settings are not applied. As in Cargo,
+- Only the `dev`, `test`, and `release` profiles are read. Custom profiles,
+  `panic`, and `lto` settings are not applied. As in Cargo,
   objects leave out LLVM bitcode unless the profile enables `lto`, which keeps
   build outputs and the cache roughly half the size.
 - Build scripts themselves compile without profile settings, so

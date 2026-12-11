@@ -276,6 +276,14 @@ result = repr(check_roots())
 }
 
 fn root_package_workspace(manifest: &str, build_script_data: &str) -> Result<String, String> {
+    root_package_workspace_configured(manifest, build_script_data, &[])
+}
+
+fn root_package_workspace_configured(
+    manifest: &str,
+    build_script_data: &str,
+    tokens: &[&str],
+) -> Result<String, String> {
     let source = format!(
         r#"{}
 def package(name, root, kinds):
@@ -303,6 +311,7 @@ def resolved_metadata():
 ctx = {{
     "label": {{"package": "", "name": "cargo", "id": "cargo"}},
     "attr": {{"build_script_data": {build_script_data}}},
+    "configuration": {{"tokens": {tokens:?}}},
     "files": {{
         "Cargo.toml": {manifest:?},
         "crates/util/Cargo.toml": "", "crates/util/leaf/Cargo.toml": "", "crates/derive/Cargo.toml": "",
@@ -401,6 +410,47 @@ opt-level = 1
     ] {
         assert!(result.contains(&expected), "missing {expected} in {result}");
     }
+}
+
+// `cargo build --release` on a manifest whose release profile sets only
+// `debug = 1` passes `-C opt-level=3 -C debuginfo=1` to target crates and
+// nothing else, leaves crates for the execution host at opt-level 0 without
+// debug info, and tests use the same profile, as `cargo test --release` does.
+// The dev profile must not leak into a release build.
+#[test]
+fn the_release_token_selects_cargos_release_profile() {
+    let manifest = r#"[workspace]
+[profile.dev]
+opt-level = 2
+[profile.release]
+debug = 1
+[profile.release.package."*"]
+codegen-units = 4
+"#;
+    let result = root_package_workspace_configured(manifest, "{}", &["release"]).unwrap();
+    for expected in [
+        format!(r#"["cargo_app", {ROOT_EXCLUDES}, ["-Copt-level=3", "-Cdebuginfo=1", "-Cembed-bitcode=no"], None]"#),
+        r#"["serde", None, ["-Copt-level=3", "-Cdebuginfo=1", "-Ccodegen-units=4", "-Cembed-bitcode=no"], None]"#.to_string(),
+        // `package."*"` outranks the built-in `build-override`, as in dev.
+        r#"["quote", None, ["-Cdebuginfo=0", "-Cdebug-assertions=off", "-Ccodegen-units=4", "-Cembed-bitcode=no"], None]"#.to_string(),
+        // The Cargo configuration's `profile.dev.package.util` stays out.
+        r#"["cargo_util", ["crates/util/leaf/**", "crates/util/target/**"], ["-Copt-level=3", "-Cdebuginfo=1", "-Cembed-bitcode=no"], None]"#.to_string(),
+        format!(r#"["cargo_app_unit_tests", {ROOT_EXCLUDES}, ["-Copt-level=3", "-Cdebuginfo=1", "-Cembed-bitcode=no"], None]"#),
+    ] {
+        assert!(result.contains(&expected), "missing {expected} in {result}");
+    }
+    let source = format!(
+        r#"{}
+def profile(tokens):
+    return _rust_build_script_profile_env({{"label": {{"id": "app"}}, "attr": {{"_cargo_profile_flags": ["-Copt-level=3", "-Cdebuginfo=1"]}}, "configuration": {{"tokens": tokens}}}})
+result = repr([profile(["release"]), profile([])])
+"#,
+        all_prelude_source()
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[{"DEBUG": "true", "OPT_LEVEL": "3", "PROFILE": "release"}, {"DEBUG": "true", "OPT_LEVEL": "3", "PROFILE": "debug"}]"#
+    );
 }
 
 #[test]
