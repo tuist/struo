@@ -121,6 +121,33 @@ async fn put_blob_is_idempotent() {
     assert_eq!(d1, d2);
 }
 
+// Many targets can write identical bytes at once, such as a shared wrapper
+// script. On Windows a writer that loses the race fails to replace the blob
+// the winner placed, or one that a concurrent writer holds open while it
+// records its use, and the write must still succeed.
+#[tokio::test(flavor = "multi_thread", worker_threads = 8)]
+async fn concurrent_writers_of_the_same_blob_all_succeed() {
+    let tmp = TempDir::new().unwrap();
+    let cas = std::sync::Arc::new(Cas::open(tmp.path()));
+    let payload: Vec<u8> = (0..=250u8).cycle().take(64 * 1024).collect();
+    let mut writers = tokio::task::JoinSet::new();
+    for round in 0..64 {
+        let (cas, payload) = (cas.clone(), payload.clone());
+        writers.spawn(async move {
+            if round % 2 == 0 {
+                cas.put_blob(&payload).await
+            } else {
+                cas.put_stream(payload.as_slice()).await
+            }
+        });
+    }
+    let expected = Digest::of_bytes(&payload);
+    while let Some(written) = writers.join_next().await {
+        assert_eq!(written.unwrap().unwrap(), expected);
+    }
+    assert_eq!(cas.get_blob(&expected).await.unwrap(), payload);
+}
+
 #[tokio::test]
 async fn mirrored_blob_roundtrips() {
     let tmp = TempDir::new().unwrap();

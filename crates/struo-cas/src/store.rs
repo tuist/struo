@@ -21,6 +21,18 @@ pub use staged::{StagedBlob, StagedBlobReader};
 
 const STREAM_CHUNK: usize = 256 * 1024;
 
+/// Accept a failed blob write when another writer placed the same blob first.
+/// Windows refuses to replace a file that another writer just renamed into
+/// place or that is open, such as while its use is being recorded. The
+/// digest names the content and blobs only arrive by atomic rename, so the
+/// blob already present is the one this write would have produced.
+async fn placed(written: Result<()>, path: &Path) -> Result<()> {
+    match written {
+        Err(_) if fs::try_exists(path).await.unwrap_or(false) => Ok(()),
+        written => written,
+    }
+}
+
 /// Local content-addressed store rooted at a workspace `.struo/` directory.
 ///
 /// Blobs live under `cas/<aa>/<rest-of-hex>`, sharded by their BLAKE3 content
@@ -108,7 +120,7 @@ impl Cas {
             path: path.clone(),
             source,
         })?;
-        write_durably(&path, stored.as_ref()).await?;
+        placed(write_durably(&path, stored.as_ref()).await, &path).await?;
         Ok(digest)
     }
 
@@ -126,7 +138,11 @@ impl Cas {
             path: path.clone(),
             source,
         })?;
-        write_with_durable_contents(&path, stored.as_ref()).await?;
+        placed(
+            write_with_durable_contents(&path, stored.as_ref()).await,
+            &path,
+        )
+        .await?;
         Ok(digest)
     }
 
@@ -183,7 +199,7 @@ impl Cas {
                     path: stored.to_path_buf(),
                     source,
                 })?;
-            rename_into_place(&stored, &final_path).await?;
+            placed(rename_into_place(&stored, &final_path).await, &final_path).await?;
         }
         Ok(digest)
     }
@@ -216,7 +232,7 @@ impl Cas {
         if fs::try_exists(&final_path).await.unwrap_or(false) {
             mark_used(vec![final_path]).await;
         } else {
-            rename_into_place(&stored, &final_path).await?;
+            placed(rename_into_place(&stored, &final_path).await, &final_path).await?;
         }
         Ok(digest)
     }
