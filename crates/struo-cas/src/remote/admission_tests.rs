@@ -360,3 +360,122 @@ async fn cancelled_download_keeps_budget_and_slot_until_worker_finishes() {
     .unwrap();
     assert_eq!(cache.transfers.available_permits(), 2);
 }
+
+#[derive(Debug)]
+struct Records {
+    record: Bytes,
+    gets: AtomicUsize,
+}
+
+#[async_trait::async_trait]
+impl RemoteStore for Records {
+    fn provider(&self) -> &'static str {
+        "test"
+    }
+    async fn head(&self, _: &str) -> Result<Option<u64>> {
+        Ok(None)
+    }
+    async fn get(&self, _: &str) -> Result<Option<RemoteBody>> {
+        self.gets.fetch_add(1, Ordering::SeqCst);
+        Ok(Some(RemoteBody {
+            size: self.record.len() as u64,
+            reader: Box::pin(std::io::Cursor::new(self.record.clone())),
+        }))
+    }
+    async fn put_bytes(&self, _: &str, _: Bytes) -> Result<()> {
+        Ok(())
+    }
+    async fn put_file(&self, _: &str, _: &Path, _: u64) -> Result<()> {
+        Ok(())
+    }
+    fn upload_memory(&self, _: u64) -> u64 {
+        4096
+    }
+    fn max_concurrent_transfers(&self) -> usize {
+        2
+    }
+}
+
+fn records(
+    root: &Path,
+    result: &ActionResult,
+    budget: TransferBudget,
+) -> (RemoteCache, Arc<Records>) {
+    let store = Arc::new(Records {
+        record: Bytes::from(serde_json::to_vec(result).unwrap()),
+        gets: AtomicUsize::new(0),
+    });
+    let mut cache = RemoteCache::new(
+        Cas::open(root),
+        Arc::clone(&store) as Arc<dyn RemoteStore>,
+        RemoteAccess::ReadWrite,
+    );
+    cache.set_transfer_budget(budget);
+    (cache, store)
+}
+
+#[tokio::test]
+async fn action_lookups_reserve_memory_for_the_record_they_read() {
+    let root = tempfile::tempdir().unwrap();
+    let small = ActionResult {
+        exit_code: 0,
+        stdout: Some(Digest::of_bytes(b"out")),
+        stderr: None,
+        outputs: BTreeMap::new(),
+    };
+    let budget = TransferBudget::new(1024 * 1024, 1024 * 1024);
+    let (cache, _) = records(root.path(), &small, budget.clone());
+    let action = Digest::of_bytes(b"a");
+    let lookups = (0..4).map(|_| cache.get_action_result_remote(&action));
+    for found in futures::future::join_all(lookups).await {
+        assert_eq!(found.unwrap(), Some(small.clone()));
+    }
+    assert_eq!(budget.available().0, budget.memory_bytes());
+}
+
+#[tokio::test]
+async fn a_large_record_waits_for_memory_without_holding_its_response() {
+    let root = tempfile::tempdir().unwrap();
+    let large = ActionResult {
+        exit_code: 0,
+        stdout: None,
+        stderr: None,
+        outputs: (0..3000_u32)
+            .map(|index| {
+                (
+                    format!("out/{index:05}"),
+                    Digest::of_bytes(&index.to_le_bytes()),
+                )
+            })
+            .collect(),
+    };
+    let budget = TransferBudget::new(1024 * 1024, 1024 * 1024);
+    let held = budget.reserve_memory(700 * 1024).await.unwrap();
+    let (cache, store) = records(root.path(), &large, budget.clone());
+    let reader = cache.clone();
+    let lookup = tokio::spawn(async move {
+        reader
+            .get_action_result_remote(&Digest::of_bytes(b"a"))
+            .await
+    });
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while store.gets.load(Ordering::SeqCst) == 0 || cache.transfers.available_permits() != 2 {
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    // The response is closed while the lookup waits for memory it cannot
+    // have yet, so the transfer slot is free for the holder to finish.
+    assert!(!lookup.is_finished());
+    assert_eq!(cache.transfers.available_permits(), 2);
+    drop(held);
+    let found = tokio::time::timeout(Duration::from_secs(5), lookup)
+        .await
+        .unwrap()
+        .unwrap()
+        .unwrap();
+    assert_eq!(found, Some(large));
+    assert_eq!(store.gets.load(Ordering::SeqCst), 2);
+    assert_eq!(budget.available().0, budget.memory_bytes());
+}

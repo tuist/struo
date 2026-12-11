@@ -38,6 +38,16 @@ const MAX_ACTION_RECORD_BYTES: u64 = 16 * 1024 * 1024;
 /// the pipe to the encoder.
 const DOWNLOAD_MEMORY_BYTES: u64 = crate::MIN_TRANSFER_MEMORY_BYTES;
 const DEFAULT_MAX_CONCURRENT_TRANSFERS: usize = 8;
+/// Record size an action lookup reserves memory for before the store
+/// declares the real size. Records list digests, so nearly all are smaller;
+/// a larger one is requested again once its full reservation is available.
+const EXPECTED_ACTION_RECORD_BYTES: u64 = 64 * 1024;
+
+/// Memory reading and decoding a `size`-byte action record holds: the bytes
+/// read, one more to detect an overlong body, and the decoded record.
+fn record_memory(size: u64) -> u64 {
+    (size + 1) * 2
+}
 pub(crate) const MAX_HEAD_BATCH_KEYS: usize = 64;
 
 /// A streamed object body and the size the store declared for it.
@@ -530,26 +540,38 @@ impl RemoteCache {
 
     async fn get_action_result_remote(&self, action: &Digest) -> Result<Option<ActionResult>> {
         let key = action_key(action);
-        let _memory = self
-            .budget
-            .reserve_memory((MAX_ACTION_RECORD_BYTES + 1) * 2)
-            .await?;
-        let _permit = self
-            .transfers
-            .acquire()
-            .await
-            .expect("transfer semaphore remains open");
-        let Some(body) = self.store.get(&key).await? else {
-            return Ok(None);
+        let mut expected = EXPECTED_ACTION_RECORD_BYTES;
+        let (body, _held) = loop {
+            let memory = self.budget.reserve_memory(record_memory(expected)).await?;
+            let permit = self
+                .transfers
+                .acquire()
+                .await
+                .expect("transfer semaphore remains open");
+            let Some(body) = self.store.get(&key).await? else {
+                return Ok(None);
+            };
+            let size = body.size;
+            if size > MAX_ACTION_RECORD_BYTES {
+                return Err(self.error(
+                    "get action result",
+                    ErrorKind::Protocol,
+                    format!("action record {action} is {size} bytes"),
+                ));
+            }
+            if size <= expected {
+                break (body, (permit, memory, None));
+            }
+            let extra = record_memory(size) - record_memory(expected);
+            if let Some(extra) = self.budget.reserve_memory(extra).now_or_never() {
+                break (body, (permit, memory, Some(extra?)));
+            }
+            // Never wait for memory with an open response: its server may be
+            // blocking a transfer that holds the memory we need.
+            drop((body, permit, memory));
+            expected = size;
         };
         let size = body.size;
-        if size > MAX_ACTION_RECORD_BYTES {
-            return Err(self.error(
-                "get action result",
-                ErrorKind::Protocol,
-                format!("action record {action} is {size} bytes"),
-            ));
-        }
         let mut bytes = Vec::with_capacity(usize::try_from(size + 1).unwrap_or_default());
         body.reader
             .take(body.size.saturating_add(1))

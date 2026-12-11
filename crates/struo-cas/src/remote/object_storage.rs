@@ -461,6 +461,13 @@ impl RemoteStore for ObjectStoreRemote {
                 .saturating_add(ENCODER_MEMORY)
         }
     }
+
+    /// Object stores serve many concurrent requests, and most requests a
+    /// cached build makes are small record reads and existence checks bound
+    /// by round trips. Blob bodies stay bounded by the transfer memory budget.
+    fn max_concurrent_transfers(&self) -> usize {
+        32
+    }
 }
 
 fn configure<B>(
