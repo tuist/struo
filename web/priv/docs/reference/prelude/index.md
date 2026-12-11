@@ -262,6 +262,8 @@ you already have.
   Cargo package lowered into a Rust library target
 - [`rust_proc_macro`](/reference/prelude/rust_proc_macro): Rust
   procedural macro compiled for Rust targets
+- [`rust_build_script`](/reference/prelude/rust_build_script): Cargo
+  build script compiled from its build-dependencies alone
 
 ## Go target kinds
 

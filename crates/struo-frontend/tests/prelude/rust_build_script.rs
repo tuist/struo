@@ -607,3 +607,146 @@ result = repr("ok")
         }
     }
 }
+
+// Cargo compiles a build script from its build-dependencies alone and runs it
+// once the build scripts of its `links` dependencies have run, so the lowered
+// script target must not wait for the package's other normal dependencies.
+#[test]
+fn build_scripts_compile_in_their_own_target_from_build_dependencies_alone() {
+    let source = format!(
+        r#"{prelude}
+crate = {{
+    "name": "app-1.0.0",
+    "kind": "rust_crate",
+    "deps": ["./normal-1.0.0", "./native-1.0.0", "./sys-1.0.0-host"],
+    "srcs": ["src/**"],
+    "attrs": {{"package_name": "app", "version": "1.0.0", "crate_name": "app", "build_script": "build.rs", "features": ["std"], "cap_lints": "allow", "checksum": "abc"}},
+    "dependencies": {{"build_deps": ["./helper-1.0.0"], "source_deps": ["./app-source"], "readiness_deps": ["./ready"], "resolution_deps": ["./definitions"]}},
+}}
+native = {{"name": "native-1.0.0", "kind": "rust_crate", "deps": [], "srcs": [], "attrs": {{"package_name": "native", "version": "1.0.0", "build_script": "build.rs", "rustc_env": {{"CARGO_MANIFEST_LINKS": "native"}}}}}}
+normal = {{"name": "normal-1.0.0", "kind": "rust_crate", "deps": [], "srcs": [], "attrs": {{"package_name": "normal", "version": "1.0.0"}}}}
+result = _json_encode([
+    _cargo_split_build_scripts([crate, native, normal]),
+    _cargo_split_build_scripts([dict(crate, dependencies = {{}})], {{"sys-1.0.0": True}})[1]["dependencies"]["links_deps"],
+])
+"#,
+        prelude = all_prelude_source(),
+    );
+    let (_, result) = with_active_store(store_for(Path::new("/"), ""), || {
+        eval_prelude_source_to_repr(source)
+    });
+    let targets: serde_json::Value = serde_json::from_str(&result.unwrap()).unwrap();
+    assert_eq!(
+        targets,
+        serde_json::json!([[
+            {
+                "name": "app-1.0.0",
+                "kind": "rust_crate",
+                "deps": ["./normal-1.0.0", "./native-1.0.0", "./sys-1.0.0-host"],
+                "srcs": ["src/**"],
+                "attrs": {"package_name": "app", "version": "1.0.0", "crate_name": "app", "build_script": "build.rs", "features": ["std"], "cap_lints": "allow", "checksum": "abc"},
+                "dependencies": {"build_deps": ["./helper-1.0.0"], "source_deps": ["./app-source"], "readiness_deps": ["./ready"], "resolution_deps": ["./definitions"], "build_script_deps": ["./app-1.0.0-build-script"]},
+            },
+            {
+                "name": "app-1.0.0-build-script",
+                "kind": "rust_build_script",
+                "srcs": ["src/**"],
+                "attrs": {"package_name": "app", "version": "1.0.0", "crate_name": "app", "build_script": "build.rs", "features": ["std"], "cap_lints": "allow", "checksum": "abc"},
+                "dependencies": {"build_deps": ["./helper-1.0.0"], "source_deps": ["./app-source"], "links_deps": ["./native-1.0.0-build-script"]},
+            },
+            {
+                "name": "native-1.0.0",
+                "kind": "rust_crate",
+                "deps": [],
+                "srcs": [],
+                "attrs": {"package_name": "native", "version": "1.0.0", "build_script": "build.rs", "rustc_env": {"CARGO_MANIFEST_LINKS": "native"}},
+                "dependencies": {"build_script_deps": ["./native-1.0.0-build-script"]},
+            },
+            {
+                "name": "native-1.0.0-build-script",
+                "kind": "rust_build_script",
+                "srcs": [],
+                "attrs": {"package_name": "native", "version": "1.0.0", "build_script": "build.rs", "rustc_env": {"CARGO_MANIFEST_LINKS": "native"}},
+            },
+            {"name": "normal-1.0.0", "kind": "rust_crate", "deps": [], "srcs": [], "attrs": {"package_name": "normal", "version": "1.0.0"}},
+        ], ["./sys-1.0.0-host-build-script"]])
+    );
+}
+
+#[test]
+fn a_crate_runs_the_build_script_its_build_script_target_compiled() {
+    let workspace = TempDir::new().unwrap();
+    let root = workspace.path();
+    std::fs::write(
+        root.join("helper.rs"),
+        "pub const CFG: &str = \"from_helper\";\n",
+    )
+    .unwrap();
+    std::fs::write(root.join("normal.rs"), "pub fn value() -> u32 { 7 }\n").unwrap();
+    std::fs::write(root.join("native.rs"), "").unwrap();
+    std::fs::write(
+        root.join("native_build.rs"),
+        "fn main() { println!(\"cargo:root=native-root\"); }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("build.rs"),
+        "fn main() { assert_eq!(std::env::var(\"DEP_NATIVE_ROOT\").unwrap(), \"native-root\"); println!(\"cargo:rustc-cfg={}\", helper::CFG); }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.join("main.rs"),
+        "#[cfg(from_helper)]\nfn main() { println!(\"{}\", normal::value()); }\n",
+    )
+    .unwrap();
+    let source = format!(
+        r#"{prelude}
+def ctx(name, attrs, deps = [], roles = {{}}):
+    attrs["_output_prefix"] = name + "/"
+    return {{"label": {{"package": "", "name": name, "id": name}}, "attr": attrs, "deps": deps, "deps_by_role": roles, "srcs": ["*.rs"]}}
+native_attrs = {{"crate_root": "native.rs", "build_script": "native_build.rs", "env": {{"CARGO_MANIFEST_LINKS": "native"}}}}
+native_script = _rust_build_script_impl(ctx("native-build-script", dict(native_attrs)))
+native = _rust_compile(ctx("native", dict(native_attrs), roles = {{"build_script_deps": [native_script]}}), "rlib", "native.rs", "native/libnative.rlib")
+helper = _rust_compile(ctx("helper", {{"crate_root": "helper.rs"}}), "rlib", "helper.rs", "helper/libhelper.rlib")
+normal = _rust_compile(ctx("normal", {{"crate_root": "normal.rs"}}), "rlib", "normal.rs", "normal/libnormal.rlib")
+script = _rust_build_script_impl(ctx("app-build-script", {{"crate_root": "main.rs", "build_script": "build.rs"}}, roles = {{"build_deps": [helper], "links_deps": [native_script]}}))
+_rust_compile(ctx("app", {{"crate_root": "main.rs", "build_script": "build.rs"}}, [normal, native], {{"build_deps": [helper], "build_script_deps": [script]}}), "bin", "main.rs", "app/app")
+result = "ok"
+"#,
+        prelude = all_prelude_source(),
+    );
+    let (store, result) =
+        with_active_store(store_for(root, ""), || eval_prelude_source_to_repr(source));
+    result.unwrap();
+    for identifier in [
+        "app-build-script:build-script-rustc",
+        "app-build-script:build-script",
+    ] {
+        let action = action_by_identifier(&store, identifier);
+        assert!(
+            action
+                .inputs
+                .iter()
+                .all(|input| !input.starts_with(".struo/")
+                    || input.contains("/helper/")
+                    || input.contains("/app-build-script/")
+                    || input.contains("/native-build-script/")),
+            "{identifier}: {:?}",
+            action.inputs
+        );
+    }
+    assert!(
+        store.actions.iter().all(|action| {
+            !action
+                .identifier
+                .as_deref()
+                .is_some_and(|id| id.starts_with("app:build-script"))
+        }),
+        "the crate compiled or ran its build script again"
+    );
+    run_declared_actions(root, &store, "split build script");
+    let binary = root.join(&action_by_identifier(&store, "app:rustc").outputs[0]);
+    let output = Command::new(binary).output().unwrap();
+    assert!(output.status.success(), "{output:?}");
+    assert_eq!(output.stdout, b"7\n");
+}

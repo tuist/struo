@@ -1584,14 +1584,12 @@ def _rust_build_script_run_shell(runner, stdout, run_env, metadata_exports, afte
     lines.append("exit \"$code\"")
     return "\n".join(lines)
 
-def _rust_build_script(ctx, rustc, identity, target, host_triple, edition, dep_args, dep_inputs, deps, metadata_deps, feature_flags, source_inputs, build_script_inputs):
-    build_script = _rust_attr(ctx, "build_script", "")
-    if not build_script:
-        return (None, [], {}, None)
-    script_path = _package_relative(ctx, build_script)
+# `owner` is the context of the crate that runs the script. Its label names
+# the compiled script and its logical history, so the script compiles to the
+# same bytes, and keeps its history, wherever it is declared.
+def _rust_build_script_compile(ctx, rustc, identity, target, host_triple, edition, dep_args, dep_inputs, deps, feature_flags, source_inputs, build_script_inputs, owner):
+    script_path = _package_relative(ctx, _rust_attr(ctx, "build_script", ""))
     runner = declare_output(_rust_declared_output(ctx, "build-script" + _rust_output_extension("bin", "")))
-    out_dir = declare_output(_rust_declared_output(ctx, "build"))
-    stdout = declare_output(_rust_declared_output(ctx, "build-script.stdout"))
     linker_args, linker_identity = _rust_linker(ctx, "bin", "", host_triple)
     flags = _rust_codegen_flags(ctx)
     debug_assertions = _rust_codegen_flag(flags, "debug-assertions")
@@ -1601,7 +1599,7 @@ def _rust_build_script(ctx, rustc, identity, target, host_triple, edition, dep_a
         "--crate-name", "build_script_build",
         "--crate-type", "bin",
         "--edition", edition,
-        "-C", "metadata=" + _rust_metadata_suffix(ctx) + "_BUILD",
+        "-C", "metadata=" + _rust_metadata_suffix(owner) + "_BUILD",
         "-C", "debug-assertions=" + debug_assertions,
         "-o", runner,
         "--emit=link,dep-info=" + runner + ".d",
@@ -1626,9 +1624,9 @@ def _rust_build_script(ctx, rustc, identity, target, host_triple, edition, dep_a
     compile_argv = wrapped[0]
     _rust_add_windows_proc_macro_path(build_script_compile_env, deps)
     run_action(
-        display_name = "Compile Rust build script · " + ctx["label"]["name"],
+        display_name = "Compile Rust build script · " + owner["label"]["name"],
         resources = _rust_action_resources(),
-        history = _rust_action_history(ctx, "build-script.compile", target or host_triple),
+        history = _rust_action_history(owner, "build-script.compile", target or host_triple),
         presentation = _rust_action_metadata(ctx, host_triple, "build-tool"),
         source_files = _action_source_files([script_path]),
         argv = compile_argv,
@@ -1639,11 +1637,34 @@ def _rust_build_script(ctx, rustc, identity, target, host_triple, edition, dep_a
         toolchain_identity = identity + linker_identity + "\x00build-script",
         identifier = _rust_action_identifier(ctx, "build-script-rustc"),
     )
+    return runner
+
+# A crate whose `build_script_deps` names a `rust_build_script` target takes
+# the script's output from it; otherwise it compiles and runs the script
+# itself, with the links metadata of all its dependencies.
+def _rust_build_script(ctx, rustc, identity, target, host_triple, edition, dep_args, dep_inputs, deps, metadata_deps, feature_flags, source_inputs, build_script_inputs, compiled = None):
+    build_script = _rust_attr(ctx, "build_script", "")
+    if not build_script:
+        return (None, [], {}, None)
+    if compiled:
+        out_dir = compiled["out_dir"]
+        stdout = compiled["build_script_stdout"]
+    else:
+        runner = _rust_build_script_compile(ctx, rustc, identity, target, host_triple, edition, dep_args, dep_inputs, deps, feature_flags, source_inputs, build_script_inputs, ctx)
+        metadata_exports, metadata_inputs = _rust_dep_metadata_exports(metadata_deps)
+        metadata_inputs = _unique(metadata_inputs + _rust_dep_build_script_native_inputs(metadata_deps))
+        out_dir, stdout = _rust_build_script_run(ctx, rustc, identity, target, host_triple, runner, metadata_exports, metadata_inputs, source_inputs, build_script_inputs, ctx)
+    compile_env = _rust_compile_action_env(ctx, target, host_triple)
+    compile_env["OUT_DIR"] = execution_path(out_dir)
+    return (out_dir, [out_dir, stdout], compile_env, stdout)
+
+def _rust_build_script_run(ctx, rustc, identity, target, host_triple, runner, metadata_exports, metadata_inputs, source_inputs, build_script_inputs, owner):
+    script_path = _package_relative(ctx, _rust_attr(ctx, "build_script", ""))
+    out_dir = declare_output(_rust_declared_output(ctx, "build"))
+    stdout = declare_output(_rust_declared_output(ctx, "build-script.stdout"))
     tool_paths = _rust_build_script_tool_paths(ctx)
     run_env = _rust_build_script_env(ctx, rustc, target, host_triple, out_dir, script_path, tool_paths)
     status = out_dir + "/.struo-build-script-status"
-    metadata_exports, metadata_inputs = _rust_dep_metadata_exports(metadata_deps)
-    metadata_inputs = _unique(metadata_inputs + _rust_dep_build_script_native_inputs(metadata_deps))
     run_depfile = stdout + ".d"
     run_script = _rust_build_script_run_shell(runner, stdout, run_env, metadata_exports, _rust_build_script_depfile(stdout, run_env["CARGO_MANIFEST_DIR"], run_depfile))
     # Cargo's default: a build script that prints no `rerun-if` directive
@@ -1653,9 +1674,9 @@ def _rust_build_script(ctx, rustc, identity, target, host_triple, edition, dep_a
     # path outside it misses. A sandboxed or remote run keys the whole package
     # plus `build_script_data`, since only those are staged for it.
     run_action(
-        display_name = "Run Rust build script · " + ctx["label"]["name"],
+        display_name = "Run Rust build script · " + owner["label"]["name"],
         resources = _rust_action_resources(_rust_build_script_jobs(ctx)),
-        history = _rust_action_history(ctx, "build-script.run", target or host_triple),
+        history = _rust_action_history(owner, "build-script.run", target or host_triple),
         presentation = _action_metadata(package = _rust_action_metadata(ctx, "")["package"], context = [_action_context("cargo.build_target", target or host_triple)]),
         source_files = _action_source_files(_unique([runner] + metadata_inputs + source_inputs + build_script_inputs + _rust_extra_inputs(ctx))),
         argv = [host_which("sh"), "-c", run_script],
@@ -1675,9 +1696,7 @@ def _rust_build_script(ctx, rustc, identity, target, host_triple, edition, dep_a
         toolchain_identity = identity + "\x00build-script-run" + _rust_build_script_tool_identity(tool_paths),
         identifier = _rust_action_identifier(ctx, "build-script"),
     )
-    compile_env = _rust_compile_action_env(ctx, target, host_triple)
-    compile_env["OUT_DIR"] = execution_path(out_dir)
-    return (out_dir, [out_dir, stdout], compile_env, stdout)
+    return (out_dir, stdout)
 
 def _rustc_unix_read_dependency_link_searches(stdout):
     return """while IFS= read -r line; do
@@ -2065,6 +2084,45 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
         compatibility_inputs = compatibility_inputs,
     )
 
+def _rust_compiled_build_script(ctx):
+    compiled = _rust_dependency_role(ctx, "build_script_deps")
+    if not compiled:
+        return None
+    if len(compiled) != 1 or not _rust_attr(ctx, "build_script", ""):
+        fail(ctx["label"]["id"] + ": `build_script_deps` takes one rust_build_script target compiled from this target's `build_script`")
+    return compiled[0]
+
+def _rust_build_script_impl(ctx):
+    target = _rust_target(ctx)
+    rustc, identity, host_triple = _rustc_toolchain(target)
+    materialized_sources = _rust_materialized_cargo_sources(ctx)
+    source_inputs = _rust_source_inputs(ctx, materialized_sources)
+    build_script_inputs = materialized_sources if materialized_sources else _rust_build_script_inputs(ctx)
+    build_deps = _rust_build_deps(ctx)
+    dep_args = _rust_dep_args(build_deps, _rust_aliases(ctx))
+    search_args, search_inputs = _rust_search_path_args(build_deps)
+    dep_args.extend(search_args)
+    dep_inputs = _unique(_rust_dep_inputs(build_deps) + search_inputs)
+    label = ctx["label"]
+    owner = dict(ctx, label = dict(label, name = label["name"].removesuffix(_RUST_BUILD_SCRIPT_SUFFIX), id = label["id"].removesuffix(_RUST_BUILD_SCRIPT_SUFFIX)))
+    runner = _rust_build_script_compile(ctx, rustc, identity, target, host_triple, _rust_attr(ctx, "edition", "2021"), dep_args, dep_inputs, build_deps, _rust_feature_flags(ctx), source_inputs, build_script_inputs, owner)
+    # Cargo runs a build script once it is compiled and the build scripts of
+    # the dependencies that declare `links` have run, so their metadata can
+    # reach it as DEP_* variables.
+    linked = _rust_dependency_role(ctx, "links_deps")
+    metadata_exports, metadata_inputs = _rust_dep_metadata_exports(linked)
+    linked_inputs = _unique([path for dep in linked for path in dep["transitive_build_script_inputs"]])
+    out_dir, stdout = _rust_build_script_run(ctx, rustc, identity, target, host_triple, runner, metadata_exports, _unique(metadata_inputs + linked_inputs), source_inputs, build_script_inputs, owner)
+    return {
+        "label_id": ctx["label"]["id"],
+        "target_kind": "rust_build_script",
+        "materialized_sources": materialized_sources,
+        "links": _rust_manifest_links(ctx),
+        "out_dir": out_dir,
+        "build_script_stdout": stdout,
+        "transitive_build_script_inputs": _unique([out_dir] + linked_inputs),
+    }
+
 def _rust_compile(ctx, crate_type, default_root, output_name, test = False, provider_kind = "rust_library"):
     _rust_reject_unsupported_attrs(ctx, _RUST_UNSUPPORTED_COMMON_ATTRS)
     target = _rust_effective_target(ctx, crate_type)
@@ -2072,7 +2130,8 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
     crate_name = _rust_crate_name(ctx)
     edition = _rust_attr(ctx, "edition", "2021")
     crate_root = _rust_crate_root(ctx, default_root)
-    materialized_sources = _rust_materialized_cargo_sources(ctx)
+    compiled_build_script = _rust_compiled_build_script(ctx)
+    materialized_sources = compiled_build_script["materialized_sources"] if compiled_build_script else _rust_materialized_cargo_sources(ctx)
     source_inputs = _rust_source_inputs(ctx, materialized_sources)
     build_script_inputs = materialized_sources if materialized_sources else _rust_build_script_inputs(ctx)
     srcs = _rust_sources(ctx, crate_root, materialized_sources)
@@ -2089,7 +2148,7 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
     build_dep_args.extend(build_dep_search_args)
     build_dep_inputs = _unique(_rust_dep_inputs(build_deps) + build_dep_search_inputs)
     feature_flags = _rust_feature_flags(ctx)
-    build_out_dir, build_inputs, build_env, build_stdout = _rust_build_script(ctx, rustc, identity, target, host_triple, edition, build_dep_args, build_dep_inputs, build_deps, deps + build_deps, feature_flags, source_inputs, build_script_inputs)
+    build_out_dir, build_inputs, build_env, build_stdout = _rust_build_script(ctx, rustc, identity, target, host_triple, edition, build_dep_args, build_dep_inputs, build_deps, deps + build_deps, feature_flags, source_inputs, build_script_inputs, compiled_build_script)
     compile_env = build_env if build_env else _rust_compile_action_env(ctx, target, host_triple)
     _rust_add_rustc_runtime_env(compile_env, rustc, host_triple)
     _rust_add_windows_proc_macro_path(compile_env, deps)
@@ -3671,7 +3730,7 @@ def _cargo_dependencies_resolver(ctx):
     resolved = _cargo_resolved_metadata(ctx)
     targets = _cargo_resolver_target_specs(ctx, resolved["specs"])
     return {
-        "targets": targets,
+        "targets": _cargo_split_build_scripts(targets),
         "roots": [target["name"] for target in targets],
         "attrs": {
             "_cargo_resolved": True,
@@ -4818,7 +4877,7 @@ def _cargo_workspace_resolver(ctx):
     emitted = _cargo_workspace_emit(ctx, resolved)
     if resolved.get("build") != None:
         emitted = dict(emitted, targets = _cargo_dev_variant_targets(_cargo_workspace_emit(ctx, resolved["build"])["targets"], emitted["targets"], resolved["dev_variants"], _cargo_example_names(resolved["metadata"].get("packages") or [])))
-    return emitted
+    return dict(emitted, targets = _cargo_split_build_scripts(emitted["targets"]))
 
 # Maps each package that compiles differently under `cargo test` to the names
 # of its library targets, so every lowering can point test dependencies at the
@@ -5153,7 +5212,56 @@ _RUST_CARGO_DEP_ROLES = [
     dep("resolution_deps", ["cargo_graph_definitions"], "Cargo definition-only completion retained for complete read-only graph replay."),
     dep("readiness_deps", ["cargo_compile_unit"], "Selected Cargo compile units reachable before their consumer definition settles."),
     dep("acquisition_deps", ["cargo_source_set"], "Locked Cargo sources acquired while dependency selection is still being solved."),
+    dep("build_script_deps", ["rust_build_script"], "The rust_build_script target that compiles this target's `build_script`, so the script compiles without waiting for normal dependencies.", max_count = 1),
 ] + _RUST_NAMED_DEP_ROLES
+
+_RUST_BUILD_SCRIPT_SUFFIX = "-build-script"
+_RUST_PACKAGE_ATTRS = [
+    attr("package_name", "string", docs = "Original Cargo package name when the target was lowered from Cargo metadata."),
+    attr("version", "string", docs = "Resolved Cargo package version when the target was lowered from Cargo metadata."),
+    attr("source", "string", docs = "Cargo source identifier, such as registry+https://github.com/rust-lang/crates.io-index.", configurable = False),
+    attr("checksum", "string", docs = "Cargo.lock checksum for registry packages.", configurable = False),
+]
+_RUST_BUILD_SCRIPT_ATTR_NAMES = {schema["name"]: True for schema in _RUST_COMMON_ATTRS + _RUST_PACKAGE_ATTRS}
+_RUST_BUILD_SCRIPT_DEP_ROLES = ["build_deps", "source_deps", "acquisition_deps"]
+
+# Cargo compiles a package's build script once its build-dependencies are
+# built, and runs it once the build scripts of its dependencies that declare
+# `links` have run, without waiting for the package's normal dependencies.
+# Each target with a `build_script` gets a sibling rust_build_script target
+# with only those edges, and takes the script's output from it. `linked` names
+# the targets, without their `-dev` or `-host` suffix, whose packages declare
+# `links`; it defaults to those in `targets`, and a lowering that emits part of
+# a graph passes every package's.
+def _cargo_split_build_scripts(targets, linked = None):
+    def base(name):
+        return name.removesuffix("-dev").removesuffix("-host")
+
+    if linked == None:
+        linked = {base(target["name"]): True for target in targets if (target.get("attrs") or {}).get("build_script") and ((target["attrs"].get("rustc_env") or {}).get("CARGO_MANIFEST_LINKS"))}
+    split = []
+    for target in targets:
+        split.append(target)
+        attrs = target.get("attrs") or {}
+        if not attrs.get("build_script") or target["kind"] not in ["rust_library", "rust_crate", "rust_proc_macro", "rust_binary", "rust_test"]:
+            continue
+        name = target["name"] + _RUST_BUILD_SCRIPT_SUFFIX
+        roles = target.get("dependencies") or {}
+        dependencies = {role: roles[role] for role in _RUST_BUILD_SCRIPT_DEP_ROLES if roles.get(role)}
+        links_deps = _unique([ref + _RUST_BUILD_SCRIPT_SUFFIX for ref in (target.get("deps") or []) + (roles.get("build_deps") or []) if ref.startswith("./") and base(ref[2:]) in linked])
+        if links_deps:
+            dependencies["links_deps"] = links_deps
+        script = {
+            "name": name,
+            "kind": "rust_build_script",
+            "srcs": target.get("srcs") or [],
+            "attrs": {key: value for key, value in attrs.items() if key in _RUST_BUILD_SCRIPT_ATTR_NAMES},
+        }
+        if dependencies:
+            script["dependencies"] = dependencies
+        split.append(script)
+        target["dependencies"] = dict(roles, build_script_deps = ["./" + name])
+    return split
 
 cargo_workspace = target_kind(
     docs = "Cargo project seed. Its graph-owned resolver reads manifests and native locks and emits first-party libraries, binaries, tests, procedural macros, build scripts, and external packages as ordinary Struo targets.",
@@ -5399,6 +5507,26 @@ rust_crate = target_kind(
         ),
     ],
     impl = _rust_crate_impl,
+)
+
+rust_build_script = target_kind(
+    accepts_ready_dependencies = True,
+    docs = "Cargo build script compiled from its build-dependencies and run once the build scripts it takes links metadata from have run. The Rust target that names it in `build_script_deps` compiles with its output.",
+    attrs = _RUST_COMMON_ATTRS + _RUST_PACKAGE_ATTRS,
+    deps = [role for role in _RUST_CARGO_DEP_ROLES if role["name"] in _RUST_BUILD_SCRIPT_DEP_ROLES] + [
+        dep("links_deps", ["rust_build_script"], "Build scripts of dependencies that declare `links`. Each runs first, and its metadata reaches this script as DEP_* variables."),
+    ],
+    providers = ["rust_build_script"],
+    capabilities = [capability("build", ["build_script"])],
+    tools = [_RUST_TOOL],
+    examples = [
+        example(
+            "rust-build-script-minimal",
+            name = "Rust library with a separately compiled build script",
+            use_when = "Use this when a crate's build script should compile in parallel with the crate's normal dependencies.",
+        ),
+    ],
+    impl = _rust_build_script_impl,
 )
 
 rust_proc_macro = target_kind(

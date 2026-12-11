@@ -515,13 +515,15 @@ def cargo_graph_lower(ctx):
         build_targets = emit(dict(metadata, resolve = {"nodes": _cargo_local_nodes(answer["packages"], built, ids, "target")}), dict(metadata, resolve = {"nodes": _cargo_local_nodes(answer["packages"], built, ids, "host")}))["targets"]
         emitted = dict(emitted, targets = _cargo_dev_variant_targets(build_targets, emitted["targets"], dev_variants, _cargo_example_names(metadata["packages"])))
     duplicate_counts = _cargo_duplicate_counts(metadata["packages"], {member: True for member in members})
+    # Cargo requires a build script of every package that declares `links`.
+    linked = {(_cargo_workspace_name(package["name"]) if package["id"] in members else _cargo_target_name(package, duplicate_counts, _rust_target(original))): True for package in metadata["packages"] if package.get("links")}
     by_name = {_cargo_target_name(package, duplicate_counts, _rust_target(original)): producers.get(_cargo_solver_identity(package)) for package in metadata["packages"] if package.get("source") != None}
     for target in emitted["targets"]:
         producer = by_name.get(target["name"].removesuffix("-dev").removesuffix("-host"))
         if producer:
             target.setdefault("dependencies", {})["source_deps"] = ["./" + producer]
     if lowerings == None:
-        return {"targets": emitted["targets"]}
+        return {"targets": _cargo_split_build_scripts(emitted["targets"], linked)}
     committed = _cargo_graph_committed(args)
     package_names = {package["id"]: _cargo_target_name(package, duplicate_counts, _rust_target(original)) for package in metadata["packages"]}
     by_consumer = {}
@@ -555,7 +557,7 @@ def cargo_graph_lower(ctx):
             if name not in emitted_names:
                 fail("Cargo manifest-ready boundary has no selected compile unit")
             targets.append({"name": lowering["ready"], "kind": "cargo_compile_unit", "deps": ["./" + name]})
-    return {"targets": targets}
+    return {"targets": _cargo_split_build_scripts(targets, linked)}
 
 def _cargo_graph_resolver(ctx, publish = False):
     if not _rust_attr(ctx, "metadata_refresh", "retained-v1").strip():

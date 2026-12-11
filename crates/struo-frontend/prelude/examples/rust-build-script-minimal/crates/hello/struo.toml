@@ -1,0 +1,22 @@
+[[target]]
+name = "hello"
+kind = "rust_library"
+srcs = ["src/**/*.rs", "build.rs"]
+
+[target.attrs]
+crate_name = "hello"
+edition = "2021"
+build_script = "build.rs"
+
+[target.dependencies]
+build_script_deps = ["./hello-build-script"]
+
+[[target]]
+name = "hello-build-script"
+kind = "rust_build_script"
+srcs = ["src/**/*.rs", "build.rs"]
+
+[target.attrs]
+crate_name = "hello"
+edition = "2021"
+build_script = "build.rs"

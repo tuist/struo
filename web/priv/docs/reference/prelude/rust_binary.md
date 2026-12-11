@@ -63,6 +63,7 @@ Use the dependency roles with the same names under `[target.dependencies]`.
 | `deps` | `rust_crate`, `rust_proc_macro`, `rust_dependency_set`, `c_provider` | Rust crate dependencies consumed through `--extern`; C provider libraries and linker options are linked into the executable |
 | `proc_macro_deps` | `rust_proc_macro` | Procedural macros compiled for the execution host and passed to `rustc` through `--extern` |
 | `link_deps` | `c_provider` | Native libraries and linker options consumed by the executable |
+| `build_script_deps` | `rust_build_script` | At most one target that compiles and runs this target's `build_script` without waiting for its normal dependencies; this target compiles with the script's output |
 
 ## Providers
 

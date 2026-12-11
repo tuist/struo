@@ -283,6 +283,7 @@ PRELUDE_TARGET_KINDS = {
         "rust_test",
         "rust_crate",
         "rust_proc_macro",
+        "rust_build_script",
     ],
     "cargo_graph.star": ["cargo_registry_metadata", "cargo_source", "cargo_graph_definitions", "cargo_compile_unit"],
     "cargo_locked_sources.star": ["cargo_source_set"],

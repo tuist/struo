@@ -368,7 +368,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           target_group(
             "Rust",
             ~w(cargo_workspace cargo_dependencies rust_library rust_mobile_library
-                rust_binary rust_test rust_crate rust_proc_macro cargo_compile_unit
+                rust_binary rust_test rust_crate rust_proc_macro rust_build_script cargo_compile_unit
                 cargo_graph_definitions cargo_lock_output cargo_lockfile cargo_registry_metadata cargo_source
                 cargo_source_set)
           ),
