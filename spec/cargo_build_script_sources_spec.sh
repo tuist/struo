@@ -13,7 +13,8 @@ Describe 'Cargo build-script sibling source inputs'
       test "$1" = hit
       return
     fi
-    struo --format json query evidence backend-0.1.0:build --limit 100 |
+    # The build script runs in its own rust_build_script target.
+    struo --format json query evidence backend-0.1.0-build-script:build --limit 100 |
       jq -e --arg expected "$1" '
         map(select(any(.outputs | keys[]; endswith("/build-script.stdout"))) |
           select(any(.input_fingerprint.components[]; .category == "action" and .label == "identifier"))) |
