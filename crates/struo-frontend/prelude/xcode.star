@@ -4955,7 +4955,36 @@ def _xcode_framework_product_dependencies(objects, target, name_to_id, platform)
                 names.append(dependency)
     return names
 
-def _xcode_embedded_product_refs(objects, target, subs, platform, destinations):
+def _xcode_framework_embed_header_exclusions(objects, target, platform, subs):
+    if not _xcode_info_plist_bool(_xcode_resolve_vars(subs.get("REMOVE_HEADERS_FROM_EMBEDDED_BUNDLES", "YES"), subs)):
+        return {}
+    return _xcode_embedded_product_refs(
+        objects, target, subs, platform,
+        {"10": "", "16": subs["FRAMEWORKS_FOLDER_PATH"]},
+        "RemoveHeadersOnCopy",
+    )
+
+def _xcode_framework_embed_exclusion_selectors(objects, refs, native_products, file_paths, xcframework_names):
+    selectors = []
+    imports = []
+    for ref in refs:
+        if ref in native_products:
+            selectors.append("./" + native_products[ref])
+            continue
+        file_ref = objects.get(ref) or {}
+        if file_ref.get("sourceTree") == "BUILT_PRODUCTS_DIR":
+            product = _basename(_xcode_file_ref_path({}, file_ref))
+            if _ends_with(product, ".framework"):
+                selectors.append(product)
+            continue
+        bundle = file_paths.get(ref) or _xcode_file_ref_path({}, file_ref)
+        if _ends_with(bundle, ".xcframework"):
+            dependency = _xcode_xcframework_dependency(bundle, xcframework_names)
+            if dependency:
+                imports.append(dependency)
+    return _unique(selectors), _unique(imports)
+
+def _xcode_embedded_product_refs(objects, target, subs, platform, destinations, attribute = ""):
     product_refs = {}
     for phase_id in target.get("buildPhases") or []:
         phase = objects.get(phase_id) or {}
@@ -4970,8 +4999,11 @@ def _xcode_embedded_product_refs(objects, target, subs, platform, destinations):
         for file_id in phase.get("files") or []:
             build_file = objects.get(file_id) or {}
             ref = build_file.get("fileRef") or build_file.get("productRef")
-            if ref and _xcode_build_file_matches_platform(build_file, platform):
-                product_refs[ref] = True
+            if not ref or not _xcode_build_file_matches_platform(build_file, platform):
+                continue
+            if attribute and attribute not in _xcode_setting_to_list((build_file.get("settings") or {}).get("ATTRIBUTES")):
+                continue
+            product_refs[ref] = True
     return product_refs
 
 def _xcode_test_framework_embed_deps(objects, refs, native_by_name, name_to_id, file_paths, xcframework_names):
@@ -7113,6 +7145,7 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
         project_settings = project["project_settings"]
         project_dir = project["project_dir"]
         project_path = project["project_path"]
+        native_products = {target["productReference"]: name_to_id[target["name"]] for target in native_targets if target.get("productReference") and target.get("name") in name_to_id}
 
         # Reconcile local Swift package products into Struo Apple libraries. The
         # package manifest supplies graph metadata only; Struo compiles every
@@ -7189,6 +7222,13 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
                 if embeds != None:
                     spec["attrs"]["_xcode_test_framework_embeds"] = embeds
                     spec["deps"] = _unique(spec["deps"] + embeds)
+            excluded_framework_refs = spec.pop("_framework_embed_header_exclusions", [])
+            if excluded_framework_refs:
+                selectors, imports = _xcode_framework_embed_exclusion_selectors(objects, excluded_framework_refs, native_products, file_paths, framework_graphs[package_platform]["names"])
+                if selectors:
+                    spec["attrs"]["_frameworks_without_embedded_headers"] = selectors
+                if imports:
+                    spec["_framework_embed_import_exclusions"] = imports
             for product in per_target_products[target.get("name") or ""]:
                 identity = product.get("package_identity") or ""
                 dep_ids = package_graph["products"].get(identity + "\x1f" + product["name"]) or package_graph["products"].get(product["name"]) or package_graph["modules"].get(product["name"])
@@ -7239,7 +7279,7 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
                 spec["attrs"]["_xcode_inferred_xcframeworks"] = inferred_xcframeworks
             if spec["kind"] == "apple_library":
                 spec["attrs"]["exported_deps"] = list(spec["deps"])
-            for field in ["exported_deps", "_declared_deps", "_xcode_inferred_xcframeworks", "_xcode_test_framework_embeds", "watch_applications", "system_extensions"]:
+            for field in ["exported_deps", "_declared_deps", "_xcode_inferred_xcframeworks", "_xcode_test_framework_embeds", "watch_applications", "system_extensions", "_frameworks_without_embedded_headers"]:
                 if field in spec["attrs"]:
                     spec["attrs"][field] = [dep for dep in _xcode_renamed_deps(spec["attrs"][field], rename) if dep != "./" + spec["name"]]
             if spec["attrs"].get("_xcode_test_host"):
@@ -7481,6 +7521,10 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
         if spec["name"] in seen_ids:
             continue
         seen_ids[spec["name"]] = True
+        excluded_imports = ["./" + name for name in spec.pop("_framework_embed_import_exclusions", []) if name in unique_imports]
+        if excluded_imports:
+            attrs = spec["attrs"]
+            attrs["_frameworks_without_embedded_headers"] = _unique((attrs.get("_frameworks_without_embedded_headers") or []) + excluded_imports)
         specs.append(spec)
 
     for platform, framework_graph in framework_graphs.items():
@@ -7630,7 +7674,7 @@ def _xcode_workspace_platform_variants(records, instances, framework_specs, plat
             if not rename:
                 continue
             spec["deps"] = _unique(_xcode_renamed_deps(spec["deps"], rename))
-            for field in ["exported_deps", "_declared_deps", "_xcode_test_framework_embeds", "watch_applications"]:
+            for field in ["exported_deps", "_declared_deps", "_xcode_test_framework_embeds", "watch_applications", "_frameworks_without_embedded_headers"]:
                 if field in spec["attrs"]:
                     spec["attrs"][field] = _unique(_xcode_renamed_deps(spec["attrs"][field], rename))
             if name in import_deps:
@@ -8113,6 +8157,10 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
             "headers": header_candidates,
             "frameworks": framework_candidates,
         }
+    if spec_kind == "apple_application":
+        excluded_framework_refs = _xcode_framework_embed_header_exclusions(objects, target, platform, subs)
+        if excluded_framework_refs:
+            spec["_framework_embed_header_exclusions"] = excluded_framework_refs
     return spec
 
 def _xcode_renamed_deps(deps, rename):
