@@ -24,8 +24,8 @@ mod module_contract;
 mod modules;
 mod native_project;
 pub use native_project::{
-    export_native_projects, native_invocation, ExportedNativeProject, NativeInvocation,
-    NativeProjectExport,
+    built_in_native_project_kinds_requiring_tool, export_native_projects, native_invocation,
+    ExportedNativeProject, NativeInvocation, NativeProjectExport,
 };
 pub use resolution::{BareBuild, BareBuildVariant, ResolutionRecord, ResolverInputs};
 mod resolution;

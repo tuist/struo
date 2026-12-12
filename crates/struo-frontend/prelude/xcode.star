@@ -17,8 +17,6 @@
 # Schemes (`.xcscheme`) are read to discover which targets are testable so the
 # host application is wired for test bundles that declare a test host.
 
-_XCODE_TOOL = tool("xcode", executables = ["xcrun"])
-
 # ---------------------------------------------------------------------------
 # Paths and pbxproj reading
 # ---------------------------------------------------------------------------
@@ -8154,7 +8152,6 @@ xcode_workspace = target_kind(
     deps = [dep("deps", ["apple_linkable", "apple_application", "apple_executable", "apple_test_bundle", "native_linkable", "xcode_workspace"], "Native Xcode targets and their settled package catalogs lowered into Apple build targets.")],
     providers = ["xcode_workspace"],
     capabilities = [capability("build", [])],
-    tools = [_XCODE_TOOL],
     examples = [
         example(
             "xcode-workspace-native-project",

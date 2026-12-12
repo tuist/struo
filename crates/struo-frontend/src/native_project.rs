@@ -15,6 +15,29 @@ mod invocation;
 pub use export::{export_native_projects, ExportedNativeProject, NativeProjectExport};
 pub use invocation::{native_invocation, NativeInvocation};
 
+/// Built-in native project seed kinds whose resolver requires this executable.
+pub fn built_in_native_project_kinds_requiring_tool(tool: &str) -> Result<BTreeSet<String>> {
+    let source = crate::modules::built_in_module_source();
+    let exports = crate::graph::prelude_exports(source);
+    let schemas = exports
+        .native_projects
+        .as_ref()
+        .map_err(|message| Error::Eval {
+            path: crate::modules::BUILT_IN_MODULE_PATH.to_string(),
+            message: message.clone(),
+        })?;
+    Ok(schemas
+        .iter()
+        .filter(|schema| {
+            schema
+                .requires_tools
+                .iter()
+                .any(|required| required == tool)
+        })
+        .map(|schema| schema.target_kind.clone())
+        .collect())
+}
+
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 pub(crate) struct NativeProjectSchema {
     pub(crate) name: String,

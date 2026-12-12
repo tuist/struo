@@ -40,19 +40,18 @@ impl Invocation {
         parser.finish()
     }
 
-    pub(super) fn target(&self, graph: &[GraphTarget]) -> Option<String> {
+    pub(super) fn target(&self, graph: &[GraphTarget]) -> anyhow::Result<Option<String>> {
+        let workspace_kinds =
+            struo_frontend::built_in_native_project_kinds_requiring_tool("xcrun")?;
         let workspaces = graph
             .iter()
             .filter(|target| {
-                target.tools.iter().any(|tool| {
-                    tool.executables
-                        .iter()
-                        .any(|executable| executable == "xcrun")
-                }) && target.attrs.contains_key("_default_test_roots")
+                workspace_kinds.contains(&target.kind)
+                    && target.attrs.contains_key("_default_test_roots")
             })
             .collect::<Vec<_>>();
         let [workspace] = workspaces.as_slice() else {
-            return None;
+            return Ok(None);
         };
         if workspace
             .attrs
@@ -62,7 +61,7 @@ impl Invocation {
             != self.configuration
             || !project_matches_workspace(self.project.as_ref(), workspace)
         {
-            return None;
+            return Ok(None);
         }
         let reachable = reachable_target_ids(workspace, graph);
         let matches = graph
@@ -78,9 +77,9 @@ impl Invocation {
             .map(|target| target.label.id.clone())
             .collect::<Vec<_>>();
         let [target] = matches.as_slice() else {
-            return None;
+            return Ok(None);
         };
-        Some(target.clone())
+        Ok(Some(target.clone()))
     }
 }
 
@@ -276,13 +275,7 @@ mod tests {
                 })
                 .collect(),
             providers: Vec::new(),
-            tools: (kind == "xcode_workspace")
-                .then(|| struo_frontend::ToolRequirement {
-                    name: "test-toolchain".to_string(),
-                    executables: vec!["xcrun".to_string()],
-                })
-                .into_iter()
-                .collect(),
+            tools: Vec::new(),
             diagnostics: Vec::new(),
         }
     }
@@ -340,11 +333,18 @@ mod tests {
 
     #[test]
     fn selects_only_a_reachable_build_target_from_one_xcode_workspace() {
+        let workspace = target("xcode", "xcode_workspace", &["Client"], &["build"]);
+        let mut other = target("Other", "script", &["Client"], &["build"]);
+        other.attrs = workspace.attrs.clone();
+        other.tools.push(struo_frontend::ToolRequirement {
+            name: "test-toolchain".into(),
+            executables: vec!["xcrun".into()],
+        });
         let graph = vec![
-            target("xcode", "xcode_workspace", &["Client"], &["build"]),
+            workspace,
             target("Client", "apple_application", &["Library"], &["build"]),
             target("Library", "apple_library", &[], &["build"]),
-            target("Other", "script", &[], &["build"]),
+            other,
         ];
         let invocation = Invocation::parse(&arguments(&[
             "-scheme",
@@ -354,7 +354,11 @@ mod tests {
         ]))
         .unwrap();
 
-        assert_eq!(invocation.target(&graph).as_deref(), Some("Client"));
+        assert_eq!(
+            invocation.target(&graph).unwrap().as_deref(),
+            Some("Client")
+        );
+        assert_eq!(invocation.target(&graph[1..]).unwrap(), None);
     }
 
     #[test]
@@ -394,18 +398,21 @@ mod tests {
         ]))
         .unwrap();
 
-        assert_eq!(invocation.target(&graph).as_deref(), Some("App/Client"));
+        assert_eq!(
+            invocation.target(&graph).unwrap().as_deref(),
+            Some("App/Client")
+        );
         std::sync::Arc::make_mut(graph[1].deferred.as_mut().unwrap())
             .request
             .build_deps
             .remove("catalog");
-        assert_eq!(invocation.target(&graph), None);
+        assert_eq!(invocation.target(&graph).unwrap(), None);
         std::sync::Arc::make_mut(graph[1].deferred.as_mut().unwrap())
             .request
             .build_deps
             .insert("catalog".into(), vec!["App/Client".into()]);
         graph[2].capabilities.clear();
-        assert_eq!(invocation.target(&graph), None);
+        assert_eq!(invocation.target(&graph).unwrap(), None);
     }
 
     #[test]
@@ -429,7 +436,7 @@ mod tests {
             ]))
             .unwrap();
             assert_eq!(
-                invocation.target(&graph).as_deref(),
+                invocation.target(&graph).unwrap().as_deref(),
                 (configuration == "Development").then_some("Client")
             );
         }
@@ -463,8 +470,8 @@ mod tests {
         ]))
         .unwrap();
 
-        assert_eq!(matching.target(&graph).as_deref(), Some("Client"));
-        assert_eq!(other.target(&graph), None);
+        assert_eq!(matching.target(&graph).unwrap().as_deref(), Some("Client"));
+        assert_eq!(other.target(&graph).unwrap(), None);
     }
 
     #[test]
@@ -495,7 +502,7 @@ mod tests {
             ]))
             .unwrap();
             assert_eq!(
-                invocation.target(&graph).as_deref(),
+                invocation.target(&graph).unwrap().as_deref(),
                 (container == "./Apps/Client.xcworkspace").then_some("Apps/Client")
             );
         }
@@ -543,7 +550,7 @@ mod tests {
         ]))
         .unwrap();
 
-        assert_eq!(invocation.target(&graph), None);
+        assert_eq!(invocation.target(&graph).unwrap(), None);
     }
 
     #[test]
@@ -562,6 +569,6 @@ mod tests {
         ]))
         .unwrap();
 
-        assert_eq!(invocation.target(&graph), None);
+        assert_eq!(invocation.target(&graph).unwrap(), None);
     }
 }
