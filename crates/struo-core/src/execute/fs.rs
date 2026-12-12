@@ -2,7 +2,7 @@
 //! blocking tasks: copying, removing, linking, and digesting trees.
 
 use std::io::Read as _;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use sha2::Digest as ShaDigest;
 
@@ -111,6 +111,14 @@ pub(super) fn copy_tree_contents_blocking(
     source: &Path,
     destination: &Path,
 ) -> std::io::Result<()> {
+    copy_tree_contents_except_blocking(source, destination, &[])
+}
+
+pub(super) fn copy_tree_contents_except_blocking(
+    source: &Path,
+    destination: &Path,
+    exclude_paths: &[String],
+) -> std::io::Result<()> {
     let metadata = std::fs::symlink_metadata(source)?;
     if metadata.file_type().is_symlink() || metadata.is_file() {
         let file_name = source.file_name().ok_or_else(|| {
@@ -119,6 +127,9 @@ pub(super) fn copy_tree_contents_blocking(
                 format!("source `{}` has no file name", source.display()),
             )
         })?;
+        if copy_path_excluded(Path::new(file_name), exclude_paths) {
+            return Ok(());
+        }
         let target = destination.join(file_name);
         return with_writable_directory(destination, || {
             if metadata.file_type().is_symlink() {
@@ -131,12 +142,42 @@ pub(super) fn copy_tree_contents_blocking(
     if !metadata.is_dir() {
         return Ok(());
     }
-    copy_directory_contents_blocking(source, destination)
+    copy_filtered_directory_contents(source, destination, &mut PathBuf::new(), exclude_paths)
+}
+
+/// Whether `relative`, a path below the copied source root, matches one of the
+/// exclusion patterns component for component. A pattern component is an
+/// entry name or `*suffix`, so `*` alone matches any one entry.
+fn copy_path_excluded(relative: &Path, exclude_paths: &[String]) -> bool {
+    exclude_paths.iter().any(|pattern| {
+        let mut components = relative.iter();
+        pattern.split('/').all(|part| {
+            components
+                .next()
+                .is_some_and(|name| copy_name_matches(name, part))
+        }) && components.next().is_none()
+    })
+}
+
+fn copy_name_matches(name: &std::ffi::OsStr, pattern: &str) -> bool {
+    pattern.strip_prefix('*').map_or_else(
+        || name == std::ffi::OsStr::new(pattern),
+        |suffix| name.as_encoded_bytes().ends_with(suffix.as_bytes()),
+    )
 }
 
 pub(super) fn copy_directory_contents_blocking(
     source: &Path,
     destination: &Path,
+) -> std::io::Result<()> {
+    copy_filtered_directory_contents(source, destination, &mut PathBuf::new(), &[])
+}
+
+fn copy_filtered_directory_contents(
+    source: &Path,
+    destination: &Path,
+    relative: &mut PathBuf,
+    exclude_paths: &[String],
 ) -> std::io::Result<()> {
     match std::fs::symlink_metadata(destination) {
         Ok(metadata) if !metadata.is_dir() => remove_path_blocking(destination)?,
@@ -145,19 +186,36 @@ pub(super) fn copy_directory_contents_blocking(
         Err(error) => return Err(error),
     }
     std::fs::create_dir_all(destination)?;
+    let filtered = !exclude_paths.is_empty();
     with_writable_directory(destination, || {
         let mut children = std::fs::read_dir(source)?.collect::<std::io::Result<Vec<_>>>()?;
         children.sort_by_key(std::fs::DirEntry::file_name);
         for child in children {
+            let name = child.file_name();
+            if filtered {
+                relative.push(&name);
+                if copy_path_excluded(relative, exclude_paths) {
+                    relative.pop();
+                    continue;
+                }
+            }
             let child_path = child.path();
-            let child_destination = destination.join(child.file_name());
+            let child_destination = destination.join(name);
             let metadata = std::fs::symlink_metadata(&child_path)?;
             if metadata.file_type().is_symlink() {
                 copy_symlink_blocking(&child_path, &child_destination)?;
             } else if metadata.is_dir() {
-                copy_directory_contents_blocking(&child_path, &child_destination)?;
+                copy_filtered_directory_contents(
+                    &child_path,
+                    &child_destination,
+                    relative,
+                    exclude_paths,
+                )?;
             } else if metadata.is_file() {
                 copy_file_blocking(&child_path, &child_destination)?;
+            }
+            if filtered {
+                relative.pop();
             }
         }
         Ok(())
