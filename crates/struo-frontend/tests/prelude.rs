@@ -17924,6 +17924,43 @@ fn prelude_apple_application_exposes_enable_testing() {
 }
 
 #[test]
+fn prelude_apple_swift_only_splits_link_options_that_preserve_compilation() {
+    let prelude = apple_prelude_source();
+    let out = eval_prelude_source_to_repr(format!(
+        r#"{prelude}
+cases = [
+    (["-lc++", "-lz", "-lvendor-kit", "-l", "sqlite3", "-Lrelative/path", "-L", "other/path"], True),
+    (["-framework", "Foundation", "-Xlinker", "-weak_framework", "-Xlinker", "Security", "-Xlinker", "-weak-lz"], True),
+    (["-lc++", "-profile-generate", "-profile-coverage-mapping", "vendor/libSupport.a"], True),
+    (["-frameworkFoundation"], False),
+    (["-framework=Foundation"], False),
+    (["-weak_framework", "Foundation"], False),
+    (["-weak_framework=Foundation"], False),
+    (["-weak-lz"], False),
+    (["-weak-l", "z"], False),
+    (["-L"], False),
+    (["-l"], False),
+    (["-Xlinker"], False),
+    (["-lc++", "-sanitize=address"], False),
+    (["-lc++", "-lto=llvm-thin"], False),
+    (["-lc++", "-ld-path=Vendor/ld"], False),
+    (["-lc++", "-library-level=spi"], False),
+    (["-lc++", "-load-plugin-library", "Plugin.dylib"], False),
+    (["-lc++", "-locale", "en"], False),
+    (["-lc++", "-link-objc-runtime"], False),
+    (["-lc++", "-unclassified"], False),
+]
+result = repr((
+    [flags for flags, expected in cases + [(["-lldb-repl"], False)] if _apple_swift_can_split_linkopts(flags) != expected],
+    [flags for flags, expected in cases if (_apple_small_framework_link_instrumentation(flags) != None) != expected],
+))
+"#
+    ))
+    .unwrap();
+    assert_eq!(out, "([], [])");
+}
+
+#[test]
 fn prelude_apple_application_compiles_asset_catalogs() {
     // Asset catalogs drive two `actool` passes: one generates the Swift symbol
     // accessors added to the compile, the other compiles `Assets.car` into the
