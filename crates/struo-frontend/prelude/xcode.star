@@ -4917,7 +4917,7 @@ def _xcode_realpath(path):
     absolute = _xcode_abs(path)
     if not host_path_exists(absolute):
         return ""
-    return host_command([host_which("realpath"), absolute]).strip()
+    return host_path_canonicalize(absolute)
 
 def _xcode_xcframework_name_map(specs):
     names = {}
