@@ -4,7 +4,7 @@
   "dependencies": {
     "b": "workspace:*",
     "is-number": "^7.0.0",
-    "isnum6": "npm:is-number@6.0.0",
+    "isnum6": "npm:is-number@7.0.0",
     "react": "18.3.1",
     "use-sync-external-store": "1.7.0"
   }
