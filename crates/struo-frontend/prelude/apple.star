@@ -6532,6 +6532,14 @@ def _apple_swift_can_split_framework(flags):
         skip = flag in _APPLE_SWIFT_DRIVER_ONE_OPERAND or flag == "-j"
     return True
 
+def _apple_swift_is_attached_library_operand(flag):
+    # Longer Swift driver options can share the joined library flag prefix.
+    return (
+        flag.startswith(("-L", "-l")) and
+        not flag.startswith(("-ld-path", "-link-objc-runtime", "-load", "-lazy", "-lto")) and
+        flag.split("=", 1)[0] not in _APPLE_SWIFT_DRIVER_ONE_OPERAND
+    )
+
 def _apple_swift_can_split_linkopts(flags):
     skip = False
     for flag in flags:
@@ -6542,6 +6550,8 @@ def _apple_swift_can_split_linkopts(flags):
         elif flag in ["-profile-generate", "-profile-coverage-mapping"]:
             continue
         elif flag.startswith("-L") or (not flag.startswith("-") and flag.endswith((".a", ".o", ".dylib"))):
+            continue
+        elif flag != "-lldb-repl" and _apple_swift_is_attached_library_operand(flag):
             continue
         else:
             return False
@@ -6584,9 +6594,7 @@ def _apple_small_framework_link_instrumentation(flags):
             skip = True
         elif flag in ["-profile-generate", "-profile-coverage-mapping"]:
             instrumentation.append(flag)
-        elif flag.split("=", 1)[0] in _APPLE_SWIFT_DRIVER_ONE_OPERAND or flag.startswith(("-ld-path", "-link-objc-runtime", "-load", "-lazy", "-lto")):
-            return None
-        elif flag.startswith(("-L", "-l")):
+        elif _apple_swift_is_attached_library_operand(flag):
             continue
         elif not flag.startswith("-") and flag.endswith((".a", ".o", ".dylib")):
             continue
