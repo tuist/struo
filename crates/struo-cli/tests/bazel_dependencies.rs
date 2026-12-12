@@ -299,6 +299,7 @@ fn run_bazel_registry_overlap(shared_source: bool) {
                     &fast_assembly,
                 );
                 let handler = scope.spawn(move || {
+                    stream.set_nonblocking(false).unwrap();
                     stream
                         .set_read_timeout(Some(Duration::from_secs(5)))
                         .unwrap();
@@ -994,6 +995,7 @@ impl MetadataRegistry {
             while !stopped.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
+                        stream.set_nonblocking(false).unwrap();
                         stream
                             .set_read_timeout(Some(std::time::Duration::from_secs(2)))
                             .unwrap();
