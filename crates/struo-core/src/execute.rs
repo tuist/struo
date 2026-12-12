@@ -25,7 +25,8 @@ mod tests;
 
 use fs::{
     copy_directory_contents_blocking, copy_file_blocking, copy_symlink_blocking,
-    copy_tree_contents_blocking, create_symlink_blocking, remove_path_blocking, tree_digest_bytes,
+    copy_tree_contents_blocking, copy_tree_contents_except_blocking, create_symlink_blocking,
+    remove_path_blocking, tree_digest_bytes,
 };
 
 use crate::stream::ActionOutputObserver;
@@ -284,7 +285,10 @@ async fn execute_portable_action(
                     copy_file(&sources[0], destination, workspace_root, lease, true).await?;
                 }
                 CopyPathMode::Tree => {
-                    copy_tree(sources, destination, workspace_root, lease).await?;
+                    copy_tree(sources, destination, workspace_root, lease, &[]).await?;
+                }
+                CopyPathMode::TreeExcept { exclude_paths } => {
+                    copy_tree(sources, destination, workspace_root, lease, exclude_paths).await?;
                 }
                 CopyPathMode::Files { strip_prefix } => {
                     let destinations =
@@ -1217,6 +1221,7 @@ async fn copy_tree(
     destination: &WorkspacePath,
     workspace_root: &Path,
     lease: Option<&ExecutionPermit>,
+    exclude_paths: &[String],
 ) -> Result<()> {
     validate_tree_copy_destination(destination, workspace_root)?;
     let source_paths = sources
@@ -1225,6 +1230,7 @@ async fn copy_tree(
         .collect::<Vec<_>>();
     let destination_path = destination.resolve(workspace_root);
     let destination_label = destination.as_str().to_string();
+    let exclude_paths = exclude_paths.to_vec();
     spawn_admitted(lease, move || {
         if destination_path.exists() {
             remove_path_blocking(&destination_path).map_err(|source| Error::FileAction {
@@ -1239,12 +1245,15 @@ async fn copy_tree(
             source,
         })?;
         for source_path in source_paths {
-            copy_tree_contents_blocking(&source_path, &destination_path).map_err(|source| {
-                Error::FileAction {
-                    action: "copy_tree",
-                    path: destination_label.clone(),
-                    source,
-                }
+            let copied = if exclude_paths.is_empty() {
+                copy_tree_contents_blocking(&source_path, &destination_path)
+            } else {
+                copy_tree_contents_except_blocking(&source_path, &destination_path, &exclude_paths)
+            };
+            copied.map_err(|source| Error::FileAction {
+                action: "copy_tree",
+                path: destination_label.clone(),
+                source,
             })?;
         }
         Ok(())

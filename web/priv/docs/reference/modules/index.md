@@ -390,6 +390,21 @@ The `macosx` platform alias uses the same application layout. Native Xcode
 application script settings describe these paths too. iOS application paths
 are unchanged. `app_files` retains the selected platform's paths, so consumers
 should use the provider rather than constructing an executable path.
+
+Native Xcode `apple_application` targets, including extension and system
+extension bundles lowered to that kind, may carry
+`_frameworks_without_embedded_headers`, a non-configurable, resolver-owned
+`list<string>` that defaults to `[]`. It contains dependency references or
+framework bundle basenames from matching Frameworks copy entries marked
+`RemoveHeadersOnCopy`. The effective native
+`REMOVE_HEADERS_FROM_EMBEDDED_BUNDLES=NO` setting disables the filtering even
+when an entry is marked; otherwise the marked copy omits `Headers`,
+`PrivateHeaders`, `Modules`, and `*.tbd` at the framework root and in each
+`Versions/<version>` directory before signing. Entries with those names
+elsewhere in the framework, such as inside a resource bundle, are kept. This
+field does not select which frameworks to embed and does not change the
+original framework or its compile and link interfaces.
+
 An existing generated macOS application with a root `Info.plist` is removed
 before rebuilding, preventing legacy flat files from invalidating its signature.
 The `apple-application-macos` starter is available through target-kind example
@@ -3062,6 +3077,12 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
   symlinks. Each source is automatically hashed as an input. Pass `[]` as the
   source to produce an empty directory. The destination cannot be the workspace root,
   and its parent path cannot traverse symlinks inside the workspace.
+  Optional `exclude_paths` skips each entry, with everything beneath it, whose
+  path below a source root matches a pattern exactly. Each `/`-separated
+  pattern component is an entry name or a `*suffix` pattern, so `*` alone
+  matches any one entry: `Versions/*/Headers` skips `Versions/A/Headers` but
+  not `Headers` or `Resources/Headers`. Symlinks are copied as links, never
+  followed.
 - `copy_path(sources, destination, kind = "files", strip_prefix = root)`
   copies a list of files into the `destination` directory as one action. Each
   file lands at its path below `strip_prefix`, and a source outside it fails
