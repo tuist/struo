@@ -5,16 +5,52 @@ use std::pin::Pin;
 use std::sync::Arc;
 
 use anyhow::{Context, Result};
+use futures::FutureExt as _;
 use struo_cas::{CacheProvider, Digest};
 use struo_core::{ActionOutputObserver, ResourcePool, ResourceRequest, SandboxMode, WorkspacePath};
 use struo_frontend::analysis::{AnalysisResult, DeclaredAction, DeclaredActionOperation};
 use struo_frontend::GraphTarget;
 
+use super::super::pipeline::Pipeline;
 use super::{
     expose_target_tools, pending_outputs, run_declared_action, scheduling, AvailableInput,
     BuildOutcome, DeclaredActionRun, DeclaredActionsState, Producers, Repair, SourceDigestCache,
     WorkerLease, EVIDENCE_FLUSH_BATCH_SIZE,
 };
+
+fn extend_ready_window(
+    workspace: &Path,
+    target_id: &str,
+    pipeline: Option<&Pipeline>,
+    state: &mut DeclaredActionsState,
+    batch: &mut Vec<DeclaredAction>,
+    pending: &mut VecDeque<DeclaredAction>,
+) {
+    let additional = scheduling::rolling::additional_actions(
+        workspace,
+        batch,
+        pending.iter(),
+        &state.available_inputs,
+    );
+    if additional == 0 {
+        return;
+    }
+    if let Some(pipeline) = pipeline {
+        let paths = pending
+            .iter()
+            .take(additional)
+            .flat_map(|action| action.inputs.iter().map(String::as_str));
+        // Do not wait for a later input or run a repair while another action is active.
+        let Some(Ok(inputs)) = pipeline.inputs(target_id, paths).now_or_never() else {
+            return;
+        };
+        if inputs.values().any(|input| !input.materialized) {
+            return;
+        }
+        state.available_inputs.extend(inputs);
+    }
+    batch.extend(pending.drain(..additional));
+}
 
 fn artifact_limits(
     actions: &[DeclaredAction],
@@ -146,7 +182,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
     event_bus: Option<&'a struo_core::RunEventBus>,
     workers: &'a crate::bus_events::WorkerSlots,
     producers: &'a Producers,
-    pipeline: Option<&'a super::super::pipeline::Pipeline>,
+    pipeline: Option<&'a Pipeline>,
 ) -> Pin<Box<dyn Future<Output = Result<BuildOutcome>> + Send + 'a>> {
     Box::pin(async move {
         producers.report_to(event_bus, workers);
@@ -331,12 +367,8 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                 }
                 continue;
             }
-            let batch = scheduling::take_batch(
-                declared,
-                &mut pending,
-                resources.limits().max_parallel_actions(),
-            );
-            let batch_limits = artifact_limits.drain(..batch.len()).collect::<Vec<_>>();
+            let limit = resources.limits().max_parallel_actions();
+            let mut batch = scheduling::take_batch(declared, &mut pending, limit);
             if let Some(pipeline) = pipeline {
                 let inputs = pipeline
                     .inputs(
@@ -348,15 +380,31 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                     .await?;
                 state.available_inputs.extend(inputs);
             }
-            let input_digests = batch
-                .iter()
-                .map(|action| state.input_action_digests(action, dep_action_digests))
-                .collect::<Vec<_>>();
             if batch.len() > 1 {
                 // Restored without a permit: a lost input may need its
                 // producer to run again, which needs capacity of its own.
                 pending_outputs::restore_batch(&repair, &mut state, &batch).await?;
             }
+            if !workspace_local
+                && limit > 1
+                && batch.len() == limit
+                && !pending.is_empty()
+                && state.pending().all().next().is_none()
+            {
+                extend_ready_window(
+                    workspace,
+                    &target.label.id,
+                    pipeline,
+                    &mut state,
+                    &mut batch,
+                    &mut pending,
+                );
+            }
+            let batch_limits = artifact_limits.drain(..batch.len()).collect::<Vec<_>>();
+            let input_digests = batch
+                .iter()
+                .map(|action| state.input_action_digests(action, dep_action_digests))
+                .collect::<Vec<_>>();
             for action in &batch {
                 state.outputs.extend(action.outputs.iter().cloned());
             }
@@ -366,156 +414,156 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
             } else {
                 super::PendingResults::default()
             };
-            let outcomes =
-                futures::future::join_all(batch.into_iter().zip(&input_digests).enumerate().map(
-                    |(offset, (declared, input_action_digests))| {
-                        let available_inputs = &state.available_inputs;
-                        let artifact_paths = &batch_limits[offset];
-                        Box::pin(async move {
-                            let start_at = crate::bus_events::now_ms();
-                            let started = std::time::Instant::now();
-                            // Struo's own file plumbing still runs, but isn't
-                            // reported as an action or a cache hit unless it
-                            // fails, so a failure still names what broke.
-                            let reported = !declared
-                                .operation
-                                .as_ref()
-                                .is_some_and(DeclaredActionOperation::is_bookkeeping);
-                            let policy = super::CachedResultPolicy::for_action(&declared, count);
-                            let identifier = declared.identifier.clone();
-                            let display_name = declared.display_name.clone();
-                            let source_files = declared.source_files.clone();
-                            let presentation = declared.presentation.clone();
-                            let history = declared.history.clone();
-                            let action_index = u32::try_from(index + offset).unwrap_or(u32::MAX);
-                            let worker = WorkerLease::new(workers, |worker_id| {
-                                if let Some(bus) = event_bus.filter(|_| reported) {
-                                    crate::bus_events::action_attempt_started(
-                                        bus,
-                                        &target.label.id,
-                                        capability,
-                                        action_index,
-                                        worker_id,
-                                    );
-                                }
-                            });
-                            let outcome = Box::pin(run_declared_action(DeclaredActionRun {
-                                workspace,
-                                cache,
-                                module_source_digest,
-                                target_id: &target.label.id,
-                                capability,
-                                index: index + offset,
-                                declared,
-                                input_action_digests,
-                                available_inputs,
-                                source_digest_cache,
-                                prior_cached_results,
-                                record_success_evidence,
-                                artifact_paths,
-                                sandbox,
-                                resources,
-                                output_observer,
-                                producers,
-                                worker: Some(&worker),
-                                pipeline,
-                            }))
-                            .await;
-                            if let (Some(pipeline), Ok(outcome)) = (pipeline, &outcome) {
-                                pipeline
-                                    .action_complete(
-                                        &target.label.id,
-                                        &outcome.result.outputs,
-                                        outcome.cache_state != struo_core::EvidenceCacheState::Hit,
-                                    )
-                                    .await?;
-                            }
-                            let worker_id = worker.claim().await.to_string();
-                            let duration_ms =
-                                u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-                            let (exit_code, was_cached, prepare_ms, execute_ms, cache_key) =
-                                match &outcome {
-                                    Ok(outcome) => (
-                                        outcome.result.exit_code,
-                                        outcome.cache_state == struo_core::EvidenceCacheState::Hit,
-                                        outcome.prepare_ms,
-                                        outcome.execute_ms,
-                                        outcome.digest.to_string(),
-                                    ),
-                                    Err(error) => error
-                                        .downcast_ref::<super::ActionExecutionFailure>()
-                                        .map_or((1, false, 0, 0, String::new()), |failure| {
-                                            (
-                                                failure.exit_code,
-                                                failure.was_cached,
-                                                0,
-                                                0,
-                                                String::new(),
-                                            )
-                                        }),
-                                };
-                            let failed = outcome.is_err() || exit_code != 0;
-                            if let Some(bus) = event_bus.filter(|_| reported || failed) {
-                                // A reported action announced its start when
-                                // it took its lane.
-                                if !reported {
-                                    crate::bus_events::action_attempt_started(
-                                        bus,
-                                        &target.label.id,
-                                        capability,
-                                        action_index,
-                                        &worker_id,
-                                    );
-                                }
-                                crate::bus_events::action_attempt_completed(
+            let run_window = async |runnable| {
+                if count > limit {
+                    scheduling::rolling::run(runnable, limit).await.collect()
+                } else {
+                    futures::future::join_all(runnable).await
+                }
+            };
+            let outcomes = run_window(batch.into_iter().zip(input_digests).enumerate().map(
+                |(offset, (declared, input_action_digests))| {
+                    let available_inputs = &state.available_inputs;
+                    let artifact_paths = &batch_limits[offset];
+                    Box::pin(async move {
+                        let start_at = crate::bus_events::now_ms();
+                        let started = std::time::Instant::now();
+                        // Struo's own file plumbing still runs, but isn't
+                        // reported as an action or a cache hit unless it
+                        // fails, so a failure still names what broke.
+                        let reported = !declared
+                            .operation
+                            .as_ref()
+                            .is_some_and(DeclaredActionOperation::is_bookkeeping);
+                        let policy = super::CachedResultPolicy::for_action(&declared, count);
+                        let identifier = declared.identifier.clone();
+                        let display_name = declared.display_name.clone();
+                        let source_files = declared.source_files.clone();
+                        let presentation = declared.presentation.clone();
+                        let history = declared.history.clone();
+                        let action_index = u32::try_from(index + offset).unwrap_or(u32::MAX);
+                        let worker = WorkerLease::new(workers, |worker_id| {
+                            if let Some(bus) = event_bus.filter(|_| reported) {
+                                crate::bus_events::action_attempt_started(
                                     bus,
                                     &target.label.id,
                                     capability,
                                     action_index,
-                                    duration_ms,
-                                    was_cached,
-                                    exit_code,
+                                    worker_id,
                                 );
-                                crate::bus_events::action_completed(
+                            }
+                        });
+                        let outcome = Box::pin(run_declared_action(DeclaredActionRun {
+                            workspace,
+                            cache,
+                            module_source_digest,
+                            target_id: &target.label.id,
+                            capability,
+                            index: index + offset,
+                            declared,
+                            input_action_digests: &input_action_digests,
+                            available_inputs,
+                            source_digest_cache,
+                            prior_cached_results,
+                            record_success_evidence,
+                            artifact_paths,
+                            sandbox,
+                            resources,
+                            output_observer,
+                            producers,
+                            worker: Some(&worker),
+                            pipeline,
+                        }))
+                        .await;
+                        if let (Some(pipeline), Ok(outcome)) = (pipeline, &outcome) {
+                            pipeline
+                                .action_complete(
+                                    &target.label.id,
+                                    &outcome.result.outputs,
+                                    outcome.cache_state != struo_core::EvidenceCacheState::Hit,
+                                )
+                                .await?;
+                        }
+                        let worker_id = worker.claim().await.to_string();
+                        let duration_ms =
+                            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+                        let (exit_code, was_cached, prepare_ms, execute_ms, cache_key) =
+                            match &outcome {
+                                Ok(outcome) => (
+                                    outcome.result.exit_code,
+                                    outcome.cache_state == struo_core::EvidenceCacheState::Hit,
+                                    outcome.prepare_ms,
+                                    outcome.execute_ms,
+                                    outcome.digest.to_string(),
+                                ),
+                                Err(error) => error
+                                    .downcast_ref::<super::ActionExecutionFailure>()
+                                    .map_or((1, false, 0, 0, String::new()), |failure| {
+                                        (failure.exit_code, failure.was_cached, 0, 0, String::new())
+                                    }),
+                            };
+                        let failed = outcome.is_err() || exit_code != 0;
+                        if let Some(bus) = event_bus.filter(|_| reported || failed) {
+                            // A reported action announced its start when
+                            // it took its lane.
+                            if !reported {
+                                crate::bus_events::action_attempt_started(
                                     bus,
                                     &target.label.id,
                                     capability,
                                     action_index,
-                                    identifier.as_deref(),
-                                    display_name.as_deref(),
-                                    &source_files,
-                                    presentation.as_ref(),
-                                    history.as_ref(),
-                                    duration_ms,
-                                    was_cached,
-                                    exit_code,
-                                    start_at,
                                     &worker_id,
-                                    prepare_ms,
-                                    execute_ms,
-                                    &cache_key,
-                                    1,
                                 );
                             }
-                            outcome.map(|outcome| {
-                                let retained = reported.then(|| super::PerActionOutcome {
-                                    action_digest: outcome.digest,
-                                    identifier,
-                                    display_name,
-                                    source_files,
-                                    presentation,
-                                    history,
-                                    index: action_index,
-                                    cache_state: outcome.cache_state,
-                                    duration_ms: i64::try_from(duration_ms).unwrap_or(i64::MAX),
-                                    exit_code,
-                                });
-                                (outcome, retained, policy)
-                            })
+                            crate::bus_events::action_attempt_completed(
+                                bus,
+                                &target.label.id,
+                                capability,
+                                action_index,
+                                duration_ms,
+                                was_cached,
+                                exit_code,
+                            );
+                            crate::bus_events::action_completed(
+                                bus,
+                                &target.label.id,
+                                capability,
+                                action_index,
+                                identifier.as_deref(),
+                                display_name.as_deref(),
+                                &source_files,
+                                presentation.as_ref(),
+                                history.as_ref(),
+                                duration_ms,
+                                was_cached,
+                                exit_code,
+                                start_at,
+                                &worker_id,
+                                prepare_ms,
+                                execute_ms,
+                                &cache_key,
+                                1,
+                            );
+                        }
+                        outcome.map(|outcome| {
+                            let retained = reported.then(|| super::PerActionOutcome {
+                                action_digest: outcome.digest,
+                                identifier,
+                                display_name,
+                                source_files,
+                                presentation,
+                                history,
+                                index: action_index,
+                                cache_state: outcome.cache_state,
+                                duration_ms: i64::try_from(duration_ms).unwrap_or(i64::MAX),
+                                exit_code,
+                            });
+                            (outcome, retained, policy)
                         })
-                    },
-                ))
-                .await;
+                    })
+                },
+            ))
+            .await;
             let mut failure = None;
             for outcome in outcomes {
                 match outcome {

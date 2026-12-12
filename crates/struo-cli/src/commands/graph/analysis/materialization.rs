@@ -15,7 +15,7 @@ use super::SourceDigestCache;
 
 #[cfg(test)]
 mod admission;
-mod paths;
+pub(super) mod paths;
 mod window;
 
 pub(super) use paths::PendingFootprint;

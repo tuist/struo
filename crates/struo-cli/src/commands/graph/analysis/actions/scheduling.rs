@@ -2,6 +2,8 @@ use std::collections::VecDeque;
 
 use struo_frontend::analysis::DeclaredAction;
 
+pub(super) mod rolling;
+
 pub(super) fn take_batch(
     first: DeclaredAction,
     pending: &mut VecDeque<DeclaredAction>,

@@ -25,7 +25,10 @@ pub(super) fn batch_len(results: &[ActionResult], workspace: &Path, limit: usize
     count.max(1)
 }
 
-fn overlaps(paths: &BTreeSet<PathBuf>, candidate: &Path) -> bool {
+pub(in crate::commands::graph::analysis) fn overlaps(
+    paths: &BTreeSet<PathBuf>,
+    candidate: &Path,
+) -> bool {
     has_ancestor(paths, candidate)
         || paths
             .range::<Path, _>((Included(candidate), Unbounded))
@@ -33,7 +36,10 @@ fn overlaps(paths: &BTreeSet<PathBuf>, candidate: &Path) -> bool {
             .is_some_and(|path| path.starts_with(candidate))
 }
 
-fn has_ancestor(paths: &BTreeSet<PathBuf>, candidate: &Path) -> bool {
+pub(in crate::commands::graph::analysis) fn has_ancestor(
+    paths: &BTreeSet<PathBuf>,
+    candidate: &Path,
+) -> bool {
     candidate.ancestors().any(|parent| paths.contains(parent))
 }
 
@@ -188,7 +194,10 @@ fn footprint_paths<'a>(
     Some(paths)
 }
 
-fn path_footprint(output: &str, workspace: &Path) -> Option<[PathBuf; 2]> {
+pub(in crate::commands::graph::analysis) fn path_footprint(
+    output: &str,
+    workspace: &Path,
+) -> Option<[PathBuf; 2]> {
     let logical = WorkspacePath::try_from(output).ok()?.resolve(workspace);
     let canonical = resolve_existing_ancestors(&logical)?;
     let logical = logical.to_str()?;
