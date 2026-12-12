@@ -1,0 +1,67 @@
+{
+  "utc": "2026-12-05T16:12:14.730253+00:00",
+  "generator_sha256": "9ca7732c95e3203c161af75562b1c27b03cc8db61a87fa3fdb23abf03b889b88",
+  "runner_sha256": "1af89b0f9b6105c28ed719b1bae5b303512d1c4d39f00dfd6f7788dfb4f0b590",
+  "struo": {
+    "version": "struo 2.62.11",
+    "source_revision": "fa50d37795c2391c3748934e72d6b82035312480",
+    "sha256": "1eb1249fc7c5f842b5c8f978b9afc025afa8681d78a7c0721550da7c99c70dd3",
+    "origin": "https://github.com/tuist/struo/releases/download/2.62.11/struo-2.62.11-aarch64-apple-darwin.tar.gz"
+  },
+  "xcode": "Xcode 27.2\nBuild version 27B52",
+  "swift": "Apple Swift version 6.4.2 (swiftlang-6.4.2.1.9 clang-2100.4.1.1)\nTarget: arm64-apple-macosx27.2.0",
+  "clang": [
+    "Apple clang version 21.0.0 (clang-2100.4.1.1)",
+    "Target: arm64-apple-darwin27.2.0",
+    "Thread model: posix"
+  ],
+  "simulator_sdk": "27.2",
+  "macos": "ProductName:\t\tmacOS\nProductVersion:\t\t27.2.1\nBuildVersion:\t\t26B131",
+  "host": {
+    "cpu": "Apple M4 Max",
+    "arch": "arm64",
+    "logical_cpus": 16,
+    "memory_bytes": 51539607552
+  },
+  "python": "3.14.10",
+  "tier": "medium",
+  "framework_count": 100,
+  "warm_pairs": 5,
+  "shapes": {
+    "prebuilt_frameworks": 20,
+    "external_prebuilts": false,
+    "projects": 1,
+    "objc_sources": 400,
+    "attached_library": false
+  },
+  "cold_pairs": 1,
+  "timeout_s_per_build": 600,
+  "commands": {
+    "xcodebuild": [
+      "/usr/bin/xcodebuild",
+      "-workspace",
+      "BenchmarkApp.xcworkspace",
+      "-scheme",
+      "BenchmarkApp",
+      "-configuration",
+      "Debug",
+      "-destination",
+      "generic/platform=iOS Simulator",
+      "-derivedDataPath",
+      "$STATE/xcodebuild/DerivedData",
+      "SYMROOT=$STATE/xcodebuild/DerivedData/Build/Products",
+      "OBJROOT=$STATE/xcodebuild/DerivedData/Build/Intermediates.noindex",
+      "build"
+    ],
+    "struo": [
+      "$STRUO_BINARY",
+      "build"
+    ]
+  },
+  "edits": {
+    "leaf": "BenchmarkApp/Caption.swift",
+    "core": "Module000/Value.swift"
+  },
+  "external_dependencies": [],
+  "cache_policy": "see README.md"
+}
