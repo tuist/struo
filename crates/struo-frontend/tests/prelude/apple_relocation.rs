@@ -613,3 +613,161 @@ fn clang_compile_uses_framework_headers_without_link_or_swift_module_inputs() {
             .any(|args| args == ["-framework", "Seed"]));
     }
 }
+
+const TWIN_ARCHIVE: &str = "Twin.xcframework/macos/Twin.framework/Twin";
+
+fn analyze_swift_framework_links(workspace: &TempDir) -> AnalysisStore {
+    std::fs::write(
+        workspace.path().join("Consumer.swift"),
+        "public func value() {}",
+    )
+    .unwrap();
+    for index in 0..25 {
+        std::fs::write(workspace.path().join(format!("Part_{index}.swift")), "").unwrap();
+    }
+    for directory in [
+        "Decoy",
+        "Developer/Platforms/MacOSX.platform/Developer/Library/Frameworks",
+    ] {
+        let decoy = workspace.path().join(directory).join("Twin.framework");
+        std::fs::create_dir_all(&decoy).unwrap();
+        std::fs::write(decoy.join("Twin"), "").unwrap();
+    }
+    let source = format!(
+        r#"{}
+def host_arch():
+    return "arm64"
+def host_which(name):
+    return "/usr/bin/" + name
+def host_command(argv, env = None, merge_stderr = None):
+    if "--find" in argv:
+        return "/tools/" + argv[-1]
+    if "--version" in argv:
+        return "Swift version 6.0"
+    fail("unexpected host command: " + str(argv))
+
+archive = "{TWIN_ARCHIVE}"
+dep = {{
+    "transitive_archives": [archive],
+    "transitive_link_framework_bundles": [{{
+        "path": "Twin.xcframework/macos/Twin.framework",
+        "module_name": "Twin",
+        "linkage": "static",
+        "files": [archive],
+    }}],
+}}
+earlier = {{
+    "transitive_link_framework_bundles": [{{
+        "path": "Decoy/Earlier.framework",
+        "module_name": "Earlier",
+        "linkage": "static",
+        "files": ["Decoy/Earlier.framework/Earlier"],
+    }}],
+}}
+def link(name, options, extra_sources = 0, testing = False, shadowed = False, alwayslink = False, sdk = [], dep_sdk = []):
+    archive_dep = dict(dep)
+    archive_dep["transitive_sdk_frameworks"] = dep_sdk
+    if alwayslink:
+        archive_dep["transitive_alwayslink_archives"] = [archive]
+    _apple_framework_impl({{
+        "label": {{"package": "", "name": name, "id": name}},
+        "attr": {{
+            "platform": "macos",
+            "xcode_developer_dir": workspace_root() + "/Developer",
+            "xctest_support": testing,
+            "sdk_frameworks": sdk,
+            "_xcode_batch_swift_framework": extra_sources > 0,
+            "swift_flags": ["-enable-batch-mode"] if extra_sources else [],
+            "linkopts": ["-Xlinker", "-ObjC"] + options + ["-Xlinker", "-rpath", "-Xlinker", "@loader_path/Frameworks"],
+        }},
+        "deps": [earlier, archive_dep] if shadowed else [archive_dep],
+        "srcs": ["Consumer.swift"] + ["Part_" + str(index) + ".swift" for index in range(extra_sources)],
+        "build_dir": ".struo/out/" + name,
+        "capability": "build",
+    }})
+
+named = ["-framework", "Twin"]
+link("Named", named)
+link("Unnamed", [])
+link("Override", named + ["-Xlinker", "-F", "-Xlinker", "Other"])
+link("AlwaysLink", named, alwayslink = True)
+link("ForceLoad", named + ["-Xlinker", "-force_load", "-Xlinker", archive])
+link("CombinedTesting", named, testing = True)
+link("Small", named, extra_sources = 7)
+link("SmallTesting", named, extra_sources = 7, testing = True)
+link("LargeTesting", named, extra_sources = 25, testing = True)
+link("LargeShadowed", named, extra_sources = 25, testing = True, shadowed = True)
+link("Sdk", [], sdk = ["Twin"])
+link("SmallSdk", [], extra_sources = 7, sdk = ["Twin"])
+link("SmallSdkTesting", [], extra_sources = 7, testing = True, sdk = ["Twin"])
+link("LargeDependencySdk", [], extra_sources = 25, testing = True, dep_sdk = ["Twin"])
+result = repr(True)
+"#,
+        macos_prelude_source(),
+    );
+    let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
+        eval_prelude_source_to_repr(source)
+    });
+    result.unwrap();
+    store
+}
+
+#[test]
+fn swift_framework_preserves_objc_archive_input_when_omitting_its_duplicate_argument() {
+    let workspace = TempDir::new().unwrap();
+    let store = analyze_swift_framework_links(&workspace);
+    let archive = TWIN_ARCHIVE;
+    for (name, action_kind, archive_count, named, force_loaded) in [
+        ("Named", "compile", 0, true, false),
+        ("Unnamed", "compile", 1, false, false),
+        ("Override", "compile", 1, true, false),
+        ("AlwaysLink", "compile", 1, true, true),
+        ("ForceLoad", "compile", 1, true, true),
+        ("CombinedTesting", "compile", 1, true, false),
+        ("Small", "link", 0, true, false),
+        ("SmallTesting", "link", 1, true, false),
+        ("LargeTesting", "link", 0, true, false),
+        ("LargeShadowed", "link", 1, true, false),
+        ("Sdk", "compile", 0, true, false),
+        ("SmallSdk", "link", 0, true, false),
+        ("SmallSdkTesting", "link", 1, true, false),
+        ("LargeDependencySdk", "link", 0, true, false),
+    ] {
+        let action = action_by_identifier(&store, &format!("apple_framework_{action_kind}_{name}"));
+        assert!(action_has_input_suffix(action, archive), "{name}");
+        assert_eq!(
+            action.argv.iter().filter(|arg| *arg == archive).count(),
+            archive_count,
+            "{name}"
+        );
+        assert_eq!(
+            action
+                .argv
+                .windows(4)
+                .any(|args| args == ["-Xlinker", "-force_load", "-Xlinker", archive]),
+            force_loaded,
+            "{name}"
+        );
+        assert_eq!(
+            action
+                .argv
+                .windows(2)
+                .any(|args| args == ["-framework", "Twin"]),
+            named,
+            "{name}"
+        );
+        assert!(action
+            .argv
+            .windows(4)
+            .any(|args| args == ["-Xlinker", "-rpath", "-Xlinker", "@loader_path/Frameworks"]));
+        let module_action = format!("apple_framework_module_{name}");
+        assert_eq!(
+            store
+                .actions
+                .iter()
+                .any(|action| action.identifier.as_deref() == Some(module_action.as_str())),
+            name.starts_with("Large"),
+            "{name}"
+        );
+    }
+}

@@ -339,6 +339,14 @@ can omit a redundant `-framework` option when the first framework search
 directory names the exact archive already supplied by a typed dependency.
 If another linker option can change the lookup, Struo leaves the flags intact.
 
+A Swift-only `apple_framework` link using `-Xlinker -ObjC` or
+`-Xlinker -all_load` instead keeps the named occurrence and omits the redundant
+direct archive argument. This applies to framework names from `linkopts` and
+from `sdk_frameworks`, including those inherited from dependencies. The archive
+remains a build input, and explicit force-load arguments are preserved. If the
+link's ordered framework search paths do not establish that both operands name
+the same archive, Struo leaves both intact.
+
 Imported dynamic frameworks may carry the resolver-owned
 `_xcode_linker_response` map of string lists. It preserves ordered `flags`,
 `prefix` and `suffix` options, with a single `working_directory` entry naming

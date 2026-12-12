@@ -1447,6 +1447,85 @@ def _apple_mixed_framework_linkopts(options, search_dirs, archives, inputs):
         out.extend(options[index:end])
     return out if all_load else options
 
+def _apple_swift_eager_link_framework_names(options, swift_flags):
+    load_flags = ["-all_load", "-ObjC"]
+    if not any([flag in options for flag in load_flags]):
+        return []
+    # Forwarded options and authored search paths can change the lookup.
+    for flag in swift_flags:
+        if flag.startswith(("-F", "-Wl,")) or flag.split("=", 1)[0] in ["-Xlinker", "-Xclang-linker", "-Xlinker-driver", "-working-directory"]:
+            return []
+    names = []
+    end = 0
+    eager_load = False
+    for index in range(len(options)):
+        if index < end:
+            continue
+        option = options[index]
+        if option in ["-framework", "-L", "-l", "-weak_framework"] and index + 1 < len(options):
+            end = index + 2
+        elif option.startswith(("-L", "-l")) and option not in ["-L", "-l"] and not option.startswith(("-ld-path", "-link-objc-runtime", "-load", "-lazy", "-lto")):
+            continue
+        elif option == "-Xlinker" and index + 1 < len(options):
+            option = options[index + 1]
+            arity = _APPLE_FORWARDED_LINK_OPTION_ARITY.get(option)
+            if arity == None and option not in load_flags and option != "-dead_strip":
+                return []
+            end = index + 2
+            for _ in range(arity or 0):
+                if end + 1 >= len(options) or options[end] != "-Xlinker":
+                    return []
+                end += 2
+            eager_load = eager_load or option in load_flags
+        else:
+            return []
+        if option == "-framework":
+            name = options[end - 1]
+            if not name or name.startswith(("-", "@")) or "/" in name or "," in name or "." in name:
+                return []
+            names.append(name)
+    return names if eager_load else []
+
+def _apple_named_static_framework_archive(name, search_dirs, archives, inputs):
+    root = workspace_root() + "/"
+    for directory in search_dirs:
+        # A toolchain placeholder has no analysis-time path to check for shadows.
+        if _apple_is_toolchain_text(directory) or directory.startswith("@") or ".." in directory.split("/"):
+            return ""
+        bundle = directory + "/" + name + ".framework"
+        binary = bundle + "/" + name
+        stub = binary + ".tbd"
+        absolute_bundle = bundle if bundle.startswith("/") else root + bundle
+        if binary in archives:
+            return binary if stub not in inputs and not host_path_exists(absolute_bundle + "/" + name + ".tbd") else ""
+        if binary in inputs or stub in inputs or bundle in inputs or host_path_exists(absolute_bundle):
+            return ""
+    return ""
+
+def _apple_append_swift_framework_archives(argv, options, swift_flags, archives, alwayslink_archives, framework_inputs):
+    if archives and _apple_execution_os() == "macos":
+        names = _apple_swift_eager_link_framework_names(options, swift_flags)
+        if names:
+            # Read the assembled command: the large split puts dependency
+            # paths before Testing, unlike the small split and combined link.
+            search_dirs = []
+            end = 1
+            for index in range(1, len(argv) - 1):
+                if index < end:
+                    continue
+                flag = argv[index]
+                if flag == "-F":
+                    search_dirs.append(argv[index + 1])
+                end = index + (3 if flag == "-scanner-prefix-map-paths" else 2 if flag in _APPLE_SWIFT_DRIVER_ONE_OPERAND else 1)
+            redundant = {}
+            for name in names:
+                archive = _apple_named_static_framework_archive(name, search_dirs, archives, framework_inputs)
+                if archive and archive not in alwayslink_archives:
+                    redundant[archive] = True
+            if redundant:
+                archives = [archive for archive in archives if archive not in redundant]
+    _apple_append_archives(argv, archives, alwayslink_archives, linker_only = True)
+
 def _validate_apple_native_deps(deps, consumer_label):
     for dep in deps:
         if dep.get("target_kind") != "rust_library":
@@ -5620,17 +5699,18 @@ def _apple_framework_impl(ctx):
         framework_search.extend(["-F", d])
     swift_search.extend(framework_search)
     _apple_disable_static_framework_autolinking(swift_search, _apple_collect_link_framework_bundles(deps), deps)
-    linked_frameworks = []
+    link_flags = []
     for fw in framework_module_names:
-        linked_frameworks.extend(["-framework", fw])
+        link_flags.extend(["-framework", fw])
     for fw in sdk_frameworks_attr:
-        linked_frameworks.extend(["-framework", fw])
+        link_flags.extend(["-framework", fw])
     for fw in dep_sdk_frameworks:
         if fw not in sdk_frameworks_attr:
-            linked_frameworks.extend(["-framework", fw])
+            link_flags.extend(["-framework", fw])
     for fw in weak_sdk_frameworks:
-        _apple_append_weak_framework(linked_frameworks, fw)
-    link_flags = ["-l" + dy for dy in sdk_dylibs_attr + [dy for dy in dep_sdk_dylibs if dy not in sdk_dylibs_attr]] + effective_linkopts
+        _apple_append_weak_framework(link_flags, fw)
+    link_flags.extend(["-l" + dy for dy in sdk_dylibs_attr + [dy for dy in dep_sdk_dylibs if dy not in sdk_dylibs_attr]])
+    link_flags.extend(effective_linkopts)
     swift_definitions = []
     _apple_add_swift_plugin_args(swift_definitions, plugin_dylibs, plugin_executables)
     for define in swift_defines:
@@ -5641,7 +5721,7 @@ def _apple_framework_impl(ctx):
     swift_argv = list(swiftc["argv"]) + ["-emit-library", "-emit-module"] + swift_identity + swift_module_output + swift_target + ["-parse-as-library"] + swift_link_output
     if staged_header:
         swift_argv.extend(["-emit-objc-header", "-emit-objc-header-path", staged_header])
-    swift_argv.extend(swift_reproducible_link + testing_link + swift_search + linked_frameworks + link_flags + swift_definitions)
+    swift_argv.extend(swift_reproducible_link + testing_link + swift_search + link_flags + swift_definitions)
     batch = attrs.get("_xcode_batch_swift_framework") and _apple_swift_link_uses_batch(swift_argv[1:] + swift_flags, swift_srcs)
     # Keep authored output kinds and nonstandard object formats on the combined
     # path. Explicit-module expansion cannot publish target products early.
@@ -5717,17 +5797,18 @@ def _apple_framework_impl(ctx):
         objects = [swift_object_dir + "/" + str(index) + ".o" for index in range(len(swift_srcs))]
         if separate_small_link:
             # Keep framework search order identical to the combined invocation.
-            link_argv = list(swiftc["argv"]) + swift_identity + swift_target + ["-emit-library"] + swift_link_output + swift_reproducible_link + testing_link + framework_search + linked_frameworks + link_flags + _apple_swift_link_flags(small_link_flags) + objects
+            link_argv = list(swiftc["argv"]) + swift_identity + swift_target + ["-emit-library"] + swift_link_output + swift_reproducible_link + testing_link + framework_search + link_flags + _apple_swift_link_flags(small_link_flags) + objects
             # A frontend-only -g emits object DWARF without making a linker AST entry.
             add_ast_path = _apple_swift_debug_level(small_link_flags) == "-g"
         else:
-            link_argv = list(swiftc["argv"]) + swift_identity + swift_target + framework_search + ["-emit-library"] + swift_link_output + swift_reproducible_link + testing_link + linked_frameworks + link_flags + _apple_swift_link_flags(swift_flags) + objects
+            link_argv = list(swiftc["argv"]) + swift_identity + swift_target + framework_search + ["-emit-library"] + swift_link_output + swift_reproducible_link + testing_link + link_flags + _apple_swift_link_flags(swift_flags) + objects
             debug_info = [flag for flag in swift_flags if flag in _APPLE_SWIFT_DEBUG_LEVELS]
             add_ast_path = debug_info and debug_info[-1] == "-g"
         if add_ast_path:
             link_argv.extend(["-Xlinker", "-add_ast_path", "-Xlinker", swiftmodule])
             link_inputs.append(swiftmodule)
-        _apple_append_archives(link_argv, dep_archives, alwayslink_archives, linker_only = True)
+        driver_flags = small_link_flags if separate_small_link else swift_flags
+        _apple_append_swift_framework_archives(link_argv, link_flags, driver_flags, dep_archives, alwayslink_archives, dep_framework_files)
         run_action(
             argv = link_argv,
             inputs = _unique(link_inputs + [swift_object_dir]),
@@ -5742,7 +5823,7 @@ def _apple_framework_impl(ctx):
     else:
         swift_argv.extend(_apple_swift_link_flags(swift_flags, batch = batch) + swift_srcs)
         # Keep archive paths out of explicit module scans even when they have no .a suffix.
-        _apple_append_archives(swift_argv, dep_archives, alwayslink_archives, linker_only = True)
+        _apple_append_swift_framework_archives(swift_argv, link_flags, swift_flags, dep_archives, alwayslink_archives, dep_framework_files)
         preserve_debug = _apple_swift_debug_level(swift_flags) not in ["", "-gnone"]
         map_mode = _apple_swift_output_mode(swift_argv[1:], implicit_map = preserve_debug)
         swift_object_dir = ""
