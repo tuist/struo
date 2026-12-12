@@ -1,0 +1,11 @@
+[[target]]
+name = "Authored"
+kind = "apple_executable"
+srcs = ["main.swift"]
+
+[target.attrs]
+platform = "macos"
+
+[[target]]
+name = "Xcrun"
+kind = "xcrun_provider"

@@ -1,0 +1,48 @@
+{
+  "components": ["macosx"],
+  "depends_on": [],
+  "digest": "sha256:dc8bd9ad23bb3a948ddd314cce34111a6759a085263141b4e4eaae9d9f6dfb38",
+  "family": "xcode",
+  "format": 1,
+  "platforms": ["macos-arm64"],
+  "schema": "struo.xcode.facts.v1",
+  "selector": {"build": "27A1", "version": "27.0"},
+  "variants": {
+    "macos-arm64": {
+      "action_env": {"DEVELOPER_DIR": [{"root": "developer_dir"}], "TOOLCHAINS": null},
+      "components": {
+        "macosx": {
+          "evidence": {
+            "digest": "sha256:a0a3b6069744436d66c9c77f07255737216075a033c775411ccf67ace5f2f8be",
+            "entries": [{"kind": "tree", "path": "Developer/SDKs/MacOSX.sdk", "root": "macosx"}],
+            "format": "v1",
+            "roots": {"macosx": "sha256:0000000000000000000000000000000000000000000000000000000000000000"}
+          },
+          "record": {
+            "sdk": "Developer/SDKs/MacOSX.sdk",
+            "settings": {"CanonicalName": "macosx27.0", "IsBaseSDK": "YES", "Version": "27.0"}
+          },
+          "roots": {"macosx": {"path": "Platforms/MacOSX.platform", "within": "developer_dir"}}
+        }
+      },
+      "evidence": {
+        "digest": "sha256:a3b39281cec1437331dd047b4d7a9496b9578f6e2b9cd0c8182759558f7403ad",
+        "entries": [
+          {"kind": "file", "path": "version.plist", "root": "contents"},
+          {"kind": "tree", "path": "usr/bin", "root": "developer_dir"},
+          {"kind": "tree", "path": "Toolchains/XcodeDefault.xctoolchain/usr/bin", "root": "developer_dir"}
+        ],
+        "format": "v1",
+        "roots": {
+          "contents": "sha256:0000000000000000000000000000000000000000000000000000000000000000",
+          "developer_dir": "sha256:0000000000000000000000000000000000000000000000000000000000000000"
+        }
+      },
+      "record": {"build": "27A1", "default_toolchain": "Toolchains/XcodeDefault.xctoolchain", "swift_version": "6.4", "version": "27.0"},
+      "roots": {
+        "contents": {"candidates": ["/Applications/*.app/Contents"]},
+        "developer_dir": {"path": "Developer", "within": "contents"}
+      }
+    }
+  }
+}
