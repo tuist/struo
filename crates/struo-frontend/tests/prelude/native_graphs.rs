@@ -4490,6 +4490,32 @@ result = repr(_xcode_resolve_vars("$(OTHER_SWIFT_FLAGS)", subs))
 }
 
 #[test]
+fn xcode_testing_support_requires_exact_swift_imports() {
+    let source = package_source(
+        r#"
+def workspace_root():
+    return "/repo"
+def host_file_read(path):
+    return {
+        "/repo/Overlay.swift": "import XCTestDynamicOverlay\nimport TestingSupport\n",
+        "/repo/Unrelated.swift": '// import XCTest\n/* import Testing */\nlet message = "please import Testing first"\n',
+        "/repo/Assertions.swift": "@preconcurrency import XCTest; // keep the real XCTest import\n",
+        "/repo/Expectations.swift": "import struct Testing.Test\n",
+        "/repo/SplitAssertions.swift": "import\nXCTest\n",
+        "/repo/QuotedAssertions.swift": "import `XCTest`\n",
+        "/repo/SplitExpectations.swift": "import\nTesting\n",
+        "/repo/QuotedExpectations.swift": "import `Testing`\n",
+    }[path]
+result = repr([_xcode_detect_xctest_usage([source]) for source in ["Overlay.swift", "Unrelated.swift", "Assertions.swift", "Expectations.swift", "SplitAssertions.swift", "QuotedAssertions.swift", "SplitExpectations.swift", "QuotedExpectations.swift"]])
+"#,
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(source).unwrap(),
+        r#"[{"xctest": False, "swift_testing": False}, {"xctest": False, "swift_testing": False}, {"xctest": True, "swift_testing": False}, {"xctest": False, "swift_testing": True}, {"xctest": True, "swift_testing": False}, {"xctest": True, "swift_testing": False}, {"xctest": False, "swift_testing": True}, {"xctest": False, "swift_testing": True}]"#,
+    );
+}
+
+#[test]
 fn xcode_host_tool_expands_list_valued_macro_modules() {
     let mut objects = native_target(
         "TOOL",
@@ -5402,6 +5428,10 @@ fn framework_exports_a_linked_archive_that_declares_its_import_after_another_mod
                 r#"["apple_xcframework_import"]"#,
             ),
             (
+                "@preconcurrency\npublic\nimport\n`VendorUI`",
+                r#"["apple_xcframework_import"]"#,
+            ),
+            (
                 "let marker = \"\\(\"/*\")\"\npublic import VendorUI",
                 r#"["apple_xcframework_import"]"#,
             ),
@@ -5439,6 +5469,7 @@ fn framework_exports_a_linked_archive_that_declares_its_import_after_another_mod
         "@preconcurrency internal import VendorUI\nlet note = #\"\"\"\n@preconcurrency public import VendorUI\n\"\"\"#",
         "internal /* visibility */ import VendorUI",
         "internal /* visibility\n*/ import VendorUI",
+        "@preconcurrency\ninternal\nimport\n`VendorUI`",
     ] {
         assert_eq!(
             test_configuration_project(None, true, Some(("module VendorUI {}", source))),

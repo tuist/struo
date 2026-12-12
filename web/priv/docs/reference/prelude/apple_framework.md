@@ -112,6 +112,11 @@ Swift modules use the architecture and platform-qualified framework layout
 produced by Xcode. Downstream Swift compilation discovers the binary module
 through the framework search path.
 
+Frameworks inherit XCTest and Swift Testing requirements from their dependencies
+and preserve them for downstream consumers. On macOS, compilation and linking
+include the selected platform's Developer search paths when either framework
+is required, including through a Swift package or another framework.
+
 Standalone Clang compilation uses the framework's headers and Clang module
 metadata without depending on its dylib or Swift module files. An imported
 framework exposed only as a directory remains a directory input. Link actions
@@ -139,6 +144,8 @@ Swift symbols.
 | `framework_path` | string | Built framework directory |
 | `framework_module_name` | string | Module name used by direct consumers |
 | `framework_files` | list&lt;string&gt; | Framework outputs tracked by the action graph |
+| `swift_testing` | bool | This framework or a dependency requires Swift Testing |
+| `xctest_support` | bool | This framework or a dependency requires XCTest |
 | `transitive_swiftmodule_dirs` | list&lt;string&gt; | Dependency Swift module search directories required by consumers; the framework's own module is found through its framework search path |
 | `transitive_swiftmodule_inputs` | list&lt;string&gt; | Exact module artifacts available to downstream compiler actions |
 | `transitive_exported_header_dirs` | list&lt;string&gt; | Dependency header search directories required to import this framework's module |
