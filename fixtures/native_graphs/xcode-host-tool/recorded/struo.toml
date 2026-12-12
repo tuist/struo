@@ -1,0 +1,6 @@
+[toolchains.xcode]
+family = "xcode"
+select = { version = "27.0", build = "27A1" }
+platforms = ["macos-arm64"]
+components = ["macosx"]
+facts = "xcode.facts.json"

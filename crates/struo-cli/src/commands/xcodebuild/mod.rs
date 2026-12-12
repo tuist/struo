@@ -22,7 +22,7 @@ pub async fn run(
         return passthrough::run(workspace, &argv);
     };
     let graph = struo_frontend::load_graph_workspace(workspace)?;
-    let Some(target) = invocation.target(&graph) else {
+    let Some(target) = invocation.target(&graph)? else {
         return passthrough::run(workspace, &argv);
     };
     let resolved = crate::commands::graph::resolve_invocation_configuration(workspace, &[])?;
