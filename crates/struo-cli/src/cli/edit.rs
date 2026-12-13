@@ -1,6 +1,6 @@
 use std::path::PathBuf;
 
-use usage::Subcommands;
+use usage_rs::Subcommands;
 
 #[derive(Subcommands)]
 pub enum EditCmd {

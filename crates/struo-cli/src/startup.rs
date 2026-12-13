@@ -2,7 +2,7 @@ use std::ffi::OsStr;
 use std::process::ExitCode;
 
 use tracing::Instrument;
-use usage::Error;
+use usage_rs::Error;
 
 use crate::cli::{self, Cli};
 use crate::{dispatch, errors, logging, sound};
@@ -166,7 +166,7 @@ fn handle_parse_error(argv: &[&OsStr], error: &Error<'static, '_>) -> ExitCode {
             ExitCode::SUCCESS
         }
         Error::HelpAll { cmd } => {
-            if let Some(body) = usage::help::render_all(Cli::spec(), cmd) {
+            if let Some(body) = usage_rs::help::render_all(Cli::spec(), cmd) {
                 print!("{body}");
             }
             ExitCode::SUCCESS
