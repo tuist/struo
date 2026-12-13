@@ -1,0 +1,36 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ objectVersion = 56;
+ objects = {
+  ROOT = {isa = PBXProject; mainGroup = GROUP; buildConfigurationList = CONFIGS; targets = (PALETTE, PLAIN, APP); };
+  GROUP = {isa = PBXGroup; sourceTree = "<group>"; children = (REF1, REF2, REF3, REF4, REF5, APP_FILE, APP_PRODUCT); };
+  CONFIGS = {isa = XCConfigurationList; buildConfigurations = (DEBUG); defaultConfigurationName = Debug; };
+  DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {CODE_SIGN_IDENTITY = "-"; CODE_SIGN_STYLE = Manual; GENERATE_INFOPLIST_FILE = YES; ENABLE_DEBUG_DYLIB = NO; IPHONEOS_DEPLOYMENT_TARGET = 18.0; PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = "com.example.$(TARGET_NAME)"; SDKROOT = iphoneos; SWIFT_VERSION = 5.0; }; };
+  REF1 = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Library.swift; sourceTree = "<group>"; };
+  REF2 = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+  REF3 = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = Palette.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+  PALETTE_SOURCES1_1 = {isa = PBXBuildFile; fileRef = REF1; };
+  PALETTE_SOURCES1 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0;  files = (PALETTE_SOURCES1_1); };
+  PALETTE_RESOURCES2_1 = {isa = PBXBuildFile; fileRef = REF2; };
+  PALETTE_RESOURCES2 = {isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0;  files = (PALETTE_RESOURCES2_1); };
+  PALETTE = {isa = PBXNativeTarget; name = Palette; productName = Palette; productType = "com.apple.product-type.framework"; productReference = REF3; buildConfigurationList = CONFIGS; buildPhases = (PALETTE_SOURCES1, PALETTE_RESOURCES2); dependencies = (); };
+  REF4 = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = Plain.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+  REF5 = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = Plain.c; sourceTree = "<group>"; };
+  PLAIN_SOURCES1_1 = {isa = PBXBuildFile; fileRef = REF1; };
+  PLAIN_SOURCES1_2 = {isa = PBXBuildFile; fileRef = REF5; };
+  PLAIN_SOURCES1 = {isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; runOnlyForDeploymentPostprocessing = 0;  files = (PLAIN_SOURCES1_1, PLAIN_SOURCES1_2); };
+  PLAIN = {isa = PBXNativeTarget; name = Plain; productName = Plain; productType = "com.apple.product-type.framework"; productReference = REF4; buildConfigurationList = CONFIGS; buildPhases = (PLAIN_SOURCES1); dependencies = (); };
+  APP_FILE = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = App.swift; sourceTree = "<group>"; };
+  APP_PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.application; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  APP_SOURCE = {isa = PBXBuildFile; fileRef = APP_FILE; };
+  APP_SOURCES = {isa = PBXSourcesBuildPhase; files = (APP_SOURCE); };
+  APP_LINK = {isa = PBXBuildFile; fileRef = REF3; };
+  APP_FRAMEWORKS = {isa = PBXFrameworksBuildPhase; files = (APP_LINK); };
+  APP_COPY = {isa = PBXBuildFile; fileRef = REF3; settings = {ATTRIBUTES = (CodeSignOnCopy); }; };
+  APP_EMBED = {isa = PBXCopyFilesBuildPhase; dstPath = ""; dstSubfolderSpec = 10; files = (APP_COPY); };
+  APP_DEP = {isa = PBXTargetDependency; target = PALETTE; };
+  APP = {isa = PBXNativeTarget; name = App; productName = App; productType = "com.apple.product-type.application"; productReference = APP_PRODUCT; buildConfigurationList = CONFIGS; buildPhases = (APP_SOURCES, APP_FRAMEWORKS, APP_EMBED); dependencies = (APP_DEP); };
+ };
+ rootObject = ROOT;
+}

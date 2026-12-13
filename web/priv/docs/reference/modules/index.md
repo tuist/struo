@@ -395,6 +395,10 @@ non-configurable boolean `_xcode_provides_product_modulemap`. These fields
 preserve native product-path lookup and compiler inputs; they are not authored
 compiler overrides.
 
+For `apple_framework`, compiled asset catalogs ship as `Assets.car`. Any
+metadata the catalog compiler emits is merged into the framework's `Info.plist`
+before signing. The compiler's partial plist is not a bundle resource.
+
 Apple bundle target kinds preserve embedded framework trees, including versioned
 macOS frameworks. Framework signing declares the complete signed tree as its
 output instead of assuming where the signature lives. macOS applications expose

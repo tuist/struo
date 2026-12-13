@@ -4161,7 +4161,7 @@ def _apple_resource_output_prefix(source, resource_root, preserve_root):
         return parent + "/" + _basename(source)
     return _basename(source)
 
-def _apple_materialize_resources(ctx, raw_resources, destination, platform, minimum_os, xcode_developer_dir, module_name, identifier_prefix, raw_structured_resources = [], merged_trees = {}, watch_storyboards = None):
+def _apple_resource_paths(ctx, raw_resources):
     resources = []
     literal = ctx["attr"].get("_literal_resources")
     for raw in raw_resources:
@@ -4170,6 +4170,10 @@ def _apple_materialize_resources(ctx, raw_resources, destination, platform, mini
             resources.extend(glob([resolved]))
         elif resolved:
             resources.append(resolved)
+    return resources
+
+def _apple_materialize_resources(ctx, raw_resources, destination, platform, minimum_os, xcode_developer_dir, module_name, identifier_prefix, raw_structured_resources = [], merged_trees = {}, watch_storyboards = None):
+    resources = _apple_resource_paths(ctx, raw_resources)
     external = {}
 
     def snapshot(path):
@@ -5023,6 +5027,23 @@ def _apple_write_swift_framework_modulemap(path, module_name, header_name):
     entry = "header " + _json_string(header_name) if header_name else "export *"
     write_path(path, "framework module " + module_name + " {\n    " + entry + "\n}\n")
 
+def _apple_remove_old_framework_asset_plist(ctx, attrs, framework_path, module_name):
+    name = "assetcatalog-info.plist"
+    old = framework_path + "/" + name
+    if not host_file_exists(_apple_workspace_absolute(old)):
+        return
+    script_outputs = _apple_resource_script_outputs(ctx, attrs, ["prebuild_actions", "prepackage_actions", "postbuild_actions"])
+    if old in script_outputs or framework_path in script_outputs:
+        return
+    structured = {_apple_resource_path(ctx, path): True for path in (attrs.get("structured_resources") or [])}
+    for path in _apple_resource_paths(ctx, attrs.get("resources") or []):
+        if not _apple_is_directory(path):
+            if _apple_resource_output_prefix(path, path, False) == name:
+                return
+        elif path not in structured and not any([path.endswith(ext) for ext in [".bundle", ".help", ".lproj", ".nib"]]) and host_file_exists(_apple_host_path(path + "/" + name)):
+            return
+    prepare_path(old, kind = "unlink", identifier = "apple_framework_stale_asset_plist_" + module_name)
+
 def _apple_mixed_framework_impl(ctx):
     attrs = _resolve_attrs(ctx, ctx["attr"], ctx["label"]["id"], ["product_name", "module_name"])
     platform = attrs["platform"]
@@ -5035,6 +5056,10 @@ def _apple_mixed_framework_impl(ctx):
     bundle_id = attrs.get("bundle_id") or ("dev.struo." + product_name)
     resources = attrs.get("resources") or []
     structured_resources = attrs.get("structured_resources") or []
+    framework_dir = product_name + ".framework"
+    framework_path = ctx["build_dir"] + "/" + framework_dir
+    if attrs.get("asset_catalogs"):
+        _apple_remove_old_framework_asset_plist(ctx, attrs, framework_path, module_name)
 
     library_attrs = dict(ctx["attr"])
     library_attrs["resources"] = []
@@ -5064,8 +5089,6 @@ def _apple_mixed_framework_impl(ctx):
         _dep_plugin_executables,
     ) = _collect_dep_compile_inputs(framework_deps, ctx["build_dir"])
 
-    framework_dir = product_name + ".framework"
-    framework_path = ctx["build_dir"] + "/" + framework_dir
     dylib = declare_output(framework_dir + "/" + product_name)
     info_plist = declare_output(framework_dir + "/Info.plist")
     framework_files = [dylib, info_plist]
@@ -5210,7 +5233,7 @@ def _apple_mixed_framework_impl(ctx):
             copy_path(header, output, inputs = [header], identifier = "apple_framework_header_" + module_name + "_" + header_name, source_files = _action_source_files([header]))
         framework_files.append(output)
 
-    write_path(info_plist, _render_plist({
+    info_plist_contents = _render_plist({
         "CFBundleDevelopmentRegion": "en",
         "CFBundleExecutable": product_name,
         "CFBundleIdentifier": bundle_id,
@@ -5223,7 +5246,12 @@ def _apple_mixed_framework_impl(ctx):
         "DTPlatformName": _apple_sdk_name(platform, sdk_variant),
     }, {}, {
         "CFBundleSupportedPlatforms": [_apple_supported_platform(_apple_sdk_name(platform, sdk_variant))],
-    }))
+    })
+    asset_catalogs = [_apple_external_input(ctx, _apple_resource_path(ctx, catalog)) for catalog in (attrs.get("asset_catalogs") or [])]
+    info_plist_base = info_plist
+    if asset_catalogs and not attrs.get("prepackage_actions"):
+        info_plist_base = declare_output("Intermediates/AssetCatalog/Info.base.plist")
+    write_path(info_plist_base, info_plist_contents)
     framework_files = _unique(framework_files + _apple_run_prepackage_actions(ctx, attrs, framework_files, framework_path))
     resource_files = _apple_materialize_resources(
         ctx,
@@ -5239,11 +5267,10 @@ def _apple_mixed_framework_impl(ctx):
     )
     framework_files.extend(resource_files)
 
-    asset_catalogs = [_apple_external_input(ctx, _apple_resource_path(ctx, catalog)) for catalog in (attrs.get("asset_catalogs") or [])]
     if asset_catalogs:
         actool = _resolve_actool(xcode_developer_dir)
         asset_car = declare_output(framework_dir + "/Assets.car")
-        asset_partial_plist = declare_output(framework_dir + "/assetcatalog-info.plist")
+        asset_partial_plist = declare_output("Intermediates/AssetCatalog/assetcatalog-info.plist")
         run_action(
             display_name = "Compile asset catalog · " + ctx["label"]["name"],
             source_files = _action_source_files(asset_catalogs),
@@ -5261,13 +5288,20 @@ def _apple_mixed_framework_impl(ctx):
             ],
             inputs = asset_catalogs,
             outputs = [asset_car, asset_partial_plist],
-            create_dirs = [framework_path],
+            create_dirs = [framework_path, _parent_dir(asset_partial_plist)],
             env = actool["env"], requires_toolchain = _apple_requires(actool),
             toolchain_identity = actool["identity"],
             depends_on_prior_actions = False,
             identifier = "apple_framework_assets_" + module_name,
         )
-        framework_files.extend([asset_car, asset_partial_plist])
+        # Prepackage phases receive the base plist and can edit it in place.
+        expand_actions(
+            implementation = "apple_info_plist_merge_plan",
+            inputs = [info_plist_base, asset_partial_plist],
+            outputs = [info_plist],
+            args = {"base": info_plist_base, "partial": asset_partial_plist, "output": info_plist},
+        )
+        framework_files.append(asset_car)
 
     privacy_manifest = attrs.get("privacy_manifest") or ""
     if privacy_manifest:

@@ -18207,6 +18207,109 @@ result = repr(_apple_application_impl(ctx)["app_path"])
     }
 }
 
+#[cfg(unix)]
+#[test]
+fn prelude_apple_framework_merges_catalog_metadata_without_packaging_the_partial() {
+    let workspace = TempDir::new().unwrap();
+    let build_dir = ".struo/out/framework";
+    let stale = format!("{build_dir}/Palette.framework/assetcatalog-info.plist");
+    std::fs::create_dir_all(workspace.path().join("framework/Assets.xcassets")).unwrap();
+    std::fs::create_dir_all(workspace.path().join(build_dir).join("Palette.framework")).unwrap();
+    std::fs::write(workspace.path().join("framework/Library.swift"), "").unwrap();
+    std::fs::write(
+        workspace.path().join("framework/assetcatalog-info.plist"),
+        "authored resource",
+    )
+    .unwrap();
+    std::fs::write(workspace.path().join(&stale), "old output").unwrap();
+
+    let prelude = macos_prelude_source();
+    for resources in ["[]", r#"["assetcatalog-info.plist"]"#] {
+        let source = format!(
+            r#"{prelude}
+def host_which(name):
+    return "/usr/bin/" + name
+
+def host_command(argv, env = None, merge_stderr = None):
+    if argv[0] == "/usr/bin/find":
+        return ""
+    if "--find" in argv:
+        return "/toolchain/" + argv[len(argv) - 1] + "\n"
+    if "--show-sdk-path" in argv:
+        return "/sdks/iPhoneSimulator.sdk\n"
+    if "--version" in argv:
+        return "Swift version test\n"
+    if "-print-resource-dir" in argv:
+        return "/toolchain/resource\n"
+    fail("unexpected host_command: " + str(argv))
+
+ctx = {{
+    "label": {{"package": "framework", "name": "Palette", "id": "framework/Palette"}},
+    "attr": {{
+        "platform": "ios",
+        "asset_catalogs": ["Assets.xcassets"],
+        "resources": {resources},
+    }},
+    "deps": [],
+    "srcs": ["Library.swift"],
+    "build_dir": "{build_dir}",
+    "capability": "build",
+}}
+result = repr(_apple_framework_impl(ctx)["framework_files"])
+"#
+        );
+        let (store, result) = with_active_store(store_for(workspace.path(), "framework"), || {
+            eval_prelude_source_to_repr(source)
+        });
+        let product = result.unwrap();
+        let catalog = action_by_identifier(&store, "apple_framework_assets_Palette");
+        let merge = action_by_identifier(&store, "expand_actions:apple_info_plist_merge_plan");
+        let sign = action_by_identifier(&store, "apple_framework_codesign_Palette");
+        let partial = format!("{build_dir}/Intermediates/AssetCatalog/assetcatalog-info.plist");
+        let base = format!("{build_dir}/Intermediates/AssetCatalog/Info.base.plist");
+        let info = format!("{build_dir}/Palette.framework/Info.plist");
+        let assets = format!("{build_dir}/Palette.framework/Assets.car");
+        let Some(DeclaredActionOperation::ExpandActions { args, .. }) = &merge.operation else {
+            panic!("expected deferred Info.plist merge");
+        };
+        assert_eq!(
+            args,
+            &serde_json::json!({"base": base, "partial": partial, "output": info})
+        );
+        assert!(store.actions.iter().any(|action| matches!(
+            &action.operation,
+            Some(DeclaredActionOperation::WriteFile { path, .. }) if path == &base
+        )));
+        assert_eq!(catalog.outputs, [assets.clone(), partial.clone()]);
+        assert_eq!(merge.inputs.iter().collect::<Vec<_>>(), [&base, &partial]);
+        assert_eq!(merge.outputs, std::slice::from_ref(&info));
+        assert!(sign.inputs.iter().any(|input| input == &info));
+        assert!(sign.inputs.iter().any(|input| input == &assets));
+        assert!(!sign.inputs.iter().any(|input| input == &partial));
+        assert!(!product.contains(&format!("\"{partial}\"")));
+
+        let authored = resources != "[]";
+        assert_eq!(sign.inputs.iter().any(|input| input == &stale), authored);
+        if authored {
+            assert!(store.actions.iter().any(|action| matches!(
+                &action.operation,
+                Some(DeclaredActionOperation::CopyPath { sources, destination, .. })
+                    if destination == &stale && sources == &["framework/assetcatalog-info.plist"]
+            )));
+        }
+        assert_eq!(
+            store.actions.iter().any(|action| matches!(
+                &action.operation,
+                Some(DeclaredActionOperation::PreparePath {
+                    path,
+                    mode: DeclaredPreparePathMode::Unlink,
+                }) if path == &stale
+            )),
+            !authored
+        );
+    }
+}
+
 #[test]
 fn prelude_apple_application_merges_the_asset_catalog_info_plist() {
     // `actool` declares the app icon in a partial Info.plist; the bundle's
