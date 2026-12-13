@@ -324,7 +324,7 @@ fn validate_dependencies(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for target in graph {
-        for dependency in &target.definition_deps {
+        for dependency in target.definition_deps.iter() {
             if !targets.contains_key(dependency.as_str()) {
                 diagnostics.push(missing_dependency_diagnostic(
                     target,

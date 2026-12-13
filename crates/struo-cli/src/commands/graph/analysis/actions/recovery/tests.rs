@@ -172,7 +172,7 @@ fn local_io_errors_do_not_inherit_unavailability_from_their_source() {
 fn target() -> GraphTarget {
     GraphTarget {
         deferred: None,
-        definition_deps: Vec::new(),
+        definition_deps: std::sync::Arc::default(),
         label: struo_frontend::TargetLabel {
             package: "tools".to_string(),
             name: "recovering".to_string(),

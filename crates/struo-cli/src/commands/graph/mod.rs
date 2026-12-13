@@ -1245,7 +1245,7 @@ mod tests {
     fn graph_target(kind: &str, capabilities: &[&str]) -> GraphTarget {
         GraphTarget {
             deferred: None,
-            definition_deps: Vec::new(),
+            definition_deps: std::sync::Arc::default(),
             label: TargetLabel {
                 package: "apps/ios".to_string(),
                 name: "App".to_string(),

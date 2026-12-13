@@ -8,7 +8,7 @@ fn target(id: &str, kind: &str, capabilities: &[&str]) -> GraphTarget {
     let (package, name) = id.rsplit_once('/').unwrap_or(("", id));
     GraphTarget {
         deferred: None,
-        definition_deps: Vec::new(),
+        definition_deps: std::sync::Arc::default(),
         label: TargetLabel {
             package: package.to_string(),
             name: name.to_string(),

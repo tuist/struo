@@ -46,7 +46,7 @@ impl CachedGraph {
                 *definitions
                     .entry(target.definition_deps.as_slice())
                     .or_insert_with(|| {
-                        result.definitions.push(target.definition_deps.clone());
+                        result.definitions.push(target.definition_deps.to_vec());
                         result.definitions.len() - 1
                     })
             });
@@ -56,7 +56,7 @@ impl CachedGraph {
                     kind: target.kind.clone(),
                     deps: target.deps.clone(),
                     dependency_edges: target.dependency_edges.clone(),
-                    definition_deps: Vec::new(),
+                    definition_deps: Arc::default(),
                     srcs: target.srcs.clone(),
                     visibility: target.visibility.clone(),
                     attrs: target.attrs.clone(),
@@ -74,16 +74,20 @@ impl CachedGraph {
     }
 
     pub(super) fn decode(self) -> Option<Vec<GraphTarget>> {
-        let sizes = self
-            .definitions
-            .iter()
-            .map(|values| {
-                values.iter().fold(0_u64, |bytes, value| {
-                    bytes.saturating_add((size_of::<String>() + value.len()) as u64)
-                })
-            })
-            .collect::<Vec<_>>();
-        let mut bytes = 0_u64;
+        // Targets share each decoded list, so memory grows with the distinct
+        // lists, not with how many targets reference them.
+        let mut definition_bytes = 0_u64;
+        for values in &self.definitions {
+            definition_bytes = definition_bytes.checked_add(size_of::<Vec<String>>() as u64)?;
+            for value in values {
+                definition_bytes = definition_bytes
+                    .checked_add(size_of::<String>() as u64)?
+                    .checked_add(value.len() as u64)?;
+                if definition_bytes > MEMORY_BYTES / 4 {
+                    return None;
+                }
+            }
+        }
         for entry in &self.targets {
             if entry.target.deferred.is_some() || !entry.target.definition_deps.is_empty() {
                 return None;
@@ -92,12 +96,14 @@ impl CachedGraph {
                 self.expansions.get(index)?;
             }
             if let Some(index) = entry.definition {
-                bytes = bytes.checked_add(*sizes.get(index)?)?;
-                if bytes > MEMORY_BYTES / 4 {
-                    return None;
-                }
+                self.definitions.get(index)?;
             }
         }
+        let definitions = self
+            .definitions
+            .into_iter()
+            .map(Arc::new)
+            .collect::<Vec<_>>();
         Some(
             self.targets
                 .into_iter()
@@ -106,7 +112,7 @@ impl CachedGraph {
                     target.deferred = entry.expansion.map(|index| self.expansions[index].clone());
                     target.definition_deps = entry
                         .definition
-                        .map_or_default(|index| self.definitions[index].clone());
+                        .map_or_default(|index| Arc::clone(&definitions[index]));
                     target
                 })
                 .collect(),

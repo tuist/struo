@@ -13,7 +13,7 @@ fn fixture() -> (tempfile::TempDir, Vec<GraphTarget>, PortableTestPlan) {
     std::fs::write(workspace.path().join("input"), "discovery input").unwrap();
     let graph = vec![GraphTarget {
         deferred: None,
-        definition_deps: Vec::new(),
+        definition_deps: std::sync::Arc::default(),
         label: TargetLabel {
             package: String::new(),
             name: "tests".into(),

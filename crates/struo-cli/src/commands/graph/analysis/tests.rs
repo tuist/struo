@@ -93,7 +93,7 @@ fn target_with_capabilities(
 ) -> GraphTarget {
     GraphTarget {
         deferred: None,
-        definition_deps: Vec::new(),
+        definition_deps: std::sync::Arc::default(),
         label: TargetLabel {
             package: String::new(),
             name: name.to_string(),

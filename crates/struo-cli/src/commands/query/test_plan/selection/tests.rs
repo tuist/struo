@@ -1,4 +1,5 @@
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use struo_frontend::{Capability, TargetLabel};
 use tempfile::TempDir;
@@ -972,7 +973,7 @@ fn scoped_plans_reject_unresolved_transitive_dependencies_in_every_role() {
                     .dependency_edges
                     .insert("tools".to_string(), vec!["pending".to_string()]);
             }
-            _ => helper.definition_deps.push("pending".to_string()),
+            _ => Arc::make_mut(&mut helper.definition_deps).push("pending".to_string()),
         }
         let graph = vec![
             catalog("seed", "workspace", &["unit"]),
@@ -995,7 +996,7 @@ fn scoped_plans_reject_unresolved_transitive_dependencies_in_every_role() {
 #[test]
 fn empty_catalogs_still_require_resolved_definition_provenance() {
     let mut nested = catalog("nested", "catalog", &[]);
-    nested.definition_deps.push("pending".to_string());
+    Arc::make_mut(&mut nested.definition_deps).push("pending".to_string());
     let graph = vec![
         catalog("seed", "workspace", &["nested"]),
         nested,
@@ -1108,7 +1109,7 @@ fn target(id: &str, kind: &str, srcs: &[&str], deps: &[&str], test: bool) -> Gra
     let (package, name) = id.rsplit_once('/').unwrap_or(("", id));
     GraphTarget {
         deferred: None,
-        definition_deps: Vec::new(),
+        definition_deps: Arc::default(),
         label: TargetLabel {
             package: package.to_string(),
             name: name.to_string(),

@@ -265,7 +265,7 @@ mod tests {
         let workspace = TempDir::new().unwrap();
         let graph = vec![GraphTarget {
             deferred: None,
-            definition_deps: Vec::new(),
+            definition_deps: std::sync::Arc::default(),
             label: TargetLabel {
                 package: String::new(),
                 name: "application".to_string(),

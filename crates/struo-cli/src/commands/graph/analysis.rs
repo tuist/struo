@@ -1585,7 +1585,7 @@ impl BuildSession {
                 target.attrs.extend(variant.attrs.clone());
                 for dep in &variant.after {
                     if !target.dependency_ids().any(|id| id == dep) {
-                        target.definition_deps.push(dep.clone());
+                        Arc::make_mut(&mut target.definition_deps).push(dep.clone());
                     }
                 }
             }
@@ -1649,7 +1649,7 @@ impl BuildSession {
             )
             .chain(std::iter::once((
                 "definition_deps",
-                &target.definition_deps,
+                &*target.definition_deps,
             )));
         for (role, deps) in roles {
             if let Some(missing) = deps.iter().find(|id| !targets.contains_key(*id)) {

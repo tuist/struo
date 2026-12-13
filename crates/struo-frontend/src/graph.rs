@@ -49,8 +49,9 @@ pub struct GraphTarget {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub dependency_edges: BTreeMap<String, Vec<String>>,
     /// Producers required to derive this definition, without provider injection.
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub definition_deps: Vec<String>,
+    /// Shared because deferred expansions give many targets the same list.
+    #[serde(default, skip_serializing_if = "is_empty_shared")]
+    pub definition_deps: Arc<Vec<String>>,
     /// Source file patterns declared by the target.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub srcs: Vec<String>,
@@ -82,7 +83,7 @@ impl GraphTarget {
         self.deps
             .iter()
             .chain(self.dependency_edges.values().flatten())
-            .chain(&self.definition_deps)
+            .chain(self.definition_deps.iter())
     }
 }
 
@@ -346,6 +347,10 @@ pub struct DepSchema {
 
 fn default_true() -> bool {
     true
+}
+
+fn is_empty_shared(value: &Arc<Vec<String>>) -> bool {
+    value.is_empty()
 }
 
 #[allow(clippy::trivially_copy_pass_by_ref)]
@@ -676,7 +681,7 @@ pub(crate) fn graph_target_from_schema(
     let tools = graph_tools_from_parts(&target.kind, &attrs, schema);
     GraphTarget {
         deferred: None,
-        definition_deps: Vec::new(),
+        definition_deps: Arc::default(),
         label: TargetLabel {
             package: target.package.clone(),
             name: target.name.clone(),
@@ -749,7 +754,7 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
     let tools = graph_tools_from_parts(&kind, &attrs, schema);
     GraphTarget {
         deferred: None,
-        definition_deps: Vec::new(),
+        definition_deps: Arc::default(),
         label: TargetLabel {
             package,
             name,

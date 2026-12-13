@@ -979,7 +979,7 @@ async fn single_action_outcome_preserves_streams_for_capability_evidence() {
     let cache = CacheProvider::Local(struo_cas::Cas::open(workspace.path().join("cas")));
     let target = GraphTarget {
         deferred: None,
-        definition_deps: Vec::new(),
+        definition_deps: std::sync::Arc::default(),
         label: struo_frontend::TargetLabel {
             package: "tools".to_string(),
             name: "single".to_string(),
@@ -1103,7 +1103,7 @@ fn uncacheable_action_makes_whole_target_bypass() {
 fn cached_test_target() -> GraphTarget {
     GraphTarget {
         deferred: None,
-        definition_deps: Vec::new(),
+        definition_deps: std::sync::Arc::default(),
         label: struo_frontend::TargetLabel {
             package: "tools".to_string(),
             name: "cached".to_string(),
@@ -2634,7 +2634,7 @@ async fn declared_actions_record_success_evidence_per_action() {
     let cache = CacheProvider::Local(struo_cas::Cas::open(workspace.path().join("cas")));
     let target = GraphTarget {
         deferred: None,
-        definition_deps: Vec::new(),
+        definition_deps: std::sync::Arc::default(),
         label: struo_frontend::TargetLabel {
             package: "tools".to_string(),
             name: "demo".to_string(),
@@ -2750,7 +2750,7 @@ async fn declared_action_can_skip_prior_same_target_digests() {
     let cache = CacheProvider::Local(struo_cas::Cas::open(workspace.path().join("cas")));
     let target = GraphTarget {
         deferred: None,
-        definition_deps: Vec::new(),
+        definition_deps: std::sync::Arc::default(),
         label: struo_frontend::TargetLabel {
             package: "tools".to_string(),
             name: "split".to_string(),

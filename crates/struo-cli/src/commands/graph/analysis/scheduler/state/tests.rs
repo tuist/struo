@@ -8,7 +8,7 @@ use struo_frontend::TargetLabel;
 fn target(name: &str, deps: &[&str], roles: &[(&str, Vec<&str>)]) -> Arc<GraphTarget> {
     Arc::new(GraphTarget {
         deferred: None,
-        definition_deps: Vec::new(),
+        definition_deps: std::sync::Arc::default(),
         label: TargetLabel {
             package: String::new(),
             name: name.to_string(),
@@ -186,7 +186,7 @@ fn a_retained_outcome_survives_its_last_dependency_reader() {
 fn overlapping_dependency_inputs_preserve_edge_precedence() {
     for retain in [false, true] {
         let mut root = target("root", &["normal"], &[("tools", vec!["role"])]);
-        Arc::make_mut(&mut root).definition_deps = vec!["definition".to_string()];
+        Arc::make_mut(&mut root).definition_deps = Arc::new(vec!["definition".to_string()]);
         let targets = HashMap::from([
             ("normal".to_string(), target("normal", &[], &[])),
             ("role".to_string(), target("role", &[], &[])),
@@ -325,7 +325,7 @@ fn repeated_input_sets_preserve_order_and_subsets() {
             let normal = "normal".to_string();
             targets.insert(normal.clone(), target(&normal, &[], &[]));
             let mut root = target(name, &[&normal], &[("tools", vec![&normal])]);
-            let ids = &mut Arc::make_mut(&mut root).definition_deps;
+            let ids = Arc::make_mut(&mut Arc::make_mut(&mut root).definition_deps);
             *ids = definitions.clone();
             if name == "subset" {
                 ids.remove(69);
@@ -336,7 +336,7 @@ fn repeated_input_sets_preserve_order_and_subsets() {
             }
             if ordinary {
                 let root = Arc::make_mut(&mut root);
-                root.deps.append(&mut root.definition_deps);
+                root.deps.append(Arc::make_mut(&mut root.definition_deps));
             }
             targets.insert(name.into(), root);
         }
@@ -439,7 +439,7 @@ fn partial_definition_inputs_do_not_replace_completed_outputs() {
             if ordinary {
                 Arc::make_mut(&mut root).deps = vec!["producer".into()];
             } else {
-                Arc::make_mut(&mut root).definition_deps = vec!["producer".into()];
+                Arc::make_mut(&mut root).definition_deps = Arc::new(vec!["producer".into()]);
             }
             targets.insert(name.into(), root);
         }

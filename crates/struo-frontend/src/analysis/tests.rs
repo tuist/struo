@@ -3057,7 +3057,7 @@ fn target(kind: &str) -> GraphTarget {
     use crate::graph::{Capability, TargetLabel};
     GraphTarget {
         deferred: None,
-        definition_deps: Vec::new(),
+        definition_deps: std::sync::Arc::default(),
         label: TargetLabel {
             package: "apps/ios".to_string(),
             name: "Sample".to_string(),

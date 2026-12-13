@@ -37,7 +37,7 @@ fn round_trip_preserves_graph_order_and_fields_without_repeating_shared_payloads
     let mut third = second.clone();
     third.label.name = "third".into();
     third.label.id = "pkg/third".into();
-    third.definition_deps.rotate_left(1);
+    Arc::make_mut(&mut third.definition_deps).rotate_left(1);
     third.deferred = None;
     let graph = vec![second, third, first];
     let bytes = serde_json::to_vec(&CachedGraph::encode(&graph)).unwrap();
@@ -60,7 +60,7 @@ fn round_trip_preserves_graph_order_and_fields_without_repeating_shared_payloads
         serde_json::to_vec(&CachedGraph::encode(&independent)).unwrap(),
         bytes
     );
-    independent[0].definition_deps.swap(0, 1);
+    Arc::make_mut(&mut independent[0].definition_deps).swap(0, 1);
     assert_ne!(
         serde_json::to_vec(&CachedGraph::encode(&independent)).unwrap(),
         bytes
@@ -77,13 +77,23 @@ fn malformed_references_and_excessive_materialization_are_cache_misses() {
     encoded.targets[0].definition = Some(usize::MAX);
     assert!(encoded.decode().is_none());
     let mut encoded = CachedGraph::encode([&target]);
-    encoded.targets[0]
-        .target
-        .definition_deps
-        .push("ambiguous".into());
+    Arc::make_mut(&mut encoded.targets[0].target.definition_deps).push("ambiguous".into());
     assert!(encoded.decode().is_none());
 
+    let mut encoded = CachedGraph::encode([&target]);
+    encoded.definitions = vec![vec!["x".repeat(1024 * 1024)]; 65];
+    assert!(encoded.decode().is_none());
+}
+
+#[test]
+fn targets_sharing_a_definition_list_count_and_materialize_it_once() {
+    let target = target("first");
     let mut encoded = CachedGraph::encode(std::iter::repeat_n(&target, 65));
     encoded.definitions[0] = vec!["x".repeat(1024 * 1024)];
-    assert!(encoded.decode().is_none());
+    let restored = encoded.decode().unwrap();
+    assert_eq!(restored.len(), 65);
+    assert_eq!(restored[64].definition_deps[0].len(), 1024 * 1024);
+    assert!(restored
+        .iter()
+        .all(|target| Arc::ptr_eq(&target.definition_deps, &restored[0].definition_deps)));
 }

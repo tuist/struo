@@ -62,7 +62,7 @@ impl Waits {
                     .filter(move |(role, _)| self.on_role(target, role))
                     .flat_map(|(_, ids)| ids),
             )
-            .chain(&target.definition_deps)
+            .chain(target.definition_deps.iter())
     }
 }
 

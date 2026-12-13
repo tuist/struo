@@ -653,6 +653,7 @@ impl DeferredState {
         let key = expansion.id();
         let mut additions = HashMap::new();
         let mut fingerprints = HashMap::new();
+        let mut shared_definitions = HashSet::<Arc<Vec<String>>>::new();
         for mut emitted in emitted_targets {
             let id = emitted.label.id.clone();
             if let Some(request) = emitted.deferred.as_deref() {
@@ -677,7 +678,7 @@ impl DeferredState {
             }
             if let Some(previous) = self.targets.get(&id) {
                 let mut declaration = previous.as_ref().clone();
-                declaration.definition_deps.clear();
+                declaration.definition_deps = Arc::default();
                 if declaration == emitted {
                     continue;
                 }
@@ -704,11 +705,22 @@ impl DeferredState {
                 .iter()
                 .chain(producers)
                 .filter(|dependency| !direct.contains(dependency.as_str()))
-                .cloned()
-                .collect::<Vec<_>>();
-            emitted.definition_deps.extend(inherited);
-            emitted.definition_deps.sort();
-            emitted.definition_deps.dedup();
+                .cloned();
+            let mut definition_deps =
+                Arc::unwrap_or_clone(std::mem::take(&mut emitted.definition_deps));
+            definition_deps.extend(inherited);
+            definition_deps.sort();
+            definition_deps.dedup();
+            // Targets one expansion emits usually inherit the same producers,
+            // so they share one list instead of each holding a copy.
+            emitted.definition_deps = if let Some(shared) = shared_definitions.get(&definition_deps)
+            {
+                Arc::clone(shared)
+            } else {
+                let shared = Arc::new(definition_deps);
+                shared_definitions.insert(Arc::clone(&shared));
+                shared
+            };
             let emitted = Arc::new(emitted);
             additions.insert(id.clone(), emitted.clone());
             candidate.insert(id, emitted);
@@ -952,7 +964,7 @@ project = target_kind(resolver = _seed)
             .unwrap();
         drop(permit);
         for name in ["first", "alias"] {
-            assert_eq!(state.targets[name].definition_deps, ["left"]);
+            assert_eq!(*state.targets[name].definition_deps, ["left"]);
             assert_eq!(
                 state.targets[name].attrs["ready"],
                 struo_frontend::AttrValue::String("left".into())
