@@ -201,7 +201,7 @@ def _cargo_dev_variants(packages, build_units, units):
             break
     return variants
 
-def _cargo_resolve_manifest_graph(packages, roots, locked = [], resolver = "2", host = {}, target = {}, dev_units = False, max_work = 100000, incompatible_rust_versions = None, rustc_version = None, metadata_available = None, validated_registry = False, workspace_root = None):
+def _cargo_resolve_manifest_graph(packages, roots, locked = [], resolver = "2", host = {}, target = {}, dev_units = False, max_work = 100000, max_steps = 10000, incompatible_rust_versions = None, rustc_version = None, metadata_available = None, validated_registry = False, workspace_root = None, git_patches = []):
     if resolver not in ["1", "2", "3"]:
         fail("unsupported Cargo resolver `" + resolver + "`")
     policy = incompatible_rust_versions if incompatible_rust_versions != None else ("fallback" if resolver == "3" else "allow")
@@ -233,7 +233,7 @@ def _cargo_resolve_manifest_graph(packages, roots, locked = [], resolver = "2", 
         prepared_registry[_cargo_solver_identity(package)] = normalized[0]
         return normalized[0]
 
-    selection = _cargo_resolve_versions(selection_roots, prepared, locked = locked, local_packages = [p for p in packages if p["source"].startswith("path+")], activate_features = True, budget = budget, rust_versions = rust_versions, metadata_available = metadata_available, validated_registry = validated_registry, prepare_candidate = prepare_candidate, workspace_root = workspace_root)
+    selection = _cargo_resolve_versions(selection_roots, prepared, locked = locked, max_steps = max_steps, local_packages = [p for p in packages if p["source"].startswith("path+")], activate_features = True, budget = budget, rust_versions = rust_versions, metadata_available = metadata_available, validated_registry = validated_registry, prepare_candidate = prepare_candidate, workspace_root = workspace_root, git_patches = git_patches)
     if selection["status"] != "resolved":
         return selection
     if prepared_registry:

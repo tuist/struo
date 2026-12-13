@@ -92,9 +92,31 @@ def _cargo_solver_activate(state, request, package, budget, activate_features, d
 def _cargo_solver_state(initial):
     return {"selected": {}, "pending": list(initial), "edges": [], "compatible": {}, "links": {}, "features": {}, "metadata": {}}
 
+def _cargo_git_canonical_url(url):
+    cleaned = url.removeprefix("git+").partition("#")[0].partition("?")[0]
+    scheme, separator, rest = cleaned.partition("://")
+    if separator:
+        authority, slash, path = rest.partition("/")
+        cleaned = scheme.lower() + "://" + authority.lower() + (slash + path if slash else "")
+    cleaned = cleaned.rstrip("/")
+    if cleaned.endswith(".git"):
+        cleaned = cleaned[:-4].rstrip("/")
+    return cleaned
+
+def _cargo_patch_lookup(table, name, source):
+    entries = list(table.get((name, source)) or [])
+    if source.startswith("git+"):
+        canonical = "git-patch+" + _cargo_git_canonical_url(source)
+        for item in table.get((name, canonical)) or []:
+            if item not in entries:
+                entries.append(item)
+    return entries
+
 def _cargo_solver_metadata_request(state):
     requests = state["metadata"].values()
     first = requests[0]
+    if first["source"].startswith("git+"):
+        return {"status": "needs_metadata", "request": first, "requests": [request for request in requests if request["source"].startswith("git+")]}
     return {"status": "needs_metadata", "request": first, "requests": [request for request in requests if request["source"] == first["source"]]}
 
 def _cargo_solver_result(state, budget):
@@ -141,7 +163,7 @@ def _cargo_solver_result(state, budget):
 def _cargo_solver_failure(status, request, message):
     return {"status": status, "diagnostic": {"code": "cargo.resolve." + status, "target": request.get("name", ""), "attribute": "dependencies", "message": message, "repairs": []}}
 
-def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max_work = 100000, activate_features = False, local_packages = None, dev_deps = True, budget = None, rust_versions = [], metadata_available = None, validated_registry = False, prepare_candidate = None, workspace_root = None):
+def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max_work = 100000, activate_features = False, local_packages = None, dev_deps = True, budget = None, rust_versions = [], metadata_available = None, validated_registry = False, prepare_candidate = None, workspace_root = None, git_patches = []):
     budget = [max_work] if budget == None else budget
     if not _cargo_solver_spend(budget, len(packages) + len(roots) + len(locked) + len(rust_versions)):
         return _cargo_solver_failure("limit", {}, "Cargo version selection exhausted max_work=" + str(max_work))
@@ -171,6 +193,9 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
     for package in packages:
         for source in package.get("patch_sources") or []:
             patched.setdefault((package["name"], source), []).append(package["source"])
+    pending_git_patches = {}
+    for patch in git_patches:
+        pending_git_patches.setdefault((patch["name"], patch["patched_source"]), []).append(patch["source"])
     for package in packages:
         identity = _cargo_solver_identity(package)
         if not _cargo_solver_spend(budget, len(identity[0]) + len(identity[1]) + _cargo_solver_source_cost(identity[2], charged_paths) + len(package.get("links") or "") + len(package.get("dependencies", []))):
@@ -241,8 +266,19 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
         # As in Cargo, a `[patch]` package whose version matches the request
         # replaces the patched source's candidates; otherwise the patched
         # source answers as usual.
+        missing_patch = False
+        if metadata_available != None:
+            for patch_source in _cargo_patch_lookup(pending_git_patches, last_request["name"], last_request["source"]):
+                if (None, patch_source) not in metadata_available:
+                    missing = {"name": last_request["name"], "source": patch_source}
+                    if not _cargo_solver_spend(budget, 1 + len(missing["name"]) + len(missing["source"])):
+                        return _cargo_solver_failure("limit", last_request, "Cargo metadata discovery exhausted its work budget")
+                    state["metadata"].setdefault((None, patch_source), missing)
+                    missing_patch = True
+        if missing_patch:
+            continue
         candidates = []
-        for source in patched.get((last_request["name"], last_request["source"])) or []:
+        for source in _cargo_patch_lookup(patched, last_request["name"], last_request["source"]):
             found = _cargo_solver_candidates(dict(last_request, source = source), request[0], indexed, state, locks, budget)
             if found == None:
                 return _cargo_solver_failure("limit", last_request, "Cargo version selection exhausted max_work=" + str(max_work))
@@ -250,11 +286,12 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
         if not candidates:
             if metadata_available != None and not last_request["source"].startswith("path+") and (last_request["name"], last_request["source"]) not in metadata_available and (None, last_request["source"]) not in metadata_available:
                 missing = {"name": last_request["name"], "source": last_request["source"]}
-                if not last_request["source"].startswith(("registry+", "sparse+")):
+                if not last_request["source"].startswith(("registry+", "sparse+", "git+")):
                     return _cargo_solver_metadata_request(state) if state["metadata"] else {"status": "needs_metadata", "request": missing, "requests": [missing]}
                 if not _cargo_solver_spend(budget, 1 + len(missing["name"]) + len(missing["source"])):
                     return _cargo_solver_failure("limit", last_request, "Cargo metadata discovery exhausted its work budget")
-                state["metadata"].setdefault((missing["name"], missing["source"]), missing)
+                meta_key = (None, missing["source"]) if missing["source"].startswith("git+") else (missing["name"], missing["source"])
+                state["metadata"].setdefault(meta_key, missing)
                 continue
             candidates = _cargo_solver_candidates(last_request, request[0], indexed, state, locks, budget)
             if candidates == None:

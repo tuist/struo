@@ -1,9 +1,9 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::Stdio;
 use std::sync::Arc;
 use std::time::Duration;
 
-use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
+use tokio::io::{AsyncBufReadExt, AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt, BufReader};
 use tokio::process::Command;
 use tokio_util::sync::CancellationToken;
 
@@ -14,6 +14,13 @@ use super::invalid;
 
 #[path = "references.rs"]
 mod references;
+
+pub(super) struct BatchItem<'a> {
+    pub(super) oid: &'a str,
+    pub(super) output: Option<PathBuf>,
+    pub(super) size: u64,
+    pub(super) executable: bool,
+}
 
 pub(super) struct Git {
     scratch: Arc<tempfile::TempDir>,
@@ -39,6 +46,77 @@ impl Git {
         }
     }
 
+    pub(super) async fn cat_file_batch(
+        &self,
+        repository: &Path,
+        items: &[BatchItem<'_>],
+    ) -> Result<Vec<(usize, Vec<u8>)>> {
+        if items.is_empty() {
+            return Ok(Vec::new());
+        }
+        if self.cancellation.is_cancelled() {
+            return Err(invalid("acquisition cancelled"));
+        }
+        let mut command = self.command(repository);
+        command
+            .args(["cat-file", "--batch"])
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        let mut child = GroupChild::spawn(&mut command).map_err(|_| invalid("cannot start Git"))?;
+        let stdin = child
+            .take_stdin()
+            .ok_or_else(|| invalid("missing Git stdin"))?;
+        let stdout = child
+            .take_stdout()
+            .ok_or_else(|| invalid("missing Git stdout"))?;
+        let stderr = child
+            .take_stderr()
+            .ok_or_else(|| invalid("missing Git stderr"))?;
+        let mut discard = tokio::io::sink();
+        let writer = write_batch_request(stdin, items);
+        let reader = read_batch_records(stdout, items);
+        let streams = async {
+            let ((), symlinks, _) = tokio::try_join!(
+                writer,
+                reader,
+                copy_bounded(stderr, &mut discard, self.limits.control_bytes())
+            )?;
+            Ok(symlinks)
+        };
+        let outcome = tokio::select! {
+            biased;
+            () = self.cancellation.cancelled() => Err(invalid("acquisition cancelled")),
+            () = tokio::time::sleep_until(self.deadline) => Err(invalid("acquisition deadline exceeded")),
+            result = self.monitor() => result.and(Err(invalid("staging monitor stopped"))),
+            result = streams => result,
+        };
+        if outcome.is_err() {
+            child.kill_group();
+        }
+        let status = tokio::select! {
+            biased;
+            () = self.cancellation.cancelled() => {
+                child.kill_group();
+                child.reap().await
+            },
+            () = tokio::time::sleep_until(self.deadline) => {
+                child.kill_group();
+                child.reap().await
+            },
+            status = child.reap() => status,
+        }
+        .map_err(|_| invalid("cannot reap Git"))?;
+        let symlinks = outcome?;
+        if !status.success() {
+            return Err(invalid(
+                "Git acquisition command failed; check repository access and the exact commit",
+            ));
+        }
+        self.check_staging().await?;
+        Ok(symlinks)
+    }
+
     pub(super) async fn capture(
         &self,
         repository: &Path,
@@ -48,30 +126,6 @@ impl Git {
         let mut bytes = Vec::new();
         self.run(repository, args, &mut bytes, limit).await?;
         Ok(bytes)
-    }
-
-    pub(super) async fn blob(
-        &self,
-        repository: &Path,
-        oid: &str,
-        output: &Path,
-        size: u64,
-    ) -> Result<()> {
-        let mut file = tokio::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(output)
-            .await
-            .map_err(|_| invalid("cannot create source blob"))?;
-        let actual = self
-            .run(repository, &["cat-file", "blob", oid], &mut file, size)
-            .await?;
-        if actual != size {
-            return Err(invalid("source blob length did not match its tree entry"));
-        }
-        file.flush()
-            .await
-            .map_err(|_| invalid("cannot flush source blob"))
     }
 
     async fn run<W: AsyncWrite + Unpin>(
@@ -280,6 +334,128 @@ fn staged_size(root: &Path, limits: RemoteIoLimits) -> Result<()> {
         }
     }
     Ok(())
+}
+
+async fn write_batch_request<W: AsyncWrite + Unpin>(
+    mut stdin: W,
+    items: &[BatchItem<'_>],
+) -> Result<()> {
+    let mut request = Vec::with_capacity(items.len().saturating_mul(42).min(64 * 1024));
+    for item in items {
+        request.extend_from_slice(item.oid.as_bytes());
+        request.push(b'\n');
+        if request.len() >= 32 * 1024 {
+            stdin
+                .write_all(&request)
+                .await
+                .map_err(|_| invalid("cannot write Git batch request"))?;
+            request.clear();
+        }
+    }
+    if !request.is_empty() {
+        stdin
+            .write_all(&request)
+            .await
+            .map_err(|_| invalid("cannot write Git batch request"))?;
+    }
+    stdin
+        .shutdown()
+        .await
+        .map_err(|_| invalid("cannot close Git batch request"))?;
+    drop(stdin);
+    Ok(())
+}
+
+async fn read_batch_records<R: AsyncRead + Unpin>(
+    stdout: R,
+    items: &[BatchItem<'_>],
+) -> Result<Vec<(usize, Vec<u8>)>> {
+    let mut reader = BufReader::with_capacity(64 * 1024, stdout);
+    let mut line = String::new();
+    let mut buffer = vec![0_u8; 64 * 1024];
+    let mut symlinks = Vec::new();
+    for (index, item) in items.iter().enumerate() {
+        line.clear();
+        let header_bytes = reader
+            .read_line(&mut line)
+            .await
+            .map_err(|_| invalid("cannot read Git batch header"))?;
+        if header_bytes == 0 || line.len() > 256 {
+            return Err(invalid("invalid Git batch header"));
+        }
+        let header = line.trim_end_matches('\n');
+        let mut parts = header.split(' ');
+        let actual_oid = parts.next();
+        let actual_kind = parts.next();
+        let actual_size = parts.next().and_then(|value| value.parse::<u64>().ok());
+        if actual_oid != Some(item.oid)
+            || actual_kind != Some("blob")
+            || actual_size != Some(item.size)
+            || parts.next().is_some()
+        {
+            return Err(invalid("source blob length did not match its tree entry"));
+        }
+        if let Some(output) = &item.output {
+            let mut file = tokio::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(output)
+                .await
+                .map_err(|_| invalid("cannot create source blob"))?;
+            let mut remaining = item.size;
+            while remaining > 0 {
+                let chunk =
+                    usize::try_from(remaining.min(buffer.len() as u64)).unwrap_or(buffer.len());
+                let read = reader
+                    .read(&mut buffer[..chunk])
+                    .await
+                    .map_err(|_| invalid("cannot read Git blob stream"))?;
+                if read == 0 {
+                    return Err(invalid("truncated Git blob stream"));
+                }
+                file.write_all(&buffer[..read])
+                    .await
+                    .map_err(|_| invalid("cannot write source blob"))?;
+                remaining -= read as u64;
+            }
+            file.flush()
+                .await
+                .map_err(|_| invalid("cannot flush source blob"))?;
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt as _;
+                let mode = if item.executable { 0o755 } else { 0o644 };
+                tokio::fs::set_permissions(output, std::fs::Permissions::from_mode(mode))
+                    .await
+                    .map_err(|_| invalid("cannot set source executable bit"))?;
+            }
+            #[cfg(not(unix))]
+            if item.executable {
+                return Err(invalid(
+                    "executable source modes are unsupported on this host",
+                ));
+            }
+        } else {
+            if item.size > 4096 {
+                return Err(invalid("symbolic link target exceeds limit"));
+            }
+            let mut target = vec![0_u8; usize::try_from(item.size).unwrap_or(4096)];
+            reader
+                .read_exact(&mut target)
+                .await
+                .map_err(|_| invalid("symbolic link length mismatch"))?;
+            symlinks.push((index, target));
+        }
+        let mut trailer = [0_u8; 1];
+        reader
+            .read_exact(&mut trailer)
+            .await
+            .map_err(|_| invalid("missing Git batch record terminator"))?;
+        if trailer[0] != b'\n' {
+            return Err(invalid("invalid Git batch record terminator"));
+        }
+    }
+    Ok(symlinks)
 }
 
 #[cfg(test)]

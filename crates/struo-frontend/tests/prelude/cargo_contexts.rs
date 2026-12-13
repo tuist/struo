@@ -755,7 +755,7 @@ args = {{
     "acquisitions": [{{"producer": "fetch_x", "identity": list(x)}}, {{"producer": "fetch_y", "identity": list(y)}}],
     "definitions": "ws_definitions",
 }}
-lowerings = [{{"after": request["after"], "consumers": sorted([lowering["consumer"] or lowering["ready"] for lowering in request["args"].get("lowerings") or [request["args"]]])}} for request in _cargo_graph_consumer_lowering(args, answer) if request["implementation"] == "cargo_graph_lower"]
+lowerings = [{{"after": request["after"], "consumers": sorted([lowering["consumer"] or lowering["ready"] for lowering in _cargo_unpack_args(request["args"]).get("lowerings") or [_cargo_unpack_args(request["args"])]])}} for request in _cargo_graph_consumer_lowering(args, answer) if request["implementation"] == "cargo_graph_lower"]
 result = _json_encode(sorted(lowerings, key = lambda lowering: lowering["after"]))
 "#,
         prelude = all_prelude_source()

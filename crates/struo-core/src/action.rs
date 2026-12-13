@@ -726,10 +726,10 @@ impl Action {
             if let Action::GitAcquire { cache_only, .. } = &mut keyed {
                 *cache_only = false;
             }
-            return keyed.digest_in(if submodules == "recursive" {
-                b"struo.action.git_acquire.recursive.v3\0"
-            } else {
-                b"struo.action.git_acquire.v2\0"
+            return keyed.digest_in(match submodules.as_str() {
+                "recursive" => b"struo.action.git_acquire.recursive.v3\0",
+                "omit" => b"struo.action.git_acquire.omit.v1\0",
+                _ => b"struo.action.git_acquire.v2\0",
             });
         }
         if let Action::FetchResponse { .. } = self {

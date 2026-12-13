@@ -1,6 +1,12 @@
 def _cargo_graph_name(ctx, value):
     return ctx["label"]["name"] + "_resolve_" + content_sha256(_json_encode(value))[:24]
 
+def _cargo_pack_args(args):
+    return {"_packed": _json_encode(args)}
+
+def _cargo_unpack_args(args):
+    return json_decode(args["_packed"]) if type(args) == "dict" and "_packed" in args else args
+
 def _cargo_graph_input(ctx, name):
     for producer, outputs in ctx["inputs"].items():
         if producer.split("/")[-1] == name:
@@ -91,7 +97,7 @@ def _cargo_source_impl(ctx):
     if ctx["attr"].get("directory") != None:
         return _cargo_directory_source_impl(ctx, output)
     if ctx["attr"].get("revision"):
-        git_acquire(url = ctx["attr"]["url"], revision = ctx["attr"]["revision"], destination = output, submodules = "recursive")
+        git_acquire(url = ctx["attr"]["url"], revision = ctx["attr"]["revision"], destination = output, submodules = ctx["attr"].get("submodules", "recursive"))
     else:
         download(urls = ctx["attr"].get("cache_urls", []) + [ctx["attr"]["url"]], destination = output, integrity = {"sha256": ctx["attr"]["checksum"]}, extract = "tar.gz", strip_components = 1, memory_bytes = _CARGO_ARCHIVE_DOWNLOAD_MEMORY)
     if ctx["attr"].get("_materialize_before_dependent_analysis", False):
@@ -109,7 +115,7 @@ cargo_registry_metadata = target_kind(
 
 cargo_source = target_kind(
     docs = "One Cargo source acquired by its native archive checksum or exact Git commit.",
-    attrs = [attr("url", "string", required = True, configurable = False), attr("checksum", "string", required = True, configurable = False), attr("directory", "string", docs = "Workspace-relative selected package directory to snapshot for deferred checksum validation.", configurable = False), attr("revision", "string", docs = "Exact Git commit instead of an archive checksum, including recursively pinned Git submodules.", configurable = False), attr("cache_urls", "list<string>", default = "[]", configurable = False), attr("_materialize_before_dependent_analysis", "bool", default = "false", configurable = False)],
+    attrs = [attr("url", "string", required = True, configurable = False), attr("checksum", "string", required = True, configurable = False), attr("directory", "string", docs = "Workspace-relative selected package directory to snapshot for deferred checksum validation.", configurable = False), attr("revision", "string", docs = "Exact Git commit instead of an archive checksum, including recursively pinned Git submodules.", configurable = False), attr("submodules", "string", default = "recursive", docs = "Submodule policy for Git acquisition: recursive, omit, or reject.", configurable = False), attr("cache_urls", "list<string>", default = "[]", configurable = False), attr("_materialize_before_dependent_analysis", "bool", default = "false", configurable = False)],
     providers = ["cargo_source"],
     capabilities = [capability("build", [])],
     examples = [example("cargo-registry-package", name = "Cargo registry package graph", use_when = "Acquire a checksum-pinned crate as an explicit compiler input.")],
@@ -117,10 +123,14 @@ cargo_source = target_kind(
 )
 
 def _cargo_graph_definitions_impl(ctx):
+    plan = ctx["attr"].get("plan") or ""
+    if plan:
+        write_path(declare_output("plan.json"), plan)
     return {}
 
 cargo_graph_definitions = target_kind(
     docs = "Cargo graph definition completion, without compiling declared packages.",
+    attrs = [attr("plan", "string", default = "", configurable = False)],
     providers = ["cargo_graph_definitions"],
     capabilities = [capability("build", [])],
     examples = [example("cargo-registry-package", name = "Cargo registry package graph", use_when = "Retain definition completion separately from crate compilation.")],
@@ -203,8 +213,15 @@ def _cargo_graph_round(args):
     request = answer["request"]
     source = request["source"]
     if source.startswith("git+"):
-        key = _json_encode([source, "git"])
-        requests = {key: dict(request, git = True, key = key)}
+        requests = {}
+        for item in answer["requests"]:
+            if item["source"].startswith("git+"):
+                key = _json_encode([item["source"], "git"])
+                if key not in seen and key not in requests:
+                    requests[key] = dict(item, git = True, key = key)
+        if not requests:
+            key = _json_encode([source, "git"])
+            requests = {key: dict(request, git = True, key = key)}
     else:
         requests = {}
         for name in [""] + [item["name"] for item in answer["requests"]]:
@@ -220,10 +237,12 @@ def _cargo_graph_round(args):
                 pinned_source, pinned_name = json_decode(key)
                 if pinned_source == source:
                     ahead[key] = {"source": source, "name": pinned_name}
-        if len(seen) + len(requests) + len(ahead) <= 512:
+        if len(seen) + len(requests) + len(ahead) <= 4096:
             requests.update(ahead)
-    if len(seen) + len(requests) > 512:
-        fail("Cargo registry discovery exceeds 512 metadata observations")
+    if len(seen) + len(requests) > 4096:
+        fail("Cargo registry discovery exceeds 4096 metadata observations")
+    if requests and all([requests[key].get("git", False) for key in requests]):
+        return _cargo_git_batch_round(args, [(requests[key], requests[key]["source"]) for key in sorted(requests)])
     for key in sorted(requests):
         request = requests[key]
         repository = request["source"] if request.get("git", False) else _cargo_graph_registry(original, request["source"])
@@ -257,8 +276,18 @@ def _cargo_graph_round(args):
     if args["round"] == 0 and args.get("pinned") != None and args.get("publication") == None:
         next_args["source_sets"] = {consumer["name"]: {"build": _cargo_graph_name(original, ["sources", consumer["name"], "build"]), "test": _cargo_graph_name(original, ["sources", consumer["name"]])} for consumer in args["consumers"]}
         deferred.append(_cargo_locked_sources_request(next_args, read))
-    deferred.append(defer_graph(key = _cargo_graph_name(original, ["metadata", args["round"]]), after = sorted(read), read = read, implementation = "cargo_graph_metadata", promises = args["promises"], build_deps = _cargo_graph_committed(next_args), args = next_args))
+    deferred.append(_cargo_graph_metadata_defer(original, next_args, pending, sorted(read), args["round"]))
     return {"targets": targets, "deferred": deferred}
+
+_CARGO_METADATA_READ_BATCH = 250
+
+def _cargo_graph_metadata_defer(original, args, pending, all_after, round_label):
+    batch = pending[:_CARGO_METADATA_READ_BATCH]
+    rest = pending[_CARGO_METADATA_READ_BATCH:]
+    read = {"./" + request["producer"]: (["body", "response.json", "cached-index"] if "uncached" in request else ["body", "response.json"]) for request in batch}
+    after = all_after if all_after != None else sorted(read)
+    next_args = dict(args, pending = batch, pending_rest = rest)
+    return defer_graph(key = _cargo_graph_name(original, ["metadata", round_label]), after = after, read = read, implementation = "cargo_graph_metadata", promises = args["promises"], build_deps = _cargo_graph_committed(next_args), args = _cargo_pack_args(next_args))
 
 # Each promised target of a workspace package demands the locked sources of
 # its scope, so those sources are acquired while selection is still being
@@ -291,7 +320,7 @@ def _cargo_graph_source_target(ctx, registry, package):
     return {"name": _cargo_graph_name(ctx, ["source", list(_cargo_solver_identity(package)), package["checksum"]]), "kind": "cargo_source", "attrs": attrs}
 
 def cargo_graph_metadata(ctx):
-    args = ctx["args"]
+    args = _cargo_unpack_args(ctx["args"])
     pinned = args.get("pinned")
     for request in args["pending"]:
         text = _cargo_registry_body(ctx, request["producer"])
@@ -305,11 +334,16 @@ def cargo_graph_metadata(ctx):
         else:
             args["registries"][request["source"]] = json_decode(text)
     args["observed"] = args.get("observed", []) + args["pending"]
+    if args.get("pending_rest"):
+        next_round = args["round"] + 1
+        return {"targets": [], "deferred": [_cargo_graph_metadata_defer(args["ctx"], dict(args, round = next_round), args["pending_rest"], None, next_round)]}
     return _cargo_graph_round(args)
 
 def _cargo_graph_solve(args, packages, metadata_available = None):
     # Registry observation already validates requirements, even for versions never tried by the solver.
-    return _cargo_resolve_manifest_graph(packages, args["roots"], locked = args["locked"], resolver = args["resolver"], host = args["host"], target = args["target"], dev_units = True, incompatible_rust_versions = args["rust_policy"], rustc_version = args["rustc_version"], max_work = 4000000, metadata_available = metadata_available, validated_registry = True)
+    work = max(4000000, len(packages) * 32000)
+    steps = max(10000, len(packages) * 16)
+    return _cargo_resolve_manifest_graph(packages, args["roots"], locked = args["locked"], resolver = args["resolver"], host = args["host"], target = args["target"], dev_units = True, incompatible_rust_versions = args["rust_policy"], rustc_version = args["rustc_version"], max_work = work, max_steps = steps, metadata_available = metadata_available, validated_registry = True, git_patches = args.get("git_patches", []))
 
 # Re-activates compile contexts over an already-settled version selection once
 # archive manifests reveal `proc_macro` targets, without repeating version selection.
@@ -317,7 +351,7 @@ def _cargo_graph_contexts(args, packages, include_dev = True):
     selection = args.get("selection")
     if selection == None:
         return _cargo_graph_solve(args, packages)
-    budget = [4000000]
+    budget = [max(4000000, len(packages) * 32000)]
     prepared = _cargo_selection_packages(packages, budget)
     if prepared == None:
         fail("Cargo manifest adaptation exhausted its work budget")
@@ -358,11 +392,11 @@ def _cargo_graph_widen(args):
             pending.append(dict(request, producer = name))
         else:
             pending.append(request)
-    next_args = dict(args, pinned = None, registry_packages = [], observed = [], pending = pending, round = args["round"] + 1)
+    next_args = dict(args, pinned = None, registry_packages = [], observed = [], pending = pending, pending_rest = [], round = args["round"] + 1)
     if not observed:
         return _cargo_graph_round(next_args)
-    read = {"./" + request["producer"]: ["body", "response.json"] for request in pending}
-    return {"targets": targets, "deferred": [defer_graph(key = _cargo_graph_name(args["ctx"], ["metadata", args["round"]]), after = sorted(read), read = read, implementation = "cargo_graph_metadata", promises = args["promises"], build_deps = _cargo_graph_committed(args), args = next_args)]}
+    all_after = sorted(["./" + request["producer"] for request in pending])
+    return {"targets": targets, "deferred": [_cargo_graph_metadata_defer(args["ctx"], next_args, pending, all_after, args["round"])]}
 
 # `cargo build` resolves a package's libraries and binaries without its
 # development dependencies, so its definitions read only the archives of
@@ -415,15 +449,13 @@ def _cargo_graph_scoped_promises(consumer, package, host_units, variants, split_
                 test[name] = kind
     return {"build": build, "test": test}
 
-def _cargo_graph_consumer_lowering(args, answer):
+def _cargo_graph_consumer_lowering(args, answer, plan_targets = None):
     selection = answer["selection"]["packages"]
     selection_by_id = {_cargo_solver_identity(package): package for package in selection}
     packages_by_id = {_cargo_solver_identity(package): package for package in args["packages"]}
     acquisitions_by_id = {tuple(item["identity"]): item for item in args["acquisitions"]}
     prepared = {_cargo_solver_identity(package): package for package in answer["packages"]}
-    budget = [4000000]
-    edges, parents = _cargo_graph_scope_edges(selection, prepared, [tuple(consumer["identity"]) for consumer in args["consumers"]], budget)
-    consumers = []
+    budget = [max(4000000, len(args["packages"]) * 32000)]
     selected_units = {(tuple(unit["package"]), unit["context"]): unit for unit in answer["units"]}
     built_units = {(tuple(unit["package"]), unit["context"]): unit for unit in answer["build_units"]}
     host_units = {"test": selected_units, "build": built_units}
@@ -433,13 +465,6 @@ def _cargo_graph_consumer_lowering(args, answer):
     active_ids = {tuple(unit["package"]): True for unit in answer["units"]}
     active_external = [packages_by_id[identity] for identity in sorted(active_ids) if identity in packages_by_id and not packages_by_id[identity].get("workspace_member", False)]
     duplicate_counts = {key: count for key, count in _cargo_duplicate_counts(active_external, {}).items() if count > 1}
-    for consumer in args["consumers"]:
-        identity = tuple(consumer["identity"])
-        package = packages_by_id[identity]
-        scoped = _cargo_graph_scoped_promises(consumer, package, host_units, variants, args["split_host"], dev_variants)
-        for scope in ["build", "test"]:
-            if scoped[scope]:
-                consumers.append(dict(consumer, promises = scoped[scope], scope = scope))
     boundaries = {}
     for unit in answer["build_units"]:
         identity = tuple(unit["package"])
@@ -448,11 +473,9 @@ def _cargo_graph_consumer_lowering(args, answer):
         context = unit["context"]
         ready = _cargo_graph_name(args["ctx"], ["compile", list(identity)] + ([context] if context != "target" else []))
         boundaries[(identity, context, "build")] = "./" + ready
-        consumers.append({"identity": list(identity), "name": "", "promises": {ready: "cargo_compile_unit"}, "ready": ready, "unit_context": context, "scope": "build"})
     scoped_units = {"test": selected_units, "build": built_units}
     all_sources = _rust_attr(args["ctx"], "build_script_sources", {})
-    parts = []
-    completed = []
+    read_paths_by_id = {tuple(item["identity"]): [((item["git_subdir"] + "/Cargo.toml") if item.get("git_subdir") else "Cargo.toml")] + ([".cargo-checksum.json"] if prepared[tuple(item["identity"])].get("_graph_directory") else []) for item in args["acquisitions"]}
 
     def unit_demands(identity, context, scope, allow_build, allow_dev, self_ready = None):
         unit = scoped_units[scope].get((identity, context))
@@ -474,6 +497,30 @@ def _cargo_graph_consumer_lowering(args, answer):
                 refs.append(boundary)
         return sorted(_unique(refs))
 
+    if not args["split_host"] and not all_sources and plan_targets != None:
+        return _cargo_graph_fast_lowering(args, answer, plan_targets, packages_by_id, acquisitions_by_id, prepared, selected_units, built_units, host_units, variants, dev_variants, committed, duplicate_counts, boundaries, read_paths_by_id, unit_demands)
+    edges, parents = _cargo_graph_scope_edges(selection, prepared, [tuple(consumer["identity"]) for consumer in args["consumers"]], budget)
+    consumers = []
+    for consumer in args["consumers"]:
+        identity = tuple(consumer["identity"])
+        package = packages_by_id[identity]
+        scoped = _cargo_graph_scoped_promises(consumer, package, host_units, variants, args["split_host"], dev_variants)
+        for scope in ["build", "test"]:
+            if scoped[scope]:
+                consumers.append(dict(consumer, promises = scoped[scope], scope = scope))
+    for unit in answer["build_units"]:
+        identity = tuple(unit["package"])
+        if identity[2].startswith("path+"):
+            continue
+        context = unit["context"]
+        ready = boundaries[(identity, context, "build")].removeprefix("./")
+        consumers.append({"identity": list(identity), "name": "", "promises": {ready: "cargo_compile_unit"}, "ready": ready, "unit_context": context, "scope": "build"})
+    plan_name = _cargo_graph_name(args["ctx"], ["plan", args["definitions"]]) if plan_targets != None else None
+    pkg_index = {_cargo_solver_identity(package): index for index, package in enumerate(args["packages"])} if plan_name != None else None
+    acq_index = {tuple(item["identity"]): index for index, item in enumerate(args["acquisitions"])} if plan_name != None else None
+    parts = []
+    completed = []
+
     for consumer in consumers:
         scope = consumer["scope"]
         identity = tuple(consumer["identity"])
@@ -483,8 +530,17 @@ def _cargo_graph_consumer_lowering(args, answer):
         if all_sources:
             acquisitions = args["acquisitions"]
         else:
-            acquisitions = [acquisitions_by_id[req] for req in sorted(required) if req in acquisitions_by_id]
-        read = {"./" + item["producer"]: ["Cargo.toml"] + ([".cargo-checksum.json"] if prepared[tuple(item["identity"])].get("_graph_directory") else []) for item in acquisitions}
+            acquisitions = [acquisitions_by_id[req] for req in sorted(required) if req in acquisitions_by_id and (acquisitions_by_id[req].get("git_subdir") == None or req in descendants)]
+        read = {}
+        for item in acquisitions:
+            producer_ref = "./" + item["producer"]
+            item_paths = read_paths_by_id[tuple(item["identity"])]
+            if producer_ref in read:
+                read[producer_ref] = sorted(_unique(read[producer_ref] + item_paths))
+            else:
+                read[producer_ref] = item_paths
+        if plan_name != None:
+            read["./" + plan_name] = ["plan.json"]
         source = identity[2]
         if source.startswith("path+"):
             source = "path+" + _cargo_workspace_relative_root(args["ctx"], source.removeprefix("path+"))
@@ -514,7 +570,8 @@ def _cargo_graph_consumer_lowering(args, answer):
                 all_refs = refs + committed.get(name, [])
                 if all_refs:
                     build_deps[name] = all_refs
-        parts.append({"read": read, "promises": promises, "build_deps": build_deps, "record": {"emit": [list(identity) for identity in sorted(descendants)], "consumer": consumer["name"], "scope": scope, "gate": gate, "ready": consumer.get("ready"), "unit_identity": consumer["identity"], "unit_context": unit_context, "demands": demands_by_name, "acquisitions": acquisitions, "required": required, "promises": consumer["promises"]}})
+        emit_list = [pkg_index[item_id] for item_id in sorted(descendants) if item_id in pkg_index] if plan_name != None else [list(item_id) for item_id in sorted(descendants)]
+        parts.append({"read": read, "promises": promises, "build_deps": build_deps, "record": {"emit": emit_list, "consumer": consumer["name"], "scope": scope, "gate": gate, "ready": consumer.get("ready"), "unit_identity": consumer["identity"], "unit_context": unit_context, "demands": demands_by_name, "acquisitions": acquisitions, "required": required, "promises": consumer["promises"]}})
     # Each part waits only on the archives its own slice reads. Parts that wait
     # on the same archives share one lowering, which solves the graph once and
     # emits each of their slices.
@@ -531,8 +588,10 @@ def _cargo_graph_consumer_lowering(args, answer):
     build_definitions = args["definitions"] if len(settled) == len(parts) else _cargo_graph_name(args["ctx"], ["definitions", "build"])
 
     raw_files = args["ctx"].get("files") or {}
-    manifest_text = raw_files.get(_rust_attr(args["ctx"], "manifest", "Cargo.toml"))
-    manifest_profile = (toml_decode(manifest_text).get("profile") or {}) if manifest_text != None else {}
+    manifest_profile = args["ctx"].get("_cargo_manifest_profile")
+    if manifest_profile == None:
+        manifest_text = raw_files.get(_rust_attr(args["ctx"], "manifest", "Cargo.toml"))
+        manifest_profile = (toml_decode(manifest_text).get("profile") or {}) if manifest_text != None else {}
     config_files = {path: raw_files[path] for path in _CARGO_CONFIG_PATHS if path in raw_files}
     lowering_ctx = {key: value for key, value in args["ctx"].items() if key not in ("files", "_cargo_cache_root")}
     lowering_ctx["files"] = config_files
@@ -549,10 +608,55 @@ def _cargo_graph_consumer_lowering(args, answer):
         "default_members": [],
     } if local != None else None
 
+    if plan_name != None:
+        plan_selection = [selection_by_id.get(_cargo_solver_identity(package)) for package in args["packages"]]
+        plan_data = {
+            "ctx": lowering_ctx,
+            "local": lowering_local,
+            "external_local": external_local,
+            "packages": args["packages"],
+            "selection": plan_selection,
+            "roots": args.get("roots") or [],
+            "resolver": args.get("resolver"),
+            "host": args.get("host"),
+            "target": args.get("target"),
+            "split_host": args["split_host"],
+            "definitions": args["definitions"],
+            "build_definitions": build_definitions,
+            "duplicate_counts": duplicate_counts,
+            "dev_variants": [list(item_id) for item_id in sorted(dev_variants)],
+            "acquisitions": args["acquisitions"],
+            "all_sources": bool(all_sources),
+        }
+        plan_targets.append({"name": plan_name, "kind": "cargo_graph_definitions", "attrs": {"plan": _json_encode(plan_data)}})
+
     def lowering_args(records):
         needs_test = any([record["scope"] != "build" for record in records])
-        acquisitions = {item["producer"]: item for record in records for item in record["acquisitions"]}
         group_committed = {target_name: committed[target_name] for record in records for target_name in record["promises"] if target_name in committed}
+        if plan_name != None:
+            if all_sources:
+                req_indices = None
+                acq_indices = None
+            else:
+                group_required = {}
+                for record in records:
+                    for req in record["required"]:
+                        if req in pkg_index:
+                            group_required[pkg_index[req]] = True
+                req_indices = sorted(group_required)
+                group_acqs = {}
+                for record in records:
+                    for item in record["acquisitions"]:
+                        group_acqs[acq_index[tuple(item["identity"])]] = True
+                acq_indices = sorted(group_acqs)
+            return _cargo_pack_args({
+                "plan_producer": plan_name,
+                "required": req_indices,
+                "acquisitions": acq_indices,
+                "committed": group_committed,
+                "lowerings": [{field: value for field, value in record.items() if field not in ("acquisitions", "required", "promises")} for record in records],
+            })
+        acquisitions = {item["producer"]: item for record in records for item in record["acquisitions"]}
         if all_sources:
             group_packages = args["packages"]
             group_selection = answer["selection"]
@@ -575,7 +679,7 @@ def _cargo_graph_consumer_lowering(args, answer):
             group_dev_variants = [list(identity) for identity in sorted(dev_variants) if identity in group_required] if needs_test else []
             has_members = any([pkg.get("workspace_member", False) for pkg in group_packages])
             slice_local = lowering_local if has_members else external_local
-        return {
+        return _cargo_pack_args({
             "ctx": lowering_ctx,
             "local": slice_local,
             "packages": group_packages,
@@ -593,15 +697,886 @@ def _cargo_graph_consumer_lowering(args, answer):
             "dev_variants": group_dev_variants,
             "acquisitions": [acquisitions[producer] for producer in sorted(acquisitions)],
             "lowerings": [{field: value for field, value in record.items() if field not in ("acquisitions", "required", "promises")} for record in records],
-        }
+        })
 
     deferred = _defer_graph_parts(parts, "cargo_graph_lower", name, lowering_args)
     joins = {args["definitions"]: completed}
-    if build_definitions != args["definitions"]:
-        joins[build_definitions] = settled
     for join, gates in sorted(joins.items()):
         deferred.append(defer_graph(key = join, after = sorted(["./" + gate for gate in gates]), implementation = "cargo_graph_definitions_complete", promises = {join: "cargo_graph_definitions"}, args = {"definitions": join}))
     return deferred
+
+def _cargo_fast_encode_source(source):
+    return "r" if source == _CARGO_CRATES_IO_SOURCES[0] else source
+
+def _cargo_fast_decode_source(source):
+    return _CARGO_CRATES_IO_SOURCES[0] if source == "r" else source
+
+def _cargo_fast_encode_node(package, unit, dep_index, host_only):
+    edges = {}
+    for edge in unit["dependencies"]:
+        dependency = package["dependencies"][edge["slot"]]
+        child = tuple(edge["package"])
+        idx = dep_index.get(child)
+        if idx == None:
+            continue
+        rename = (dependency.get("rename") or "").replace("-", "_")
+        kind = dependency.get("cargo_kind")
+        bit = 2 if kind == "build" else (4 if kind == "dev" else 1)
+        edges[(idx, rename)] = edges.get((idx, rename), 0) | bit
+    return [
+        unit["features"],
+        1 if host_only else 0,
+        [[idx, rename, bits] for (idx, rename), bits in sorted(edges.items())],
+    ]
+
+def _cargo_fast_decode_node(pkg_id, encoded, dep_ids):
+    deps = []
+    for edge in encoded[2]:
+        idx, rename, bits = edge[0], edge[1], edge[2]
+        kinds = []
+        if bits & 1:
+            kinds.append({"kind": None, "target": None})
+        if bits & 2:
+            kinds.append({"kind": "build", "target": None})
+        if bits & 4:
+            kinds.append({"kind": "dev", "target": None})
+        deps.append({"name": rename, "pkg": pkg_id if idx < 0 else dep_ids[idx], "dep_kinds": kinds})
+    return {
+        "id": pkg_id,
+        "features": encoded[0],
+        "_graph_host_only": bool(encoded[1]),
+        "deps": deps,
+    }
+
+_CARGO_FAST_BATCH_MIN_EXT = 64
+
+def _cargo_fast_reachability_groups(ext_ids, scope, scoped_units, prepared, members_by_id):
+    if len(ext_ids) < _CARGO_FAST_BATCH_MIN_EXT:
+        return [[identity] for identity in sorted(ext_ids)]
+    member_list = sorted(members_by_id)
+    n_words = (len(member_list) + 29) // 30
+    if n_words < 1:
+        n_words = 1
+    adj = {}
+    indeg = {}
+    nodes = {}
+    for (identity, _), unit in scoped_units.items():
+        nodes[identity] = True
+        edges = adj.get(identity)
+        if edges == None:
+            edges = {}
+            adj[identity] = edges
+        prep = prepared[identity]
+        for edge in unit.get("dependencies", []):
+            if scope == "build" and prep["dependencies"][edge["slot"]].get("cargo_kind") == "dev":
+                continue
+            child = tuple(edge["package"])
+            if child != identity:
+                nodes[child] = True
+                edges[child] = True
+    for node in nodes:
+        indeg[node] = 0
+    for parent, children in adj.items():
+        for child in children:
+            indeg[child] = indeg.get(child, 0) + 1
+    masks = {node: [0] * n_words for node in nodes}
+    for idx, member in enumerate(member_list):
+        if member in masks:
+            masks[member][idx // 30] |= 1 << (idx % 30)
+    queue = [node for node in sorted(nodes) if indeg[node] == 0]
+    order = []
+    head = 0
+    for _ in range(len(nodes)):
+        if head >= len(queue):
+            break
+        cur = queue[head]
+        head += 1
+        order.append(cur)
+        cur_mask = masks[cur]
+        for child in adj.get(cur, {}):
+            child_mask = masks[child]
+            for w in range(n_words):
+                child_mask[w] |= cur_mask[w]
+            indeg[child] -= 1
+            if indeg[child] == 0:
+                queue.append(child)
+    if len(order) < len(nodes):
+        remaining = [node for node in sorted(nodes) if indeg[node] > 0]
+        for _ in range(len(remaining)):
+            changed = False
+            for cur in remaining:
+                cur_mask = masks[cur]
+                for child in adj.get(cur, {}):
+                    child_mask = masks[child]
+                    for w in range(n_words):
+                        merged = child_mask[w] | cur_mask[w]
+                        if merged != child_mask[w]:
+                            child_mask[w] = merged
+                            changed = True
+            if not changed:
+                break
+    ext_indeg = {node: 0 for node in ext_ids}
+    for parent in ext_ids:
+        for child in adj.get(parent, {}):
+            if child in ext_indeg:
+                ext_indeg[child] += 1
+    ext_queue = [node for node in sorted(ext_ids) if ext_indeg[node] == 0]
+    ext_order = []
+    ext_head = 0
+    for _ in range(len(ext_ids)):
+        if ext_head >= len(ext_queue):
+            break
+        cur = ext_queue[ext_head]
+        ext_head += 1
+        ext_order.append(cur)
+        for child in adj.get(cur, {}):
+            if child in ext_indeg:
+                ext_indeg[child] -= 1
+                if ext_indeg[child] == 0:
+                    ext_queue.append(child)
+    topo_pos = {node: len(ext_order) - 1 - idx for idx, node in enumerate(ext_order)}
+    by_mask = {}
+    for identity in sorted(ext_ids):
+        key = tuple(masks.get(identity, [0] * n_words))
+        by_mask.setdefault(key, []).append(identity)
+    groups = []
+    for members_in_group in by_mask.values():
+        groups.append(sorted(members_in_group, key = lambda item: (topo_pos.get(item, 0), item)))
+    return sorted(groups, key = lambda group: group[0])
+
+def _cargo_graph_fast_lowering(args, answer, plan_targets, packages_by_id, acquisitions_by_id, prepared, selected_units, built_units, host_units, variants, dev_variants, committed, duplicate_counts, boundaries, read_paths_by_id, unit_demands):
+    original_ctx = args["ctx"]
+    raw_files = original_ctx.get("files") or {}
+    manifest_profile = original_ctx.get("_cargo_manifest_profile")
+    if manifest_profile == None:
+        manifest_text = raw_files.get(_rust_attr(original_ctx, "manifest", "Cargo.toml"))
+        manifest_profile = (toml_decode(manifest_text).get("profile") or {}) if manifest_text != None else {}
+    config_files = {path: raw_files[path] for path in _CARGO_CONFIG_PATHS if path in raw_files}
+    lowering_ctx = {key: value for key, value in original_ctx.items() if key not in ("files", "_cargo_cache_root")}
+    lowering_ctx["files"] = config_files
+    lowering_ctx["_cargo_manifest_profile"] = manifest_profile
+    local = args.get("local")
+    lowering_local = {
+        "root": local["root"],
+        "manifest_inputs": local["manifest_inputs"],
+        "default_members": local["default_members"],
+    } if local != None else None
+    external_local = {
+        "root": local["root"],
+        "manifest_inputs": [],
+        "default_members": [],
+    } if local != None else None
+
+    members_by_id = {_cargo_solver_identity(package): package for package in args["packages"] if package.get("workspace_member", False)}
+
+    def gate_source(identity):
+        source = identity[2]
+        if source.startswith("path+"):
+            source = "path+" + _cargo_workspace_relative_root(original_ctx, source.removeprefix("path+"))
+        return source
+
+    built_ext_ids = {}
+    for identity, _ in built_units:
+        if identity not in members_by_id:
+            built_ext_ids[identity] = True
+    test_ext_ids = {}
+    for identity, _ in selected_units:
+        if identity not in members_by_id and (identity not in built_ext_ids or identity in dev_variants):
+            test_ext_ids[identity] = True
+
+    has_test_only_archives = any([identity not in built_ext_ids and identity in acquisitions_by_id for identity in test_ext_ids])
+    build_definitions = args["definitions"] if not has_test_only_archives else _cargo_graph_name(original_ctx, ["definitions", "build"])
+
+    plan_name = _cargo_graph_name(original_ctx, ["plan", args["definitions"]])
+    plan_ref = "./" + plan_name
+    pkg_id_list = sorted(packages_by_id)
+    pkg_table_index = {identity: idx for idx, identity in enumerate(pkg_id_list)}
+
+    built_batches = _cargo_fast_reachability_groups(built_ext_ids, "build", built_units, prepared, members_by_id)
+    test_batches = _cargo_fast_reachability_groups(test_ext_ids, "test", selected_units, prepared, members_by_id)
+    ext_build_gate = {}
+    batch_ready_by_gate = {}
+    fast_boundaries = {}
+    for batch in built_batches:
+        first = batch[0]
+        g = _cargo_graph_name(original_ctx, ["lower", [first[0], first[1], gate_source(first)]]) if len(batch) == 1 else _cargo_graph_name(original_ctx, ["batch", "build", [first[0], first[1], gate_source(first)], len(batch)])
+        b_ready = _cargo_graph_name(original_ctx, ["compile-batch", [first[0], first[1], gate_source(first)], len(batch)]) if len(batch) > 1 else None
+        if b_ready != None:
+            batch_ready_by_gate[g] = b_ready
+        for identity in batch:
+            ext_build_gate[identity] = g
+            for context in ["target", "host"]:
+                if (identity, context) in built_units:
+                    if b_ready != None:
+                        fast_boundaries[(identity, context, "build")] = "./" + b_ready
+                    elif (identity, context, "build") in boundaries:
+                        fast_boundaries[(identity, context, "build")] = boundaries[(identity, context, "build")]
+    ext_test_gate = {}
+    for batch in test_batches:
+        first = batch[0]
+        g = _cargo_graph_name(original_ctx, ["lower", [first[0], first[1], gate_source(first)], "test"]) if len(batch) == 1 else _cargo_graph_name(original_ctx, ["batch", "test", [first[0], first[1], gate_source(first)], len(batch)])
+        for identity in batch:
+            ext_test_gate[identity] = g
+
+    boundary_names = sorted(_unique([ref.removeprefix("./") for ref in fast_boundaries.values()]))
+    boundary_code = {"./" + name: idx for idx, name in enumerate(boundary_names)}
+    scoped_units = {"test": selected_units, "build": built_units}
+
+    def fast_unit_demands(identity, context, scope, allow_build, allow_dev, self_ready = None):
+        unit = scoped_units[scope].get((identity, context))
+        if unit == None:
+            return []
+        refs = []
+        for edge in unit.get("dependencies", []):
+            dependency = prepared[identity]["dependencies"][edge["slot"]]
+            kind = dependency.get("cargo_kind")
+            if kind == "build" and not allow_build:
+                continue
+            if kind == "dev" and not allow_dev:
+                continue
+            child = tuple(edge["package"])
+            boundary = fast_boundaries.get((child, edge["context"], scope))
+            if boundary == None and scope == "test" and child not in dev_variants:
+                boundary = fast_boundaries.get((child, edge["context"], "build"))
+            if boundary != None and boundary != self_ready:
+                refs.append(boundary)
+        return sorted(_unique(refs))
+
+    pkg_table = []
+    member_packages = {}
+    for idx, identity in enumerate(pkg_id_list):
+        pkg = packages_by_id[identity]
+        is_member = identity in members_by_id
+        entry = [pkg["name"], pkg["version"], _cargo_fast_encode_source(identity[2]), pkg.get("links")]
+        if is_member:
+            lib_target = _cargo_workspace_library_target(pkg)
+            entry.append([lib_target.get("name", pkg["name"]) if lib_target != None else None, pkg["manifest_path"]])
+            member_packages[str(idx)] = {key: value for key, value in pkg.items() if key not in ("dependencies", "features")}
+        pkg_table.append(entry)
+    plan_data = {
+        "ctx": lowering_ctx,
+        "local": lowering_local,
+        "external_local": external_local,
+        "definitions": args["definitions"],
+        "build_definitions": build_definitions,
+        "pkgs": pkg_table,
+        "members": member_packages,
+        "boundaries": boundary_names,
+    }
+    plan_targets.append({"name": plan_name, "kind": "cargo_graph_definitions", "attrs": {"plan": _json_encode(plan_data)}})
+
+    member_build_gate = {}
+    member_dev_gate = {}
+    member_test_gate = {}
+    consumer_scopes = []
+    for consumer in args["consumers"]:
+        identity = tuple(consumer["identity"])
+        package = packages_by_id[identity]
+        scoped = _cargo_graph_scoped_promises(consumer, package, host_units, variants, False, dev_variants)
+        build_promises = scoped["build"]
+        dev_promises = {}
+        test_promises = {}
+        for name, kind in scoped["test"].items():
+            if name.endswith("-dev") and kind != "rust_test":
+                dev_promises[name] = kind
+            else:
+                test_promises[name] = kind
+        if build_promises:
+            member_build_gate[identity] = _cargo_graph_name(original_ctx, ["lower", [identity[0], identity[1], gate_source(identity)], "build"])
+        if dev_promises:
+            member_dev_gate[identity] = _cargo_graph_name(original_ctx, ["lower", [identity[0], identity[1], gate_source(identity)], "dev"])
+        if test_promises:
+            member_test_gate[identity] = _cargo_graph_name(original_ctx, ["lower", [identity[0], identity[1], gate_source(identity)], "test"])
+        consumer_scopes.append((consumer, identity, package, build_promises, dev_promises, test_promises))
+
+    def dep_gate(child, scope):
+        if scope == "build":
+            return member_build_gate.get(child) or ext_build_gate.get(child)
+        if child in members_by_id:
+            return member_dev_gate.get(child) or member_build_gate.get(child)
+        return ext_test_gate.get(child) or ext_build_gate.get(child)
+
+    def encode_dep_stub(child, scope, used_in_host, pm_gate):
+        child_pkg = packages_by_id[child]
+        is_member = child in members_by_id
+        scoped = built_units if scope == "build" else selected_units
+        var_set = variants["build"] if scope == "build" else variants["test"]
+        share_host = not used_in_host or (child not in var_set)
+        member_host = is_member and (child in var_set) and (child, "host") in scoped and not child_pkg.get("proc_macro", False)
+        is_dev = scope != "build" and child in dev_variants
+        flags = (1 if is_member else 0) | (2 if child_pkg.get("proc_macro", False) else 0) | (4 if share_host else 0) | (8 if member_host else 0) | (16 if is_dev else 0)
+        entry = [pkg_table_index[child], flags]
+        if not is_member and pm_gate != None:
+            entry.append(pm_gate)
+        return entry, share_host, is_member, child_pkg.get("proc_macro", False)
+
+    def strip_package(identity, package, acquired):
+        if identity in members_by_id:
+            return pkg_table_index[identity]
+        if acquired:
+            out = [pkg_table_index[identity]]
+            if package.get("checksum") != None or package.get("_graph_directory") or package.get("_graph_git_subdir") != None:
+                out.append(package.get("checksum"))
+                if package.get("_graph_directory") or package.get("_graph_git_subdir") != None:
+                    out.append(1 if package.get("_graph_directory") else 0)
+                    if package.get("_graph_git_subdir") != None:
+                        out.append(package.get("_graph_git_subdir"))
+            return out
+        return {key: value for key, value in package.items() if key not in ("dependencies", "features")}
+
+    pending_defs = []
+    completed = []
+
+    def build_unit_spec(identity, scope, consumer_name, promises, gate, allow_dev, readies, demands_by_name, nested_members = []):
+        scoped = built_units if scope == "build" else selected_units
+        var_set = variants["build"] if scope == "build" else variants["test"]
+        package = packages_by_id[identity]
+        prep = prepared[identity]
+        target_u = scoped.get((identity, "target"))
+        host_u = scoped.get((identity, "host"))
+        primary_u = target_u or host_u
+        if primary_u == None:
+            return None
+        direct_deps = {}
+        host_used = {}
+        for u in ([target_u] if target_u != None else []) + ([host_u] if host_u != None else []):
+            for edge in u["dependencies"]:
+                kind = prep["dependencies"][edge["slot"]].get("cargo_kind")
+                if kind == "dev" and not allow_dev:
+                    continue
+                child = tuple(edge["package"])
+                if child == identity:
+                    continue
+                direct_deps[child] = True
+                if edge["context"] == "host" or kind == "build":
+                    host_used[child] = True
+        acq = acquisitions_by_id.get(identity)
+        needs_archive = acq != None and (acq.get("git_subdir") == None or not package.get("_graph_source_root"))
+        after = []
+        read = {}
+        if needs_archive:
+            prod_ref = "./" + acq["producer"]
+            after.append(prod_ref)
+            read[prod_ref] = read_paths_by_id[identity]
+        dep_list = sorted(direct_deps)
+        dep_index = {child: idx for idx, child in enumerate(dep_list)}
+        dep_index[identity] = -1
+        dep_stubs = []
+        for child in dep_list:
+            child_gate = dep_gate(child, "build" if scope == "build" else "test")
+            if child_gate != None and child_gate != gate:
+                after.append("./" + child_gate)
+            child_pkg = packages_by_id[child]
+            is_member = child in members_by_id
+            share_host = (child not in host_used) or (child not in var_set)
+            pm_gate = None
+            if not share_host and not is_member and not child_pkg.get("proc_macro", False) and child_gate != None and child_gate != gate:
+                read["./" + child_gate] = ["plan.json"]
+                pm_gate = child_gate
+            stub, _, _, _ = encode_dep_stub(child, "build" if scope == "build" else "test", child in host_used, pm_gate)
+            dep_stubs.append(stub)
+        if scope == "test" and consumer_name:
+            if identity in member_build_gate:
+                after.append("./" + member_build_gate[identity])
+            if identity in member_dev_gate:
+                after.append("./" + member_dev_gate[identity])
+        publish_proc_macro = (not consumer_name) and ((identity in variants["build"]) or (identity in variants["test"])) and not package.get("proc_macro", False)
+        target_node = _cargo_fast_encode_node(prep, primary_u, dep_index, target_u == None)
+        host_node = _cargo_fast_encode_node(prep, host_u, dep_index, False) if host_u != None else None
+        if host_node == target_node:
+            host_node = None
+        needs_host = (identity in var_set) and (host_u != None) and (target_u != None) and not package.get("proc_macro", False)
+        local_dup = {}
+        for item_id in [identity] + dep_list:
+            crate_name = packages_by_id[item_id]["name"]
+            if crate_name in duplicate_counts:
+                local_dup[crate_name] = duplicate_counts[crate_name]
+        group_committed = {target_name: committed[target_name] for target_name in promises if target_name in committed}
+        payload = {
+            "k": strip_package(identity, package, needs_archive and (acq.get("git_subdir") == None)),
+            "tn": target_node,
+        }
+        if dep_stubs:
+            payload["ds"] = dep_stubs
+        if needs_archive:
+            payload["a"] = [acq["producer"], acq.get("git_subdir")] if acq.get("git_subdir") != None else [acq["producer"]]
+        elif acq != None or package.get("_graph_producer"):
+            payload["pr"] = acq["producer"] if acq != None else package.get("_graph_producer")
+        if nested_members:
+            payload["nm"] = nested_members
+        if host_node != None:
+            payload["hn"] = host_node
+        if needs_host:
+            payload["nh"] = 1
+        if local_dup:
+            payload["dc"] = local_dup
+        if scope != "build":
+            payload["sc"] = scope
+            if identity in dev_variants:
+                payload["sd"] = 1
+        if consumer_name:
+            payload["cn"] = consumer_name
+        if readies:
+            payload["rd"] = [[r["name"], r["context"]] for r in readies]
+        if demands_by_name:
+            payload["dm"] = {key: [boundary_code[ref] for ref in refs] for key, refs in demands_by_name.items()}
+        if group_committed:
+            payload["cm"] = group_committed
+        if consumer_name and promises:
+            payload["at"] = sorted(promises)
+        return (payload, after, read, publish_proc_macro)
+
+    def emit_unit_deferred(identity, scope, consumer_name, promises, gate, allow_dev, readies, demands_by_name, build_deps_map, nested_members = []):
+        spec = build_unit_spec(identity, scope, consumer_name, promises, gate, allow_dev, readies, demands_by_name, nested_members)
+        if spec == None:
+            return
+        payload, after, read, publish_proc_macro = spec
+        after = sorted(_unique([plan_ref] + after))
+        read[plan_ref] = ["plan.json"]
+        unit_promises = dict(promises)
+        unit_promises[gate] = "cargo_graph_definitions"
+        completed.append(gate)
+        payload["p"] = plan_name
+        payload["g"] = gate
+        if publish_proc_macro:
+            payload["pm"] = 1
+        pending_defs.append((gate, after, read, unit_promises, build_deps_map, payload))
+
+    def emit_batch_deferred(batch, scope, gate):
+        batch_promises = {}
+        batch_ready = batch_ready_by_gate.get(gate) if scope == "build" else None
+        if batch_ready != None:
+            batch_promises[batch_ready] = "cargo_compile_unit"
+        unit_payloads = []
+        all_after = [plan_ref]
+        all_read = {plan_ref: ["plan.json"]}
+        batch_demands = []
+        any_pm = False
+        for identity in batch:
+            if batch_ready != None:
+                for context in ["target", "host"]:
+                    if (identity, context) in built_units:
+                        batch_demands.extend(fast_unit_demands(identity, context, "build", True, False, "./" + batch_ready))
+            spec = build_unit_spec(identity, scope, "", {}, gate, False, [], {})
+            if spec == None:
+                continue
+            payload, after, read, publish_pm = spec
+            unit_payloads.append(payload)
+            all_after.extend(after)
+            for ref, paths in read.items():
+                if ref in all_read:
+                    all_read[ref] = sorted(_unique(all_read[ref] + paths))
+                else:
+                    all_read[ref] = paths
+            if publish_pm:
+                any_pm = True
+        if not unit_payloads:
+            return
+        batch_demands = sorted(_unique(batch_demands))
+        all_build_deps = {batch_ready: batch_demands} if (batch_ready != None and batch_demands) else {}
+        batch_promises[gate] = "cargo_graph_definitions"
+        completed.append(gate)
+        batch_payload = {"p": plan_name, "g": gate, "u": unit_payloads}
+        if batch_ready != None:
+            batch_payload["br"] = batch_ready
+            if batch_demands:
+                batch_payload["bd"] = [boundary_code[ref] for ref in batch_demands]
+        if any_pm:
+            batch_payload["pm"] = 1
+        pending_defs.append((gate, sorted(_unique(all_after)), all_read, batch_promises, all_build_deps, batch_payload))
+
+    for batch in built_batches:
+        gate = ext_build_gate[batch[0]]
+        if len(batch) == 1:
+            identity = batch[0]
+            promises = {}
+            readies = []
+            demands_by_name = {}
+            build_deps_map = {}
+            for context in ["target", "host"]:
+                if (identity, context) not in built_units:
+                    continue
+                ready = fast_boundaries[(identity, context, "build")].removeprefix("./")
+                promises[ready] = "cargo_compile_unit"
+                refs = fast_unit_demands(identity, context, "build", True, False, "./" + ready)
+                if refs:
+                    demands_by_name[ready] = refs
+                    build_deps_map[ready] = refs
+                readies.append({"name": ready, "context": context})
+            emit_unit_deferred(identity, "build", "", promises, gate, False, readies, demands_by_name, build_deps_map)
+        else:
+            emit_batch_deferred(batch, "build", gate)
+
+    for batch in test_batches:
+        gate = ext_test_gate[batch[0]]
+        if len(batch) == 1:
+            emit_unit_deferred(batch[0], "test", "", {}, gate, False, [], {}, {})
+        else:
+            emit_batch_deferred(batch, "test", gate)
+
+    member_dirs = {identity: _parent_dir(pkg["manifest_path"]) for identity, pkg in members_by_id.items()}
+    for consumer, identity, package, build_promises, dev_promises, test_promises in consumer_scopes:
+        my_dir = member_dirs[identity]
+        nested = [[members_by_id[other_id]["name"], members_by_id[other_id]["version"], members_by_id[other_id]["manifest_path"]] for other_id, other_dir in sorted(member_dirs.items()) if other_id != identity and _cargo_path_within(other_dir, my_dir)]
+        has_build_script = _cargo_build_script_target(prepared[identity]) != None
+        is_proc_macro = prepared[identity].get("proc_macro", False)
+        if build_promises:
+            gate = member_build_gate[identity]
+            target_demands = fast_unit_demands(identity, "host" if is_proc_macro else "target", "build", has_build_script, False)
+            host_demands = fast_unit_demands(identity, "host", "build", has_build_script, False)
+            demands_by_name = {}
+            build_deps_map = {}
+            for name in build_promises:
+                refs = host_demands if name.endswith("-host") else target_demands
+                if refs:
+                    demands_by_name[name] = refs
+                all_refs = refs + committed.get(name, [])
+                if all_refs:
+                    build_deps_map[name] = all_refs
+            emit_unit_deferred(identity, "build", consumer["name"], build_promises, gate, False, [], demands_by_name, build_deps_map, nested)
+        if dev_promises:
+            gate = member_dev_gate[identity]
+            target_demands = fast_unit_demands(identity, "host" if is_proc_macro else "target", "test", has_build_script, False)
+            host_demands = fast_unit_demands(identity, "host", "test", has_build_script, False)
+            demands_by_name = {}
+            build_deps_map = {}
+            for name in dev_promises:
+                refs = host_demands if name.endswith("-host-dev") else target_demands
+                if refs:
+                    demands_by_name[name] = refs
+                all_refs = refs + committed.get(name, [])
+                if all_refs:
+                    build_deps_map[name] = all_refs
+            emit_unit_deferred(identity, "dev", consumer["name"], dev_promises, gate, False, [], demands_by_name, build_deps_map, nested)
+        if test_promises:
+            gate = member_test_gate[identity]
+            target_demands = fast_unit_demands(identity, "host" if is_proc_macro else "target", "test", has_build_script, True)
+            demands_by_name = {}
+            build_deps_map = {}
+            for name in test_promises:
+                if target_demands:
+                    demands_by_name[name] = target_demands
+                all_refs = target_demands + committed.get(name, [])
+                if all_refs:
+                    build_deps_map[name] = all_refs
+            emit_unit_deferred(identity, "test", consumer["name"], test_promises, gate, True, [], demands_by_name, build_deps_map, nested)
+
+    gate_refs = ["./" + item[0] for item in pending_defs]
+    gate_idx = {ref: idx for idx, ref in enumerate(gate_refs)}
+    n_gates = len(gate_refs)
+    n_words = (n_gates + 29) // 30
+    gate_children = {}
+    gate_parents = {ref: [] for ref in gate_refs}
+    outdeg = {}
+    for gate, after, _, _, _, _ in pending_defs:
+        g_ref = "./" + gate
+        ch = [r for r in after if r in gate_idx and r != g_ref]
+        gate_children[g_ref] = ch
+        outdeg[g_ref] = len(ch)
+        for c in ch:
+            gate_parents[c].append(g_ref)
+    topo_q = [ref for ref in gate_refs if outdeg[ref] == 0]
+    topo_order = []
+    q_head = 0
+    for _ in range(n_gates):
+        if q_head >= len(topo_q):
+            break
+        cur = topo_q[q_head]
+        q_head += 1
+        topo_order.append(cur)
+        for p in gate_parents[cur]:
+            outdeg[p] -= 1
+            if outdeg[p] == 0:
+                topo_q.append(p)
+    topo_set = {ref: True for ref in topo_order}
+    gate_anc = {}
+    for ref in topo_order:
+        mask = [0] * n_words
+        for c in gate_children[ref]:
+            c_idx = gate_idx[c]
+            mask[c_idx // 30] |= 1 << (c_idx % 30)
+            c_mask = gate_anc[c]
+            for w in range(n_words):
+                mask[w] |= c_mask[w]
+        gate_anc[ref] = mask
+
+    deferred = []
+    referenced_gates = {}
+    for gate, after, read, promises, build_deps_map, payload in pending_defs:
+        g_ref = "./" + gate
+        if g_ref in topo_set:
+            gate_after = [r for r in after if r in topo_set]
+            reduced_after = []
+            for r in after:
+                if r not in topo_set or r in read:
+                    reduced_after.append(r)
+                    continue
+                r_idx = gate_idx[r]
+                w = r_idx // 30
+                bit = 1 << (r_idx % 30)
+                covered = False
+                for other in gate_after:
+                    if other != r and (gate_anc[other][w] & bit) != 0:
+                        covered = True
+                        break
+                if not covered:
+                    reduced_after.append(r)
+        else:
+            reduced_after = after
+        for r in reduced_after:
+            if r in gate_idx:
+                referenced_gates[r] = True
+        deferred.append(defer_graph(
+            key = gate,
+            after = reduced_after,
+            read = read,
+            implementation = "cargo_graph_lower_unit",
+            promises = promises,
+            build_deps = build_deps_map,
+            args = _cargo_pack_args(payload),
+        ))
+
+    def_after = sorted(["./" + gate for gate in completed if ("./" + gate) not in referenced_gates])
+    if not def_after:
+        def_after = sorted(["./" + gate for gate in completed])
+    deferred.append(defer_graph(key = args["definitions"], after = def_after, implementation = "cargo_graph_definitions_complete", promises = {args["definitions"]: "cargo_graph_definitions"}, args = {"definitions": args["definitions"]}))
+    return deferred
+
+def _cargo_lower_single_unit(ctx, plan, original, pkg_table, registries, args, gate_name, pm_gate_cache, local_pm):
+    raw_pkg = args["k"]
+    pkg_idx = None
+    if type(raw_pkg) == "int":
+        pkg_idx = raw_pkg
+        package = plan["members"][str(raw_pkg)]
+    elif type(raw_pkg) == "list":
+        pkg_idx = raw_pkg[0]
+        row = pkg_table[pkg_idx]
+        package = {
+            "name": row[0],
+            "version": row[1],
+            "source": _cargo_fast_decode_source(row[2]),
+        }
+        if len(raw_pkg) > 1 and raw_pkg[1] != None:
+            package["checksum"] = raw_pkg[1]
+        if len(raw_pkg) > 2 and raw_pkg[2]:
+            package["_graph_directory"] = True
+        if len(raw_pkg) > 3 and raw_pkg[3] != None:
+            package["_graph_git_subdir"] = raw_pkg[3]
+    else:
+        package = raw_pkg
+    acq = args.get("a")
+    producer = acq[0] if acq != None else args.get("pr")
+    if acq != None:
+        output = _cargo_graph_input(ctx, acq[0])
+        git_subdir = acq[1] if len(acq) > 1 else None
+        if git_subdir != None:
+            package = dict(package, _graph_source_root = output["output"] + ("/" + git_subdir if git_subdir else ""), _graph_producer = acq[0])
+        else:
+            if package.get("_graph_directory"):
+                _cargo_directory_validate(output, package)
+            document = toml_decode(output["files"]["Cargo.toml"])
+            root = _workspace_absolute(output["output"])
+            readmes = [name for name in _CARGO_DEFAULT_READMES if name in output["entries"] and host_file_exists(root + "/" + name)]
+            manifest = _cargo_manifest_package(document, root, registries = registries, files = readmes)
+            if manifest["name"] != package["name"] or manifest["version"] != package["version"]:
+                fail("Cargo archive manifest disagrees with its selected registry identity")
+            targets = _cargo_manifest_targets(manifest, document, output["entries"])
+            package = dict(manifest, source = package["source"], checksum = package.get("checksum"), targets = targets, proc_macro = any(["proc-macro" in target["kind"] for target in targets]), _graph_source_root = output["output"])
+    if pkg_idx != None and package.get("proc_macro", False):
+        local_pm[pkg_idx] = True
+    identity = _cargo_solver_identity(package)
+    pkg_id = _json_encode(list(identity))
+    is_member = bool(args.get("cn"))
+    needs_host = bool(args.get("nh"))
+    pkg_entry = dict(
+        package,
+        id = pkg_id,
+        source = None if package["source"].startswith("path+") else package["source"],
+        _graph_host_source_root = _cargo_package_root(package) if package["source"].startswith("path+") else "",
+        _graph_share_host = not needs_host,
+        _graph_member_host = is_member and needs_host and not package.get("proc_macro", False),
+    )
+    dep_stubs = []
+    dep_ids = []
+    dev_var_ids = {pkg_id: True} if args.get("sd") else {}
+    for entry in args.get("ds") or []:
+        dep_idx = entry[0]
+        row = pkg_table[dep_idx]
+        name, version, raw_src, links = row[0], row[1], row[2], row[3]
+        flags = entry[1]
+        src = _cargo_fast_decode_source(raw_src)
+        dep_id = _json_encode([name, version, src])
+        dep_ids.append(dep_id)
+        is_dep_member = bool(flags & 1)
+        is_dep_pm = bool(flags & 2)
+        share_host = bool(flags & 4)
+        member_host = bool(flags & 8)
+        if flags & 16:
+            dev_var_ids[dep_id] = True
+        if not is_dep_member:
+            if len(entry) > 2 and entry[2] != None:
+                g_ref = entry[2]
+                cached_pm = pm_gate_cache.get(g_ref)
+                if cached_pm == None:
+                    raw = _cargo_graph_input(ctx, g_ref)["files"]["plan.json"]
+                    if raw == "1":
+                        cached_pm = True
+                    elif raw == "0":
+                        cached_pm = False
+                    else:
+                        cached_pm = {item: True for item in json_decode(raw)}
+                    pm_gate_cache[g_ref] = cached_pm
+                if cached_pm == True or (type(cached_pm) == "dict" and cached_pm.get(dep_idx, False)):
+                    is_dep_pm = True
+                    share_host = True
+            elif local_pm.get(dep_idx, False):
+                is_dep_pm = True
+                share_host = True
+        stub = {
+            "id": dep_id,
+            "name": name,
+            "version": version,
+            "source": None if src.startswith("path+") else src,
+            "links": links,
+            "workspace_member": is_dep_member,
+            "proc_macro": is_dep_pm,
+            "_graph_share_host": share_host,
+            "_graph_member_host": member_host,
+        }
+        if is_dep_member:
+            extra = row[4]
+            stub["targets"] = [{"kind": ["proc-macro" if is_dep_pm else "lib"], "name": extra[0]}] if extra[0] != None else []
+            stub["manifest_path"] = extra[1]
+        dep_stubs.append(stub)
+    nested_members = []
+    for nm in args.get("nm") or []:
+        nm_id = _json_encode([nm[0], nm[1], "path+" + _parent_dir(nm[2])])
+        nested_members.append({"id": nm_id, "name": nm[0], "manifest_path": nm[2], "source": None, "targets": []})
+    all_pkgs = [pkg_entry] + dep_stubs + nested_members
+    members = ([pkg_id] if is_member else []) + [stub["id"] for stub in dep_stubs if stub.get("workspace_member", False)] + [m["id"] for m in nested_members]
+    if not members:
+        members = ["__none__"]
+    decoded_target = _cargo_fast_decode_node(pkg_id, args["tn"], dep_ids)
+    decoded_host = _cargo_fast_decode_node(pkg_id, args["hn"], dep_ids) if args.get("hn") != None else None
+    target_nodes = [decoded_target]
+    if package.get("proc_macro", False) and decoded_host != None:
+        merged_features = sorted(_unique((decoded_target.get("features") or []) + (decoded_host.get("features") or [])))
+        merged_deps = {}
+        for dep in (decoded_target.get("deps") or []) + (decoded_host.get("deps") or []):
+            key = (dep["name"], dep["pkg"])
+            merged_deps[key] = merged_deps.get(key, []) + dep["dep_kinds"]
+        host_nodes = [{
+            "id": pkg_id,
+            "features": merged_features,
+            "_graph_host_only": decoded_host.get("_graph_host_only", False),
+            "deps": [{"name": name, "pkg": child, "dep_kinds": kinds} for (name, child), kinds in sorted(merged_deps.items())],
+        }]
+    else:
+        host_nodes = [decoded_host] if decoded_host != None else [decoded_target]
+    if needs_host:
+        all_pkgs.append({"id": "__host_root__", "name": "__host_root__", "version": "0.0.0", "source": "synthetic", "targets": []})
+        host_trigger = {"id": "__host_root__", "features": [], "_graph_host_only": True, "deps": [{"name": "", "pkg": pkg_id, "dep_kinds": [{"kind": None, "target": None}]}]}
+        target_nodes.append(host_trigger)
+        host_nodes.append(host_trigger)
+    slice_local = plan["local"] if is_member else plan["external_local"]
+    default_members = [pkg_id] if is_member and _parent_dir(package["manifest_path"]) in slice_local["default_members"] else []
+    duplicate_counts = args.get("dc") or {}
+    metadata = {
+        "packages": all_pkgs,
+        "_struo_workspace_inputs": slice_local["manifest_inputs"],
+        "workspace_root": slice_local["root"],
+        "workspace_members": members,
+        "workspace_default_members": default_members,
+        "resolve": {"nodes": target_nodes},
+        "_struo_duplicate_counts": duplicate_counts,
+    }
+    host_metadata = dict(metadata, resolve = {"nodes": host_nodes})
+    split_host = needs_host or any([not stub.get("_graph_share_host", True) for stub in dep_stubs])
+    emit_package_ids = {pkg_id: True}
+    resolution = _cargo_metadata_resolution(dict(original, attrs = dict(original["attrs"], split_host_variants = split_host)), metadata, host_metadata, emit_package_ids = emit_package_ids)
+    raw_targets = _cargo_workspace_emit(original, dict(resolution, metadata = metadata, host_metadata = host_metadata, split_host = split_host, emit_package_ids = emit_package_ids))["targets"]
+    examples = _cargo_example_names([pkg_entry]) if is_member else {}
+    scope = args.get("sc") or "build"
+    if scope == "build":
+        targets = [target for target in raw_targets if target["kind"] != "rust_test" and target["name"] not in examples]
+    else:
+        dev_variants = _cargo_dev_variant_keys(all_pkgs, dev_var_ids, _rust_target(original), duplicate_counts)
+        renamed = _cargo_dev_variant_targets([], raw_targets, dev_variants, examples)
+        if is_member:
+            allowed = {name: True for name in (args.get("at") or [])}
+            targets = [target for target in renamed if target["name"] in allowed]
+        else:
+            targets = renamed
+    linked = {(_cargo_workspace_name(p["name"]) if p["id"] in members else _cargo_target_name(p, duplicate_counts, _rust_target(original))): True for p in all_pkgs if p.get("links")}
+    if not is_member and producer:
+        for target in targets:
+            target.setdefault("dependencies", {})["source_deps"] = ["./" + producer]
+    boundary_table = plan.get("boundaries") or []
+    demands = {}
+    for d_key, codes in (args.get("dm") or {}).items():
+        demands[d_key] = ["./" + boundary_table[code] for code in codes]
+    if is_member:
+        committed = args.get("cm") or {}
+        res_dep = ["./" + gate_name] if scope == "build" and plan["build_definitions"] != plan["definitions"] else ["./" + plan["definitions"]]
+        for target in targets:
+            target.setdefault("dependencies", {})["resolution_deps"] = res_dep
+            if target["name"] in committed:
+                target["dependencies"]["acquisition_deps"] = committed[target["name"]]
+            if target["name"] in demands:
+                target["dependencies"]["readiness_deps"] = demands[target["name"]]
+    emitted_names = {target["name"]: True for target in targets}
+    readies = args.get("rd") or []
+    if readies:
+        base = _cargo_target_name(package, duplicate_counts, _rust_target(original))
+        host_only = decoded_target.get("_graph_host_only", False)
+        for ready in readies:
+            ready_name, unit_context = ready[0], ready[1]
+            name = (base + "-host") if (unit_context == "host" or host_only) and (base + "-host") in emitted_names else base
+            if name not in emitted_names:
+                fail("Cargo manifest-ready boundary has no selected compile unit")
+            unit_target = {"name": ready_name, "kind": "cargo_compile_unit", "deps": ["./" + name]}
+            if ready_name in demands:
+                unit_target["dependencies"] = {"readiness_deps": demands[ready_name]}
+            targets.append(unit_target)
+    return _cargo_split_build_scripts(targets, linked), package.get("proc_macro", False), pkg_idx
+
+def cargo_graph_lower_unit(ctx):
+    args = _cargo_unpack_args(ctx["args"])
+    plan = json_decode(_cargo_graph_input(ctx, args["p"])["files"]["plan.json"])
+    original = plan["ctx"]
+    pkg_table = plan["pkgs"]
+    registries = {name: value["index"] for name, value in (_cargo_config_document(original).get("registries") or {}).items() if value.get("index")}
+    pm_gate_cache = {}
+    local_pm = {}
+    gate_name = args["g"]
+    if "u" in args:
+        all_targets = []
+        pm_found = []
+        for unit_args in args["u"]:
+            unit_targets, is_pm, pkg_idx = _cargo_lower_single_unit(ctx, plan, original, pkg_table, registries, unit_args, gate_name, pm_gate_cache, local_pm)
+            all_targets.extend(unit_targets)
+            if is_pm and pkg_idx != None:
+                pm_found.append(pkg_idx)
+        batch_ready = args.get("br")
+        if batch_ready != None:
+            unit_refs = sorted(_unique(["./" + t["name"] for t in all_targets if t["kind"] in ("rust_library", "rust_proc_macro")]))
+            unit_target = {"name": batch_ready, "kind": "cargo_compile_unit", "deps": unit_refs}
+            batch_bd = args.get("bd")
+            if batch_bd:
+                boundary_table = plan.get("boundaries") or []
+                unit_target["dependencies"] = {"readiness_deps": ["./" + boundary_table[code] for code in batch_bd]}
+            all_targets.append(unit_target)
+        gate_target = {"name": gate_name, "kind": "cargo_graph_definitions"}
+        if args.get("pm"):
+            gate_target["attrs"] = {"plan": _json_encode(pm_found)}
+        all_targets.append(gate_target)
+        return {"targets": all_targets}
+    targets, is_pm, _ = _cargo_lower_single_unit(ctx, plan, original, pkg_table, registries, args, gate_name, pm_gate_cache, local_pm)
+    gate_target = {"name": gate_name, "kind": "cargo_graph_definitions"}
+    if args.get("pm"):
+        gate_target["attrs"] = {"plan": "1" if is_pm else "0"}
+    targets.append(gate_target)
+    return {"targets": targets}
 
 def _cargo_graph_acquire(args, answer):
     if args.get("publication") != None:
@@ -610,12 +1585,19 @@ def _cargo_graph_acquire(args, answer):
     packages = [_cargo_registry_unpack(package) for package in args["packages"] if _cargo_solver_identity(package) in selected]
     targets = []
     acquisitions = []
+    emitted_git = {}
     units = {tuple(unit["package"]): True for unit in answer["units"]}
     locked = {_cargo_solver_identity(package): package for package in args["locked"]}
     for package in packages:
         if package.get("workspace_member", False) or package["source"].startswith("path+"):
             continue
         if package["source"].startswith("git+"):
+            if package.get("_graph_git_has_submodules") and _cargo_solver_identity(package) in units:
+                name = _cargo_graph_name(args["ctx"], ["git-source", package["_graph_git_url"], package["_graph_git_revision"]])
+                if name not in emitted_git:
+                    targets.append({"name": name, "kind": "cargo_source", "attrs": _cargo_git_source_attrs(args, package["_graph_git_url"], package["_graph_git_revision"], "recursive")})
+                    emitted_git[name] = True
+                acquisitions.append({"producer": name, "identity": list(_cargo_solver_identity(package)), "git_subdir": package.get("_graph_git_subdir", "")})
             continue
         pin = locked.get(_cargo_solver_identity(package))
         if pin != None and pin.get("checksum") != None and pin["checksum"] != package["checksum"]:
@@ -630,19 +1612,76 @@ def _cargo_graph_acquire(args, answer):
         targets.append(_cargo_graph_source_target(args["ctx"], args["registries"][package["source"]], package))
         acquisitions.append({"producer": name, "identity": list(_cargo_solver_identity(package))})
     args = dict(args, packages = packages, selection = answer["selection"], acquisitions = acquisitions, pinned = None, observed = [], pending = [])
-    return {"targets": targets, "deferred": _cargo_graph_consumer_lowering(args, answer)}
+    deferred = _cargo_graph_consumer_lowering(args, answer, plan_targets = targets)
+    return {"targets": targets, "deferred": deferred}
 
 def cargo_graph_lower(ctx):
-    args = ctx["args"]
+    args = _cargo_unpack_args(ctx["args"])
+    if "plan_producer" in args:
+        plan = json_decode(_cargo_graph_input(ctx, args["plan_producer"])["files"]["plan.json"])
+        all_packages = plan["packages"]
+        all_selection = plan["selection"]
+        all_acquisitions = plan["acquisitions"]
+        needs_test = any([lowering["scope"] != "build" for lowering in args["lowerings"]])
+        if plan["all_sources"]:
+            group_packages = all_packages
+            group_selection = {"packages": [entry for entry in all_selection if entry != None]}
+            group_roots = plan["roots"]
+            group_duplicate_counts = plan["duplicate_counts"]
+            group_dev_variants = plan["dev_variants"] if needs_test else []
+            slice_local = plan["local"]
+            group_acquisitions = all_acquisitions
+        else:
+            req_indices = args["required"]
+            group_packages = [all_packages[i] for i in req_indices]
+            group_selection = {"packages": [all_selection[i] for i in req_indices if all_selection[i] != None]}
+            root_keys = {}
+            group_names = {}
+            req_ids = {}
+            for pkg in group_packages:
+                root_keys[(pkg["name"], pkg["source"])] = True
+                group_names[pkg["name"]] = True
+                req_ids[_cargo_solver_identity(pkg)] = True
+            group_roots = [root for root in plan["roots"] if (root["name"], root["source"]) in root_keys]
+            group_duplicate_counts = {crate_name: plan["duplicate_counts"][crate_name] for crate_name in sorted(group_names) if crate_name in plan["duplicate_counts"]}
+            group_dev_variants = [identity for identity in plan["dev_variants"] if tuple(identity) in req_ids] if needs_test else []
+            has_members = any([pkg.get("workspace_member", False) for pkg in group_packages])
+            slice_local = plan["local"] if has_members else plan["external_local"]
+            group_acquisitions = [all_acquisitions[i] for i in args["acquisitions"]]
+        lowerings = [dict(lowering, emit = [list(_cargo_solver_identity(all_packages[i])) for i in lowering["emit"]]) for lowering in args["lowerings"]]
+        args = {
+            "ctx": plan["ctx"],
+            "local": slice_local,
+            "packages": group_packages,
+            "selection": group_selection,
+            "roots": group_roots,
+            "resolver": plan["resolver"],
+            "host": plan["host"],
+            "target": plan["target"],
+            "split_host": plan["split_host"],
+            "definitions": plan["definitions"],
+            "build_definitions": plan["build_definitions"],
+            "duplicate_counts": group_duplicate_counts,
+            "sliced": not plan["all_sources"],
+            "committed": args["committed"],
+            "dev_variants": group_dev_variants,
+            "acquisitions": group_acquisitions,
+            "lowerings": lowerings,
+        }
     acquired = {}
     for acquisition in args["acquisitions"]:
-        acquired[tuple(acquisition["identity"])] = (_cargo_graph_input(ctx, acquisition["producer"]), acquisition["producer"])
+        acquired[tuple(acquisition["identity"])] = (_cargo_graph_input(ctx, acquisition["producer"]), acquisition["producer"], acquisition.get("git_subdir"))
     packages = []
     producers = {_cargo_solver_identity(package): package["_graph_producer"] for package in args["packages"] if package.get("_graph_producer")}
     for package in args["packages"]:
         source = acquired.get(_cargo_solver_identity(package))
         if source != None:
-            output, producer = source
+            output, producer, git_subdir = source
+            if git_subdir != None:
+                package = dict(package, _graph_source_root = output["output"] + ("/" + git_subdir if git_subdir else ""), _graph_producer = producer)
+                producers[_cargo_solver_identity(package)] = producer
+                packages.append(package)
+                continue
             if package.get("_graph_directory"):
                 _cargo_directory_validate(output, package)
             document = toml_decode(output["files"]["Cargo.toml"])
@@ -673,7 +1712,7 @@ def cargo_graph_lower(ctx):
     # package twice only when its build units differ by context, whatever
     # tests add, so build definitions never wait on test-only archives.
     def scoped_metadata(scoped_units):
-        variants = _cargo_host_variants(scoped_units, [4000000])
+        variants = _cargo_host_variants(scoped_units, [max(4000000, len(packages) * 32000)])
         metadata = {"packages": [dict(package, id = ids[_cargo_solver_identity(package)], source = None if package["source"].startswith("path+") else package["source"], _graph_host_source_root = _cargo_package_root(package) if package["source"].startswith("path+") else "", _graph_share_host = not args["split_host"] and _cargo_solver_identity(package) not in variants, _graph_member_host = (args["split_host"] or _cargo_solver_identity(package) in variants) and (_cargo_solver_identity(package), "host") in scoped_units and not package.get("proc_macro", False)) for package in packages], "_struo_workspace_inputs": args["local"]["manifest_inputs"], "workspace_root": args["local"]["root"], "workspace_members": members, "workspace_default_members": [ids[_cargo_solver_identity(package)] for package in packages if package.get("workspace_member", False) and _parent_dir(package["manifest_path"]) in args["local"]["default_members"]], "resolve": {"nodes": _cargo_local_nodes(answer["packages"], scoped_units, ids, "target")}}
         if explicit_duplicates != None:
             metadata["_struo_duplicate_counts"] = explicit_duplicates
@@ -745,7 +1784,10 @@ def cargo_graph_lower(ctx):
         if not owners and (package != None or target["name"].removesuffix("-dev").removesuffix("-host") not in selected):
             continue
         if owners:
-            target.setdefault("dependencies", {})["resolution_deps"] = ["./" + (args.get("build_definitions", args["definitions"]) if scope == "build" else args["definitions"])]
+            if scope == "build" and args.get("build_definitions", args["definitions"]) != args["definitions"]:
+                target.setdefault("dependencies", {})["resolution_deps"] = sorted(_unique(["./" + owner["gate"] for owner in owners]))
+            else:
+                target.setdefault("dependencies", {})["resolution_deps"] = ["./" + args["definitions"]]
             if target["name"] in committed:
                 target["dependencies"]["acquisition_deps"] = committed[target["name"]]
             for lowering in owners:
@@ -785,7 +1827,7 @@ def _cargo_graph_resolver(ctx, publish = False):
         return None
     roots = _cargo_local_roots(ctx, local)
     ids = {_cargo_solver_identity(package): _json_encode(list(_cargo_solver_identity(package))) for package in packages}
-    prepared = _cargo_selection_packages(packages, [1000000])
+    prepared = _cargo_selection_packages(packages, [max(1000000, len(packages) * 16000)])
     nodes = [{"id": ids[_cargo_solver_identity(package)], "deps": [], "features": _cargo_feature_closure(package, roots[index]["features"], default_features = roots[index]["default_features"])["features"]} for index, package in enumerate([package for package in prepared if package.get("workspace_member", False)])]
     metadata = {"packages": [dict(package, id = ids[_cargo_solver_identity(package)], source = None) for package in packages], "_struo_workspace_inputs": local["manifest_inputs"], "workspace_root": local["root"], "workspace_members": [ids[_cargo_solver_identity(package)] for package in packages if package["workspace_member"]], "resolve": {"nodes": nodes}}
     probe = host_which("rustc")
@@ -805,7 +1847,11 @@ def _cargo_graph_resolver(ctx, publish = False):
         edition = root_package[0]["edition"] if root_package else "2015"
         resolver = "3" if edition == "2024" else ("2" if edition == "2021" else "1")
     lock = (ctx.get("files") or {}).get(_rust_attr(ctx, "lockfile", "Cargo.lock"))
-    args = {"ctx": ctx, "local": local, "packages": packages, "roots": roots, "resolver": resolver, "host": host, "target": host if not _rust_target(ctx) or _rust_target(ctx) == host_triple else _cargo_local_platform(rustc, _rust_target(ctx)), "split_host": _cargo_requires_host_variants(ctx, _rust_target(ctx), host_triple), "rustc_version": version.split(" ")[1], "rust_policy": (_cargo_config_document(ctx).get("resolver") or {}).get("incompatible-rust-versions"), "locked": _cargo_lock_packages(toml_decode(lock), retain_replacements = True) if lock != None else [], "seen": {}, "registries": {}, "round": 0, "promises": {target["name"]: target["kind"] for target in seed["targets"]}}
+    raw_files = ctx.get("files") or {}
+    config_files = {path: raw_files[path] for path in _CARGO_CONFIG_PATHS if path in raw_files}
+    resolver_ctx = dict(ctx, files = config_files, _cargo_manifest_profile = document.get("profile") or {})
+    resolver_local = {"root": local["root"], "manifest_inputs": local["manifest_inputs"], "default_members": local["default_members"]}
+    args = {"ctx": resolver_ctx, "local": resolver_local, "packages": packages, "git_patches": local.get("git_patches", []), "roots": roots, "resolver": resolver, "host": host, "target": host if not _rust_target(ctx) or _rust_target(ctx) == host_triple else _cargo_local_platform(rustc, _rust_target(ctx)), "split_host": _cargo_requires_host_variants(ctx, _rust_target(ctx), host_triple), "rustc_version": version.split(" ")[1], "rust_policy": (_cargo_config_document(ctx).get("resolver") or {}).get("incompatible-rust-versions"), "locked": _cargo_lock_packages(toml_decode(lock), retain_replacements = True) if lock != None else [], "seen": {}, "registries": {}, "round": 0, "promises": {target["name"]: target["kind"] for target in seed["targets"]}}
     args["registry_packages"] = []
     args["consumers"] = []
     for package in packages:
@@ -825,7 +1871,7 @@ def _cargo_graph_resolver(ctx, publish = False):
     else:
         args["pinned"] = _cargo_graph_pinned(args["locked"])
         if args["pinned"] and _rust_attr(ctx, "metadata_refresh", "retained-v1") == "retained-v1":
-            args["ctx"] = dict(ctx, _cargo_cache_root = _cargo_cache_root())
+            args["ctx"] = dict(resolver_ctx, _cargo_cache_root = _cargo_cache_root())
     result = _cargo_graph_round(args)
     result["roots"] = seed["roots"]
     result["attrs"] = seed["attrs"]

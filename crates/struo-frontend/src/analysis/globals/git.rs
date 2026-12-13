@@ -31,8 +31,8 @@ pub(super) fn git_globals(builder: &mut GlobalsBuilder) {
             "git_acquire revision must be a full hexadecimal commit ID"
         );
         ensure!(
-            matches!(submodules, "reject" | "recursive"),
-            "git_acquire submodules must be 'reject' or 'recursive'"
+            matches!(submodules, "reject" | "recursive" | "omit"),
+            "git_acquire submodules must be 'reject', 'recursive', or 'omit'"
         );
         let remainder = url
             .strip_prefix("https://")

@@ -1,9 +1,12 @@
-use std::collections::BTreeMap;
-use std::path::Path;
+use std::collections::{BTreeMap, HashSet};
+use std::path::{Path, PathBuf};
 
 use crate::{RemoteIoLimits, Result};
 
-use super::{invalid, process::Git};
+use super::{
+    invalid,
+    process::{BatchItem, Git},
+};
 
 struct Entry<'a> {
     mode: &'a str,
@@ -36,7 +39,7 @@ pub(super) async fn materialize(
     revision: &str,
     output: &Path,
     limits: RemoteIoLimits,
-    recursive: bool,
+    policy: &str,
     budget: &mut Budget,
 ) -> Result<Vec<(String, String)>> {
     let metadata = git
@@ -46,12 +49,22 @@ pub(super) async fn materialize(
             limits.max_metadata_bytes / 4,
         )
         .await?;
-    let entries = parse_entries(&metadata, revision.len(), limits, recursive, budget)?;
+    let entries = parse_entries(&metadata, revision.len(), limits, policy, budget)?;
     let mut links = Vec::new();
+    let mut normalized_dirs = HashSet::<PathBuf>::new();
     tokio::fs::create_dir(output)
         .await
         .map_err(|_| invalid("cannot create source tree"))?;
     normalize_directory(output).await?;
+    normalized_dirs.insert(output.to_path_buf());
+    let mut batch_items = Vec::new();
+    let mut batch_paths = Vec::new();
+    let mut symlink_paths = HashSet::<String>::new();
+    for entry in &entries {
+        if entry.mode == "120000" {
+            symlink_paths.insert(entry.path.to_ascii_lowercase());
+        }
+    }
     for entry in entries {
         if entry.mode == "160000" {
             links.push((entry.path.to_owned(), entry.oid.to_owned()));
@@ -61,44 +74,41 @@ pub(super) async fn materialize(
         let parent = path
             .parent()
             .ok_or_else(|| invalid("invalid source parent"))?;
-        tokio::fs::create_dir_all(parent)
-            .await
-            .map_err(|_| invalid("cannot create source directory"))?;
-        for directory in parent
-            .ancestors()
-            .take_while(|directory| directory.starts_with(output))
-        {
-            normalize_directory(directory).await?;
+        if !normalized_dirs.contains(parent) {
+            tokio::fs::create_dir_all(parent)
+                .await
+                .map_err(|_| invalid("cannot create source directory"))?;
+            for directory in parent
+                .ancestors()
+                .take_while(|directory| directory.starts_with(output))
+            {
+                if normalized_dirs.insert(directory.to_path_buf()) {
+                    normalize_directory(directory).await?;
+                }
+            }
         }
         if entry.mode == "120000" {
-            let target = git
-                .capture(
-                    repository,
-                    &["cat-file", "blob", entry.oid],
-                    entry.size.min(4096),
-                )
-                .await?;
-            if target.len() as u64 != entry.size {
-                return Err(invalid("symbolic link length mismatch"));
-            }
-            create_link(&target, &path).await?;
+            batch_items.push(BatchItem {
+                oid: entry.oid,
+                output: None,
+                size: entry.size,
+                executable: false,
+            });
+            batch_paths.push((entry.path, path));
         } else {
-            git.blob(repository, entry.oid, &path, entry.size).await?;
-            #[cfg(unix)]
-            {
-                use std::os::unix::fs::PermissionsExt as _;
-                let mode = if entry.mode == "100755" { 0o755 } else { 0o644 };
-                tokio::fs::set_permissions(path, std::fs::Permissions::from_mode(mode))
-                    .await
-                    .map_err(|_| invalid("cannot set source executable bit"))?;
-            }
-            #[cfg(not(unix))]
-            if entry.mode == "100755" {
-                return Err(invalid(
-                    "executable source modes are unsupported on this host",
-                ));
-            }
+            batch_items.push(BatchItem {
+                oid: entry.oid,
+                output: Some(path.clone()),
+                size: entry.size,
+                executable: entry.mode == "100755",
+            });
+            batch_paths.push((entry.path, path));
         }
+    }
+    let symlinks = git.cat_file_batch(repository, &batch_items).await?;
+    for (index, target) in symlinks {
+        let (logical_path, path) = &batch_paths[index];
+        create_link(&target, logical_path, path, &symlink_paths).await?;
     }
     Ok(links)
 }
@@ -120,7 +130,7 @@ fn parse_entries<'a>(
     metadata: &'a [u8],
     oid_length: usize,
     limits: RemoteIoLimits,
-    recursive: bool,
+    policy: &str,
     budget: &mut Budget,
 ) -> Result<Vec<Entry<'a>>> {
     let mut entries = Vec::new();
@@ -147,7 +157,7 @@ fn parse_entries<'a>(
             .ok_or_else(|| invalid("invalid Git tree record"))?;
         let fields: Vec<_> = header.split_ascii_whitespace().take(5).collect();
         let gitlink = fields.first() == Some(&"160000");
-        if gitlink && !recursive {
+        if gitlink && policy == "reject" {
             return Err(invalid(
                 "source tree contains a submodule; submodules = 'reject' forbids gitlinks",
             ));
@@ -188,7 +198,7 @@ fn parse_entries<'a>(
         }
         if tree {
             trees.push(path);
-        } else {
+        } else if !gitlink || policy == "recursive" {
             entries.push(Entry {
                 mode: fields[0],
                 oid,
@@ -280,12 +290,59 @@ pub(super) fn validate_path(path: &str) -> Result<()> {
     Ok(())
 }
 
-async fn create_link(target: &[u8], path: &Path) -> Result<()> {
+fn validate_symlink_target(
+    logical_path: &str,
+    target: &str,
+    symlink_paths: &HashSet<String>,
+) -> Result<()> {
+    if target.is_empty()
+        || target.len() > 4096
+        || target.starts_with('/')
+        || target.contains('\\')
+        || target.chars().any(char::is_control)
+    {
+        return Err(invalid("symbolic links must stay within the source tree"));
+    }
+    let mut stack: Vec<String> = logical_path
+        .rsplit_once('/')
+        .map_or_else(Vec::new, |(parent, _)| {
+            parent.split('/').map(str::to_owned).collect()
+        });
+    for component in target.split('/') {
+        if component.is_empty() || component == "." {
+            continue;
+        }
+        if component == ".." {
+            if stack.pop().is_none() {
+                return Err(invalid("symbolic links must stay within the source tree"));
+            }
+            continue;
+        }
+        validate_path(component)
+            .map_err(|_| invalid("symbolic links must use safe relative targets"))?;
+        stack.push(component.to_owned());
+        let prefix = stack.join("/").to_ascii_lowercase();
+        if symlink_paths.contains(&prefix) {
+            return Err(invalid(
+                "symbolic links cannot target another symbolic link",
+            ));
+        }
+    }
+    if stack.is_empty() {
+        return Err(invalid("symbolic links cannot target the source tree root"));
+    }
+    Ok(())
+}
+
+async fn create_link(
+    target: &[u8],
+    logical_path: &str,
+    path: &Path,
+    symlink_paths: &HashSet<String>,
+) -> Result<()> {
     let target =
         std::str::from_utf8(target).map_err(|_| invalid("non-UTF-8 symbolic link target"))?;
-    // Without parent components, chains of links cannot escape the source tree.
-    validate_path(target)
-        .map_err(|_| invalid("symbolic links must use safe downward-relative targets"))?;
+    validate_symlink_target(logical_path, target, symlink_paths)?;
     #[cfg(unix)]
     {
         tokio::fs::symlink(target, path)
@@ -306,7 +363,31 @@ mod tests {
     use super::*;
 
     fn parse(metadata: &[u8], oid_length: usize, limits: RemoteIoLimits) -> Result<Vec<Entry<'_>>> {
-        parse_entries(metadata, oid_length, limits, false, &mut Budget::default())
+        parse_entries(
+            metadata,
+            oid_length,
+            limits,
+            "reject",
+            &mut Budget::default(),
+        )
+    }
+
+    #[test]
+    fn omit_policy_skips_gitlinks_without_rejecting_them() {
+        let oid = "ab".repeat(20);
+        let record = format!(
+            "100644 blob {oid} 5\tCargo.toml\0040000 tree {oid} -\tvendor\0160000 commit {oid} -\tvendor/sub\0"
+        );
+        let omitted = parse_entries(
+            record.as_bytes(),
+            40,
+            RemoteIoLimits::default(),
+            "omit",
+            &mut Budget::default(),
+        )
+        .unwrap();
+        assert_eq!(omitted.len(), 1);
+        assert_eq!(omitted[0].path, "Cargo.toml");
     }
 
     #[test]

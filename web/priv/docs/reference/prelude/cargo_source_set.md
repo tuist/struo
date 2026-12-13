@@ -8,7 +8,7 @@ See [`cargo_workspace`](/reference/prelude/cargo_workspace) for the workspace en
 
 | Role | Accepted providers | Description |
 | --- | --- | --- |
-| `deps` | `cargo_source` | The locked source producers. |
+| `deps` | `cargo_source`, `cargo_source_set` | The locked source producers and child source sets. |
 
 ## Providers and capabilities
 

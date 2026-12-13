@@ -3191,8 +3191,9 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
   Output files must not be symbolic links.
 - `git_acquire(*, url, revision, destination, submodules, cache_only = False)` declares
   immutable source acquisition by a full 40- or 64-character hexadecimal commit
-  ID. All arguments are named, and `submodules` must explicitly be `"reject"`
-  or `"recursive"`. Recursive acquisition follows each recorded gitlink commit
+  ID. All arguments are named, and `submodules` must explicitly be `"reject"`,
+  `"omit"`, or `"recursive"`. `"omit"` materializes only the parent commit's
+  tree and skips gitlink entries without cloning submodules. Recursive acquisition follows each recorded gitlink commit
   and resolves relative submodule URLs against their immediate parent's URL.
   Moving branches do not override recorded commits. An HTTPS parent cannot
   authorize local file access. Missing or ambiguous submodule mappings fail.

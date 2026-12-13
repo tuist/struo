@@ -48,7 +48,28 @@ followed = _cargo_locked_units(packages, complete, roots, "2", platform, platfor
 stale = _cargo_locked_units(packages, _locked(["used-0.9.0", "skipped-1.0.0", "win-1.0.0"]), roots, "2", platform, platform)
 disagreeing = _cargo_locked_units([app, tool, dict(used, features = {})] + others, complete, roots, "2", platform, platform)
 exhausted = _cargo_locked_units(packages, complete, roots, "2", platform, platform, max_work = 20)
-reach = _cargo_locked_reach(followed, consumers, [10000])
+registry_ids = [(package["name"], package["version"], package["source"]) for package in packages if not package["source"].startswith("path+")]
+records = {identity: {"name": identity[0], "version": identity[1], "source": identity[2], "checksum": "c"} for identity in registry_ids}
+sources = {}
+set_targets = []
+composed = _cargo_locked_compose({"label": {"name": "w"}}, followed, consumers, records, {source: {"dl": "https://example.invalid/{crate}/{version}/download"}}, {identity: "c" for identity in registry_ids}, sources, {}, set_targets)
+package_of = {sources[identity]["name"]: identity for identity in sources}
+set_deps = {target["name"]: target["deps"] for target in set_targets}
+
+def _flatten(refs):
+    found = {}
+    pending = list(refs)
+    for _ in range(10000):
+        if not pending:
+            break
+        name = pending.pop().removeprefix("./")
+        if name in package_of:
+            found[package_of[name]] = True
+        else:
+            pending.extend(set_deps[name])
+    return sorted(found)
+
+reach = {name: _flatten(refs) for name, refs in composed.items()}
 result = _json_encode({
     "solved": solved["status"],
     "same": solved["units"] == followed,

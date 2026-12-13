@@ -57,45 +57,131 @@ def _cargo_locked_units(packages, locked, roots, resolver, host, target, dev_uni
         return None
     return _cargo_compile_contexts(prepared, selection, roots, resolver, host, target, dev_units, budget, partial = True)
 
-# For each workspace package, the registry packages its compile units reach.
-def _cargo_locked_reach(units, consumers, budget):
+# Build hierarchical `cargo_source_set` references over external compile units
+# so each workspace consumer composes shared dependency sets instead of
+# repeating the full transitive closure of `cargo_source` targets.
+def _cargo_locked_compose(ctx, units, consumers, records, registries, checksums, sources, shared_sets, set_targets):
     by_unit = {(tuple(unit["package"]), unit["context"]): unit for unit in units}
-    reach = {}
+    ext_units = {}
+    ext_edges = {}
+    for unit_key, unit in by_unit.items():
+        if unit_key[0][2].startswith("path+"):
+            continue
+        ext_units[unit_key] = True
+        edges = {}
+        for edge in unit["dependencies"]:
+            child = (tuple(edge["package"]), edge["context"])
+            if child in by_unit and not child[0][2].startswith("path+") and child != unit_key:
+                edges[child] = True
+        ext_edges[unit_key] = edges
+    ext_parent_count = {u: 0 for u in ext_units}
+    for parent, children in ext_edges.items():
+        for child in children:
+            ext_parent_count[child] += 1
+    consumer_direct = {}
     for consumer in consumers:
         identity = tuple(consumer["identity"])
         pending = [unit for unit in [(identity, "target"), (identity, "host")] if unit in by_unit]
         visited = {unit: True for unit in pending}
-        found = {}
+        direct = {}
         for _ in range(len(by_unit) + 1):
-            if not pending or not _cargo_solver_spend(budget, 1):
+            if not pending:
                 break
-            unit = pending.pop()
-            found[unit[0]] = True
-            for edge in by_unit[unit]["dependencies"]:
+            unit_key = pending.pop()
+            for edge in by_unit[unit_key]["dependencies"]:
                 child = (tuple(edge["package"]), edge["context"])
-                if child not in visited and child in by_unit:
-                    visited[child] = True
-                    pending.append(child)
-        reach[consumer["name"]] = [package for package in sorted(found) if not package[2].startswith("path+")]
-    return reach
+                if child not in by_unit:
+                    continue
+                if child[0][2].startswith("path+"):
+                    if child not in visited:
+                        visited[child] = True
+                        pending.append(child)
+                else:
+                    direct[child] = True
+        consumer_direct[consumer["name"]] = direct
+        for child in direct:
+            ext_parent_count[child] = ext_parent_count.get(child, 0) + 1
+    indeg = {u: 0 for u in ext_units}
+    for parent, children in ext_edges.items():
+        for child in children:
+            indeg[child] += 1
+    queue = [u for u in sorted(ext_units) if indeg[u] == 0]
+    order = []
+    head = 0
+    for _ in range(len(ext_units)):
+        if head >= len(queue):
+            break
+        cur = queue[head]
+        head += 1
+        order.append(cur)
+        for child in ext_edges[cur]:
+            indeg[child] -= 1
+            if indeg[child] == 0:
+                queue.append(child)
+    refs_for = {}
+    for idx in range(len(order) - 1, -1, -1):
+        unit_key = order[idx]
+        identity = unit_key[0]
+        refs = []
+        record = records.get(identity)
+        registry = registries.get(identity[2])
+        if record != None and registry != None and type(registry.get("dl")) == "string" and checksums.get(identity) == record["checksum"]:
+            if identity not in sources:
+                sources[identity] = _cargo_graph_source_target(ctx, registry, record)
+            refs.append("./" + sources[identity]["name"])
+        for child in ext_edges[unit_key]:
+            child_refs = refs_for.get(child)
+            if child_refs:
+                refs.extend(child_refs)
+        refs = sorted(_unique(refs))
+        if not refs:
+            continue
+        if len(refs) == 1 or (ext_parent_count.get(unit_key, 0) <= 1 and len(refs) <= 12):
+            refs_for[unit_key] = refs
+            continue
+        dep_key = tuple(refs)
+        existing = shared_sets.get(dep_key)
+        if existing == None:
+            name = _cargo_graph_name(ctx, ["source_set", refs])
+            shared_sets[dep_key] = "./" + name
+            set_targets.append({"name": name, "kind": "cargo_source_set", "deps": refs})
+            existing = "./" + name
+        refs_for[unit_key] = [existing]
+    consumer_deps = {}
+    for consumer in consumers:
+        refs = []
+        for child in consumer_direct[consumer["name"]]:
+            child_refs = refs_for.get(child)
+            if child_refs:
+                refs.extend(child_refs)
+        consumer_deps[consumer["name"]] = sorted(_unique(refs))
+    return consumer_deps
+
+def _cargo_locked_sources_defer(args, pending, all_after, chunk = 0):
+    batch = pending[:_CARGO_METADATA_READ_BATCH]
+    rest = pending[_CARGO_METADATA_READ_BATCH:]
+    read = {"./" + request["producer"]: (["body", "response.json", "cached-index"] if "uncached" in request else ["body", "response.json"]) for request in batch}
+    after = all_after if all_after != None else sorted(read)
+    key = _cargo_graph_name(args["ctx"], ["sources"] if chunk == 0 else ["sources", chunk])
+    return defer_graph(
+        key = key,
+        after = after,
+        read = read,
+        implementation = "cargo_locked_sources",
+        promises = {name: "cargo_source_set" for sets in args["source_sets"].values() for name in sets.values()},
+        args = _cargo_pack_args(dict(args, pending = batch, pending_rest = rest, chunk = chunk)),
+    )
 
 def _cargo_locked_sources_request(args, read):
     local = [{field: package[field] for field in ["name", "version", "source", "workspace_member", "proc_macro", "features", "dependencies"] if field in package} for package in args["packages"]]
     locked = [{field: package[field] for field in ["id", "name", "version", "source", "checksum", "dependencies"]} for package in args["locked"]]
-    return defer_graph(
-        key = _cargo_graph_name(args["ctx"], ["sources"]),
-        after = sorted(read),
-        read = read,
-        implementation = "cargo_locked_sources",
-        promises = {name: "cargo_source_set" for sets in args["source_sets"].values() for name in sets.values()},
-        args = {"ctx": {"label": {"name": args["ctx"]["label"]["name"]}, "_cargo_cache_root": args["ctx"].get("_cargo_cache_root"), "_cargo_materialize_sources": bool(_rust_attr(args["ctx"], "build_script_sources", {}))}, "source_sets": args["source_sets"], "consumers": [{"identity": consumer["identity"], "name": consumer["name"]} for consumer in args["consumers"]], "pending": args["pending"], "pinned": args["pinned"], "packages": local, "locked": locked, "roots": args["roots"], "resolver": args["resolver"], "host": args["host"], "target": args["target"]},
-    )
+    base = {"ctx": {"label": {"name": args["ctx"]["label"]["name"]}, "_cargo_cache_root": args["ctx"].get("_cargo_cache_root"), "_cargo_materialize_sources": bool(_rust_attr(args["ctx"], "build_script_sources", {}))}, "source_sets": args["source_sets"], "consumers": [{"identity": consumer["identity"], "name": consumer["name"]} for consumer in args["consumers"]], "pinned": args["pinned"], "packages": local, "locked": locked, "roots": args["roots"], "resolver": args["resolver"], "host": args["host"], "target": args["target"], "registries": {}, "records": []}
+    return _cargo_locked_sources_defer(base, args["pending"], sorted(read), 0)
 
 def cargo_locked_sources(ctx):
-    args = ctx["args"]
-    registries = {}
-    records = {}
-    packages = list(args["packages"])
+    args = _cargo_unpack_args(ctx["args"])
+    registries = dict(args.get("registries") or {})
+    records_list = list(args.get("records") or [])
     for request in args["pending"]:
         text = _cargo_registry_body(ctx, request["producer"])
         if text == None:
@@ -107,34 +193,48 @@ def cargo_locked_sources(ctx):
         if versions == None:
             continue
         for package in _cargo_registry_candidates(_cargo_registry_packages(text, request["source"], request["name"], max_work = 2000000, compact = True, versions = versions)):
-            package = _cargo_registry_unpack(package)
-            records[_cargo_solver_identity(package)] = package
-            packages.append(package)
+            records_list.append(package)
+    if args.get("pending_rest"):
+        return {"targets": [], "deferred": [_cargo_locked_sources_defer(dict(args, registries = registries, records = records_list), args["pending_rest"], None, args.get("chunk", 0) + 1)]}
+    records = {}
+    packages = list(args["packages"])
+    for package in records_list:
+        package = _cargo_registry_unpack(package)
+        records[_cargo_solver_identity(package)] = package
+        packages.append(package)
     checksums = {}
     for package in args["locked"]:
         source = package["source"]
         if source.startswith(("registry+", "sparse+")):
             checksums[(package["name"], package["version"], _cargo_registry_source(source, allow_invalid = True))] = package["checksum"]
     sources = {}
+    shared_sets = {}
+    set_targets = []
     targets = []
+    work = max(4000000, len(packages) * 32000)
+    build_deps_by_consumer = {}
     for scope in ["build", "test"]:
-        units = _cargo_locked_units(packages, args["locked"], args["roots"], args["resolver"], args["host"], args["target"], dev_units = scope == "test") or []
-        for consumer, reached in sorted(_cargo_locked_reach(units, args["consumers"], [4000000]).items()):
-            deps = []
-            for identity in reached:
-                record = records.get(identity)
-                registry = registries.get(identity[2])
-                if record == None or registry == None or type(registry.get("dl")) != "string" or checksums.get(identity) != record["checksum"]:
-                    continue
-                if identity not in sources:
-                    sources[identity] = _cargo_graph_source_target(args["ctx"], registry, record)
-                deps.append("./" + sources[identity]["name"])
-            targets.append({"name": args["source_sets"][consumer][scope], "kind": "cargo_source_set", "deps": sorted(deps)})
-    return {"targets": [sources[identity] for identity in sorted(sources)] + targets}
+        units = _cargo_locked_units(packages, args["locked"], args["roots"], args["resolver"], args["host"], args["target"], dev_units = scope == "test", max_work = work) or []
+        consumer_deps = _cargo_locked_compose(args["ctx"], units, args["consumers"], records, registries, checksums, sources, shared_sets, set_targets)
+        for consumer, deps in sorted(consumer_deps.items()):
+            if scope == "build":
+                build_deps_by_consumer[consumer] = deps
+                final_deps = deps
+            else:
+                build_deps = build_deps_by_consumer.get(consumer) or []
+                test_set = {ref: True for ref in deps}
+                if len(build_deps) >= 2 and all([ref in test_set for ref in build_deps]):
+                    build_set = {ref: True for ref in build_deps}
+                    extra = [ref for ref in deps if ref not in build_set]
+                    final_deps = sorted(_unique(["./" + args["source_sets"][consumer]["build"]] + extra))
+                else:
+                    final_deps = deps
+            targets.append({"name": args["source_sets"][consumer][scope], "kind": "cargo_source_set", "deps": final_deps})
+    return {"targets": [sources[identity] for identity in sorted(sources)] + set_targets + targets}
 
 cargo_source_set = target_kind(
     docs = "Sources a Cargo lockfile pins for one workspace package's compile units, acquired while dependency selection is still being solved.",
-    deps = [dep("deps", ["cargo_source"], "The locked source producers.")],
+    deps = [dep("deps", ["cargo_source", "cargo_source_set"], "The locked source producers and child source sets.")],
     providers = ["cargo_source_set"],
     capabilities = [capability("build", [])],
     examples = [example("cargo-registry-package", name = "Cargo registry package graph", use_when = "Acquire the sources a lockfile pins before their consumers are defined.")],

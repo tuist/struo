@@ -26,8 +26,10 @@ pub(super) fn validate_request(url: &str, revision: &str, submodules: &str) -> R
     if !matches!(revision.len(), 40 | 64) || !revision.bytes().all(|b| b.is_ascii_hexdigit()) {
         return Err(invalid("revision must be a full hexadecimal commit ID"));
     }
-    if !matches!(submodules, "reject" | "recursive") {
-        return Err(invalid("submodules must be 'reject' or 'recursive'"));
+    if !matches!(submodules, "reject" | "recursive" | "omit") {
+        return Err(invalid(
+            "submodules must be 'reject', 'recursive', or 'omit'",
+        ));
     }
     validate_repository_url(url)
 }

@@ -738,14 +738,13 @@ requests.
 
 ## Limitations
 
-- Graph resolution applies `path` entries of the workspace root's
-  `[patch.crates-io]` and `[patch.<registry>]` tables, as Cargo does: a
-  patched package replaces the registry release wherever its version matches
-  the requirement, including in dependencies of registry packages. Git and
-  URL-keyed patches, `[replace]`, and lockfile proposals for patched
-  workspaces are not implemented. Import a provenance-bound metadata snapshot
-  for these projects; Struo never invokes Cargo to substitute a native graph
-  automatically.
+- Graph resolution applies `path` and `git` entries of the workspace root's
+  `[patch.crates-io]`, `[patch.<registry>]`, and URL-keyed `[patch]` tables,
+  as Cargo does: a patched package replaces the original release wherever its
+  version matches the requirement, including in dependencies of registry
+  packages. `[replace]` and lockfile proposals for patched workspaces are not
+  implemented. Import a provenance-bound metadata snapshot for these projects;
+  Struo never invokes Cargo to substitute a native graph automatically.
 - Dependency declarations with `artifact`, including inherited workspace
   declarations and combinations with `lib` or `target`, fail with
   `cargo.artifact_dependency`. Artifact compilation units are not approximated

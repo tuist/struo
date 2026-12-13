@@ -89,8 +89,11 @@ def _cargo_local_packages(ctx, manifest, external = False):
     root, document = _cargo_local_workspace(ctx, root, document, documents)
     if document.get("replace"):
         return None
-    patches = _cargo_local_patches(document.get("patch") or {}, root, configuration)
-    if patches == None:
+    parsed_patches = _cargo_local_patches(document.get("patch") or {}, root, configuration)
+    if parsed_patches == None:
+        return None
+    patches, git_patches = parsed_patches
+    if git_patches and not external:
         return None
     workspace = document.get("workspace") or {}
     owner_root = _cargo_owner_relative_path(ctx, root)
@@ -133,7 +136,7 @@ def _cargo_local_packages(ctx, manifest, external = False):
                 relative = _cargo_workspace_relative_root(ctx, path)
                 if not _is_absolute_path(relative):
                     inputs.append(prefix + relative)
-            return {"packages": packages, "root": root, "document": document, "default_members": defaults, "documents": documents, "manifest_inputs": inputs}
+            return {"packages": packages, "root": root, "document": document, "default_members": defaults, "documents": documents, "manifest_inputs": inputs, "git_patches": git_patches}
         path = pending.pop()
         if path in seen:
             continue
@@ -171,26 +174,41 @@ def _cargo_local_packages(ctx, manifest, external = False):
         packages.append(dict(package, source = "path+" + path, workspace_member = path in members, dependencies = dependencies, targets = targets, proc_macro = any(["proc-macro" in target["kind"] for target in targets]), patch_sources = sorted(_unique([source for sources in patched.values() for source in sources]))))
     fail("Cargo local manifest discovery exceeded 10000 packages")
 
-# The root manifest's `[patch.<registry>]` path entries, keyed by canonical
-# package directory, then package name, then the registry sources they patch.
-# Git and URL-keyed patches return None, so callers keep the existing
-# unsupported-resolution failure.
+# The root manifest's `[patch.<source>]` path and git entries.
+# Path entries are keyed by canonical package directory, then package name,
+# then the patched source keys. Git entries are listed with their target
+# package name, patched source key, and git source string.
 def _cargo_local_patches(table, root, configuration):
     registries = configuration.get("registries") or {}
     patches = {}
+    git_patches = []
     for key, entries in table.items():
         if key == "crates-io":
             source = _CARGO_CRATES_IO_SOURCES[0]
         elif (registries.get(key) or {}).get("index"):
             source = _cargo_registry_source(registries[key]["index"])
+        elif "://" in key:
+            source = "git-patch+" + _cargo_git_canonical_url(key)
         else:
             return None
         for alias, spec in entries.items():
-            if type(spec) != "dict" or spec.get("path") == None or "git" in spec:
+            if type(spec) != "dict":
                 return None
-            path = _cargo_local_canonical_path(_cargo_manifest_path(root, spec["path"]))
-            patches.setdefault(path, {}).setdefault(spec.get("package", alias), []).append(source)
-    return patches
+            has_path = spec.get("path") != None
+            has_git = "git" in spec
+            if has_path == has_git:
+                return None
+            pkg_name = spec.get("package", alias)
+            if has_path:
+                path = _cargo_local_canonical_path(_cargo_manifest_path(root, spec["path"]))
+                patches.setdefault(path, {}).setdefault(pkg_name, []).append(source)
+            else:
+                reference = [(field, spec[field]) for field in ["branch", "tag", "rev"] if field in spec]
+                if len(reference) > 1:
+                    return None
+                git_source = "git+" + spec["git"] + ("?" + form_urlencode(reference) if reference else "")
+                git_patches.append({"name": pkg_name, "patched_source": source, "source": git_source})
+    return (patches, git_patches)
 
 def _cargo_local_platform(rustc, triple):
     cfg = {}

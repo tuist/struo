@@ -69,7 +69,7 @@ pub(super) async fn materialize(
             &revision,
             &destination,
             limits,
-            policy == "recursive",
+            policy,
             &mut budget,
         )
         .await?;
