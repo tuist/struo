@@ -12,12 +12,47 @@ defmodule StruoSiteWeb.Docs.Sidebar do
 
   defmodule Item do
     @moduledoc false
-    defstruct [:label, :slug, :url, :icon, items: []]
+    defstruct [:label, :slug, :url, :icon, :status, items: []]
   end
 
   defmodule Group do
     @moduledoc false
     defstruct [:label, :slug, items: []]
+  end
+
+  @statuses %{
+    experimental: %{
+      label: "Experimental",
+      badge: "attention",
+      alert: "warning",
+      description:
+        "This support is still being built. Target kinds, attributes, and behavior may " <>
+          "change between releases, and some projects won't load yet."
+    },
+    beta: %{
+      label: "Beta",
+      badge: "information",
+      alert: "information",
+      description:
+        "This support works on the projects we test against, but few teams have run it on " <>
+          "their own yet. It may disagree with the native build in cases we haven't seen."
+    }
+  }
+
+  @doc """
+  How mature a toolchain's support is, set per item with `status:`. Items
+  without one are stable and show nothing.
+  """
+  def status(key) when is_map_key(@statuses, key), do: Map.put(@statuses[key], :key, key)
+  def status(_key), do: nil
+
+  @doc "The sidebar item for a page when it carries a support status."
+  def status_item(slug) do
+    slug
+    |> tab_for_slug()
+    |> tree_for_tab()
+    |> Enum.flat_map(&flatten_pages(&1.items))
+    |> Enum.find(&(&1.slug == slug and &1.status != nil))
   end
 
   @doc "Top navigation shown in the docs header."
@@ -143,37 +178,74 @@ defmodule StruoSiteWeb.Docs.Sidebar do
       %Group{
         label: "Toolchains",
         items: [
-          %Item{label: "Android", slug: "/docs/guide/graph/android", icon: "android"},
+          %Item{
+            label: "Android",
+            slug: "/docs/guide/graph/android",
+            icon: "android",
+            status: :experimental
+          },
           %Item{
             label: "Apple",
             slug: "/docs/guide/graph/apple",
             icon: "apple",
             items: [
               %Item{label: "Xcode Projects", slug: "/docs/guide/graph/apple/xcode"},
-              %Item{label: "Build on Linux", slug: "/docs/guide/graph/apple/linux"},
-              %Item{label: "Swift Packages", slug: "/docs/guide/graph/swift-packages"}
+              %Item{
+                label: "Build on Linux",
+                slug: "/docs/guide/graph/apple/linux"
+              },
+              %Item{
+                label: "Swift Packages",
+                slug: "/docs/guide/graph/swift-packages"
+              }
             ]
           },
-          %Item{label: "Bazel", slug: "/docs/guide/graph/bazel", icon: "bazel"},
-          %Item{label: "C and C++", slug: "/docs/guide/graph/c", icon: "cplusplus"},
-          %Item{label: "CMake", slug: "/docs/guide/graph/cmake", icon: "cplusplus"},
+          %Item{
+            label: "Bazel",
+            slug: "/docs/guide/graph/bazel",
+            icon: "bazel",
+            status: :experimental
+          },
+          %Item{
+            label: "C and C++",
+            slug: "/docs/guide/graph/c",
+            icon: "cplusplus"
+          },
+          %Item{
+            label: "CMake",
+            slug: "/docs/guide/graph/cmake",
+            icon: "cplusplus"
+          },
           %Item{
             label: "Container Images",
             slug: "/docs/guide/graph/containers",
             icon: "containers"
           },
-          %Item{label: "Elixir", slug: "/docs/guide/graph/elixir", icon: "elixir"},
+          %Item{
+            label: "Elixir",
+            slug: "/docs/guide/graph/elixir",
+            icon: "elixir"
+          },
           %Item{label: "Go", slug: "/docs/guide/graph/go", icon: "go"},
-          %Item{label: "Kotlin", slug: "/docs/guide/graph/kotlin", icon: "kotlin"},
+          %Item{
+            label: "Kotlin",
+            slug: "/docs/guide/graph/kotlin",
+            icon: "kotlin"
+          },
           %Item{label: "Nx", slug: "/docs/guide/graph/nx", icon: "nx"},
           %Item{
             label: "React Native",
             slug: "/docs/guide/graph/react-native",
-            icon: "react-native"
+            icon: "react-native",
+            status: :experimental
           },
           %Item{label: "Rust", slug: "/docs/guide/graph/rust", icon: "rust"},
-          %Item{label: "Turborepo", slug: "/docs/guide/graph/turborepo", icon: "turborepo"},
-          %Item{label: "Zig", slug: "/docs/guide/graph/zig", icon: "zig"}
+          %Item{
+            label: "Turborepo",
+            slug: "/docs/guide/graph/turborepo",
+            icon: "turborepo"
+          },
+          %Item{label: "Zig", slug: "/docs/guide/graph/zig", icon: "zig", status: :experimental}
         ]
       },
       %Group{

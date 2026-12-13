@@ -1,0 +1,39 @@
+/* Toolchain support status: a badge in the sidebar and an alert under the
+   page title, in the same color. */
+#docs-sidebar .noora-badge[data-part="nav-status"] {
+  flex-shrink: 0;
+  font-weight: var(--noora-font-weight-regular);
+}
+
+[data-part="toolchain-status"][data-status="experimental"] {
+  --status-color: var(--noora-badge-light-fill-attention-label);
+  --status-background: var(--noora-badge-light-fill-attention-background);
+}
+[data-part="toolchain-status"][data-status="beta"] {
+  --status-color: var(--noora-badge-light-fill-information-label);
+  --status-background: var(--noora-badge-light-fill-information-background);
+}
+
+/* Drawn the way Noora draws a light-fill badge: a tint blended with the page
+   behind the content, so the alert and its sidebar badge match. */
+[data-part="toolchain-status"] > .noora-alert.noora-alert[data-status] {
+  position: relative;
+  background: transparent;
+
+  &::before {
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background: var(--status-background);
+    content: "";
+    mix-blend-mode: var(--noora-badge-light-fill-blend-mode);
+  }
+
+  & > * {
+    position: relative;
+  }
+
+  & [data-part="icon"] {
+    color: var(--status-color);
+  }
+}

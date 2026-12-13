@@ -59,7 +59,48 @@ defmodule StruoSiteWeb.Docs.Components do
         aria-hidden="true"
       ></span>
       <span data-part="label">{@item.label}</span>
+      <.nav_status :if={@item.status} status={Sidebar.status(@item.status)} />
     </.link>
+    """
+  end
+
+  defp nav_status(assigns) do
+    ~H"""
+    <.badge
+      label={@status.label}
+      color={@status.badge}
+      style="light-fill"
+      size="small"
+      data-part="nav-status"
+    />
+    """
+  end
+
+  attr :item, :map, required: true
+
+  @doc "The notice at the top of a toolchain page whose support is not stable yet."
+  def toolchain_status(assigns) do
+    assigns = assign(assigns, :status, Sidebar.status(assigns.item.status))
+
+    ~H"""
+    <div data-part="toolchain-status" data-status={@status.key}>
+      <.alert
+        type="secondary"
+        status={@status.alert}
+        size="large"
+        title={"#{@item.label} support is #{String.downcase(@status.label)}"}
+      >
+        {@status.description}
+        <:action>
+          <.link_button
+            label="Report what you find"
+            variant="secondary"
+            size="medium"
+            href="https://github.com/tuist/struo/issues/new"
+          />
+        </:action>
+      </.alert>
+    </div>
     """
   end
 

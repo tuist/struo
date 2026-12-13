@@ -87,7 +87,7 @@
     font-weight: var(--noora-font-weight-semibold);
   }
 
-  & a:not(.heading-anchor):not([data-part="feature-card"]) {
+  & a:not(.heading-anchor):not([data-part="feature-card"]):not(.noora-link-button) {
     transition: text-decoration-color 0.15s ease;
     color: var(--struo-link-color);
     text-decoration: underline;

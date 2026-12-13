@@ -50,6 +50,7 @@ defmodule StruoSiteWeb.DocsLive do
          |> assign(
            page: page,
            adjacent_pages: Sidebar.adjacent_pages(current_slug),
+           status_item: Sidebar.status_item(current_slug),
            edit_href: edit_href(segments),
            slug_id: Enum.join(segments, "-"),
            current_slug: current_slug,
@@ -136,7 +137,14 @@ defmodule StruoSiteWeb.DocsLive do
       markdown={@markdown}
     >
       <article id={"docs-body-#{@slug_id}"} data-prose phx-hook="DocsContent">
-        {raw(@page.html)}
+        <%= if @status_item do %>
+          <% [title, body] = split_title(@page.html) %>
+          {raw(title)}
+          <.toolchain_status item={@status_item} />
+          {raw(body)}
+        <% else %>
+          {raw(@page.html)}
+        <% end %>
       </article>
       <footer id="docs-page-footer">
         <nav data-part="page-navigation" aria-label="Adjacent documentation pages">
@@ -215,6 +223,14 @@ defmodule StruoSiteWeb.DocsLive do
         href: "/docs/reference"
       }
     ]
+  end
+
+  # The status notice sits right under the page title.
+  defp split_title(html) do
+    case String.split(html, "</h1>", parts: 2) do
+      [title, body] -> [title <> "</h1>", body]
+      [body] -> ["", body]
+    end
   end
 
   defp og_image_url(filename), do: StruoSiteWeb.Endpoint.url() <> "/docs/og/" <> filename
