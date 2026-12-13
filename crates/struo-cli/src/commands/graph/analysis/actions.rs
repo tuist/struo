@@ -1434,6 +1434,8 @@ fn record_producer(
                 arg_files: declared.arg_files.clone(),
                 clean_paths: declared.clean_paths.clone(),
                 create_dirs: declared.create_dirs.clone(),
+                cwd: declared.cwd.clone(),
+                input_discovery: context.input_discovery.cloned(),
             }),
         inputs,
         outputs: result.outputs.clone(),
@@ -1825,7 +1827,7 @@ async fn execute_declared_cache_miss(
             context.workspace,
             context.cache,
             context.source_digest_cache,
-            declared,
+            declared.cwd.as_deref(),
             discovery,
             &mut result,
         )

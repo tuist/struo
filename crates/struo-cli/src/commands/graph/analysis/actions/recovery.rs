@@ -132,6 +132,10 @@ pub(in crate::commands::graph::analysis) struct CommandSetup {
     pub(super) arg_files: Vec<struo_frontend::analysis::DeclaredArgFile>,
     pub(super) clean_paths: Vec<String>,
     pub(super) create_dirs: Vec<String>,
+    pub(super) cwd: Option<String>,
+    /// The discovery the run honored. Its record is written by Struo after
+    /// the command, so a repair has to write it again too.
+    pub(super) input_discovery: Option<struo_frontend::analysis::DeclaredInputDiscovery>,
 }
 
 #[derive(Clone)]
@@ -960,8 +964,12 @@ impl Repair<'_> {
                 };
                 let outcome = async {
                     let setup = producer.setup.as_ref();
+                    let discovery = setup.and_then(|setup| setup.input_discovery.as_ref());
                     self.prepare_rerun(producer, action, &lease).await?;
-                    let result = super::provider::execute(
+                    if let Some(discovery) = discovery {
+                        super::discovered_inputs::clear_depfile(self.workspace, discovery)?;
+                    }
+                    let mut result = super::provider::execute(
                         action,
                         self.workspace,
                         self.cache,
@@ -974,6 +982,18 @@ impl Repair<'_> {
                         false,
                     )
                     .await?;
+                    if let (0, Some(discovery)) = (result.exit_code, discovery) {
+                        super::discovered_inputs::record(
+                            self.workspace,
+                            self.cache,
+                            self.source_digest_cache,
+                            setup.and_then(|setup| setup.cwd.as_deref()),
+                            discovery,
+                            &mut result,
+                        )
+                        .await
+                        .context("recording the producer's discovered inputs")?;
+                    }
                     if result.exit_code == 0 {
                         self.cache.put_action_result(&digest, &result).await?;
                     }

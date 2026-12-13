@@ -209,7 +209,7 @@ pub(super) async fn record(
     workspace: &Path,
     cache: &CacheProvider,
     source_digest_cache: Option<&SourceDigestCache>,
-    declared: &DeclaredAction,
+    cwd: Option<&str>,
     discovery: &DeclaredInputDiscovery,
     result: &mut ActionResult,
 ) -> Result<()> {
@@ -222,7 +222,7 @@ pub(super) async fn record(
                 &depfile_environment(&text),
                 result.outputs.keys().map(String::as_str),
             )?;
-            let cwd = match &declared.cwd {
+            let cwd = match cwd {
                 Some(cwd) => workspace_path(cwd)?.resolve(workspace),
                 None => workspace.to_path_buf(),
             };

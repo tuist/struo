@@ -568,6 +568,40 @@ async fn a_corrupt_blob_is_not_mistaken_for_a_missing_one() {
 
 #[cfg(unix)]
 #[tokio::test]
+async fn a_producer_with_discovered_inputs_is_repaired_with_the_same_record() {
+    let workspace = Workspace::new();
+    std::fs::write(workspace.path().join("source.txt"), "from-source").unwrap();
+    let mut discovering = analysis("");
+    discovering.actions[0] = action(serde_json::json!({
+        "identifier": "produce",
+        "argv": ["/bin/sh", "-c", format!(
+            "cat source.txt > {PRODUCED}; printf '{PRODUCED}: source.txt\\n' > .struo/out/produced.d; printf run >> runs.log"
+        )],
+        "inputs": ["source.txt"],
+        "outputs": [PRODUCED],
+        "create_dirs": [".struo/out"],
+        "cacheable": true,
+        "input_discovery": {
+            "depfile": ".struo/out/produced.d",
+            "record": ".struo/out/produced.struo-inputs",
+            "candidates": ["source.txt"],
+        },
+    }));
+    let first = workspace.build(discovering.clone()).await.unwrap();
+    assert!(first
+        .result
+        .outputs
+        .contains_key(".struo/out/produced.struo-inputs"));
+    std::fs::remove_file(workspace.blob_path(first.result.outputs[PRODUCED])).unwrap();
+
+    workspace.build(discovering).await.unwrap();
+
+    assert_eq!(workspace.read(".struo/out/consumed.txt"), "from-source");
+    assert_eq!(workspace.runs(), 2, "the producer ran again exactly once");
+}
+
+#[cfg(unix)]
+#[tokio::test]
 async fn a_producer_that_writes_different_bytes_fails_closed() {
     let workspace = Workspace::new();
     // Keyed identically on every run, but no longer reproduces its cached
