@@ -43,10 +43,10 @@ struct Record {
 }
 
 #[derive(Serialize)]
-struct RecordRef<'a> {
+struct RecordRef<'a, P: Serialize> {
     schema: &'static str,
     actions: &'a [DeclaredAction],
-    provider: &'a JsonValue,
+    provider: &'a P,
     declared_outputs: &'a [String],
     observations: &'a AnalysisObservations,
 }
@@ -131,11 +131,34 @@ impl AnalysisMemo {
             declared_outputs: &analysis.declared_outputs,
             observations: &analysis.observations,
         };
+        self.stage_record(key, &record);
+    }
+
+    pub fn write_provider<P: Serialize>(
+        &self,
+        key: &str,
+        provider: &P,
+        observations: &AnalysisObservations,
+    ) {
+        if !self.enabled || !observations.is_complete() {
+            return;
+        }
+        let record = RecordRef {
+            schema: SCHEMA,
+            actions: &[],
+            provider,
+            declared_outputs: &[],
+            observations,
+        };
+        self.stage_record(key, &record);
+    }
+
+    fn stage_record<P: Serialize>(&self, key: &str, record: &RecordRef<'_, P>) {
         let path = self.path(key);
         let Some(parent) = path.parent() else {
             return;
         };
-        if let Ok(temporary) = super::cache_record::stage_json(parent, &record) {
+        if let Ok(temporary) = super::cache_record::stage_json(parent, record) {
             let _ = temporary.persist(path);
         }
     }

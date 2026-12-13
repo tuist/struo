@@ -5,12 +5,20 @@ use serde::{Deserialize, Serialize};
 
 use crate::{GraphTarget, TargetLabel};
 
+mod args;
 mod build_deps;
+mod canonical_json;
 mod payload;
 mod selectors;
+pub use args::DeferredArgs;
+pub use canonical_json::{parse_canonical_json, CanonicalJsonVisitor};
 pub use selectors::selector_anchor;
 
 pub const MAX_CONTINUATION_BYTES: usize = 64 * 1024 * 1024;
+/// Maximum container nesting depth for deferred continuation arguments,
+/// kept safely below `serde_json`'s default recursion limit of 128 so every
+/// accepted payload can be round-tripped and parsed without hitting depth limits.
+pub const MAX_ARGS_DEPTH: usize = 120;
 
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq)]
 #[serde(deny_unknown_fields)]
@@ -28,7 +36,7 @@ pub struct DeferredGraph {
     /// Shared, because one round's state is carried by every request it
     /// declares and by each copy of those requests a build keeps.
     #[serde(default)]
-    pub args: Arc<serde_json::Value>,
+    pub args: DeferredArgs,
     #[serde(default)]
     pub read: BTreeMap<String, Vec<String>>,
 }
@@ -41,7 +49,7 @@ pub struct DeferredExpansion {
 
 impl DeferredGraph {
     pub fn argument_bytes(&self) -> anyhow::Result<usize> {
-        payload::argument_bytes(&self.args, MAX_CONTINUATION_BYTES)
+        self.args.argument_bytes()
     }
 }
 
@@ -201,7 +209,7 @@ mod tests {
         .unwrap();
         assert!(Arc::ptr_eq(&expansions["first"], &expansions["second"]));
         let mut oversized = expansions["first"].request.clone();
-        oversized.args = Arc::new(serde_json::Value::String(
+        oversized.args = DeferredArgs::from(serde_json::Value::String(
             "x".repeat(MAX_CONTINUATION_BYTES),
         ));
         let error = lower(

@@ -75,6 +75,8 @@ project = target_kind(resolver = _seed)
             expanding: HashSet::new(),
             eligible: HashSet::new(),
             validated: false,
+            pending_expansions: std::collections::BinaryHeap::new(),
+            scan_cache: Arc::default(),
         };
         let mut scheduler = BuildScheduler::new(
             "product",

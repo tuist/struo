@@ -114,8 +114,12 @@ impl AnalysisEngine {
                     .flatten()
                     .map(|(key, member)| (key.as_str(), json_to_value(heap, member)))
                     .collect::<Vec<_>>();
+                let expanded_args = crate::analysis::values::canonical_json_to_value(
+                    heap,
+                    &expansion.request.args.canonical_json(),
+                );
                 for (key, member) in [
-                    ("args", json_to_value(heap, &expansion.request.args)),
+                    ("args", expanded_args),
                     (
                         "after",
                         json_to_value(heap, &serde_json::to_value(&expansion.request.after)?),
@@ -146,19 +150,19 @@ impl AnalysisEngine {
                     store.map(|store| std::mem::take(&mut store.captured_arguments))
                 })
                 .unwrap_or_default();
-                let (raw, arguments) =
-                    crate::analysis::values::split_captured_arguments(returned, &captured);
+                let split = crate::analysis::values::split_captured_arguments(returned, &captured);
                 drop(captured);
-                crate::resolution::deferred_output(
-                    expansion,
-                    raw,
-                    arguments,
-                    &self.compiled()?.target_kind_schemas,
-                )
-                .map_err(anyhow::Error::new)
+                anyhow::Ok(split)
             })
         });
-        let targets = result?;
+        let (raw, arguments) = result?;
+        let targets = crate::resolution::deferred_output(
+            expansion,
+            raw,
+            arguments,
+            &self.compiled()?.target_kind_schemas,
+        )
+        .map_err(anyhow::Error::new)?;
         anyhow::ensure!(
             store.actions.is_empty(),
             "graph expanders return targets instead of declaring actions"

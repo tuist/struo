@@ -101,6 +101,11 @@ impl RunningTasks {
     }
 }
 
+/// Bound concurrent Starlark deferred-graph evaluations so many large
+/// continuation heaps do not peak simultaneously while keeping compiler workers
+/// fed in parallel.
+const MAX_CONCURRENT_EXPANSIONS: usize = 4;
+
 struct DeferredState {
     targets: HashMap<String, Arc<GraphTarget>>,
     reachable: HashSet<String>,
@@ -109,12 +114,17 @@ struct DeferredState {
     active: HashSet<String>,
     expanded: HashMap<String, Digest>,
     expanding: HashSet<String>,
+    /// Ready full-expansion targets waiting for one of the concurrent
+    /// expansion slots, kept separate from `builds.ready` so queued expansions
+    /// never block regular build actions.
+    pending_expansions: std::collections::BinaryHeap<(usize, Reverse<String>)>,
     /// Targets that may start once their dependencies' ready outputs exist.
     /// Deferred promises never qualify: their expansions read completed
     /// producer outcomes.
     eligible: HashSet<String>,
     /// Whether every reachable target has passed validation against `targets`.
     validated: bool,
+    scan_cache: Arc<super::deferred_inputs::RootScanCache>,
 }
 
 impl BuildScheduler<'_> {
@@ -167,8 +177,10 @@ impl BuildScheduler<'_> {
                 .expect("completed expansions lock")
                 .clone(),
             expanding: HashSet::new(),
+            pending_expansions: std::collections::BinaryHeap::new(),
             eligible,
             validated: false,
+            scan_cache: Arc::default(),
         };
         validate_keys(&state.targets)?;
         Ok((state, ready_outputs))
@@ -178,8 +190,11 @@ impl BuildScheduler<'_> {
         let (mut state, mut ready_outputs) = self.init_deferred_state()?;
         let mut running = RunningTasks::new();
         let mut remembering = JoinSet::<()>::new();
+        let remember_slots = Arc::new(tokio::sync::Semaphore::new(2));
         let mut publishing = JoinSet::<()>::new();
         loop {
+            while remembering.try_join_next().is_some() {}
+            while publishing.try_join_next().is_some() {}
             if self.resolve_only
                 && state
                     .targets
@@ -226,7 +241,13 @@ impl BuildScheduler<'_> {
                     state.record_completion(&id, *outcome)?;
                 }
                 Completion::Expanded(expanded) => {
-                    self.record_expanded(&mut state, *expanded, &mut remembering, &mut publishing)?;
+                    self.record_expanded(
+                        &mut state,
+                        *expanded,
+                        &mut remembering,
+                        &remember_slots,
+                        &mut publishing,
+                    )?;
                 }
             }
         }
@@ -237,6 +258,7 @@ impl BuildScheduler<'_> {
         state: &mut DeferredState,
         expanded: ExpandedCompletion,
         remembering: &mut JoinSet<()>,
+        remember_slots: &Arc<tokio::sync::Semaphore>,
         publishing: &mut JoinSet<()>,
     ) -> Result<()> {
         let ExpandedCompletion {
@@ -249,7 +271,7 @@ impl BuildScheduler<'_> {
             remote,
         } = expanded;
         if let Some(remember) = remember {
-            remember.write_on(remembering, permit.clone());
+            remember.write_on(remembering, Arc::clone(remember_slots));
         }
         if let Some((key, folded)) = remote {
             self.publish_remote(publishing, key, folded);
@@ -318,7 +340,8 @@ impl DeferredState {
         scheduler: &BuildScheduler<'_>,
         running: &mut RunningTasks,
     ) -> Result<()> {
-        while running.holding(&scheduler.window) < scheduler.max_in_flight
+        while running.expansions.len() < MAX_CONCURRENT_EXPANSIONS
+            && running.holding(&scheduler.window) < scheduler.max_in_flight
             && scheduler
                 .context
                 .expansion_budget
@@ -340,6 +363,31 @@ impl DeferredState {
                 )?;
             }
         }
+        while running.expansions.len() < MAX_CONCURRENT_EXPANSIONS
+            && running.holding(&scheduler.window) < scheduler.max_in_flight
+        {
+            let Some((critical_depth, Reverse(target_id))) = self.pending_expansions.pop() else {
+                break;
+            };
+            if self.active.contains(&target_id) || self.builds.outcomes.contains_key(&target_id) {
+                continue;
+            }
+            let Some(target) = self.targets.get(&target_id).cloned() else {
+                continue;
+            };
+            if let Some(expansion) = target.deferred.as_ref() {
+                if self.expanding.contains(&expansion.id()) {
+                    continue;
+                }
+                self.schedule_expansion(
+                    scheduler,
+                    target,
+                    false,
+                    critical_depth.saturating_add(DEFERRED_PRIORITY_BIAS),
+                    running,
+                )?;
+            }
+        }
         while running.holding(&scheduler.window) < scheduler.max_in_flight {
             let Some((_, critical_depth, Reverse(target_id))) = self.builds.ready.pop() else {
                 break;
@@ -352,7 +400,15 @@ impl DeferredState {
                     .get(&target_id)
                     .context("missing deferred target")?,
             );
-            if target.deferred.is_some() {
+            if let Some(expansion) = target.deferred.as_ref() {
+                if self.expanding.contains(&expansion.id()) {
+                    continue;
+                }
+                if running.expansions.len() >= MAX_CONCURRENT_EXPANSIONS {
+                    self.pending_expansions
+                        .push((critical_depth, Reverse(target_id)));
+                    continue;
+                }
                 self.schedule_expansion(
                     scheduler,
                     target,
@@ -411,20 +467,7 @@ impl DeferredState {
         {
             return Ok(());
         }
-        let outputs = expansion
-            .request
-            .after
-            .iter()
-            .filter(|id| !expansion.request.after_any || self.builds.outcomes.contains_key(*id))
-            .map(|id| {
-                let outcome = self
-                    .builds
-                    .outcomes
-                    .get(id)
-                    .with_context(|| format!("missing completed producer `{id}`"))?;
-                Ok((id.clone(), outcome.outputs.clone()))
-            })
-            .collect::<Result<BTreeMap<_, _>>>()?;
+        let outputs = self.completed_producer_outputs(expansion)?;
         self.expanding.insert(key);
         let digests = outputs
             .keys()
@@ -441,6 +484,7 @@ impl DeferredState {
         let deferred_target = target.clone();
         let resources = scheduler.context.resources.clone();
         let producers = scheduler.context.producers.clone();
+        let scan_cache = Arc::clone(&self.scan_cache);
         running.expansions.spawn(async move {
             producers.ensure_memory_admission(
                 &resources,
@@ -452,23 +496,14 @@ impl DeferredState {
                     priority,
                 )
                 .await?;
-            let (inputs, fingerprint) = {
-                let workspace = workspace.clone();
-                let deferred_target = Arc::clone(&deferred_target);
-                tokio::task::spawn_blocking(move || -> Result<_> {
-                    let mut inputs =
-                        super::deferred_inputs::gather(&workspace, &deferred_target, &outputs)?;
-                    inputs["digests"] = serde_json::to_value(digests)?;
-                    let fingerprint = expansion_fingerprint(
-                        deferred_target
-                            .deferred
-                            .as_ref()
-                            .context("missing deferred request")?,
-                    )?;
-                    Ok((Arc::new(inputs), fingerprint))
-                })
-                .await??
-            };
+            let (inputs, fingerprint) = gather_expansion_inputs(
+                workspace.clone(),
+                Arc::clone(&deferred_target),
+                outputs,
+                digests,
+                scan_cache,
+            )
+            .await?;
             let step = super::deferred_cache::evaluate_with_cache(
                 engine,
                 memo,
@@ -490,6 +525,26 @@ impl DeferredState {
             })
         });
         Ok(())
+    }
+
+    fn completed_producer_outputs(
+        &self,
+        expansion: &struo_frontend::deferred_graph::DeferredExpansion,
+    ) -> Result<BTreeMap<String, Vec<String>>> {
+        expansion
+            .request
+            .after
+            .iter()
+            .filter(|id| !expansion.request.after_any || self.builds.outcomes.contains_key(*id))
+            .map(|id| {
+                let outcome = self
+                    .builds
+                    .outcomes
+                    .get(id)
+                    .with_context(|| format!("missing completed producer `{id}`"))?;
+                Ok((id.clone(), outcome.outputs.clone()))
+            })
+            .collect()
     }
 
     fn apply_expansion(
@@ -559,6 +614,7 @@ impl DeferredState {
             &changed,
             &replaced,
         )?;
+        self.pending_expansions.clear();
         let mut producers = Vec::new();
         for id in &changed {
             if scheduler.accepts_ready_dependencies(&self.targets[id]) {
@@ -677,9 +733,9 @@ impl DeferredState {
                 }
             }
             if let Some(previous) = self.targets.get(&id) {
-                let mut declaration = previous.as_ref().clone();
-                declaration.definition_deps = Arc::default();
-                if declaration == emitted {
+                if emitted.definition_deps.is_empty()
+                    && previous.eq_ignoring_definition_deps(&emitted)
+                {
                     continue;
                 }
                 anyhow::ensure!(
@@ -711,8 +767,6 @@ impl DeferredState {
             definition_deps.extend(inherited);
             definition_deps.sort();
             definition_deps.dedup();
-            // Targets one expansion emits usually inherit the same producers,
-            // so they share one list instead of each holding a copy.
             emitted.definition_deps = if let Some(shared) = shared_definitions.get(&definition_deps)
             {
                 Arc::clone(shared)
@@ -729,38 +783,39 @@ impl DeferredState {
     }
 }
 
+async fn gather_expansion_inputs(
+    workspace: std::path::PathBuf,
+    deferred_target: Arc<GraphTarget>,
+    outputs: BTreeMap<String, Vec<String>>,
+    digests: BTreeMap<String, BTreeMap<String, struo_cas::Digest>>,
+    scan_cache: Arc<super::deferred_inputs::RootScanCache>,
+) -> Result<(Arc<serde_json::Value>, Digest)> {
+    tokio::task::spawn_blocking(move || -> Result<_> {
+        let mut inputs = super::deferred_inputs::gather_with_cache(
+            &workspace,
+            &deferred_target,
+            &outputs,
+            &digests,
+            Some(&scan_cache),
+        )?;
+        inputs["digests"] = serde_json::to_value(digests)?;
+        let fingerprint = expansion_fingerprint(
+            deferred_target
+                .deferred
+                .as_ref()
+                .context("missing deferred request")?,
+        )?;
+        Ok((Arc::new(inputs), fingerprint))
+    })
+    .await?
+}
+
 fn expansion_fingerprint(expansion: &DeferredExpansion) -> Result<Digest> {
     struct EqualFloats;
     impl serde_json::ser::Formatter for EqualFloats {
         fn write_f64<W: Write + ?Sized>(&mut self, writer: &mut W, value: f64) -> io::Result<()> {
             serde_json::ser::CompactFormatter
                 .write_f64(writer, if value == 0.0 { 0.0 } else { value })
-        }
-    }
-
-    struct CanonicalArgs<'a>(&'a serde_json::Value);
-    impl Serialize for CanonicalArgs<'_> {
-        fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-            use serde::ser::{SerializeMap, SerializeSeq};
-            match self.0 {
-                serde_json::Value::Object(map) => {
-                    let mut entries = map.iter().collect::<Vec<_>>();
-                    entries.sort_unstable_by_key(|(key, _)| *key);
-                    let mut map = serializer.serialize_map(Some(entries.len()))?;
-                    for (key, value) in entries {
-                        map.serialize_entry(key, &Self(value))?;
-                    }
-                    map.end()
-                }
-                serde_json::Value::Array(items) => {
-                    let mut seq = serializer.serialize_seq(Some(items.len()))?;
-                    for item in items {
-                        seq.serialize_element(&Self(item))?;
-                    }
-                    seq.end()
-                }
-                value => value.serialize(serializer),
-            }
         }
     }
 
@@ -778,22 +833,54 @@ fn expansion_fingerprint(expansion: &DeferredExpansion) -> Result<Digest> {
     } = request;
     let mut hasher = blake3::Hasher::new();
     let mut writer = BufWriter::with_capacity(16 * 1024, &mut hasher);
-    (
-        &expansion.owner,
-        key,
-        after,
-        after_any,
-        implementation,
-        promises,
-        build_deps,
-        selectors,
-        CanonicalArgs(args),
-        read,
-    )
-        .serialize(&mut serde_json::Serializer::with_formatter(
-            &mut writer,
-            EqualFloats,
-        ))?;
+    writer.write_all(b"[")?;
+    {
+        let mut ser = serde_json::Serializer::with_formatter(&mut writer, EqualFloats);
+        expansion.owner.serialize(&mut ser)?;
+    }
+    writer.write_all(b",")?;
+    {
+        let mut ser = serde_json::Serializer::with_formatter(&mut writer, EqualFloats);
+        key.serialize(&mut ser)?;
+    }
+    writer.write_all(b",")?;
+    {
+        let mut ser = serde_json::Serializer::with_formatter(&mut writer, EqualFloats);
+        after.serialize(&mut ser)?;
+    }
+    writer.write_all(b",")?;
+    {
+        let mut ser = serde_json::Serializer::with_formatter(&mut writer, EqualFloats);
+        after_any.serialize(&mut ser)?;
+    }
+    writer.write_all(b",")?;
+    {
+        let mut ser = serde_json::Serializer::with_formatter(&mut writer, EqualFloats);
+        implementation.serialize(&mut ser)?;
+    }
+    writer.write_all(b",")?;
+    {
+        let mut ser = serde_json::Serializer::with_formatter(&mut writer, EqualFloats);
+        promises.serialize(&mut ser)?;
+    }
+    writer.write_all(b",")?;
+    {
+        let mut ser = serde_json::Serializer::with_formatter(&mut writer, EqualFloats);
+        build_deps.serialize(&mut ser)?;
+    }
+    writer.write_all(b",")?;
+    {
+        let mut ser = serde_json::Serializer::with_formatter(&mut writer, EqualFloats);
+        selectors.serialize(&mut ser)?;
+    }
+    writer.write_all(b",")?;
+    writer.write_all(&args.canonical_json())?;
+    writer.write_all(b",")?;
+    {
+        let mut ser = serde_json::Serializer::with_formatter(&mut writer, EqualFloats);
+        read.serialize(&mut ser)?;
+    }
+    writer.write_all(b"]")?;
     writer.flush()?;
     drop(writer);
     Ok(Digest::from_bytes(*hasher.finalize().as_bytes()))
@@ -929,6 +1016,8 @@ project = target_kind(resolver = _seed)
             expanding: HashSet::new(),
             eligible: HashSet::new(),
             validated: false,
+            pending_expansions: std::collections::BinaryHeap::new(),
+            scan_cache: Arc::default(),
         };
         let mut scheduler = BuildScheduler::new(
             "first",
@@ -1080,7 +1169,10 @@ project = target_kind(resolver = _seed)
         targets.insert("b".into(), target("b", Arc::new(request.clone())));
         validate_keys(&targets).unwrap();
         let mut changed = request;
-        Arc::make_mut(&mut changed.request.args)["source"] = "changed".into();
+        let mut changed_args = changed.request.args.to_value();
+        changed_args["source"] = "changed".into();
+        changed.request.args =
+            struo_frontend::deferred_graph::DeferredArgs::from_value(&changed_args);
         targets.insert("b".into(), target("b", Arc::new(changed)));
         assert!(validate_keys(&targets)
             .unwrap_err()
@@ -1105,7 +1197,7 @@ project = target_kind(resolver = _seed)
             serde_json::json!({"array": [{"right": 0, "left": 7}, 2]}),
         ] {
             let mut other = reference.clone();
-            other.request.args = Arc::new(args);
+            other.request.args = struo_frontend::deferred_graph::DeferredArgs::from_value(&args);
             assert_eq!(
                 reference == other,
                 expansion_fingerprint(&reference).unwrap()

@@ -78,7 +78,7 @@ mod tests {
                         promises: BTreeMap::new(),
                         build_deps: BTreeMap::new(),
                         selectors: BTreeMap::new(),
-                        args: Arc::default(),
+                        args: crate::deferred_graph::DeferredArgs::default(),
                         read: BTreeMap::new(),
                     },
                 }));

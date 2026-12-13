@@ -85,6 +85,39 @@ impl GraphTarget {
             .chain(self.dependency_edges.values().flatten())
             .chain(self.definition_deps.iter())
     }
+
+    /// Compare two targets on every field except `definition_deps`, without
+    /// cloning either target.
+    #[must_use]
+    pub fn eq_ignoring_definition_deps(&self, other: &Self) -> bool {
+        let Self {
+            label,
+            kind,
+            deps,
+            dependency_edges,
+            definition_deps: _,
+            srcs,
+            visibility,
+            attrs,
+            capabilities,
+            providers,
+            tools,
+            diagnostics,
+            deferred,
+        } = self;
+        *label == other.label
+            && *kind == other.kind
+            && *deps == other.deps
+            && *dependency_edges == other.dependency_edges
+            && *srcs == other.srcs
+            && *visibility == other.visibility
+            && *attrs == other.attrs
+            && *capabilities == other.capabilities
+            && *providers == other.providers
+            && *tools == other.tools
+            && *diagnostics == other.diagnostics
+            && *deferred == other.deferred
+    }
 }
 
 /// Operation exposed by a target kind, such as build, lint, run, or test.

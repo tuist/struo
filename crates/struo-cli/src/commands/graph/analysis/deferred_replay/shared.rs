@@ -32,8 +32,8 @@ pub(in crate::commands::graph::analysis) mod spellings;
 use spellings::{find, Spellings};
 
 /// Names the folded encoding. A change to how paths fold changes it.
-const SCHEMA: &str = "struo.shared-deferred-graph.v1";
-const PARTIAL_SCHEMA: &str = "struo.shared-partial-deferred-graph.v1";
+const SCHEMA: &str = "struo.shared-deferred-graph.v2";
+const PARTIAL_SCHEMA: &str = "struo.shared-partial-deferred-graph.v2";
 /// How many snapshots stay stored per kind. Each manifest or lockfile edit adds one.
 const RETAINED: usize = 16;
 

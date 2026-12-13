@@ -275,8 +275,9 @@ fn lazy_diamonds_wait_for_later_eager_discovery_and_share_verified_sources() {
         for (index, snapshot) in snapshots.iter().enumerate() {
             let request = &current.deferred.as_ref().unwrap().request;
             let mut inputs = serde_json::Map::new();
+            let request_args = request.args.to_value();
             for (pin, manifest) in snapshot {
-                let producer = request.args["pending"]
+                let producer = request_args["pending"]
                     .as_object()
                     .unwrap()
                     .iter()

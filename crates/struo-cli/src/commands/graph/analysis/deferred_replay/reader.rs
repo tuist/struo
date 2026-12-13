@@ -41,7 +41,7 @@ pub(crate) fn replay(
     if !seed.iter().any(|target| target.deferred.is_some()) {
         return seed;
     }
-    read_settled(engine, workspace, &seed)
+    read_settled(engine, workspace, &seed, &UnchangedWorkspace::Unknown, None)
         .map(|(graph, _)| graph)
         .unwrap_or(seed)
 }
@@ -68,18 +68,21 @@ pub(in crate::commands::graph::analysis) fn action_bundle_key_for_slot(
 /// the same order so a build can reuse already-settled targets and only expand
 /// the remaining deferred targets on demand. Read-only queries never call this;
 /// they call [`replay`], which requires a complete local snapshot.
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 pub(in crate::commands::graph::analysis) async fn settled_with_cache(
     engine: &AnalysisEngine,
     workspace: &Path,
     cache: &CacheProvider,
     seed: &[GraphTarget],
     prefetch_roots: &[String],
+    unchanged: &UnchangedWorkspace,
+    expected_position: Option<&ChangePosition>,
 ) -> SettledGraphLoad {
     if !seed.iter().any(|target| target.deferred.is_some()) {
         return SettledGraphLoad::none(None, 0);
     }
-    let complete_reason = match read_settled(engine, workspace, seed) {
+    let complete_reason = match read_settled(engine, workspace, seed, unchanged, expected_position)
+    {
         Ok((targets, validated)) => {
             return SettledGraphLoad {
                 graph: Some(targets),
@@ -180,8 +183,8 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
             local_key,
             Producers::Awaited,
             true,
-            &UnchangedWorkspace::Unknown,
-            None,
+            unchanged,
+            expected_position,
         ) {
             tracing::debug!(
                 reason = complete_reason,
@@ -370,6 +373,8 @@ fn read_settled(
     engine: &AnalysisEngine,
     workspace: &Path,
     seed: &[GraphTarget],
+    unchanged: &UnchangedWorkspace,
+    expected_position: Option<&ChangePosition>,
 ) -> Result<(Vec<GraphTarget>, LocalSnapshot), &'static str> {
     let key = key(engine, workspace, seed).ok_or("stored graph settled another derivation")?;
     read(
@@ -379,8 +384,8 @@ fn read_settled(
         &key,
         Producers::Ran,
         false,
-        &UnchangedWorkspace::Unknown,
-        None,
+        unchanged,
+        expected_position,
     )
     .map(|(graph, _, validated)| (graph, validated))
 }

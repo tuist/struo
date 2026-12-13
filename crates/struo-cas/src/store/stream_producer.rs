@@ -194,9 +194,10 @@ where
     W: FnOnce(&mut dyn Write) -> io::Result<()>,
 {
     const RAW_CHUNK: usize = 512 * 1024;
+    const SMALL_CHUNK: usize = 64 * 1024;
     const PIPELINE_SLOTS: usize = 4;
 
-    if expected.is_none_or(|len| len >= 2 * 1024 * 1024) {
+    if expected.is_some_and(|len| len >= 2 * 1024 * 1024) {
         let (hash_tx, hash_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(PIPELINE_SLOTS);
         let (reuse_tx, reuse_rx) = std::sync::mpsc::sync_channel::<Vec<u8>>(PIPELINE_SLOTS);
         return std::thread::scope(|scope| {
@@ -231,8 +232,11 @@ where
             Ok((digest, sink.size, sink.prefix))
         });
     }
+    let buf_cap = expected
+        .and_then(|len| usize::try_from(len).ok())
+        .map_or(SMALL_CHUNK, |len| len.clamp(8 * 1024, SMALL_CHUNK));
     let mut sink = RawSink {
-        file: io::BufWriter::with_capacity(RAW_CHUNK, raw),
+        file: io::BufWriter::with_capacity(buf_cap, raw),
         cancelled,
         expected,
         size: 0,
@@ -242,7 +246,7 @@ where
         hasher: Some(blake3::Hasher::new()),
     };
     {
-        let mut writer = io::BufWriter::with_capacity(RAW_CHUNK, &mut sink);
+        let mut writer = io::BufWriter::with_capacity(buf_cap, &mut sink);
         produce(&mut writer)?;
         writer.flush()?;
     }

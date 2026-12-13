@@ -81,7 +81,9 @@ fn malformed_references_and_excessive_materialization_are_cache_misses() {
     assert!(encoded.decode().is_none());
 
     let mut encoded = CachedGraph::encode([&target]);
-    encoded.definitions = vec![vec!["x".repeat(1024 * 1024)]; 65];
+    let big_string = encoded.pool.strings.len();
+    encoded.pool.strings.push("x".repeat(1024 * 1024));
+    encoded.definitions = vec![vec![big_string]; 65];
     assert!(encoded.decode().is_none());
 }
 
@@ -89,11 +91,148 @@ fn malformed_references_and_excessive_materialization_are_cache_misses() {
 fn targets_sharing_a_definition_list_count_and_materialize_it_once() {
     let target = target("first");
     let mut encoded = CachedGraph::encode(std::iter::repeat_n(&target, 65));
-    encoded.definitions[0] = vec!["x".repeat(1024 * 1024)];
+    let big_string = encoded.pool.strings.len();
+    encoded.pool.strings.push("x".repeat(1024 * 1024));
+    encoded.definitions[0] = vec![big_string];
     let restored = encoded.decode().unwrap();
     assert_eq!(restored.len(), 65);
     assert_eq!(restored[64].definition_deps[0].len(), 1024 * 1024);
     assert!(restored
         .iter()
         .all(|target| Arc::ptr_eq(&target.definition_deps, &restored[0].definition_deps)));
+}
+
+#[test]
+fn shared_arg_subtrees_across_distinct_expansions_deduplicate_and_round_trip() {
+    let shared_payload = serde_json::json!({
+        "packages": (0..40).map(|i| serde_json::json!({
+            "name": format!("crate-{i}"),
+            "version": "1.2.3",
+            "features": ["default", "std"],
+            "score": -7,
+            "ratio": 1.5,
+            "flag": true,
+            "empty": null,
+        })).collect::<Vec<_>>()
+    });
+    let mut targets = Vec::new();
+    for i in 0..8 {
+        let mut t = target(&format!("part-{i}"));
+        let mut exp = (**t.deferred.as_ref().unwrap()).clone();
+        exp.request.key = format!("expand-{i}");
+        exp.request.args = struo_frontend::deferred_graph::DeferredArgs::from(serde_json::json!({
+            "part": i,
+            "shared": shared_payload,
+        }));
+        t.deferred = Some(Arc::new(exp));
+        targets.push(t);
+    }
+    let raw_bytes = serde_json::to_vec(&targets).unwrap().len();
+    let encoded_bytes = serde_json::to_vec(&CachedGraph::encode(&targets)).unwrap();
+    assert!(
+        encoded_bytes.len() < raw_bytes / 3,
+        "expected shared subtrees to deduplicate: encoded={} raw={raw_bytes}",
+        encoded_bytes.len()
+    );
+    let restored = serde_json::from_slice::<CachedGraph>(&encoded_bytes)
+        .unwrap()
+        .decode()
+        .unwrap();
+    assert_eq!(restored, targets);
+    for (left, right) in restored.iter().zip(&targets) {
+        assert_eq!(
+            left.deferred
+                .as_ref()
+                .unwrap()
+                .request
+                .argument_bytes()
+                .unwrap(),
+            right
+                .deferred
+                .as_ref()
+                .unwrap()
+                .request
+                .argument_bytes()
+                .unwrap()
+        );
+    }
+}
+
+#[test]
+fn cyclic_and_exponential_arg_pools_are_rejected() {
+    let target = target("first");
+
+    // Forward/cyclic reference inside pool.nodes must be rejected.
+    let mut cyclic = CachedGraph::encode([&target]);
+    let bad_index = cyclic.pool.nodes.len();
+    cyclic
+        .pool
+        .nodes
+        .push(json_pool::PoolNode::Array(vec![json_pool::PoolVal::Node(
+            bad_index,
+        )]));
+    cyclic.expansions[0].args = json_pool::PoolVal::Node(bad_index);
+    assert!(cyclic.decode().is_none());
+
+    // Exponential DAG bomb (2^25 copies of a leaf string) must be rejected before decoding.
+    let mut bomb = CachedGraph::encode([&target]);
+    bomb.pool.strings.clear();
+    bomb.pool.nodes.clear();
+    bomb.pool.strings.push("a".repeat(1024));
+    bomb.pool
+        .nodes
+        .push(json_pool::PoolNode::Array(vec![json_pool::PoolVal::Str(0)]));
+    for i in 0..25 {
+        bomb.pool.nodes.push(json_pool::PoolNode::Array(vec![
+            json_pool::PoolVal::Node(i),
+            json_pool::PoolVal::Node(i),
+        ]));
+    }
+    bomb.expansions[0].args = json_pool::PoolVal::Node(25);
+    assert!(bomb.decode().is_none());
+
+    // Unreferenced oversized definition table entry must be rejected instead of materializing.
+    let mut unreferenced = CachedGraph::encode([&target]);
+    let big_string = unreferenced.pool.strings.len();
+    unreferenced.pool.strings.push("x".repeat(1024 * 1024));
+    unreferenced.targets[0].definition = None;
+    unreferenced.definitions = vec![vec![big_string; 65]];
+    assert!(unreferenced.decode().is_none());
+
+    // Pool nesting past MAX_ARGS_DEPTH must be rejected before decoding.
+    let mut too_deep = CachedGraph::encode([&target]);
+    too_deep.pool.strings.clear();
+    too_deep.pool.nodes.clear();
+    too_deep
+        .pool
+        .nodes
+        .push(json_pool::PoolNode::Array(vec![json_pool::PoolVal::Null]));
+    for i in 0..struo_frontend::deferred_graph::MAX_ARGS_DEPTH {
+        too_deep
+            .pool
+            .nodes
+            .push(json_pool::PoolNode::Array(vec![json_pool::PoolVal::Node(
+                i,
+            )]));
+    }
+    too_deep.expansions[0].args =
+        json_pool::PoolVal::Node(struo_frontend::deferred_graph::MAX_ARGS_DEPTH);
+    assert!(too_deep.decode().is_none());
+}
+
+#[test]
+fn serde_json_private_number_key_round_trips_through_cached_graph_pool() {
+    let mut first = target("first");
+    let mut exp = (**first.deferred.as_ref().unwrap()).clone();
+    exp.request.args = struo_frontend::deferred_graph::DeferredArgs::from(serde_json::json!({
+        "invalid": {"$serde_json::private::Number": "not-a-number"},
+        "numeric": {"$serde_json::private::Number": "42"},
+    }));
+    first.deferred = Some(Arc::new(exp));
+    let bytes = serde_json::to_vec(&CachedGraph::encode([&first])).unwrap();
+    let restored = serde_json::from_slice::<CachedGraph>(&bytes)
+        .unwrap()
+        .decode()
+        .unwrap();
+    assert_eq!(restored, vec![first]);
 }

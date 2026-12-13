@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
 use super::*;
-use crate::deferred_graph::{DeferredExpansion, DeferredGraph};
+use crate::deferred_graph::{DeferredArgs, DeferredExpansion, DeferredGraph};
 
 const SOURCE: &str = r#"
 def _impl(ctx):
@@ -10,9 +10,15 @@ def _impl(ctx):
 def first(ctx):
     state = {"pair": ("a", 1), "items": [1], "seed": ctx["args"]["seed"], "input": ctx["extra"]}
     kept = defer_graph(key = "kept", after = [], implementation = "second", promises = {"kept": "custom"}, args = state)
+    if type(kept["args"]) != "dict" or dict(kept["args"], extra = 1)["extra"] != 1:
+        fail("defer_graph args must stay a real Starlark dict")
     state["items"].append(2)
     edited = defer_graph(key = "edited", after = [], implementation = "second", promises = {"edited": "custom"}, args = state)
+    edited["args"]["added"] = 99
+    if "items" not in edited["args"] or edited["args"].get("seed") != ctx["args"]["seed"]:
+        fail("captured args dict inspection failed")
     edited["args"]["items"].append(3)
+    edited["args"].update({"updated": True})
     edited["implementation"] = "third"
     replaced = defer_graph(key = "replaced", after = [], implementation = "second", promises = {"replaced": "custom"}, args = state)
     replaced["args"] = {"items": [1, 2], "ratio": 1.5}
@@ -49,7 +55,7 @@ fn expand() -> BTreeMap<String, DeferredGraph> {
             promises: BTreeMap::from([("now".into(), "custom".into())]),
             build_deps: BTreeMap::new(),
             selectors: BTreeMap::new(),
-            args: Arc::new(serde_json::json!({"seed": "kept"})),
+            args: DeferredArgs::from(serde_json::json!({"seed": "kept"})),
             read: BTreeMap::new(),
         },
     }));
@@ -74,20 +80,21 @@ fn expand() -> BTreeMap<String, DeferredGraph> {
 fn a_request_carries_its_arguments_as_declared_or_as_changed_before_the_return() {
     let requests = requests();
     assert_eq!(
-        *requests["kept"].args,
+        requests["kept"].args.to_value(),
         serde_json::json!({"pair": ["a", 1], "items": [1], "seed": "kept", "input": "from inputs"})
     );
     assert_eq!(requests["kept"].implementation, "second");
-    assert_eq!(
-        requests["edited"].args["items"],
-        serde_json::json!([1, 2, 3])
-    );
-    assert_eq!(requests["edited"].args["seed"], "kept");
+    let edited = requests["edited"].args.to_value();
+    assert_eq!(edited["items"], serde_json::json!([1, 2, 3]));
+    assert_eq!(edited["added"], serde_json::json!(99));
+    assert_eq!(edited["updated"], serde_json::json!(true));
+    assert_eq!(edited["seed"], "kept");
     assert_eq!(requests["edited"].implementation, "third");
+    let replaced = requests["replaced"].args.to_value();
+    assert_eq!(replaced["items"], serde_json::json!([1, 2]));
+    assert_eq!(replaced.as_object().unwrap().len(), 2);
     assert_eq!(
-        requests["replaced"].args["items"],
-        serde_json::json!([1, 2])
+        requests["by_hand"].args.to_value(),
+        serde_json::json!({"by": "hand"})
     );
-    assert_eq!(requests["replaced"].args.as_object().unwrap().len(), 2);
-    assert_eq!(*requests["by_hand"].args, serde_json::json!({"by": "hand"}));
 }

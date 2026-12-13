@@ -286,6 +286,7 @@ struct AdoptedGraph {
     early_prefetched_bundle: usize,
 }
 
+#[allow(clippy::too_many_arguments)]
 async fn adopt_settled_graph(
     analyzer: &AnalysisEngine,
     workspace: &Path,
@@ -293,6 +294,8 @@ async fn adopt_settled_graph(
     graph: Vec<GraphTarget>,
     allow: bool,
     prefetch_roots: &[String],
+    unchanged: &struo_frontend::analysis::UnchangedWorkspace,
+    expected_position: Option<&crate::commands::change_tracker::ChangePosition>,
 ) -> AdoptedGraph {
     if !allow {
         return AdoptedGraph {
@@ -310,6 +313,8 @@ async fn adopt_settled_graph(
         cache,
         &graph,
         prefetch_roots,
+        unchanged,
+        expected_position,
     ))
     .await;
     match loaded.graph {
@@ -489,6 +494,14 @@ impl BuildSession {
                 ],
             )
         });
+        let settled_unchanged = match (changes.sources(), changes.outputs()) {
+            (Some(sources), Some(outputs)) => {
+                let mut paths = sources.clone();
+                paths.extend(outputs.iter().cloned());
+                struo_frontend::analysis::UnchangedWorkspace::Except(paths)
+            }
+            _ => struo_frontend::analysis::UnchangedWorkspace::Unknown,
+        };
         let direct_settled = if selection.is_none() {
             resolution_key.as_deref().and_then(|key| {
                 let (record, seed_key) =
@@ -496,14 +509,6 @@ impl BuildSession {
                 if record.loading.is_none() || !record.bare_builds.is_empty() {
                     return None;
                 }
-                let settled_unchanged = match (changes.sources(), changes.outputs()) {
-                    (Some(sources), Some(outputs)) => {
-                        let mut paths = sources.clone();
-                        paths.extend(outputs.iter().cloned());
-                        struo_frontend::analysis::UnchangedWorkspace::Except(paths)
-                    }
-                    _ => struo_frontend::analysis::UnchangedWorkspace::Unknown,
-                };
                 let (settled, validated) = deferred_replay::settled_by_key(
                     &analyzer,
                     workspace,
@@ -599,6 +604,8 @@ impl BuildSession {
                 graph,
                 bare_builds.is_empty(),
                 prefetch_roots,
+                &settled_unchanged,
+                changes.position(),
             )
             .await;
             (
@@ -731,6 +738,8 @@ impl BuildSession {
             graph,
             discovery_outcomes.is_none(),
             &[],
+            &struo_frontend::analysis::UnchangedWorkspace::Unknown,
+            None,
         )
         .await;
         let graph = adopted.graph;

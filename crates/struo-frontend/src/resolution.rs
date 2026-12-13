@@ -672,7 +672,7 @@ fn parse_resolver_output(target: &str, raw: serde_json::Value) -> Result<Resolve
 pub(crate) fn deferred_output(
     expansion: &crate::deferred_graph::DeferredExpansion,
     raw: serde_json::Value,
-    arguments: Vec<(usize, std::sync::Arc<serde_json::Value>)>,
+    arguments: Vec<(usize, crate::deferred_graph::DeferredArgs)>,
     schemas: &[TargetKindSchema],
 ) -> Result<Vec<GraphTarget>> {
     let owner = Target {

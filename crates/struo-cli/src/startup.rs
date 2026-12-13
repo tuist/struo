@@ -62,7 +62,11 @@ pub(crate) fn run() -> ExitCode {
     }
     #[cfg(target_os = "linux")]
     prime_fd_table();
+    let cpus = std::thread::available_parallelism().map_or(4, std::num::NonZeroUsize::get);
+    let max_blocking = cpus.saturating_mul(2).clamp(16, 48);
     tokio::runtime::Builder::new_multi_thread()
+        .max_blocking_threads(max_blocking)
+        .thread_keep_alive(std::time::Duration::from_secs(2))
         .enable_all()
         .build()
         .expect("creating CLI runtime")

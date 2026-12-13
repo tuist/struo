@@ -31,9 +31,10 @@ impl Writer {
         }
         encoded.write_all(blob::ZSTD_BLOB_MAGIC)?;
         encoded.write_all(&0_u64.to_le_bytes())?;
+        let capacity = buffer_capacity(expected);
         let mut output = Self::raw(raw, expected);
         let mut compressor = zstd::stream::write::Encoder::new(
-            BufWriter::with_capacity(512 * 1024, encoded),
+            BufWriter::with_capacity(capacity, encoded),
             blob::ZSTD_LEVEL,
         )?;
         compressor.set_pledged_src_size(expected)?;
@@ -55,7 +56,7 @@ impl Writer {
 
     pub(super) fn raw(raw: std::fs::File, expected: Option<u64>) -> Self {
         Self {
-            raw: BufWriter::with_capacity(512 * 1024, raw),
+            raw: BufWriter::with_capacity(buffer_capacity(expected), raw),
             encoded: None,
             hasher: blake3::Hasher::new(),
             size: 0,
@@ -159,6 +160,12 @@ impl Writer {
         };
         Ok((compressed, digest, file))
     }
+}
+
+fn buffer_capacity(expected: Option<u64>) -> usize {
+    expected.map_or(64 * 1024, |size| {
+        usize::try_from(size.clamp(4 * 1024, 512 * 1024)).unwrap_or(512 * 1024)
+    })
 }
 
 fn complete_raw(

@@ -28,7 +28,7 @@ pub(super) fn seed_key(
     key(engine, workspace, graph)
 }
 
-const SCHEMA: &str = "struo.deferred-graph.v4";
+const SCHEMA: &str = "struo.deferred-graph.v5";
 const POSITION_SCHEMA: &str = "struo.deferred-graph.position.v1";
 const POSITION_MAX_BYTES: u64 = 16 * 1024;
 /// The settled graph read-only commands replay.
@@ -479,12 +479,13 @@ impl ReplayState {
         let mut graph = targets.collect::<Vec<_>>();
         graph.sort_by(|a, b| a.label.id.cmp(&b.label.id));
         let complete = graph.iter().all(|target| target.deferred.is_none());
+        let compact_evidence = evidence.deduplicated();
         let record = SnapshotRef {
             schema: SCHEMA,
             key: &self.key,
             loading,
             graph: CachedGraph::encode(graph),
-            evidence,
+            evidence: &compact_evidence,
         };
         let result = (|| -> anyhow::Result<Option<(Digest, Vec<u8>)>> {
             let directory = workspace.join(".struo");
@@ -552,6 +553,34 @@ pub(super) async fn publish_remote(cache: CacheProvider, key: Digest, folded: Ve
 }
 
 impl Evidence {
+    fn deduplicated(&self) -> Self {
+        let mut seen = HashSet::new();
+        if let Some(resolution) = &self.resolution {
+            for entry in resolution.entries() {
+                seen.insert(entry.clone());
+            }
+        }
+        let observations = self
+            .observations
+            .iter()
+            .filter_map(|ledger| ledger.filter_unique(&mut seen))
+            .collect();
+        let mut extractions = Vec::new();
+        for operation in &self.extractions {
+            if !extractions.contains(operation) {
+                extractions.push(operation.clone());
+            }
+        }
+        Self {
+            resolution: self.resolution.clone(),
+            sources: self.sources.clone(),
+            observations,
+            producers: self.producers.clone(),
+            outputs: self.outputs.clone(),
+            extractions,
+        }
+    }
+
     /// This build's evidence with an earlier build's added, or `None` when
     /// the two read one source with different content.
     fn joined(&self, earlier: &Self) -> Option<Self> {
@@ -570,17 +599,23 @@ impl Evidence {
         outputs.extend(self.outputs.iter().cloned());
         // Repeated builds bring the same answers again; each is kept once so
         // the record does not grow with every build.
-        let mut observations = Vec::new();
-        for entry in earlier
+        let resolution = self
+            .resolution
+            .clone()
+            .or_else(|| earlier.resolution.clone());
+        let mut seen = HashSet::new();
+        if let Some(res) = &resolution {
+            for entry in res.entries() {
+                seen.insert(entry.clone());
+            }
+        }
+        let observations = earlier
             .observations
             .iter()
             .chain(earlier.resolution.as_ref())
             .chain(&self.observations)
-        {
-            if !observations.contains(entry) {
-                observations.push(entry.clone());
-            }
-        }
+            .filter_map(|entry| entry.filter_unique(&mut seen))
+            .collect();
         let mut extractions = Vec::new();
         for operation in earlier.extractions.iter().chain(&self.extractions) {
             if !extractions.contains(operation) {
@@ -588,10 +623,7 @@ impl Evidence {
             }
         }
         Some(Self {
-            resolution: self
-                .resolution
-                .clone()
-                .or_else(|| earlier.resolution.clone()),
+            resolution,
             sources,
             observations,
             producers,

@@ -472,7 +472,7 @@ fn is_false(value: &bool) -> bool {
 ///
 /// Answers that could be large are held as content digests rather than
 /// content, so a record stays small enough to be worth reading.
-#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq, Hash)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum Observation {
     Platform {
@@ -741,6 +741,23 @@ impl AnalysisObservations {
         }
     }
 
+    /// Copy of this ledger containing only observations not yet in `seen`,
+    /// recording each kept entry in `seen`. Returns `None` when nothing remains
+    /// and the ledger is complete.
+    #[must_use]
+    pub fn filter_unique(&self, seen: &mut std::collections::HashSet<Observation>) -> Option<Self> {
+        let entries: Vec<Observation> = self
+            .entries
+            .iter()
+            .filter(|entry| seen.insert((*entry).clone()))
+            .cloned()
+            .collect();
+        (!entries.is_empty() || self.incomplete).then_some(Self {
+            entries,
+            incomplete: self.incomplete,
+        })
+    }
+
     /// Add one answer directly, for tests that need a ledger without running an
     /// implementation to produce it.
     pub fn push_for_test(&mut self, observation: Observation) {
@@ -774,9 +791,11 @@ pub struct AnalysisStore {
     pub observations: AnalysisObservations,
     pub(super) host_cache: HostCache,
     pub(super) graph_expansion: bool,
-    /// Arguments `defer_graph` converted during a graph expansion, by request
-    /// key, so the callback's return does not convert them again.
-    pub(super) captured_arguments: Vec<(String, std::sync::Arc<serde_json::Value>)>,
+    /// Arguments `defer_graph` converted during a graph expansion, keyed by
+    /// request key, so the callback's return does not re-compress them when
+    /// unchanged.
+    pub(super) captured_arguments:
+        std::collections::HashMap<String, Vec<crate::deferred_graph::DeferredArgs>>,
 }
 
 impl AnalysisStore {
@@ -804,7 +823,7 @@ impl AnalysisStore {
             observations: AnalysisObservations::default(),
             host_cache,
             graph_expansion: false,
-            captured_arguments: Vec::new(),
+            captured_arguments: std::collections::HashMap::new(),
         }
     }
 }

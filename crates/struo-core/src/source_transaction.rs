@@ -64,7 +64,7 @@ mod reads;
 /// or newline normalization. The `Digest` value in `Sha256` stores SHA-256
 /// bits using the existing lowercase hex codec; do not use `Digest::of_bytes`
 /// to construct it, because that function computes BLAKE3.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(tag = "kind", content = "digest", rename_all = "snake_case")]
 pub enum SourceState {
     Absent,

@@ -12,9 +12,11 @@ use super::transitive_set::{self, TransitiveSet};
 use crate::target::AttrValue;
 
 mod captured_arguments;
+mod deferred_args;
 mod exact_json;
 pub(super) use captured_arguments::split_captured_arguments;
-pub(super) use exact_json::exact_json;
+pub(super) use deferred_args::{canonical_json_to_value, clone_json_value};
+pub(super) use exact_json::exact_deferred_args;
 
 pub(super) fn attr_value_to_starlark<'v>(
     eval: &Evaluator<'v, '_, '_>,

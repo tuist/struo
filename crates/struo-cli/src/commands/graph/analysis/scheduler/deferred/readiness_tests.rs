@@ -65,6 +65,8 @@ record = target_kind(capabilities = [capability("build", [])], impl = _record)
             expanding: HashSet::new(),
             eligible: HashSet::new(),
             validated: false,
+            pending_expansions: std::collections::BinaryHeap::new(),
+            scan_cache: Arc::default(),
         };
         let mut scheduler = BuildScheduler::new(
             "dependencies",
@@ -85,8 +87,9 @@ record = target_kind(capabilities = [capability("build", [])], impl = _record)
         ].into_iter().enumerate() {
             let current = state.targets.values().filter(|target| target.deferred.is_some())
                 .min_by_key(|target| &target.label.id).unwrap().clone();
+            let current_args = current.deferred.as_ref().unwrap().request.args.to_value();
             for (pin, manifest) in snapshot {
-                let producer = current.deferred.as_ref().unwrap().request.args["pending"]
+                let producer = current_args["pending"]
                     .as_object().unwrap().iter().find(|(_, value)| value.as_str() == Some(pin)).unwrap().0;
                 let output = format!(".struo/out/{producer}/fetch/zig-pkg/{pin}");
                 std::fs::create_dir_all(workspace.path().join(&output)).unwrap();

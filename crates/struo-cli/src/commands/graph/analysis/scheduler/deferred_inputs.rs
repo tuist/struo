@@ -1,8 +1,10 @@
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::io::Read;
 use std::path::{Component, Path};
+use std::sync::{Arc, Mutex};
 
 use anyhow::{Context, Result};
+use struo_cas::Digest;
 use struo_frontend::GraphTarget;
 
 const MAX_FILE_BYTES: u64 = 16 * 1024 * 1024;
@@ -10,10 +12,33 @@ const MAX_TOTAL_BYTES: u64 = struo_frontend::deferred_graph::MAX_CONTINUATION_BY
 const MAX_PATH_BYTES: usize = 16 * 1024 * 1024;
 pub(super) const MEMORY_BYTES: u64 = 8 * (MAX_TOTAL_BYTES + MAX_PATH_BYTES as u64);
 
+struct ScannedRoot {
+    kind: &'static str,
+    entries: Vec<String>,
+    admitted_entries: usize,
+    admitted_path_bytes: usize,
+}
+
+#[derive(Default)]
+pub(super) struct RootScanCache {
+    entries: Mutex<HashMap<(String, Digest), Arc<ScannedRoot>>>,
+}
+
+#[cfg(test)]
 pub(super) fn gather(
     workspace: &Path,
     target: &GraphTarget,
     outputs: &BTreeMap<String, Vec<String>>,
+) -> Result<serde_json::Value> {
+    gather_with_cache(workspace, target, outputs, &BTreeMap::new(), None)
+}
+
+pub(super) fn gather_with_cache(
+    workspace: &Path,
+    target: &GraphTarget,
+    outputs: &BTreeMap<String, Vec<String>>,
+    digests: &BTreeMap<String, BTreeMap<String, Digest>>,
+    cache: Option<&RootScanCache>,
 ) -> Result<serde_json::Value> {
     let expansion = target.deferred.as_ref().context("missing expansion")?;
     let workspace = std::fs::canonicalize(workspace)?;
@@ -30,6 +55,7 @@ pub(super) fn gather(
             .flatten()
             .map(|pattern| glob::Pattern::new(pattern))
             .collect::<std::result::Result<Vec<_>, _>>()?;
+        let producer_digests = digests.get(producer);
         let mut trees = Vec::new();
         let mut roots = roots.iter().collect::<Vec<_>>();
         roots.sort();
@@ -43,68 +69,138 @@ pub(super) fn gather(
                 "deferred graph output must be workspace-relative without parent components"
             );
             let root_path = workspace.join(root);
-            anyhow::ensure!(
-                !std::fs::symlink_metadata(&root_path)?
-                    .file_type()
-                    .is_symlink(),
-                "deferred graph output root must not be a symlink"
-            );
-            let canonical_root = std::fs::canonicalize(&root_path)?;
-            anyhow::ensure!(
-                canonical_root.starts_with(&workspace),
-                "deferred graph output escapes workspace through a symlink"
-            );
-            let kind = if std::fs::metadata(&root_path)?.is_dir() {
-                "tree"
+            let cache_key = cache
+                .and_then(|_| producer_digests.and_then(|map| map.get(root).copied()))
+                .map(|digest| (root.clone(), digest));
+            let scanned = if let Some(key) = &cache_key {
+                cache.and_then(|store| {
+                    store
+                        .entries
+                        .lock()
+                        .expect("scan cache lock")
+                        .get(key)
+                        .cloned()
+                })
             } else {
-                "file"
+                None
             };
-            admit_path(&root_path, &mut total_entries, &mut path_bytes)?;
-            let mut pending = vec![root_path.clone()];
+            let scanned = if let Some(scanned) = scanned {
+                admit_counts(
+                    scanned.admitted_entries,
+                    scanned.admitted_path_bytes,
+                    &mut total_entries,
+                    &mut path_bytes,
+                )?;
+                scanned
+            } else {
+                let scanned = scan_root_uncached(
+                    &workspace,
+                    &root_path,
+                    &mut total_entries,
+                    &mut path_bytes,
+                )?;
+                if let (Some(store), Some(key)) = (cache, cache_key) {
+                    store
+                        .entries
+                        .lock()
+                        .expect("scan cache lock")
+                        .insert(key, Arc::clone(&scanned));
+                }
+                scanned
+            };
             let mut files = BTreeMap::new();
-            let mut entries = Vec::new();
-            while let Some(path) = pending.pop() {
-                let metadata = std::fs::symlink_metadata(&path)?;
-                if metadata.file_type().is_symlink() {
-                    validate_contained_link(&canonical_root, path.strip_prefix(&root_path)?)?;
-                }
-                if metadata.is_dir() {
-                    for entry in std::fs::read_dir(&path)? {
-                        let path = entry?.path();
-                        admit_path(&path, &mut total_entries, &mut path_bytes)?;
-                        pending.push(path);
+            if !patterns.is_empty() {
+                for relative in &scanned.entries {
+                    let selected = Path::new(relative);
+                    if !patterns
+                        .iter()
+                        .any(|pattern| pattern.matches_path(selected))
+                    {
+                        continue;
                     }
-                    continue;
+                    let file_path = if scanned.kind == "tree" {
+                        root_path.join(selected)
+                    } else {
+                        root_path.clone()
+                    };
+                    let text = read_metadata_file(&file_path, &mut total_bytes)?;
+                    files.insert(relative.clone(), text);
                 }
-                let selected = path.strip_prefix(&root_path)?;
-                let selected = if selected.as_os_str().is_empty() {
-                    path.file_name()
-                        .map(Path::new)
-                        .context("output has no filename")?
-                } else {
-                    selected
-                };
-                let relative = selected
-                    .to_str()
-                    .context("deferred graph path is not UTF-8")?
-                    .replace('\\', "/");
-                entries.push(relative.clone());
-                if !patterns
-                    .iter()
-                    .any(|pattern| pattern.matches_path(selected))
-                {
-                    continue;
-                }
-                let text = read_metadata_file(&path, &mut total_bytes)?;
-                files.insert(relative, text);
             }
-            entries.sort();
-            entries.dedup();
-            trees.push(serde_json::json!({"output": root, "kind": kind, "files": files, "entries": entries}));
+            trees.push(serde_json::json!({
+                "output": root,
+                "kind": scanned.kind,
+                "files": files,
+                "entries": scanned.entries
+            }));
         }
         inputs.insert(producer, trees);
     }
     Ok(serde_json::json!({"outputs": outputs, "inputs": inputs}))
+}
+
+fn scan_root_uncached(
+    workspace: &Path,
+    root_path: &Path,
+    total_entries: &mut usize,
+    path_bytes: &mut usize,
+) -> Result<Arc<ScannedRoot>> {
+    anyhow::ensure!(
+        !std::fs::symlink_metadata(root_path)?
+            .file_type()
+            .is_symlink(),
+        "deferred graph output root must not be a symlink"
+    );
+    let canonical_root = std::fs::canonicalize(root_path)?;
+    anyhow::ensure!(
+        canonical_root.starts_with(workspace),
+        "deferred graph output escapes workspace through a symlink"
+    );
+    let kind = if std::fs::metadata(root_path)?.is_dir() {
+        "tree"
+    } else {
+        "file"
+    };
+    let start_entries = *total_entries;
+    let start_path_bytes = *path_bytes;
+    admit_path(root_path, total_entries, path_bytes)?;
+    let mut pending = vec![root_path.to_path_buf()];
+    let mut entries = Vec::new();
+    while let Some(path) = pending.pop() {
+        let metadata = std::fs::symlink_metadata(&path)?;
+        if metadata.file_type().is_symlink() {
+            validate_contained_link(&canonical_root, path.strip_prefix(root_path)?)?;
+        }
+        if metadata.is_dir() {
+            for entry in std::fs::read_dir(&path)? {
+                let path = entry?.path();
+                admit_path(&path, total_entries, path_bytes)?;
+                pending.push(path);
+            }
+            continue;
+        }
+        let selected = path.strip_prefix(root_path)?;
+        let selected = if selected.as_os_str().is_empty() {
+            path.file_name()
+                .map(Path::new)
+                .context("output has no filename")?
+        } else {
+            selected
+        };
+        let relative = selected
+            .to_str()
+            .context("deferred graph path is not UTF-8")?
+            .replace('\\', "/");
+        entries.push(relative);
+    }
+    entries.sort();
+    entries.dedup();
+    Ok(Arc::new(ScannedRoot {
+        kind,
+        entries,
+        admitted_entries: *total_entries - start_entries,
+        admitted_path_bytes: *path_bytes - start_path_bytes,
+    }))
 }
 
 fn validate_contained_link(root: &Path, relative: &Path) -> Result<()> {
@@ -204,9 +300,14 @@ fn read_metadata_file(path: &Path, total_bytes: &mut u64) -> Result<String> {
     Ok(text)
 }
 
-fn admit_path(path: &Path, entries: &mut usize, bytes: &mut usize) -> Result<()> {
-    *entries += 1;
-    *bytes = bytes.saturating_add(path.as_os_str().as_encoded_bytes().len());
+fn admit_counts(
+    add_entries: usize,
+    add_bytes: usize,
+    entries: &mut usize,
+    bytes: &mut usize,
+) -> Result<()> {
+    *entries = entries.saturating_add(add_entries);
+    *bytes = bytes.saturating_add(add_bytes);
     anyhow::ensure!(
         *entries <= 100_000,
         "deferred graph input exceeds 100000 entries"
@@ -216,6 +317,10 @@ fn admit_path(path: &Path, entries: &mut usize, bytes: &mut usize) -> Result<()>
         "deferred graph input path metadata exceeds 16 MiB"
     );
     Ok(())
+}
+
+fn admit_path(path: &Path, entries: &mut usize, bytes: &mut usize) -> Result<()> {
+    admit_counts(1, path.as_os_str().as_encoded_bytes().len(), entries, bytes)
 }
 
 #[cfg(test)]
@@ -238,9 +343,10 @@ mod tests {
                     "read": {"metadata": ["record"]}}
             }))
             .unwrap();
-        expansion.request.args = std::sync::Arc::new(serde_json::Value::String(
-            "x".repeat(struo_frontend::deferred_graph::MAX_CONTINUATION_BYTES - 512 - 8),
-        ));
+        expansion.request.args =
+            struo_frontend::deferred_graph::DeferredArgs::from(serde_json::Value::String(
+                "x".repeat(struo_frontend::deferred_graph::MAX_CONTINUATION_BYTES - 512 - 8),
+            ));
         assert_eq!(
             expansion.request.argument_bytes().unwrap() as u64,
             MAX_TOTAL_BYTES - 8
@@ -258,5 +364,66 @@ mod tests {
         assert!(error
             .to_string()
             .contains("inputs and continuation arguments exceed 64 MiB"));
+    }
+
+    #[test]
+    fn root_scan_cache_reuses_matching_digests_and_invalidates_on_digest_change() {
+        let workspace = tempfile::TempDir::new().unwrap();
+        let dir = workspace.path().join("out/crate");
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("a.txt"), "alpha").unwrap();
+
+        let mut target: struo_frontend::GraphTarget = serde_json::from_value(serde_json::json!({
+            "label": {"package": "", "name": "product", "id": "product"},
+            "kind": "product", "capabilities": []
+        }))
+        .unwrap();
+        let expansion: struo_frontend::deferred_graph::DeferredExpansion =
+            serde_json::from_value(serde_json::json!({
+                "owner": {"package": "", "name": "owner", "id": "owner"},
+                "request": {"key": "discover", "after": ["src"],
+                    "implementation": "discover", "promises": {"product": "product"},
+                    "read": {"src": ["**/*.txt"]}}
+            }))
+            .unwrap();
+        target.deferred = Some(std::sync::Arc::new(expansion));
+
+        let outputs = BTreeMap::from([("src".to_string(), vec!["out/crate".to_string()])]);
+        let cache = RootScanCache::default();
+        let digest_v1 = BTreeMap::from([(
+            "src".to_string(),
+            BTreeMap::from([("out/crate".to_string(), struo_cas::Digest::of_bytes(b"v1"))]),
+        )]);
+        let first = gather_with_cache(
+            workspace.path(),
+            &target,
+            &outputs,
+            &digest_v1,
+            Some(&cache),
+        )
+        .unwrap();
+        assert_eq!(
+            first["inputs"]["src"][0]["files"],
+            serde_json::json!({"a.txt": "alpha"})
+        );
+
+        // Changing the directory contents with a new digest must miss the cache and see the new file.
+        std::fs::write(dir.join("b.txt"), "beta").unwrap();
+        let digest_v2 = BTreeMap::from([(
+            "src".to_string(),
+            BTreeMap::from([("out/crate".to_string(), struo_cas::Digest::of_bytes(b"v2"))]),
+        )]);
+        let second = gather_with_cache(
+            workspace.path(),
+            &target,
+            &outputs,
+            &digest_v2,
+            Some(&cache),
+        )
+        .unwrap();
+        assert_eq!(
+            second["inputs"]["src"][0]["files"],
+            serde_json::json!({"a.txt": "alpha", "b.txt": "beta"})
+        );
     }
 }

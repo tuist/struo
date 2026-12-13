@@ -589,7 +589,8 @@ fn go_native_project_loads_through_a_symlinked_workspace_path() {
         ["packages.json"]
     );
     assert_eq!(expansion.request.selectors["go_"], "go-ready");
-    let inventory = expansion.request.args["inventory"].as_array().unwrap();
+    let args = expansion.request.args.to_value();
+    let inventory = args["inventory"].as_array().unwrap();
     for path in ["greeting/greeting.go", "greeting/greeting_test.go"] {
         assert!(inventory.contains(&serde_json::Value::from(path)));
     }
@@ -734,7 +735,8 @@ resolver_inputs = ["package/Package.swift"]
         .find_map(|target| target.deferred.as_ref())
         .unwrap_or_else(|| panic!("Swift configuration capture failed: {accepted:#?}"));
     assert_eq!(
-        expansion.request.args["registry_configuration"]["registries"]["[default]"]["url"],
+        expansion.request.args.to_value()["registry_configuration"]["registries"]["[default]"]
+            ["url"],
         "https://fixture.invalid"
     );
 

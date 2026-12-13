@@ -7,8 +7,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value as JsonValue;
 use struo_cas::{CacheProvider, Digest};
 use struo_frontend::analysis::{
-    AnalysisEngine, AnalysisObservations, AnalysisResult, CommandPolicy, ExpandedGraph,
-    UnchangedWorkspace,
+    AnalysisEngine, AnalysisObservations, CommandPolicy, ExpandedGraph, UnchangedWorkspace,
 };
 use struo_frontend::deferred_graph::{DeferredExpansion, DeferredGraph};
 use struo_frontend::GraphTarget;
@@ -143,12 +142,14 @@ impl Remembered {
                     })
             }));
         }
+        let base_args = (!shared.is_empty()).then(|| expanded.request.args.to_value());
         let requests = shared
             .into_iter()
             .map(|expansion| {
                 let request = &expansion.request;
+                let request_args = request.args.to_value();
                 RememberedRequest {
-                    arguments: Patch::of(Some(&expanded.request.args), &request.args, PATCH_DEPTH),
+                    arguments: Patch::of(base_args.as_ref(), &request_args, PATCH_DEPTH),
                     expansion: DeferredExpansion {
                         owner: expansion.owner.clone(),
                         request: DeferredGraph {
@@ -159,7 +160,7 @@ impl Remembered {
                             promises: request.promises.clone(),
                             build_deps: request.build_deps.clone(),
                             selectors: request.selectors.clone(),
-                            args: Arc::default(),
+                            args: struo_frontend::deferred_graph::DeferredArgs::default(),
                             read: request.read.clone(),
                         },
                     },
@@ -180,13 +181,15 @@ impl Remembered {
         if self.waiting.len() != self.targets.len() {
             return None;
         }
+        let base_args = (!self.requests.is_empty()).then(|| expanded.request.args.to_value());
         let requests = self
             .requests
             .into_iter()
             .map(|remembered| {
                 let mut expansion = remembered.expansion;
+                let restored = remembered.arguments.apply(base_args.as_ref())?;
                 expansion.request.args =
-                    Arc::new(remembered.arguments.apply(Some(&expanded.request.args))?);
+                    struo_frontend::deferred_graph::DeferredArgs::try_from_value(&restored).ok()?;
                 Some(Arc::new(expansion))
             })
             .collect::<Option<Vec<_>>>()?;
@@ -218,36 +221,32 @@ pub(super) struct Remember {
 }
 
 impl Remember {
-    /// Write the record on a blocking thread of `tasks`, under the
-    /// expansion's own reservation.
+    /// Write the record on a blocking thread of `tasks`, bounded by `slots`
+    /// so bursts of completed expansions do not serialize many large records
+    /// concurrently without holding expansion memory permits while queued.
     pub(super) fn write_on(
         self: Box<Self>,
         tasks: &mut tokio::task::JoinSet<()>,
-        permit: struo_core::ResourcePermit,
+        slots: Arc<tokio::sync::Semaphore>,
     ) {
-        tasks.spawn_blocking(move || {
-            self.write();
-            drop(permit);
+        tasks.spawn(async move {
+            let Ok(_slot) = slots.acquire_owned().await else {
+                return;
+            };
+            let _ = tokio::task::spawn_blocking(move || {
+                self.write();
+            })
+            .await;
         });
     }
 
     fn write(self) {
-        let provider = match serde_json::to_value(Remembered::of(&self.expansion, self.targets)) {
-            Ok(provider) => provider,
-            Err(error) => {
-                tracing::debug!(deferred = %self.expansion.id(), %error, "deferred graph was not remembered");
-                return;
-            }
-        };
-        self.memo.write(
-            &self.key,
-            &AnalysisResult {
-                actions: Vec::new(),
-                provider,
-                declared_outputs: Vec::new(),
-                observations: self.observations,
-            },
-        );
+        if !self.memo.is_enabled() || !self.observations.is_complete() {
+            return;
+        }
+        let remembered = Remembered::of(&self.expansion, self.targets);
+        self.memo
+            .write_provider(&self.key, &remembered, &self.observations);
     }
 }
 

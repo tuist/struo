@@ -165,53 +165,87 @@ pub(super) async fn validate_inputs(
         let digest_cache = context.source_digest_cache.cloned();
         let identifier = context.identifier.to_owned();
         let failed = tokio::task::spawn_blocking(move || -> Option<String> {
-            let threads = struo_frontend::analysis::analysis_resource_pool()
-                .limits()
-                .cpu_slots
-                .clamp(1, 12)
-                .min(generated_items.len());
-            let next = std::sync::atomic::AtomicUsize::new(0);
-            let failed = std::sync::Mutex::new(None::<String>);
-            std::thread::scope(|scope| {
-                for _ in 0..threads {
-                    let items = &generated_items;
-                    let next = &next;
-                    let workspace = &workspace;
-                    let digest_cache = digest_cache.as_ref();
-                    let failed = &failed;
-                    scope.spawn(move || loop {
-                        if failed.lock().expect("validate lock poisoned").is_some() {
-                            return;
-                        }
-                        let idx = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                        let Some((path, blob_digest)) = items.get(idx) else {
-                            return;
-                        };
-                        let ok = digest_cache.map_or_else(
-                            || {
-                                struo_core::existing_output_matches_digest(
-                                    &workspace.join(path),
-                                    *blob_digest,
-                                )
-                            },
-                            |cache| {
-                                if exclusive_lease {
-                                    cache.verify_output_in_session(workspace, path, *blob_digest)
-                                } else {
-                                    cache.verify_output(workspace, path, *blob_digest)
-                                }
-                            },
-                        );
-                        if !ok {
-                            let mut slot = failed.lock().expect("validate lock poisoned");
-                            if slot.is_none() {
-                                *slot = Some(path.clone());
-                            }
-                            return;
-                        }
-                    });
+            use std::sync::atomic::{AtomicUsize, Ordering};
+
+            static ACTIVE_HELPERS: AtomicUsize = AtomicUsize::new(0);
+            struct HelperReservation(usize);
+            impl Drop for HelperReservation {
+                fn drop(&mut self) {
+                    if self.0 > 0 {
+                        ACTIVE_HELPERS.fetch_sub(self.0, Ordering::AcqRel);
+                    }
                 }
-            });
+            }
+
+            let max_helpers = if generated_items.len() >= 8 {
+                let cap = struo_frontend::analysis::analysis_resource_pool()
+                    .limits()
+                    .cpu_slots
+                    .clamp(1, 8);
+                let wanted = (generated_items.len() / 4).min(cap.saturating_sub(1));
+                let mut granted = 0usize;
+                while granted < wanted {
+                    let prev = ACTIVE_HELPERS.load(Ordering::Acquire);
+                    if prev >= cap {
+                        break;
+                    }
+                    let take = (cap - prev).min(wanted - granted);
+                    if ACTIVE_HELPERS
+                        .compare_exchange(prev, prev + take, Ordering::AcqRel, Ordering::Acquire)
+                        .is_ok()
+                    {
+                        granted += take;
+                    }
+                }
+                granted
+            } else {
+                0
+            };
+            let _reservation = HelperReservation(max_helpers);
+
+            let next = AtomicUsize::new(0);
+            let failed = std::sync::Mutex::new(None::<String>);
+            let run_worker = || loop {
+                if failed.lock().expect("validate lock poisoned").is_some() {
+                    return;
+                }
+                let idx = next.fetch_add(1, Ordering::Relaxed);
+                let Some((path, blob_digest)) = generated_items.get(idx) else {
+                    return;
+                };
+                let ok = digest_cache.as_ref().map_or_else(
+                    || {
+                        struo_core::existing_output_matches_digest(
+                            &workspace.join(path),
+                            *blob_digest,
+                        )
+                    },
+                    |cache| {
+                        if exclusive_lease {
+                            cache.verify_output_in_session(&workspace, path, *blob_digest)
+                        } else {
+                            cache.verify_output(&workspace, path, *blob_digest)
+                        }
+                    },
+                );
+                if !ok {
+                    let mut slot = failed.lock().expect("validate lock poisoned");
+                    if slot.is_none() {
+                        *slot = Some(path.clone());
+                    }
+                    return;
+                }
+            };
+            if max_helpers == 0 {
+                run_worker();
+            } else {
+                std::thread::scope(|scope| {
+                    for _ in 0..max_helpers {
+                        scope.spawn(run_worker);
+                    }
+                    run_worker();
+                });
+            }
             failed.into_inner().expect("validate lock poisoned")
         })
         .await?;
