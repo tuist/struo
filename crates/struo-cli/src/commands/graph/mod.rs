@@ -436,8 +436,13 @@ pub async fn build(
         });
         std::thread::scope(|scope| {
             let pos = &final_snapshot.position;
+            let initial = initial_snapshot.as_ref();
+            let final_snap = &final_snapshot;
             let s = &session;
-            let h1 = scope.spawn(move || s.record_resolution(Some(pos)));
+            let h1 = scope.spawn(move || {
+                s.record_resolution(Some(pos));
+                s.record_replay_position(initial, final_snap);
+            });
             let h2 = scope.spawn(move || s.record_target_outcomes(Some(pos)));
             let h3 = scope.spawn(move || s.flush_source_digest_cache());
             if should_write_receipt {

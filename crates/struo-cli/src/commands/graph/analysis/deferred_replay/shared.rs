@@ -280,7 +280,9 @@ impl Slot {
             std::fs::create_dir_all(&directory)?;
             let mut temporary = tempfile::NamedTempFile::new_in(&directory)?;
             temporary.write_all(&text)?;
-            temporary.persist(directory.join(kind.local_file()))?;
+            let local_file = kind.local_file();
+            super::clear_position(workspace, local_file);
+            temporary.persist(directory.join(local_file))?;
             Ok(())
         })();
         if let Err(error) = result {

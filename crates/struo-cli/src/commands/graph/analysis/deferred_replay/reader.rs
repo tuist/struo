@@ -2,11 +2,12 @@ use std::collections::BTreeSet;
 use std::io::Read;
 use std::path::Path;
 
-use struo_cas::CacheProvider;
+use struo_cas::{CacheProvider, Digest};
 use struo_frontend::analysis::{AnalysisEngine, CommandPolicy, Observation, UnchangedWorkspace};
 use struo_frontend::GraphTarget;
 
-use super::{key, shared, Evidence, Snapshot, MAX_BYTES, MEMORY_BYTES, SCHEMA};
+use super::{key, shared, Evidence, LocalSnapshot, Snapshot, MAX_BYTES, MEMORY_BYTES, SCHEMA};
+use crate::commands::change_tracker::ChangePosition;
 
 /// Result of attempting to load a settled graph alongside eager remote action
 /// bundle prefetching.
@@ -14,6 +15,7 @@ pub(in crate::commands::graph::analysis) struct SettledGraphLoad {
     pub(in crate::commands::graph::analysis) graph: Option<Vec<GraphTarget>>,
     pub(in crate::commands::graph::analysis) complete: bool,
     pub(in crate::commands::graph::analysis) partial_evidence: Option<Evidence>,
+    pub(in crate::commands::graph::analysis) validated_snapshot: Option<LocalSnapshot>,
     pub(in crate::commands::graph::analysis) slot_remote_key: Option<struo_cas::Digest>,
     pub(in crate::commands::graph::analysis) prefetched_bundle: usize,
 }
@@ -24,6 +26,7 @@ impl SettledGraphLoad {
             graph: None,
             complete: false,
             partial_evidence: None,
+            validated_snapshot: None,
             slot_remote_key,
             prefetched_bundle,
         }
@@ -38,7 +41,9 @@ pub(crate) fn replay(
     if !seed.iter().any(|target| target.deferred.is_some()) {
         return seed;
     }
-    read_settled(engine, workspace, &seed).unwrap_or(seed)
+    read_settled(engine, workspace, &seed)
+        .map(|(graph, _)| graph)
+        .unwrap_or(seed)
 }
 
 /// Deterministic remote action-bundle key derived from the settled-graph slot
@@ -75,11 +80,12 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
         return SettledGraphLoad::none(None, 0);
     }
     let complete_reason = match read_settled(engine, workspace, seed) {
-        Ok(targets) => {
+        Ok((targets, validated)) => {
             return SettledGraphLoad {
                 graph: Some(targets),
                 complete: true,
                 partial_evidence: None,
+                validated_snapshot: Some(validated),
                 slot_remote_key: None,
                 prefetched_bundle: 0,
             };
@@ -111,6 +117,7 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
                 graph: Some(targets),
                 complete: true,
                 partial_evidence: None,
+                validated_snapshot: None,
                 slot_remote_key,
                 prefetched_bundle: 0,
             };
@@ -157,6 +164,7 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
                     graph: Some(targets),
                     complete: true,
                     partial_evidence: None,
+                    validated_snapshot: None,
                     slot_remote_key,
                     prefetched_bundle,
                 };
@@ -165,7 +173,7 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
     }
 
     if let Some(local_key) = local_key.as_deref() {
-        if let Ok((targets, evidence)) = read(
+        if let Ok((targets, evidence, validated)) = read(
             engine,
             workspace,
             super::PARTIAL,
@@ -173,6 +181,7 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
             Producers::Awaited,
             true,
             &UnchangedWorkspace::Unknown,
+            None,
         ) {
             tracing::debug!(
                 reason = complete_reason,
@@ -183,6 +192,7 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
                 graph: Some(targets),
                 complete: false,
                 partial_evidence: Some(evidence),
+                validated_snapshot: Some(validated),
                 slot_remote_key,
                 prefetched_bundle,
             };
@@ -207,6 +217,7 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
                 graph: Some(targets),
                 complete: false,
                 partial_evidence: Some(evidence),
+                validated_snapshot: None,
                 slot_remote_key,
                 prefetched_bundle,
             };
@@ -232,6 +243,7 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
                     graph: Some(targets),
                     complete: false,
                     partial_evidence: Some(evidence),
+                    validated_snapshot: None,
                     slot_remote_key,
                     prefetched_bundle,
                 };
@@ -337,7 +349,8 @@ pub(in crate::commands::graph::analysis) fn settled_by_key(
     workspace: &Path,
     key: &str,
     unchanged: &UnchangedWorkspace,
-) -> Option<Vec<GraphTarget>> {
+    expected_position: Option<&ChangePosition>,
+) -> Option<(Vec<GraphTarget>, LocalSnapshot)> {
     read(
         engine,
         workspace,
@@ -346,8 +359,9 @@ pub(in crate::commands::graph::analysis) fn settled_by_key(
         Producers::Ran,
         false,
         unchanged,
+        expected_position,
     )
-    .map(|(graph, _)| graph)
+    .map(|(graph, _, validated)| (graph, validated))
     .ok()
 }
 
@@ -356,7 +370,7 @@ fn read_settled(
     engine: &AnalysisEngine,
     workspace: &Path,
     seed: &[GraphTarget],
-) -> Result<Vec<GraphTarget>, &'static str> {
+) -> Result<(Vec<GraphTarget>, LocalSnapshot), &'static str> {
     let key = key(engine, workspace, seed).ok_or("stored graph settled another derivation")?;
     read(
         engine,
@@ -366,8 +380,9 @@ fn read_settled(
         Producers::Ran,
         false,
         &UnchangedWorkspace::Unknown,
+        None,
     )
-    .map(|(graph, _)| graph)
+    .map(|(graph, _, validated)| (graph, validated))
 }
 
 /// The graph and evidence an earlier build of the derivation `key` stored with
@@ -387,7 +402,9 @@ pub(super) fn prior(
         Producers::Awaited,
         true,
         &UnchangedWorkspace::Unknown,
+        None,
     )
+    .map(|(graph, evidence, _)| (graph, evidence))
     .ok()
 }
 
@@ -412,15 +429,17 @@ pub(super) fn stores_other(workspace: &Path, key: &str) -> bool {
     serde_json::from_slice::<Key>(&text).map_or(true, |stored| stored.key != key)
 }
 
+#[allow(clippy::too_many_arguments)]
 fn read(
     engine: &AnalysisEngine,
     workspace: &Path,
-    name: &str,
+    name: &'static str,
     key: &str,
     producers: Producers,
     partial: bool,
     unchanged: &UnchangedWorkspace,
-) -> Result<(Vec<GraphTarget>, Evidence), &'static str> {
+    expected_position: Option<&ChangePosition>,
+) -> Result<(Vec<GraphTarget>, Evidence, LocalSnapshot), &'static str> {
     let started = std::time::Instant::now();
     let resources = struo_frontend::analysis::analysis_resource_pool();
     let _permit = resources
@@ -443,6 +462,7 @@ fn read(
         .read_to_end(&mut text)
         .map_err(|_| "stored graph is unreadable")?;
     let read_ms = started.elapsed().as_millis();
+    let digest = Digest::of_bytes(&text);
     let snapshot: Snapshot =
         serde_json::from_slice(&text).map_err(|_| "stored graph is unreadable")?;
     let parse_ms = started.elapsed().as_millis() - read_ms;
@@ -453,7 +473,22 @@ fn read(
     if snapshot.key != key {
         return Err("stored graph settled another derivation");
     }
-    let result = validate(engine, workspace, snapshot, producers, partial, unchanged);
+    let effective_unchanged = match (unchanged, expected_position) {
+        (UnchangedWorkspace::Except(_), Some(expected))
+            if super::position_matches(workspace, name, key, digest, expected) =>
+        {
+            unchanged
+        }
+        _ => &UnchangedWorkspace::Unknown,
+    };
+    let result = validate(
+        engine,
+        workspace,
+        snapshot,
+        producers,
+        partial,
+        effective_unchanged,
+    );
     tracing::debug!(
         name,
         read_ms,
@@ -462,7 +497,14 @@ fn read(
         ok = result.is_ok(),
         "read stored deferred graph"
     );
-    result
+    let (graph, evidence) = result?;
+    let validated = LocalSnapshot {
+        name,
+        key: key.to_owned(),
+        digest,
+        observed_outputs: Some(evidence.outputs.clone()),
+    };
+    Ok((graph, evidence, validated))
 }
 
 /// The graph `snapshot` holds, or the first reason it does not describe

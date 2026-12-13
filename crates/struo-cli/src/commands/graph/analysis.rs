@@ -224,6 +224,7 @@ pub(super) struct BuildSession {
     completed_expansions: Arc<Mutex<HashMap<String, Digest>>>,
     expansion_budget: Arc<Mutex<scheduler::ExpansionBudget>>,
     replay: Option<Arc<deferred_replay::ReplayState>>,
+    validated_replay_snapshot: Option<deferred_replay::LocalSnapshot>,
     discovery_outcomes: Mutex<HashMap<String, BuildOutcome>>,
     discovery_memory: crate::commands::test_schedule::DiscoveryHandoff,
     loading: Option<struo_frontend::LoadingInputs>,
@@ -280,6 +281,7 @@ struct AdoptedGraph {
     graph: Vec<GraphTarget>,
     seed: Option<Vec<GraphTarget>>,
     partial_evidence: Option<deferred_replay::Evidence>,
+    validated_snapshot: Option<deferred_replay::LocalSnapshot>,
     slot_remote_key: Option<Digest>,
     early_prefetched_bundle: usize,
 }
@@ -297,6 +299,7 @@ async fn adopt_settled_graph(
             graph,
             seed: None,
             partial_evidence: None,
+            validated_snapshot: None,
             slot_remote_key: None,
             early_prefetched_bundle: 0,
         };
@@ -320,6 +323,7 @@ async fn adopt_settled_graph(
                 graph: settled,
                 seed: Some(graph),
                 partial_evidence: loaded.partial_evidence,
+                validated_snapshot: loaded.validated_snapshot,
                 slot_remote_key: loaded.slot_remote_key,
                 early_prefetched_bundle: loaded.prefetched_bundle,
             }
@@ -328,6 +332,7 @@ async fn adopt_settled_graph(
             graph,
             seed: None,
             partial_evidence: None,
+            validated_snapshot: None,
             slot_remote_key: loaded.slot_remote_key,
             early_prefetched_bundle: loaded.prefetched_bundle,
         },
@@ -499,14 +504,15 @@ impl BuildSession {
                     }
                     _ => struo_frontend::analysis::UnchangedWorkspace::Unknown,
                 };
-                let settled = deferred_replay::settled_by_key(
+                let (settled, validated) = deferred_replay::settled_by_key(
                     &analyzer,
                     workspace,
                     &seed_key,
                     &settled_unchanged,
+                    changes.position(),
                 )?;
                 tracing::debug!(targets = settled.len(), "reused the settled graph");
-                Some((settled, record))
+                Some((settled, validated, record))
             })
         } else {
             None
@@ -515,19 +521,21 @@ impl BuildSession {
             graph,
             seed,
             partial_evidence,
+            validated_snapshot,
             derivation,
             loading,
             resolution_observations,
             bare_builds,
             slot_remote_key,
             early_prefetched_bundle,
-        ) = if let Some((settled, record)) = direct_settled {
+        ) = if let Some((settled, validated, record)) = direct_settled {
             let loading = record.loading.context("missing cached loading evidence")?;
             analyzer.retain_resolver_observations(&record.observations);
             (
                 settled,
                 None,
                 None,
+                Some(validated),
                 None,
                 loading,
                 record.observations,
@@ -597,6 +605,7 @@ impl BuildSession {
                 adopted.graph,
                 adopted.seed,
                 adopted.partial_evidence,
+                adopted.validated_snapshot,
                 derivation,
                 loading,
                 resolution_observations,
@@ -622,6 +631,7 @@ impl BuildSession {
         let mut session = Self::new_with_analyzer(workspace, cache, graph, analyzer, sandbox);
         session.slot_remote_key = slot_remote_key;
         session.early_prefetched_bundle = early_prefetched_bundle;
+        session.validated_replay_snapshot = validated_snapshot;
         session.configure_replay(seed.as_deref(), partial_evidence);
         session.producers.set_discovery_admission(admission);
         session.record_loading(loading);
@@ -742,6 +752,7 @@ impl BuildSession {
         let mut session = Self::new_with_analyzer(workspace, cache, graph, analyzer, sandbox);
         session.slot_remote_key = adopted.slot_remote_key;
         session.early_prefetched_bundle = adopted.early_prefetched_bundle;
+        session.validated_replay_snapshot = adopted.validated_snapshot;
         session.configure_replay(seed.as_deref(), partial_evidence);
         session.producers.set_discovery_admission(admission);
         session.record_loading(loading);
@@ -898,6 +909,7 @@ impl BuildSession {
             completed_expansions: Arc::new(Mutex::new(HashMap::new())),
             expansion_budget: Arc::new(Mutex::new(scheduler::ExpansionBudget::default())),
             replay,
+            validated_replay_snapshot: None,
             discovery_outcomes: Mutex::new(HashMap::new()),
             discovery_memory: crate::commands::test_schedule::DiscoveryHandoff::default(),
             loading: None,
@@ -1148,6 +1160,36 @@ impl BuildSession {
         resolution
             .cache
             .store_with_seed_key(key, position, &graph, record, seed_key.as_deref());
+    }
+
+    /// Stamp the watcher position a locally written or validated deferred
+    /// replay snapshot describes, so the next invocation may skip filesystem
+    /// re-checks for paths the watcher says did not move since that position.
+    pub(super) fn record_replay_position(
+        &self,
+        initial: Option<&ChangeSnapshot>,
+        final_snapshot: &ChangeSnapshot,
+    ) {
+        let Some(initial) = initial else {
+            return;
+        };
+        if initial.position.instance_id != final_snapshot.position.instance_id
+            || initial.position.source_generation != final_snapshot.position.source_generation
+        {
+            return;
+        }
+        let snapshot = self
+            .replay
+            .as_ref()
+            .and_then(|replay| replay.written_snapshot())
+            .or_else(|| self.validated_replay_snapshot.clone());
+        let Some(snapshot) = snapshot else {
+            return;
+        };
+        if !snapshot.outputs_untouched(final_snapshot.output_changes.as_deref()) {
+            return;
+        }
+        deferred_replay::record_position(&self.workspace, &snapshot, &final_snapshot.position);
     }
 
     pub(super) fn target(&self, target_id: &str) -> Result<&GraphTarget> {

@@ -2603,3 +2603,93 @@ extra_kind = target_kind(capabilities = [capability("build", ["default"])], impl
         "expected stale remote step rejection, stderr:\n{stderr3}"
     );
 }
+
+#[test]
+fn settled_replay_does_not_trust_unchanged_workspace_without_matching_position() {
+    let module = r#"
+def _seed(ctx):
+    return {
+        "targets": [
+            {"name": "left", "kind": "record", "srcs": ["left.json"], "attrs": {"source": "left.json"}},
+        ],
+        "roots": ["./first", "./second"],
+        "deferred": [
+            defer_graph(key = "first", after = ["./left"], implementation = "define_first", promises = {"first": "product"}, args = "first", read = {"./left": ["record.json"]}),
+            defer_graph(key = "second", after = ["./left"], implementation = "define_second", promises = {"second": "product"}, args = "second", read = {"./left": ["record.json"]}),
+        ],
+    }
+
+def define_first(ctx):
+    files = sorted(glob(["items/*.txt"]))
+    return {"targets": [{"name": "first", "kind": "product", "attrs": {"value": ",".join(files)}}]}
+
+def define_second(ctx):
+    return {"targets": [{"name": "second", "kind": "product", "attrs": {"value": "second"}}]}
+
+def _record(ctx):
+    out = declare_output("record.json")
+    copy_path(ctx["attr"]["source"], out)
+    return {}
+
+def _product(ctx):
+    write_path(declare_output("value.txt"), ctx["attr"]["value"])
+    return {"value": ctx["attr"]["value"]}
+
+def _project(ctx):
+    write_path(declare_output("result.txt"), "|".join([dep["value"] for dep in ctx["deps"]]))
+    return {}
+
+record = target_kind(attrs = [attr("source", "string", required = True)], providers = ["metadata"], capabilities = [capability("build", ["default"])], impl = _record)
+product = target_kind(attrs = [attr("value", "string", required = True)], providers = ["product"], capabilities = [capability("build", ["default"])], impl = _product)
+project = target_kind(deps = [dep("deps", ["product"])], capabilities = [capability("build", ["default"])], resolver = _seed, impl = _project)
+"#;
+    let workspace = Workspace::new(module);
+    std::fs::create_dir_all(workspace.root.path().join("items")).unwrap();
+    std::fs::write(workspace.root.path().join("items/a.txt"), "a\n").unwrap();
+
+    // Build 1 settles the full graph at P1 and writes SETTLED observing items/*.txt == [items/a.txt].
+    succeeds(workspace.invoke_with_tracking(&["build", "app"], true));
+    assert_eq!(workspace.text(".struo/out/first/value.txt"), "items/a.txt");
+    assert!(workspace
+        .root
+        .path()
+        .join(".struo/deferred-graph.json")
+        .is_file());
+    assert!(workspace
+        .root
+        .path()
+        .join(".struo/deferred-graph.position.json")
+        .is_file());
+
+    // Add items/b.txt (invalidating SETTLED's glob) and drop the resolution cache so
+    // Build 2 re-derives the same seed_key at P2 while settling only `second` (writing
+    // PARTIAL and leaving the stale P1 SETTLED file on disk).
+    std::fs::write(workspace.root.path().join("items/b.txt"), "b\n").unwrap();
+    for file in [".struo/resolution.json", ".struo/resolution.meta.json"] {
+        let path = workspace.root.path().join(file);
+        if path.exists() {
+            std::fs::remove_file(path).unwrap();
+        }
+    }
+    succeeds(workspace.invoke_with_tracking(&["build", "second"], true));
+    assert!(workspace
+        .root
+        .path()
+        .join(".struo/deferred-graph.json")
+        .is_file());
+    assert!(workspace
+        .root
+        .path()
+        .join(".struo/resolution.meta.json")
+        .is_file());
+
+    // Build 3 builds `first` (which has no build receipt of its own) with no edits since P2.
+    // `direct_settled` sees resolution metadata at P2 with an empty changed-paths set, but
+    // SETTLED was never stamped at P2, so validation must re-check items/*.txt on disk and
+    // pick up items/b.txt instead of replaying the stale P1 graph.
+    succeeds(workspace.invoke_with_tracking(&["build", "first"], true));
+    assert_eq!(
+        workspace.text(".struo/out/first/value.txt"),
+        "items/a.txt,items/b.txt"
+    );
+}

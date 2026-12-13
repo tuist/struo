@@ -1,5 +1,5 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
-use std::io::{BufWriter, Write};
+use std::io::{BufWriter, Read, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -12,6 +12,7 @@ use struo_frontend::GraphTarget;
 
 use super::cached_graph::{CachedGraph, MAX_BYTES, MEMORY_BYTES};
 use super::{analysis_memo::current_executable_identity, BuildOutcome};
+use crate::commands::change_tracker::ChangePosition;
 
 mod reader;
 mod shared;
@@ -28,12 +29,147 @@ pub(super) fn seed_key(
 }
 
 const SCHEMA: &str = "struo.deferred-graph.v4";
+const POSITION_SCHEMA: &str = "struo.deferred-graph.position.v1";
+const POSITION_MAX_BYTES: u64 = 16 * 1024;
 /// The settled graph read-only commands replay.
 const SETTLED: &str = "deferred-graph.json";
+const SETTLED_POSITION: &str = "deferred-graph.position.json";
 /// Progress toward it from builds that each settled only part of the graph.
 /// Builds may start from it and settle remaining targets; read-only queries
 /// never accept it.
 const PARTIAL: &str = "deferred-graph.partial.json";
+const PARTIAL_POSITION: &str = "deferred-graph.partial.position.json";
+
+#[derive(Clone, Debug)]
+pub(super) struct LocalSnapshot {
+    name: &'static str,
+    key: String,
+    digest: Digest,
+    /// Producer outputs whose changes after validation would invalidate this
+    /// snapshot. `None` when freshly written by this build after producers ran.
+    observed_outputs: Option<BTreeSet<String>>,
+}
+
+impl LocalSnapshot {
+    pub(super) fn outputs_untouched(&self, output_changes: Option<&[String]>) -> bool {
+        let Some(observed) = &self.observed_outputs else {
+            return true;
+        };
+        if observed.is_empty() {
+            return true;
+        }
+        let Some(changes) = output_changes else {
+            return false;
+        };
+        !changes
+            .iter()
+            .any(|changed| observed.iter().any(|path| paths_overlap(changed, path)))
+    }
+}
+
+#[derive(Deserialize)]
+struct PositionStamp {
+    schema: String,
+    key: String,
+    digest: Digest,
+    position: ChangePosition,
+}
+
+#[derive(Serialize)]
+struct PositionStampRef<'a> {
+    schema: &'static str,
+    key: &'a str,
+    digest: Digest,
+    position: &'a ChangePosition,
+}
+
+fn position_file(name: &str) -> Option<&'static str> {
+    match name {
+        SETTLED => Some(SETTLED_POSITION),
+        PARTIAL => Some(PARTIAL_POSITION),
+        _ => None,
+    }
+}
+
+pub(super) fn clear_position(workspace: &Path, name: &str) {
+    if let Some(file) = position_file(name) {
+        let _ = std::fs::remove_file(workspace.join(".struo").join(file));
+    }
+}
+
+pub(super) fn position_matches(
+    workspace: &Path,
+    name: &str,
+    key: &str,
+    digest: Digest,
+    expected: &ChangePosition,
+) -> bool {
+    let Some(file_name) = position_file(name) else {
+        return false;
+    };
+    let Ok(file) = std::fs::File::open(workspace.join(".struo").join(file_name)) else {
+        return false;
+    };
+    let Ok(metadata) = file.metadata() else {
+        return false;
+    };
+    if metadata.len() > POSITION_MAX_BYTES {
+        return false;
+    }
+    let mut text = Vec::new();
+    if file
+        .take(POSITION_MAX_BYTES + 1)
+        .read_to_end(&mut text)
+        .is_err()
+    {
+        return false;
+    }
+    let Ok(stamp) = serde_json::from_slice::<PositionStamp>(&text) else {
+        return false;
+    };
+    stamp.schema == POSITION_SCHEMA
+        && stamp.key == key
+        && stamp.digest == digest
+        && &stamp.position == expected
+}
+
+pub(super) fn record_position(
+    workspace: &Path,
+    snapshot: &LocalSnapshot,
+    position: &ChangePosition,
+) {
+    let Some(file_name) = position_file(snapshot.name) else {
+        return;
+    };
+    let directory = workspace.join(".struo");
+    let stamp = PositionStampRef {
+        schema: POSITION_SCHEMA,
+        key: &snapshot.key,
+        digest: snapshot.digest,
+        position,
+    };
+    if let Ok(temporary) = super::cache_record::stage_json(&directory, &stamp) {
+        if temporary
+            .as_file()
+            .metadata()
+            .is_ok_and(|metadata| metadata.len() <= POSITION_MAX_BYTES)
+        {
+            let _ = temporary.persist(directory.join(file_name));
+        }
+    }
+}
+
+fn paths_overlap(left: &str, right: &str) -> bool {
+    let left = left.trim_end_matches('/');
+    let right = right.trim_end_matches('/');
+    left == right
+        || left
+            .strip_prefix(right)
+            .is_some_and(|rest| rest.starts_with('/'))
+        || right
+            .strip_prefix(left)
+            .is_some_and(|rest| rest.starts_with('/'))
+}
 
 #[derive(Default)]
 pub(super) struct ReplayState {
@@ -43,6 +179,7 @@ pub(super) struct ReplayState {
     observations: Mutex<HashMap<String, AnalysisObservations>>,
     extractions: Mutex<HashMap<String, Vec<DeclaredActionOperation>>>,
     evidence: Mutex<Option<Evidence>>,
+    written: Mutex<Option<LocalSnapshot>>,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -110,7 +247,12 @@ impl ReplayState {
             observations: Mutex::default(),
             extractions: Mutex::default(),
             evidence: Mutex::new(Some(Evidence::default())),
+            written: Mutex::default(),
         }))
+    }
+
+    pub(super) fn written_snapshot(&self) -> Option<LocalSnapshot> {
+        self.written.lock().expect("written snapshot lock").clone()
     }
 
     pub(super) fn record_loading(&self, loading: &struo_frontend::LoadingInputs) {
@@ -351,11 +493,21 @@ impl ReplayState {
                 temporary.as_file().metadata()?.len() <= MAX_BYTES,
                 "deferred graph replay exceeds size limit"
             );
-            let path = directory.join(if complete { SETTLED } else { PARTIAL });
+            let name = if complete { SETTLED } else { PARTIAL };
+            let path = directory.join(name);
+            clear_position(workspace, name);
             temporary.persist(&path)?;
             if complete {
                 let _ = std::fs::remove_file(directory.join(PARTIAL));
+                clear_position(workspace, PARTIAL);
             }
+            let bytes = std::fs::read(&path)?;
+            *self.written.lock().expect("written snapshot lock") = Some(LocalSnapshot {
+                name,
+                key: self.key.clone(),
+                digest: Digest::of_bytes(&bytes),
+                observed_outputs: None,
+            });
             let kind = if complete {
                 shared::Kind::Complete
             } else {
@@ -364,7 +516,7 @@ impl ReplayState {
             let remote = self
                 .shared
                 .as_ref()
-                .and_then(|shared| shared.store(kind, &std::fs::read(&path).ok()?, &self.key));
+                .and_then(|shared| shared.store(kind, &bytes, &self.key));
             Ok(remote)
         })();
         match result {
@@ -446,5 +598,90 @@ impl Evidence {
             outputs,
             extractions,
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sample_position(instance: &str, source_gen: u64, output_gen: u64) -> ChangePosition {
+        ChangePosition {
+            instance_id: instance.to_owned(),
+            source_generation: source_gen,
+            output_generation: output_gen,
+        }
+    }
+
+    #[test]
+    fn position_stamp_binds_key_digest_and_position_and_clears_on_rewrite() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::create_dir_all(dir.path().join(".struo")).unwrap();
+        let digest = Digest::of_bytes(b"snapshot-v1");
+        let other_digest = Digest::of_bytes(b"snapshot-v2");
+        let p1 = sample_position("watcher-a", 1, 2);
+        let p2 = sample_position("watcher-a", 2, 2);
+        let snapshot = LocalSnapshot {
+            name: SETTLED,
+            key: "seed-k".to_owned(),
+            digest,
+            observed_outputs: None,
+        };
+
+        assert!(!position_matches(
+            dir.path(),
+            SETTLED,
+            "seed-k",
+            digest,
+            &p1
+        ));
+        record_position(dir.path(), &snapshot, &p1);
+        assert!(position_matches(dir.path(), SETTLED, "seed-k", digest, &p1));
+        assert!(!position_matches(dir.path(), SETTLED, "other", digest, &p1));
+        assert!(!position_matches(
+            dir.path(),
+            SETTLED,
+            "seed-k",
+            other_digest,
+            &p1
+        ));
+        assert!(!position_matches(
+            dir.path(),
+            SETTLED,
+            "seed-k",
+            digest,
+            &p2
+        ));
+        assert!(!position_matches(
+            dir.path(),
+            PARTIAL,
+            "seed-k",
+            digest,
+            &p1
+        ));
+
+        clear_position(dir.path(), SETTLED);
+        assert!(!position_matches(
+            dir.path(),
+            SETTLED,
+            "seed-k",
+            digest,
+            &p1
+        ));
+    }
+
+    #[test]
+    fn outputs_untouched_rejects_overlap_and_overflow_while_allowing_disjoint_writes() {
+        let validated = LocalSnapshot {
+            name: SETTLED,
+            key: "seed-k".to_owned(),
+            digest: Digest::of_bytes(b"x"),
+            observed_outputs: Some(BTreeSet::from([".struo/out/left/record.json".to_owned()])),
+        };
+        assert!(validated.outputs_untouched(Some(&[".struo/out/other/a.txt".to_owned()])));
+        assert!(!validated.outputs_untouched(None));
+        assert!(!validated.outputs_untouched(Some(&[".struo/out/left/record.json".to_owned()])));
+        assert!(!validated.outputs_untouched(Some(&[".struo/out/left".to_owned()])));
+        assert!(validated.outputs_untouched(Some(&[".struo/out/left2/record.json".to_owned()])));
     }
 }

@@ -199,6 +199,7 @@ async fn build_roots_on(
             if let Some(final_snapshot) = final_snapshot {
                 session.record_digest_position(Some(final_snapshot.position.clone()));
                 session.record_resolution(Some(&final_snapshot.position));
+                session.record_replay_position(initial_snapshot.as_ref(), &final_snapshot);
                 session.record_target_outcomes(Some(&final_snapshot.position));
                 if initial_snapshot.as_ref().is_some_and(|initial| {
                     initial.position.instance_id == final_snapshot.position.instance_id
