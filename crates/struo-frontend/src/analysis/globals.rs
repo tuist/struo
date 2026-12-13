@@ -247,28 +247,26 @@ fn unpack_write_content(content: Value<'_>) -> Result<Vec<u8>> {
 fn parse_copy_path_mode(
     kind: Option<&str>,
     strip_prefix: Option<String>,
-    mut exclude_paths: Vec<String>,
+    mut exclude_names: Vec<String>,
 ) -> Result<DeclaredCopyPathMode> {
-    if !exclude_paths.is_empty() {
+    if !exclude_names.is_empty() {
         if kind != Some("tree") {
             return Err(anyhow!(
-                "`exclude_paths` applies only to `copy_path` with kind `tree`"
+                "`exclude_names` applies only to `copy_path` with kind `tree`"
             ));
         }
-        if exclude_paths.iter().any(|path| {
-            path.split('/').any(|name| {
-                name.is_empty()
-                    || matches!(name, "." | "..")
-                    || name.contains(['\\', '\0'])
-                    || name.strip_prefix('*').unwrap_or(name).contains('*')
-            })
+        if exclude_names.iter().any(|name| {
+            name.is_empty()
+                || matches!(name.as_str(), "." | "..")
+                || name.contains(['/', '\\', '\0'])
+                || name.strip_prefix('*').unwrap_or(name).contains('*')
         }) {
             return Err(anyhow!(
-                "`exclude_paths` must contain relative paths whose components are entry names or `*suffix` patterns"
+                "`exclude_names` must contain entry names or `*suffix` patterns, without `/`"
             ));
         }
-        exclude_paths.sort_unstable();
-        exclude_paths.dedup();
+        exclude_names.sort_unstable();
+        exclude_names.dedup();
     }
     match (kind.unwrap_or("file"), strip_prefix) {
         ("files", Some(strip_prefix)) => Ok(DeclaredCopyPathMode::Files { strip_prefix }),
@@ -280,8 +278,8 @@ fn parse_copy_path_mode(
         )),
         ("file", None) => Ok(DeclaredCopyPathMode::File),
         ("executable_file", None) => Ok(DeclaredCopyPathMode::ExecutableFile),
-        ("tree", None) if !exclude_paths.is_empty() => {
-            Ok(DeclaredCopyPathMode::TreeExcept { exclude_paths })
+        ("tree", None) if !exclude_names.is_empty() => {
+            Ok(DeclaredCopyPathMode::TreeExcept { exclude_names })
         }
         ("tree", None) => Ok(DeclaredCopyPathMode::Tree),
         (other, None) => Err(anyhow!(

@@ -10842,7 +10842,7 @@ fn eval_prelude_function_in(
 }
 
 #[test]
-fn copy_path_tree_exclusions_lower_to_sorted_root_relative_patterns() {
+fn copy_path_tree_exclusions_lower_to_sorted_name_patterns() {
     let workspace = TempDir::new().unwrap();
     let declare = |arguments: &str| {
         let source = format!(
@@ -10853,9 +10853,8 @@ fn copy_path_tree_exclusions_lower_to_sorted_root_relative_patterns() {
         })
     };
 
-    let (store, result) = declare(
-        r#"kind = "tree", exclude_paths = ["Versions/*/Headers", "*.tbd", "Headers", "*.tbd"]"#,
-    );
+    let (store, result) =
+        declare(r#"kind = "tree", exclude_names = ["Modules", "*.tbd", "Headers", "*.tbd"]"#);
     assert_eq!(result.unwrap(), "ok");
     assert_eq!(
         store.actions[0].operation,
@@ -10863,16 +10862,16 @@ fn copy_path_tree_exclusions_lower_to_sorted_root_relative_patterns() {
             sources: vec!["in/Tree".to_string()],
             destination: ".struo/out/pkg/T/Tree".to_string(),
             mode: DeclaredCopyPathMode::TreeExcept {
-                exclude_paths: vec![
+                exclude_names: vec![
                     "*.tbd".to_string(),
                     "Headers".to_string(),
-                    "Versions/*/Headers".to_string(),
+                    "Modules".to_string(),
                 ],
             },
         })
     );
 
-    let (store, result) = declare(r#"kind = "tree", exclude_paths = []"#);
+    let (store, result) = declare(r#"kind = "tree", exclude_names = []"#);
     assert_eq!(result.unwrap(), "ok");
     assert!(matches!(
         store.actions[0].operation,
@@ -10884,24 +10883,24 @@ fn copy_path_tree_exclusions_lower_to_sorted_root_relative_patterns() {
 
     for (arguments, expected) in [
         (
-            r#"kind = "file", exclude_paths = ["Headers"]"#,
+            r#"kind = "file", exclude_names = ["Headers"]"#,
             "applies only to `copy_path` with kind `tree`",
         ),
         (
-            r#"exclude_paths = ["Headers"]"#,
+            r#"exclude_names = ["Headers"]"#,
             "applies only to `copy_path` with kind `tree`",
         ),
         (
-            r#"kind = "tree", exclude_paths = ["/Headers"]"#,
-            "must contain relative paths",
+            r#"kind = "tree", exclude_names = ["Versions/Headers"]"#,
+            "must contain entry names",
         ),
         (
-            r#"kind = "tree", exclude_paths = ["../Headers"]"#,
-            "must contain relative paths",
+            r#"kind = "tree", exclude_names = [".."]"#,
+            "must contain entry names",
         ),
         (
-            r#"kind = "tree", exclude_paths = ["Head*rs"]"#,
-            "must contain relative paths",
+            r#"kind = "tree", exclude_names = ["Head*rs"]"#,
+            "must contain entry names",
         ),
     ] {
         let (_, result) = declare(arguments);
@@ -10911,7 +10910,7 @@ fn copy_path_tree_exclusions_lower_to_sorted_root_relative_patterns() {
 }
 
 #[test]
-fn apple_embedded_framework_strips_only_its_own_interfaces() {
+fn apple_embedded_framework_strips_interfaces_at_every_depth() {
     let prelude = apple_prelude_source();
     let source = format!(
         r#"{prelude}
@@ -10925,6 +10924,8 @@ files = [framework + "/" + path for path in [
     "Assets.bundle/Stub.tbd",
     "Versions/A/Headers/Runtime.h",
     "Versions/A/Resources/Assets.bundle/Modules/note.txt",
+    "Versions/A/Resources/Assets.bundle/note.txt",
+    "Assets.bundle/Headers-notes.txt",
 ]]
 def embed(stripped):
     ctx = {{"label": {{"package": "", "name": "App", "id": "App"}}, "attr": {{"_frameworks_without_embedded_headers": stripped}}, "build_dir": ".struo/out/App"}}
@@ -10944,13 +10945,12 @@ result = _json_encode([embed(["./Runtime"]), embed([])])
     assert_eq!(
         outputs[0],
         [
-            "Assets.bundle/Headers/note.txt",
-            "Assets.bundle/Stub.tbd",
+            "Assets.bundle/Headers-notes.txt",
             "Runtime",
-            "Versions/A/Resources/Assets.bundle/Modules/note.txt",
+            "Versions/A/Resources/Assets.bundle/note.txt",
         ]
     );
-    assert_eq!(outputs[1].len(), 8);
+    assert_eq!(outputs[1].len(), 10);
     let modes = store
         .actions
         .iter()
@@ -10959,21 +10959,12 @@ result = _json_encode([embed(["./Runtime"]), embed([])])
             _ => None,
         })
         .collect::<Vec<_>>();
-    let interfaces = [
-        "*.tbd",
-        "Headers",
-        "Modules",
-        "PrivateHeaders",
-        "Versions/*/*.tbd",
-        "Versions/*/Headers",
-        "Versions/*/Modules",
-        "Versions/*/PrivateHeaders",
-    ];
+    let interfaces = ["*.tbd", "Headers", "Modules", "PrivateHeaders"];
     assert_eq!(
         modes,
         [
             DeclaredCopyPathMode::TreeExcept {
-                exclude_paths: interfaces.map(String::from).to_vec(),
+                exclude_names: interfaces.map(String::from).to_vec(),
             },
             DeclaredCopyPathMode::Tree,
         ]

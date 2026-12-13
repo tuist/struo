@@ -406,10 +406,9 @@ extension bundles lowered to that kind, may carry
 framework bundle basenames from matching Frameworks copy entries marked
 `RemoveHeadersOnCopy`. The effective native
 `REMOVE_HEADERS_FROM_EMBEDDED_BUNDLES=NO` setting disables the filtering even
-when an entry is marked; otherwise the marked copy omits `Headers`,
-`PrivateHeaders`, `Modules`, and `*.tbd` at the framework root and in each
-`Versions/<version>` directory before signing. Entries with those names
-elsewhere in the framework, such as inside a resource bundle, are kept. This
+when an entry is marked; otherwise the marked copy omits every `Headers`,
+`PrivateHeaders`, `Modules`, and `*.tbd` entry at any depth of the framework,
+including inside nested bundles, before signing, as Xcode's copy does. This
 field does not select which frameworks to embed and does not change the
 original framework or its compile and link interfaces.
 
@@ -3095,12 +3094,12 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
   symlinks. Each source is automatically hashed as an input. Pass `[]` as the
   source to produce an empty directory. The destination cannot be the workspace root,
   and its parent path cannot traverse symlinks inside the workspace.
-  Optional `exclude_paths` skips each entry, with everything beneath it, whose
-  path below a source root matches a pattern exactly. Each `/`-separated
-  pattern component is an entry name or a `*suffix` pattern, so `*` alone
-  matches any one entry: `Versions/*/Headers` skips `Versions/A/Headers` but
-  not `Headers` or `Resources/Headers`. Symlinks are copied as links, never
-  followed.
+  Optional `exclude_names` skips each entry below a source root, with
+  everything beneath it, whose name matches a pattern, at any depth. A pattern
+  is an entry name or a `*suffix` pattern and cannot contain `/`:
+  `["Headers", "*.tbd"]` skips `Headers`, `Resources/Headers`, and
+  `Versions/A/Stub.tbd`. A source passed directly is always copied. Symlinks are
+  copied as links, never followed.
 - `copy_path(sources, destination, kind = "files", strip_prefix = root)`
   copies a list of files into the `destination` directory as one action. Each
   file lands at its path below `strip_prefix`, and a source outside it fails

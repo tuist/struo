@@ -5857,21 +5857,15 @@ def _apple_framework_impl(ctx):
         "transitive_plugin_resource_inputs": _collect_transitive(deps, "transitive_plugin_resource_inputs", []),
     }
 
-# Build interfaces live at a framework's root (flat iOS layout, or the root
-# links of a versioned macOS layout) and inside each `Versions/<version>`.
-# Same-named entries elsewhere, such as inside resource bundles, are runtime
-# content.
-_APPLE_FRAMEWORK_INTERFACE_PATHS = [prefix + name for prefix in ["", "Versions/*/"] for name in ["Headers", "PrivateHeaders", "Modules", "*.tbd"]]
-
-def _apple_entry_matches(name, pattern):
-    return name.endswith(pattern[1:]) if pattern.startswith("*") else name == pattern
+# Xcode's copy for `RemoveHeadersOnCopy` skips these entry names at every
+# depth of the copied framework, including inside nested bundles.
+_APPLE_FRAMEWORK_INTERFACE_NAMES = ["Headers", "PrivateHeaders", "Modules", "*.tbd"]
 
 def _apple_framework_interface_file(relative):
-    parts = relative.split("/")
-    for pattern in _APPLE_FRAMEWORK_INTERFACE_PATHS:
-        names = pattern.split("/")
-        if len(parts) >= len(names) and all([_apple_entry_matches(parts[index], names[index]) for index in range(len(names))]):
-            return True
+    for part in relative.split("/"):
+        for pattern in _APPLE_FRAMEWORK_INTERFACE_NAMES:
+            if part.endswith(pattern[1:]) if pattern.startswith("*") else part == pattern:
+                return True
     return False
 
 def _apple_embed_framework_bundles(ctx, bundles, bundle_dir, frameworks_dir, codesign, identifier_prefix):
@@ -5914,7 +5908,7 @@ def _apple_embed_framework_bundles(ctx, bundles, bundle_dir, frameworks_dir, cod
             framework_path,
             embedded_framework_path,
             kind = "tree",
-            exclude_paths = _APPLE_FRAMEWORK_INTERFACE_PATHS if strip_interfaces else [],
+            exclude_names = _APPLE_FRAMEWORK_INTERFACE_NAMES if strip_interfaces else [],
             inputs = source_files,
             identifier = identifier_prefix + "_copy_" + framework_basename,
             source_files = _action_source_files([framework_path]),

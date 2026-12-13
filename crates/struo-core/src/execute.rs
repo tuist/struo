@@ -287,8 +287,8 @@ async fn execute_portable_action(
                 CopyPathMode::Tree => {
                     copy_tree(sources, destination, workspace_root, lease, &[]).await?;
                 }
-                CopyPathMode::TreeExcept { exclude_paths } => {
-                    copy_tree(sources, destination, workspace_root, lease, exclude_paths).await?;
+                CopyPathMode::TreeExcept { exclude_names } => {
+                    copy_tree(sources, destination, workspace_root, lease, exclude_names).await?;
                 }
                 CopyPathMode::Files { strip_prefix } => {
                     let destinations =
@@ -1224,7 +1224,7 @@ async fn copy_tree(
     destination: &WorkspacePath,
     workspace_root: &Path,
     lease: Option<&ExecutionPermit>,
-    exclude_paths: &[String],
+    exclude_names: &[String],
 ) -> Result<()> {
     validate_tree_copy_destination(destination, workspace_root)?;
     let source_paths = sources
@@ -1233,7 +1233,7 @@ async fn copy_tree(
         .collect::<Vec<_>>();
     let destination_path = destination.resolve(workspace_root);
     let destination_label = destination.as_str().to_string();
-    let exclude_paths = exclude_paths.to_vec();
+    let exclude_names = exclude_names.to_vec();
     spawn_admitted(lease, move || {
         if destination_path.exists() {
             remove_path_blocking(&destination_path).map_err(|source| Error::FileAction {
@@ -1248,10 +1248,10 @@ async fn copy_tree(
             source,
         })?;
         for source_path in source_paths {
-            let copied = if exclude_paths.is_empty() {
+            let copied = if exclude_names.is_empty() {
                 copy_tree_contents_blocking(&source_path, &destination_path)
             } else {
-                copy_tree_contents_except_blocking(&source_path, &destination_path, &exclude_paths)
+                copy_tree_contents_except_blocking(&source_path, &destination_path, &exclude_names)
             };
             copied.map_err(|source| Error::FileAction {
                 action: "copy_tree",

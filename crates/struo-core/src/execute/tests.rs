@@ -307,7 +307,7 @@ fn copy_tree_contents_preserves_symlinks() {
 
 #[cfg(unix)]
 #[test]
-fn copy_tree_excludes_only_matching_root_relative_paths() {
+fn copy_tree_excludes_matching_entry_names_at_every_depth() {
     let source = tempfile::TempDir::new().unwrap();
     let version = source.path().join("Versions/A");
     let nested = version.join("Resources/Assets.bundle");
@@ -316,31 +316,31 @@ fn copy_tree_excludes_only_matching_root_relative_paths() {
     std::fs::write(version.join("Omit/header.h"), b"header").unwrap();
     std::fs::write(version.join("Omit-notes"), b"keep").unwrap();
     std::fs::write(version.join("Interface.stub"), b"stub").unwrap();
+    std::fs::write(version.join("stub.keep"), b"keep").unwrap();
     std::fs::write(nested.join("Omit/note.txt"), b"resource").unwrap();
     std::fs::write(nested.join("Data.stub"), b"resource").unwrap();
     std::os::unix::fs::symlink("A", source.path().join("Versions/Current")).unwrap();
     std::os::unix::fs::symlink("Versions/Current/Omit", source.path().join("Omit")).unwrap();
-    std::os::unix::fs::symlink(
-        "Versions/Current/Resources",
-        source.path().join("Resources"),
-    )
-    .unwrap();
 
     let dest = tempfile::TempDir::new().unwrap();
     super::fs::copy_tree_contents_except_blocking(
         source.path(),
         dest.path(),
-        &[
-            "Omit".into(),
-            "Versions/*/Omit".into(),
-            "Versions/*/*.stub".into(),
-        ],
+        &["Omit".into(), "*.stub".into()],
     )
     .unwrap();
 
     assert!(std::fs::symlink_metadata(dest.path().join("Omit")).is_err());
     assert!(!dest.path().join("Versions/A/Omit").exists());
     assert!(!dest.path().join("Versions/A/Interface.stub").exists());
+    assert!(!dest
+        .path()
+        .join("Versions/A/Resources/Assets.bundle/Omit")
+        .exists());
+    assert!(!dest
+        .path()
+        .join("Versions/A/Resources/Assets.bundle/Data.stub")
+        .exists());
     assert!(
         std::fs::symlink_metadata(dest.path().join("Versions/Current"))
             .unwrap()
@@ -348,16 +348,9 @@ fn copy_tree_excludes_only_matching_root_relative_paths() {
             .is_symlink()
     );
     assert_eq!(
-        std::fs::read(dest.path().join("Versions/Current/Omit-notes")).unwrap(),
+        std::fs::read(dest.path().join("Versions/A/Omit-notes")).unwrap(),
         b"keep"
     );
-    assert_eq!(
-        std::fs::read(dest.path().join("Resources/Assets.bundle/Omit/note.txt")).unwrap(),
-        b"resource"
-    );
-    assert!(dest
-        .path()
-        .join("Resources/Assets.bundle/Data.stub")
-        .is_file());
-    assert!(source.path().join("Omit/header.h").is_file());
+    assert!(dest.path().join("Versions/A/stub.keep").is_file());
+    assert!(source.path().join("Versions/A/Omit/header.h").is_file());
 }

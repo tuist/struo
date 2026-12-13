@@ -22,8 +22,12 @@ Describe 'Xcode framework embedding'
     [ -f "$source/Assets.bundle/Headers/note.txt" ] || return 1
     [ -f "$frameworks/DeveloperKit.framework/Headers/DeveloperKit-Swift.h" ] && [ -d "$frameworks/DeveloperKit.framework/Modules/DeveloperKit.swiftmodule" ] || return 1
     [ -f "$frameworks/RuntimeKit.framework/RuntimeKit" ] && [ -f "$frameworks/RuntimeKit.framework/marker.txt" ] || return 1
-    [ -f "$frameworks/RuntimeKit.framework/Assets.bundle/Headers/note.txt" ] || {
+    [ -f "$frameworks/RuntimeKit.framework/Assets.bundle/marker.txt" ] || {
       printf '%s\n' 'embedded RuntimeKit lost resource bundle content'
+      return 1
+    }
+    [ ! -e "$frameworks/RuntimeKit.framework/Assets.bundle/Headers" ] || {
+      printf '%s\n' 'embedded RuntimeKit kept nested Headers that Xcode removes'
       return 1
     }
     [ ! -e "$frameworks/RuntimeKit.framework/Headers" ] && [ ! -e "$frameworks/RuntimeKit.framework/Modules" ] || {
@@ -49,7 +53,7 @@ Describe 'Xcode framework embedding'
     exposed="$external/$slice"
     mkdir -p "$exposed/Headers" "$exposed/PrivateHeaders" "$exposed/Assets.bundle/Headers" || return 1
     touch "$exposed/Headers/Public.h" "$exposed/PrivateHeaders/Private.h" "$exposed/Interface.tbd" "$exposed/marker.txt" \
-      "$exposed/Assets.bundle/Headers/note.txt" || return 1
+      "$exposed/Assets.bundle/Headers/note.txt" "$exposed/Assets.bundle/marker.txt" || return 1
 
     project="$WORKSPACE/Demo.xcodeproj/project.pbxproj"
     sed -e 's|path = Vendor/Shared.xcframework; sourceTree = "<group>";|path = "'"$external"'/Shared.xcframework"; sourceTree = "<absolute>";|' \
@@ -64,8 +68,12 @@ Describe 'Xcode framework embedding'
     build_fixture_target App || return 1
     embedded="$out/App/App.app/Frameworks/Shared.framework"
     [ -f "$embedded/Shared" ] && [ -f "$embedded/marker.txt" ] || return 1
-    [ -f "$embedded/Assets.bundle/Headers/note.txt" ] || {
+    [ -f "$embedded/Assets.bundle/marker.txt" ] || {
       printf '%s\n' 'embedded XCFramework lost resource bundle content'
+      return 1
+    }
+    [ ! -e "$embedded/Assets.bundle/Headers" ] || {
+      printf '%s\n' 'embedded XCFramework kept nested Headers that Xcode removes'
       return 1
     }
     [ -f "$exposed/Headers/Public.h" ] && [ -f "$exposed/PrivateHeaders/Private.h" ] && [ -f "$exposed/Interface.tbd" ] || return 1
