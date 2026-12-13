@@ -63,19 +63,36 @@ enum Patch {
 /// and a round changes a few entries of a few tables.
 const PATCH_DEPTH: usize = 2;
 
-impl Patch {
-    fn of(base: Option<&JsonValue>, value: &JsonValue, depth: usize) -> Self {
+/// A `Patch` that borrows the value it describes, so writing a record copies
+/// nothing out of the arguments. It serializes exactly as the `Patch` it is.
+#[derive(Serialize)]
+#[serde(rename = "Patch")]
+enum PatchRef<'a> {
+    Same,
+    Replace(&'a JsonValue),
+    Object {
+        keys: Vec<&'a str>,
+        changed: BTreeMap<&'a str, PatchRef<'a>>,
+    },
+    Array {
+        kept: usize,
+        rest: &'a [JsonValue],
+    },
+}
+
+impl<'a> PatchRef<'a> {
+    fn of(base: Option<&JsonValue>, value: &'a JsonValue, depth: usize) -> Self {
         match (base, value) {
             (Some(base), value) if base == value => Self::Same,
             (Some(JsonValue::Object(base)), JsonValue::Object(members)) if depth > 0 => {
                 Self::Object {
-                    keys: members.keys().cloned().collect(),
+                    keys: members.keys().map(String::as_str).collect(),
                     changed: members
                         .iter()
                         .filter_map(|(key, member)| {
                             match Self::of(base.get(key), member, depth - 1) {
                                 Self::Same => None,
-                                patch => Some((key.clone(), patch)),
+                                patch => Some((key.as_str(), patch)),
                             }
                         })
                         .collect(),
@@ -88,18 +105,20 @@ impl Patch {
                     .take_while(|(base, item)| base == item)
                     .count();
                 if kept == 0 {
-                    Self::Replace(value.clone())
+                    Self::Replace(value)
                 } else {
                     Self::Array {
                         kept,
-                        rest: items[kept..].to_vec(),
+                        rest: &items[kept..],
                     }
                 }
             }
-            _ => Self::Replace(value.clone()),
+            _ => Self::Replace(value),
         }
     }
+}
 
+impl Patch {
     /// The described value, or `None` when the patch does not fit `base`.
     fn apply(self, base: Option<&JsonValue>) -> Option<JsonValue> {
         match self {
@@ -126,52 +145,97 @@ impl Patch {
     }
 }
 
-impl Remembered {
+/// Writes a `Remembered` record without building it: each request's
+/// arguments are read and patched only while that request is written, so a
+/// record never holds more than the base arguments and one request's.
+struct RememberedWriter<'a> {
+    expanded: &'a DeferredExpansion,
+    targets: Vec<GraphTarget>,
+    requests: Vec<Arc<DeferredExpansion>>,
+    waiting: Vec<Option<usize>>,
+}
+
+impl<'a> RememberedWriter<'a> {
     /// `expanded` is the request whose expansion produced `targets`.
-    fn of(expanded: &DeferredExpansion, mut targets: Vec<GraphTarget>) -> Self {
-        let mut shared = Vec::<Arc<DeferredExpansion>>::new();
+    fn new(expanded: &'a DeferredExpansion, mut targets: Vec<GraphTarget>) -> Self {
+        let mut requests = Vec::<Arc<DeferredExpansion>>::new();
         let mut waiting = Vec::with_capacity(targets.len());
         for target in &mut targets {
             waiting.push(target.deferred.take().map(|request| {
-                shared
+                requests
                     .iter()
                     .position(|known| Arc::ptr_eq(known, &request))
                     .unwrap_or_else(|| {
-                        shared.push(request);
-                        shared.len() - 1
+                        requests.push(request);
+                        requests.len() - 1
                     })
             }));
         }
-        let base_args = (!shared.is_empty()).then(|| expanded.request.args.to_value());
-        let requests = shared
-            .into_iter()
-            .map(|expansion| {
-                let request = &expansion.request;
-                let request_args = request.args.to_value();
-                RememberedRequest {
-                    arguments: Patch::of(base_args.as_ref(), &request_args, PATCH_DEPTH),
-                    expansion: DeferredExpansion {
-                        owner: expansion.owner.clone(),
-                        request: DeferredGraph {
-                            key: request.key.clone(),
-                            after: request.after.clone(),
-                            after_any: request.after_any,
-                            implementation: request.implementation.clone(),
-                            promises: request.promises.clone(),
-                            build_deps: request.build_deps.clone(),
-                            selectors: request.selectors.clone(),
-                            args: struo_frontend::deferred_graph::DeferredArgs::default(),
-                            read: request.read.clone(),
-                        },
-                    },
-                }
-            })
-            .collect();
         Self {
+            expanded,
             targets,
             requests,
             waiting,
         }
+    }
+}
+
+impl Serialize for RememberedWriter<'_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeStruct;
+        let mut record = serializer.serialize_struct("Remembered", 3)?;
+        record.serialize_field("targets", &self.targets)?;
+        record.serialize_field("requests", &RememberedRequests(self))?;
+        record.serialize_field("waiting", &self.waiting)?;
+        record.end()
+    }
+}
+
+struct RememberedRequests<'a, 'b>(&'a RememberedWriter<'b>);
+
+impl Serialize for RememberedRequests<'_, '_> {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeSeq;
+        #[derive(Serialize)]
+        struct RequestRef<'a> {
+            expansion: DeferredExpansion,
+            arguments: PatchRef<'a>,
+        }
+        let writer = self.0;
+        let base_args =
+            (!writer.requests.is_empty()).then(|| writer.expanded.request.args.to_value());
+        let mut requests = serializer.serialize_seq(Some(writer.requests.len()))?;
+        for expansion in &writer.requests {
+            let request = &expansion.request;
+            let request_args = request.args.to_value();
+            requests.serialize_element(&RequestRef {
+                expansion: DeferredExpansion {
+                    owner: expansion.owner.clone(),
+                    request: DeferredGraph {
+                        key: request.key.clone(),
+                        after: request.after.clone(),
+                        after_any: request.after_any,
+                        implementation: request.implementation.clone(),
+                        promises: request.promises.clone(),
+                        build_deps: request.build_deps.clone(),
+                        selectors: request.selectors.clone(),
+                        args: struo_frontend::deferred_graph::DeferredArgs::default(),
+                        read: request.read.clone(),
+                    },
+                },
+                arguments: PatchRef::of(base_args.as_ref(), &request_args, PATCH_DEPTH),
+            })?;
+        }
+        requests.end()
+    }
+}
+
+impl Remembered {
+    /// The record `RememberedWriter` writes for `targets`, read back.
+    #[cfg(test)]
+    fn of(expanded: &DeferredExpansion, targets: Vec<GraphTarget>) -> Self {
+        let written = serde_json::to_vec(&RememberedWriter::new(expanded, targets)).unwrap();
+        serde_json::from_slice(&written).unwrap()
     }
 
     /// The targets as the expansion of `expanded` returned them, sharing each
@@ -244,7 +308,7 @@ impl Remember {
         if !self.memo.is_enabled() || !self.observations.is_complete() {
             return;
         }
-        let remembered = Remembered::of(&self.expansion, self.targets);
+        let remembered = RememberedWriter::new(&self.expansion, self.targets);
         self.memo
             .write_provider(&self.key, &remembered, &self.observations);
     }
@@ -260,7 +324,7 @@ struct RemoteRecord {
 #[derive(Serialize)]
 struct RemoteRecordRef<'a> {
     schema: &'static str,
-    remembered: Remembered,
+    remembered: RememberedWriter<'a>,
     observations: &'a AnalysisObservations,
 }
 
@@ -454,7 +518,7 @@ fn encode_remote_payload(
     }
     let payload = serde_json::to_vec(&RemoteRecordRef {
         schema: REMOTE_SCHEMA,
-        remembered: Remembered::of(expansion, result.targets.clone()),
+        remembered: RememberedWriter::new(expansion, result.targets.clone()),
         observations: &result.observations,
     })
     .ok()?;
@@ -695,6 +759,11 @@ mod tests {
         assert!(remembered().into_targets(&other).is_none());
     }
 
+    fn patch(base: Option<&JsonValue>, value: &JsonValue, depth: usize) -> Patch {
+        serde_json::from_str(&serde_json::to_string(&PatchRef::of(base, value, depth)).unwrap())
+            .unwrap()
+    }
+
     #[test]
     fn patches_reproduce_the_value_they_describe() {
         let base = serde_json::json!({
@@ -723,7 +792,7 @@ mod tests {
         ];
         for value in &values {
             for depth in 0..=3 {
-                let patch = Patch::of(Some(&base), value, depth);
+                let patch = patch(Some(&base), value, depth);
                 let stored = serde_json::to_string(&patch).unwrap();
                 let restored = serde_json::from_str::<Patch>(&stored)
                     .unwrap()
@@ -737,7 +806,7 @@ mod tests {
                 );
             }
         }
-        let unchanged = Patch::of(Some(&base), &values[1], PATCH_DEPTH);
+        let unchanged = patch(Some(&base), &values[1], PATCH_DEPTH);
         let stored = serde_json::to_string(&unchanged).unwrap();
         assert!(
             !stored.contains("deep"),
@@ -753,7 +822,7 @@ mod tests {
         );
 
         let shorter = serde_json::json!([1, 2]);
-        let patch = Patch::of(Some(&serde_json::json!([1, 2, 3])), &shorter, 0);
+        let patch = patch(Some(&serde_json::json!([1, 2, 3])), &shorter, 0);
         assert_eq!(
             patch,
             Patch::Array {

@@ -92,7 +92,7 @@ impl CachedGraph {
                     kind: target.kind.clone(),
                     deps: target.deps.clone(),
                     dependency_edges: target.dependency_edges.clone(),
-                    definition_deps: Default::default(),
+                    definition_deps: Arc::default(),
                     srcs: target.srcs.clone(),
                     visibility: target.visibility.clone(),
                     attrs: target.attrs.clone(),

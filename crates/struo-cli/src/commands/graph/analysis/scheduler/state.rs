@@ -36,15 +36,21 @@ struct EarlyOutcome {
 /// still reaches those dependencies and finishes only after they complete;
 /// the target only gives up their providers, outputs and action digests.
 #[derive(Clone, Default)]
-pub(in super::super) struct Waits(Arc<HashSet<(String, String)>>);
+pub(in super::super) struct Waits(Arc<FxHashMap<String, FxHashSet<String>>>);
 
 impl Waits {
     pub(in super::super) fn new(roles: HashSet<(String, String)>) -> Self {
-        Self(Arc::new(roles))
+        let mut by_kind = FxHashMap::<String, FxHashSet<String>>::default();
+        for (kind, role) in roles {
+            by_kind.entry(kind).or_default().insert(role);
+        }
+        Self(Arc::new(by_kind))
     }
 
     fn on_role(&self, target: &GraphTarget, role: &str) -> bool {
-        self.0.is_empty() || !self.0.contains(&(target.kind.clone(), role.to_owned()))
+        self.0
+            .get(target.kind.as_str())
+            .is_none_or(|roles| !roles.contains(role))
     }
 
     /// The dependencies `target` waits for before it builds.
@@ -367,13 +373,17 @@ impl BuildState {
                 explore.push(target_id.as_str());
             }
         }
+        // Each target's reachable dependencies, collected once and walked again
+        // in topological order below.
+        let mut edges: FxHashMap<&str, Vec<&str>> = FxHashMap::default();
         while let Some(target_id) = explore.pop() {
-            for dep_id in self
+            let deps = self
                 .waits
                 .dependency_ids(&targets[target_id])
                 .filter(|dep_id| reachable.contains(*dep_id))
-            {
-                let dep = dep_id.as_str();
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            for &dep in &deps {
                 match in_degree.entry(dep) {
                     std::collections::hash_map::Entry::Vacant(entry) => {
                         entry.insert(1);
@@ -384,6 +394,7 @@ impl BuildState {
                     }
                 }
             }
+            edges.insert(target_id, deps);
         }
         let mut pending: Vec<&str> = in_degree
             .iter()
@@ -391,15 +402,12 @@ impl BuildState {
             .collect();
         while let Some(target_id) = pending.pop() {
             let next = self.critical_depths[target_id].saturating_add(1);
-            for dep_id in self
-                .waits
-                .dependency_ids(&targets[target_id])
-                .filter(|dep_id| reachable.contains(*dep_id))
-            {
-                let dep = dep_id.as_str();
-                let depth = self.critical_depths.entry(dep_id.clone()).or_insert(0);
-                if *depth < next {
-                    *depth = next;
+            for &dep in &edges[target_id] {
+                match self.critical_depths.get_mut(dep) {
+                    Some(depth) => *depth = (*depth).max(next),
+                    None => {
+                        self.critical_depths.insert(dep.to_owned(), next);
+                    }
                 }
                 let degree = in_degree.get_mut(dep).expect("visited dependency");
                 *degree -= 1;
