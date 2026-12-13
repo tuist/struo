@@ -1,7 +1,7 @@
 use std::path::PathBuf;
 
 use struo_core::SandboxMode;
-use usage::Subcommands;
+use usage_rs::Subcommands;
 
 #[derive(Subcommands)]
 pub enum ArtifactCmd {

@@ -33,7 +33,7 @@ pub const CACHE_DIR: &str = ".struo";
 /// (`cache stats`, `run`, `exec` trailers). `human` is the
 /// readable default; `json` and `toon` let agents and scripts consume
 /// output without scraping prose.
-#[derive(Copy, Clone, Debug, usage::ValueEnum, Default, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, usage_rs::ValueEnum, Default, PartialEq, Eq)]
 pub enum Format {
     #[default]
     Human,
@@ -45,7 +45,7 @@ pub enum Format {
 /// respects TTY detection and the standard `NO_COLOR`,
 /// `CLICOLOR_FORCE`, and `TERM=dumb` environment variables; `always`
 /// forces color even when piped; `never` suppresses it entirely.
-#[derive(Copy, Clone, Debug, usage::ValueEnum, Default, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, usage_rs::ValueEnum, Default, PartialEq, Eq)]
 pub enum ColorChoice {
     #[default]
     Auto,
@@ -54,7 +54,7 @@ pub enum ColorChoice {
 }
 
 /// Whether to emit terminal status, hyperlinks, and synchronized redraws.
-#[derive(Copy, Clone, Debug, usage::ValueEnum, Default, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, usage_rs::ValueEnum, Default, PartialEq, Eq)]
 pub enum TerminalControls {
     #[default]
     Auto,
@@ -181,7 +181,7 @@ impl FromStr for EnvironmentAssignment {
     }
 }
 
-#[derive(usage::Cli)]
+#[derive(usage_rs::Cli)]
 #[usage(
     bin = "struo",
     version = CLI_VERSION,
@@ -251,7 +251,7 @@ pub struct Cli {
     pub command: Option<Cmd>,
 }
 
-#[derive(usage::Subcommands)]
+#[derive(usage_rs::Subcommands)]
 pub enum Cmd {
     /// Build a declared target.
     ///

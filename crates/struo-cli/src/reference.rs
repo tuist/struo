@@ -15,7 +15,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 
 use anyhow::{Context, Result};
-use usage::spec::{ArgMeta, CommandMeta, FlagMeta};
+use usage_rs::spec::{ArgMeta, CommandMeta, FlagMeta};
 
 use crate::cli::Cli;
 

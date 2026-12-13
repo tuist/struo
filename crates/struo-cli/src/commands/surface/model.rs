@@ -2,7 +2,7 @@ use std::collections::BTreeSet;
 
 use anyhow::{Context, Result};
 use serde::Serialize;
-use usage::spec::{ArgMeta, CommandMeta, FlagMeta};
+use usage_rs::spec::{ArgMeta, CommandMeta, FlagMeta};
 
 use crate::cli::Cli;
 

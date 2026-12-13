@@ -2,7 +2,7 @@ use std::path::PathBuf;
 use std::str::FromStr;
 
 use struo_cas::Digest;
-use usage::Subcommands;
+use usage_rs::Subcommands;
 
 /// Default size cap used when `--max-size` is not passed. 20 GB is
 /// large enough that a healthy dev loop does not hit it, small enough
