@@ -19,7 +19,13 @@ pub fn archive(directory: &Path, destination: &Path) -> String {
             let mut header = tar::Header::new_gnu();
             header.set_size(contents.len() as u64);
             header.set_mode(
-                if entry.metadata().unwrap().permissions().mode() & 0o111 == 0 {
+                if std::fs::metadata(entry.path())
+                    .unwrap()
+                    .permissions()
+                    .mode()
+                    & 0o111
+                    == 0
+                {
                     0o644
                 } else {
                     0o755

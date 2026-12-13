@@ -75,7 +75,7 @@ schlussel = { git = "https://github.com/tuist/schlussel.git", rev = "80a7bc1fc0b
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["env-filter", "fmt", "json"] }
 uuid = { version = "1", features = ["v7"] }
-walkdir = "2"
+walkdir = "3"
 zstd = "0.14"
 tar = "0.4"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
