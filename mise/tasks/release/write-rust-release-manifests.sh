@@ -82,12 +82,16 @@ fi
 
 suffix="$(printf '%s' "${target}" | tr '.-' '__')"
 
+# The graph applies Cargo's dev profile, which defaults to full debug info.
+# Release artifacts ship without it, as Cargo's release profile does;
+# otherwise each Linux SDK library carries about 500 MB of DWARF and npm
+# rejects the package.
 case "${target}" in
   *-apple-ios*)
-    release_flags='["-C", "opt-level=3", "-C", "codegen-units=1"]'
+    release_flags='["-C", "opt-level=3", "-C", "codegen-units=1", "-C", "debuginfo=0"]'
     ;;
   *)
-    release_flags='["-C", "opt-level=3", "-C", "codegen-units=1", "-C", "panic=abort"]'
+    release_flags='["-C", "opt-level=3", "-C", "codegen-units=1", "-C", "panic=abort", "-C", "debuginfo=0"]'
     ;;
 esac
 dependency_flags="${release_flags}"
