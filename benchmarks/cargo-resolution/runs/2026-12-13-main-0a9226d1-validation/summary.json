@@ -1,0 +1,164 @@
+{
+  "regex": {
+    "cold": {
+      "cargo": {
+        "median_s": 34.869,
+        "min_s": 34.8694,
+        "max_s": 34.8694,
+        "rounds": 1,
+        "downloaded_crates": [
+          26
+        ],
+        "median_proxy_down_mb": null
+      },
+      "cargo-ci": {
+        "median_s": 20.736,
+        "min_s": 20.736,
+        "max_s": 20.736,
+        "rounds": 1,
+        "downloaded_crates": [
+          26
+        ],
+        "median_proxy_down_mb": null
+      },
+      "struo": {
+        "median_s": 24.367,
+        "min_s": 24.3675,
+        "max_s": 24.3675,
+        "rounds": 1,
+        "downloaded_crates": [
+          26
+        ],
+        "median_proxy_down_mb": null,
+        "overlap": [
+          {
+            "first_rustc_s": 1.13,
+            "last_download_s": 2.37,
+            "rustc_started_before_last_download": 11
+          }
+        ]
+      },
+      "bazel-resolve": {
+        "median_s": 40.062,
+        "min_s": 40.062,
+        "max_s": 40.062,
+        "rounds": 1,
+        "downloaded_crates": [
+          26
+        ],
+        "median_proxy_down_mb": null
+      },
+      "bazel-locked": {
+        "median_s": 31.787,
+        "min_s": 31.7866,
+        "max_s": 31.7866,
+        "rounds": 1,
+        "downloaded_crates": [
+          26
+        ],
+        "median_proxy_down_mb": null
+      },
+      "struo-previous": {
+        "median_s": 20.937,
+        "min_s": 20.9372,
+        "max_s": 20.9372,
+        "rounds": 1,
+        "downloaded_crates": [
+          36
+        ],
+        "median_proxy_down_mb": null,
+        "overlap": [
+          {
+            "first_rustc_s": 1.12,
+            "last_download_s": 1.14,
+            "rustc_started_before_last_download": 1
+          }
+        ]
+      }
+    },
+    "remote": {
+      "cargo-registry": {
+        "median_s": 14.874,
+        "min_s": 14.8737,
+        "max_s": 14.8737,
+        "rounds": 1,
+        "downloaded_crates": [
+          26
+        ],
+        "median_proxy_down_mb": null
+      },
+      "struo": {
+        "median_s": 0.635,
+        "min_s": 0.6348,
+        "max_s": 0.6348,
+        "rounds": 1,
+        "downloaded_crates": [
+          0
+        ],
+        "median_proxy_down_mb": 93.6
+      },
+      "bazel-locked": {
+        "median_s": 5.479,
+        "min_s": 5.4791,
+        "max_s": 5.4791,
+        "rounds": 1,
+        "downloaded_crates": [
+          26
+        ],
+        "median_proxy_down_mb": 170.1
+      },
+      "bazel-locked-repos": {
+        "median_s": 4.272,
+        "min_s": 4.2718,
+        "max_s": 4.2718,
+        "rounds": 1,
+        "downloaded_crates": [
+          26
+        ],
+        "median_proxy_down_mb": 170.1
+      }
+    },
+    "remote-manifest": {
+      "cargo-registry": {
+        "median_s": 9.208,
+        "min_s": 9.208,
+        "max_s": 9.208,
+        "rounds": 1,
+        "downloaded_crates": [
+          26
+        ],
+        "median_proxy_down_mb": null
+      },
+      "struo": {
+        "median_s": 0.889,
+        "min_s": 0.8892,
+        "max_s": 0.8892,
+        "rounds": 1,
+        "downloaded_crates": [
+          0
+        ],
+        "median_proxy_down_mb": 93.9
+      },
+      "bazel-locked": {
+        "median_s": 6.234,
+        "min_s": 6.2345,
+        "max_s": 6.2345,
+        "rounds": 1,
+        "downloaded_crates": [
+          26
+        ],
+        "median_proxy_down_mb": 151.4
+      },
+      "bazel-locked-repos": {
+        "median_s": 4.543,
+        "min_s": 4.5427,
+        "max_s": 4.5427,
+        "rounds": 1,
+        "downloaded_crates": [
+          26
+        ],
+        "median_proxy_down_mb": 170.1
+      }
+    }
+  }
+}

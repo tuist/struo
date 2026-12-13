@@ -3259,3 +3259,76 @@ A tube that has cut out takes the lamps on the dial down with it.
     grid-template-columns: 90px minmax(0, 1fr) 64px;
   }
 }
+
+/* Cargo graph execution visualizer (blog figure) */
+
+[data-part="cargo-viz-controls"] {
+  position: relative;
+  z-index: 2;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  gap: 10px 16px;
+  margin-bottom: 16px;
+  padding-bottom: 14px;
+  border-bottom: 1px solid var(--demo-line);
+}
+
+[data-part="cargo-viz-group"] {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+[data-part="cargo-viz-canvas"] {
+  position: relative;
+  z-index: 2;
+  display: block;
+  width: 100%;
+  aspect-ratio: 820 / 350;
+  min-height: 250px;
+}
+
+[data-part="cargo-viz-transport"] {
+  position: relative;
+  z-index: 2;
+  display: grid;
+  grid-template-columns: auto auto minmax(0, 1fr);
+  align-items: center;
+  gap: 8px 12px;
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--demo-line);
+}
+
+[data-part="cargo-viz-scrubber"] {
+  width: 100%;
+  accent-color: var(--demo-bright);
+  cursor: pointer;
+}
+
+[data-part="cargo-viz-status"] {
+  position: relative;
+  z-index: 2;
+  margin: 12px 0 0;
+  color: var(--demo-bright);
+  font-family: var(--struo-font-mono);
+  font-size: 12px;
+  line-height: 1.5;
+  min-height: 1.5em;
+}
+
+[data-part="cargo-viz-scroll"] {
+  position: relative;
+  z-index: 2;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+}
+
+@media (max-width: 640px) {
+  [data-part="cargo-viz-canvas"] {
+    width: 720px;
+    min-height: 300px;
+  }
+}

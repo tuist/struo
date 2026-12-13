@@ -1,0 +1,49 @@
+{
+  "date_utc": "2026-12-13T11:03:00Z",
+  "projects": {
+    "regex": {
+      "repository": "https://github.com/rust-lang/regex",
+      "revision": "fde4946d4a3cb367338a21493ec91ec7106a12b4",
+      "manifest_edit": "regex-syntax/Cargo.toml"
+    }
+  },
+  "struo": {
+    "binary_sha256": "6ec76ee8c0ab96770fa04e48c9f94bcc8d64945361802e338ba1bad4d8883634",
+    "source_revision": "0a9226d157c2ce6ff50ba7e1a830592705d90832",
+    "build_origin": "same binary as 2026-12-13-main-0a9226d1",
+    "version": "struo 0.0.0"
+  },
+  "struo_previous": {
+    "binary_sha256": "700a3dc09a3a02c4dcdb18f122a4dd90280997d7ee331ca28d88985dd82a3571",
+    "source_revision": "55670758baf306b0af3b883ee199df153da05340",
+    "build_origin": "same binary as 2026-12-13-main-0a9226d1"
+  },
+  "versions": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "bazel": "9.3.3 (bazelisk 1.29.0)",
+    "rules_rust": "0.75.0",
+    "bazel_remote": "Incorrect Usage: flag provided but not defined: -version",
+    "versitygw": "Version  : 1.12.0",
+    "node": "v26.10.0"
+  },
+  "host": {
+    "os": "Linux-6.1.155+-x86_64-with-glibc2.39",
+    "cpu": "AMD EPYC",
+    "cpus": 16,
+    "memory_bytes": 16793559040
+  },
+  "parameters": {
+    "rounds": 1,
+    "scenarios": [
+      "cold",
+      "remote",
+      "remote-manifest"
+    ],
+    "proxy": {
+      "profile": "same-region",
+      "rtt_ms": 2,
+      "mbits": 5000
+    }
+  }
+}

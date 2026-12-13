@@ -28,6 +28,7 @@ import {setupCodeCopy} from "../docs/shared/hooks/code-copy.js"
 import {initCampaignLinks} from "./campaign_links.js"
 import {setupCacheCalculator} from "./cache_calculator.js"
 import {setupCacheDemo} from "./cache_demo/index.js"
+import {setupCargoGraphViz} from "./cargo_graph_viz.js"
 import {setupGuideGlobe} from "./guide_globe.js"
 import {setupGuideShelf} from "./guide_shelf.js"
 import {setupHeroCrt} from "./hero_crt/index.js"
@@ -72,6 +73,7 @@ setupCodeCopy(document)
 setupHeroCrt(document)
 setupCacheDemo(document)
 setupCacheCalculator(document)
+setupCargoGraphViz(document)
 setupGuideGlobe(document)
 setupGuideShelf(document)
 setupLanguageKeys(document)
