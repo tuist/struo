@@ -8071,10 +8071,25 @@ result = repr([
     assert!(extension
         .inputs
         .contains(&".struo/out/Widget/Widget.appex/Widget".into()));
-    assert!(
-        !codesign.argv.iter().any(|arg| arg == "--entitlements"),
-        "{:?}",
-        codesign.argv
+    let signed_entitlements_path = ".struo/out/app/App/signed-entitlements.plist";
+    assert!(codesign
+        .argv
+        .windows(2)
+        .any(|args| args == ["--entitlements", signed_entitlements_path]));
+    assert!(codesign
+        .inputs
+        .iter()
+        .any(|input| input == signed_entitlements_path));
+    let signed_entitlements =
+        action_by_identifier(&store, &format!("write_path:{signed_entitlements_path}"));
+    let Some(DeclaredActionOperation::WriteFile { bytes, .. }) = &signed_entitlements.operation
+    else {
+        panic!("signing entitlements action must write a property list");
+    };
+    let signed_entitlements = plist::Value::from_reader_xml(bytes.as_slice()).unwrap();
+    assert_eq!(
+        signed_entitlements.as_dictionary(),
+        Some(&plist::Dictionary::new())
     );
     assert!(compile.argv.windows(8).any(|args| {
         args == [

@@ -490,6 +490,15 @@ the expanded signing identity from imported targets. Struo still seals bundles
 ad hoc for local integrity checks. This configuration disables capabilities
 that require authorized signing; it does not grant access to those capabilities.
 
+For `apple_application` simulator builds, including app extensions, the optional
+`entitlements` string names a plist and is unset by default. Imported Xcode
+targets take this path from `CODE_SIGN_ENTITLEMENTS`. When a file is configured,
+the ad hoc signature carries a separate, empty entitlement dictionary. The
+processed entitlements stay in the executable's simulated XML and DER sections.
+Without a file, the signature omits entitlements. This does not grant signing
+capabilities or change device or macOS signing. Simulator entitlements still
+require an Apple execution platform that supports DER encoding.
+
 Rust build scripts compile for the execution host with the same effective
 `debug_assertions` setting as their consuming crate. An explicit
 `-C debug-assertions` setting takes precedence; otherwise assertions are enabled

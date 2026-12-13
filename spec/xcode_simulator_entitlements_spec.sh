@@ -8,7 +8,7 @@ Describe 'Xcode simulator entitlements'
     [ "$(uname -s)" != Darwin ] || ! xcrun --sdk iphonesimulator --show-sdk-path >/dev/null 2>&1
   }
 
-  # Simulator products carry XML and DER entitlements in the executable, not in the signature.
+  # The executable's simulated entitlements are separate from its signed entitlements.
   embedded_entitlements() {
     xcrun segedit "$1" -extract __TEXT __entitlements "$SPEC_ROOT/entitlements.plist" -extract __TEXT __ents_der "$SPEC_ROOT/entitlements.der" >/dev/null &&
       plutil -convert json -o - "$SPEC_ROOT/entitlements.plist" | jq -cS . &&
@@ -46,22 +46,53 @@ Describe 'Xcode simulator entitlements'
     The output should equal "$(repeated_line '{"application-identifier":"TEAM123456.dev.struo.Demo","com.apple.security.application-groups":["TEAM123456.dev.struo.Demo"],"keychain-access-groups":["TEAM123456.dev.struo.Demo.shared"]}')"
   End
 
-  product_without_entitlements_file() {
-    build_app 's/CODE_SIGN_ENTITLEMENTS = App.entitlements; //' || return
-    embedded_entitlements "$app/$1"
+  signed_entitlements() {
+    signed_plist="$SPEC_ROOT/signed-entitlements.plist"
+    codesign -d --xml --entitlements - "$1" > "$signed_plist" 2>/dev/null || return
+    if [ -s "$signed_plist" ]; then
+      plutil -convert json -o - "$signed_plist" | jq -cS .
+    else
+      printf '%s\n' absent
+    fi
   }
 
-  It 'embeds the application identifier in an app without an entitlements file'
+  bundle_signatures() {
+    build_app "$1" || return
+    signed_entitlements "$app" &&
+      signed_entitlements "$app/PlugIns/Widget.appex"
+  }
+
+  It 'includes an empty signed dictionary only in the app when it alone has an entitlements file'
+    Skip if 'requires Xcode with the iOS Simulator SDK' simulator_unavailable
+    When call bundle_signatures ''
+    The status should be success
+    The output should equal "$(printf '%s\n' '{}' absent)"
+  End
+
+  It 'includes an empty signed dictionary only in the extension when it alone has an entitlements file'
+    Skip if 'requires Xcode with the iOS Simulator SDK' simulator_unavailable
+    When call bundle_signatures 's/CODE_SIGN_ENTITLEMENTS = App.entitlements; //;s/APPLICATION_EXTENSION_API_ONLY = YES;/& CODE_SIGN_ENTITLEMENTS = App.entitlements;/'
+    The status should be success
+    The output should equal "$(printf '%s\n' absent '{}')"
+  End
+
+  product_without_entitlements_file() {
+    build_app 's/CODE_SIGN_ENTITLEMENTS = App.entitlements; //' || return
+    embedded_entitlements "$app/$1" &&
+      signed_entitlements "$app${2:+/$2}"
+  }
+
+  It 'embeds the application identifier but omits signed entitlements in an app without an entitlements file'
     Skip if 'requires Xcode with the iOS Simulator SDK' simulator_unavailable
     When call product_without_entitlements_file App
     The status should be success
-    The output should equal "$(repeated_line '{"application-identifier":"FAKETEAMID.dev.struo.Demo"}')"
+    The output should equal "$(repeated_line '{"application-identifier":"FAKETEAMID.dev.struo.Demo"}'; printf '%s\n' absent)"
   End
 
-  It 'embeds the application identifier in an extension without an entitlements file'
+  It 'embeds the application identifier but omits signed entitlements in an extension without an entitlements file'
     Skip if 'requires Xcode with the iOS Simulator SDK' simulator_unavailable
-    When call product_without_entitlements_file PlugIns/Widget.appex/Widget
+    When call product_without_entitlements_file PlugIns/Widget.appex/Widget PlugIns/Widget.appex
     The status should be success
-    The output should equal "$(repeated_line '{"application-identifier":"FAKETEAMID.dev.struo.Demo.Widget"}')"
+    The output should equal "$(repeated_line '{"application-identifier":"FAKETEAMID.dev.struo.Demo.Widget"}'; printf '%s\n' absent)"
   End
 End

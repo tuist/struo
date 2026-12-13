@@ -7688,7 +7688,16 @@ def _apple_application_impl(ctx):
         # ibtool can omit plists; hash the declared tree of the files it emitted.
         cs_inputs.append(linked_watch_storyboards)
     resource_files = _unique(resource_files + script_outputs)
-    signing_entitlements = processed_entitlements if processed_entitlements and not embeds_simulator_entitlements else ""
+    signing_entitlements = ""
+    signing_entitlements_content = ""
+    if not embeds_simulator_entitlements:
+        signing_entitlements = processed_entitlements
+        signing_entitlements_content = entitlements_content
+    elif entitlements:
+        # Xcode signs with a separate empty dictionary when an entitlements file is configured.
+        signing_entitlements = declare_output(ctx["label"]["name"] + "/signed-entitlements.plist")
+        signing_entitlements_content = _render_plist({})
+        write_path(signing_entitlements, signing_entitlements_content, display_name = "Prepare signed simulator entitlements · " + product_name)
     bundle_files = [executable, app_cs_stamp] + bundle_metadata + embedded_profile + resource_files + embedded_frameworks["files"] + embedded_resource_bundles["files"] + embedded_apps + ([asset_car] if asset_car else [])
     # Build scripts may leave undeclared files in the bundle on purpose.
     if not has_packaging_scripts:
@@ -7739,7 +7748,7 @@ def _apple_application_impl(ctx):
         "app_path": app_path,
         "module_name": module_name,
         "app_executable": executable,
-        "signing_entitlements_content": entitlements_content if signing_entitlements else "",
+        "signing_entitlements_content": signing_entitlements_content,
         "codesign": codesign,
         "application_extension": application_extension,
         "system_extension": system_extension,
