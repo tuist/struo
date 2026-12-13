@@ -485,6 +485,12 @@ overrides after native settings and preserve only test exclusions shared by all
 scheme references to a bundle. Completed passing or failed XCTest inventories supersede
 conditional source declarations only when their totals match observed cases.
 
+For simulator `apple_test_bundle` targets, set `STRUO_APPLE_SIMULATOR_UDID`
+to use an explicit simulator without runtime or device lookup. Otherwise
+Struo finds or creates a simulator. The selection step uses `/usr/bin:/bin`
+for its system utilities rather than relying on the shell's default search
+path.
+
 On macOS, an explicit `CODE_SIGNING_ALLOWED=NO` omits signing entitlements and
 the expanded signing identity from imported targets. Struo still seals bundles
 ad hoc for local integrity checks. This configuration disables capabilities

@@ -8752,12 +8752,15 @@ DYLD_LIBRARY_PATH={usr_lib}${{DYLD_LIBRARY_PATH:+:$DYLD_LIBRARY_PATH}} DYLD_FALL
             # for that step, so batches still run their tests in parallel.
             simulator_dir = ctx["build_dir"] + "/simulator/" + ((ctx.get("test") or {}).get("batch_id") or "default")
             simulator_id_file = simulator_dir + "/simulator_id"
+            select_env = {"PATH": "/usr/bin:/bin"}
+            if requested_simulator:
+                select_env["STRUO_APPLE_SIMULATOR_UDID"] = requested_simulator
             run_action(
                 display_name = "Select simulator · " + ctx["label"]["name"],
                 argv = [host_which("sh"), "-c", "set -eu\n" + _apple_simulator_selection_script(runner_xcrun, platform, attrs.get("device_type") or "", attrs.get("os_version") or "") + "printf '%s' \"$simulator_id\" > " + _shell_literal(simulator_id_file) + "\n"],
                 outputs = [simulator_id_file],
                 create_dirs = [simulator_dir],
-                env = {"STRUO_APPLE_SIMULATOR_UDID": requested_simulator} if requested_simulator else {},
+                env = select_env,
                 cacheable = False,
                 resources = {"slots": {_APPLE_SIMULATOR_CREATION_SLOT: 1}},
                 identifier = "apple_simulator_select:" + ctx["label"]["id"],

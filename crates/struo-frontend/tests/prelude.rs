@@ -9421,6 +9421,8 @@ result = repr(provider["test_bundle_path"])
 fn prelude_apple_test_bundle_runs_native_tests_with_xctestrun() {
     let prelude = macos_prelude_source();
     let workspace = TempDir::new().unwrap();
+    let xcrun = write_stateful_simctl(workspace.path());
+    let xcrun = starlark_string_literal(xcrun.to_str().unwrap());
     let package_dir = workspace.path().join("tests/Sources");
     std::fs::create_dir_all(&package_dir).unwrap();
     std::fs::write(
@@ -9440,7 +9442,14 @@ fn prelude_apple_test_bundle_runs_native_tests_with_xctestrun() {
 def host_arch():
     return "arm64"
 
+def host_env(name):
+    return ""
+
 def host_which(name):
+    if name == "xcrun":
+        return {xcrun}
+    if name == "sh":
+        return "/bin/sh"
     return "/usr/bin/" + name
 
 def host_command(argv, env = None, merge_stderr = None):
@@ -9589,6 +9598,27 @@ result = repr(provider["test_info"]["command"]["argv"])
             );
             assert!(!script.contains("simctl create"), "{script}");
             assert!(run.inputs.contains(&select.outputs[0]), "{run:?}");
+            for directory in &select.create_dirs {
+                std::fs::create_dir_all(workspace.path().join(directory)).unwrap();
+            }
+            // Prevent /bin/sh from supplying its own search path when the action omits PATH.
+            let output = Command::new(&select.argv[0])
+                .args(&select.argv[1..])
+                .current_dir(workspace.path())
+                .env_clear()
+                .env("PATH", "/dev/null")
+                .envs(&select.env)
+                .output()
+                .unwrap();
+            assert!(output.status.success(), "{output:?}");
+            assert_eq!(
+                std::fs::read_to_string(workspace.path().join(&select.outputs[0])).unwrap(),
+                "00000001-0000-0000-0000-000000000000"
+            );
+            let runner_path = run.env.get("PATH").unwrap();
+            for directory in ["/usr/bin", "/bin"] {
+                assert!(runner_path.split(':').any(|entry| entry == directory));
+            }
         }
         assert_eq!(run.inputs.contains(&app_plist), hosted);
         assert!(run

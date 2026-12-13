@@ -1,0 +1,9 @@
+[[target]]
+name = "AppTests"
+kind = "apple_test_bundle"
+srcs = ["AppTests.swift"]
+
+[target.attrs]
+platform = "ios"
+sdk_variant = "simulator"
+minimum_os = "17.0"
