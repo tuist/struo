@@ -414,7 +414,7 @@ jobs:
       - uses: actions/setup-python@v7
         if: runner.os == 'Linux'
         with:
-          python-version: "3.15.2"
+          python-version: "3.15.3"
       - if: runner.os == 'Linux'
         run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev libasound2-dev bubblewrap
       - uses: actions/download-artifact@v8
