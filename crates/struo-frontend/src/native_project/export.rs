@@ -346,7 +346,7 @@ fn project_entries<'a>(
     walk_root: &Path,
     project: &'a ExportedNativeProject,
     skipped_output: Option<&'a Path>,
-) -> impl Iterator<Item = walkdir::Result<walkdir::DirEntry>> + 'a {
+) -> impl Iterator<Item = std::result::Result<walkdir::DirEntry, walkdir::Error>> + 'a {
     WalkDir::new(walk_root)
         .follow_links(false)
         .into_iter()
