@@ -192,8 +192,11 @@ class SelectedGraphTest(unittest.TestCase):
         (self.root / "repos/lib/MODULE.bazel").write_text("module(name='lib', version='2')\nbazel_dep(name='app', repo_name='workspace')\ne=use_extension('@workspace//:extension.bzl', 'files')\n")
         (self.root / "MODULE.bazel").write_text("module(name='app')\nbazel_dep(name='lib')\nlocal_path_override(module_name='lib', path='repos/lib')\nlocal_path_override(module_name='bazel_tools', path='tools')\ne=use_extension('//:extension.bzl', 'files')\nuse_repo(e, renamed_data='data')\n")
         (self.root / "MODULE.bazel.lock").unlink()
-        native = self.invoke("deps", main="com.google.devtools.build.lib.bazel.Bazel", verb="mod")
-        self.assertEqual(native.returncode, 0, native.stderr)
+        # `bazel mod` fetches every builtin module's sources; a query evaluates only this
+        # extension, records it in the lockfile, and then stops at the refusing repository rule.
+        native = self.invoke("@renamed_data//:all", main="com.google.devtools.build.lib.bazel.Bazel")
+        self.assertNotEqual(native.returncode, 0)
+        self.assertIn("REPOSITORY_IMPLEMENTATION_MUST_NOT_RUN", native.stderr)
         lock = json.loads((self.root / "MODULE.bazel.lock").read_text())
         lock["moduleExtensions"]["//:extension.bzl%files"]["general"]["generatedRepoSpecs"]["data"]["attributes"]["text"] = "GENUINE_NATIVE_LOCK_SENTINEL"
         self.graph["extension_lockfile"] = lock
