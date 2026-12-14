@@ -89,10 +89,31 @@ pub(super) async fn read(
     target: &str,
     sandbox: SandboxMode,
     configuration_path_suffix: &str,
+    resources: &std::sync::Arc<struo_core::ResourcePool>,
 ) -> Option<BuildReceipt> {
+    use tokio::io::AsyncReadExt;
+
     let path = receipt_path(workspace, target, sandbox, configuration_path_suffix);
-    let raw = tokio::fs::read(&path).await.ok()?;
-    serde_json::from_slice::<BuildReceipt>(&raw).ok()
+    let file = tokio::fs::File::open(&path).await.ok()?;
+    let length = file.metadata().await.ok()?.len();
+    let reserved = length.checked_mul(16)?.checked_add(64 * 1024)?;
+    if reserved > resources.limits().memory_bytes / 16 {
+        return None;
+    }
+    let permit = resources.try_reserve_memory(reserved)?;
+    let mut raw = Vec::new();
+    file.take(length.checked_add(1)?)
+        .read_to_end(&mut raw)
+        .await
+        .ok()?;
+    if raw.len() as u64 != length {
+        return None;
+    }
+    let mut receipt: BuildReceipt = serde_json::from_slice(&raw).ok()?;
+    if let Some(inventory) = &mut receipt.record.dependency_inventory {
+        inventory.reservation = Some(permit);
+    }
+    Some(receipt)
 }
 
 pub(super) fn position(receipt: &BuildReceipt) -> &ChangePosition {
@@ -588,6 +609,22 @@ mod tests {
 
     const TEST_CONFIGURATION_PATH_SUFFIX: &str = "";
 
+    async fn read(
+        workspace: &Path,
+        target: &str,
+        sandbox: SandboxMode,
+        suffix: &str,
+    ) -> Option<BuildReceipt> {
+        super::read(
+            workspace,
+            target,
+            sandbox,
+            suffix,
+            &struo_frontend::analysis::analysis_resource_pool(),
+        )
+        .await
+    }
+
     #[allow(clippy::too_many_arguments, clippy::unused_async)]
     async fn store(
         workspace: &Path,
@@ -627,6 +664,7 @@ mod tests {
             required_outputs: Vec::new(),
             outputs: vec![".struo/out/app/app".to_string()],
             test_results: None,
+            dependency_inventory: None,
             input_digest: None,
             input_fingerprint: None,
             cache_state: EvidenceCacheState::Miss,
@@ -655,6 +693,7 @@ mod tests {
     /// disk in any way that matters, so it must not cost every later
     /// invocation a full graph visit. A final output still has to be there.
     #[tokio::test]
+    #[allow(clippy::too_many_lines)]
     async fn receipt_does_not_require_deferred_intermediate_outputs_on_disk() {
         let temporary = TempDir::new().unwrap();
         let output = temporary.path().join(".struo/out/app/app");
@@ -664,6 +703,20 @@ mod tests {
         tokio::fs::write(&output, b"binary").await.unwrap();
         let intermediate = ".struo/out/app/objects/main.o".to_string();
         let mut record = record();
+        record.dependency_inventory = Some(struo_core::DependencyInventory {
+            schema: 1,
+            complete: true,
+            coverage: BTreeMap::from([("ab".repeat(32), "fixture.v1".into())]),
+            dependencies: vec![struo_core::ResolvedDependency {
+                namespace: "fixture".into(),
+                name: "library".into(),
+                version: "1.2.3".into(),
+                source_id: "cd".repeat(32),
+                revision: String::new(),
+                osv: None,
+            }],
+            reservation: None,
+        });
         record.outputs.push(intermediate.clone());
         let snapshot = snapshot(3, 5);
         let environment = BTreeMap::new();
@@ -718,9 +771,90 @@ mod tests {
         };
 
         assert!(stored(BTreeSet::new()).await.is_none());
-        assert!(stored(BTreeSet::from([intermediate.clone()]))
+        let replayed = stored(BTreeSet::from([intermediate.clone()]))
             .await
-            .is_some());
+            .unwrap();
+        let inventory = replayed.dependency_inventory.as_ref().unwrap();
+        assert!(inventory.complete);
+        assert_eq!(inventory.dependencies[0].name, "library");
+        assert_eq!(inventory.dependencies[0].version, "1.2.3");
+        let bus = struo_core::RunEventBus::new(8);
+        let mut events = bus.subscribe();
+        super::super::analysis::dependencies::report_record(&bus, &replayed).await;
+        assert!(
+            matches!(events.recv().await.unwrap(), struo_core::RunEvent::DependencyResolved { dependency, .. } if dependency.version == "1.2.3")
+        );
+        assert!(matches!(
+            events.recv().await.unwrap(),
+            struo_core::RunEvent::DependencyInventoryCompleted {
+                complete: true,
+                dependency_count: 1,
+                ..
+            }
+        ));
+
+        let path = receipt_path(
+            temporary.path(),
+            "app",
+            SandboxMode::Off,
+            TEST_CONFIGURATION_PATH_SUFFIX,
+        );
+        let mut large = read(
+            temporary.path(),
+            "app",
+            SandboxMode::Off,
+            TEST_CONFIGURATION_PATH_SUFFIX,
+        )
+        .await
+        .unwrap();
+        let inventory = large.record.dependency_inventory.as_mut().unwrap();
+        let package = inventory.dependencies[0].clone();
+        inventory.dependencies = (0..2048)
+            .map(|index| struo_core::ResolvedDependency {
+                name: format!("library-{index}"),
+                ..package.clone()
+            })
+            .collect();
+        let bytes = serde_json::to_vec(&large).unwrap();
+        tokio::fs::write(&path, &bytes).await.unwrap();
+        let reservation = bytes.len() as u64 * 16 + 64 * 1024;
+        let resources = std::sync::Arc::new(struo_core::ResourcePool::new(
+            struo_core::ResourceLimits::new(1, reservation * 16 + 8192),
+        ));
+        let receipts = futures::future::join_all((0..32).map(|_| {
+            super::read(
+                temporary.path(),
+                "app",
+                SandboxMode::Off,
+                TEST_CONFIGURATION_PATH_SUFFIX,
+                &resources,
+            )
+        }))
+        .await;
+        let admitted = receipts.iter().filter(|receipt| receipt.is_some()).count();
+        assert!(admitted > 0 && admitted < 32);
+        drop(receipts);
+        assert!(super::read(
+            temporary.path(),
+            "app",
+            SandboxMode::Off,
+            TEST_CONFIGURATION_PATH_SUFFIX,
+            &resources
+        )
+        .await
+        .is_some());
+        let smaller = std::sync::Arc::new(struo_core::ResourcePool::new(
+            struo_core::ResourceLimits::new(1, reservation * 8),
+        ));
+        assert!(super::read(
+            temporary.path(),
+            "app",
+            SandboxMode::Off,
+            TEST_CONFIGURATION_PATH_SUFFIX,
+            &smaller
+        )
+        .await
+        .is_none());
 
         tokio::fs::remove_file(&output).await.unwrap();
         assert!(stored(BTreeSet::from([intermediate])).await.is_none());

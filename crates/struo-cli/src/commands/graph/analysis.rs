@@ -21,6 +21,7 @@ mod cache_record;
 mod cached_graph;
 mod deferred_replay;
 mod definitions;
+pub(super) mod dependencies;
 mod graph_tools;
 mod input_layers;
 mod inventory;
@@ -283,6 +284,7 @@ pub(super) struct BuildSession {
     /// `TargetStarted` / `TargetCompleted` per graph target while it
     /// walks the dependency closure.
     event_bus: Option<struo_core::RunEventBus>,
+    report_dependencies: bool,
     suppressed_target_lifecycle: Arc<HashSet<String>>,
     /// What produced each output this session saw, so a deferred output the
     /// cache lost can be produced again.
@@ -1028,6 +1030,7 @@ impl BuildSession {
             sandbox,
             output_observer: None,
             event_bus: None,
+            report_dependencies: false,
             suppressed_target_lifecycle: Arc::new(HashSet::new()),
             producers: Producers::default(),
             slot_remote_key: None,
@@ -1190,6 +1193,11 @@ impl BuildSession {
     /// events fire.
     pub(super) fn with_event_bus(mut self, bus: struo_core::RunEventBus) -> Self {
         self.event_bus = Some(bus);
+        self
+    }
+
+    pub(super) fn with_dependency_reporting(mut self, enabled: bool) -> Self {
+        self.report_dependencies = enabled;
         self
     }
 

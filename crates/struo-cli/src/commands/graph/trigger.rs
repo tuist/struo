@@ -160,6 +160,7 @@ fn record_from_outcome(
             .pointer("/test_info/outputs/results")
             .and_then(Value::as_str)
             .map(str::to_string),
+        dependency_inventory: None,
         input_digest: outcome.input_digest,
         input_fingerprint: outcome.input_fingerprint,
         cache_state: outcome.cache_state,

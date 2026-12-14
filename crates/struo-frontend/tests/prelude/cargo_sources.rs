@@ -39,6 +39,109 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
             "d75a2a4b1b190afb6f5425f10f6a8f959d2ea0b9c2b1d79553551850539e4674".to_string()
         ))
     );
+    let struo_frontend::AttrValue::Map(inventory) = &dependency.attrs["_dependency_inventory"]
+    else {
+        panic!("missing package inventory")
+    };
+    assert_eq!(inventory["name"].as_str(), Some("itoa"));
+    assert_eq!(inventory["version"].as_str(), Some("1.0.14"));
+    assert!(!inventory.contains_key("osv_ecosystem"));
+}
+
+#[test]
+fn cargo_dependency_inventory_preserves_provenance_without_exposing_locators() {
+    let fixture = r#"
+def resolve(source, manifest, resolver = "cargo", configuration = ""):
+    ctx = {"label": {"package": "", "name": resolver, "id": resolver}, "attrs": {}, "files": {".cargo/config.toml": configuration}}
+    package = {"id": "dependency", "name": "same", "version": "1.2.3", "source": source,
+        "checksum": "a" * 64, "manifest_path": manifest,
+        "targets": [{"name": "same", "kind": ["lib"], "crate_types": ["lib"], "src_path": manifest.removesuffix("Cargo.toml") + "src/lib.rs", "edition": "2021"}]}
+    metadata = {"workspace_members": ["root"], "packages": [package], "resolve": {"nodes": [{"id": "dependency", "features": [], "deps": []}]}}
+    return _cargo_metadata_resolution(ctx, metadata, None, True)["specs"][0]["attrs"]["_dependency_inventory"]
+records = [resolve(source, path) for source, path in [
+    ("registry+https://github.com/rust-lang/crates.io-index", "/cache/same/Cargo.toml"),
+    ("sparse+https://index.crates.io/", "/cache/same/Cargo.toml"),
+    ("sparse+https://user:secret@private.example/index?token=secret", "/cache/same/Cargo.toml"),
+    ("sparse+https://private.example/index?token=different", "/cache/same/Cargo.toml"),
+    ("git+https://user:secret@example.com/repo?branch=main#" + "b" * 40, "/cache/same/Cargo.toml"),
+    (None, "/local/one/Cargo.toml"), (None, "/local/two/Cargo.toml"),
+]]
+records += [resolve("registry+https://github.com/rust-lang/crates.io-index", "/cache/same/Cargo.toml", resolver, configuration) for resolver, configuration in [
+    ("one", '[source.crates-io]\nreplace-with = "mirror"\n[source.mirror]\nregistry = "sparse+https://private.example/index/"\n'),
+    ("two", '[source.unused]\nregistry = "sparse+https://unused.example/"\n[source.crates-io]\nreplace-with = "alias"\n[source.alias]\nregistry = "sparse+https://user:secret@private.example/index/?token=secret"\n'),
+    ("cycle", '[source.crates-io]\nreplace-with = "crates-io"\n'),
+]]
+records += [resolve("registry+https://github.com/rust-lang/crates.io-index", "/cache/same/Cargo.toml", kind,
+    '[source.crates-io]\nreplace-with = "local"\n[source.local]\n' + kind + ' = "' + path + '"\n')
+    for kind, path in [(kind, path) for kind in ["directory", "local-registry"] for path in ["vendor#one", "vendor#two", "vendor?one", "vendor?two"]]]
+result = json_encode(records)
+"#;
+    let records =
+        eval_prelude_source_to_repr(format!("{}\n{fixture}", all_prelude_source())).unwrap();
+    assert!(!records.contains("secret"));
+    assert!(!records.contains("example.com"));
+    let records: Vec<serde_json::Value> = serde_json::from_str(&records).unwrap();
+    assert_eq!(records[0]["source_id"], records[1]["source_id"]);
+    assert_eq!(records[0]["osv_ecosystem"], "crates.io");
+    assert_eq!(records[2]["source_id"], records[3]["source_id"]);
+    assert_ne!(records[0]["source_id"], records[2]["source_id"]);
+    assert_eq!(records[4]["revision"], "b".repeat(40));
+    assert_ne!(records[5]["source_id"], records[6]["source_id"]);
+    assert_eq!(records[7]["source_id"], records[8]["source_id"]);
+    assert_ne!(records[7]["source_id"], records[0]["source_id"]);
+    assert_ne!(records[7]["resolver_id"], records[8]["resolver_id"]);
+    assert_eq!(records[9]["source_id"], "");
+    for pair in records[10..].as_chunks::<2>().0 {
+        assert_ne!(pair[0]["source_id"], pair[1]["source_id"]);
+    }
+    assert!(records[2..]
+        .iter()
+        .all(|record| record.get("osv_ecosystem").is_none()));
+}
+
+#[test]
+fn cargo_dependency_inventory_bound_snapshots_preserve_source_replacements() {
+    let workspace = bound_cargo_example();
+    let mut identities = Vec::new();
+    for replacement in [
+        "directory = \"third_party/rust/vendor\"",
+        "registry = \"sparse+https://user:secret@private.example/index?token=secret\"",
+    ] {
+        std::fs::write(workspace.path().join(".cargo/config.toml"), format!(
+            "[source.crates-io]\nreplace-with = \"replacement\"\n[source.replacement]\n{replacement}\n"
+        )).unwrap();
+        bind_cargo_example_snapshot(workspace.path());
+        let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+        assert!(graph.iter().all(|target| target.diagnostics.is_empty()));
+        let dependency = graph
+            .iter()
+            .find(|target| target.label.id == "itoa-1.0.14")
+            .unwrap();
+        let struo_frontend::AttrValue::Map(inventory) = &dependency.attrs["_dependency_inventory"]
+        else {
+            panic!("missing inventory")
+        };
+        assert!(!inventory.contains_key("osv_ecosystem"));
+        assert!(!format!("{inventory:?}").contains("secret"));
+        identities.push(inventory["source_id"].clone());
+    }
+    assert_ne!(identities[0], identities[1]);
+
+    let original = identities[1].clone();
+    std::fs::write(workspace.path().join(".cargo/config.toml"),
+        "[source.crates-io]\nreplace-with = \"renamed\"\n[source.renamed]\nregistry = \"sparse+https://private.example/index?token=changed\"\n[source.unused]\nregistry = \"sparse+https://unused.example/\"\n"
+    ).unwrap();
+    bind_cargo_example_snapshot(workspace.path());
+    let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+    let dependency = graph
+        .iter()
+        .find(|target| target.label.id == "itoa-1.0.14")
+        .unwrap();
+    let struo_frontend::AttrValue::Map(inventory) = &dependency.attrs["_dependency_inventory"]
+    else {
+        panic!("missing inventory")
+    };
+    assert_eq!(inventory["source_id"], original);
 }
 
 pub(super) fn bound_cargo_example() -> TempDir {

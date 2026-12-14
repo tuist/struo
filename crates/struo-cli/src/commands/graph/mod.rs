@@ -217,16 +217,22 @@ pub(crate) async fn build_bare(
     let session = session
         .with_resource_limits(limits.clone())
         .with_event_bus(bus.clone())
+        .with_dependency_reporting(
+            reporters
+                .live
+                .supports(struo_core::DEPENDENCY_INVENTORY_FEATURE),
+        )
         .with_output_observer(BusOutputObserver::new(bus.clone(), run_id.clone()));
     let result = async {
         let outcomes = session.build_bare_roots(run_id, roots).await?;
         for (target, outcome) in outcomes {
             let capability = ensure_capability(&target, "build")?;
-            let record = if let Some(outcome) = outcome {
+            let mut record = if let Some(outcome) = outcome {
                 capability::build_outcome_record(&target, capability, outcome).0
             } else {
                 run_target_capability(workspace, cache, &target, "build", sandbox, &session).await?
             };
+            session.report_dependencies(&mut record).await;
             if let Some(projection) = projection {
                 session
                     .prepare_build_inventory(&record, projection)?
@@ -265,10 +271,20 @@ pub async fn build(
     let bus_observer: std::sync::Arc<dyn struo_core::ActionOutputObserver> =
         BusOutputObserver::new(bus.clone(), target_id.to_string());
     let xdg = struo_core::Xdg::from_env();
+    let resources = crate::dispatch::resource_pool(&resource_limits).unwrap_or_else(|| {
+        std::sync::Arc::new(struo_core::ResourcePool::new(resource_limits.clone()))
+    });
     let stored_receipt = if graph_inventory.is_some() {
         None
     } else {
-        build_receipt::read(workspace, target_id, sandbox, &resolved.path_suffix).await
+        build_receipt::read(
+            workspace,
+            target_id,
+            sandbox,
+            &resolved.path_suffix,
+            &resources,
+        )
+        .await
     };
     let receipt_position = stored_receipt.as_ref().map(build_receipt::position);
     // Two things want to know what moved and they were last written at
@@ -303,12 +319,26 @@ pub async fn build(
             stored_receipt,
         )
         .await
-        {
+        .filter(|record| {
+            !reporters
+                .live
+                .supports(struo_core::DEPENDENCY_INVENTORY_FEATURE)
+                || record
+                    .dependency_inventory
+                    .as_ref()
+                    .is_some_and(|inventory| inventory.schema == 1)
+        }) {
             let duration_ms: u64 = started_at
                 .elapsed()
                 .as_millis()
                 .try_into()
                 .unwrap_or(u64::MAX);
+            if reporters
+                .live
+                .supports(struo_core::DEPENDENCY_INVENTORY_FEATURE)
+            {
+                analysis::dependencies::report_record(&bus, &record).await;
+            }
             bus_events::target_finished(&bus, target_id, duration_ms, &record.cache, 0);
             write_record(output, &record).await?;
             reporters.finish().await;
@@ -328,8 +358,13 @@ pub async fn build(
     };
     let mut session = match session_result {
         Ok(session) => session
-            .with_resource_limits(resource_limits)
+            .with_resource_pool(resources)
             .with_event_bus(bus.clone())
+            .with_dependency_reporting(
+                reporters
+                    .live
+                    .supports(struo_core::DEPENDENCY_INVENTORY_FEATURE),
+            )
             .with_output_observer(bus_observer.clone()),
         Err(error) => {
             let duration_ms: u64 = started_at
@@ -590,6 +625,7 @@ pub async fn lint_returning_fails(
         required_outputs: capability.requires_outputs.clone(),
         outputs: outcome.outputs,
         test_results: None,
+        dependency_inventory: None,
         input_digest: outcome.input_digest,
         input_fingerprint: outcome.input_fingerprint,
         cache_state: outcome.cache_state,
@@ -736,6 +772,7 @@ pub async fn test_with_filters(
         .await?
         .with_resource_limits(resource_limits)
         .with_event_bus(bus.clone())
+        .with_dependency_reporting(live_reporter.supports(struo_core::DEPENDENCY_INVENTORY_FEATURE))
         .suppress_target_lifecycle(target_id);
         drop(resolved);
         let session = session.with_output_observer(bus_observer.clone());
@@ -783,6 +820,7 @@ pub async fn test_with_filters(
                 required_outputs: test_capability.requires_outputs.clone(),
                 outputs,
                 test_results,
+                dependency_inventory: None,
                 input_digest,
                 input_fingerprint,
                 cache_state,
@@ -791,6 +829,7 @@ pub async fn test_with_filters(
         } else {
             run_target_capability(workspace, cache, target, "test", sandbox, &session).await?
         };
+        session.report_dependencies(&mut record).await;
         tracing::trace!(
             target_id,
             elapsed_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX),
@@ -1073,6 +1112,7 @@ pub async fn run(
             required_outputs: run_capability.requires_outputs.clone(),
             outputs,
             test_results: None,
+            dependency_inventory: None,
             input_digest,
             input_fingerprint,
             cache_state,
@@ -1340,6 +1380,7 @@ mod tests {
             required_outputs: vec!["bundle".to_string()],
             outputs: vec![".struo/out/apps/ios/App/run".to_string()],
             test_results: None,
+            dependency_inventory: None,
             input_digest: None,
             input_fingerprint: None,
             cache_state: EvidenceCacheState::Miss,
@@ -1369,6 +1410,7 @@ mod tests {
             required_outputs: Vec::new(),
             outputs: Vec::new(),
             test_results: None,
+            dependency_inventory: None,
             input_digest: None,
             input_fingerprint: None,
             cache_state: EvidenceCacheState::Hit,

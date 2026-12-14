@@ -66,6 +66,9 @@ pub(crate) async fn build_roots(
         resource_limits,
         resolved,
         graph_inventory,
+        reporters
+            .live
+            .supports(struo_core::DEPENDENCY_INVENTORY_FEATURE),
     ))
     .await;
     bus_events::run_completed(&bus, i32::from(result.is_err()));
@@ -92,18 +95,20 @@ async fn build_roots_on(
     resource_limits: ResourceLimits,
     resolved: &ResolvedConfiguration,
     graph_inventory: Option<&InventoryProjection>,
+    report_dependencies: bool,
 ) -> Result<Vec<CapabilityRunRecord>> {
     let started_at = Instant::now();
     let run_id = &roots[0];
     let xdg = struo_core::Xdg::from_env();
+    let resources = crate::dispatch::resource_pool(&resource_limits).unwrap_or_else(|| {
+        std::sync::Arc::new(struo_core::ResourcePool::new(resource_limits.clone()))
+    });
     let stored_receipts = if graph_inventory.is_some() {
         roots.iter().map(|_| None).collect()
     } else {
-        futures::future::join_all(
-            roots
-                .iter()
-                .map(|root| build_receipt::read(workspace, root, sandbox, &resolved.path_suffix)),
-        )
+        futures::future::join_all(roots.iter().map(|root| {
+            build_receipt::read(workspace, root, sandbox, &resolved.path_suffix, &resources)
+        }))
         .await
     };
     // One window covering every receipt and the workspace's recorded digests,
@@ -121,7 +126,7 @@ async fn build_roots_on(
     let initial_snapshot = change_tracker::snapshot(workspace, &xdg, &[], prior_position).await;
     let mut records = Vec::with_capacity(roots.len());
     for (root, receipt) in roots.iter().zip(stored_receipts) {
-        let record = build_receipt::load(
+        let mut record = build_receipt::load(
             cache,
             workspace,
             root,
@@ -130,7 +135,22 @@ async fn build_roots_on(
             initial_snapshot.as_ref(),
             receipt,
         )
-        .await;
+        .await
+        .filter(|record| {
+            !report_dependencies
+                || record
+                    .dependency_inventory
+                    .as_ref()
+                    .is_some_and(|inventory| inventory.schema == 1)
+        });
+        if let Some(record) = &mut record {
+            if report_dependencies {
+                analysis::dependencies::report_record(bus, record).await;
+            }
+            // Receipt snapshots have already been sent; release their memory
+            // before admitting actions for roots whose receipts missed.
+            record.dependency_inventory = None;
+        }
         if record.is_some() {
             if root != run_id {
                 bus_events::target_queued(bus, root);
@@ -152,13 +172,23 @@ async fn build_roots_on(
             workspace, cache, sandbox, resolved, &changes, &pending,
         )
         .await?
-        .with_resource_limits(resource_limits)
+        .with_resource_pool(resources)
         .with_event_bus(bus.clone())
+        .with_dependency_reporting(report_dependencies)
         .with_output_observer(BusOutputObserver::new(bus.clone(), run_id.clone()));
         session.with_known_changes(changes);
         let session = session;
         let mut built = Vec::with_capacity(pending.len());
-        for (target, outcome) in session.build_roots(run_id, &pending).await? {
+        let outcomes = match session.build_roots(run_id, &pending).await {
+            Ok(outcomes) => outcomes,
+            Err(error) => {
+                for root in &pending {
+                    session.report_failed_dependencies(root).await;
+                }
+                return Err(error);
+            }
+        };
+        for (target, outcome) in outcomes {
             let capability = ensure_capability(&target, "build")?;
             let (record, deferred) = if let Some(outcome) = outcome {
                 build_outcome_record(&target, capability, outcome)
@@ -168,8 +198,11 @@ async fn build_roots_on(
                         .await?;
                 (record, BTreeSet::new())
             };
-            record_capability_run(workspace, &record).await;
             built.push((record, deferred));
+        }
+        for (record, _) in &mut built {
+            session.report_dependencies(record).await;
+            record_capability_run(workspace, record).await;
         }
         // Dependencies can perform mandatory uncached work even when a root's
         // own actions are cache hits. A receipt must never skip that work.

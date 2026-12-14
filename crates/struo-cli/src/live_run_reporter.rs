@@ -47,9 +47,17 @@ pub struct LiveRunReporter {
     handle: JoinHandle<Result<u64, TransportError>>,
     system_sampler: Option<crate::bus_events::SystemSamplerHandle>,
     shutdown: Option<oneshot::Sender<()>>,
+    supported_features: Vec<String>,
 }
 
 impl LiveRunReporter {
+    /// Only a successful preflight can enable optional build metadata.
+    pub fn supports(&self, feature: &str) -> bool {
+        self.supported_features
+            .iter()
+            .any(|supported| supported == feature)
+    }
+
     /// Signal the reporter that the run is done and wait for it to
     /// flush. Idempotent; safe to call once per spawn.
     pub async fn finish(mut self) {
@@ -254,7 +262,7 @@ pub async fn spawn_with_test_context(
 
             let signals = SignalWatcher::install();
             let cancellation = RunCancellation::new();
-            let _ = ready_tx.send(());
+            let _ = ready_tx.send(caps.supported_features.clone());
             let renewal_xdg = xdg.clone();
             let transport = client
                 .with_metadata(metadata)
@@ -284,11 +292,16 @@ pub async fn spawn_with_test_context(
         })
     });
 
-    let _ = tokio::time::timeout(Duration::from_secs(12), ready_rx).await;
+    let supported_features = tokio::time::timeout(Duration::from_secs(12), ready_rx)
+        .await
+        .ok()
+        .and_then(Result::ok)
+        .unwrap_or_default();
     LiveRunReporter {
         handle,
         shutdown: Some(shutdown_tx),
         system_sampler: Some(system_sampler),
+        supported_features,
     }
 }
 

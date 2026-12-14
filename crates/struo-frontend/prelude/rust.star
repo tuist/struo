@@ -3200,6 +3200,8 @@ def _cargo_resolved_metadata(ctx, default_vendor_dir = "third_party/rust/vendor"
     resolver_ctx = {
         "label": ctx["label"],
         "attrs": resolver_attrs,
+        "files": ctx.get("files") or {},
+        "_inventory_materialized": materialize_sources,
         "locked_packages": metadata["packages"] if local != None else lock.get("package") or [],
     }
     resolution = _cargo_metadata_resolution(resolver_ctx, metadata, host_metadata, materialize_sources)
@@ -4254,8 +4256,83 @@ def _cargo_rustc_env(package, target, source_root):
         env["CARGO_MANIFEST_LINKS"] = links
     return env
 
+def _cargo_inventory_location(source):
+    source = source.partition("?")[0].partition("#")[0]
+    scheme, separator, rest = source.partition("://")
+    if separator:
+        authority, slash, path = rest.partition("/")
+        return scheme + separator + authority.split("@")[-1] + slash + path
+    return source
+
+def _cargo_inventory_registry_origin(ctx, source):
+    public = source in _CARGO_CRATES_IO_SOURCES
+    origin = "crates.io" if public else _cargo_inventory_location(source.removeprefix("registry+")).rstrip("/")
+    sources = _cargo_config_document(ctx).get("source") or {}
+    names = ["crates-io"] if public else [name for name, entry in sources.items() if _cargo_inventory_location((entry.get("registry") or "").removeprefix("registry+")).rstrip("/") == origin]
+    if len(names) > 1:
+        return "", False
+    name = names[0] if names else ""
+    seen = {}
+    for _ in range(len(sources) + 1):
+        entry = sources.get(name) or {}
+        replacement = entry.get("replace-with")
+        if replacement:
+            if replacement in seen or replacement not in sources:
+                return "", False
+            seen[replacement] = True
+            name = replacement
+            public = False
+            continue
+        kinds = [kind for kind in ["registry", "directory", "local-registry", "git"] if kind in entry]
+        if not kinds:
+            return ("", False) if entry or seen else (origin, public)
+        if len(kinds) != 1:
+            return "", False
+        kind = kinds[0]
+        location = entry[kind]
+        if kind == "registry":
+            canonical = "crates.io" if location in _CARGO_CRATES_IO_SOURCES else _cargo_inventory_location(location.removeprefix("registry+")).rstrip("/")
+            return canonical, False
+        if kind in ["directory", "local-registry"]:
+            return kind + "+" + _cargo_manifest_path(ctx["label"]["package"], location), False
+        return kind + "+" + _cargo_inventory_location(location), False
+    return "", False
+
+def _cargo_dependency_inventory(ctx, package):
+    resolver = (ctx.get("label") or {}).get("id") or ""
+    if not resolver:
+        return {}
+    record = {
+        "resolver_id": content_sha256("cargo.resolver.v1\n" + resolver),
+        "resolver_family": "cargo.v1",
+    }
+    if (ctx.get("_inventory_members") or {}).get(package.get("id")):
+        return record
+    source = package.get("_graph_inventory_source") or package.get("source") or ""
+    if not source:
+        source = "path+" + (package.get("manifest_path") or package.get("id") or "")
+    revision = source.partition("#")[2] if source.startswith("git+") else ""
+    if source.startswith("path+"):
+        origin = "path+" + _cargo_workspace_relative_root(ctx, source.removeprefix("path+"))
+    else:
+        origin = _cargo_inventory_location(source)
+    public = False
+    if source.startswith("registry+") or source.startswith("sparse+"):
+        origin, public = _cargo_inventory_registry_origin(ctx, source)
+        if not ctx.get("_inventory_materialized", True):
+            origin = "vendor+" + (ctx["attrs"].get("vendor_dir") or "") + "\n" + origin if origin else ""
+            public = False
+    record.update({
+        "namespace": "cargo", "name": package["name"], "version": package["version"],
+        "source_id": content_sha256("cargo.source.v1\n" + origin) if origin else "", "revision": revision,
+    })
+    if public and _cargo_lock_is_hex(package.get("checksum") or "", [64]):
+        record.update({"osv_ecosystem": "crates.io", "osv_name": package["name"], "osv_version": package["version"]})
+    return record
+
 def _cargo_metadata_attrs(ctx, package, target, node, source_root, crate_root, aliases, host_source_root = ""):
     attrs = {
+        "_dependency_inventory": _cargo_dependency_inventory(ctx, package),
         "_cargo_resolver": (ctx.get("label") or {}).get("id") or "",
         "package_name": package["name"],
         "crate_name": _cargo_crate_name(package, target),
@@ -4966,6 +5043,7 @@ def _cargo_workspace_emit(ctx, resolved):
     metadata = resolved["metadata"]
     packages = metadata.get("packages") or []
     workspace_member_ids = _cargo_workspace_member_ids(metadata, packages)
+    ctx = dict(ctx, _inventory_members = workspace_member_ids)
     workspace_packages = [
         package
         for package in packages
@@ -5031,7 +5109,7 @@ def _cargo_workspace_emit(ctx, resolved):
         local_library = library_names.get(package.get("id")) or ""
         package_binaries = _cargo_workspace_binary_refs(package, node)
         input_excludes = _cargo_package_input_excludes(ctx, metadata, source_root)
-        package_attrs = {}
+        package_attrs = {"_dependency_inventory": _cargo_dependency_inventory(ctx, package)}
         if input_excludes:
             package_attrs["srcs_exclude"] = input_excludes
         affected_srcs = _cargo_package_affected_srcs(package, source_root)
@@ -5134,6 +5212,7 @@ def _cargo_workspace_impl(ctx):
     }
 
 _RUST_COMMON_ATTRS = [
+    attr("_dependency_inventory", "map<string, string>", docs = "Resolver-owned selected-package inventory and coverage evidence for capability-negotiated infrastructure reporting.", configurable = False),
     attr("crate_name", "string", docs = "Rust crate name passed to rustc. Defaults to the target name with `-` and `.` rewritten as `_`.", configurable = False),
     attr("crate_root", "string", docs = "Package-relative path to lib.rs or main.rs. Defaults to src/lib.rs for libraries and src/main.rs for binaries.", configurable = False),
     attr("edition", "string", default = "2021", docs = "Rust edition passed to rustc.", configurable = False),

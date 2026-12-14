@@ -47,6 +47,7 @@ Every call carries the bearer token in the `authorization` metadata. Clients als
 | `finalization_grace_ms` | `uint32` | 9 |  |
 | `dedup_retention_seconds` | `uint32` | 10 |  |
 | `safe_literal_allowlist_version` | `string` | 11 |  |
+| `supported_features` | `repeated string` | 13 | Optional extensions the server can ingest AND project. Clients must not send dependency inventories unless this contains dependency_inventory.v1. |
 
 ## message `ArgvHashKey`
 
@@ -155,6 +156,8 @@ Every call carries the bearer token in the `authorization` metadata. Clients als
 | `run_heartbeat` | `RunHeartbeat` | 13 |  |
 | `graph_compiled` | `GraphCompiled` | 20 |  |
 | `target_instance` | `TargetInstance` | 21 |  |
+| `dependency_inventory_chunk` | `DependencyInventoryChunk` | 22 |  |
+| `dependency_inventory_completed` | `DependencyInventoryCompleted` | 23 |  |
 | `target_queued` | `TargetQueued` | 30 |  |
 | `target_started` | `TargetStarted` | 31 |  |
 | `target_phase` | `TargetPhase` | 32 |  |
@@ -181,6 +184,60 @@ Every call carries the bearer token in the `authorization` metadata. Clients als
 | `artifact_published` | `ArtifactPublished` | 70 |  |
 | `diagnostic_emitted` | `DiagnosticEmitted` | 71 |  |
 | `system_sampled` | `SystemSampled` | 80 |  |
+
+## message `DependencyInventoryChunk`
+
+One inventory per selected root/capability scope. Replays use normal run/seq idempotency. Missing inventories and missing completion mean unknown coverage.
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `scope_id` | `string` | 1 |  |
+| `chunk_index` | `uint32` | 2 |  |
+| `dependencies` | `repeated ResolvedDependency` | 3 |  |
+
+## message `ResolvedDependency`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `namespace` | `string` | 1 |  |
+| `name` | `string` | 2 |  |
+| `version` | `string` | 3 | Exact resolved version, never a range. Empty for unversioned sources. |
+| `source_id` | `bytes` | 4 | SHA-256 of the resolver's versioned credential-free canonical source. |
+| `revision` | `string` | 5 |  |
+| `osv` | `OsvCoordinate` | 6 | Absent for sources without a verified public advisory lookup mapping. |
+
+## message `OsvCoordinate`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `ecosystem` | `string` | 1 |  |
+| `name` | `string` | 2 |  |
+| `version` | `string` | 3 |  |
+
+## message `DependencyInventoryCoverage`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `resolver_id` | `string` | 1 | Opaque resolver-instance fingerprint, scoped to this project. |
+| `resolver_family` | `string` | 2 | Versioned mapping/selection contract. Interpreted by the resolver, not core. |
+
+## message `DependencyInventoryCompleted`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `scope_id` | `string` | 1 |  |
+| `chunk_count` | `uint32` | 2 |  |
+| `dependency_count` | `uint64` | 3 |  |
+| `state` | `InventoryState` | 4 |  |
+| `coverage` | `repeated DependencyInventoryCoverage` | 5 |  |
+
+## enum `InventoryState`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `INVENTORY_STATE_UNSPECIFIED` | value | 0 |  |
+| `INVENTORY_STATE_COMPLETE` | value | 1 |  |
+| `INVENTORY_STATE_INCOMPLETE` | value | 2 |  |
 
 ## message `RunStarted`
 

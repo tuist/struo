@@ -61,6 +61,102 @@ test_kind = target_kind(impl = _impl)
 metadata_kind = target_kind()
 "#;
 
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn dependency_inventory_is_selected_root_scoped_and_survives_cache_hits() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
+    let annotated = |name: &str, deps: &[&str], package: &str, version: &str, source: &str| {
+        let mut target = test_target(name, deps, "printf output > \"$1\"");
+        target.attrs.insert(
+            "_dependency_inventory".into(),
+            AttrValue::Map(
+                [
+                    ("resolver_id", "ab".repeat(32)),
+                    ("resolver_family", "fixture.v1".into()),
+                    ("namespace", "fixture".into()),
+                    ("name", package.into()),
+                    ("version", version.into()),
+                    ("source_id", source.repeat(32)),
+                ]
+                .into_iter()
+                .map(|(key, value)| (key.into(), AttrValue::String(value)))
+                .collect(),
+            ),
+        );
+        target
+    };
+    let mut root = annotated("app", &["v1", "v2", "private", "host"], "", "", "ab");
+    root.definition_deps = Arc::new(vec!["acquisition".into()]);
+    let graph = vec![
+        root,
+        annotated("other-app", &["other"], "", "", "ab"),
+        annotated("v1", &[], "library", "1.2.3", "cd"),
+        annotated("v2", &[], "library", "2.0.0", "cd"),
+        annotated("private", &[], "library", "1.2.3", "ef"),
+        annotated("host", &[], "library", "1.2.3", "cd"),
+        annotated("other", &[], "unselected", "3.0.0", "cd"),
+        annotated("acquisition", &[], "prefetched", "4.0.0", "cd"),
+    ];
+    let mut inventories = Vec::new();
+    for _ in 0..2 {
+        let session = BuildSession::new_with_analyzer(
+            workspace.path(),
+            &cache,
+            graph.clone(),
+            AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap(),
+            SandboxMode::default(),
+        )
+        .with_dependency_reporting(true);
+        let (record, _, _) = crate::commands::graph::capability::build_target_deferring(
+            workspace.path(),
+            &cache,
+            &graph[0],
+            &session,
+            SandboxMode::default(),
+        )
+        .await
+        .unwrap();
+        let inventory = record.dependency_inventory.unwrap();
+        assert!(inventory.complete);
+        assert_eq!(inventory.dependencies.len(), 3);
+        assert!(inventory
+            .dependencies
+            .iter()
+            .all(|package| package.name == "library"));
+        assert_eq!(
+            inventory
+                .dependencies
+                .iter()
+                .filter(|package| package.version == "1.2.3")
+                .count(),
+            2
+        );
+        assert_eq!(
+            inventory
+                .dependencies
+                .iter()
+                .filter(|package| package.version == "2.0.0")
+                .count(),
+            1
+        );
+        inventories.push(inventory.dependencies);
+        let (record, _, _) = crate::commands::graph::capability::build_target_deferring(
+            workspace.path(),
+            &cache,
+            &graph[1],
+            &session,
+            SandboxMode::default(),
+        )
+        .await
+        .unwrap();
+        let inventory = record.dependency_inventory.unwrap();
+        assert_eq!(inventory.dependencies.len(), 1);
+        assert_eq!(inventory.dependencies[0].name, "unselected");
+    }
+    assert_eq!(inventories[0], inventories[1]);
+}
+
 fn test_target(name: &str, deps: &[&str], script: impl Into<String>) -> GraphTarget {
     target_with_capabilities(
         name,

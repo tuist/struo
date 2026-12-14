@@ -29,6 +29,7 @@ pub mod proto {
 pub mod environment;
 
 mod dashboard;
+mod dependencies;
 
 mod bridge;
 mod buffer;

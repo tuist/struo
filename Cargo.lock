@@ -6972,6 +6972,7 @@ version = "0.0.0"
 dependencies = [
  "anyhow",
  "bytes",
+ "hex",
  "prost",
  "protoc-bin-vendored",
  "struo-core",

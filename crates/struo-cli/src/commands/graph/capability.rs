@@ -34,6 +34,8 @@ pub(super) struct CapabilityRunRecord {
     pub outputs: Vec<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub test_results: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dependency_inventory: Option<struo_core::DependencyInventory>,
     #[serde(skip, default)]
     pub input_digest: Option<Digest>,
     #[serde(skip, default)]
@@ -80,7 +82,14 @@ pub(super) async fn build_target_deferring(
     sandbox: SandboxMode,
 ) -> Result<(CapabilityRunRecord, BTreeSet<String>, Vec<String>)> {
     let capability = ensure_capability(target, "build")?;
-    if let Some(outcome) = session.build_with_analysis(target).await? {
+    let outcome = match session.build_with_analysis(target).await {
+        Ok(outcome) => outcome,
+        Err(error) => {
+            session.report_failed_dependencies(&target.label.id).await;
+            return Err(error);
+        }
+    };
+    let (mut record, deferred, selected) = if let Some(outcome) = outcome {
         let selected = if outcome.cache_keys.is_empty() {
             outcome
                 .resolved_available_inputs()
@@ -91,12 +100,14 @@ pub(super) async fn build_target_deferring(
             Vec::new()
         };
         let (record, deferred) = build_outcome_record(target, capability, outcome);
-        Ok((record, deferred, selected))
+        (record, deferred, selected)
     } else {
-        run_target_capability(workspace, cache, target, "build", sandbox, session)
-            .await
-            .map(|record| (record, BTreeSet::new(), Vec::new()))
-    }
+        let record =
+            run_target_capability(workspace, cache, target, "build", sandbox, session).await?;
+        (record, BTreeSet::new(), Vec::new())
+    };
+    session.report_dependencies(&mut record).await;
+    Ok((record, deferred, selected))
 }
 
 pub(super) fn build_outcome_record(
@@ -115,6 +126,7 @@ pub(super) fn build_outcome_record(
         required_outputs: capability.requires_outputs.clone(),
         outputs: outcome.outputs,
         test_results: None,
+        dependency_inventory: None,
         input_digest: outcome.input_digest,
         input_fingerprint: outcome.input_fingerprint,
         cache_state: outcome.cache_state,
@@ -206,6 +218,7 @@ pub(super) async fn run_target_capability(
             .map(|output| output.as_str().to_string())
             .collect(),
         test_results: None,
+        dependency_inventory: None,
         input_digest: action.input_digest(),
         input_fingerprint: None,
         cache_state,

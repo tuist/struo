@@ -1442,6 +1442,7 @@ def _cargo_lower_single_unit(ctx, plan, original, pkg_table, registries, args, g
     pkg_entry = dict(
         package,
         id = pkg_id,
+        _graph_inventory_source = package["source"],
         source = None if package["source"].startswith("path+") else package["source"],
         _graph_host_source_root = _cargo_package_root(package) if package["source"].startswith("path+") else "",
         _graph_share_host = not needs_host,

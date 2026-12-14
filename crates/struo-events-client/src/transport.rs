@@ -18,7 +18,7 @@ use std::pin::Pin;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::Duration;
 
-use struo_core::{RunEvent as CoreEvent, RunEventBus};
+use struo_core::{RunEvent as CoreEvent, RunEventBus, DEPENDENCY_INVENTORY_FEATURE};
 use tokio::sync::broadcast;
 use tokio::sync::mpsc;
 use tokio::sync::oneshot;
@@ -214,6 +214,7 @@ pub struct EventClient {
     token_provider: Option<TokenProvider>,
     cancellation: RunCancellation,
     source_files: crate::SourceFileSnapshot,
+    capabilities: Option<ServerCapabilities>,
 }
 
 type TokenSlot = Arc<Mutex<Option<MetadataValue<Ascii>>>>;
@@ -286,6 +287,7 @@ impl EventClient {
             token_provider: None,
             cancellation: RunCancellation::default(),
             source_files: crate::SourceFileSnapshot::default(),
+            capabilities: None,
         }
     }
 
@@ -343,6 +345,7 @@ impl EventClient {
             token_provider: None,
             cancellation: RunCancellation::default(),
             source_files: crate::SourceFileSnapshot::default(),
+            capabilities: None,
         })
     }
 
@@ -429,13 +432,19 @@ impl EventClient {
         Ok(key)
     }
 
-    /// One-shot preflight against the server.
+    /// Freeze the server's capabilities for this run, including reconnects.
     pub async fn capabilities(&mut self) -> Result<ServerCapabilities, TransportError> {
-        let response = self
-            .client
-            .get_server_capabilities(Request::new(GetServerCapabilitiesRequest {}))
-            .await?;
-        Ok(response.into_inner())
+        let capabilities = if let Some(capabilities) = &self.capabilities {
+            capabilities.clone()
+        } else {
+            self.client
+                .get_server_capabilities(Request::new(GetServerCapabilitiesRequest {}))
+                .await?
+                .into_inner()
+        };
+        self.apply_capabilities(&capabilities)?;
+        self.capabilities = Some(capabilities.clone());
+        Ok(capabilities)
     }
 
     pub async fn run(self, bus_rx: broadcast::Receiver<CoreEvent>) -> Result<u64, TransportError> {
@@ -492,9 +501,7 @@ impl EventClient {
         policy: ReconnectPolicy,
     ) -> Result<u64, TransportError> {
         let capabilities = self.capabilities().await?;
-        self.apply_capabilities(&capabilities)?;
-        let final_drain = self.config.final_drain;
-        let cancel_drain = self.config.cancel_drain;
+        let (final_drain, cancel_drain) = (self.config.final_drain, self.config.cancel_drain);
         let cancellation = self.cancellation.clone();
         let stopping = Stop {
             token: tokio_util::sync::CancellationToken::new(),
@@ -505,6 +512,9 @@ impl EventClient {
         let delivery = async {
             let mut session = EventSession::new(self.config.run_id.clone(), self.config.limits)
                 .with_source_files(self.source_files.clone());
+            session.dependency_inventory_enabled = capabilities
+                .supported_features
+                .contains(&DEPENDENCY_INVENTORY_FEATURE.into());
             let mut backoff = policy.initial_backoff;
             for attempt in 0..policy.max_attempts.max(1) {
                 if attempt > 0 {
@@ -882,6 +892,33 @@ fn enqueue_event(
 ) {
     if started_at_ms.is_none() && !matches!(event, CoreEvent::RunStarted { .. }) {
         return;
+    }
+    match &event {
+        CoreEvent::DependencyResolved {
+            at_epoch_ms,
+            scope_id,
+            dependency,
+        } => {
+            session.push_dependency(scope_id, dependency, *at_epoch_ms);
+            return;
+        }
+        CoreEvent::DependencyInventoryCompleted {
+            at_epoch_ms,
+            scope_id,
+            dependency_count,
+            complete,
+            coverage,
+        } => {
+            session.complete_dependency_inventory(
+                scope_id,
+                *dependency_count,
+                *complete,
+                coverage,
+                *at_epoch_ms,
+            );
+            return;
+        }
+        _ => {}
     }
     let mono_ns = 0; // Producers do not thread monotonic timing yet; RFC allows zero.
     match translate(event, mono_ns) {

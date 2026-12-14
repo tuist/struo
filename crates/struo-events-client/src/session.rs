@@ -62,6 +62,8 @@ pub struct EventSession {
     last_sent_producer_loss: u64,
     log_offsets: HashMap<(Option<crate::proto::LogScope>, i32), i64>,
     source_files: crate::SourceFileSnapshot,
+    pub(crate) dependency_inventory_enabled: bool,
+    pub(crate) dependency_scopes: HashMap<String, crate::dependencies::InventoryScope>,
 }
 
 /// What the transport should do after handling an ack.
@@ -105,6 +107,8 @@ impl EventSession {
             last_sent_producer_loss: 0,
             log_offsets: HashMap::new(),
             source_files: crate::SourceFileSnapshot::default(),
+            dependency_inventory_enabled: false,
+            dependency_scopes: HashMap::new(),
         }
     }
 
@@ -121,6 +125,10 @@ impl EventSession {
 
     pub fn next_seq(&self) -> u64 {
         self.next_seq
+    }
+
+    pub(crate) fn max_event_bytes(&self) -> usize {
+        self.limits.max_event_bytes
     }
 
     pub(crate) fn can_receive(&self) -> bool {

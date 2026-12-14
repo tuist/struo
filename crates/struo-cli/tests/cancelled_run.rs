@@ -88,6 +88,7 @@ impl RunEventService for Collector {
             finalization_grace_ms: 2_000,
             dedup_retention_seconds: 86_400,
             safe_literal_allowlist_version: "2026.09.03-v1".into(),
+            supported_features: vec![],
         }))
     }
 

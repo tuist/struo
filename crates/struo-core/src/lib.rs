@@ -15,6 +15,10 @@ pub mod artifacts;
 pub use struo_presentation::ActionHistoryKey;
 mod archive;
 mod contract;
+mod dependencies;
+pub use dependencies::{
+    DependencyInventory, OsvCoordinate, ResolvedDependency, DEPENDENCY_INVENTORY_FEATURE,
+};
 mod digest_writer;
 mod directory_blob;
 mod env;

@@ -7,6 +7,44 @@ turns one target into cacheable actions. Built-in and project target kinds use
 the same public contract, so a project can add a target kind without changing
 Struo itself.
 
+## Resolvers can report selected dependencies
+
+A target kind can emit a non-configurable `_dependency_inventory` attribute of
+type `map<string, string>` on its generated targets. Infrastructure providers
+receive this metadata only when their event service advertises
+`dependency_inventory.v1`. The initial built-in producer is Cargo.
+
+Every record includes `resolver_id`, a 64-character hexadecimal SHA-256
+fingerprint of the resolver instance, and `resolver_family`, a nonempty versioned
+selection/mapping contract of at most 128 bytes. A coverage-only record omits
+`name` or sets it to an empty string. It records the resolver's coverage even
+when the selected graph has no third-party dependencies.
+
+A package record additionally sets `namespace`, `name`, `version`, `source_id`
+and optionally `revision`. `namespace` and `name` must be nonempty. Use the
+exact resolved version, or an empty string for an unversioned source.
+`source_id` is the lowercase hexadecimal SHA-256 of a versioned, canonical,
+credential-free source identity. Keep source URLs, credentials and local paths
+out of the record. The identity key includes all five package fields, preserving
+different sources and versions while deduplicating host/target instances.
+
+Set `osv_ecosystem`, `osv_name` and `osv_version` together only when the resolver
+establishes the corresponding public advisory coordinate. The Rust core does
+not infer ecosystem mappings or interpret namespace/family names. For example,
+Cargo emits `crates.io` only for verified public crates.io packages; it reports
+private registry, Git and path dependencies without that coordinate.
+
+All values must be strings of at most 1,024 UTF-8 bytes without control
+characters, and a record can contain at most 16 fields. Invalid or conflicting
+records make the report incomplete. Struo walks the selected root's ordinary
+and named-role dependency edges, excluding definition/acquisition gates. Emit
+metadata on targets reachable by those edges, including deferred replacements.
+The client preserves it across graph reuse and whole-build receipts. Inventory
+metadata does not change action identity. Missing metadata does not imply that
+the selected build has no dependencies outside the reported resolver coverage.
+
+## Go workspace resolution
+
 The experimental Go workspace resolver uses typed deferred targets to settle
 native requirements before publishing package actions. Its resolver-owned
 `go_module_metadata` targets acquire one explicitly requested manifest;

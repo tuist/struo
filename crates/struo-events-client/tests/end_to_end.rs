@@ -41,6 +41,8 @@ struct RecordedRun {
     invalid_hash_key: bool,
     ack_delay: std::time::Duration,
     initial_ack_delay: std::time::Duration,
+    supported_features: Vec<String>,
+    max_event_bytes: Option<u32>,
 }
 
 async fn send_ack(
@@ -110,11 +112,13 @@ impl RunEventService for TestServer {
                 .unwrap_or_default()
                 .to_string(),
         );
+        let supported_features = recorded.supported_features.clone();
+        let max_event_bytes = recorded.max_event_bytes.unwrap_or(8_192);
         drop(recorded);
         Ok(Response::new(ServerCapabilities {
             supported_protocol_versions: vec!["1.0".into()],
             max_batch_bytes: 65_536,
-            max_event_bytes: 8_192,
+            max_event_bytes,
             max_unacked_events: 4_096,
             max_log_chunk_bytes: 16_384,
             required_features: vec![],
@@ -123,6 +127,7 @@ impl RunEventService for TestServer {
             finalization_grace_ms: 2_000,
             dedup_retention_seconds: 86_400,
             safe_literal_allowlist_version: "2026.09.03-v1".into(),
+            supported_features,
         }))
     }
 
@@ -411,6 +416,120 @@ async fn capabilities_roundtrip() {
     let caps = client.capabilities().await.unwrap();
     assert_eq!(caps.finalization_grace_ms, 2_000);
     assert_eq!(caps.safe_literal_allowlist_version, "2026.09.03-v1");
+}
+
+#[tokio::test]
+#[allow(clippy::too_many_lines)]
+async fn dependency_inventory_obeys_frozen_provider_capabilities_and_byte_limits() {
+    use struo_events_client::proto::{run_event::Payload, InventoryState};
+    for (enabled, oversized) in [(false, false), (true, false), (true, true)] {
+        let (channel, recorded) = start_server().await;
+        {
+            let mut server = recorded.lock().await;
+            server.supported_features = if enabled {
+                vec![struo_core::DEPENDENCY_INVENTORY_FEATURE.into()]
+            } else {
+                vec![]
+            };
+            server.max_event_bytes = Some(512);
+        }
+        let mut client = EventClient::authenticated(
+            channel,
+            TransportConfig {
+                run_id: format!("dependencies-{enabled}-{oversized}"),
+                batch_flush: std::time::Duration::from_millis(1),
+                ..Default::default()
+            },
+            "inventory-token",
+        )
+        .unwrap();
+        client.capabilities().await.unwrap();
+        // A rolling server upgrade cannot change the decision after preflight.
+        recorded.lock().await.supported_features = vec!["unrelated-feature".into()];
+        let bus = RunEventBus::new(16);
+        let delivery = client.run_with_bus(bus.clone());
+        bus.publish(RunEvent::RunStarted { at_epoch_ms: 1 });
+        bus.publish(RunEvent::DependencyResolved {
+            at_epoch_ms: 2,
+            scope_id: "build:app".into(),
+            dependency: Arc::new(struo_core::ResolvedDependency {
+                namespace: "registry-fixture".into(),
+                name: if oversized {
+                    "x".repeat(900)
+                } else {
+                    "library".into()
+                },
+                version: "2.3.4".into(),
+                source_id: "ab".repeat(32),
+                revision: String::new(),
+                osv: Some(struo_core::OsvCoordinate {
+                    ecosystem: "example".into(),
+                    name: "library".into(),
+                    version: "2.3.4".into(),
+                }),
+            }),
+        });
+        bus.publish(RunEvent::DependencyInventoryCompleted {
+            at_epoch_ms: 3,
+            scope_id: "build:app".into(),
+            dependency_count: 1,
+            complete: true,
+            coverage: std::collections::BTreeMap::from([("cd".repeat(32), "fixture.v1".into())]),
+        });
+        bus.publish(RunEvent::RunCompleted {
+            at_epoch_ms: 4,
+            exit_status: 0,
+        });
+        drop(bus);
+        delivery.await.unwrap();
+        let server = recorded.lock().await;
+        let events: Vec<_> = server
+            .batches
+            .iter()
+            .flat_map(|batch| &batch.events)
+            .collect();
+        assert!(events
+            .iter()
+            .all(|event| prost::Message::encoded_len(*event) <= 512));
+        let chunks: Vec<_> = events
+            .iter()
+            .filter_map(|event| match &event.payload {
+                Some(Payload::DependencyInventoryChunk(chunk)) => Some(chunk),
+                _ => None,
+            })
+            .collect();
+        let completion = events.iter().find_map(|event| match &event.payload {
+            Some(Payload::DependencyInventoryCompleted(completion)) => Some(completion),
+            _ => None,
+        });
+        if enabled {
+            let completion = completion.unwrap();
+            assert_eq!(completion.dependency_count, 1);
+            assert_eq!(completion.chunk_count, 1);
+            if oversized {
+                assert!(chunks.is_empty());
+                assert_eq!(completion.state, InventoryState::Incomplete as i32);
+                assert!(server
+                    .batches
+                    .iter()
+                    .any(|batch| !batch.gap_advances.is_empty()));
+            } else {
+                assert_eq!(completion.state, InventoryState::Complete as i32);
+                assert_eq!(chunks[0].dependencies[0].source_id, vec![0xab; 32]);
+                assert_eq!(
+                    chunks[0].dependencies[0].osv.as_ref().unwrap().version,
+                    "2.3.4"
+                );
+            }
+        } else {
+            assert!(chunks.is_empty());
+            assert!(completion.is_none());
+        }
+        assert!(server
+            .authorizations
+            .iter()
+            .all(|header| header == "Bearer inventory-token"));
+    }
 }
 
 #[tokio::test]

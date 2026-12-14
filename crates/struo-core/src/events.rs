@@ -25,6 +25,20 @@ const PACING_STALL: Duration = Duration::from_secs(5);
 pub enum RunEvent {
     /// The run has started. Emitted once at the top of a run.
     RunStarted { at_epoch_ms: i64 },
+    /// A selected dependency, including packages reused without execution.
+    DependencyResolved {
+        at_epoch_ms: i64,
+        scope_id: String,
+        dependency: Arc<crate::ResolvedDependency>,
+    },
+    /// End of one root/capability inventory. Missing evidence stays incomplete.
+    DependencyInventoryCompleted {
+        at_epoch_ms: i64,
+        scope_id: String,
+        dependency_count: u64,
+        complete: bool,
+        coverage: std::collections::BTreeMap<String, String>,
+    },
     /// The run has ended. Emitted once as the terminal event.
     RunCompleted { at_epoch_ms: i64, exit_status: i32 },
     /// A scheduler planned to build `count` targets that publish their

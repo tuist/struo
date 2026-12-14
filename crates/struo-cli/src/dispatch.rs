@@ -271,7 +271,7 @@ async fn run_command(
                 }
                 return Ok(ExitCode::SUCCESS);
             }
-            dispatch_build(
+            Box::pin(dispatch_build(
                 workspace,
                 xdg,
                 output,
@@ -285,7 +285,7 @@ async fn run_command(
                     attrs: graph_inventory_attrs,
                 }),
                 bare_build,
-            )
+            ))
             .await
         }
         Cmd::Lint {
