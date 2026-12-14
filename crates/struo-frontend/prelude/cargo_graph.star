@@ -7,6 +7,23 @@ def _cargo_pack_args(args):
 def _cargo_unpack_args(args):
     return json_decode(args["_packed"]) if type(args) == "dict" and "_packed" in args else args
 
+_CARGO_PLAN_WORKSPACE_TOKEN = "${STRUO_WORKSPACE_ROOT}"
+
+def _cargo_encode_plan(plan_data):
+    encoded = _json_encode(plan_data)
+    root = workspace_root()
+    if root:
+        token = _json_encode(root)[1:-1]
+        encoded = encoded.replace(token, _CARGO_PLAN_WORKSPACE_TOKEN)
+    return encoded
+
+def _cargo_decode_plan(raw):
+    root = workspace_root()
+    if root and _CARGO_PLAN_WORKSPACE_TOKEN in raw:
+        token = _json_encode(root)[1:-1]
+        raw = raw.replace(_CARGO_PLAN_WORKSPACE_TOKEN, token)
+    return json_decode(raw)
+
 def _cargo_graph_input(ctx, name):
     for producer, outputs in ctx["inputs"].items():
         if producer.split("/")[-1] == name:
@@ -628,7 +645,7 @@ def _cargo_graph_consumer_lowering(args, answer, plan_targets = None):
             "acquisitions": args["acquisitions"],
             "all_sources": bool(all_sources),
         }
-        plan_targets.append({"name": plan_name, "kind": "cargo_graph_definitions", "attrs": {"plan": _json_encode(plan_data)}})
+        plan_targets.append({"name": plan_name, "kind": "cargo_graph_definitions", "attrs": {"plan": _cargo_encode_plan(plan_data)}})
 
     def lowering_args(records):
         needs_test = any([record["scope"] != "build" for record in records])
@@ -963,7 +980,7 @@ def _cargo_graph_fast_lowering(args, answer, plan_targets, packages_by_id, acqui
         "members": member_packages,
         "boundaries": boundary_names,
     }
-    plan_targets.append({"name": plan_name, "kind": "cargo_graph_definitions", "attrs": {"plan": _json_encode(plan_data)}})
+    plan_targets.append({"name": plan_name, "kind": "cargo_graph_definitions", "attrs": {"plan": _cargo_encode_plan(plan_data)}})
 
     member_build_gate = {}
     member_dev_gate = {}
@@ -1018,7 +1035,7 @@ def _cargo_graph_fast_lowering(args, answer, plan_targets, packages_by_id, acqui
             if package.get("checksum") != None or package.get("_graph_directory") or package.get("_graph_git_subdir") != None:
                 out.append(package.get("checksum"))
                 if package.get("_graph_directory") or package.get("_graph_git_subdir") != None:
-                    out.append(1 if package.get("_graph_directory") else 0)
+                    out.append([package["_graph_directory_checksum"], package["_graph_directory_manifest"]] if package.get("_graph_directory") else 0)
                     if package.get("_graph_git_subdir") != None:
                         out.append(package.get("_graph_git_subdir"))
             return out
@@ -1360,6 +1377,9 @@ def _cargo_lower_single_unit(ctx, plan, original, pkg_table, registries, args, g
             package["checksum"] = raw_pkg[1]
         if len(raw_pkg) > 2 and raw_pkg[2]:
             package["_graph_directory"] = True
+            if type(raw_pkg[2]) == "list":
+                package["_graph_directory_checksum"] = raw_pkg[2][0]
+                package["_graph_directory_manifest"] = raw_pkg[2][1]
         if len(raw_pkg) > 3 and raw_pkg[3] != None:
             package["_graph_git_subdir"] = raw_pkg[3]
     else:
@@ -1542,7 +1562,7 @@ def _cargo_lower_single_unit(ctx, plan, original, pkg_table, registries, args, g
 
 def cargo_graph_lower_unit(ctx):
     args = _cargo_unpack_args(ctx["args"])
-    plan = json_decode(_cargo_graph_input(ctx, args["p"])["files"]["plan.json"])
+    plan = _cargo_decode_plan(_cargo_graph_input(ctx, args["p"])["files"]["plan.json"])
     original = plan["ctx"]
     pkg_table = plan["pkgs"]
     registries = {name: value["index"] for name, value in (_cargo_config_document(original).get("registries") or {}).items() if value.get("index")}
@@ -1618,7 +1638,7 @@ def _cargo_graph_acquire(args, answer):
 def cargo_graph_lower(ctx):
     args = _cargo_unpack_args(ctx["args"])
     if "plan_producer" in args:
-        plan = json_decode(_cargo_graph_input(ctx, args["plan_producer"])["files"]["plan.json"])
+        plan = _cargo_decode_plan(_cargo_graph_input(ctx, args["plan_producer"])["files"]["plan.json"])
         all_packages = plan["packages"]
         all_selection = plan["selection"]
         all_acquisitions = plan["acquisitions"]
