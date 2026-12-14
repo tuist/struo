@@ -154,14 +154,14 @@ const SCHEDULES = {
     },
     remote: {
       duration: 6.0,
-      barrier: { a: 0.0, b: 0.24, label: "SERVER START + REPO RULES" },
+      barrier: { a: 0.0, b: 0.24, label: "SERVER START + EXTENSION" },
       cacheRail: true,
       stats: {
         unused: "Skipped",
         firstCompile: "0 compiles",
         resolution: "MODULE.bazel.lock",
       },
-      summary: "Even with a committed lockfile and warm remote cache, a fresh runner starts the Bazel server and fetches external crate repos before restoring hits.",
+      summary: "With a committed lockfile and warm remote cache, a fresh runner still starts the Bazel server, runs the extension locally, and loads external crate repos before restoring hits.",
       spans: {
         libc:         [{ p: "fetch", a: 0.24, b: 0.38 }, { p: "cached", a: 0.38, b: 0.50 }],
         serde:        [{ p: "fetch", a: 0.24, b: 0.40 }, { p: "cached", a: 0.40, b: 0.54 }],

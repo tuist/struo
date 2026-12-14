@@ -1,47 +1,47 @@
 %{
   title: "Building Cargo workspaces without Cargo",
-  description: "Struo reads your Cargo.toml and Cargo.lock as they are, resolves dependencies itself as part of the build graph, and caches every crate. Here is how it works, how it compares with Bazel's Rust rules on the Codex repository, and where Cargo is still faster.",
+  description: "Struo reads Cargo.toml and Cargo.lock as they are, resolves third-party dependencies inside the build graph, and caches each crate. How graph loading, in-graph resolution, and execution compare against Bazel on OpenAI's Codex.",
   authors: ["pedro"]
 }
 ---
 
-When we set out to build Struo, the plan was to bring remote caching and remote execution to the project definitions teams already have, across toolchains, without asking them to rewrite their build first. Rust was part of that plan from the start. More teams are moving to Rust to use compute resources more efficiently in production, and Rust builds are long enough that caching pays off quickly, so we put a lot of focus on making Struo work directly with Cargo workspaces.
+When we set out to build Struo, we planned to bring remote caching and remote execution to the project definitions teams maintain across toolchains, without asking them to rewrite their build first. Rust was part of that plan from the start. Teams move to Rust to get more work out of their production hardware, and Rust builds run long enough that caching pays off fast, so we focused on making Struo work with existing Cargo workspaces.
 
-Run `struo build` next to your root `Cargo.toml` and Struo compiles every crate with `rustc`, caches each one separately, and shares those results through a remote cache with your teammates and CI. Once that worked, we asked how much further we could push it, and the answer kept leading to the same place: third-party dependencies. This post explains how Struo loads a Cargo workspace into a graph, how dependency resolution fits into that graph and how the Bazel ecosystem handles the same step, what we do to make execution fast, and what the numbers look like on [OpenAI's Codex](https://github.com/openai/codex), a large Rust workspace that already builds with Bazel. That includes the cases where Cargo is still faster.
+Run `struo build` next to your root `Cargo.toml` and Struo compiles each crate with `rustc`, caches each build unit on its own, and shares those outputs through a remote cache with your teammates and CI. Once that worked, we looked at how much further we could push build times, and turned to third-party dependencies.
 
 ## Load a graph, then execute it
 
-A build system like Struo works in two steps. First it **loads a graph**: it reads the project's definition and turns it into targets, such as a library or a binary, and the dependencies between them. Then it **executes the graph**: each target becomes one or more actions, commands with declared inputs and outputs, and a scheduler runs them in dependency order, in parallel where it can, reusing cached results where the inputs haven't changed.
+A build system like Struo works in two steps. First it loads a graph: it reads the project's definition and turns it into targets, such as a library or a binary, and the dependencies between them. Then it executes the graph: each target becomes one or more actions, commands with declared inputs and outputs, and a scheduler runs them in dependency order, in parallel, reusing cached results whenever inputs match.
 
-Bazel and Buck2 work the same way. Like them, Struo lets you describe targets in [Starlark](/docs/reference/modules) when you want custom build logic, or declare them in `struo.toml`. Unlike them, it also reads the project definitions you already maintain, so you don't have to rewrite your build to get started. For Rust, that's `Cargo.toml` and `Cargo.lock`, read as they are, with no generated files to commit and nothing to keep in sync.
+Bazel and Buck2 follow the same two-step model. Struo also lets you write targets in [Starlark](/docs/reference/modules) for custom build logic or declare them in `struo.toml`, and on top of that it reads existing project definitions as they are. For Rust, Struo reads `Cargo.toml` and `Cargo.lock` with no generated files to commit.
 
-The Cargo support lives in Struo's Starlark prelude, the same layer that supports [Xcode projects](/docs/guide/graph/apple/xcode), [Swift packages](/docs/guide/graph/swift-packages), [Go](/docs/guide/graph/go), and [the other ecosystems](/docs/guide/graph/ecosystems). It parses manifests, applies Cargo's rules for workspace membership, features, renamed dependencies, profiles, patches, and build scripts, and emits one target per crate. Each crate compiles in one `rustc` action, and each build script compiles and runs as actions of its own. The Rust code underneath knows nothing about Cargo. It offers generic primitives, such as decoding TOML, fetching a URL by checksum, and running a command, and it schedules and caches the actions the prelude declares.
+Cargo support lives in Struo's Starlark prelude, the same layer that handles [Xcode projects](/docs/guide/graph/apple/xcode), [Swift packages](/docs/guide/graph/swift-packages), [Go](/docs/guide/graph/go), and [other ecosystems](/docs/guide/graph/ecosystems). It parses manifests, applies Cargo's rules for workspace membership, features, renamed dependencies, profiles, patches, and build scripts, and emits one target per crate. Each crate compiles in one `rustc` action; each build script compiles and runs in actions of its own. The Rust engine underneath knows nothing about Cargo. It exposes generic primitives like TOML decoding, checksummed HTTP fetches, and command execution, and it schedules and caches the actions the prelude emits.
 
 ## Where third-party dependencies enter the graph
 
-Your workspace's own crates are easy to put in the graph: their manifests are on disk. Third-party crates are harder. Before the build system can create a target for `serde`, it has to know which version the workspace selects, which features are on, on which platforms it's used, and where to download it. That step is dependency resolution, and every build system that builds Cargo projects has to do it somewhere.
+Parsing your workspace's `Cargo.toml` files gives the prelude what it needs to emit targets for your own crates, since their manifests and source files sit on disk. Those same manifests also declare third-party dependencies like `serde` that are not in the repository. Before the build system can emit a target for `serde`, it has to know which version the workspace selects, which features are on, on which platforms it's used, and where to download it. Any build system that compiles Cargo projects has to resolve those crates before it can schedule them.
 
-Cargo does it inside `cargo build`, before compiling anything. Build systems with their own graph usually do it in a phase ahead of the build, and turn its result into targets.
+Cargo runs resolution inside `cargo build` before compiling. Build systems with their own graph run it in a separate phase ahead of the build and turn the output into targets.
 
 ### How the Bazel ecosystem does it
 
-Bazel's Rust community mostly uses one of two rule sets to bring in Cargo dependencies. We read the source of both to describe them accurately.
+Teams building Rust with Bazel pick between two rule sets for Cargo dependencies.
 
-**[rules_rust's `crate_universe`](https://bazelbuild.github.io/rules_rust/crate_universe_bzlmod.html)** resolves dependencies inside a Bazel module extension. When it needs to repin, it runs Cargo itself: `cargo fetch` (which downloads every crate in the lockfile), `cargo tree` once per platform pair, and `cargo metadata`, then renders a `BUILD` file for every crate. The result is pinned in a lockfile (`cargo-bazel-lock.json`, or `MODULE.bazel.lock` when you only point it at `Cargo.lock`), and later builds skip Cargo while those inputs are unchanged. Each crate becomes its own repository, downloaded lazily when a target needs it.
+[rules_rust's `crate_universe`](https://bazelbuild.github.io/rules_rust/crate_universe_bzlmod.html) resolves dependencies inside a Bazel module extension. When it repins, it runs `cargo fetch` (downloading every crate in the lockfile) and `cargo metadata`, resolves features across every configured host and target platform using Cargo's resolver (or `cargo tree` on older releases), and renders a `BUILD` file for each crate. It writes the result to a lockfile (`cargo-bazel-lock.json`, or `MODULE.bazel.lock` when pointed at `Cargo.lock`), so later builds skip repinning while those inputs stay unchanged. Each crate becomes its own repository, fetched on demand when a target needs it.
 
-**[rules_rs](https://github.com/hermeticbuild/rules_rs)** is newer, and it's what Codex uses. It avoids Cargo's resolver entirely: it reads `Cargo.lock` directly, fetches the sparse index entry of every crate in parallel, and resolves features for all configured platforms in Starlark. It records the index data in `MODULE.bazel.lock`, so later evaluations skip the index, and it also downloads crate archives lazily, one repository per crate.
+[rules_rs](https://github.com/hermeticbuild/rules_rs) is newer and is what Codex uses. It runs `cargo metadata --no-deps` to read workspace manifests and skips Cargo's third-party resolver: it parses `Cargo.lock`, fetches the sparse index entry of each crate in parallel, and resolves features for all configured platforms in Starlark. It stores that index metadata in `MODULE.bazel.lock` so later evaluations skip those network fetches, and downloads crate archives on demand, one repository per crate.
 
-Both are careful designs, and both share one property: **resolution is a single step that covers the whole graph**. A module extension has to finish before Bazel can analyze any target that uses its repositories, so no crate that depends on third-party code starts compiling until the extension has resolved the whole lockfile, for every configured platform. Bazel overlaps analysis and execution across targets, but this step is a barrier for everything behind it.
+In both rule sets, resolution is a single step covering the whole graph. A module extension must finish before Bazel can analyze any target that references its repositories, so no crate with third-party dependencies starts compiling until the extension resolves the full lockfile across all configured platforms. Bazel overlaps analysis and execution across targets, yet this extension boundary blocks everything behind it.
 
-The result of that step travels in a file you commit, `MODULE.bazel.lock`, or stays in Bazel's local state; we found no way for Bazel's remote cache to store it. As long as the committed lockfile matches its inputs, a fresh machine skips resolution, though it still fetches every crate archive the build touches, even when every compile is a remote cache hit. When an input changes, the whole extension runs again.
+Module extension state travels in committed lockfiles (`MODULE.bazel.lock` or `cargo-bazel-lock.json`) or stays in Bazel's local cache; Bazel's remote cache does not store extension evaluations. When those lockfiles match their inputs, a fresh machine avoids repinning or hitting the registry index over the network, though a reproducible extension like `rules_rs` still runs its Starlark resolution locally from those cached facts. By default, a fresh machine also downloads each crate archive the build touches even when all compiles hit the remote cache (Bazel 9's opt-in `--experimental_remote_repo_contents_cache`, which Codex enables, can serve reproducible crate repositories from the remote cache on demand instead). Change an input and the whole extension reruns.
 
 ### Resolving inside the graph
 
-That barrier is what we wanted to remove. Instead of a phase that runs before the graph exists, Struo resolves dependencies **as part of the graph**, with the same deferred targets and actions it uses to compile crates. Parts of the graph that depend on resolution start out as placeholders, and each placeholder settles into real targets as soon as the registry data and archives it needs arrive.
+We built Struo to remove that barrier. Instead of a phase that runs before the graph exists, Struo resolves dependencies inside the graph itself, using the same deferred targets and actions that compile crates. Subgraphs that depend on resolution start as placeholders, and each placeholder expands into concrete targets as soon as its registry metadata and archives arrive.
 
-To do that without invoking Cargo, Struo reads Cargo's sparse registry index over HTTP, honors the versions pinned in `Cargo.lock`, picks versions with its own solver where the lockfile has none, and downloads each archive by the checksum the lockfile records. A checksum that disagrees with the lockfile fails the build. Struo never writes your lockfile during a build; proposing a new one is a separate, explicit step.
+To do that without invoking Cargo, Struo reads Cargo's sparse registry index over HTTP, honors the versions pinned in `Cargo.lock`, picks versions with its own solver where the lockfile has none, and downloads each archive by the checksum the lockfile records. A checksum mismatch fails the build. Struo does not rewrite your lockfile during a build; updating it is a separate command.
 
-The figure below plays one build of Codex's `codex-execpolicy` binary each way, using a few of its real crates. Switch between Struo and Bazel and between scenarios, or drag the timeline. Durations are illustrative; the measured numbers are further down.
+The animation below compares one build of `codex-execpolicy` (Codex's standalone command-policy CLI) in Struo and Bazel, using a slice of its real dependency graph. Switch between tools and scenarios, or drag the scrubber. The durations are illustrative; measured numbers follow below.
 
 <figure data-part="guide-figure" data-viz="cargo-graph">
 <div data-part="cargo-viz-controls">
@@ -72,86 +72,47 @@ The figure below plays one build of Codex's `codex-execpolicy` binary each way, 
 <figcaption>Each box is a crate. Hover or tap one to see what it's doing. The bottom row belongs to another workspace member that codex-execpolicy doesn't need. On a phone, swipe the graph sideways.</figcaption>
 </figure>
 
-Resolving inside the graph has three consequences:
+Resolving inside the graph changes three things about a build:
 
-- **A build pulls only the dependencies its actions need.** tracing's lockfile lists 262 external packages, most of them for tests, examples, and other platforms. A workspace build downloads 76 crate archives, down from 214 before this work. Cargo downloads 63 for the same build; we haven't tracked down the remaining 13 yet. On Codex, building `codex-execpolicy` never touches the V8 bindings that other members use.
-- **Crates start compiling while others are still resolving and downloading.** Resolution is split into parts, and each part becomes available as soon as the archives it needs arrive. A crate whose dependencies are ready compiles while unrelated archives are still in flight.
-- **Resolution itself is cached remotely.** The settled graph, and each resolution step that produced it, is stored in the remote cache under a key that doesn't depend on the checkout path. A fresh CI runner or a new clone restores it instead of reading the registry index again. When a manifest changes, only the steps whose inputs changed run again.
+- A build pulls only the dependencies its actions reach. tracing's lockfile lists 262 external packages, most of them for tests, examples, and other platforms. A workspace build in Struo downloads 76 crate archives, down from 214 before in-graph resolution (Cargo downloads 63 for the same build; we have not tracked down the remaining 13). On Codex, building `codex-execpolicy` leaves the V8 bindings used by other workspace members untouched.
+- Crates start compiling while others are still resolving and downloading. Resolution splits into independent pieces, and each piece opens up as soon as its archives arrive. A crate whose dependencies are ready compiles while unrelated archives are still in flight.
+- The remote cache stores resolution alongside compiled outputs. Struo caches both the settled graph and each resolution step under keys independent of the checkout path. A fresh CI runner or a new clone restores those entries instead of hitting the registry index again. Edit a manifest and only the resolution steps reading that manifest rerun.
 
-Because resolution is part of the graph, the graph also knows which crate came from where, at which version, with which checksum and features, and which of your targets links it. That's a foundation we want to build on: answering "what ships in this binary" for license compliance, or "which targets are affected" when a crate gets a security advisory, from the same graph that builds your code.
+Because resolution lives in the graph, the graph records where each crate came from, its version, checksum, and enabled features, and which targets link it. That gives us a foundation to answer "what ships in this binary" for license audits, or "which targets are affected" when a crate gets a security advisory, from the same graph that builds the code.
 
 ## Make every action cheap to run or skip
 
-Once the graph exists, the work is to run as little as possible and to run the rest as early as possible.
+An action's cache key hashes its command line, environment, toolchain, and input digests. For a workspace crate, the inputs are the files `rustc` reports reading, including files pulled in with `include_str!`, so editing a README next to a crate leaves its key unchanged. Each crate hashes the outputs of its dependencies rather than their inputs: if an edit rebuilds a dependency into identical bytes, its dependents stay cached. Keys omit the checkout path, so two clones of the same repository at different paths share cache entries.
 
-**Cache keys come from what an action reads.** An action's key combines its command line, its environment, the toolchain, and the digests of its inputs. For a workspace crate, the inputs are the files `rustc` reported reading, including anything pulled in with `include_str!`, so editing a README next to a crate doesn't rebuild it. A crate's key includes the digests of its dependencies' outputs, not their inputs, so when a change rebuilds a dependency into identical bytes, its dependents stay cached. Keys don't include the checkout path, so two clones of the same repository at different paths share results.
+When a build starts from a graph the cache has seen before, Struo batches action lookups and fetches outputs ahead of the actions that need them. It also skips downloading outputs whose downstream consumers are cached hits, avoiding transfers for intermediate crates the build won't touch.
 
-**Results come from the remote cache before they're needed.** When a build starts from a graph the cache has seen before, Struo looks up action results in batches and starts downloading outputs ahead of the actions that use them. It also defers downloading a cached result's outputs until something needs them, so a crate whose consumers are all cached too doesn't have to be downloaded at all.
+Deferred placeholders stay unresolved until a build asks for them. Running `struo build` settles the targets that libraries and binaries need and leaves test-only and example-only subgraphs untouched, so a plain build skips `dev-dependencies` archives.
 
-**Nothing is loaded ahead of time unless it's needed.** Placeholders stay unresolved until a build needs them. `struo build` settles the parts that libraries and binaries need, and leaves the parts that only tests and examples need for a test run. A plain build doesn't download archives that only `dev-dependencies` use.
+Downloads draw from Struo's memory budget instead of CPU slots, so network fetches don't queue behind compilers. A crate starts compiling as soon as its dependencies emit `.rmeta` metadata, matching Cargo's pipelining. Build scripts compile and run once their own build dependencies finish, without waiting on the crate's normal dependencies. All concurrent work stays inside a memory budget that defaults to two thirds of host memory.
 
-**Everything that can run in parallel does.** Downloads are admitted against the memory budget instead of CPU slots, so they don't wait behind compilers. A crate starts compiling as soon as its dependencies' metadata (`.rmeta`) is ready, the way Cargo pipelines compilation. Build scripts compile and run as soon as their own build dependencies are ready, without waiting for the crate's normal dependencies. All of it stays within a memory budget that defaults to two thirds of the machine's memory.
+## The numbers on Codex
 
-## The numbers
+[Codex](https://github.com/openai/codex) is a Rust workspace of about 180 packages that OpenAI builds with Bazel 9.3.3 and rules_rs 0.2.3. We benchmarked commit `6837a0f9` on a 16-core Linux machine with a 20 GB root disk, comparing Struo (built from `main`) against Codex's Bazel setup (with its disk cache disabled) and Cargo 1.99.1.
 
-### Codex, against the Bazel build it ships with
+We measured two binaries in the workspace: the root `codex` CLI binary (which links the TUI, app server, and core crates into a 1.4 to 1.5 GB debug binary) and `codex-execpolicy` (Codex's standalone command-policy CLI, a smaller binary that leaves out `codex-core`, `codex-tui`, and the V8 bindings). Cold times are single runs; warm times are the range over three runs per tool (five edits for Struo on `codex-execpolicy`).
 
-[Codex](https://github.com/openai/codex) is a Rust workspace of about 180 packages that its team builds with Bazel 9.3.3 and rules_rs 0.2.3. We built its `codex-execpolicy` binary at commit `6837a0f9` with Struo, with Codex's own Bazel setup (with its disk cache turned off, so every run starts from the state it says), and with Cargo 1.99.1, on one 16-core Linux machine. Struo was built from main with these changes, not a release. Cold and Bazel numbers are single runs; Struo's warm numbers are the range over three no-op builds and five edits, each of which recompiled the edited binary.
-
-| `codex-execpolicy` | Struo | Bazel + rules_rs | Cargo |
+| `codex` (root CLI binary) | Struo | Bazel + rules_rs | Cargo |
 | --- | ---: | ---: | ---: |
-| Cold, empty caches | **35.5 s** | 145.7 s | stopped after 5 min 21 s |
+| Cold, empty caches | **7 min 25 s** | >10 min 56 s (filled 20 GB disk) | stopped at 5 min 21 s |
+| Warm, nothing changed | **0.04 to 0.06 s** | 0.68 to 1.23 s | not measured |
+| Warm, one source file edited | **15.2 to 15.7 s** | 33.0 to 38.7 s | not measured |
+
+| `codex-execpolicy` (command-policy CLI) | Struo | Bazel + rules_rs | Cargo |
+| --- | ---: | ---: | ---: |
+| Cold, empty caches | **35.5 s** | 145.7 s | stopped at 5 min 21 s |
 | Warm, nothing changed | **0.04 s** | 2.49 s | not measured |
 | Warm, one source file edited | **0.79 to 0.88 s** | 0.96 s | not measured |
 
-**Cold builds.** Bazel ran 3,987 actions. Its time includes everything Codex's `MODULE.bazel` fetches, including toolchains that Struo and Cargo took from the machine, and we haven't broken it down, so don't read the whole gap as resolution. Cargo never started compiling: Codex patches `v8` to a Git repository, and Cargo clones a patched Git dependency with all its submodules before it compiles anything, even though `codex-execpolicy` doesn't use it. That repository has 22 submodules, about 3.6 GB of Chromium, V8, and ICU, and Cargo was still cloning when we stopped it. Struo resolves the same patch but only fetches what the requested binary reaches.
+From empty caches, Struo built the root `codex` binary in 7 min 25 s (444.6 s), running 3,555 actions (1,154 `rustc` invocations) across 4,628 targets and using 9.7 GB in `.struo` plus 3.1 GB in its cache directory. Bazel's cold build of `//codex-rs/cli:codex` (12,174 actions) passed 10 min 56 s (655.9 s) at 11,997 actions before filling the 20 GB root disk, because its external repositories and build outputs needed about 14 GB. Moving Bazel's external repositories and exec-configuration outputs onto tmpfs let it finish the remaining 177 actions (`codex-core`, `codex-tui`, and linking `codex`), adding another 7 minutes. On `codex-execpolicy`, both tools fit on disk: Struo finished in 35.5 s and Bazel in 145.7 s across 3,987 actions. Bazel's cold times include fetching the toolchains declared in `MODULE.bazel` that Struo and Cargo took from the host, so read the gap as end-to-end cold time rather than resolution alone. Cargo did not reach compilation on either target: Codex patches `v8` to a Git repository with 22 submodules (about 3.6 GB of Chromium, V8, and ICU), and Cargo clones all of it before compiling anything, even when the requested binary doesn't use it. Struo resolves the same patch and fetches only what the target reaches.
 
-**Warm builds with nothing changed.** Struo keeps a small process that watches the workspace, so it knows nothing changed and checks a receipt of the last build without reading the files again. With that watcher turned off, the same build takes 1.8 to 1.9 s. We didn't profile Bazel's 2.49 s, which may include restarting its server.
+When nothing changed, Struo's workspace watcher checks a receipt of the prior build and exits in 0.04 to 0.06 s on both targets (1.8 to 1.9 s on `codex-execpolicy` with the watcher disabled). Bazel took 0.68 to 1.23 s across three runs on `codex` and 2.49 s on `codex-execpolicy` (which may include a server restart).
 
-**Warm edits to one source file.** Both tools recompile only the edited binary, about 0.26 s of `rustc` on this machine. Bazel keeps its graph hot in a long-lived JVM server. Struo starts as a fresh CLI process on each build, reads the workspace watcher's change list, loads its stored settled graph directly when only source files changed, skips re-validating untouched manifests and graph structure, and checks cached dependency outcomes without copying their inherited input tables. That brings the full 1,910-target closure to 0.79 to 0.84 s when the environment matches the prior build (and 0.85 to 0.88 s when host tool probes re-run), beating Bazel's 0.96 s.
-
-### Where Cargo is still faster
-
-Two comparisons where Cargo stays ahead come from smaller workspaces. On cold builds with an empty cache, Struo ties Cargo's default settings on tracing and regex, but is 13% slower than Cargo run the way CI usually runs it, with `CARGO_INCREMENTAL=0` (see below). And on [our rust-analyzer benchmark](https://github.com/tuist/struo/tree/main/benchmarks/head-start/rust-analyzer), with incremental compilation turned on, an edit to the leaf crate took Struo 3.23 seconds against Cargo's 2.42, and an edit to a core crate took 10.69 seconds against 8.62. That benchmark ran on Struo 3.1.1 before the warm-edit fast path above, so it doesn't reflect these changes yet, and Struo still compiles each crate without rustc's local incremental cache so outputs stay shareable across machines.
-
-### tracing and regex, against Cargo and crate_universe
-
-We also built every library and binary of two smaller workspaces, [tracing](https://github.com/tokio-rs/tracing) and [regex](https://github.com/rust-lang/regex), with Cargo, Struo, and Bazel 9.3.3 using rules_rust 0.75.0's `crate_universe`. Everything ran on one 16-core Linux machine with rustc 1.100.1 and each project's dev profile. Times are medians of five rounds, with tool order rotating between rounds. The [benchmark directory](https://github.com/tuist/struo/tree/main/benchmarks/cargo-resolution) has the harness, the generated Bazel ports, every raw sample, and the caveats in more detail. Struo was built from `main` at [`0a9226d1`](https://github.com/tuist/struo/commit/0a9226d157c2ce6ff50ba7e1a830592705d90832).
-
-Neither project commits a `Cargo.lock`, so we generated one and gave every tool the same file. Bazel needs `BUILD` files, which we generated from what `cargo build --workspace` selects. These ports are ours, not the projects', and a Bazel setup tuned by someone who knows it well may do better.
-
-**With nothing cached, Struo is close to Cargo.** Each build starts with empty caches and downloads crates from crates.io, with toolchains already installed.
-
-| Cold build | tracing | regex |
-| --- | ---: | ---: |
-| Cargo | 7.00 s | 14.46 s |
-| Cargo, `CARGO_INCREMENTAL=0` | **5.90 s** | **12.76 s** |
-| Struo | 6.67 s | 14.47 s |
-| Bazel, resolving | 31.33 s | 22.47 s |
-| Bazel, committed `MODULE.bazel.lock` | 21.62 s | 20.78 s |
-
-Struo ties Cargo's default configuration and is 13% slower than Cargo without incremental compilation. The machine was noisy, so read these as ties within about a second: Cargo's own tracing builds ranged from 4.7 to 9.2 seconds. On regex, the first compile starts 0.3 seconds into the build, and 12 to 15 compiles start before the last archive arrives. That didn't change the wall time, because on this network every archive lands in under two seconds and compiling dominates.
-
-**On a fresh checkout with a shared cache, Struo restores in about a second.** One untimed build seeds each tool's shared cache from another checkout. Each timed build is a fresh clone at a different path with empty local state, reaching the cache through a proxy that adds a 2 ms round trip, like a CI runner in the cache's cloud region. Cargo has no shared cache, so it keeps the registry an earlier build downloaded, as a CI cache of `~/.cargo` would, and compiles everything.
-
-| Fresh checkout, warm shared cache | tracing | regex |
-| --- | ---: | ---: |
-| Cargo, warm `~/.cargo` | 4.90 s | 15.37 s |
-| Struo | **1.08 s** | **0.53 s** |
-| Bazel, committed `MODULE.bazel.lock` | 7.23 s | 5.51 s |
-| Bazel, plus every crate archive in its repository cache | 5.09 s | 5.40 s |
-
-Struo reads no registry index and downloads no crate archives in these builds; resolution and compiled crates all come from the shared cache. Bazel's time includes starting its server, as it would on a fresh CI runner. Struo isn't lighter on every axis: on tracing it downloaded 57 MB from the cache against Bazel's 40 MB. On regex it downloaded 94 MB against Bazel's 170 MB.
-
-**After a manifest edit, Struo reruns only what changed.** The same setup, after appending a comment to one member's `Cargo.toml`. Dependencies don't change, but every tool sees an edited manifest.
-
-| Manifest edit, warm shared cache | tracing | regex |
-| --- | ---: | ---: |
-| Cargo, warm `~/.cargo` | 3.74 s | 16.13 s |
-| Struo | **2.37 s** | **0.90 s** |
-| Bazel, committed `MODULE.bazel.lock` | 7.72 s | 6.47 s |
-
-Struo reran the resolution steps that read the edited manifest and restored the rest. Bazel reran its whole module extension, which spent 3.4 seconds rerunning Cargo for the tracing workspace; that overlaps with other work, so it adds less end to end.
+Editing one source file recompiles and links only the leaf binary. On `codex`, three edits to the CLI entry point (`cli/src/main.rs`) took Struo 15.2 to 15.7 s (about 10.2 s in `rustc` and linking the 1.5 GB binary, 1.6 s hashing it into the cache, 2.4 s checking 4,625 cached targets, and 0.2 s loading the stored settled graph; an earlier three-run pass where the CLI crate's two build scripts stayed cached took 13.9 to 14.6 s). Bazel took 33.0 to 38.7 s with its default disk-backed `linux-sandbox`, and 19.1 to 20.4 s when we moved Bazel's sandbox onto tmpfs in RAM; Codex's Bazel setup also links with `--gc-sections` and `--icf=safe`, which adds linker work on a 1.4 GB debug binary. On `codex-execpolicy`, where `rustc` takes about 0.26 s, Struo starts as a fresh CLI process, reads the watcher's change list, loads its stored graph without re-validating untouched manifests, and checks 1,910 cached targets in 0.79 to 0.88 s, beating Bazel's 0.96 s even though Bazel keeps its graph in a resident JVM.
 
 ## Try it, and break it
 
@@ -164,6 +125,6 @@ struo test
 
 Install Struo by following the [getting started guide](/docs/guide/getting-started), and read the [Rust guide](/docs/guide/graph/rust) for how the graph maps to Cargo's concepts and how to connect a remote cache.
 
-Cargo has a lot of surface, and we don't cover all of it yet. Some gaps we know about: custom profiles, `panic` and `lto` settings, `[replace]`, artifact dependencies, and doctests. The [limitations section](/docs/guide/graph/rust#limitations) keeps the current list.
+Cargo has a wide surface, and Struo does not cover all of it yet. Known gaps include custom profiles, `panic` and `lto` settings, `[replace]`, artifact dependencies, and doctests. The [limitations section](/docs/guide/graph/rust#limitations) tracks the current list.
 
-If your workspace fails to load or builds something different from what Cargo builds, run `struo query graph-repro`. It exports your manifests with every other file emptied, plus a drafted issue, so you can report the problem without sharing your source code. Open an issue on [GitHub](https://github.com/tuist/struo/issues) with it attached. Every one of those reports turns into a fixture, and we'd love to have yours.
+If your workspace fails to load or builds something different from Cargo, run `struo query graph-repro`. It exports your manifests with every other file emptied, plus a drafted issue, so you can report the problem without sharing source code. Open an issue on [GitHub](https://github.com/tuist/struo/issues) with it attached; we turn those reports into test fixtures so each fixed workspace stays working.
