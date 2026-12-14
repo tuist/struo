@@ -111,9 +111,9 @@ const SCHEDULES = {
       stats: {
         unused: "Skipped",
         firstCompile: "1 crate rebuilt",
-        resolution: "Reused, rechecked",
+        resolution: "Reused directly",
       },
-      summary: "After editing execpolicy/src/main.rs, Struo reuses the stored graph and recompiles only the leaf binary, but it checks the whole stored graph first, which is why this case is slower than Bazel today.",
+      summary: "After editing execpolicy/src/main.rs, the workspace watcher reports that only a source file changed. Struo loads the settled graph directly, checks only what the edit touches, and recompiles just the leaf binary.",
       spans: {
         libc:         [{ p: "cached", a: 0.04, b: 0.14 }],
         serde:        [{ p: "cached", a: 0.04, b: 0.14 }],

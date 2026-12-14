@@ -1,13 +1,13 @@
 %{
   title: "Building Cargo workspaces without Cargo",
-  description: "Struo reads your Cargo.toml and Cargo.lock as they are, resolves dependencies itself as part of the build graph, and caches every crate. Here is how it works, how it compares with Bazel's Rust rules on the Codex repository, and where it is still slower.",
+  description: "Struo reads your Cargo.toml and Cargo.lock as they are, resolves dependencies itself as part of the build graph, and caches every crate. Here is how it works, how it compares with Bazel's Rust rules on the Codex repository, and where Cargo is still faster.",
   authors: ["pedro"]
 }
 ---
 
 When we set out to build Struo, the plan was to bring remote caching and remote execution to the project definitions teams already have, across toolchains, without asking them to rewrite their build first. Rust was part of that plan from the start. More teams are moving to Rust to use compute resources more efficiently in production, and Rust builds are long enough that caching pays off quickly, so we put a lot of focus on making Struo work directly with Cargo workspaces.
 
-Run `struo build` next to your root `Cargo.toml` and Struo compiles every crate with `rustc`, caches each one separately, and shares those results through a remote cache with your teammates and CI. Once that worked, we asked how much further we could push it, and the answer kept leading to the same place: third-party dependencies. This post explains how Struo loads a Cargo workspace into a graph, how dependency resolution fits into that graph and how the Bazel ecosystem handles the same step, what we do to make execution fast, and what the numbers look like on [OpenAI's Codex](https://github.com/openai/codex), a large Rust workspace that already builds with Bazel. That includes the case where Struo is still slower.
+Run `struo build` next to your root `Cargo.toml` and Struo compiles every crate with `rustc`, caches each one separately, and shares those results through a remote cache with your teammates and CI. Once that worked, we asked how much further we could push it, and the answer kept leading to the same place: third-party dependencies. This post explains how Struo loads a Cargo workspace into a graph, how dependency resolution fits into that graph and how the Bazel ecosystem handles the same step, what we do to make execution fast, and what the numbers look like on [OpenAI's Codex](https://github.com/openai/codex), a large Rust workspace that already builds with Bazel. That includes the cases where Cargo is still faster.
 
 ## Load a graph, then execute it
 
@@ -100,19 +100,19 @@ Once the graph exists, the work is to run as little as possible and to run the r
 
 | `codex-execpolicy` | Struo | Bazel + rules_rs | Cargo |
 | --- | ---: | ---: | ---: |
-| Cold, empty caches | **37.8 s** | 145.7 s | stopped after 5 min 21 s |
+| Cold, empty caches | **35.5 s** | 145.7 s | stopped after 5 min 21 s |
 | Warm, nothing changed | **0.04 s** | 2.49 s | not measured |
-| Warm, one source file edited | 3.4 to 4.3 s | **0.96 s** | not measured |
+| Warm, one source file edited | **0.79 to 0.88 s** | 0.96 s | not measured |
 
 **Cold builds.** Bazel ran 3,987 actions. Its time includes everything Codex's `MODULE.bazel` fetches, including toolchains that Struo and Cargo took from the machine, and we haven't broken it down, so don't read the whole gap as resolution. Cargo never started compiling: Codex patches `v8` to a Git repository, and Cargo clones a patched Git dependency with all its submodules before it compiles anything, even though `codex-execpolicy` doesn't use it. That repository has 22 submodules, about 3.6 GB of Chromium, V8, and ICU, and Cargo was still cloning when we stopped it. Struo resolves the same patch but only fetches what the requested binary reaches.
 
-**Warm builds with nothing changed.** Struo keeps a small process that watches the workspace, so it knows nothing changed and checks a receipt of the last build without reading the files again. With that watcher turned off, the same build takes 2.5 s, about what Bazel takes. We didn't profile Bazel's 2.49 s, which may include restarting its server.
+**Warm builds with nothing changed.** Struo keeps a small process that watches the workspace, so it knows nothing changed and checks a receipt of the last build without reading the files again. With that watcher turned off, the same build takes 1.8 to 1.9 s. We didn't profile Bazel's 2.49 s, which may include restarting its server.
 
-### Where Struo is still slower
+**Warm edits to one source file.** Both tools recompile only the edited binary, about 0.26 s of `rustc` on this machine. Bazel keeps its graph hot in a long-lived JVM server. Struo starts as a fresh CLI process on each build, reads the workspace watcher's change list, loads its stored settled graph directly when only source files changed, skips re-validating untouched manifests and graph structure, and checks cached dependency outcomes without copying their inherited input tables. That brings the full 1,910-target closure to 0.79 to 0.84 s when the environment matches the prior build (and 0.85 to 0.88 s when host tool probes re-run), beating Bazel's 0.96 s.
 
-**On Codex, a warm edit to one source file takes Struo 3.4 to 4.3 seconds, against Bazel's 0.96.** Both recompile only the edited binary, under a second of `rustc`. Struo spends the rest on the graph: it reuses the graph it settled in the last build, but before it trusts it, it recomputes the graph's key and checks every one of the 5,143 targets and the host facts they were derived from, which takes about 2.5 seconds on a graph this size. Bazel's server keeps its graph in memory and only rechecks what changed. We're working on the same: when the watcher reports that only source files changed, Struo should reuse the stored graph without checking it again. That depends on the watcher noticing every change, including a workspace that was deleted and recreated, which it doesn't do yet, so we're fixing that first.
+### Where Cargo is still faster
 
-Two more comparisons Struo loses come from smaller workspaces. On cold builds with an empty cache, Struo is 13% slower than Cargo run the way CI usually runs it, without incremental compilation (see below). And on [our rust-analyzer benchmark](https://github.com/tuist/struo/tree/main/benchmarks/head-start/rust-analyzer), with incremental compilation turned on, an edit to the leaf crate takes Struo 3.23 seconds against Cargo's 2.42, and an edit to a core crate 10.69 seconds against 8.62. That benchmark used Struo 3.1.1, before this work, which doesn't touch that path.
+Two comparisons where Cargo stays ahead come from smaller workspaces. On cold builds with an empty cache, Struo ties Cargo's default settings on tracing and regex, but is 13% slower than Cargo run the way CI usually runs it, with `CARGO_INCREMENTAL=0` (see below). And on [our rust-analyzer benchmark](https://github.com/tuist/struo/tree/main/benchmarks/head-start/rust-analyzer), with incremental compilation turned on, an edit to the leaf crate took Struo 3.23 seconds against Cargo's 2.42, and an edit to a core crate took 10.69 seconds against 8.62. That benchmark ran on Struo 3.1.1 before the warm-edit fast path above, so it doesn't reflect these changes yet, and Struo still compiles each crate without rustc's local incremental cache so outputs stay shareable across machines.
 
 ### tracing and regex, against Cargo and crate_universe
 
