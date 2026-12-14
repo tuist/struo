@@ -27,9 +27,12 @@ pub use projects::{ProjectCreateError, RemoteProject, TuistProjects};
 const PROVIDER_NAME: &str = "tuist";
 const ENDPOINTS_PATH: &str = "api/cache/endpoints";
 
+/// Static request headers, plus a workload identity credential when configured.
+pub type ReapiCredentials = (Vec<(String, String)>, Option<crate::OidcCredential>);
+
 /// How to reach a generic Remote Execution API service, such as a Bazel
 /// remote cache or remote execution fleet, without Tuist's discovery or login.
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 pub struct ReapiConfig {
     /// gRPC endpoint, such as `grpcs://remote.example.com`.
     pub url: String,
@@ -37,6 +40,9 @@ pub struct ReapiConfig {
     pub instance_name: String,
     /// gRPC metadata sent with every request, such as `authorization`.
     pub headers: Vec<(String, String)>,
+    /// Workload identity credential sent as `authorization: Bearer`, minted
+    /// again before it expires.
+    pub bearer: Option<crate::OidcCredential>,
     /// Absolute directory workers materialize each input root at, when the
     /// service fixes one. Without it, paths resolve relative to the input root.
     pub execution_root: Option<String>,
@@ -51,52 +57,54 @@ pub struct ReapiConfig {
 }
 
 impl ReapiConfig {
-    /// Request headers read from the environment: `token_env` becomes an
-    /// `authorization: Bearer` header, `username_env` and `password_env` an
-    /// `authorization: Basic` one, and each `headers_env` entry maps a header
-    /// name to the variable holding its value. A named variable that is unset
-    /// or empty fails instead of sending an anonymous request.
-    pub fn headers_from_env<'a>(
-        token_env: Option<&str>,
-        username_env: Option<&str>,
-        password_env: Option<&str>,
+    /// Resolve `auth` and `headers_env` into static request headers and an
+    /// optional `OpenID Connect` credential. A named variable that is unset or
+    /// empty fails instead of sending an anonymous request.
+    pub fn credentials_from_env<'a>(
+        url: &str,
+        auth: Option<crate::RemoteAuth<'_>>,
         headers_env: impl IntoIterator<Item = (&'a String, &'a String)>,
-    ) -> Result<Vec<(String, String)>> {
-        Self::headers_from_lookup(
-            token_env,
-            username_env,
-            password_env,
-            headers_env,
-            env_token,
-        )
+    ) -> Result<ReapiCredentials> {
+        Self::credentials_from_lookup(url, auth, headers_env, env_token)
     }
 
-    fn headers_from_lookup<'a>(
-        token_env: Option<&str>,
-        username_env: Option<&str>,
-        password_env: Option<&str>,
+    fn credentials_from_lookup<'a>(
+        url: &str,
+        auth: Option<crate::RemoteAuth<'_>>,
         headers_env: impl IntoIterator<Item = (&'a String, &'a String)>,
         lookup: impl Fn(&str) -> Option<String>,
-    ) -> Result<Vec<(String, String)>> {
+    ) -> Result<ReapiCredentials> {
         let invalid = |message: String| Error::InvalidConfig {
             provider: "reapi",
             message,
         };
         let read = |name: &str| {
-            lookup(name).ok_or_else(|| invalid(format!("environment variable `{name}` is not set")))
-        };
-        let mut headers = Vec::new();
-        match (token_env, username_env, password_env) {
-            (None, None, None) => {}
-            (Some(token), None, None) => {
-                headers.push((
-                    "authorization".to_string(),
-                    format!("Bearer {}", read(token)?),
+            let trimmed = name.trim();
+            if trimmed.is_empty() {
+                return Err(invalid(
+                    "credential environment variable name must not be empty".into(),
                 ));
             }
-            (None, Some(username), Some(password)) => {
+            lookup(trimmed)
+                .ok_or_else(|| invalid(format!("environment variable `{trimmed}` is not set")))
+        };
+        let mut headers = Vec::new();
+        let mut bearer = None;
+        let has_auth = auth.is_some();
+        match auth {
+            None => {}
+            Some(crate::RemoteAuth::Bearer { token_env }) => {
+                headers.push((
+                    "authorization".to_string(),
+                    format!("Bearer {}", read(token_env)?),
+                ));
+            }
+            Some(crate::RemoteAuth::Basic {
+                username_env,
+                password_env,
+            }) => {
                 use base64::Engine as _;
-                let pair = format!("{}:{}", read(username)?, read(password)?);
+                let pair = format!("{}:{}", read(username_env)?, read(password_env)?);
                 headers.push((
                     "authorization".to_string(),
                     format!(
@@ -105,27 +113,19 @@ impl ReapiConfig {
                     ),
                 ));
             }
-            (Some(_), _, _) => {
-                return Err(invalid(
-                    "set `token_env` or `username_env` and `password_env`, not both".into(),
-                ))
-            }
-            _ => {
-                return Err(invalid(
-                    "`username_env` and `password_env` must be set together".into(),
-                ))
+            Some(crate::RemoteAuth::Oidc(settings)) => {
+                bearer = Some(crate::OidcCredential::new(url, settings, "reapi")?);
             }
         }
         for (header, variable) in headers_env {
-            if !headers.is_empty() && header.eq_ignore_ascii_case("authorization") {
+            if has_auth && header.eq_ignore_ascii_case("authorization") {
                 return Err(invalid(
-                    "`headers_env` sets `authorization`, which the credential fields already send"
-                        .into(),
+                    "`headers_env` sets `authorization`, which `auth` already sends".into(),
                 ));
             }
             headers.push((header.clone(), read(variable)?));
         }
-        Ok(headers)
+        Ok((headers, bearer))
     }
 }
 
@@ -143,6 +143,7 @@ impl std::fmt::Debug for ReapiConfig {
                     .map(|(name, _)| name)
                     .collect::<Vec<_>>(),
             )
+            .field("bearer", &self.bearer)
             .field("execution_root", &self.execution_root)
             .field("max_concurrency", &self.max_concurrency)
             .field("provider_name", &self.provider_name)
@@ -202,32 +203,42 @@ async fn remote_status_message(response: reqwest::Response) -> String {
 
 #[cfg(test)]
 mod reapi_header_tests {
-    use super::ReapiConfig;
+    use super::{ReapiConfig, ReapiCredentials};
+    use crate::{OidcSettings, RemoteAuth};
     use std::collections::BTreeMap;
 
-    fn headers(
-        token: Option<&str>,
-        username: Option<&str>,
-        password: Option<&str>,
+    fn credentials(
+        auth: Option<RemoteAuth<'_>>,
         extra: &[(&str, &str)],
-    ) -> crate::Result<Vec<(String, String)>> {
+    ) -> crate::Result<ReapiCredentials> {
         let extra: BTreeMap<String, String> = extra
             .iter()
             .map(|(header, variable)| ((*header).to_string(), (*variable).to_string()))
             .collect();
-        ReapiConfig::headers_from_lookup(token, username, password, &extra, |name| match name {
-            "USER" => Some("Aladdin".into()),
-            "PASS" => Some("open sesame".into()),
-            "TOKEN" => Some("t".into()),
-            "KEY" => Some("k".into()),
-            _ => None,
+        ReapiConfig::credentials_from_lookup("grpcs://remote.example.com", auth, &extra, |name| {
+            match name {
+                "USER" => Some("Aladdin".into()),
+                "PASS" => Some("open sesame".into()),
+                "TOKEN" => Some("t".into()),
+                "KEY" => Some("k".into()),
+                _ => None,
+            }
         })
     }
 
     #[test]
     fn basic_credentials_become_one_authorization_header() {
+        let (headers, bearer) = credentials(
+            Some(RemoteAuth::Basic {
+                username_env: "USER",
+                password_env: "PASS",
+            }),
+            &[("x-api-key", "KEY")],
+        )
+        .unwrap();
+        assert!(bearer.is_none());
         assert_eq!(
-            headers(None, Some("USER"), Some("PASS"), &[("x-api-key", "KEY")]).unwrap(),
+            headers,
             vec![
                 (
                     "authorization".to_string(),
@@ -239,22 +250,47 @@ mod reapi_header_tests {
     }
 
     #[test]
-    fn conflicting_or_partial_credentials_are_rejected() {
-        for (token, username, password, extra) in [
-            (Some("TOKEN"), Some("USER"), Some("PASS"), &[][..]),
-            (None, Some("USER"), None, &[][..]),
-            (None, None, Some("PASS"), &[][..]),
+    fn oidc_credentials_pair_with_extra_headers_but_not_authorization() {
+        let (headers, bearer) = credentials(
+            Some(RemoteAuth::Oidc(OidcSettings::default())),
+            &[("x-api-key", "KEY")],
+        )
+        .unwrap();
+        assert!(bearer.is_some());
+        assert_eq!(headers, vec![("x-api-key".to_string(), "k".to_string())]);
+        assert!(credentials(
+            Some(RemoteAuth::Oidc(OidcSettings::default())),
+            &[("Authorization", "KEY")],
+        )
+        .is_err());
+    }
+
+    #[test]
+    fn conflicting_or_unset_credentials_are_rejected() {
+        for (auth, extra) in [
             (
-                None,
-                Some("USER"),
-                Some("PASS"),
+                Some(RemoteAuth::Basic {
+                    username_env: "USER",
+                    password_env: "PASS",
+                }),
                 &[("Authorization", "KEY")][..],
             ),
-            (None, Some("USER"), Some("UNSET"), &[][..]),
+            (
+                Some(RemoteAuth::Bearer { token_env: "TOKEN" }),
+                &[("authorization", "KEY")][..],
+            ),
+            (
+                Some(RemoteAuth::Basic {
+                    username_env: "USER",
+                    password_env: "UNSET",
+                }),
+                &[][..],
+            ),
+            (Some(RemoteAuth::Bearer { token_env: "  " }), &[][..]),
         ] {
             assert!(
-                headers(token, username, password, extra).is_err(),
-                "{token:?} {username:?} {password:?} {extra:?}"
+                credentials(auth.clone(), extra).is_err(),
+                "{auth:?} {extra:?}"
             );
         }
     }

@@ -66,7 +66,7 @@ tokio-util = { version = "0.7", features = ["io"] }
 tonic = { version = "0.14", features = ["tls-native-roots", "tls-ring"] }
 tree-sitter = "0.27.0"
 tree-sitter-cypher = "0.2.6"
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "multipart", "query", "rustls", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["blocking", "form", "json", "multipart", "query", "rustls", "stream"] }
 same-file = "1"
 rusqlite = "=0.32.1"
 sea-orm = { version = "1.1.20", default-features = false, features = ["macros", "runtime-tokio-rustls", "sqlx-sqlite"] }

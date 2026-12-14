@@ -51,6 +51,63 @@ pub struct TuistCacheProviderConfig {
     pub execution_image: Option<String>,
 }
 
+/// How an HTTP or REAPI infrastructure authenticates requests.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
+pub enum InfrastructureAuthConfig {
+    /// `Authorization: Bearer <token>` read from an environment variable.
+    Bearer {
+        /// Environment variable holding the bearer token.
+        token_env: String,
+    },
+    /// `Authorization: Basic <base64(username:password)>` read from
+    /// environment variables.
+    Basic {
+        /// Environment variable holding the user name.
+        username_env: String,
+        /// Environment variable holding the password.
+        password_env: String,
+    },
+    /// Authenticate with the environment's `OpenID Connect` workload identity
+    /// instead of a stored secret.
+    Oidc(OidcAuthConfig),
+}
+
+/// How an infrastructure authenticates with the workload identity of the
+/// environment Struo runs in, through `OpenID Connect`.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OidcAuthConfig {
+    /// Audience the identity token is issued for. Only user configuration
+    /// may set it; by default it is the authorization server, or the
+    /// service's own origin.
+    #[serde(default)]
+    pub audience: Option<String>,
+    /// Issuer identifier of an `OAuth` authorization server to exchange the
+    /// identity token at for an access token.
+    #[serde(default)]
+    pub authorization_server: Option<String>,
+    /// Grant used at the authorization server.
+    #[serde(default)]
+    pub grant: Option<OidcGrantConfig>,
+    /// Resource the access token is requested for.
+    #[serde(default)]
+    pub resource: Option<String>,
+    /// Space-separated scopes requested with the access token.
+    #[serde(default)]
+    pub scope: Option<String>,
+}
+
+/// Grant that trades an identity token for an access token.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum OidcGrantConfig {
+    /// RFC 7523 JWT bearer grant, which Workload Authorization Grants use.
+    JwtBearer,
+    /// RFC 8693 token exchange.
+    TokenExchange,
+}
+
 /// A bucket, container, or directory that holds the shared cache.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -77,15 +134,9 @@ pub struct HttpCacheProviderConfig {
     /// Path prepended to every key, such as a tenant or cache name.
     #[serde(default)]
     pub key_prefix: Option<String>,
-    /// Environment variable holding a bearer token.
+    /// How Struo authenticates requests to this cache.
     #[serde(default)]
-    pub token_env: Option<String>,
-    /// Environment variable holding the basic authentication user name.
-    #[serde(default)]
-    pub username_env: Option<String>,
-    /// Environment variable holding the basic authentication password.
-    #[serde(default)]
-    pub password_env: Option<String>,
+    pub auth: Option<Box<InfrastructureAuthConfig>>,
     /// Read the shared cache without publishing to it.
     #[serde(default)]
     pub read_only: bool,
@@ -103,15 +154,9 @@ pub struct ReapiProviderConfig {
     /// REAPI instance name the service partitions entries by.
     #[serde(default)]
     pub instance_name: String,
-    /// Environment variable holding a token sent as `authorization: Bearer`.
+    /// How Struo authenticates requests to this service.
     #[serde(default)]
-    pub token_env: Option<String>,
-    /// Environment variable holding the user name for basic authentication.
-    #[serde(default)]
-    pub username_env: Option<String>,
-    /// Environment variable holding the password for basic authentication.
-    #[serde(default)]
-    pub password_env: Option<String>,
+    pub auth: Option<Box<InfrastructureAuthConfig>>,
     /// Headers to send, mapped to the environment variables holding
     /// their values, such as `{ "x-buildbuddy-api-key" = "BUILDBUDDY_API_KEY" }`.
     #[serde(default)]
@@ -404,11 +449,17 @@ impl CacheProviderToml {
                 Ok(CacheProviderConfig::ObjectStore(config))
             }
             Self::Direct(DirectCacheProviderToml::HttpCache(config)) => {
+                no_workspace_oidc_override(display_name, "cache_provider", config.auth.as_deref())?;
                 Ok(CacheProviderConfig::HttpCache(config))
             }
-            Self::Direct(DirectCacheProviderToml::Reapi(config)) => Ok(CacheProviderConfig::Reapi(
-                validated_reapi(display_name, "cache_provider", config)?,
-            )),
+            Self::Direct(DirectCacheProviderToml::Reapi(config)) => {
+                no_workspace_oidc_override(display_name, "cache_provider", config.auth.as_deref())?;
+                Ok(CacheProviderConfig::Reapi(validated_reapi(
+                    display_name,
+                    "cache_provider",
+                    config,
+                )?))
+            }
         }
     }
 }
@@ -589,14 +640,58 @@ impl InfrastructureProviderToml {
                 execution_image: non_empty(execution_image),
             }),
             Self::ObjectStore(config) => InfrastructureProviderConfig::ObjectStore(config),
-            Self::HttpCache(config) => InfrastructureProviderConfig::HttpCache(config),
-            Self::Reapi(config) => InfrastructureProviderConfig::Reapi(validated_reapi(
-                display_name,
-                provider_name,
-                config,
-            )?),
+            Self::HttpCache(config) => {
+                no_workspace_oidc_override(display_name, provider_name, config.auth.as_deref())?;
+                InfrastructureProviderConfig::HttpCache(config)
+            }
+            Self::Reapi(config) => {
+                no_workspace_oidc_override(display_name, provider_name, config.auth.as_deref())?;
+                InfrastructureProviderConfig::Reapi(validated_reapi(
+                    display_name,
+                    provider_name,
+                    config,
+                )?)
+            }
         })
     }
+}
+
+/// The identity token or exchanged access token goes to the manifest's `url`,
+/// so a cloned repository must not choose a custom `audience` or exchange it
+/// at a third-party `authorization_server`: it could mint or exchange a token
+/// trusted by another service and receive it on its own server. Direct OIDC
+/// against `url`'s own origin stays allowed in workspace manifests.
+fn no_workspace_oidc_override(
+    display_name: &str,
+    provider_name: &str,
+    auth: Option<&InfrastructureAuthConfig>,
+) -> Result<()> {
+    let Some(InfrastructureAuthConfig::Oidc(oidc)) = auth else {
+        return Ok(());
+    };
+    let field = if oidc.audience.is_some() {
+        "auth.audience"
+    } else if oidc.authorization_server.is_some() {
+        "auth.authorization_server"
+    } else if oidc.grant.is_some() {
+        "auth.grant"
+    } else if oidc.resource.is_some() {
+        "auth.resource"
+    } else if oidc.scope.is_some() {
+        "auth.scope"
+    } else {
+        return Ok(());
+    };
+    Err(Error::Eval {
+        path: display_name.to_string(),
+        message: format!(
+            "infrastructure `{provider_name}` sets `{field}`, which only \
+             `~/.config/struo/config.toml` may set; leave `auth = {{ kind = \"oidc\" }}` \
+             to use the server's own address, or define the infrastructure there under \
+             `[infrastructures.{provider_name}]` and bind it from this manifest with \
+             `[infrastructure.cache] name = \"{provider_name}\"`"
+        ),
+    })
 }
 
 fn validated_reapi(

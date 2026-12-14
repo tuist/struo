@@ -146,8 +146,8 @@ entry or `cas/` object is a miss.
 
 Uploads write the `cas/` object first and the `ac/` entry last, so a reader
 never sees an entry whose value is not yet stored. Status handling matches the
-Struo layout, and credentials come from the provider's `token_env`,
-`username_env` and `password_env`, and `headers_env`. Batched availability and zstd downloads are not used, and Struo
+Struo layout, and credentials come from the provider's `auth` table (`bearer`,
+`basic`, or `oidc`) and `headers_env`. Batched availability and zstd downloads are not used, and Struo
 does not send Bazel's own action keys, so its entries never answer Bazel
 builds.
 
@@ -223,8 +223,13 @@ transport.
 
 A `kind = "reapi"` service has no discovery: Struo connects to its configured
 `url`, sends its configured `instance_name` (empty by default), and attaches
-the headers its credential fields and `headers_env` name to every call. Basic
+the headers its `auth` table and `headers_env` produce to every call. Basic
 credentials travel as `authorization: Basic <base64 of user:password>`.
+With `auth.kind = "oidc"`, the call carries `authorization: Bearer` with
+either an OpenID Connect identity token for the service's address or an access
+token from the configured authorization server. Struo mints a new one before
+it expires, and after the service answers `UNAUTHENTICATED` or
+`PERMISSION_DENIED` during remote execution, or `401` over HTTP.
 
 For Tuist, the control plane receives:
 

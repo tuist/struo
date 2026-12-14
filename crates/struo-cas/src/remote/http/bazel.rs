@@ -360,6 +360,7 @@ mod tests {
             url: format!("http://{address}/cache"),
             instance_name: instance_name.into(),
             headers: vec![("x-api-key".into(), "k3y".into())],
+            bearer: None,
             execution_root: None,
             max_concurrency: 1,
             provider_name: "bazel".into(),

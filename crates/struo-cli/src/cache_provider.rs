@@ -202,10 +202,9 @@ fn build_provider(xdg: &Xdg, config: ResolvedCacheProviderConfig) -> Result<Cach
                 )
             };
             let service = config.service;
-            let headers = struo_cas::ReapiConfig::headers_from_env(
-                service.token_env.as_deref(),
-                service.username_env.as_deref(),
-                service.password_env.as_deref(),
+            let (headers, bearer) = struo_cas::ReapiConfig::credentials_from_env(
+                &service.url,
+                remote_auth(service.auth.as_deref()),
                 &service.headers_env,
             )
             .with_context(context)?;
@@ -216,6 +215,7 @@ fn build_provider(xdg: &Xdg, config: ResolvedCacheProviderConfig) -> Result<Cach
                     url: service.url,
                     instance_name: service.instance_name,
                     headers,
+                    bearer,
                     execution_root: service.execution_root,
                     max_concurrency: service.max_concurrency.unwrap_or(DEFAULT_REAPI_CONCURRENCY),
                     provider_name: config.provider_name.clone(),
@@ -266,16 +266,43 @@ fn build_provider(xdg: &Xdg, config: ResolvedCacheProviderConfig) -> Result<Cach
 fn http_cache_remote(
     config: &struo_frontend::HttpCacheProviderConfig,
 ) -> struo_cas::Result<std::sync::Arc<dyn struo_cas::RemoteStore>> {
-    let auth = struo_cas::HttpCacheAuth::from_env(
-        config.token_env.as_deref(),
-        config.username_env.as_deref(),
-        config.password_env.as_deref(),
-    )?;
-    Ok(std::sync::Arc::new(struo_cas::HttpCacheRemote::new(
+    let http = struo_cas::HttpCacheRemote::from_auth(
         &config.url,
         config.key_prefix.as_deref(),
-        auth,
-    )?))
+        remote_auth(config.auth.as_deref()),
+    )?;
+    Ok(std::sync::Arc::new(http))
+}
+
+fn remote_auth(
+    config: Option<&struo_frontend::InfrastructureAuthConfig>,
+) -> Option<struo_cas::RemoteAuth<'_>> {
+    config.map(|config| match config {
+        struo_frontend::InfrastructureAuthConfig::Bearer { token_env } => {
+            struo_cas::RemoteAuth::Bearer { token_env }
+        }
+        struo_frontend::InfrastructureAuthConfig::Basic {
+            username_env,
+            password_env,
+        } => struo_cas::RemoteAuth::Basic {
+            username_env,
+            password_env,
+        },
+        struo_frontend::InfrastructureAuthConfig::Oidc(oidc) => {
+            struo_cas::RemoteAuth::Oidc(struo_cas::OidcSettings {
+                audience: oidc.audience.clone(),
+                authorization_server: oidc.authorization_server.clone(),
+                grant: oidc.grant.map(|grant| match grant {
+                    struo_frontend::OidcGrantConfig::JwtBearer => struo_cas::OidcGrant::JwtBearer,
+                    struo_frontend::OidcGrantConfig::TokenExchange => {
+                        struo_cas::OidcGrant::TokenExchange
+                    }
+                }),
+                resource: oidc.resource.clone(),
+                scope: oidc.scope.clone(),
+            })
+        }
+    })
 }
 
 fn take_named_user_provider(config: &mut UserConfig, name: &str) -> Option<UserCacheProvider> {

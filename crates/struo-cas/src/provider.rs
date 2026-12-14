@@ -95,7 +95,10 @@ impl CacheProvider {
             } else {
                 crate::HttpCacheAuth::Headers(config.headers)
             };
-            let http = crate::HttpCacheRemote::new(url, None, auth)?;
+            let mut http = crate::HttpCacheRemote::new(url, None, auth)?;
+            if let Some(bearer) = config.bearer {
+                http = http.with_oidc(bearer)?;
+            }
             return Ok(Self::remote(
                 local_root,
                 std::sync::Arc::new(crate::BazelHttpRemote::new(http)),

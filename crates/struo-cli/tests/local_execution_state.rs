@@ -240,7 +240,7 @@ max_size = "8MiB"
 [infrastructures.shared]
 kind = "http_cache"
 url = "http://{address}"
-token_env = "CACHE_TOKEN"
+auth = {{ kind = "bearer", token_env = "CACHE_TOKEN" }}
 [infrastructure.cache]
 provider = "shared"
 [[target]]

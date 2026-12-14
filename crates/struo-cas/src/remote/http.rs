@@ -19,7 +19,7 @@ use reqwest::{Method, StatusCode, Url};
 use tokio::io::BufReader;
 use tokio_util::io::{ReaderStream, StreamReader};
 
-use super::{RemoteBody, RemoteStore};
+use super::{OidcCredential, RemoteAuth, RemoteBody, RemoteStore};
 use crate::{Error, ErrorKind, Result};
 
 mod bazel;
@@ -52,41 +52,46 @@ pub enum HttpCacheAuth {
 }
 
 impl HttpCacheAuth {
-    /// Read credentials from the environment variables a configuration names,
-    /// so tokens never live in a manifest. Naming a variable that is unset or
+    /// Resolve static credentials from `auth`, returning any `OpenID Connect`
+    /// credential separately. Naming an environment variable that is unset or
     /// empty is a configuration error rather than an anonymous request.
-    pub fn from_env(
-        token_env: Option<&str>,
-        username_env: Option<&str>,
-        password_env: Option<&str>,
-    ) -> Result<Self> {
-        Self::from_lookup(token_env, username_env, password_env, |name| {
-            std::env::var(name).ok()
-        })
-    }
-
-    fn from_lookup(
-        token_env: Option<&str>,
-        username_env: Option<&str>,
-        password_env: Option<&str>,
+    fn resolve(
+        url: &str,
+        auth: Option<RemoteAuth<'_>>,
         lookup: impl Fn(&str) -> Option<String>,
-    ) -> Result<Self> {
+    ) -> Result<(Self, Option<OidcCredential>)> {
         let read = |name: &str| {
-            lookup(name)
+            let trimmed = name.trim();
+            if trimmed.is_empty() {
+                return Err(misconfigured(
+                    "credential environment variable name must not be empty",
+                ));
+            }
+            lookup(trimmed)
                 .map(|value| value.trim().to_string())
                 .filter(|value| !value.is_empty())
-                .ok_or_else(|| misconfigured(format!("environment variable `{name}` is not set")))
+                .ok_or_else(|| {
+                    misconfigured(format!("environment variable `{trimmed}` is not set"))
+                })
         };
-        match (token_env, username_env, password_env) {
-            (None, None, None) => Ok(Self::None),
-            (Some(token), None, None) => Ok(Self::Bearer(read(token)?)),
-            (None, Some(username), Some(password)) => Ok(Self::Basic {
-                username: read(username)?,
-                password: read(password)?,
-            }),
-            _ => Err(misconfigured(
-                "set either `token_env`, or both `username_env` and `password_env`",
+        match auth {
+            None => Ok((Self::None, None)),
+            Some(RemoteAuth::Bearer { token_env }) => Ok((Self::Bearer(read(token_env)?), None)),
+            Some(RemoteAuth::Basic {
+                username_env,
+                password_env,
+            }) => Ok((
+                Self::Basic {
+                    username: read(username_env)?,
+                    password: read(password_env)?,
+                },
+                None,
             )),
+            Some(RemoteAuth::Oidc(settings)) => {
+                let normalized = base_url(url, true)?;
+                let credential = OidcCredential::new(normalized.as_str(), settings, PROVIDER)?;
+                Ok((Self::None, Some(credential)))
+            }
         }
     }
 }
@@ -115,6 +120,7 @@ pub struct HttpCacheRemote {
     base: Url,
     key_prefix: String,
     auth: HttpCacheAuth,
+    oidc: Option<OidcCredential>,
     head_many_supported: Arc<AtomicBool>,
 }
 
@@ -170,8 +176,47 @@ impl HttpCacheRemote {
             base,
             key_prefix: key_prefix.to_string(),
             auth,
+            oidc: None,
             head_many_supported: Arc::new(AtomicBool::new(false)),
         })
+    }
+
+    /// Address a cache at `url`, resolving credentials from the environment
+    /// or `OpenID Connect`. Credentials are only sent over HTTPS, or plain
+    /// HTTP to a loopback host.
+    pub fn from_auth(
+        url: &str,
+        key_prefix: Option<&str>,
+        auth: Option<RemoteAuth<'_>>,
+    ) -> Result<Self> {
+        let base = base_url(url, auth.is_some())?;
+        let (static_auth, oidc) =
+            HttpCacheAuth::resolve(base.as_str(), auth, |name| std::env::var(name).ok())?;
+        let mut remote = Self::new(base.as_str(), key_prefix, static_auth)?;
+        if let Some(credential) = oidc {
+            remote = remote.with_oidc(credential)?;
+        }
+        Ok(remote)
+    }
+
+    /// Authenticate every request with the environment's workload identity,
+    /// in place of an `authorization` from static credentials.
+    pub fn with_oidc(mut self, credential: OidcCredential) -> Result<Self> {
+        let static_authorization = match &self.auth {
+            HttpCacheAuth::None => false,
+            HttpCacheAuth::Headers(headers) => headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("authorization")),
+            HttpCacheAuth::Bearer(_) | HttpCacheAuth::Basic { .. } => true,
+        };
+        if static_authorization {
+            return Err(misconfigured(
+                "`auth` with `kind = \"oidc\"` cannot be combined with another `authorization` credential",
+            ));
+        }
+        self.base = base_url(self.base.as_str(), true)?;
+        self.oidc = Some(credential);
+        Ok(self)
     }
 
     fn url(&self, key: &str) -> Result<Url> {
@@ -236,6 +281,18 @@ impl HttpCacheRemote {
         operation: &'static str,
         request: reqwest::RequestBuilder,
     ) -> Result<reqwest::Response> {
+        let (request, bearer) = match &self.oidc {
+            None => (request, None),
+            Some(oidc) => {
+                let token = oidc.token().await?;
+                let mut value =
+                    HeaderValue::from_str(&format!("Bearer {token}")).map_err(|_| {
+                        misconfigured("the workload identity token is not a header value")
+                    })?;
+                value.set_sensitive(true);
+                (request.header(AUTHORIZATION, value), Some(token))
+            }
+        };
         let response = request.send().await.map_err(|error| {
             Error::remote(
                 PROVIDER,
@@ -246,6 +303,11 @@ impl HttpCacheRemote {
                 error.without_url().to_string(),
             )
         })?;
+        if response.status() == StatusCode::UNAUTHORIZED {
+            if let (Some(oidc), Some(token)) = (&self.oidc, bearer.as_deref()) {
+                oidc.invalidate(Some(token)).await;
+            }
+        }
         if response
             .headers()
             .get("x-struo-head-many")
@@ -325,10 +387,27 @@ impl RemoteStore for HttpCacheRemote {
     }
 
     async fn http_connection(&self) -> Result<Option<HttpCacheConnection>> {
+        // A worker receives the current access token, not the credential.
+        let auth = match &self.oidc {
+            Some(oidc) => {
+                let token = oidc.token().await?;
+                match &self.auth {
+                    HttpCacheAuth::Headers(headers) => HttpCacheAuth::Headers(
+                        headers
+                            .iter()
+                            .cloned()
+                            .chain([("authorization".into(), format!("Bearer {token}"))])
+                            .collect(),
+                    ),
+                    _ => HttpCacheAuth::Bearer(token),
+                }
+            }
+            None => self.auth.clone(),
+        };
         Ok(Some(HttpCacheConnection {
             url: self.base.to_string(),
             key_prefix: self.key_prefix.clone(),
-            auth: self.auth.clone(),
+            auth,
         }))
     }
 
@@ -983,26 +1062,101 @@ mod tests {
             "EMPTY" => Some("  ".to_string()),
             _ => None,
         };
+        let url = "https://cache.example.com";
         assert!(matches!(
-            HttpCacheAuth::from_lookup(Some("TOKEN"), None, None, lookup).unwrap(),
-            HttpCacheAuth::Bearer(token) if token == "t"
+            HttpCacheAuth::resolve(url, Some(RemoteAuth::Bearer { token_env: "TOKEN" }), lookup)
+                .unwrap(),
+            (HttpCacheAuth::Bearer(token), None) if token == "t"
         ));
         assert!(matches!(
-            HttpCacheAuth::from_lookup(None, Some("USER"), Some("TOKEN"), lookup).unwrap(),
-            HttpCacheAuth::Basic { username, password } if username == "org" && password == "t"
+            HttpCacheAuth::resolve(
+                url,
+                Some(RemoteAuth::Basic {
+                    username_env: "USER",
+                    password_env: "TOKEN",
+                }),
+                lookup,
+            )
+            .unwrap(),
+            (HttpCacheAuth::Basic { username, password }, None)
+                if username == "org" && password == "t"
         ));
-        for (token, username, password) in [
-            (Some("MISSING"), None, None),
-            (Some("EMPTY"), None, None),
-            (None, Some("USER"), None),
-            (Some("TOKEN"), Some("USER"), Some("TOKEN")),
+        assert!(matches!(
+            HttpCacheAuth::resolve(
+                url,
+                Some(RemoteAuth::Oidc(crate::OidcSettings::default())),
+                lookup
+            )
+            .unwrap(),
+            (HttpCacheAuth::None, Some(_))
+        ));
+        for auth in [
+            RemoteAuth::Bearer {
+                token_env: "MISSING",
+            },
+            RemoteAuth::Bearer { token_env: "EMPTY" },
+            RemoteAuth::Bearer { token_env: "  " },
+            RemoteAuth::Basic {
+                username_env: "USER",
+                password_env: "MISSING",
+            },
         ] {
-            let error = HttpCacheAuth::from_lookup(token, username, password, lookup).unwrap_err();
+            let error = HttpCacheAuth::resolve(url, Some(auth.clone()), lookup).unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Misconfigured, "{auth:?}");
+        }
+    }
+
+    #[tokio::test]
+    async fn oidc_bearers_are_minted_for_the_cache_and_replaced_after_a_401() {
+        let issuer = crate::remote::oidc::test_support::FakeIssuer::start().await;
+        let (url, state) = serve().await;
+        let credential = OidcCredential::with_source(
+            &url,
+            crate::OidcSettings {
+                authorization_server: Some(issuer.url.clone()),
+                ..crate::OidcSettings::default()
+            },
+            Some(issuer.source()),
+            "test",
+        )
+        .unwrap();
+        let store = HttpCacheRemote::new(&url, None, HttpCacheAuth::None)
+            .unwrap()
+            .with_oidc(credential.clone())
+            .unwrap();
+        let key = blob_key(&Digest::of_bytes(b"x"));
+        store.head(&key).await.unwrap();
+        state.lock().unwrap().forced = Some(401);
+        for _ in 0..3 {
             assert_eq!(
-                error.kind(),
-                ErrorKind::Misconfigured,
-                "{token:?} {username:?}"
+                store.head(&key).await.unwrap_err().kind(),
+                ErrorKind::Refused
             );
+        }
+        state.lock().unwrap().forced = None;
+        store.head(&key).await.unwrap();
+        let connection = store.http_connection().await.unwrap().unwrap();
+        assert!(matches!(connection.auth, HttpCacheAuth::Bearer(ref token) if token == "access-4"));
+
+        let seen = state.lock().unwrap().authorizations.clone();
+        assert_eq!(
+            seen,
+            ["access-1", "access-1", "access-2", "access-3", "access-4"]
+                .map(|token| Some(format!("Bearer {token}")))
+        );
+        assert!(!format!("{store:?}").contains("access-"));
+        for auth in [
+            HttpCacheAuth::Bearer("t".into()),
+            HttpCacheAuth::Basic {
+                username: "u".into(),
+                password: "p".into(),
+            },
+        ] {
+            let error = HttpCacheRemote::new(&url, None, auth)
+                .unwrap()
+                .with_oidc(credential.clone())
+                .unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Misconfigured);
         }
     }
 
@@ -1016,5 +1170,12 @@ mod tests {
         let bare = HttpCacheRemote::new("cache.depot.dev", None, auth).unwrap();
         assert_eq!(bare.base.scheme(), "https");
         assert!(!format!("{bare:?}").contains("secret-token"));
+        let bare_oidc = HttpCacheRemote::from_auth(
+            "cache.depot.dev",
+            None,
+            Some(RemoteAuth::Oidc(crate::OidcSettings::default())),
+        )
+        .unwrap();
+        assert_eq!(bare_oidc.base.scheme(), "https");
     }
 }

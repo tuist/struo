@@ -20,7 +20,7 @@ the outputs back by digest.
 | Remote execution | Yes, on gRPC services that implement the REAPI `Execution` service |
 | Artifact publication | No |
 | Project setup | Manual [configuration](#configuration) |
-| Authentication | [Bearer token, basic credentials, or headers from environment variables](#authentication) |
+| Authentication | [Bearer, basic, OpenID Connect, or headers from environment variables](#authentication) |
 
 Cross-machine cache reuse is verified against bazel-remote, NativeLink, and
 Kura over gRPC, and against bazel-remote's HTTP port. Remote execution of
@@ -61,9 +61,8 @@ provider = "bazel"
 | --- | --- |
 | `url` | Service endpoint. `grpcs://` uses TLS with the system's root certificates; `grpc://` connects without TLS. `https://` and `http://` select [Bazel's HTTP cache protocol](#bazel-http-caches). |
 | `instance_name` | REAPI instance name the service partitions entries by. Empty by default. gRPC only. |
-| `token_env` | Name of an environment variable holding a token sent as `authorization: Bearer <token>`. |
-| `username_env`, `password_env` | Names of environment variables holding credentials sent as `authorization: Basic`. Set both, and not `token_env`. |
-| `headers_env` | Headers mapped to the environment variables holding their values. |
+| `auth` | Authentication table (`kind = "bearer"`, `"basic"`, or `"oidc"`). See [authentication](#authentication). |
+| `headers_env` | Additional headers mapped to the environment variables holding their values, such as API-key or routing headers. |
 | `read_only` | Read the shared cache without publishing to it. See [untrusted jobs](#restrict-untrusted-jobs). |
 | `platform` | Platform properties each remote action requests. They are part of the action's cache key. |
 | `execution_root` | Absolute directory the service runs each action in, for services that use a fixed one. |
@@ -85,15 +84,21 @@ url = "grpcs://remote.example.com"
 
 ### Authentication
 
-The credential fields name environment variables, never their values, so
-tokens stay out of configuration files. A named variable that is unset or
-empty fails the command instead of sending an anonymous request.
+Configure authentication under `[infrastructures.<name>.auth]` (or inline as
+`auth = { ... }`). Credential fields name environment variables, never their
+values, so tokens stay out of configuration files. A named variable that is
+unset or empty fails the command instead of sending an anonymous request.
+
+For a bearer token:
 
 ```toml
 [infrastructures.bazel]
 kind = "reapi"
 url = "grpcs://remote.example.com"
-headers_env = { "x-api-key" = "REMOTE_API_KEY" }
+
+[infrastructures.bazel.auth]
+kind = "bearer"
+token_env = "REMOTE_TOKEN"
 ```
 
 For a service that takes a user name and password, such as one behind a proxy
@@ -105,16 +110,99 @@ credentials in a `--remote_cache` URL:
 [infrastructures.bazel]
 kind = "reapi"
 url = "grpcs://remote.example.com"
+
+[infrastructures.bazel.auth]
+kind = "basic"
 username_env = "REMOTE_CACHE_USER"
 password_env = "REMOTE_CACHE_PASSWORD"
 ```
 
-Use either `token_env` or the basic credential pair, and leave `authorization`
-out of `headers_env` when you set them. A `grpc://` URL sends credentials
-without TLS, so use it only on a trusted network.
+For services that expect a custom header instead of `authorization`, or an
+extra header alongside `auth`, use `headers_env`:
 
-Tokens are read when the command starts. A token that expires during a long
-command turns later requests into refusals.
+```toml
+[infrastructures.bazel]
+kind = "reapi"
+url = "grpcs://remote.example.com"
+headers_env = { "x-api-key" = "REMOTE_API_KEY" }
+```
+
+Leave `authorization` out of `headers_env` when `auth` is set. A `grpc://` URL
+sends credentials without TLS, so use it only on a trusted network.
+
+Environment-variable tokens in `bearer`, `basic`, and `headers_env` are read
+when the command starts. A token that expires during a long command turns later
+requests into refusals. Workload identity does not have this limit.
+
+### Workload identity
+
+Instead of a stored key, Struo can authenticate with the short-lived
+[OpenID Connect](https://openid.net/developers/how-connect-works/) token that
+the environment it runs in issues. Struo asks for a token whose audience is
+the service, sends it as `authorization: Bearer <token>`, and asks for a new
+one before it expires:
+
+```toml
+[infrastructures.bazel]
+kind = "reapi"
+url = "grpcs://remote.example.com"
+
+[infrastructures.bazel.auth]
+kind = "oidc"
+```
+
+Struo finds the token in this order:
+
+- `STRUO_OIDC_TOKEN`, a JWT the job minted itself, such as a GitLab CI
+  `id_tokens` entry whose `aud` claim matches the expected audience.
+- GitHub Actions, when the workflow grants `permissions: id-token: write`.
+- `amp orb id-token` inside an Amp orb.
+
+Services that issue their own access tokens run an OAuth authorization server.
+Configure the exchange in `~/.config/struo/config.toml` by naming its issuer,
+and Struo trades the identity token there with the JWT bearer grant from RFC
+7523 by default or the token exchange from RFC 8693:
+
+```toml
+# ~/.config/struo/config.toml
+[infrastructures.bazel]
+kind = "reapi"
+url = "grpcs://remote.example.com"
+
+[infrastructures.bazel.auth]
+kind = "oidc"
+authorization_server = "https://auth.example.com"
+grant = "jwt-bearer"
+scope = "cache"
+```
+
+The JWT bearer grant is the one Workload Authorization Grants use. Struo finds
+the token endpoint in the issuer's RFC 8414 metadata (falling back to OpenID
+Connect Discovery on a 404), checks that the metadata names the same issuer,
+and requests the identity token for that issuer. Set `grant = "token-exchange"`
+for an RFC 8693 server, and `resource` to name the API the access token is for.
+
+| `auth` field (`kind = "oidc"`) | Meaning |
+| --- | --- |
+| `authorization_server` | Issuer identifier of the OAuth authorization server to trade the identity token at. Without it, the identity token itself is the bearer. User configuration only. |
+| `grant` | `jwt-bearer` (default) or `token-exchange`. User configuration only. |
+| `resource`, `scope` | Sent with the exchange. User configuration only. |
+| `audience` | Audience of the identity token. Defaults to the authorization server, or the service's address. User configuration only. |
+
+A workspace `struo.toml` can only set `auth = { kind = "oidc" }` with no
+override fields, so the identity token is always scoped to the service's own
+address. Setting `auth.audience` or token exchange (`auth.authorization_server`,
+`grant`, `resource`, `scope`) in a workspace `struo.toml` fails to load: a
+cloned repository could otherwise mint or exchange a token another service
+trusts and receive it on a server it names. Define infrastructures that need a
+custom audience or token exchange in `~/.config/struo/config.toml` and bind
+them by name in `struo.toml`.
+
+`kind = "oidc"` requires a `grpcs://` or `https://` URL (or loopback for local
+testing) and cannot be combined with an `authorization` entry in `headers_env`.
+Some services also need a fixed header to treat the token as workload
+identity, such as EngFlow's `x-engflow-auth-method: oidc`; set it through
+`headers_env`.
 
 ### Bazel HTTP caches
 

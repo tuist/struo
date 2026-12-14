@@ -329,7 +329,7 @@ platform = { OSFamily = "linux" }
     std::fs::remove_file(tmp.path().join("struo.toml")).unwrap();
     let user_config = write_user_config(
         tmp.path(),
-        "[infrastructure.cache]\nname = \"team\"\n\n[infrastructures.team]\nkind = \"reapi\"\nurl = \"grpcs://remote.example.com\"\nusername_env = \"CACHE_USER\"\npassword_env = \"CACHE_PASSWORD\"\n",
+        "[infrastructure.cache]\nname = \"team\"\n\n[infrastructures.team]\nkind = \"reapi\"\nurl = \"grpcs://remote.example.com\"\n\n[infrastructures.team.auth]\nkind = \"basic\"\nusername_env = \"CACHE_USER\"\npassword_env = \"CACHE_PASSWORD\"\n",
     );
     let ResolvedCacheProviderConfig::Reapi(user) =
         resolve_cache_provider(tmp.path(), &user_config, None).unwrap()
@@ -338,19 +338,82 @@ platform = { OSFamily = "linux" }
     };
     assert_eq!(user.provider_name, "team");
     assert_eq!(
-        (
-            user.service.username_env.as_deref(),
-            user.service.password_env.as_deref()
-        ),
-        (Some("CACHE_USER"), Some("CACHE_PASSWORD"))
+        user.service.auth.as_deref(),
+        Some(&crate::InfrastructureAuthConfig::Basic {
+            username_env: "CACHE_USER".to_string(),
+            password_env: "CACHE_PASSWORD".to_string(),
+        })
     );
     assert!(!user.service.read_only);
 }
 
 #[test]
+fn oidc_auth_audience_and_exchange_are_user_config_only() {
+    let tmp = TempDir::new().unwrap();
+    for (manifest, rejected_field) in [
+        (
+            "[cache_provider]\nkind = \"http_cache\"\nurl = \"https://c\"\nauth = { kind = \"oidc\", audience = \"sts.amazonaws.com\" }\n",
+            Some("auth.audience"),
+        ),
+        (
+            "[infrastructure.cache]\nname = \"r\"\n\n[infrastructures.r]\nkind = \"reapi\"\nurl = \"grpcs://c\"\n\n[infrastructures.r.auth]\nkind = \"oidc\"\naudience = \"sts.amazonaws.com\"\n",
+            Some("auth.audience"),
+        ),
+        (
+            "[cache_provider]\nkind = \"http_cache\"\nurl = \"https://c\"\nauth = { kind = \"oidc\", authorization_server = \"https://auth.c\", grant = \"token-exchange\" }\n",
+            Some("auth.authorization_server"),
+        ),
+        (
+            "[infrastructure.cache]\nname = \"r\"\n\n[infrastructures.r]\nkind = \"reapi\"\nurl = \"grpcs://c\"\n\n[infrastructures.r.auth]\nkind = \"oidc\"\nauthorization_server = \"https://auth.c\"\n",
+            Some("auth.authorization_server"),
+        ),
+        (
+            "[cache_provider]\nkind = \"http_cache\"\nurl = \"https://c\"\nauth = { kind = \"oidc\" }\n",
+            None,
+        ),
+    ] {
+        std::fs::write(tmp.path().join("struo.toml"), manifest).unwrap();
+        let result = resolve_cache_provider(tmp.path(), &user_config_path(tmp.path()), None);
+        match rejected_field {
+            Some(field) => {
+                let error = result
+                    .unwrap_err();
+                assert!(error.to_string().contains(field), "{manifest}: {error}");
+            }
+            None => {
+                assert!(result.is_ok(), "{manifest}: {result:?}");
+            }
+        }
+    }
+
+    std::fs::remove_file(tmp.path().join("struo.toml")).unwrap();
+    let user_oidc = write_user_config(
+        tmp.path(),
+        "[infrastructure.cache]\nname = \"team\"\n\n[infrastructures.team]\nkind = \"reapi\"\nurl = \"grpcs://remote.example.com\"\n\n[infrastructures.team.auth]\nkind = \"oidc\"\naudience = \"https://auth.example.com\"\nauthorization_server = \"https://auth.example.com\"\ngrant = \"jwt-bearer\"\n",
+    );
+    let ResolvedCacheProviderConfig::Reapi(oidc_user) =
+        resolve_cache_provider(tmp.path(), &user_oidc, None).unwrap()
+    else {
+        panic!("expected a personal oidc reapi provider");
+    };
+    assert_eq!(
+        oidc_user.service.auth.as_deref(),
+        Some(&crate::InfrastructureAuthConfig::Oidc(
+            crate::OidcAuthConfig {
+                audience: Some("https://auth.example.com".to_string()),
+                authorization_server: Some("https://auth.example.com".to_string()),
+                grant: Some(crate::OidcGrantConfig::JwtBearer),
+                resource: None,
+                scope: None,
+            }
+        ))
+    );
+}
+
+#[test]
 fn http_cache_providers_resolve_and_keep_credentials_out_of_the_manifest() {
     use super::ResolvedHttpCacheProviderConfig;
-    use crate::HttpCacheProviderConfig;
+    use crate::{HttpCacheProviderConfig, InfrastructureAuthConfig};
 
     let tmp = TempDir::new().unwrap();
     std::fs::write(
@@ -362,9 +425,12 @@ provider = "depot"
 [infrastructures.depot]
 kind = "http_cache"
 url = "https://cache.depot.dev"
+read_only = true
+
+[infrastructures.depot.auth]
+kind = "basic"
 username_env = "DEPOT_ORG_ID"
 password_env = "DEPOT_CACHE_TOKEN"
-read_only = true
 "#,
     )
     .unwrap();
@@ -375,9 +441,10 @@ read_only = true
             cache: HttpCacheProviderConfig {
                 url: "https://cache.depot.dev".to_string(),
                 key_prefix: None,
-                token_env: None,
-                username_env: Some("DEPOT_ORG_ID".to_string()),
-                password_env: Some("DEPOT_CACHE_TOKEN".to_string()),
+                auth: Some(Box::new(InfrastructureAuthConfig::Basic {
+                    username_env: "DEPOT_ORG_ID".to_string(),
+                    password_env: "DEPOT_CACHE_TOKEN".to_string(),
+                })),
                 read_only: true,
             },
         })
@@ -396,17 +463,23 @@ read_only = true
     assert_eq!(direct.provider_name, "http_cache");
     assert_eq!(direct.cache.key_prefix.as_deref(), Some("team/"));
 
-    std::fs::write(
-        tmp.path().join("struo.toml"),
+    for invalid in [
         "[cache_provider]\nkind = \"http_cache\"\nurl = \"https://c\"\ntoken = \"literal\"\n",
-    )
-    .unwrap();
-    assert!(resolve_cache_provider(tmp.path(), &user_config_path(tmp.path()), None).is_err());
+        "[cache_provider]\nkind = \"http_cache\"\nurl = \"https://c\"\nauth = { kind = \"bearer\", token = \"literal\" }\n",
+        "[cache_provider]\nkind = \"http_cache\"\nurl = \"https://c\"\nauth = { kind = \"oidc\", unknown = \"x\" }\n",
+        "[cache_provider]\nkind = \"http_cache\"\nurl = \"https://c\"\nauth = { kind = \"bearer\", token_env = \"T\", username_env = \"U\" }\n",
+    ] {
+        std::fs::write(tmp.path().join("struo.toml"), invalid).unwrap();
+        assert!(
+            resolve_cache_provider(tmp.path(), &user_config_path(tmp.path()), None).is_err(),
+            "{invalid}"
+        );
+    }
 
     std::fs::remove_file(tmp.path().join("struo.toml")).unwrap();
     let user_config = write_user_config(
         tmp.path(),
-        "[infrastructure.cache]\nname = \"ns\"\n\n[infrastructures.ns]\nkind = \"http_cache\"\nurl = \"https://httpcache.ord.namespaceapis.com/main\"\ntoken_env = \"NSC_CACHE_TOKEN\"\n",
+        "[infrastructure.cache]\nname = \"ns\"\n\n[infrastructures.ns]\nkind = \"http_cache\"\nurl = \"https://httpcache.ord.namespaceapis.com/main\"\nauth = { kind = \"bearer\", token_env = \"NSC_CACHE_TOKEN\" }\n",
     );
     let ResolvedCacheProviderConfig::HttpCache(user) =
         resolve_cache_provider(tmp.path(), &user_config, None).unwrap()
@@ -414,7 +487,12 @@ read_only = true
         panic!("expected http cache");
     };
     assert_eq!(
-        (user.provider_name.as_str(), user.cache.token_env.as_deref()),
-        ("ns", Some("NSC_CACHE_TOKEN"))
+        (user.provider_name.as_str(), user.cache.auth.as_deref()),
+        (
+            "ns",
+            Some(&InfrastructureAuthConfig::Bearer {
+                token_env: "NSC_CACHE_TOKEN".to_string(),
+            })
+        )
     );
 }

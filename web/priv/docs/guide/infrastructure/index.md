@@ -20,7 +20,7 @@ the root `struo.toml`:
 [infrastructures.build_cache]
 kind = "http_cache"
 url = "https://cache.example.com"
-token_env = "BUILD_CACHE_TOKEN"
+auth = { kind = "bearer", token_env = "BUILD_CACHE_TOKEN" }
 
 [infrastructure.cache]
 provider = "build_cache"

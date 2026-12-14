@@ -37,7 +37,7 @@ For a Bazel-compatible service, such as BuildBuddy, EngFlow, or NativeLink:
 [infrastructures.bazel]
 kind = "reapi"
 url = "grpcs://remote.example.com"
-token_env = "REMOTE_TOKEN"
+auth = { kind = "bearer", token_env = "REMOTE_TOKEN" }
 platform = { OSFamily = "linux" }
 
 [infrastructure.cache]

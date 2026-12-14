@@ -39,8 +39,8 @@ pub use model::{ActionResult, Stats};
 pub use provider::{ActionCacheHit, CacheProvider, LazyActionCacheHit};
 pub use remote::{
     BazelHttpRemote, HttpCacheAuth, HttpCacheConnection, HttpCacheRemote, ObjectStoreRemote,
-    PrefetchedFile, RemoteAccess, RemoteCache, RemoteStore, SpritesCacheRemote,
-    STRUO_CACHE_READ_ONLY_ENV,
+    OidcCredential, OidcGrant, OidcSettings, PrefetchedFile, RemoteAccess, RemoteAuth, RemoteCache,
+    RemoteStore, SpritesCacheRemote, OIDC_TOKEN_ENV, STRUO_CACHE_READ_ONLY_ENV,
 };
 pub use store::{Cas, StagedBlob, StagedBlobReader};
 pub use struo_cache_core::Digest;

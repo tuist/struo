@@ -286,9 +286,10 @@ impl TuistExecution {
     where
         F: std::future::Future<Output = Result<T>>,
     {
-        match call().await {
+        let (outcome, generation) = self.cas.tracking_auth_generation(call()).await;
+        match outcome {
             Err(error) if error.kind() == ErrorKind::Refused => {
-                self.cas.refresh_auth_token().await?;
+                self.cas.refresh_auth_token(generation).await?;
                 call().await
             }
             outcome => outcome,
@@ -424,15 +425,17 @@ impl TuistExecution {
                 }
             };
             let attempt = self.attempt(&client, action, &mut operation_name);
-            let outcome = tokio::time::timeout_at(deadline, attempt)
-                .await
-                .map_err(|_| {
-                    status::remote(
-                        "execute",
-                        ErrorKind::Unavailable,
-                        "remote execution did not finish before its deadline",
-                    )
-                })??;
+            let (outcome, generation) = self
+                .cas
+                .tracking_auth_generation(tokio::time::timeout_at(deadline, attempt))
+                .await;
+            let outcome = outcome.map_err(|_| {
+                status::remote(
+                    "execute",
+                    ErrorKind::Unavailable,
+                    "remote execution did not finish before its deadline",
+                )
+            })??;
             let status = match outcome {
                 Ok(response) => {
                     let worker_failed = response
@@ -482,7 +485,7 @@ impl TuistExecution {
             {
                 refreshed = true;
                 uncount(&mut submissions, &mut reattachments);
-                self.cas.refresh_auth_token().await?;
+                self.cas.refresh_auth_token(generation).await?;
                 continue;
             }
             let lost = status.code() == Code::NotFound && operation_name.is_some();

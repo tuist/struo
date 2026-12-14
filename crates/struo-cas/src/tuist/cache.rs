@@ -205,6 +205,16 @@ impl TuistCache {
             return Err(invalid("cache provider `reapi` requires `url`".into()));
         }
         grpc_endpoint(&config.url).map_err(invalid)?;
+        if config.bearer.is_some()
+            && config
+                .headers
+                .iter()
+                .any(|(name, _)| name.eq_ignore_ascii_case("authorization"))
+        {
+            return Err(invalid(
+                "`headers_env` sets `authorization`, which `auth` already sends".into(),
+            ));
+        }
         if let Some(root) = &config.execution_root {
             if !root.starts_with('/') || root.split('/').any(|part| part == "..") {
                 return Err(invalid(format!(

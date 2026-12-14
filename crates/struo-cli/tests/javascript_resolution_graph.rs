@@ -690,7 +690,7 @@ fn resolution_graph(native: bool, manager: &str, http_cache: bool) {
     )
     .unwrap();
     let cache = if http_cache {
-        format!("kind = 'http_cache'\nurl = '{cache_url}'\ntoken_env = 'JS_RESOLUTION_CACHE_TOKEN'")
+        format!("kind = 'http_cache'\nurl = '{cache_url}'\nauth = {{ kind = 'bearer', token_env = 'JS_RESOLUTION_CACHE_TOKEN' }}")
     } else {
         format!(
             "kind = 'object_store'\nurl = 'file://{}'",

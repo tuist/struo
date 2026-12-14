@@ -31,12 +31,33 @@ mod aws_credentials;
 mod bundle;
 mod http;
 mod object_storage;
+pub(crate) mod oidc;
 mod sprites;
 
 pub use self::bundle::PrefetchedFile;
 pub use self::http::{BazelHttpRemote, HttpCacheAuth, HttpCacheConnection, HttpCacheRemote};
 pub use self::object_storage::ObjectStoreRemote;
+pub use self::oidc::{IdentitySource, OidcCredential, OidcGrant, OidcSettings, OIDC_TOKEN_ENV};
 pub use self::sprites::SpritesCacheRemote;
+
+/// Authentication configured for an HTTP or REAPI remote.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum RemoteAuth<'a> {
+    /// `Authorization: Bearer <token>` from an environment variable.
+    Bearer {
+        /// Environment variable holding the bearer token.
+        token_env: &'a str,
+    },
+    /// `Authorization: Basic` from username and password environment variables.
+    Basic {
+        /// Environment variable holding the user name.
+        username_env: &'a str,
+        /// Environment variable holding the password.
+        password_env: &'a str,
+    },
+    /// Authenticate with the environment's `OpenID Connect` workload identity.
+    Oidc(OidcSettings),
+}
 
 /// Largest action record a remote may return. Records only list digests, so
 /// anything larger is not a record this client wrote.

@@ -15,7 +15,7 @@ WebDAV server you already run.
 | Remote execution | No; use [Tuist](/guide/infrastructure/tuist#run-actions-on-tuist-workers) |
 | Artifact publication | No |
 | Project setup | Manual [configuration](#configuration) |
-| Authentication | [Bearer or basic credentials](#authentication) |
+| Authentication | [Bearer, basic, or OpenID Connect](#authentication) |
 
 Cross-machine reuse is verified with `struo cache serve` and an rclone WebDAV
 server. Hosted caches are unverified.
@@ -36,6 +36,9 @@ Name the server in the repository root `struo.toml`:
 kind = "http_cache"
 url = "https://cache.example.com"
 key_prefix = "struo/"
+
+[infrastructures.build_cache.auth]
+kind = "bearer"
 token_env = "BUILD_CACHE_TOKEN"
 
 [infrastructure.cache]
@@ -46,8 +49,7 @@ provider = "build_cache"
 | --- | --- |
 | `url` | Base URL. A URL without a scheme uses `https://`. |
 | `key_prefix` | Optional path Struo writes under, such as a team or cache name. |
-| `token_env` | Name of an environment variable holding a bearer token. |
-| `username_env`, `password_env` | Names of environment variables holding basic authentication credentials. Set both, and not `token_env`. |
+| `auth` | Authentication table (`kind = "bearer"`, `"basic"`, or `"oidc"`). See [authentication](#authentication). |
 | `read_only` | Read the shared cache without publishing to it. |
 
 `key_prefix` must be a relative path without `.` or `..` segments. On a WebDAV
@@ -61,18 +63,31 @@ for a single workspace.
 
 ### Authentication
 
+Configure authentication under `[infrastructures.<name>.auth]` (or inline as
+`auth = { ... }`). Omit `auth` for a server that needs no credentials.
+
+- **Bearer token:** `kind = "bearer"` with `token_env` naming an environment
+  variable holding the token.
+- **Basic credentials:** `kind = "basic"` with `username_env` and
+  `password_env` naming environment variables holding the user name and
+  password.
+- **OpenID Connect:** `kind = "oidc"` to authenticate with the environment's
+  short-lived workload identity token, optionally traded at an OAuth
+  authorization server. Every `kind = "oidc"` field works as described in the
+  [REAPI workload identity section](/guide/infrastructure/reapi#workload-identity).
+
 The credential fields name environment variables, never their values, so tokens
 stay out of configuration files. A named variable that is unset or empty fails
-the command instead of sending an anonymous request. Omit all three credential
-fields for a server that needs no authentication.
+the command instead of sending an anonymous request.
 
 Struo sends credentials only over HTTPS. Plain `http://` is accepted only
 without credentials, or to a loopback address such as `localhost` for local
 testing. Struo rejects URLs with embedded user names or passwords, queries, or
 fragments.
 
-Short-lived tokens are read when the command starts. A token that expires
-during a long command turns later requests into refusals.
+Tokens from `bearer` and `basic` are read when the command starts. A token
+that expires during a long command turns later requests into refusals. OpenID
+Connect tokens are renewed before they expire.
 
 ## Usage
 
@@ -97,7 +112,8 @@ struo --memory-limit 256MiB cache serve \
 
 Keep the credential file readable only by the server's account. The token
 authenticates every request, including reads. Configure clients with
-`kind = "http_cache"`, the server URL, and `token_env`; omit `key_prefix`.
+`kind = "http_cache"`, the server URL, and
+`auth = { kind = "bearer", token_env = "..." }`; omit `key_prefix`.
 The server accepts Struo's versioned blob and action keys at its root.
 
 The listener defaults to loopback. For remote access, put a TLS reverse proxy

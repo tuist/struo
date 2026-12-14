@@ -520,7 +520,7 @@ fn native_locks_install_runnable_closures_and_restore_in_another_checkout() {
             std::fs::write(first.path().join(".npmrc"), format!("registry={origin}/\n")).unwrap();
         }
         std::fs::write(first.path().join("struo.toml"), format!(
-            "[infrastructures.cache]\nkind = 'http_cache'\nurl = '{cache_url}'\ntoken_env = 'JS_TEST_CACHE_TOKEN'\n[infrastructure.cache]\nprovider = 'cache'\n\n[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n"
+            "[infrastructures.cache]\nkind = 'http_cache'\nurl = '{cache_url}'\nauth = {{ kind = 'bearer', token_env = 'JS_TEST_CACHE_TOKEN' }}\n[infrastructure.cache]\nprovider = 'cache'\n\n[[target]]\nname = 'dependencies'\nkind = 'javascript_dependencies'\n"
         )).unwrap();
         copy_tree(first.path(), second.path());
         let before = requests.load(Ordering::SeqCst);

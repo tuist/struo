@@ -52,6 +52,37 @@ impl From<struo_frontend::Error> for Error {
     }
 }
 
+fn remote_auth(
+    config: Option<&struo_frontend::InfrastructureAuthConfig>,
+) -> Option<struo_cas::RemoteAuth<'_>> {
+    config.map(|config| match config {
+        struo_frontend::InfrastructureAuthConfig::Bearer { token_env } => {
+            struo_cas::RemoteAuth::Bearer { token_env }
+        }
+        struo_frontend::InfrastructureAuthConfig::Basic {
+            username_env,
+            password_env,
+        } => struo_cas::RemoteAuth::Basic {
+            username_env,
+            password_env,
+        },
+        struo_frontend::InfrastructureAuthConfig::Oidc(oidc) => {
+            struo_cas::RemoteAuth::Oidc(struo_cas::OidcSettings {
+                audience: oidc.audience.clone(),
+                authorization_server: oidc.authorization_server.clone(),
+                grant: oidc.grant.map(|grant| match grant {
+                    struo_frontend::OidcGrantConfig::JwtBearer => struo_cas::OidcGrant::JwtBearer,
+                    struo_frontend::OidcGrantConfig::TokenExchange => {
+                        struo_cas::OidcGrant::TokenExchange
+                    }
+                }),
+                resource: oidc.resource.clone(),
+                scope: oidc.scope.clone(),
+            })
+        }
+    })
+}
+
 fn describe_rejections(rejections: &[(String, String)]) -> String {
     if rejections.is_empty() {
         return "the pool is empty".into();
@@ -140,10 +171,9 @@ impl Cache {
             ),
             struo_frontend::ResolvedCacheProviderConfig::Reapi(config) => {
                 let service = config.service;
-                let headers = struo_cas::ReapiConfig::headers_from_env(
-                    service.token_env.as_deref(),
-                    service.username_env.as_deref(),
-                    service.password_env.as_deref(),
+                let (headers, bearer) = struo_cas::ReapiConfig::credentials_from_env(
+                    &service.url,
+                    remote_auth(service.auth.as_deref()),
                     &service.headers_env,
                 )?;
                 CacheProvider::reapi(
@@ -152,6 +182,7 @@ impl Cache {
                         url: service.url,
                         instance_name: service.instance_name,
                         headers,
+                        bearer,
                         execution_root: service.execution_root,
                         max_concurrency: service.max_concurrency.unwrap_or(64),
                         provider_name: config.provider_name,
@@ -161,13 +192,11 @@ impl Cache {
             }
             struo_frontend::ResolvedCacheProviderConfig::HttpCache(config) => {
                 let cache = config.cache;
-                let auth = struo_cas::HttpCacheAuth::from_env(
-                    cache.token_env.as_deref(),
-                    cache.username_env.as_deref(),
-                    cache.password_env.as_deref(),
+                let http = struo_cas::HttpCacheRemote::from_auth(
+                    &cache.url,
+                    cache.key_prefix.as_deref(),
+                    remote_auth(cache.auth.as_deref()),
                 )?;
-                let http =
-                    struo_cas::HttpCacheRemote::new(&cache.url, cache.key_prefix.as_deref(), auth)?;
                 CacheProvider::remote(
                     xdg.struo_cas(),
                     std::sync::Arc::new(http),

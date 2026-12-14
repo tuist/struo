@@ -319,6 +319,7 @@ async fn generic_reapi_requests_carry_configured_metadata_without_tuist_headers(
                 ("authorization".into(), "Bearer t0ken".into()),
                 ("X-Api-Key".into(), "k3y".into()),
             ],
+            bearer: None,
             execution_root: None,
             max_concurrency: 4,
             provider_name: "bazel".into(),
@@ -345,6 +346,73 @@ async fn generic_reapi_requests_carry_configured_metadata_without_tuist_headers(
     assert_eq!(execution.max_concurrency(), 4);
 }
 
+#[tokio::test]
+async fn generic_reapi_sends_a_workload_identity_bearer_and_refreshes_it() {
+    let issuer = crate::remote::oidc::test_support::FakeIssuer::start().await;
+    let temp = TempDir::new().unwrap();
+    let config = |headers: Vec<(String, String)>| crate::ReapiConfig {
+        url: "grpcs://remote.example.com".into(),
+        instance_name: String::new(),
+        headers,
+        bearer: Some(
+            crate::OidcCredential::with_source(
+                "grpcs://remote.example.com",
+                crate::OidcSettings {
+                    authorization_server: Some(issuer.url.clone()),
+                    ..crate::OidcSettings::default()
+                },
+                Some(issuer.source()),
+                "reapi",
+            )
+            .unwrap(),
+        ),
+        execution_root: None,
+        max_concurrency: 1,
+        provider_name: "bazel".into(),
+        read_only: false,
+    };
+    let cache = TuistCache::reapi(
+        Cas::open(temp.path().join("cas")),
+        config(vec![("x-api-key".into(), "k3y".into())]),
+    )
+    .unwrap();
+    let authorization = |request: &Request<()>| {
+        request
+            .metadata()
+            .get("authorization")
+            .and_then(|value| value.to_str().ok())
+            .map(str::to_string)
+    };
+    let (request, generation) = cache
+        .tracking_auth_generation(cache.authorized_grpc_request((), "test"))
+        .await;
+    let request = request.unwrap();
+    assert_eq!(authorization(&request).as_deref(), Some("Bearer access-1"));
+    assert!(request.metadata().get("x-api-key").is_some());
+    cache.refresh_auth_token(generation).await.unwrap();
+    let (request, second_generation) = cache
+        .tracking_auth_generation(cache.authorized_grpc_request((), "test"))
+        .await;
+    let request = request.unwrap();
+    assert_eq!(authorization(&request).as_deref(), Some("Bearer access-2"));
+    assert!(second_generation > generation);
+    // A second concurrent refusal carrying the stale generation reuses access-2.
+    cache.refresh_auth_token(generation).await.unwrap();
+    let request = cache.authorized_grpc_request((), "test").await.unwrap();
+    assert_eq!(authorization(&request).as_deref(), Some("Bearer access-2"));
+    // Refusing the second generation mints access-3.
+    cache.refresh_auth_token(second_generation).await.unwrap();
+    let request = cache.authorized_grpc_request((), "test").await.unwrap();
+    assert_eq!(authorization(&request).as_deref(), Some("Bearer access-3"));
+
+    let error = TuistCache::reapi(
+        Cas::open(temp.path().join("cas2")),
+        config(vec![("Authorization".into(), "Bearer static".into())]),
+    )
+    .unwrap_err();
+    assert!(error.to_string().contains("authorization"), "{error}");
+}
+
 #[test]
 fn generic_reapi_rejects_a_relative_execution_root() {
     let temp = TempDir::new().unwrap();
@@ -354,6 +422,7 @@ fn generic_reapi_rejects_a_relative_execution_root() {
             url: "grpc://127.0.0.1:1".into(),
             instance_name: String::new(),
             headers: Vec::new(),
+            bearer: None,
             execution_root: Some("work".into()),
             max_concurrency: 1,
             provider_name: "bazel".into(),

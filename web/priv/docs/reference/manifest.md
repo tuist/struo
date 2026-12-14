@@ -257,7 +257,7 @@ Any Bazel Remote Execution API service provides the same two capabilities with
 kind = "reapi"
 url = "grpcs://remote.example.com"
 instance_name = "main"
-token_env = "REMOTE_TOKEN"
+auth = { kind = "bearer", token_env = "REMOTE_TOKEN" }
 platform = { OSFamily = "linux" }
 ```
 

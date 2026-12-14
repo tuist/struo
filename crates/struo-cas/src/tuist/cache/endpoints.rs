@@ -1,7 +1,13 @@
 //! Reaching the remote tier: endpoint discovery and its on-disk memo, the
 //! fastest-endpoint probe, gRPC channels, and authorized requests.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use super::*;
+
+tokio::task_local! {
+    static SENT_AUTH_GENERATION: AtomicU64;
+}
 
 impl TuistCache {
     pub(super) async fn data_plane_endpoint(&self) -> Result<String> {
@@ -336,8 +342,22 @@ impl TuistCache {
         operation: &'static str,
     ) -> Result<Request<T>> {
         if let Some(generic) = &self.generic {
-            return generic_grpc_request(message, &generic.headers)
-                .map_err(|message| status::remote(operation, ErrorKind::Misconfigured, message));
+            let mut request = generic_grpc_request(message, &generic.headers)
+                .map_err(|message| status::remote(operation, ErrorKind::Misconfigured, message))?;
+            if let Some(bearer) = &generic.bearer {
+                let (token, generation) = bearer.token_with_generation().await?;
+                let _ =
+                    SENT_AUTH_GENERATION.try_with(|slot| slot.store(generation, Ordering::Release));
+                let value = MetadataValue::try_from(format!("Bearer {token}")).map_err(|_| {
+                    status::remote(
+                        operation,
+                        ErrorKind::Misconfigured,
+                        "the workload identity token is not valid gRPC metadata",
+                    )
+                })?;
+                request.metadata_mut().insert("authorization", value);
+            }
+            return Ok(request);
         }
         let refreshed = self
             .refreshed_token
@@ -352,10 +372,28 @@ impl TuistCache {
             .map_err(|message| status::remote(operation, ErrorKind::Misconfigured, message))
     }
 
+    /// Run `future` and return its result together with the bearer-token
+    /// generation attached to the last gRPC request it built, or `0` if none.
+    pub(super) async fn tracking_auth_generation<F: std::future::Future>(
+        &self,
+        future: F,
+    ) -> (F::Output, u64) {
+        SENT_AUTH_GENERATION
+            .scope(AtomicU64::new(0), async move {
+                let output = future.await;
+                let generation = SENT_AUTH_GENERATION.with(|slot| slot.load(Ordering::Acquire));
+                (output, generation)
+            })
+            .await
+    }
+
     /// Resolve the credential again, refreshing a stored session that is
     /// about to expire, after the service rejected the one in use.
-    pub(super) async fn refresh_auth_token(&self) -> Result<()> {
-        if self.generic.is_some() {
+    pub(super) async fn refresh_auth_token(&self, seen_generation: u64) -> Result<()> {
+        if let Some(generic) = &self.generic {
+            if let Some(bearer) = &generic.bearer {
+                bearer.refresh_after(seen_generation).await?;
+            }
             return Ok(());
         }
         let auth = self.auth.clone();
