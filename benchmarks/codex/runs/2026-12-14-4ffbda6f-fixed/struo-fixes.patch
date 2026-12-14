@@ -1,0 +1,453 @@
+diff --git a/crates/struo-core/src/capture_producer_tests.rs b/crates/struo-core/src/capture_producer_tests.rs
+index 22cfc417..51a1550e 100644
+--- a/crates/struo-core/src/capture_producer_tests.rs
++++ b/crates/struo-core/src/capture_producer_tests.rs
+@@ -33,6 +33,87 @@ pub(crate) fn before_capture(path: &Path) {
+     }
+ }
+ 
++#[tokio::test]
++async fn fast_file_capture_borrows_spare_capacity_and_restores_identical_bytes() {
++    use crate::{Executor, ExecutorResources};
++    use futures::FutureExt;
++    use std::task::Poll;
++    use std::time::Duration;
++
++    let threshold = 2 * 1024 * 1024;
++    for (size, cpus, memory, cap, fills_pool) in [
++        (threshold - 1, 3, 1024 * 1024 * 1024, 2, false),
++        (threshold + 7, 3, 1024 * 1024 * 1024, 2, true),
++        (threshold + 7, 3, 1024 * 1024 * 1024, 1, false),
++        (threshold + 7, 1, 1024 * 1024 * 1024, 2, true),
++        (threshold + 7, 3, 250 * 1024 * 1024, 2, true),
++    ] {
++        let root = tempfile::tempdir().unwrap();
++        let path = root.path().join("file");
++        let bytes = (0..size)
++            .map(|i| u8::try_from(i % 251).unwrap())
++            .collect::<Vec<_>>();
++        std::fs::write(&path, &bytes).unwrap();
++        let expected = digest_output_file(&path).unwrap().unwrap();
++        let cache = CacheProvider::open_local(root.path().join("cas"));
++        let pool = Arc::new(ResourcePool::new(ResourceLimits::new(cpus, memory)));
++        let resources = ExecutorResources::new(Arc::clone(&pool));
++        let lease = resources
++            .acquire(Executor::Local, &ResourceRequest::default())
++            .await;
++        let output = WorkspacePath::try_from("file").unwrap();
++        let mut filled = false;
++        let mut capture = Box::pin(capture_output_file_uncompressed_with_workers(
++            &output,
++            root.path(),
++            &cache,
++            &lease,
++            cap,
++        ));
++        let digest = tokio::time::timeout(Duration::from_secs(5), async {
++            loop {
++                match futures::poll!(&mut capture) {
++                    Poll::Ready(result) => break result.unwrap().unwrap(),
++                    Poll::Pending => {
++                        filled |= pool
++                            .acquire(ResourceRequest::new(1, 1))
++                            .now_or_never()
++                            .is_none();
++                        tokio::task::yield_now().await;
++                    }
++                }
++            }
++        })
++        .await
++        .expect("capture waited for optional capacity");
++        assert_eq!(
++            filled, fills_pool,
++            "size {size}, CPUs {cpus}, memory {memory}, cap {cap}"
++        );
++        assert_eq!(digest, expected);
++        drop(capture);
++        drop(lease);
++        assert!(pool
++            .acquire(ResourceRequest::new(cpus, memory))
++            .now_or_never()
++            .is_some());
++        std::fs::remove_file(&path).unwrap();
++        restore(
++            &ActionResult {
++                exit_code: 0,
++                stdout: None,
++                stderr: None,
++                outputs: BTreeMap::from([("file".to_owned(), digest)]),
++            },
++            root.path(),
++            &cache,
++        )
++        .await
++        .unwrap();
++        assert_eq!(std::fs::read(path).unwrap(), bytes);
++    }
++}
++
+ #[tokio::test]
+ async fn large_file_capture_only_holds_a_fourth_slot_when_eligible_and_available() {
+     use futures::FutureExt;
+diff --git a/crates/struo-core/src/execute/download.rs b/crates/struo-core/src/execute/download.rs
+index 703a76ef..5029ed55 100644
+--- a/crates/struo-core/src/execute/download.rs
++++ b/crates/struo-core/src/execute/download.rs
+@@ -264,65 +264,95 @@ async fn download_http(
+             })?;
+         http = http.header(reqwest::header::AUTHORIZATION, value);
+     }
+-    // One absolute deadline covers the response headers, the whole body, and
+-    // its writes to the private archive, so a server that keeps trickling
+-    // bytes cannot hold the action forever. Running out of time drops only
+-    // this future: a write already on the blocking pool keeps its own handle
+-    // on the archive, its staging, and the lease until it stops. Extraction
+-    // starts after the deadline and is not covered by it.
++    // Retries share the deadline, and each starts with a fresh archive and hash.
++    // A cancelled blocking write retains its archive, staging, and lease.
+     let deadline = tokio::time::Instant::now() + limits.artifact_download_timeout;
+     let download = async {
+-        let response = tokio::time::timeout(
+-            limits.stall_timeout,
+-            super::origin_gate::send(&origin, http),
+-        )
+-        .await
+-        .map_err(|_| download_stalled(limits))?
+-        .map_err(|source| {
+-            invalid(format!(
+-                "requesting `{display_url}`: {}",
+-                source.without_url()
+-            ))
+-        })?
+-        .error_for_status()
+-        .map_err(|source| {
+-            invalid(format!(
+-                "requesting `{display_url}`: {}",
+-                source.without_url()
+-            ))
+-        })?;
+-        let declared = response.content_length();
+-        check_download_size(declared.unwrap_or(0), limits)?;
+-        let archive = new_archive(lease, destination_parent, request, declared, limits).await?;
+-        let archive_label = archive.file.path().display().to_string();
+-        let mut digest = IntegrityHasher::new(request.integrity.algorithm);
+-        let mut stream = response.bytes_stream();
+-        let mut size = 0_u64;
+-        while let Some(chunk) = tokio::time::timeout(limits.stall_timeout, stream.next())
++        let mut attempt = 1;
++        loop {
++            match download_http_attempt(
++                &origin,
++                http.try_clone().expect("GET download request is cloneable"),
++                display_url,
++                request,
++                destination_parent,
++                lease,
++                limits,
++            )
+             .await
+-            .map_err(|_| download_stalled(limits))?
+-        {
+-            let chunk = chunk.map_err(|source| {
+-                invalid(format!("reading `{display_url}`: {}", source.without_url()))
+-            })?;
+-            size = size.saturating_add(chunk.len() as u64);
+-            check_download_size(size, limits)?;
+-            // The staging reservation covers the declared length only.
+-            if declared.is_some_and(|declared| size > declared) {
+-                return Err(invalid(format!(
+-                    "`{display_url}` sent more bytes than it declared"
+-                )));
++            {
++                Err(Error::ExecutorStalled { .. }) if attempt < 3 => {
++                    tracing::warn!(
++                        destination = request.destination.as_str(),
++                        attempt,
++                        "retrying stalled artifact download"
++                    );
++                    tokio::time::sleep(std::time::Duration::from_millis(250 * attempt)).await;
++                    attempt += 1;
++                }
++                result => return result,
+             }
+-            digest.update(&chunk);
+-            write_archive_chunk(lease, Arc::clone(&archive), &archive_label, chunk).await?;
+         }
+-        Ok::<_, Error>((archive, digest.finish(), declared))
+     };
+     tokio::time::timeout_at(deadline, download)
+         .await
+         .map_err(|_| Error::Timeout(limits.artifact_download_timeout))?
+ }
+ 
++async fn download_http_attempt(
++    origin: &reqwest::Url,
++    http: reqwest::RequestBuilder,
++    display_url: &str,
++    request: &DownloadRequest<'_>,
++    destination_parent: &Path,
++    lease: Option<&ExecutionPermit>,
++    limits: RemoteIoLimits,
++) -> Result<(Arc<DownloadedArchive>, String, Option<u64>)> {
++    let response =
++        tokio::time::timeout(limits.stall_timeout, super::origin_gate::send(origin, http))
++            .await
++            .map_err(|_| download_stalled(limits, "response headers"))?
++            .map_err(|source| {
++                invalid(format!(
++                    "requesting `{display_url}`: {}",
++                    source.without_url()
++                ))
++            })?
++            .error_for_status()
++            .map_err(|source| {
++                invalid(format!(
++                    "requesting `{display_url}`: {}",
++                    source.without_url()
++                ))
++            })?;
++    let declared = response.content_length();
++    check_download_size(declared.unwrap_or(0), limits)?;
++    let archive = new_archive(lease, destination_parent, request, declared, limits).await?;
++    let archive_label = archive.file.path().display().to_string();
++    let mut digest = IntegrityHasher::new(request.integrity.algorithm);
++    let mut stream = response.bytes_stream();
++    let mut size = 0_u64;
++    while let Some(chunk) = tokio::time::timeout(limits.stall_timeout, stream.next())
++        .await
++        .map_err(|_| download_stalled(limits, "response body"))?
++    {
++        let chunk = chunk.map_err(|source| {
++            invalid(format!("reading `{display_url}`: {}", source.without_url()))
++        })?;
++        size = size.saturating_add(chunk.len() as u64);
++        check_download_size(size, limits)?;
++        // The staging reservation covers the declared length only.
++        if declared.is_some_and(|declared| size > declared) {
++            return Err(invalid(format!(
++                "`{display_url}` sent more bytes than it declared"
++            )));
++        }
++        digest.update(&chunk);
++        write_archive_chunk(lease, Arc::clone(&archive), &archive_label, chunk).await?;
++    }
++    Ok((archive, digest.finish(), declared))
++}
++
+ /// Copy a host file named by a `file://` mirror into a private archive,
+ /// hashing it on the way. Its length is known up front, so it reserves
+ /// staging the same way a download that declares its length does.
+@@ -680,7 +710,8 @@ fn check_download_size(size: u64, limits: RemoteIoLimits) -> Result<()> {
+     }
+ }
+ 
+-fn download_stalled(limits: RemoteIoLimits) -> Error {
++fn download_stalled(limits: RemoteIoLimits, phase: &'static str) -> Error {
++    tracing::debug!(phase, timeout = ?limits.stall_timeout, "artifact download stalled");
+     Error::ExecutorStalled {
+         executor: Executor::Local.name().to_string(),
+         phase: "download",
+diff --git a/crates/struo-core/src/execute/download/tests.rs b/crates/struo-core/src/execute/download/tests.rs
+index 87630de4..81a1f44c 100644
+--- a/crates/struo-core/src/execute/download/tests.rs
++++ b/crates/struo-core/src/execute/download/tests.rs
+@@ -242,12 +242,95 @@ async fn an_undeclared_body_over_the_limit_stops_the_download() {
+ }
+ 
+ #[tokio::test]
+-async fn a_body_that_stops_arriving_fails_after_the_stall_timeout() {
+-    let url = serve_once(
+-        "HTTP/1.1 200 OK\r\ncontent-length: 1000\r\n\r\n",
+-        b"partial",
+-    )
+-    .await;
++async fn transient_header_and_body_stalls_recover_without_reusing_partial_bytes() {
++    for stall_body in [false, true] {
++        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let url = format!("http://{}/artifact", listener.local_addr().unwrap());
++        let server = tokio::spawn(async move {
++            for attempt in 0..3 {
++                let (mut socket, _) = listener.accept().await.unwrap();
++                let mut request = [0_u8; 4096];
++                assert!(socket.read(&mut request).await.unwrap() > 0);
++                if attempt == 2 {
++                    socket
++                        .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 8\r\nconnection: close\r\n\r\ncomplete")
++                        .await
++                        .unwrap();
++                } else {
++                    if stall_body {
++                        socket
++                            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 8\r\nconnection: close\r\n\r\nbad")
++                            .await
++                            .unwrap();
++                    }
++                    assert_eq!(socket.read(&mut request).await.unwrap(), 0);
++                }
++            }
++        });
++        let workspace = tempfile::tempdir().unwrap();
++        let lease = lease(RemoteIoLimits {
++            stall_timeout: Duration::from_millis(100),
++            max_staging_bytes: 64 * 1024,
++            ..RemoteIoLimits::default()
++        })
++        .await;
++        tokio::time::timeout(
++            Duration::from_secs(10),
++            fetch(
++                workspace.path(),
++                &[url],
++                &sha256_integrity(b"complete"),
++                None,
++                0,
++                &lease,
++            ),
++        )
++        .await
++        .expect("download retries did not finish")
++        .unwrap();
++        assert_eq!(
++            std::fs::read(workspace.path().join("vendor/out")).unwrap(),
++            b"complete"
++        );
++        server.await.unwrap();
++        assert_eq!(
++            std::fs::read_dir(workspace.path().join("vendor"))
++                .unwrap()
++                .count(),
++            1,
++            "partial archives survived the retries"
++        );
++        tokio::time::timeout(Duration::from_secs(1), lease.acquire_staging(64 * 1024))
++            .await
++            .expect("retries leaked staging")
++            .unwrap();
++    }
++}
++
++#[tokio::test]
++async fn a_body_that_stops_arriving_exhausts_its_retries() {
++    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
++    let url = format!("http://{}/artifact", listener.local_addr().unwrap());
++    let server = tokio::spawn(async move {
++        for _ in 0..3 {
++            let (mut socket, _) = listener.accept().await.unwrap();
++            let mut request = [0_u8; 4096];
++            assert!(socket.read(&mut request).await.unwrap() > 0);
++            socket
++                .write_all(
++                    b"HTTP/1.1 200 OK\r\ncontent-length: 1000\r\nconnection: close\r\n\r\npartial",
++                )
++                .await
++                .unwrap();
++            assert_eq!(socket.read(&mut request).await.unwrap(), 0);
++        }
++        assert!(
++            tokio::time::timeout(Duration::from_millis(200), listener.accept())
++                .await
++                .is_err(),
++            "download exceeded three attempts"
++        );
++    });
+     let lease = lease(RemoteIoLimits {
+         stall_timeout: Duration::from_millis(100),
+         ..RemoteIoLimits::default()
+@@ -267,6 +350,38 @@ async fn a_body_that_stops_arriving_fails_after_the_stall_timeout() {
+         ),
+         "{error}"
+     );
++    server.await.unwrap();
++}
++
++#[tokio::test]
++async fn download_retries_share_the_absolute_deadline() {
++    for budget in [Duration::from_millis(200), Duration::from_millis(450)] {
++        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
++        let url = format!("http://{}/artifact", listener.local_addr().unwrap());
++        let server = tokio::spawn(async move {
++            loop {
++                let (mut socket, _) = listener.accept().await.unwrap();
++                let mut request = [0_u8; 4096];
++                assert!(socket.read(&mut request).await.unwrap() > 0);
++                assert_eq!(socket.read(&mut request).await.unwrap(), 0);
++            }
++        });
++        let lease = lease(RemoteIoLimits {
++            stall_timeout: Duration::from_millis(100),
++            artifact_download_timeout: budget,
++            ..RemoteIoLimits::default()
++        })
++        .await;
++        let error = tokio::time::timeout(Duration::from_secs(5), download(&url, &lease))
++            .await
++            .expect("retries reset the absolute deadline")
++            .unwrap_err();
++        server.abort();
++        assert!(
++            matches!(error, Error::Timeout(timeout) if timeout == budget),
++            "{error}"
++        );
++    }
+ }
+ 
+ #[tokio::test]
+diff --git a/crates/struo-core/src/outputs.rs b/crates/struo-core/src/outputs.rs
+index 1518c4ec..c1fa26e1 100644
+--- a/crates/struo-core/src/outputs.rs
++++ b/crates/struo-core/src/outputs.rs
+@@ -491,7 +491,8 @@ pub async fn capture_output_file_uncompressed(
+ 
+ /// Like [`capture_output_file_uncompressed`], capping compression threads to
+ /// `max_workers` so background captures overlapped with active downstream
+-/// compilation do not starve compiler threads.
++/// compilation do not starve compiler threads. Extra workers borrow available
++/// CPU and memory reservations without waiting or evicting cache entries.
+ pub async fn capture_output_file_uncompressed_with_workers(
+     output: &WorkspacePath,
+     workspace_root: &Path,
+@@ -501,7 +502,6 @@ pub async fn capture_output_file_uncompressed_with_workers(
+ ) -> Result<Option<Digest>> {
+     let abs = output.resolve(workspace_root);
+     let cap = max_workers.max(1);
+-    let workers = u32::try_from(lease.host_request().cpu_slots.clamp(1, cap)).unwrap_or(1);
+     let work = async move {
+         let metadata = tokio::fs::symlink_metadata(&abs)
+             .await
+@@ -510,10 +510,34 @@ pub async fn capture_output_file_uncompressed_with_workers(
+             return Ok(None);
+         }
+         let guard = crate::resource_scope::current();
++        let mut extra_workers = Vec::new();
++        let mut slots = lease.host_request().cpu_slots;
++        if cap > 1 && metadata.len() >= 2 * 1024 * 1024 {
++            if let Some(base) = &guard {
++                // Keep one slot for the reader/hash pipeline alongside the codec.
++                while slots < cap.saturating_add(1) {
++                    let Some(extra) = base
++                        .try_additional_default_without_eviction()
++                        .filter(|extra| extra.request().memory_bytes >= 32 * 1024 * 1024)
++                    else {
++                        break;
++                    };
++                    slots += extra.request().cpu_slots;
++                    extra_workers.push(extra);
++                }
++            }
++        }
++        let workers = u32::try_from(slots.saturating_sub(1).clamp(1, cap)).unwrap_or(1);
++        tracing::debug!(
++            output_bytes = metadata.len(),
++            workers,
++            additional_reservations = extra_workers.len(),
++            "capturing local output with budgeted compression"
++        );
+         let digest = cache
+             .local_tier()
+             .put_prefixed_file_fast_sized(
+-                guard,
++                (guard, extra_workers),
+                 abs,
+                 file_blob_header(&metadata),
+                 metadata.len(),
