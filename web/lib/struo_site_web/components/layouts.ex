@@ -182,6 +182,9 @@ defmodule StruoSiteWeb.Layouts do
               <li>
                 <a href="https://www.linkedin.com/company/runstruo" target="_blank" rel="noopener">LinkedIn</a>
               </li>
+              <li>
+                <a href="https://www.youtube.com/@struorun" target="_blank" rel="noopener">YouTube</a>
+              </li>
             </ul>
           </section>
         </nav>

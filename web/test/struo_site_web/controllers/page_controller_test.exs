@@ -45,7 +45,8 @@ defmodule StruoSiteWeb.PageControllerTest do
           {"Issues", "https://github.com/tuist/struo/issues"},
           {"Discord", "https://discord.gg/fTpB5e3rRp"},
           {"X", "https://x.com/runstruo"},
-          {"LinkedIn", "https://www.linkedin.com/company/runstruo"}
+          {"LinkedIn", "https://www.linkedin.com/company/runstruo"},
+          {"YouTube", "https://www.youtube.com/@struorun"}
         ] do
       assert footer |> Floki.find(~s(a[href="#{href}"])) |> Floki.text() == label
     end
