@@ -264,63 +264,93 @@ async fn download_http(
             })?;
         http = http.header(reqwest::header::AUTHORIZATION, value);
     }
-    // One absolute deadline covers the response headers, the whole body, and
-    // its writes to the private archive, so a server that keeps trickling
-    // bytes cannot hold the action forever. Running out of time drops only
-    // this future: a write already on the blocking pool keeps its own handle
-    // on the archive, its staging, and the lease until it stops. Extraction
-    // starts after the deadline and is not covered by it.
+    // Retries share the deadline, and each starts with a fresh archive and hash.
+    // A cancelled blocking write retains its archive, staging, and lease.
     let deadline = tokio::time::Instant::now() + limits.artifact_download_timeout;
     let download = async {
-        let response = tokio::time::timeout(
-            limits.stall_timeout,
-            super::origin_gate::send(&origin, http),
-        )
-        .await
-        .map_err(|_| download_stalled(limits))?
-        .map_err(|source| {
-            invalid(format!(
-                "requesting `{display_url}`: {}",
-                source.without_url()
-            ))
-        })?
-        .error_for_status()
-        .map_err(|source| {
-            invalid(format!(
-                "requesting `{display_url}`: {}",
-                source.without_url()
-            ))
-        })?;
-        let declared = response.content_length();
-        check_download_size(declared.unwrap_or(0), limits)?;
-        let archive = new_archive(lease, destination_parent, request, declared, limits).await?;
-        let archive_label = archive.file.path().display().to_string();
-        let mut digest = IntegrityHasher::new(request.integrity.algorithm);
-        let mut stream = response.bytes_stream();
-        let mut size = 0_u64;
-        while let Some(chunk) = tokio::time::timeout(limits.stall_timeout, stream.next())
+        let mut attempt = 1;
+        loop {
+            match download_http_attempt(
+                &origin,
+                http.try_clone().expect("GET download request is cloneable"),
+                display_url,
+                request,
+                destination_parent,
+                lease,
+                limits,
+            )
             .await
-            .map_err(|_| download_stalled(limits))?
-        {
-            let chunk = chunk.map_err(|source| {
-                invalid(format!("reading `{display_url}`: {}", source.without_url()))
-            })?;
-            size = size.saturating_add(chunk.len() as u64);
-            check_download_size(size, limits)?;
-            // The staging reservation covers the declared length only.
-            if declared.is_some_and(|declared| size > declared) {
-                return Err(invalid(format!(
-                    "`{display_url}` sent more bytes than it declared"
-                )));
+            {
+                Err(Error::ExecutorStalled { .. }) if attempt < 3 => {
+                    tracing::warn!(
+                        destination = request.destination.as_str(),
+                        attempt,
+                        "retrying stalled artifact download"
+                    );
+                    tokio::time::sleep(std::time::Duration::from_millis(250 * attempt)).await;
+                    attempt += 1;
+                }
+                result => return result,
             }
-            digest.update(&chunk);
-            write_archive_chunk(lease, Arc::clone(&archive), &archive_label, chunk).await?;
         }
-        Ok::<_, Error>((archive, digest.finish(), declared))
     };
     tokio::time::timeout_at(deadline, download)
         .await
         .map_err(|_| Error::Timeout(limits.artifact_download_timeout))?
+}
+
+async fn download_http_attempt(
+    origin: &reqwest::Url,
+    http: reqwest::RequestBuilder,
+    display_url: &str,
+    request: &DownloadRequest<'_>,
+    destination_parent: &Path,
+    lease: Option<&ExecutionPermit>,
+    limits: RemoteIoLimits,
+) -> Result<(Arc<DownloadedArchive>, String, Option<u64>)> {
+    let response =
+        tokio::time::timeout(limits.stall_timeout, super::origin_gate::send(origin, http))
+            .await
+            .map_err(|_| download_stalled(limits, "response headers"))?
+            .map_err(|source| {
+                invalid(format!(
+                    "requesting `{display_url}`: {}",
+                    source.without_url()
+                ))
+            })?
+            .error_for_status()
+            .map_err(|source| {
+                invalid(format!(
+                    "requesting `{display_url}`: {}",
+                    source.without_url()
+                ))
+            })?;
+    let declared = response.content_length();
+    check_download_size(declared.unwrap_or(0), limits)?;
+    let archive = new_archive(lease, destination_parent, request, declared, limits).await?;
+    let archive_label = archive.file.path().display().to_string();
+    let mut digest = IntegrityHasher::new(request.integrity.algorithm);
+    let mut stream = response.bytes_stream();
+    let mut size = 0_u64;
+    while let Some(chunk) = tokio::time::timeout(limits.stall_timeout, stream.next())
+        .await
+        .map_err(|_| download_stalled(limits, "response body"))?
+    {
+        let chunk = chunk.map_err(|source| {
+            invalid(format!("reading `{display_url}`: {}", source.without_url()))
+        })?;
+        size = size.saturating_add(chunk.len() as u64);
+        check_download_size(size, limits)?;
+        // The staging reservation covers the declared length only.
+        if declared.is_some_and(|declared| size > declared) {
+            return Err(invalid(format!(
+                "`{display_url}` sent more bytes than it declared"
+            )));
+        }
+        digest.update(&chunk);
+        write_archive_chunk(lease, Arc::clone(&archive), &archive_label, chunk).await?;
+    }
+    Ok((archive, digest.finish(), declared))
 }
 
 /// Copy a host file named by a `file://` mirror into a private archive,
@@ -680,7 +710,8 @@ fn check_download_size(size: u64, limits: RemoteIoLimits) -> Result<()> {
     }
 }
 
-fn download_stalled(limits: RemoteIoLimits) -> Error {
+fn download_stalled(limits: RemoteIoLimits, phase: &'static str) -> Error {
+    tracing::debug!(phase, timeout = ?limits.stall_timeout, "artifact download stalled");
     Error::ExecutorStalled {
         executor: Executor::Local.name().to_string(),
         phase: "download",

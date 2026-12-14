@@ -242,12 +242,95 @@ async fn an_undeclared_body_over_the_limit_stops_the_download() {
 }
 
 #[tokio::test]
-async fn a_body_that_stops_arriving_fails_after_the_stall_timeout() {
-    let url = serve_once(
-        "HTTP/1.1 200 OK\r\ncontent-length: 1000\r\n\r\n",
-        b"partial",
-    )
-    .await;
+async fn transient_header_and_body_stalls_recover_without_reusing_partial_bytes() {
+    for stall_body in [false, true] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/artifact", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            for attempt in 0..3 {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0_u8; 4096];
+                assert!(socket.read(&mut request).await.unwrap() > 0);
+                if attempt == 2 {
+                    socket
+                        .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 8\r\nconnection: close\r\n\r\ncomplete")
+                        .await
+                        .unwrap();
+                } else {
+                    if stall_body {
+                        socket
+                            .write_all(b"HTTP/1.1 200 OK\r\ncontent-length: 8\r\nconnection: close\r\n\r\nbad")
+                            .await
+                            .unwrap();
+                    }
+                    assert_eq!(socket.read(&mut request).await.unwrap(), 0);
+                }
+            }
+        });
+        let workspace = tempfile::tempdir().unwrap();
+        let lease = lease(RemoteIoLimits {
+            stall_timeout: Duration::from_millis(100),
+            max_staging_bytes: 64 * 1024,
+            ..RemoteIoLimits::default()
+        })
+        .await;
+        tokio::time::timeout(
+            Duration::from_secs(10),
+            fetch(
+                workspace.path(),
+                &[url],
+                &sha256_integrity(b"complete"),
+                None,
+                0,
+                &lease,
+            ),
+        )
+        .await
+        .expect("download retries did not finish")
+        .unwrap();
+        assert_eq!(
+            std::fs::read(workspace.path().join("vendor/out")).unwrap(),
+            b"complete"
+        );
+        server.await.unwrap();
+        assert_eq!(
+            std::fs::read_dir(workspace.path().join("vendor"))
+                .unwrap()
+                .count(),
+            1,
+            "partial archives survived the retries"
+        );
+        tokio::time::timeout(Duration::from_secs(1), lease.acquire_staging(64 * 1024))
+            .await
+            .expect("retries leaked staging")
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn a_body_that_stops_arriving_exhausts_its_retries() {
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let url = format!("http://{}/artifact", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        for _ in 0..3 {
+            let (mut socket, _) = listener.accept().await.unwrap();
+            let mut request = [0_u8; 4096];
+            assert!(socket.read(&mut request).await.unwrap() > 0);
+            socket
+                .write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-length: 1000\r\nconnection: close\r\n\r\npartial",
+                )
+                .await
+                .unwrap();
+            assert_eq!(socket.read(&mut request).await.unwrap(), 0);
+        }
+        assert!(
+            tokio::time::timeout(Duration::from_millis(200), listener.accept())
+                .await
+                .is_err(),
+            "download exceeded three attempts"
+        );
+    });
     let lease = lease(RemoteIoLimits {
         stall_timeout: Duration::from_millis(100),
         ..RemoteIoLimits::default()
@@ -267,6 +350,38 @@ async fn a_body_that_stops_arriving_fails_after_the_stall_timeout() {
         ),
         "{error}"
     );
+    server.await.unwrap();
+}
+
+#[tokio::test]
+async fn download_retries_share_the_absolute_deadline() {
+    for budget in [Duration::from_millis(200), Duration::from_millis(450)] {
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let url = format!("http://{}/artifact", listener.local_addr().unwrap());
+        let server = tokio::spawn(async move {
+            loop {
+                let (mut socket, _) = listener.accept().await.unwrap();
+                let mut request = [0_u8; 4096];
+                assert!(socket.read(&mut request).await.unwrap() > 0);
+                assert_eq!(socket.read(&mut request).await.unwrap(), 0);
+            }
+        });
+        let lease = lease(RemoteIoLimits {
+            stall_timeout: Duration::from_millis(100),
+            artifact_download_timeout: budget,
+            ..RemoteIoLimits::default()
+        })
+        .await;
+        let error = tokio::time::timeout(Duration::from_secs(5), download(&url, &lease))
+            .await
+            .expect("retries reset the absolute deadline")
+            .unwrap_err();
+        server.abort();
+        assert!(
+            matches!(error, Error::Timeout(timeout) if timeout == budget),
+            "{error}"
+        );
+    }
 }
 
 #[tokio::test]
