@@ -697,7 +697,14 @@ fn watch_sources(watcher: &mut RecommendedWatcher, workspace: &Path) -> Result<(
     Ok(())
 }
 
+/// What the source watches are bound to. inotify binds a watch to an inode, so
+/// the identity of the root and of each watched entry is part of it: a copy put
+/// in place of the workspace keeps names, sizes and times, and only the inodes
+/// say the watches now point at deleted files.
 fn root_fingerprint(workspace: &Path) -> Result<Digest> {
+    use std::os::unix::fs::MetadataExt;
+
+    let root = std::fs::metadata(workspace).context("reading workspace root")?;
     let mut entries = Vec::new();
     for entry in std::fs::read_dir(workspace).context("reading workspace root")? {
         let entry = entry?;
@@ -711,16 +718,26 @@ fn root_fingerprint(workspace: &Path) -> Result<Digest> {
             .ok()
             .and_then(|time| time.duration_since(std::time::UNIX_EPOCH).ok())
             .map_or(0, |duration| duration.as_nanos());
-        entries.push((name, metadata.len(), modified));
+        entries.push((
+            name,
+            metadata.len(),
+            modified,
+            metadata.dev(),
+            metadata.ino(),
+        ));
     }
     entries.sort_unstable();
     let mut bytes = Vec::new();
-    for (name, length, modified) in entries {
+    bytes.extend_from_slice(&root.dev().to_le_bytes());
+    bytes.extend_from_slice(&root.ino().to_le_bytes());
+    for (name, length, modified, device, inode) in entries {
         let name = name.to_string_lossy();
         bytes.extend_from_slice(&(name.len() as u64).to_le_bytes());
         bytes.extend_from_slice(name.as_bytes());
         bytes.extend_from_slice(&length.to_le_bytes());
         bytes.extend_from_slice(&modified.to_le_bytes());
+        bytes.extend_from_slice(&device.to_le_bytes());
+        bytes.extend_from_slice(&inode.to_le_bytes());
     }
     Ok(Digest::of_bytes(&bytes))
 }
@@ -1130,6 +1147,63 @@ mod tests {
             first.await.unwrap().unwrap();
             assert!(!socket.exists());
         }).await.expect("concurrent tracker restarts did not settle");
+    }
+
+    /// A harness that replaces a checkout with a copy, as `copytree` does,
+    /// keeps every top-level name, size and modification time, while every
+    /// watch the tracker holds now points at a deleted inode.
+    #[tokio::test]
+    async fn edits_after_the_workspace_is_replaced_by_a_copy_are_reported() {
+        fn populate(root: &Path, modified: std::time::SystemTime) {
+            std::fs::create_dir_all(root.join("src")).unwrap();
+            std::fs::write(root.join("src/lib.rs"), b"one").unwrap();
+            std::fs::write(root.join("Cargo.toml"), b"[package]").unwrap();
+            for path in [
+                root.join("src/lib.rs"),
+                root.join("Cargo.toml"),
+                root.join("src"),
+            ] {
+                File::open(&path).unwrap().set_modified(modified).unwrap();
+            }
+        }
+
+        let temporary = TempDir::new().unwrap();
+        let workspace = temporary.path().join("workspace");
+        let modified = std::time::SystemTime::UNIX_EPOCH + Duration::from_secs(1_000_000);
+        populate(&workspace, modified);
+        let socket = temporary.path().join("tracker.sock");
+        let server_workspace = workspace.clone();
+        let server_socket = socket.clone();
+        let task = tokio::spawn(async move {
+            serve(&server_workspace, &server_socket).await.unwrap();
+        });
+        wait_until_listening(&socket).await;
+        let _ = settled_snapshot(&socket, &[]).await;
+
+        let copy = temporary.path().join("copy");
+        populate(&copy, modified);
+        std::fs::create_dir_all(copy.join(".struo")).unwrap();
+        std::fs::rename(&workspace, temporary.path().join("old")).unwrap();
+        std::fs::rename(&copy, &workspace).unwrap();
+        let replaced = settled_snapshot(&socket, &[]).await;
+
+        tokio::fs::write(workspace.join("src/lib.rs"), b"two")
+            .await
+            .unwrap();
+        barrier_until(
+            &socket,
+            &[],
+            &replaced.position,
+            "the edit in the replaced workspace",
+            |snapshot| {
+                snapshot
+                    .source_changes
+                    .as_ref()
+                    .is_none_or(|changes| changes.iter().any(|path| path == "src/lib.rs"))
+            },
+        )
+        .await;
+        task.abort();
     }
 
     #[tokio::test]
