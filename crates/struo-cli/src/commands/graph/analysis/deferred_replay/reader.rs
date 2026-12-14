@@ -6,7 +6,9 @@ use struo_cas::{CacheProvider, Digest};
 use struo_frontend::analysis::{AnalysisEngine, CommandPolicy, Observation, UnchangedWorkspace};
 use struo_frontend::GraphTarget;
 
-use super::{key, shared, Evidence, LocalSnapshot, Snapshot, MAX_BYTES, MEMORY_BYTES, SCHEMA};
+use super::{
+    key, shared, Evidence, LocalSnapshot, ReplayParts, Snapshot, MAX_BYTES, MEMORY_BYTES, SCHEMA,
+};
 use crate::commands::change_tracker::ChangePosition;
 
 /// Result of attempting to load a settled graph alongside eager remote action
@@ -18,6 +20,8 @@ pub(in crate::commands::graph::analysis) struct SettledGraphLoad {
     pub(in crate::commands::graph::analysis) validated_snapshot: Option<LocalSnapshot>,
     pub(in crate::commands::graph::analysis) slot_remote_key: Option<struo_cas::Digest>,
     pub(in crate::commands::graph::analysis) prefetched_bundle: usize,
+    /// The seed's key and slot, already computed, for the replay state.
+    pub(in crate::commands::graph::analysis) replay_parts: Option<ReplayParts>,
 }
 
 impl SettledGraphLoad {
@@ -29,6 +33,7 @@ impl SettledGraphLoad {
             validated_snapshot: None,
             slot_remote_key,
             prefetched_bundle,
+            replay_parts: None,
         }
     }
 }
@@ -91,12 +96,13 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
                 validated_snapshot: Some(validated),
                 slot_remote_key: None,
                 prefetched_bundle: 0,
+                replay_parts: None,
             };
         }
         Err(reason) => reason,
     };
     let local_key = key(engine, workspace, seed);
-    let slot = shared::Slot::open(engine, workspace, cache.root(), seed);
+    let mut slot = shared::Slot::open(engine, workspace, cache.root(), seed);
     let slot_remote_key = slot
         .as_ref()
         .map(|slot| slot.remote_key(shared::Kind::Complete));
@@ -123,6 +129,7 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
                 validated_snapshot: None,
                 slot_remote_key,
                 prefetched_bundle: 0,
+                replay_parts: None,
             };
         }
         if cache.has_remote() {
@@ -170,6 +177,7 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
                     validated_snapshot: None,
                     slot_remote_key,
                     prefetched_bundle,
+                    replay_parts: None,
                 };
             }
         }
@@ -198,6 +206,10 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
                 validated_snapshot: Some(validated),
                 slot_remote_key,
                 prefetched_bundle,
+                replay_parts: Some(ReplayParts {
+                    key: local_key.to_owned(),
+                    slot: slot.take(),
+                }),
             };
         }
     }
@@ -223,6 +235,7 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
                 validated_snapshot: None,
                 slot_remote_key,
                 prefetched_bundle,
+                replay_parts: None,
             };
         }
         if cache.has_remote() {
@@ -249,6 +262,7 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
                     validated_snapshot: None,
                     slot_remote_key,
                     prefetched_bundle,
+                    replay_parts: None,
                 };
             }
         }
@@ -277,6 +291,7 @@ fn try_shared_local(
         Producers::Awaited,
         partial,
         &UnchangedWorkspace::Unknown,
+        false,
     )?;
     if let Some(local) = local_key {
         slot.adopt(kind, workspace, text, local);
@@ -322,6 +337,7 @@ async fn try_shared_remote(
         Producers::Awaited,
         partial,
         &UnchangedWorkspace::Unknown,
+        false,
     )?;
     let slot_bg = slot.clone();
     let workspace_bg = workspace.to_path_buf();
@@ -345,16 +361,25 @@ enum Producers {
     Awaited,
 }
 
-/// Read the workspace's own settled graph directly from a precomputed seed key,
-/// avoiding decoding the derived graph when it will not be needed.
-pub(in crate::commands::graph::analysis) fn settled_by_key(
+pub(in crate::commands::graph::analysis) struct DirectReplay {
+    pub(in crate::commands::graph::analysis) graph: Vec<GraphTarget>,
+    pub(in crate::commands::graph::analysis) complete: bool,
+    pub(in crate::commands::graph::analysis) partial_evidence: Option<Evidence>,
+    pub(in crate::commands::graph::analysis) validated: LocalSnapshot,
+    pub(in crate::commands::graph::analysis) replay_parts: Option<ReplayParts>,
+}
+
+/// Read the workspace's own settled or partially settled graph directly from a
+/// precomputed seed key, avoiding deriving or decoding the seed graph when it
+/// will not be needed.
+pub(in crate::commands::graph::analysis) fn settled_or_partial_by_key(
     engine: &AnalysisEngine,
     workspace: &Path,
     key: &str,
     unchanged: &UnchangedWorkspace,
     expected_position: Option<&ChangePosition>,
-) -> Option<(Vec<GraphTarget>, LocalSnapshot)> {
-    read(
+) -> Option<DirectReplay> {
+    if let Ok((graph, _, validated)) = read(
         engine,
         workspace,
         super::SETTLED,
@@ -363,9 +388,33 @@ pub(in crate::commands::graph::analysis) fn settled_by_key(
         false,
         unchanged,
         expected_position,
+    ) {
+        return Some(DirectReplay {
+            graph,
+            complete: true,
+            partial_evidence: None,
+            validated,
+            replay_parts: None,
+        });
+    }
+    let (graph, evidence, validated) = read(
+        engine,
+        workspace,
+        super::PARTIAL,
+        key,
+        Producers::Awaited,
+        true,
+        unchanged,
+        expected_position,
     )
-    .map(|(graph, _, validated)| (graph, validated))
-    .ok()
+    .ok()?;
+    Some(DirectReplay {
+        graph,
+        complete: false,
+        partial_evidence: Some(evidence),
+        validated,
+        replay_parts: Some(ReplayParts::local_only(key.to_owned())),
+    })
 }
 
 /// The stored settled graph, or the first reason it no longer answers `seed`.
@@ -478,13 +527,14 @@ fn read(
     if snapshot.key != key {
         return Err("stored graph settled another derivation");
     }
-    let effective_unchanged = match (unchanged, expected_position) {
-        (UnchangedWorkspace::Except(_), Some(expected))
-            if super::position_matches(workspace, name, key, digest, expected) =>
-        {
-            unchanged
+    let (effective_unchanged, graph_previously_validated) = match (unchanged, expected_position) {
+        (UnchangedWorkspace::Except(_), Some(expected)) => {
+            match super::position_match(workspace, name, key, digest, expected) {
+                super::PositionMatch::Matched { graph_validated } => (unchanged, graph_validated),
+                super::PositionMatch::None => (&UnchangedWorkspace::Unknown, false),
+            }
         }
-        _ => &UnchangedWorkspace::Unknown,
+        _ => (&UnchangedWorkspace::Unknown, false),
     };
     let result = validate(
         engine,
@@ -493,6 +543,7 @@ fn read(
         producers,
         partial,
         effective_unchanged,
+        graph_previously_validated,
     );
     tracing::debug!(
         name,
@@ -500,6 +551,7 @@ fn read(
         parse_ms,
         validate_ms = started.elapsed().as_millis() - read_ms - parse_ms,
         ok = result.is_ok(),
+        reason = result.as_ref().err().copied().unwrap_or(""),
         "read stored deferred graph"
     );
     let (graph, evidence) = result?;
@@ -508,6 +560,7 @@ fn read(
         key: key.to_owned(),
         digest,
         observed_outputs: Some(evidence.outputs.clone()),
+        graph_validated: true,
     };
     Ok((graph, evidence, validated))
 }
@@ -522,6 +575,7 @@ fn validate(
     producers: Producers,
     partial: bool,
     unchanged: &UnchangedWorkspace,
+    graph_previously_validated: bool,
 ) -> Result<(Vec<GraphTarget>, Evidence), &'static str> {
     if snapshot.schema != SCHEMA {
         return Err("stored graph has another schema");
@@ -534,12 +588,17 @@ fn validate(
         return Err("stored graph still has deferred targets");
     }
     let awaited = Awaited::of(workspace, &snapshot.evidence.outputs, producers);
-    snapshot
+    let loading = snapshot
         .loading
         .as_ref()
-        .ok_or("stored graph has no loading evidence")?
-        .validate_current()
-        .map_err(|_| "loading inputs changed")?;
+        .ok_or("stored graph has no loading evidence")?;
+    let loading_result = match unchanged {
+        UnchangedWorkspace::Except(changed) => {
+            loading.validate_current_with_changes(workspace, changed)
+        }
+        UnchangedWorkspace::Unknown => loading.validate_current(),
+    };
+    loading_result.map_err(|_| "loading inputs changed")?;
     for operation in &snapshot.evidence.extractions {
         let struo_frontend::analysis::DeclaredActionOperation::ExtractArchive {
             source,
@@ -589,15 +648,23 @@ fn validate(
         UnchangedWorkspace::Unknown => None,
     };
     let (obs_err, graph_invalid) = std::thread::scope(|scope| {
-        let validate_handle = scope.spawn(|| {
-            !engine
+        let validate_handle = scope.spawn(|| match (graph_previously_validated, changed_paths) {
+            (true, Some(changed)) => !engine
+                .validate_graph_sources_awaiting_changes(
+                    workspace,
+                    &graph,
+                    &|source| awaited.produces(source),
+                    changed,
+                )
+                .is_empty(),
+            _ => !engine
                 .validate_graph_awaiting_changes(
                     workspace,
                     &graph,
                     &|source| awaited.produces(source),
                     changed_paths,
                 )
-                .is_empty()
+                .is_empty(),
         });
         let worker_count = struo_frontend::analysis::analysis_resource_pool()
             .limits()
@@ -682,8 +749,12 @@ fn validate(
     Ok((graph, snapshot.evidence))
 }
 
+pub(super) fn awaited_outputs(workspace: &Path, written: &BTreeSet<String>) -> Awaited {
+    Awaited::of(workspace, written, Producers::Awaited)
+}
+
 /// The producer outputs a record names that this workspace does not have yet.
-struct Awaited {
+pub(super) struct Awaited {
     /// Workspace-relative paths.
     outputs: Vec<String>,
     /// The workspace path as observations spell it.
@@ -717,7 +788,7 @@ impl Awaited {
 
     /// Whether a producer writes the workspace-relative `path`, or the files a
     /// source pattern that starts with it matches.
-    fn produces(&self, path: &str) -> bool {
+    pub(super) fn produces(&self, path: &str) -> bool {
         self.outputs.iter().any(|output| {
             path.strip_prefix(output.as_str())
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))

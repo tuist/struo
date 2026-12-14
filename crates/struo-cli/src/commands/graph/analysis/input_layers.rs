@@ -31,6 +31,30 @@ impl InputLayer {
         )
     }
 
+    /// Look up one path in this layer or the layers below it, matching the
+    /// value [`InputLayers::flatten`] would produce for `path`.
+    pub fn lookup(&self, path: &str) -> Option<AvailableInput> {
+        let mut visited = FxHashSet::default();
+        let mut pending: Vec<&InputLayer> = vec![self];
+        while let Some(layer) = pending.pop() {
+            if !visited.insert(std::ptr::from_ref(layer)) {
+                continue;
+            }
+            if let Ok(index) = layer
+                .entries
+                .binary_search_by(|(entry, _)| entry.as_str().cmp(path))
+            {
+                return Some(layer.entries[index].1);
+            }
+            pending.extend(layer.below.0.iter().map(Arc::as_ref));
+        }
+        None
+    }
+
+    fn is_empty(&self) -> bool {
+        self.entries.is_empty() && self.below.0.is_empty()
+    }
+
     /// The layer that adds or replaces `changes` on top of `below`. A path
     /// that appears more than once keeps its last value.
     pub fn above(
@@ -95,21 +119,32 @@ impl InputLayer {
 }
 
 impl InputLayers {
-    pub fn new(layers: Vec<Arc<InputLayer>>) -> Self {
+    pub fn new(mut layers: Vec<Arc<InputLayer>>) -> Self {
+        layers.retain(|layer| !layer.is_empty());
         Self(layers)
     }
 
-    /// The inputs these layers make available, with `same_target` cleared.
+    /// The inputs these layers make available as sorted borrowed path slices,
+    /// with `same_target` cleared.
     ///
     /// Walks from the last layer down, depth first, and keeps the first value
     /// found for a path. That is the value merging each layer's complete
     /// inputs in order gives: a layer's own entry precedes the layers below
     /// it, and a layer already visited lies below a later layer, whose value
     /// for any of its paths was found first.
-    pub fn flatten(&self) -> BTreeMap<String, AvailableInput> {
+    pub fn flatten_borrowed(&self) -> Vec<(&str, AvailableInput)> {
+        if let [only] = self.0.as_slice() {
+            if only.below.0.is_empty() {
+                return only
+                    .entries
+                    .iter()
+                    .map(|(path, input)| (path.as_str(), *input))
+                    .collect();
+            }
+        }
         let mut visited = FxHashSet::default();
         let mut pending: Vec<&Arc<InputLayer>> = self.0.iter().collect();
-        let mut found: Vec<(&str, &AvailableInput)> = Vec::new();
+        let mut found: Vec<(&str, AvailableInput)> = Vec::new();
         while let Some(layer) = pending.pop() {
             if !visited.insert(Arc::as_ptr(layer)) {
                 continue;
@@ -118,15 +153,20 @@ impl InputLayers {
                 layer
                     .entries
                     .iter()
-                    .map(|(path, input)| (path.as_str(), input)),
+                    .map(|(path, input)| (path.as_str(), *input)),
             );
             pending.extend(&layer.below.0);
         }
         found.sort_by(|left, right| left.0.cmp(right.0));
         found.dedup_by(|later, first| later.0 == first.0);
         found
+    }
+
+    /// The inputs these layers make available, with `same_target` cleared.
+    pub fn flatten(&self) -> BTreeMap<String, AvailableInput> {
+        self.flatten_borrowed()
             .into_iter()
-            .map(|(path, input)| (path.to_owned(), *input))
+            .map(|(path, input)| (path.to_owned(), input))
             .collect()
     }
 }
@@ -325,5 +365,43 @@ mod tests {
         }
         assert_eq!(layers.flatten().len(), 300_000);
         drop(layers);
+    }
+
+    #[test]
+    fn lookup_and_flatten_borrowed_match_flatten_across_empty_and_overridden_layers() {
+        let empty = InputLayer::above(&InputLayers::default(), []);
+        let base = InputLayer::above(
+            &InputLayers::default(),
+            [
+                ("a".to_string(), input(1, true)),
+                ("shared".to_string(), input(2, false)),
+            ],
+        );
+        let top = InputLayer::above(
+            &InputLayers::new(vec![Arc::clone(&empty), Arc::clone(&base)]),
+            [
+                ("shared".to_string(), input(3, true)),
+                ("z".to_string(), input(4, false)),
+            ],
+        );
+        let layers = InputLayers::new(vec![empty, base, Arc::clone(&top)]);
+        let flat = layers.flatten();
+        let borrowed = layers.flatten_borrowed();
+
+        assert_eq!(borrowed.len(), flat.len());
+        for ((borrowed_path, borrowed_input), (owned_path, owned_input)) in
+            borrowed.iter().zip(flat.iter())
+        {
+            assert_eq!(*borrowed_path, owned_path.as_str());
+            assert_eq!(borrowed_input.blob_digest, owned_input.blob_digest);
+            assert_eq!(borrowed_input.materialized, owned_input.materialized);
+            assert_eq!(borrowed_input.same_target, owned_input.same_target);
+            let looked_up = top
+                .lookup(borrowed_path)
+                .expect("path visible in top layer");
+            assert_eq!(looked_up.blob_digest, owned_input.blob_digest);
+            assert_eq!(looked_up.materialized, owned_input.materialized);
+        }
+        assert!(top.lookup("missing").is_none());
     }
 }

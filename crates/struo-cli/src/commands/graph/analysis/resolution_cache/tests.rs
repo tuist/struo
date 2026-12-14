@@ -215,3 +215,30 @@ fn nothing_changed_touches_nothing() {
 
     assert!(!touched(&record, &changed(&[])));
 }
+
+#[test]
+fn position_sidecar_updates_without_rewriting_metadata() {
+    let temp = tempfile::tempdir().unwrap();
+    let workspace = temp.path();
+    std::fs::create_dir_all(workspace.join(".struo")).unwrap();
+    let position_a = crate::commands::change_tracker::ChangePosition {
+        instance_id: "tracker-1".to_string(),
+        source_generation: 5,
+        output_generation: 2,
+    };
+    let position_b = crate::commands::change_tracker::ChangePosition {
+        instance_id: "tracker-1".to_string(),
+        source_generation: 12,
+        output_generation: 4,
+    };
+    let meta = super::ValidatedMeta {
+        key: "res-key-1".to_string(),
+        digest: struo_cas::Digest::of_bytes(b"meta-body"),
+    };
+
+    let cache = super::ResolutionCache::open(workspace);
+    cache.record_meta_position(&meta, &position_b);
+    assert!(cache.meta_position_matches(&meta.key, meta.digest, &position_b));
+    assert!(!cache.meta_position_matches(&meta.key, meta.digest, &position_a));
+    assert!(!cache.meta_position_matches("other-key", meta.digest, &position_b));
+}

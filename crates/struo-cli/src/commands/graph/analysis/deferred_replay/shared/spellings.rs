@@ -31,31 +31,44 @@ impl Spellings {
     /// names the workspace afterwards, so that unfolding restores exactly
     /// what was folded.
     pub(in crate::commands::graph::analysis) fn fold(&self, json: &[u8]) -> Option<Vec<u8>> {
-        if MARKERS
-            .iter()
-            .any(|marker| find(json, marker.as_bytes()).is_some())
-        {
+        // Serialized JSON is UTF-8, so a substring search can find each
+        // candidate instead of comparing every spelling at every byte.
+        let text = std::str::from_utf8(json).ok()?;
+        if MARKERS.iter().any(|marker| text.contains(marker)) {
             return None;
         }
+        let spellings = self
+            .folds
+            .iter()
+            .map(|(spelling, marker)| Some((std::str::from_utf8(spelling).ok()?, *marker)))
+            .collect::<Option<Vec<_>>>()?;
         let mut folded = Vec::with_capacity(json.len());
         let mut index = 0;
-        'scan: while index < json.len() {
-            for (spelling, marker) in &self.folds {
-                if json[index..].starts_with(spelling)
-                    && starts_path(json[..index].last().copied())
-                    && ends_path(json.get(index + spelling.len()).copied())
-                {
-                    folded.extend_from_slice(marker.as_bytes());
-                    index += spelling.len();
-                    continue 'scan;
-                }
-            }
-            folded.push(json[index]);
-            index += 1;
-        }
-        self.folds
+        while let Some(position) = spellings
             .iter()
-            .all(|(spelling, _)| find(&folded, spelling).is_none())
+            .filter_map(|(spelling, _)| text[index..].find(spelling).map(|at| index + at))
+            .min()
+        {
+            folded.extend_from_slice(&json[index..position]);
+            let matched = spellings.iter().find(|(spelling, _)| {
+                text[position..].starts_with(spelling)
+                    && starts_path(json[..position].last().copied())
+                    && ends_path(json.get(position + spelling.len()).copied())
+            });
+            index = if let Some((spelling, marker)) = matched {
+                folded.extend_from_slice(marker.as_bytes());
+                position + spelling.len()
+            } else {
+                let next = position + text[position..].chars().next()?.len_utf8();
+                folded.extend_from_slice(&json[position..next]);
+                next
+            };
+        }
+        folded.extend_from_slice(&json[index..]);
+        let folded_text = std::str::from_utf8(&folded).ok()?;
+        spellings
+            .iter()
+            .all(|(spelling, _)| !folded_text.contains(spelling))
             .then_some(folded)
     }
 

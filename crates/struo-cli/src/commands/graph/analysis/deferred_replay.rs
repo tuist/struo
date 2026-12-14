@@ -17,7 +17,9 @@ use crate::commands::change_tracker::ChangePosition;
 mod reader;
 mod shared;
 pub(crate) use reader::replay;
-pub(super) use reader::{action_bundle_key_for_slot, settled_by_key, settled_with_cache};
+pub(super) use reader::{
+    action_bundle_key_for_slot, settled_or_partial_by_key, settled_with_cache,
+};
 pub(super) use shared::spellings;
 
 pub(super) fn seed_key(
@@ -48,6 +50,9 @@ pub(super) struct LocalSnapshot {
     /// Producer outputs whose changes after validation would invalidate this
     /// snapshot. `None` when freshly written by this build after producers ran.
     observed_outputs: Option<BTreeSet<String>>,
+    /// Whether this exact snapshot already passed full graph validation under
+    /// `key` at the position being stamped.
+    graph_validated: bool,
 }
 
 impl LocalSnapshot {
@@ -73,6 +78,8 @@ struct PositionStamp {
     key: String,
     digest: Digest,
     position: ChangePosition,
+    #[serde(default)]
+    graph_validated: bool,
 }
 
 #[derive(Serialize)]
@@ -81,6 +88,13 @@ struct PositionStampRef<'a> {
     key: &'a str,
     digest: Digest,
     position: &'a ChangePosition,
+    graph_validated: bool,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum PositionMatch {
+    None,
+    Matched { graph_validated: bool },
 }
 
 fn position_file(name: &str) -> Option<&'static str> {
@@ -97,6 +111,7 @@ pub(super) fn clear_position(workspace: &Path, name: &str) {
     }
 }
 
+#[cfg(test)]
 pub(super) fn position_matches(
     workspace: &Path,
     name: &str,
@@ -104,17 +119,30 @@ pub(super) fn position_matches(
     digest: Digest,
     expected: &ChangePosition,
 ) -> bool {
+    !matches!(
+        position_match(workspace, name, key, digest, expected),
+        PositionMatch::None
+    )
+}
+
+pub(super) fn position_match(
+    workspace: &Path,
+    name: &str,
+    key: &str,
+    digest: Digest,
+    expected: &ChangePosition,
+) -> PositionMatch {
     let Some(file_name) = position_file(name) else {
-        return false;
+        return PositionMatch::None;
     };
     let Ok(file) = std::fs::File::open(workspace.join(".struo").join(file_name)) else {
-        return false;
+        return PositionMatch::None;
     };
     let Ok(metadata) = file.metadata() else {
-        return false;
+        return PositionMatch::None;
     };
     if metadata.len() > POSITION_MAX_BYTES {
-        return false;
+        return PositionMatch::None;
     }
     let mut text = Vec::new();
     if file
@@ -122,15 +150,22 @@ pub(super) fn position_matches(
         .read_to_end(&mut text)
         .is_err()
     {
-        return false;
+        return PositionMatch::None;
     }
     let Ok(stamp) = serde_json::from_slice::<PositionStamp>(&text) else {
-        return false;
+        return PositionMatch::None;
     };
-    stamp.schema == POSITION_SCHEMA
+    if stamp.schema == POSITION_SCHEMA
         && stamp.key == key
         && stamp.digest == digest
         && &stamp.position == expected
+    {
+        PositionMatch::Matched {
+            graph_validated: stamp.graph_validated,
+        }
+    } else {
+        PositionMatch::None
+    }
 }
 
 pub(super) fn record_position(
@@ -147,6 +182,7 @@ pub(super) fn record_position(
         key: &snapshot.key,
         digest: snapshot.digest,
         position,
+        graph_validated: snapshot.graph_validated,
     };
     if let Ok(temporary) = super::cache_record::stage_json(&directory, &stamp) {
         if temporary
@@ -180,6 +216,8 @@ pub(super) struct ReplayState {
     extractions: Mutex<HashMap<String, Vec<DeclaredActionOperation>>>,
     evidence: Mutex<Option<Evidence>>,
     written: Mutex<Option<LocalSnapshot>>,
+    /// Whether this build settled anything the stored graph lacks.
+    settled: std::sync::atomic::AtomicBool,
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -229,6 +267,19 @@ fn key(engine: &AnalysisEngine, workspace: &Path, graph: &[GraphTarget]) -> Opti
     Some(hasher.finalize().to_hex().to_string())
 }
 
+/// A seed's replay key and shared slot, which reading a stored graph already
+/// computed and the build's replay state reuses.
+pub(super) struct ReplayParts {
+    key: String,
+    slot: Option<shared::Slot>,
+}
+
+impl ReplayParts {
+    pub(super) fn local_only(key: String) -> Self {
+        Self { key, slot: None }
+    }
+}
+
 impl ReplayState {
     pub(super) fn new(
         engine: &AnalysisEngine,
@@ -240,15 +291,27 @@ impl ReplayState {
             .iter()
             .any(|target| target.deferred.is_some())
             .then_some(())?;
-        Some(Arc::new(Self {
+        Some(Self::from_parts(ReplayParts {
             key: key(engine, workspace, graph)?,
-            shared: shared::Slot::open(engine, workspace, cache_root, graph),
+            slot: shared::Slot::open(engine, workspace, cache_root, graph),
+        }))
+    }
+
+    pub(super) fn from_parts(parts: ReplayParts) -> Arc<Self> {
+        Arc::new(Self {
+            key: parts.key,
+            shared: parts.slot,
             loading: Mutex::default(),
             observations: Mutex::default(),
             extractions: Mutex::default(),
             evidence: Mutex::new(Some(Evidence::default())),
             written: Mutex::default(),
-        }))
+            settled: std::sync::atomic::AtomicBool::new(false),
+        })
+    }
+
+    pub(super) fn key(&self) -> &str {
+        &self.key
     }
 
     pub(super) fn written_snapshot(&self) -> Option<LocalSnapshot> {
@@ -324,6 +387,8 @@ impl ReplayState {
         targets: &HashMap<String, Arc<GraphTarget>>,
         outcomes: &HashMap<String, BuildOutcome>,
     ) {
+        self.settled
+            .store(true, std::sync::atomic::Ordering::Relaxed);
         let mut evidence = self.evidence.lock().expect("definition evidence lock");
         let Some(record) = evidence.as_mut() else {
             return;
@@ -401,7 +466,7 @@ impl ReplayState {
         }
         let evidence = self.evidence.lock().expect("definition evidence lock");
         let evidence = evidence.as_ref()?;
-        self.write(workspace, targets.values().map(Arc::as_ref), evidence)
+        self.write(None, workspace, targets.values().map(Arc::as_ref), evidence)
     }
 
     /// Store what this build settled when some targets are still deferred, by
@@ -415,7 +480,9 @@ impl ReplayState {
         workspace: &Path,
         targets: &HashMap<String, Arc<GraphTarget>>,
     ) -> Option<(Digest, Vec<u8>)> {
-        if !targets.values().any(|target| target.deferred.is_some()) {
+        if !targets.values().any(|target| target.deferred.is_some())
+            || !self.settled.load(std::sync::atomic::Ordering::Relaxed)
+        {
             return None;
         }
         let evidence = self.evidence.lock().expect("definition evidence lock");
@@ -447,6 +514,7 @@ impl ReplayState {
             merged = Some(evidence);
         }
         self.write(
+            Some(engine),
             workspace,
             graph.into_values(),
             merged.as_ref().unwrap_or(current),
@@ -455,6 +523,7 @@ impl ReplayState {
 
     fn write<'a>(
         &self,
+        engine: Option<&AnalysisEngine>,
         workspace: &Path,
         targets: impl Iterator<Item = &'a GraphTarget>,
         evidence: &Evidence,
@@ -480,6 +549,12 @@ impl ReplayState {
         graph.sort_by(|a, b| a.label.id.cmp(&b.label.id));
         let complete = graph.iter().all(|target| target.deferred.is_none());
         let compact_evidence = evidence.deduplicated();
+        let graph_validated = engine.is_some_and(|engine| {
+            let awaited = reader::awaited_outputs(workspace, &compact_evidence.outputs);
+            engine
+                .validate_graph_refs_awaiting(workspace, &graph, &|source| awaited.produces(source))
+                .is_empty()
+        });
         let record = SnapshotRef {
             schema: SCHEMA,
             key: &self.key,
@@ -508,6 +583,7 @@ impl ReplayState {
                 key: self.key.clone(),
                 digest: Digest::of_bytes(&bytes),
                 observed_outputs: None,
+                graph_validated,
             });
             let kind = if complete {
                 shared::Kind::Complete
@@ -658,6 +734,7 @@ mod tests {
             key: "seed-k".to_owned(),
             digest,
             observed_outputs: None,
+            graph_validated: true,
         };
 
         assert!(!position_matches(
@@ -709,6 +786,7 @@ mod tests {
             key: "seed-k".to_owned(),
             digest: Digest::of_bytes(b"x"),
             observed_outputs: Some(BTreeSet::from([".struo/out/left/record.json".to_owned()])),
+            graph_validated: true,
         };
         assert!(validated.outputs_untouched(Some(&[".struo/out/other/a.txt".to_owned()])));
         assert!(!validated.outputs_untouched(None));

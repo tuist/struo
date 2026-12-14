@@ -33,6 +33,30 @@ use super::source_digest_cache::KnownChanges;
 use crate::commands::change_tracker::ChangePosition;
 
 const SCHEMA: &str = "struo.resolution.v2";
+const META_POSITION_SCHEMA: &str = "struo.resolution.meta.position.v1";
+const META_POSITION_MAX_BYTES: u64 = 16 * 1024;
+
+#[derive(Clone, Debug)]
+pub struct ValidatedMeta {
+    key: String,
+    digest: Digest,
+}
+
+#[derive(Deserialize)]
+struct MetaPositionStamp {
+    schema: String,
+    key: String,
+    digest: Digest,
+    position: ChangePosition,
+}
+
+#[derive(Serialize)]
+struct MetaPositionStampRef<'a> {
+    schema: &'static str,
+    key: &'a str,
+    digest: Digest,
+    position: &'a ChangePosition,
+}
 
 #[derive(Deserialize, Serialize)]
 struct Stored {
@@ -88,6 +112,62 @@ impl ResolutionCache {
         }
     }
 
+    fn meta_position_path(&self) -> PathBuf {
+        self.meta_path
+            .with_file_name("resolution.meta.position.json")
+    }
+
+    fn meta_position_matches(&self, key: &str, digest: Digest, expected: &ChangePosition) -> bool {
+        let Ok(file) = std::fs::File::open(self.meta_position_path()) else {
+            return false;
+        };
+        let Ok(metadata) = file.metadata() else {
+            return false;
+        };
+        if metadata.len() > META_POSITION_MAX_BYTES {
+            return false;
+        }
+        let mut text = Vec::new();
+        if file
+            .take(META_POSITION_MAX_BYTES + 1)
+            .read_to_end(&mut text)
+            .is_err()
+        {
+            return false;
+        }
+        let Ok(stamp) = serde_json::from_slice::<MetaPositionStamp>(&text) else {
+            return false;
+        };
+        stamp.schema == META_POSITION_SCHEMA
+            && stamp.key == key
+            && stamp.digest == digest
+            && &stamp.position == expected
+    }
+
+    pub fn record_meta_position(&self, meta: &ValidatedMeta, position: &ChangePosition) {
+        if !self.enabled {
+            return;
+        }
+        let Some(parent) = self.meta_path.parent() else {
+            return;
+        };
+        let stamp = MetaPositionStampRef {
+            schema: META_POSITION_SCHEMA,
+            key: &meta.key,
+            digest: meta.digest,
+            position,
+        };
+        if let Ok(temporary) = super::cache_record::stage_json(parent, &stamp) {
+            if temporary
+                .as_file()
+                .metadata()
+                .is_ok_and(|metadata| metadata.len() <= META_POSITION_MAX_BYTES)
+            {
+                let _ = temporary.persist(self.meta_position_path());
+            }
+        }
+    }
+
     /// The stored derivation metadata and settled-graph seed key, avoiding
     /// decoding the derived graph itself when the settled graph can be reused
     /// directly.
@@ -97,7 +177,7 @@ impl ResolutionCache {
         workspace: &Path,
         key: &str,
         changes: &KnownChanges,
-    ) -> Option<(ResolutionRecord, String)> {
+    ) -> Option<(ResolutionRecord, String, ValidatedMeta)> {
         if !self.enabled {
             return None;
         }
@@ -110,14 +190,16 @@ impl ResolutionCache {
         }
         let mut text = Vec::new();
         file.take(MAX_BYTES + 1).read_to_end(&mut text).ok()?;
+        let digest = Digest::of_bytes(&text);
         let stored: StoredMeta = serde_json::from_slice(&text).ok()?;
         drop(text);
+        let position_ok = changes.position().is_none_or(|expected| {
+            &stored.position == expected || self.meta_position_matches(key, digest, expected)
+        });
         if stored.schema != SCHEMA
             || stored.key != key
             || stored.seed_key.is_empty()
-            || changes
-                .position()
-                .is_some_and(|expected| &stored.position != expected)
+            || !position_ok
         {
             return None;
         }
@@ -138,7 +220,14 @@ impl ResolutionCache {
             );
             return None;
         }
-        Some((stored.record, stored.seed_key))
+        Some((
+            stored.record,
+            stored.seed_key,
+            ValidatedMeta {
+                key: key.to_owned(),
+                digest,
+            },
+        ))
     }
 
     /// The stored graph, when it was derived from the same question and nothing
@@ -255,12 +344,11 @@ impl ResolutionCache {
             return;
         };
         if let Ok(temporary) = super::cache_record::stage_json(parent, &stored) {
-            if temporary
-                .as_file()
-                .metadata()
-                .is_ok_and(|metadata| metadata.len() <= MAX_BYTES)
-            {
+            let bytes = temporary.as_file().metadata().map_or(u64::MAX, |m| m.len());
+            if bytes <= MAX_BYTES {
                 let _ = temporary.persist(&self.path);
+            } else {
+                tracing::debug!(bytes, "derived graph exceeds the resolution cache limit");
             }
         }
         if let Some(seed_key) = seed_key {
@@ -277,6 +365,7 @@ impl ResolutionCache {
                     .metadata()
                     .is_ok_and(|metadata| metadata.len() <= MAX_BYTES)
                 {
+                    let _ = std::fs::remove_file(self.meta_position_path());
                     let _ = temporary.persist(&self.meta_path);
                 }
             }

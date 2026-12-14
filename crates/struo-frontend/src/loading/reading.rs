@@ -55,7 +55,28 @@ pub(super) fn confirm(
     statement: &impl Serialize,
     check: impl FnOnce() -> Result<()>,
 ) -> Result<()> {
-    let name = READING
+    let Some(name) = statement_key(kind, statement) else {
+        return check();
+    };
+    if READING.with(|reading| reading.confirmed().contains(&name)) {
+        return Ok(());
+    }
+    check()?;
+    remember(name);
+    Ok(())
+}
+
+/// Record that the current reading just observed `statement` of `kind`
+/// directly from the filesystem, so a later validation in the same scope
+/// does not ask the filesystem again.
+pub(super) fn note_confirmed(kind: &str, statement: &impl Serialize) {
+    if let Some(name) = statement_key(kind, statement) {
+        remember(name);
+    }
+}
+
+fn statement_key(kind: &str, statement: &impl Serialize) -> Option<[u8; 32]> {
+    READING
         .try_with(|_| {
             let mut hasher = Sha256::new();
             hasher.update(kind.as_bytes());
@@ -64,21 +85,16 @@ pub(super) fn confirm(
             Some(<[u8; 32]>::from(hasher.finalize()))
         })
         .ok()
-        .flatten();
-    let Some(name) = name else {
-        return check();
-    };
-    if READING.with(|reading| reading.confirmed().contains(&name)) {
-        return Ok(());
-    }
-    check()?;
-    READING.with(|reading| {
+        .flatten()
+}
+
+fn remember(name: [u8; 32]) {
+    let _ = READING.try_with(|reading| {
         let mut confirmed = reading.confirmed();
         if confirmed.len() < MAX_ENTRIES {
             confirmed.insert(name);
         }
     });
-    Ok(())
 }
 
 struct Hashed<'a>(&'a mut Sha256);

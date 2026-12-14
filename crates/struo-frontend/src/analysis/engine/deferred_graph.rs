@@ -47,6 +47,38 @@ impl AnalysisEngine {
         )
     }
 
+    pub fn validate_graph_refs_awaiting(
+        &self,
+        workspace: &Path,
+        graph: &[&GraphTarget],
+        awaited: &dyn Fn(&str) -> bool,
+    ) -> Vec<Diagnostic> {
+        let schemas = match self.target_kind_schemas() {
+            Ok(schemas) => schemas,
+            Err(error) => return vec![Diagnostic::new("invalid_prelude", format!("{error:#}"))],
+        };
+        crate::workspace_validator::validate_graph_refs_awaiting(workspace, graph, schemas, awaited)
+    }
+
+    /// Check only source patterns affected by `changed_paths` when the caller
+    /// already verified this exact graph and its untouched sources under the
+    /// same prelude schemas.
+    #[must_use]
+    pub fn validate_graph_sources_awaiting_changes(
+        &self,
+        workspace: &Path,
+        graph: &[GraphTarget],
+        awaited: &dyn Fn(&str) -> bool,
+        changed_paths: &std::collections::BTreeSet<String>,
+    ) -> Vec<Diagnostic> {
+        crate::workspace_validator::validate_graph_sources_awaiting_changes(
+            workspace,
+            graph,
+            awaited,
+            changed_paths,
+        )
+    }
+
     /// Validate only `checked`, resolving its references against `targets`,
     /// so a caller that knows the rest of a graph already holds pays for what
     /// changed rather than for the whole graph.

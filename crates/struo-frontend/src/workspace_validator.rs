@@ -63,6 +63,51 @@ pub(crate) fn validate_graph_awaiting_changes(
     )
 }
 
+/// [`validate_graph_awaiting_changes`] over borrowed target references, for
+/// callers that already hold them without cloning the graph.
+pub(crate) fn validate_graph_refs_awaiting(
+    workspace: &Path,
+    graph: &[&GraphTarget],
+    schemas: &[TargetKindSchema],
+    awaited: &dyn Fn(&str) -> bool,
+) -> Vec<Diagnostic> {
+    let targets = graph
+        .iter()
+        .map(|target| (target.label.id.as_str(), *target))
+        .collect::<BTreeMap<_, _>>();
+    validate_targets_awaiting(workspace, &targets, graph, &[], schemas, awaited, None)
+}
+
+/// Check only source patterns affected by `changed_paths`, for a graph whose
+/// exact targets and untouched sources already passed [`validate_graph_awaiting_changes`]
+/// under the same schemas.
+pub(crate) fn validate_graph_sources_awaiting_changes(
+    workspace: &Path,
+    graph: &[GraphTarget],
+    awaited: &dyn Fn(&str) -> bool,
+    changed_paths: &BTreeSet<String>,
+) -> Vec<Diagnostic> {
+    let checked = graph.iter().collect::<Vec<_>>();
+    let mut diagnostics = Vec::new();
+    validate_sources(
+        workspace,
+        &checked,
+        awaited,
+        Some(changed_paths),
+        &mut diagnostics,
+    );
+    diagnostics.sort_by(|left, right| {
+        (&left.target, &left.attribute, &left.code, &left.message).cmp(&(
+            &right.target,
+            &right.attribute,
+            &right.code,
+            &right.message,
+        ))
+    });
+    diagnostics.dedup();
+    diagnostics
+}
+
 /// The diagnostics of the `checked` targets, resolving every reference they
 /// make against `targets`. Cycles are reported when one passes through a
 /// checked target.

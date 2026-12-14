@@ -247,4 +247,141 @@ async fn a_record_stores_only_what_the_target_changed_on_top_of_its_dependencies
         .available_inputs
         .values()
         .all(|input| !input.materialized));
+
+    let dependency_layers =
+        InputLayers::new(vec![crate::commands::graph::analysis::InputLayer::whole(
+            &original_dependencies,
+        )]);
+    let borrowed = dependency_layers.flatten_borrowed();
+    assert_eq!(
+        super::super::key_borrowed("analysis", &[], &borrowed),
+        super::super::key("analysis", &[], &original_dependencies)
+    );
+    let unpopulated = reopened
+        .reuse_with_borrowed_inputs(
+            &target,
+            &key,
+            &changed(&[], &[]),
+            &borrowed,
+            &dependency_layers,
+            &Producers::default(),
+            &cache,
+            None,
+            false,
+            |_| true,
+        )
+        .await
+        .expect("unpopulated borrowed reuse succeeds");
+    // In this test the record has a removed input ("dep/removed.txt"), so
+    // `into_outcome_borrowed` falls back to populating `available_inputs` and
+    // clears `input_layer`. Confirm the exact match with `reused`.
+    assert_eq!(
+        summary(&unpopulated.available_inputs),
+        summary(&reused.available_inputs)
+    );
+}
+
+#[tokio::test]
+async fn borrowed_reuse_without_removals_skips_populating_available_inputs() {
+    let workspace = tempfile::tempdir().unwrap();
+    let cache = struo_cas::CacheProvider::open_local(workspace.path().join(".struo/cache"));
+    let target = target("pkg", "lib");
+    let sets = TransitiveSets::default();
+    let dependency_inputs = BTreeMap::from([
+        (
+            "dep/a.rlib".to_string(),
+            AvailableInput {
+                blob_digest: Digest::of_bytes(b"dep-a"),
+                same_target: false,
+                materialized: true,
+            },
+        ),
+        (
+            "dep/b.rlib".to_string(),
+            AvailableInput {
+                blob_digest: Digest::of_bytes(b"dep-b"),
+                same_target: false,
+                materialized: false,
+            },
+        ),
+    ]);
+    let mut built = outcome(&["out/lib.rlib"]);
+    built.available_inputs = dependency_inputs.clone();
+    built.available_inputs.insert(
+        "out/lib.rlib".to_string(),
+        AvailableInput {
+            blob_digest: Digest::of_bytes(b"out-lib"),
+            same_target: true,
+            materialized: true,
+        },
+    );
+    std::fs::create_dir_all(workspace.path().join("out")).unwrap();
+    std::fs::write(workspace.path().join("out/lib.rlib"), b"out-lib").unwrap();
+
+    let action_digests = vec![("dep".to_string(), Digest::of_bytes(b"dep-action"))];
+    let outcome_key = super::super::key("analysis", &action_digests, &dependency_inputs);
+    let recorded = TargetOutcomes::open(
+        workspace.path(),
+        "build",
+        SandboxMode::Off,
+        "",
+        Some(&position()),
+        sets.clone(),
+    );
+    recorded.record_with_inputs(
+        &target,
+        outcome_key.clone(),
+        &AnalysisObservations::default(),
+        &struo_frontend::analysis::DeclaredInputs::default(),
+        &dependency_inputs,
+        &built,
+        &struo_frontend::analysis::analysis_resource_pool(),
+    );
+    recorded.save(Some(&position()));
+
+    let reopened = TargetOutcomes::open(
+        workspace.path(),
+        "build",
+        SandboxMode::Off,
+        "",
+        Some(&position()),
+        sets,
+    );
+    let dependency_layers =
+        InputLayers::new(vec![crate::commands::graph::analysis::InputLayer::whole(
+            &dependency_inputs,
+        )]);
+    let borrowed = dependency_layers.flatten_borrowed();
+    assert_eq!(
+        super::super::key_borrowed("analysis", &action_digests, &borrowed),
+        outcome_key
+    );
+    let reused = reopened
+        .reuse_with_borrowed_inputs(
+            &target,
+            &outcome_key,
+            &changed(&[], &[]),
+            &borrowed,
+            &dependency_layers,
+            &Producers::default(),
+            &cache,
+            None,
+            false,
+            |_| true,
+        )
+        .await
+        .expect("borrowed reuse succeeds");
+    assert!(reused.available_inputs.is_empty());
+    let flat = InputLayers::new(vec![reused
+        .input_layer
+        .expect("borrowed reuse keeps input_layer")])
+    .flatten();
+    assert_eq!(flat.len(), 3);
+    assert_eq!(flat["dep/a.rlib"].blob_digest, Digest::of_bytes(b"dep-a"));
+    assert_eq!(flat["dep/b.rlib"].blob_digest, Digest::of_bytes(b"dep-b"));
+    assert_eq!(
+        flat["out/lib.rlib"].blob_digest,
+        Digest::of_bytes(b"out-lib")
+    );
+    assert!(flat.values().all(|input| !input.materialized));
 }

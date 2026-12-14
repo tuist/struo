@@ -338,8 +338,17 @@ impl Pipeline {
                     state.borrow().is_none() || outcome.result.outputs.contains_key(path.as_ref()),
                     "ready output `{path}` missing at target completion"
                 );
-                if let Some(input) = outcome.available_inputs.get(path.as_ref()) {
-                    let mut input = *input;
+                let input = outcome
+                    .available_inputs
+                    .get(path.as_ref())
+                    .copied()
+                    .or_else(|| {
+                        outcome
+                            .input_layer
+                            .as_ref()
+                            .and_then(|layer| layer.lookup(path.as_ref()))
+                    });
+                if let Some(mut input) = input {
                     input.same_target = false;
                     if restored && outcome.outputs.iter().any(|output| output == path.as_ref()) {
                         input.materialized = true;

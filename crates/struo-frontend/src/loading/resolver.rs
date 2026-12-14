@@ -10,7 +10,7 @@ impl LoadingInputs {
         paths: Vec<String>,
     ) -> Result<()> {
         let _scratch = super::reserve()?;
-        self.record_membership(LoadingMembership::ResolverFiles {
+        self.record_observed_membership(LoadingMembership::ResolverFiles {
             root: absolute(root)?,
             package: package.to_owned(),
             include: include.to_vec(),

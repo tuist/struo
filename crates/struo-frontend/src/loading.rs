@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -320,7 +320,7 @@ impl LoadingInputs {
                 .map_err(|error| serialization_error(&error))?;
             paths.push(path);
         }
-        self.record_membership(LoadingMembership::Manifests {
+        self.record_observed_membership(LoadingMembership::Manifests {
             root: absolute(root)?,
             include,
             exclude,
@@ -343,7 +343,7 @@ impl LoadingInputs {
             serde_json::to_writer(&mut bytes, path).map_err(|error| serialization_error(&error))?;
             retained.push(path.clone());
         }
-        self.record_membership(LoadingMembership::Modules {
+        self.record_observed_membership(LoadingMembership::Modules {
             root: absolute(root)?,
             paths: retained,
         })
@@ -363,13 +363,19 @@ impl LoadingInputs {
         let (include, exclude) = scan.patterns();
         let schemas = bounded_json(schemas)?;
         let matches = bounded_json(matches)?;
-        self.record_membership(LoadingMembership::NativeProjects {
+        self.record_observed_membership(LoadingMembership::NativeProjects {
             root: absolute(root)?,
             include,
             exclude,
             schemas,
             matches,
         })
+    }
+
+    fn record_observed_membership(&mut self, membership: LoadingMembership) -> Result<()> {
+        membership.check_bounds()?;
+        reading::note_confirmed("membership", &membership);
+        self.record_membership(membership)
     }
 
     fn record_membership(&mut self, membership: LoadingMembership) -> Result<()> {
@@ -438,6 +444,142 @@ impl LoadingInputs {
         drop(scratch);
         self.compact();
         Ok(())
+    }
+
+    /// [`Self::validate_current`] when the caller knows only `changed` paths
+    /// inside `workspace` moved since this record was last verified.
+    pub fn validate_current_with_changes(
+        &self,
+        workspace: &Path,
+        changed_paths: &BTreeSet<String>,
+    ) -> Result<()> {
+        self.check_entry_limit()?;
+        serde_json::to_writer(SizeLimit(0), self).map_err(|error| serialization_error(&error))?;
+        let scratch = reserve()?;
+        let mut roots = vec![workspace.to_string_lossy().into_owned()];
+        if let Ok(resolved) = absolute(workspace) {
+            if !roots.contains(&resolved) {
+                roots.push(resolved);
+            }
+        }
+        let all_existing_regular_files = changed_paths.iter().all(|relative| {
+            std::fs::symlink_metadata(workspace.join(relative))
+                .is_ok_and(|metadata| metadata.is_file())
+        });
+        for (path, expected) in &self.0.files {
+            if let Some(relative) = workspace_relative(path, &roots) {
+                if !path_touched(&relative, changed_paths) {
+                    continue;
+                }
+            }
+            reading::confirm("file", &(path, expected), || {
+                let actual = read_bounded_bytes(Path::new(path))?.map(|source| sha256(&source));
+                if &actual == expected {
+                    Ok(())
+                } else {
+                    Err(changed(path))
+                }
+            })?;
+        }
+        for (path, expected) in &self.0.paths {
+            if let Some(relative) = workspace_relative(path, &roots) {
+                if !path_touched(&relative, changed_paths) {
+                    continue;
+                }
+            }
+            reading::confirm("path", &(path, expected), || {
+                let actual = Path::new(path).try_exists().map_err(|source| Error::Read {
+                    path: path.clone(),
+                    source,
+                })?;
+                if &actual == expected {
+                    Ok(())
+                } else {
+                    Err(changed(path))
+                }
+            })?;
+        }
+        for membership in &self.0.membership {
+            if all_existing_regular_files && membership_untouched(membership, &roots, changed_paths)
+            {
+                continue;
+            }
+            reading::confirm("membership", membership, || membership.validate_current())?;
+        }
+        drop(scratch);
+        self.compact();
+        Ok(())
+    }
+}
+
+fn workspace_relative(path: &str, roots: &[String]) -> Option<String> {
+    roots.iter().find_map(|root| {
+        path.strip_prefix(root.as_str())
+            .and_then(|rest| rest.strip_prefix(['/', '\\']))
+            .map(|relative| relative.replace('\\', "/"))
+    })
+}
+
+fn path_touched(relative: &str, changed_paths: &BTreeSet<String>) -> bool {
+    if changed_paths.is_empty() {
+        return false;
+    }
+    if changed_paths.contains(relative) {
+        return true;
+    }
+    changed_paths.iter().any(|entry| {
+        relative
+            .strip_prefix(entry.as_str())
+            .is_some_and(|rest| rest.starts_with('/'))
+            || entry
+                .strip_prefix(relative)
+                .is_some_and(|rest| rest.starts_with('/'))
+    })
+}
+
+fn membership_untouched(
+    membership: &LoadingMembership,
+    roots: &[String],
+    changed_paths: &BTreeSet<String>,
+) -> bool {
+    let any_recorded_touched = |paths: &[String]| {
+        paths.iter().any(|path| {
+            let relative =
+                workspace_relative(path, roots).unwrap_or_else(|| path.replace('\\', "/"));
+            path_touched(&relative, changed_paths)
+        })
+    };
+    match membership {
+        LoadingMembership::Modules { root, paths } => {
+            roots.iter().any(|candidate| candidate == root)
+                && !any_recorded_touched(paths)
+                && !changed_paths.iter().any(|path| {
+                    Path::new(path)
+                        .extension()
+                        .is_some_and(|ext| ext.eq_ignore_ascii_case("star"))
+                })
+        }
+        LoadingMembership::Manifests { root, paths, .. } => {
+            roots.iter().any(|candidate| candidate == root)
+                && !any_recorded_touched(paths)
+                && !changed_paths.iter().any(|path| {
+                    Path::new(path)
+                        .file_name()
+                        .is_some_and(|name| name == "struo.toml")
+                })
+        }
+        LoadingMembership::ResolverFiles {
+            root,
+            package,
+            include,
+            paths,
+            ..
+        } => {
+            roots.iter().any(|candidate| candidate == root)
+                && !any_recorded_touched(paths)
+                && !crate::analysis::expansion_could_differ(changed_paths, "glob", package, include)
+        }
+        LoadingMembership::NativeProjects { .. } => false,
     }
 }
 
@@ -730,5 +872,36 @@ mod tests {
                 .read_configuration(&temp.path().join("other"))
                 .unwrap();
         });
+    }
+
+    #[test]
+    fn validate_current_with_changes_skips_untouched_and_catches_touched_manifest() {
+        let temp = tempfile::tempdir().unwrap();
+        let root = temp.path();
+        std::fs::write(root.join("struo.toml"), "[workspace]\n").unwrap();
+        std::fs::create_dir(root.join("src")).unwrap();
+        std::fs::write(root.join("src/main.rs"), "fn main() {}\n").unwrap();
+
+        let mut loading = LoadingInputs::default();
+        loading
+            .read_configuration(&root.join("struo.toml"))
+            .unwrap();
+        let scan = crate::workspace::load_workspace_scan_recorded(root, &mut loading).unwrap();
+        let entries = crate::workspace::manifest_entries(root, &scan).unwrap();
+        loading.record_manifests(root, &scan, &entries).unwrap();
+
+        // Editing an unrelated source file must not invalidate recorded manifests.
+        let mut changed = BTreeSet::from(["src/main.rs".to_string()]);
+        loading
+            .validate_current_with_changes(root, &changed)
+            .unwrap();
+
+        // Modifying a recorded configuration file and reporting it in `changed`
+        // must fail incremental validation.
+        std::fs::write(root.join("struo.toml"), "[workspace]\nexclude = [\"x\"]\n").unwrap();
+        changed.insert("struo.toml".to_string());
+        assert!(loading
+            .validate_current_with_changes(root, &changed)
+            .is_err());
     }
 }

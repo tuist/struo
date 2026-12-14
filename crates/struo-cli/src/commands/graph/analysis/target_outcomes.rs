@@ -436,6 +436,7 @@ impl TargetOutcomes {
 
     /// The outcome recorded for `target`, when the build it describes would
     /// arrive at the same place.
+    #[cfg(test)]
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn reuse_with_inputs(
         &self,
@@ -473,6 +474,55 @@ impl TargetOutcomes {
         }
         let outcome =
             record.into_outcome(&self.fingerprints, dependency_inputs, dependency_layers)?;
+        self.note_used(&outcome);
+        Some(outcome)
+    }
+
+    /// Borrowed-slice variant of [`Self::reuse_with_inputs`] that avoids
+    /// materializing an owned `BTreeMap` of inherited dependency paths on
+    /// cached targets whose callers read inputs through `input_layer`.
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn reuse_with_borrowed_inputs(
+        &self,
+        target: &GraphTarget,
+        key: &str,
+        changes: &KnownChanges,
+        dependency_inputs: &[(&str, AvailableInput)],
+        dependency_layers: &InputLayers,
+        producers: &super::actions::Producers,
+        cache: &struo_cas::CacheProvider,
+        source_digest_cache: Option<&super::SourceDigestCache>,
+        populate_available_inputs: bool,
+        observations_hold: impl FnOnce(&AnalysisObservations) -> bool,
+    ) -> Option<BuildOutcome> {
+        if dependency_inputs
+            .iter()
+            .any(|(path, input)| producers.has_fingerprint(path, input.blob_digest))
+        {
+            tracing::debug!(target = %target.label.id, "fingerprint-only dependency prevents target-outcome reuse");
+            return None;
+        }
+        let record = self.reusable(target, key, changes, source_digest_cache)?;
+        if !observations_hold(&record.observations) {
+            tracing::debug!(target = %target.label.id, "host observations prevent target-outcome reuse");
+            return None;
+        }
+        if !super::intermediate_outputs_cached(
+            &record.intermediate_outputs,
+            &record.result,
+            &self.workspace,
+            cache,
+        )
+        .await
+        {
+            return None;
+        }
+        let outcome = record.into_outcome_borrowed(
+            &self.fingerprints,
+            dependency_inputs,
+            dependency_layers,
+            populate_available_inputs,
+        )?;
         self.note_used(&outcome);
         Some(outcome)
     }
@@ -855,6 +905,71 @@ impl TargetOutcomes {
 }
 
 impl Record {
+    fn into_outcome_borrowed(
+        self,
+        fingerprints: &FingerprintStore,
+        dependency_inputs: &[(&str, AvailableInput)],
+        dependency_layers: &InputLayers,
+        populate_available_inputs: bool,
+    ) -> Option<BuildOutcome> {
+        if populate_available_inputs || !self.removed_inputs.is_empty() {
+            let mut owned: BTreeMap<String, AvailableInput> = dependency_inputs
+                .iter()
+                .map(|(path, input)| ((*path).to_owned(), *input))
+                .collect();
+            return self.into_outcome(fingerprints, &mut owned, dependency_layers);
+        }
+        let input_fingerprint = self
+            .input_fingerprint
+            .map(|stored| fingerprints.decode(stored))
+            .transpose()
+            .ok()?;
+        let mut changes = Vec::with_capacity(self.added_inputs.len());
+        for (path, input) in dependency_inputs {
+            if input.materialized {
+                changes.push((
+                    (*path).to_owned(),
+                    AvailableInput {
+                        materialized: false,
+                        ..*input
+                    },
+                ));
+            }
+        }
+        for (path, mut input) in self.added_inputs {
+            input.materialized = false;
+            changes.push((path, input));
+        }
+        let input_layer = Some(InputLayer::above(dependency_layers, changes));
+        Some(BuildOutcome {
+            workspace_local: self.workspace_local,
+            provider: self.provider,
+            action_digest: self.action_digest,
+            input_digest: self.input_digest,
+            input_fingerprint,
+            source_digests: self.source_digests,
+            available_inputs: BTreeMap::new(),
+            outputs: self.outputs,
+            cache_tag: EvidenceCacheState::Hit.as_str(),
+            cache_state: EvidenceCacheState::Hit,
+            result: self.result,
+            cached_results: self.cached_results,
+            intermediate_outputs: self.intermediate_outputs,
+            per_action_outcomes: self
+                .per_action_outcomes
+                .into_iter()
+                .map(|mut action| {
+                    action.cache_state = EvidenceCacheState::Hit;
+                    action.duration_ms = 0;
+                    action
+                })
+                .collect(),
+            tracked_reads: None,
+            cache_keys: self.cache_keys,
+            input_layer,
+        })
+    }
+
     fn into_outcome(
         self,
         fingerprints: &FingerprintStore,
@@ -973,6 +1088,36 @@ pub(super) fn key(
     dependency_action_digests: &[(String, Digest)],
     dependency_inputs: &BTreeMap<String, AvailableInput>,
 ) -> String {
+    key_with_inputs(
+        analysis_key,
+        dependency_action_digests,
+        dependency_inputs
+            .iter()
+            .map(|(path, input)| (path.as_str(), input.blob_digest)),
+    )
+}
+
+/// Borrowed-slice equivalent of [`key`]. `dependency_inputs` must be sorted
+/// by path without duplicates, as returned by [`InputLayers::flatten_borrowed`].
+pub(super) fn key_borrowed(
+    analysis_key: &str,
+    dependency_action_digests: &[(String, Digest)],
+    dependency_inputs: &[(&str, AvailableInput)],
+) -> String {
+    key_with_inputs(
+        analysis_key,
+        dependency_action_digests,
+        dependency_inputs
+            .iter()
+            .map(|(path, input)| (*path, input.blob_digest)),
+    )
+}
+
+fn key_with_inputs<'a>(
+    analysis_key: &str,
+    dependency_action_digests: &[(String, Digest)],
+    dependency_inputs: impl ExactSizeIterator<Item = (&'a str, Digest)>,
+) -> String {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"struo.target.outcomes.key.v2\0");
     hash_field(&mut hasher, analysis_key.as_bytes());
@@ -988,9 +1133,9 @@ pub(super) fn key(
         hasher.update(digest.as_bytes());
     }
     hasher.update(&(dependency_inputs.len() as u64).to_le_bytes());
-    for (path, input) in dependency_inputs {
+    for (path, digest) in dependency_inputs {
         hash_field(&mut hasher, path.as_bytes());
-        hasher.update(input.blob_digest.as_bytes());
+        hasher.update(digest.as_bytes());
     }
     Digest::from_bytes(*hasher.finalize().as_bytes()).to_hex()
 }

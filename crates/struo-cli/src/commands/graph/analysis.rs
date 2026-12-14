@@ -275,6 +275,9 @@ struct Resolution {
     /// The derived graph, when the session runs on the graph it settled into
     /// instead.
     seed: Option<Vec<GraphTarget>>,
+    /// Metadata record validated directly from `resolution.meta.json`, whose
+    /// position stamp can advance when the build finishes with no source edits.
+    validated_meta: Option<resolution_cache::ValidatedMeta>,
 }
 
 struct AdoptedGraph {
@@ -284,6 +287,7 @@ struct AdoptedGraph {
     validated_snapshot: Option<deferred_replay::LocalSnapshot>,
     slot_remote_key: Option<Digest>,
     early_prefetched_bundle: usize,
+    replay_parts: Option<deferred_replay::ReplayParts>,
 }
 
 #[allow(clippy::too_many_arguments)]
@@ -305,6 +309,7 @@ async fn adopt_settled_graph(
             validated_snapshot: None,
             slot_remote_key: None,
             early_prefetched_bundle: 0,
+            replay_parts: None,
         };
     }
     let loaded = Box::pin(deferred_replay::settled_with_cache(
@@ -331,6 +336,7 @@ async fn adopt_settled_graph(
                 validated_snapshot: loaded.validated_snapshot,
                 slot_remote_key: loaded.slot_remote_key,
                 early_prefetched_bundle: loaded.prefetched_bundle,
+                replay_parts: loaded.replay_parts,
             }
         }
         None => AdoptedGraph {
@@ -340,6 +346,7 @@ async fn adopt_settled_graph(
             validated_snapshot: None,
             slot_remote_key: loaded.slot_remote_key,
             early_prefetched_bundle: loaded.prefetched_bundle,
+            replay_parts: None,
         },
     }
 }
@@ -504,20 +511,24 @@ impl BuildSession {
         };
         let direct_settled = if selection.is_none() {
             resolution_key.as_deref().and_then(|key| {
-                let (record, seed_key) =
+                let (record, seed_key, validated_meta) =
                     resolution_cache.reuse_metadata(&analyzer, workspace, key, changes)?;
                 if record.loading.is_none() || !record.bare_builds.is_empty() {
                     return None;
                 }
-                let (settled, validated) = deferred_replay::settled_by_key(
+                let direct = deferred_replay::settled_or_partial_by_key(
                     &analyzer,
                     workspace,
                     &seed_key,
                     &settled_unchanged,
                     changes.position(),
                 )?;
-                tracing::debug!(targets = settled.len(), "reused the settled graph");
-                Some((settled, validated, record))
+                tracing::debug!(
+                    targets = direct.graph.len(),
+                    complete = direct.complete,
+                    "reused the settled graph"
+                );
+                Some((direct, record, validated_meta))
             })
         } else {
             None
@@ -528,25 +539,29 @@ impl BuildSession {
             partial_evidence,
             validated_snapshot,
             derivation,
+            validated_meta,
             loading,
             resolution_observations,
             bare_builds,
             slot_remote_key,
             early_prefetched_bundle,
-        ) = if let Some((settled, validated, record)) = direct_settled {
+            replay_parts,
+        ) = if let Some((direct, record, validated_meta)) = direct_settled {
             let loading = record.loading.context("missing cached loading evidence")?;
             analyzer.retain_resolver_observations(&record.observations);
             (
-                settled,
+                direct.graph,
                 None,
+                direct.partial_evidence,
+                Some(direct.validated),
                 None,
-                Some(validated),
-                None,
+                Some(validated_meta),
                 loading,
                 record.observations,
                 record.bare_builds,
                 None,
                 0,
+                direct.replay_parts,
             )
         } else {
             let reused = selection
@@ -614,11 +629,13 @@ impl BuildSession {
                 adopted.partial_evidence,
                 adopted.validated_snapshot,
                 derivation,
+                None,
                 loading,
                 resolution_observations,
                 bare_builds,
                 adopted.slot_remote_key,
                 adopted.early_prefetched_bundle,
+                adopted.replay_parts,
             )
         };
         let admission = selection
@@ -635,11 +652,18 @@ impl BuildSession {
             resolved_tools.paths.clone(),
             resolved_tools.commands.clone(),
         );
-        let mut session = Self::new_with_analyzer(workspace, cache, graph, analyzer, sandbox);
+        let mut session = Self::new_with_analyzer_replaying(
+            workspace,
+            cache,
+            graph,
+            analyzer,
+            sandbox,
+            seed.is_none() && replay_parts.is_none(),
+        );
         session.slot_remote_key = slot_remote_key;
         session.early_prefetched_bundle = early_prefetched_bundle;
         session.validated_replay_snapshot = validated_snapshot;
-        session.configure_replay(seed.as_deref(), partial_evidence);
+        session.configure_replay(seed.as_deref(), partial_evidence, replay_parts);
         session.producers.set_discovery_admission(admission);
         session.record_loading(loading);
         if let Some(replay) = &session.replay {
@@ -659,6 +683,7 @@ impl BuildSession {
             key: resolution_key,
             derivation,
             seed,
+            validated_meta,
         });
         session.configure_local_reuse(local_state).await?;
         Ok(session)
@@ -758,11 +783,18 @@ impl BuildSession {
             &struo_frontend::analysis::analysis_resource_pool(),
             &loading,
         )?;
-        let mut session = Self::new_with_analyzer(workspace, cache, graph, analyzer, sandbox);
+        let mut session = Self::new_with_analyzer_replaying(
+            workspace,
+            cache,
+            graph,
+            analyzer,
+            sandbox,
+            seed.is_none(),
+        );
         session.slot_remote_key = adopted.slot_remote_key;
         session.early_prefetched_bundle = adopted.early_prefetched_bundle;
         session.validated_replay_snapshot = adopted.validated_snapshot;
-        session.configure_replay(seed.as_deref(), partial_evidence);
+        session.configure_replay(seed.as_deref(), partial_evidence, adopted.replay_parts);
         session.producers.set_discovery_admission(admission);
         session.record_loading(loading);
         if let (Some(replay), Some(observations)) =
@@ -863,12 +895,26 @@ impl BuildSession {
         self.producers.execution_lease()
     }
 
+    #[cfg(test)]
     fn new_with_analyzer(
         workspace: &Path,
         cache: &CacheProvider,
         graph: Vec<GraphTarget>,
         analyzer: AnalysisEngine,
         sandbox: SandboxMode,
+    ) -> Self {
+        Self::new_with_analyzer_replaying(workspace, cache, graph, analyzer, sandbox, true)
+    }
+
+    /// `replaying` is false when the caller replaces the replay state from a
+    /// seed, so the whole settled graph is not keyed for nothing.
+    fn new_with_analyzer_replaying(
+        workspace: &Path,
+        cache: &CacheProvider,
+        graph: Vec<GraphTarget>,
+        analyzer: AnalysisEngine,
+        sandbox: SandboxMode,
+        replaying: bool,
     ) -> Self {
         let sets = analyzer.transitive_sets();
         let (
@@ -888,8 +934,11 @@ impl BuildSession {
             let outcomes_handle = scope.spawn(move || {
                 TargetOutcomes::open_unverified(workspace, "build", sandbox, "", outcomes_sets)
             });
-            let replay =
-                deferred_replay::ReplayState::new(&analyzer, workspace, cache_root, &graph);
+            let replay = replaying
+                .then(|| {
+                    deferred_replay::ReplayState::new(&analyzer, workspace, cache_root, &graph)
+                })
+                .flatten();
             (
                 digest_handle.join().expect("module digest thread panicked"),
                 sdc_handle
@@ -950,8 +999,15 @@ impl BuildSession {
         &mut self,
         replay_seed: Option<&[GraphTarget]>,
         partial_evidence: Option<deferred_replay::Evidence>,
+        parts: Option<deferred_replay::ReplayParts>,
     ) {
-        if let Some(seed) = replay_seed {
+        if let Some(parts) = parts {
+            let has_deferred = self
+                .targets
+                .values()
+                .any(|target| target.deferred.is_some());
+            self.replay = has_deferred.then(|| deferred_replay::ReplayState::from_parts(parts));
+        } else if let Some(seed) = replay_seed {
             let has_deferred = self
                 .targets
                 .values()
@@ -1165,7 +1221,10 @@ impl BuildSession {
                 .map(|target| target.as_ref().clone())
                 .collect()
         });
-        let seed_key = deferred_replay::seed_key(&self.analyzer, &self.workspace, &graph);
+        let seed_key = match (&resolution.seed, &self.replay) {
+            (Some(_), Some(replay)) => Some(replay.key().to_owned()),
+            _ => deferred_replay::seed_key(&self.analyzer, &self.workspace, &graph),
+        };
         resolution
             .cache
             .store_with_seed_key(key, position, &graph, record, seed_key.as_deref());
@@ -1186,6 +1245,13 @@ impl BuildSession {
             || initial.position.source_generation != final_snapshot.position.source_generation
         {
             return;
+        }
+        if let Some(resolution) = &self.resolution {
+            if let Some(meta) = &resolution.validated_meta {
+                resolution
+                    .cache
+                    .record_meta_position(meta, &final_snapshot.position);
+            }
         }
         let snapshot = self
             .replay
@@ -1649,30 +1715,40 @@ impl BuildSession {
         target: &GraphTarget,
         targets: &HashMap<String, Arc<GraphTarget>>,
     ) -> Result<()> {
-        let roles = std::iter::once(("deps", &target.deps))
-            .chain(
-                target
-                    .dependency_edges
-                    .iter()
-                    .map(|(role, deps)| (role.as_str(), deps)),
-            )
-            .chain(std::iter::once((
-                "definition_deps",
-                &*target.definition_deps,
-            )));
-        for (role, deps) in roles {
-            if let Some(missing) = deps.iter().find(|id| !targets.contains_key(*id)) {
-                let diagnostic = struo_frontend::missing_dependency_diagnostic(
-                    target,
-                    role,
-                    missing,
-                    targets.keys().map(String::as_str),
-                );
-                return Err(self.resolver_failure_or(
-                    missing,
-                    anyhow::Error::new(struo_frontend::analysis::AnalysisFailure { diagnostic }),
-                ));
-            }
+        self.ensure_non_definition_dependencies_declared(target, targets)?;
+        self.ensure_role_declared(target, "definition_deps", &target.definition_deps, targets)
+    }
+
+    fn ensure_non_definition_dependencies_declared(
+        &self,
+        target: &GraphTarget,
+        targets: &HashMap<String, Arc<GraphTarget>>,
+    ) -> Result<()> {
+        self.ensure_role_declared(target, "deps", &target.deps, targets)?;
+        for (role, deps) in &target.dependency_edges {
+            self.ensure_role_declared(target, role.as_str(), deps, targets)?;
+        }
+        Ok(())
+    }
+
+    fn ensure_role_declared(
+        &self,
+        target: &GraphTarget,
+        role: &str,
+        deps: &[String],
+        targets: &HashMap<String, Arc<GraphTarget>>,
+    ) -> Result<()> {
+        if let Some(missing) = deps.iter().find(|id| !targets.contains_key(*id)) {
+            let diagnostic = struo_frontend::missing_dependency_diagnostic(
+                target,
+                role,
+                missing,
+                targets.keys().map(String::as_str),
+            );
+            return Err(self.resolver_failure_or(
+                missing,
+                anyhow::Error::new(struo_frontend::analysis::AnalysisFailure { diagnostic }),
+            ));
         }
         Ok(())
     }
@@ -1702,25 +1778,59 @@ impl BuildSession {
         targets: &HashMap<String, Arc<GraphTarget>>,
     ) -> Result<HashSet<String>> {
         let mut reachable = HashSet::new();
-        let mut stack = roots.into_iter().collect::<Vec<_>>();
-        while let Some(target_id) = stack.pop() {
-            // Check membership before insert so the owned `target_id`
-            // moves into the set instead of being cloned.
-            if reachable.contains(&target_id) {
-                continue;
+        let mut queued = rustc_hash::FxHashSet::default();
+        let mut checked_definition_deps = rustc_hash::FxHashSet::default();
+        let mut stack = Vec::new();
+        for root in roots {
+            if queued.insert(root.clone()) {
+                stack.push(root);
             }
+        }
+        while let Some(target_id) = stack.pop() {
             let target = targets.get(&target_id).cloned();
             reachable.insert(target_id);
             let Some(target) = target else {
                 continue;
             };
-            self.ensure_dependencies_declared(&target, targets)?;
-            for dep_id in target.dependency_ids() {
+            self.ensure_non_definition_dependencies_declared(&target, targets)?;
+            for dep_id in target
+                .deps
+                .iter()
+                .chain(target.dependency_edges.values().flatten())
+            {
+                if queued.contains(dep_id) {
+                    continue;
+                }
                 let Some(dep) = targets.get(dep_id) else {
                     continue;
                 };
                 if dep.deferred.is_some() || self.analyzer.target_kind_has_impl(&dep.kind) {
+                    queued.insert(dep_id.clone());
                     stack.push(dep_id.clone());
+                }
+            }
+            if !target.definition_deps.is_empty() {
+                let ptr = Arc::as_ptr(&target.definition_deps);
+                if !checked_definition_deps.contains(&ptr) {
+                    self.ensure_role_declared(
+                        &target,
+                        "definition_deps",
+                        &target.definition_deps,
+                        targets,
+                    )?;
+                    checked_definition_deps.insert(ptr);
+                    for dep_id in target.definition_deps.iter() {
+                        if queued.contains(dep_id) {
+                            continue;
+                        }
+                        let Some(dep) = targets.get(dep_id) else {
+                            continue;
+                        };
+                        if dep.deferred.is_some() || self.analyzer.target_kind_has_impl(&dep.kind) {
+                            queued.insert(dep_id.clone());
+                            stack.push(dep_id.clone());
+                        }
+                    }
                 }
             }
         }
@@ -1778,9 +1888,11 @@ impl BuildSession {
         retained: &HashSet<String>,
     ) -> Result<HashMap<String, BuildOutcome>> {
         let targets = self.graph_targets();
+        let mut context = self.build_context();
+        context.retained_targets = Some(Arc::new(retained.clone()));
         let scheduler = BuildScheduler::new(
             root_id,
-            self.build_context(),
+            context,
             &targets,
             reachable,
             retained,
@@ -1831,6 +1943,7 @@ impl BuildSession {
             replay: self.replay.clone(),
             pipeline: None,
             pending_outcomes: Arc::new(Mutex::new(Vec::new())),
+            retained_targets: None,
         }
     }
 
@@ -2019,6 +2132,7 @@ struct BuildContext {
     pub replay: Option<Arc<deferred_replay::ReplayState>>,
     pub pipeline: Option<Arc<pipeline::Pipeline>>,
     pub pending_outcomes: Arc<Mutex<Vec<PendingTargetOutcome>>>,
+    pub retained_targets: Option<Arc<HashSet<String>>>,
 }
 
 impl BuildContext {
@@ -2136,6 +2250,7 @@ async fn build_one(
         replay,
         pipeline,
         pending_outcomes,
+        retained_targets,
     } = context;
     let DependencyInputs {
         providers,
@@ -2144,7 +2259,7 @@ async fn build_one(
         input_layers,
         early_dependencies,
     } = inputs;
-    let mut available_inputs = input_layers.flatten();
+    let borrowed_inputs = input_layers.flatten_borrowed();
 
     ensure_graph_target_valid(&target)?;
     let target_id = target.label.id.clone();
@@ -2178,19 +2293,23 @@ async fn build_one(
         });
     if let Some(key) = analysis_key
         .as_deref()
-        .map(|key| target_outcomes::key(key, &action_digests, &available_inputs))
+        .map(|key| target_outcomes::key_borrowed(key, &action_digests, &borrowed_inputs))
         .filter(|_| reuse_target_outcomes && !early_dependencies)
     {
+        let populate_available_inputs = retained_targets
+            .as_ref()
+            .is_none_or(|retained| retained.contains(&target_id));
         let reused = target_outcomes
-            .reuse_with_inputs(
+            .reuse_with_borrowed_inputs(
                 &target,
                 &key,
                 &changes,
-                &mut available_inputs,
+                &borrowed_inputs,
                 &input_layers,
                 &producers,
                 &cache,
                 Some(&source_digest_cache),
+                populate_available_inputs,
                 |observations| {
                     if let Some(replay) = &replay {
                         replay.observe(&target_id, observations, &[]);
@@ -2259,6 +2378,10 @@ async fn build_one(
             return Ok((target_id, outcome));
         }
     }
+    let available_inputs: BTreeMap<String, AvailableInput> = borrowed_inputs
+        .into_iter()
+        .map(|(path, input)| (path.to_owned(), input))
+        .collect();
     tracing::trace!(
         target = %target_id,
         dep_providers = providers.len(),
