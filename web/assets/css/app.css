@@ -3260,26 +3260,28 @@ A tube that has cut out takes the lamps on the dial down with it.
   }
 }
 
-/* Cargo graph execution visualizer (blog figure) */
-
-[data-part="cargo-viz-controls"] {
+[data-part="video-embed"] {
   position: relative;
-  z-index: 2;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: center;
-  gap: 10px 16px;
-  margin-bottom: 16px;
-  padding-bottom: 14px;
-  border-bottom: 1px solid var(--demo-line);
+  margin: 32px auto;
+  width: 100%;
+  max-width: 720px;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 6px;
+  border: 1px solid var(--noora-surface-border-primary);
+  background: var(--noora-surface-background-secondary);
 }
 
-[data-part="cargo-viz-group"] {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
+[data-part="video-embed"] iframe {
+  position: absolute;
+  inset: 0;
+  display: block;
+  width: 100%;
+  height: 100%;
+  border: 0;
 }
+
+/* Cargo graph execution visualizer (blog figure) */
 
 [data-part="cargo-viz-canvas"] {
   position: relative;
@@ -3288,35 +3290,7 @@ A tube that has cut out takes the lamps on the dial down with it.
   width: 100%;
   aspect-ratio: 820 / 350;
   min-height: 250px;
-}
-
-[data-part="cargo-viz-transport"] {
-  position: relative;
-  z-index: 2;
-  display: grid;
-  grid-template-columns: auto auto minmax(0, 1fr);
-  align-items: center;
-  gap: 8px 12px;
-  margin-top: 12px;
-  padding-top: 12px;
-  border-top: 1px solid var(--demo-line);
-}
-
-[data-part="cargo-viz-scrubber"] {
-  width: 100%;
-  accent-color: var(--demo-bright);
-  cursor: pointer;
-}
-
-[data-part="cargo-viz-status"] {
-  position: relative;
-  z-index: 2;
-  margin: 12px 0 0;
-  color: var(--demo-bright);
-  font-family: var(--struo-font-mono);
-  font-size: 12px;
-  line-height: 1.5;
-  min-height: 1.5em;
+  max-height: 350px;
 }
 
 [data-part="cargo-viz-scroll"] {
