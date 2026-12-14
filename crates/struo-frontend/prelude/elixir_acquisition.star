@@ -131,6 +131,7 @@ def _mix_graph_locked_hex(ctx, graph, metadata = None, repository = None, round 
                 "dependencies": {"source": [source["producer"]]} if source.get("producer") else {},
                 "attrs": {
                     "app_name": app, "version": source["version"], "mix_env": source["mix_env"],
+                    "_dependency_inventory": _mix_dependency_inventory(ctx, _mix_locked_identity(app, source["lock"]), source["lock"][1], options = source["lock"][3]) if source.get("lock") else _dependency_inventory_record(ctx, "mix.v1", "mix", app, source["version"], source = "path:" + source["source_root"]),
                     "env": environment_attrs["env"], "_mix_env_unset": environment_attrs["_mix_env_unset"],
                     "_mix_context_inputs": ctx["attrs"].get("resolver_inputs") or ctx["srcs"],
                     "config": ctx["attrs"].get("config") or [], "consolidate_protocols": False,
@@ -163,6 +164,7 @@ def _mix_graph_locked_hex(ctx, graph, metadata = None, repository = None, round 
         }})
         attrs = {
             "app_name": app,
+            "_dependency_inventory": _mix_dependency_inventory(ctx, identity, repository["url"], verified = repository["url"].rstrip("/") == "https://repo.hex.pm"),
             "env": environment_attrs["env"], "_mix_env_unset": environment_attrs["_mix_env_unset"],
             "mix_env": options.get(app, {}).get("env") or ctx["attrs"].get("dependency_mix_env") or "prod",
             "version": identity["version"],
@@ -191,7 +193,7 @@ def _mix_graph_locked_hex(ctx, graph, metadata = None, repository = None, round 
             read = {"./" + fetch_name: ["package.json"]},
         ))
     destinations = {app: graph["sources"][options[app]["_mix_source_key"]]["source_root"] for app in options if (options[app].get("_mix_source_key") or "").startswith("path:")}
-    result = {"targets": targets, "deferred": deferred, "roots": _unique(roots), "attrs": {"_mix_resolved": True, "_mix_locked_roots": _unique(roots), "_mix_path_destinations": destinations}}
+    result = {"targets": targets, "deferred": deferred, "roots": _unique(roots), "attrs": {"_mix_resolved": True, "_dependency_inventory": _dependency_inventory_record(ctx, "mix.v1"), "_mix_locked_roots": _unique(roots), "_mix_path_destinations": destinations}}
     if round:
         targets.append({"name": prefix + "-resolved", "kind": "mix_resolved_dependencies", "deps": _unique(roots), "attrs": {
             "lock_text": solution["lock_text"], "previous_text": graph["lockfile"],

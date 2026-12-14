@@ -356,6 +356,9 @@ def local_graph():
     result = _mix_graph_locked_hex(owner, graph, round = 1)
     targets = {{target["name"]: target for target in result["targets"]}}
     helper = targets["mix-helper"]
+    inventory = helper["attrs"]["_dependency_inventory"]
+    if inventory["name"] != "helper" or inventory["version"] != "0.1.0" or inventory.get("osv_ecosystem") or len(inventory["source_id"]) != 64:
+        fail("Local Mix packages must retain native-only inventory identities")
     if helper["attrs"]["_mix_source_root"] != "../helper" or helper["attrs"]["_mix_immutable"]:
         fail("Local bytecode must retain its native source directory")
     if helper["attrs"]["mix_env"] != "test":
@@ -374,6 +377,42 @@ def local_graph():
         eval_prelude_string_function_in(source, "local_graph", "()").unwrap(),
         "ok"
     );
+}
+
+#[test]
+fn mix_inventory_survives_hex_acquisition_without_guessing_private_coordinates() {
+    let source = format!(
+        r#"{}
+def defer_graph(**request):
+    return request
+def inventory(url):
+    owner = {{"label": {{"package": "", "name": "deps", "id": "deps"}}, "attrs": {{}}, "srcs": []}}
+    graph = {{"environments": {{"prod": {{"mix_env": "prod", "mix_target": "host", "apps_paths": {{}}, "declarations": [{{"app": "alias", "hex": "real_package", "requirement": "~> 1.0"}}]}}}}, "lock": {{"alias": ["hex", "real_package", "1.2.3", "1" * 64, ["mix"], [], "hexpm", "2" * 64]}}, "lockfile": "", "retained_terms": {{}}}}
+    metadata = {{"hexpm/real_package": {{"1.2.3": {{"dependencies": [], "managers": ["mix"], "checksum": "1" * 64, "outer_checksum": "2" * 64}}}}}}
+    result = _mix_graph_locked_hex(owner, graph, metadata = metadata, repository = {{"url": url, "cache_home": "/cache", "offline": False}})
+    request = result["deferred"][0]
+    expansion = mix_expand_hex_package({{"label": owner["label"], "args": request["args"], "after": ["mix-alias-source"], "inputs": {{"mix-alias-source": [{{"output": ".struo/out/source", "files": {{}}}}, {{"output": ".struo/out/package.json", "files": {{"package.json": "{{\"managers\":[\"mix\"]}}"}}}}]}}}})
+    return _json_encode(expansion["targets"][0]["attrs"]["_dependency_inventory"])
+"#,
+        all_prelude_source(),
+    );
+    let mut records = Vec::new();
+    for url in [
+        "https://repo.hex.pm",
+        "https://user:secret@private.example/hex?token=secret",
+    ] {
+        let result =
+            eval_prelude_string_function_in(source.clone(), "inventory", &format!("({url:?})"))
+                .unwrap();
+        let record: Value = serde_json::from_str(&result).unwrap();
+        assert_eq!(record["name"], "real_package");
+        assert_eq!(record["version"], "1.2.3");
+        assert!(!result.contains("secret"));
+        records.push(record);
+    }
+    assert_eq!(records[0]["osv_ecosystem"], "Hex");
+    assert!(records[1].get("osv_ecosystem").is_none());
+    assert_ne!(records[0]["source_id"], records[1]["source_id"]);
 }
 
 #[test]

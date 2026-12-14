@@ -395,7 +395,7 @@ def _go_package_state(args, resolved):
         _go_package_validate_vendor(args)
         sources = {path: {"path": path, "version": "", "local": state["root"] or "."} for path, state in mains.items()}
         for entry in args["packages"]["vendor_modules"]:
-            sources[entry["path"]] = {"path": entry["path"], "version": entry["version"], "local": vendor + "/" + entry["path"], "vendored": True}
+            sources[entry["path"]] = {"path": entry["path"], "version": entry["version"], "local": vendor + "/" + entry["path"], "vendored": True, "replacement_path": entry["replacement_path"], "replacement_version": entry["replacement_version"]}
     else:
         policies = _go_resolution_policies(args["roots"], args["workspace"], mains)
         sources = {path: _go_resolution_source(path, version, policies, mains, args["workspace"]) for path, version in resolved["selected"].items()}
@@ -423,6 +423,7 @@ def _go_package_state(args, resolved):
     return {
         "package": package,
         "module": root_state[0]["module"],
+        "workspace_modules": sorted(mains),
         "work": (args["workspace"] or {}).get("_path", ""),
         "metadata": metadata,
         "pruned_roots": {entry["path"]: True for entry in root_state[0]["requires"]} if not vendor and not args["workspace"] and _go_prunes_graph(root_state[0]) else None,
@@ -706,6 +707,37 @@ def _go_package_headers(state, entry, directory):
             out.extend(glob([_go_native_from_package(state["package"], path) + "/**/*"]))
     return _unique(out)
 
+def _go_dependency_inventories(state, records):
+    ctx = {"label": {"id": (state["package"] + "/" if state["package"] else "") + state["result"]}}
+    packages = {}
+    for record in records:
+        path = (record.get("Module") or {}).get("Path") or ""
+        if not path or path in state.get("workspace_modules", [state["module"]]):
+            continue
+        source = state["sources"].get(path)
+        if source == None:
+            # An unmapped module must not turn into complete coverage.
+            packages[path] = _dependency_inventory_record(ctx, "go.v1", "go", path)
+            continue
+        name = path if source["local"] else source["path"]
+        version = source["version"]
+        if source.get("vendored") and source.get("replacement_path"):
+            version = source["replacement_version"]
+            if version:
+                name = source["replacement_path"]
+        if source["local"]:
+            origin = ("vendor:" if source.get("vendored") else "path:") + source["local"]
+            public = False
+        else:
+            checksum_path = "cache/download/" + _go_escape_module(name) + "/@v/" + _go_escape_module(version) + ".ziphash"
+            checksum = state["metadata"].get(checksum_path) or ""
+            origin = "module:" + name + "\n" + checksum if checksum else ""
+            policy = state["download_policy"]
+            public = bool(checksum) and name == path and not any([_go_metadata_private(name, policy.get(key, "")) for key in ["GOPRIVATE", "GONOPROXY", "GONOSUMDB", "GOINSECURE"]]) and (policy.get("GOPROXY") or "https://proxy.golang.org,direct") in ["https://proxy.golang.org", "https://proxy.golang.org,direct"]
+        packages[path] = _dependency_inventory_record(ctx, "go.v1", "go", name, version, source = origin,
+            osv_ecosystem = "Go" if public else "")
+    return [_dependency_inventory_record(ctx, "go.v1")] + [packages[path] for path in sorted(packages)]
+
 def _go_package_lower(state, records):
     entry = state["entry"]
     relative = state["relative"]
@@ -774,7 +806,7 @@ def _go_package_lower(state, records):
         target["srcs"].extend(testdata)
         if _go_native_files(entry, _GO_LIST_FILE_FIELDS):
             target["dependencies"] = {"target_under_test": ["./" + state["names"][entry["ImportPath"]]]}
-    return [{"name": dependencies, "kind": "go_package_dependencies", "srcs": [_go_native_from_package(state["package"], path) for path in _unique(local + state["graph_files"])], "deps": ["./" + _go_package_module_name(state, path) for path in state["modules"]], "attrs": {"state": _json_encode(state), "local_sources": sorted(_unique(local))}}, target]
+    return [{"name": dependencies, "kind": "go_package_dependencies", "srcs": [_go_native_from_package(state["package"], path) for path in _unique(local + state["graph_files"])], "deps": ["./" + _go_package_module_name(state, path) for path in state["modules"]], "attrs": {"state": _json_encode(state), "local_sources": sorted(_unique(local)), "_dependency_inventories": _go_dependency_inventories(state, records)}}, target]
 
 go_package_probe = target_kind(
     docs = "Resolver-owned offline package evaluation against a settled Go module selection.",
@@ -789,7 +821,7 @@ go_package_probe = target_kind(
 
 go_package_dependencies = target_kind(
     docs = "Resolver-owned consumer-scoped native-layout module cache, assembled from authenticated graph outputs.",
-    attrs = [attr("state", "string", required = True), attr("local_sources", "list<string>", default = "[]")],
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [attr("state", "string", required = True), attr("local_sources", "list<string>", default = "[]")],
     deps = [dep("deps", ["go_module"])],
     providers = ["go_dependency_set"],
     capabilities = [capability("build", ["default"])],

@@ -32,7 +32,7 @@ app = {"identity": "app", "path": "", "files": [
     {"name": "Format", "type": "plugin", "pluginCapability": {"command": [{"custom": {"verb": "format", "description": "Format"}}, []]}},
     {"name": "Generator", "type": "executable"},
 ]}}
-lint = {"identity": "lint", "path": "Vendor/lint", "pin": {"kind": "remoteSourceControl", "location": "https://example.invalid/lint", "state": {"revision": "abc", "version": "1.2.3"}}, "files": [
+lint = {"identity": "lint", "path": "Vendor/lint", "pin": {"identity": "lint", "kind": "remoteSourceControl", "location": "https://example.invalid/lint", "state": {"revision": "abc", "version": "1.2.3"}}, "files": [
     "Vendor/lint/Tools/LintPlugin/Plugin.swift",
     "Vendor/lint/Sources/Rules/Rules.swift",
 ], "info": {"name": "Lint", "toolsVersion": {"_version": "5.9.0"}, "products": [
@@ -59,6 +59,7 @@ plugins = sorted([name for name, spec in specs.items() if spec["kind"] == "swift
 generate = specs["SwiftPackage_app_Generate"]
 tools = specs["SwiftPackage_app_App_BuildTools"]
 result = repr([
+    any(["_dependency_inventory" in spec["attrs"] for spec in specs.values()]),
     plugins,
     generate["deps"], generate["srcs"], generate["attrs"]["plugin_name"], generate["attrs"]["tools_version"], json_decode(generate["attrs"]["tools"]),
     specs["SwiftPackage_lint_LintPlugin"]["srcs"], specs["SwiftPackage_lint_LintPlugin"]["attrs"]["tools_version"],
@@ -69,7 +70,7 @@ result = repr([
 "#
         ),
         concat!(
-            r#"[["SwiftPackage_app_Generate", "SwiftPackage_lint_LintPlugin"], "#,
+            r#"[False, ["SwiftPackage_app_Generate", "SwiftPackage_lint_LintPlugin"], "#,
             r#"["./SwiftPackage_app_Generator_MacroHost"], "#,
             r#"["Plugins/Generate/Generate.swift", "Plugins/Generate/Support.swift"], "Generate", "6.0.0", "#,
             r#"[{"deps": ["./SwiftPackage_app_Generator_MacroHost"], "name": "Generator"}], "#,

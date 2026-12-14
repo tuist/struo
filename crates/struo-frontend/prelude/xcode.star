@@ -4603,6 +4603,7 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
         package_path = package["path"]
         files = package.get("files")
         contents = package.get("contents")
+        inventory_start = len(specs)
         package_traits = resolved_traits[identity.lower()]
         package_aliases = _xcode_swift_package_dependency_aliases(package["info"])
         allows_sibling_resources = _xcode_version_key((package["info"].get("toolsVersion") or {}).get("_version") or "5.3") >= _xcode_version_key("6.0")
@@ -4837,6 +4838,12 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
                     "srcs": sources,
                     "attrs": attrs,
                 })
+        # Native Package.resolved pins are not settled resolver selections.
+        if "identity" in (package.get("pin") or {}) and "state" not in package["pin"]:
+            inventory = _swiftpm_dependency_inventory(ctx, package["pin"])
+            for spec in specs[inventory_start:]:
+                if spec["kind"] in ["apple_library", "apple_application", "apple_test_bundle", "apple_system_module", "apple_xcframework_import", "apple_artifact_bundle_import", "swift_macro", "swift_package_plugin"]:
+                    spec["attrs"]["_dependency_inventory"] = inventory
     for spec in specs:
         spec["srcs"] = [_xcode_target_input_path(ctx, path) for path in spec["srcs"]]
         spec["attrs"] = _xcode_lowered_attrs(ctx, spec["attrs"], spec["kind"])

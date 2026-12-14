@@ -1,4 +1,5 @@
 use super::*;
+use sha2::{Digest, Sha256};
 
 fn resolve(body: &str) -> Result<serde_json::Value, String> {
     let source = format!(
@@ -18,6 +19,117 @@ def replace(path, version, new, new_version = ""):
     );
     let text = eval_prelude_source_to_repr(source)?;
     serde_json::from_str(&text).map_err(|error| error.to_string())
+}
+
+#[test]
+fn go_inventory_tracks_imported_modules_and_effective_replacements() {
+    let source = format!(
+        "{}\n{}",
+        go_prelude_source(),
+        r#"
+root = _go_state_parse("module app\ngo 1.22\nreplace example.com/local => ./internal/customer-secret/fork\n", "go.mod")
+root["root"] = ""
+policies = _go_resolution_policies([root], None, {"app": root})
+state = {
+    "package": "", "module": "app", "workspace_modules": ["app", "sibling"],
+    "result": "root-ready", "name": "root", "relative": ".", "test": False,
+    "entry": {"ImportPath": "app", "Name": "main"}, "names": {"app": "root"},
+    "sources": {
+        "app": {"path": "app", "version": "", "local": "."},
+        "sibling": {"path": "sibling", "version": "", "local": "sibling"},
+        "example.com/public": {"path": "example.com/public", "version": "v1.2.3", "local": ""},
+        "example.com/original": {"path": "example.com/replacement", "version": "v2.3.4", "local": ""},
+        "example.com/local": _go_resolution_source("example.com/local", "v1.0.0", policies, {"app": root}, None),
+        "example.com/unused": {"path": "example.com/unused", "version": "v9.9.9", "local": ""},
+        "example.com/versioned": {"path": "example.com/versioned", "version": "v2.0.0", "local": ""},
+    },
+    "metadata": {
+        "cache/download/example.com/public/@v/v1.2.3.ziphash": "h1:public",
+        "cache/download/example.com/replacement/@v/v2.3.4.ziphash": "h1:replacement",
+        "cache/download/example.com/versioned/@v/v2.0.0.ziphash": "h1:versioned",
+    },
+    "download_policy": {}, "vendor": "", "modules": [], "graph_files": [],
+    "cgo": False, "go": "go", "goos": "linux", "goarch": "amd64", "tags": [], "toolchain": {},
+}
+records = [{"ImportPath": path, "Module": {"Path": module}} for path, module in [
+    ("app", "app"), ("sibling", "sibling"), ("fmt", ""),
+    ("example.com/public/a", "example.com/public"), ("example.com/public/b", "example.com/public"),
+    ("example.com/original", "example.com/original"), ("example.com/local", "example.com/local"),
+]]
+records.append({"ImportPath": "example.com/versioned", "Module": {"Path": "example.com/versioned", "Version": "v1.0.0"}})
+def inventories():
+    normal = _go_package_lower(state, records)[0]["attrs"]["_dependency_inventories"]
+    state["download_policy"] = {"GOPRIVATE": "example.com/*"}
+    private = _go_package_lower(state, records)[0]["attrs"]["_dependency_inventories"]
+    return _json_encode([normal, private])
+result = inventories()
+"#,
+    );
+    let text = eval_prelude_source_to_repr(source).unwrap();
+    let result: serde_json::Value = serde_json::from_str(&text).unwrap();
+    let records = result[0].as_array().unwrap();
+    assert_eq!(records.len(), 5);
+    assert_eq!(records[0]["resolver_family"], "go.v1");
+    assert_eq!(records[1]["name"], "example.com/local");
+    assert_eq!(records[1]["version"], "");
+    assert_eq!(
+        records[1]["source_id"],
+        hex::encode(Sha256::digest(
+            b"go.source.v1\npath:internal/customer-secret/fork"
+        ))
+    );
+    assert!(!text.contains("customer-secret"));
+    assert_eq!(records[2]["name"], "example.com/replacement");
+    assert_eq!(records[2]["version"], "v2.3.4");
+    assert!(records[2].get("osv_ecosystem").is_none());
+    assert_eq!(records[3]["osv_ecosystem"], "Go");
+    assert_eq!(records[3]["osv_version"], "v1.2.3");
+    assert_eq!(records[4]["name"], "example.com/versioned");
+    assert_eq!(records[4]["version"], "v2.0.0");
+    assert_eq!(records[4]["osv_version"], "v2.0.0");
+    assert!(result[1]
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|record| record.get("osv_ecosystem").is_none()));
+}
+
+#[test]
+fn go_vendored_inventory_retains_effective_remote_and_unversioned_local_replacements() {
+    let source = format!(
+        "{}\n{}",
+        go_prelude_source(),
+        r##"
+def workspace_root():
+    return "/workspace"
+vendor_text = "# example.com/old v1.0.0 => example.com/new v1.8.1\n## explicit\nexample.com/old/sub\n# example.com/local v1.0.0 => ./local\n## explicit\nexample.com/local\n"
+def host_file_read(path):
+    return vendor_text
+root = _go_state_parse("module example.com/app\ngo 1.22\nrequire example.com/old v1.0.0\nrequire example.com/local v1.0.0\nreplace example.com/old => example.com/new v1.8.1\nreplace example.com/local => ./local\n", "go.mod")
+root["root"] = ""
+state = _go_package_state({
+    "roots": [root], "workspace": None, "summaries": {}, "checksums": [], "package": "",
+    "go": "go", "toolchain": {}, "download_policy": {}, "result": "root-ready",
+    "packages": {"vendor": "vendor", "vendor_manifest": "vendor/modules.txt", "vendor_modules": _go_vendor_modules(vendor_text),
+        "inventory": [], "runtime_reads": {}, "cgo_includes": {}, "cgo": False, "goos": "linux", "goarch": "amd64"},
+}, {"selected": {"example.com/app": "", "example.com/old": "v1.0.0", "example.com/local": "v1.0.0"}})
+state.update({"entry": {"ImportPath": "example.com/app", "Name": "main"}, "name": "app", "names": {"example.com/app": "app"}, "relative": ".", "test": False, "modules": []})
+records = [{"ImportPath": path, "Module": {"Path": path}} for path in ["example.com/app", "example.com/local", "example.com/old"]]
+result = _json_encode(_go_package_lower(state, records)[0]["attrs"]["_dependency_inventories"])
+"##,
+    );
+    let text = eval_prelude_source_to_repr(source).unwrap();
+    let records: serde_json::Value = serde_json::from_str(&text).unwrap();
+    assert_eq!(records.as_array().unwrap().len(), 3);
+    assert_eq!(records[1]["name"], "example.com/local");
+    assert_eq!(records[1]["version"], "");
+    assert_eq!(records[2]["name"], "example.com/new");
+    assert_eq!(records[2]["version"], "v1.8.1");
+    assert!(records
+        .as_array()
+        .unwrap()
+        .iter()
+        .all(|record| record.get("osv_ecosystem").is_none()));
 }
 
 #[test]

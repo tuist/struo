@@ -1,6 +1,6 @@
 # Build dependency inventory
 
-Status: proposed wire contract with local client implementation; provider confirmation pending
+Status: accepted; client implemented, provider implementation pending
 
 Infrastructure event services can advertise `dependency_inventory.v1` to receive
 the selected dependencies of a build. The contract extends the authenticated
@@ -41,8 +41,9 @@ Selection includes transitive build inputs, build dependencies and host tools
 that the selected dependency closure reaches. It excludes definition/acquisition
 gates, unrelated roots, prefetched packages and unselected development
 dependencies. This is build-input evidence, not a deployment SBOM or proof of
-runtime reachability. Only resolvers that emit inventory metadata have coverage;
-the initial producer is Cargo.
+runtime reachability. Only resolvers that emit inventory metadata have coverage.
+Built-in producers cover Cargo, JavaScript lockfiles, Gradle/Maven, Mix,
+settled SwiftPM selections, Go import closures and Zig packages.
 
 The client retains inventory snapshots in whole-build receipts and recollects
 legacy receipts that lack a supported snapshot when the server requests the
@@ -97,9 +98,23 @@ unmapped package as free of vulnerabilities.
 Completion state is `UNSPECIFIED = 0`, `COMPLETE = 1` or `INCOMPLETE = 2`.
 Coverage entries contain `resolver_id`, a 64-character SHA-256 fingerprint
 identifying a resolver instance, and `resolver_family`, its versioned selection
-and mapping contract, initially `cargo.v1`. Completeness concerns only these
-instances within this selected root. It does not claim coverage of other
-toolchains, vendored code, compiler components or undeclared inputs.
+and mapping contract. The built-in families are `cargo.v1`, `javascript.v1`,
+`gradle.v1`, `mix.v1`, `swiftpm.v1`, `go.v1` and `zig.v1`.
+Completeness concerns only these instances within this selected root. It does
+not claim coverage of other toolchains, vendored code, compiler components or
+undeclared inputs.
+
+JavaScript maps integrity-pinned public npm tarballs; Gradle maps integrity-pinned
+artifacts with an established Maven Central origin; Mix maps verified public Hex
+acquisition; Go maps checksum-authenticated public proxy modules without
+identity-changing replacements or private-source policy. SwiftPM and Zig
+currently report native identities only. Ambiguous Gradle origins retain sanitized candidate origins and
+integrity in their source fingerprint without a public mapping. Zig source-only
+archives report their alias and no version. Legacy SwiftPM lowering without
+settled pins is outside the stated coverage. Go reports only modules reached by
+the selected import probe and uses the effective source identity for replacements.
+These producers reuse the same wire messages and provider capability; servers
+need no per-toolchain endpoint.
 
 A server may accept an inventory as complete only when:
 

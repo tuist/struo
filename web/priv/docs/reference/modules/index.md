@@ -10,9 +10,11 @@ Struo itself.
 ## Resolvers can report selected dependencies
 
 A target kind can emit a non-configurable `_dependency_inventory` attribute of
-type `map<string, string>` on its generated targets. Infrastructure providers
-receive this metadata only when their event service advertises
-`dependency_inventory.v1`. The initial built-in producer is Cargo.
+type `map<string, string>` on its generated targets, or `_dependency_inventories`
+of type `list<map<string, string>>` when one target consumes several packages.
+Both attributes can coexist and use the same record contract. Infrastructure
+providers receive this metadata only when their event service advertises
+`dependency_inventory.v1`.
 
 Every record includes `resolver_id`, a 64-character hexadecimal SHA-256
 fingerprint of the resolver instance, and `resolver_family`, a nonempty versioned
@@ -33,6 +35,27 @@ establishes the corresponding public advisory coordinate. The Rust core does
 not infer ecosystem mappings or interpret namespace/family names. For example,
 Cargo emits `crates.io` only for verified public crates.io packages; it reports
 private registry, Git and path dependencies without that coordinate.
+
+Built-in resolvers report these families:
+
+| Family | Selected dependency inventory | Public OSV mapping |
+| --- | --- | --- |
+| `cargo.v1` | Cargo packages, excluding workspace members | Verified crates.io sources without replacement |
+| `javascript.v1` | Packages in the selected member's locked installation | Integrity-pinned npm registry tarballs |
+| `gradle.v1` | Selected Maven components and versions, after conflict resolution | Integrity-pinned Maven Central artifacts with an established origin |
+| `mix.v1` | Selected Hex, Git and local path packages | Verified public Hex acquisition |
+| `swiftpm.v1` | Packages from the settled SwiftPM selection, including host tools | None; source-control, registry and local pins retain native identities |
+| `go.v1` | Modules reached by the selected package's import probe, excluding workspace modules | Checksum-authenticated public proxy modules without identity-changing replacements or private-source policy |
+| `zig.v1` | Selected Zig package modules and source-only archives | None; Zig content identities or local source paths distinguish packages |
+
+Versions are empty for sources without an exact version. Go replacements use
+their effective source module and version; version-only replacements can retain
+the public coordinate for that effective version. Gradle components with several
+possible acquisition origins retain a native fingerprint of the sanitized
+candidate origins and integrity, without a public mapping. Zig source-only
+archives use their declared alias and an empty version. Legacy SwiftPM lowering
+without settled pins is outside this coverage. Unmapped packages must appear as
+unscanned, never as clean.
 
 All values must be strings of at most 1,024 UTF-8 bytes without control
 characters, and a record can contain at most 16 fields. Invalid or conflicting

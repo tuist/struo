@@ -54,82 +54,98 @@ impl BuildSession {
                 seen.insert(dependency.as_str());
                 stack.push(dependency.as_str());
             }
-            let Some(value) = target.attrs.get("_dependency_inventory") else {
-                continue;
+            let additional = match target.attrs.get("_dependency_inventories") {
+                None => &[][..],
+                Some(AttrValue::List(values)) => values.as_slice(),
+                Some(_) => {
+                    inventory.complete = false;
+                    &[][..]
+                }
             };
-            let AttrValue::Map(fields) = value else {
-                inventory.complete = false;
-                continue;
-            };
-            if fields.len() > 16
-                || fields.values().any(|value| {
-                    value
-                        .as_str()
-                        .is_none_or(|text| text.len() > 1024 || text.chars().any(char::is_control))
-                })
+            for value in target
+                .attrs
+                .get("_dependency_inventory")
+                .into_iter()
+                .chain(additional)
             {
-                inventory.complete = false;
-                continue;
-            }
-            let get = |key: &str| fields.get(key).and_then(AttrValue::as_str).unwrap_or("");
-            let resolver_id = get("resolver_id");
-            let family = get("resolver_family");
-            if resolver_id.len() != 64
-                || hex::decode(resolver_id).is_err()
-                || family.is_empty()
-                || family.len() > 128
-            {
-                inventory.complete = false;
-                continue;
-            }
-            if !inventory.coverage.contains_key(resolver_id) {
-                used += (resolver_id.len() + family.len() + 128) as u64;
                 if used > budget {
                     inventory.complete = false;
                     break;
                 }
-                inventory
-                    .coverage
-                    .insert(resolver_id.to_owned(), family.to_owned());
-            } else if inventory.coverage[resolver_id] != family {
-                inventory.complete = false;
-            }
-            if get("name").is_empty() {
-                continue;
-            }
-            let osv = ["osv_ecosystem", "osv_name", "osv_version"]
-                .iter()
-                .any(|key| !get(key).is_empty())
-                .then(|| OsvCoordinate {
-                    ecosystem: get("osv_ecosystem").to_owned(),
-                    name: get("osv_name").to_owned(),
-                    version: get("osv_version").to_owned(),
-                });
-            let mut package = ResolvedDependency {
-                namespace: get("namespace").to_owned(),
-                name: get("name").to_owned(),
-                version: get("version").to_owned(),
-                source_id: get("source_id").to_owned(),
-                revision: get("revision").to_owned(),
-                osv,
-            };
-            if !package.is_valid() {
-                inventory.complete = false;
-                continue;
-            }
-            let bytes = package.accounted_bytes() as u64;
-            let osv = package.osv.take();
-            match packages.entry(package) {
-                std::collections::btree_map::Entry::Occupied(entry) => {
-                    inventory.complete &= entry.get() == &osv;
+                let AttrValue::Map(fields) = value else {
+                    inventory.complete = false;
+                    continue;
+                };
+                if fields.len() > 16
+                    || fields.values().any(|value| {
+                        value.as_str().is_none_or(|text| {
+                            text.len() > 1024 || text.chars().any(char::is_control)
+                        })
+                    })
+                {
+                    inventory.complete = false;
+                    continue;
                 }
-                std::collections::btree_map::Entry::Vacant(entry) => {
-                    used += bytes;
+                let get = |key: &str| fields.get(key).and_then(AttrValue::as_str).unwrap_or("");
+                let resolver_id = get("resolver_id");
+                let family = get("resolver_family");
+                if resolver_id.len() != 64
+                    || hex::decode(resolver_id).is_err()
+                    || family.is_empty()
+                    || family.len() > 128
+                {
+                    inventory.complete = false;
+                    continue;
+                }
+                if !inventory.coverage.contains_key(resolver_id) {
+                    used += (resolver_id.len() + family.len() + 128) as u64;
                     if used > budget {
                         inventory.complete = false;
                         break;
                     }
-                    entry.insert(osv);
+                    inventory
+                        .coverage
+                        .insert(resolver_id.to_owned(), family.to_owned());
+                } else if inventory.coverage[resolver_id] != family {
+                    inventory.complete = false;
+                }
+                if get("name").is_empty() {
+                    continue;
+                }
+                let osv = ["osv_ecosystem", "osv_name", "osv_version"]
+                    .iter()
+                    .any(|key| !get(key).is_empty())
+                    .then(|| OsvCoordinate {
+                        ecosystem: get("osv_ecosystem").to_owned(),
+                        name: get("osv_name").to_owned(),
+                        version: get("osv_version").to_owned(),
+                    });
+                let mut package = ResolvedDependency {
+                    namespace: get("namespace").to_owned(),
+                    name: get("name").to_owned(),
+                    version: get("version").to_owned(),
+                    source_id: get("source_id").to_owned(),
+                    revision: get("revision").to_owned(),
+                    osv,
+                };
+                if !package.is_valid() {
+                    inventory.complete = false;
+                    continue;
+                }
+                let bytes = package.accounted_bytes() as u64;
+                let osv = package.osv.take();
+                match packages.entry(package) {
+                    std::collections::btree_map::Entry::Occupied(entry) => {
+                        inventory.complete &= entry.get() == &osv;
+                    }
+                    std::collections::btree_map::Entry::Vacant(entry) => {
+                        used += bytes;
+                        if used > budget {
+                            inventory.complete = false;
+                            break;
+                        }
+                        entry.insert(osv);
+                    }
                 }
             }
         }

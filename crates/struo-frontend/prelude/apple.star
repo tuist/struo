@@ -9463,7 +9463,7 @@ def _swift_package_dependencies_impl(ctx):
 swift_macro = target_kind(
     docs = "Compiles a macOS Swift compiler-plugin executable that consumers load at compile time.",
     impl = _swift_macro_impl,
-    attrs = [
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("minimum_os", "string", docs = "Minimum macOS version for the host plugin"),
         attr("module_name", "string", docs = "Compiled module name. Defaults to the target name", configurable = False),
         attr("swift_flags", "list<string>", default = "[]", docs = "Extra Swift compiler flags"),
@@ -9621,7 +9621,7 @@ apple_resource_bundle = target_kind(
     ],
 )
 
-_APPLE_XCODE_COMPILER_ATTRS = [
+_APPLE_XCODE_COMPILER_ATTRS = _DEPENDENCY_INVENTORY_ATTRS + [
     attr("_xcode_xcframework_search_inputs", "map<string,string>", docs = "Resolver-owned compiler search paths mapped to their selected XCFramework bundle.", configurable = False),
     attr("_xcode_product_modulemaps", "map<string,map<string,string>>", docs = "Resolver-owned compiler flag indices mapped to native module-map producer references, keyed by flag attribute.", configurable = False),
 ]
@@ -9714,7 +9714,7 @@ apple_library = target_kind(
 apple_system_module = target_kind(
     docs = "Exposes an authored Clang system module map and its link requirements to Apple consumers without compiling an archive.",
     impl = _apple_system_module_impl,
-    attrs = [
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("modulemap", "string", required = True, docs = "Workspace-relative authored Clang module map", configurable = False),
         attr("headers", "list<string>", default = "[]", docs = "Headers referenced by the module map and tracked as compiler inputs"),
         attr("header_dirs", "list<string>", default = "[]", docs = "Additional header search directories exported to dependent targets"),
@@ -9736,7 +9736,7 @@ apple_system_module = target_kind(
 apple_xcframework_import = target_kind(
     docs = "Selects a platform and architecture slice from a prebuilt XCFramework and exposes its framework or static library to Apple targets.",
     impl = _apple_xcframework_import_impl,
-    attrs = [
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("bundle", "string", required = True, docs = "Workspace-relative `.xcframework` bundle or extracted archive containing one XCFramework"),
         attr("platform", "string", required = True, docs = "Apple platform whose slice is imported", configurable = False),
         attr("sdk_variant", "string", default = "\"simulator\"", docs = "`simulator` or `device` slice selection", configurable = False),
@@ -9758,7 +9758,7 @@ apple_xcframework_import = target_kind(
 apple_artifact_bundle_import = target_kind(
     docs = "Selects the variant of a Swift Package Manager static library artifact bundle that matches the destination triple and exposes its library, headers, and module map to Apple targets.",
     impl = _apple_artifact_bundle_import_impl,
-    attrs = [
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("bundle", "string", required = True, docs = "Workspace-relative `.artifactbundle` directory with `info.json`, or a directory that contains exactly one such bundle, such as an extracted archive"),
         attr("platform", "string", required = True, docs = "Apple platform whose variant is imported", configurable = False),
         attr("sdk_variant", "string", default = "\"simulator\"", docs = "`simulator` or `device` variant selection. Ignored on macOS", configurable = False),
@@ -10529,7 +10529,7 @@ apple_test_bundle = target_kind(
 swift_package_plugin = target_kind(
     docs = "Compiles one Swift package build-tool plugin against the selected toolchain's plugin library, once for every target that applies it, and names the host tools its commands run.",
     impl = _apple_package_plugin_impl,
-    attrs = [
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("package_path", "string", required = True, docs = "Workspace-relative path of the package declaring the plugin.", configurable = False),
         attr("plugin_name", "string", required = True, docs = "Plugin target to compile.", configurable = False),
         attr("tools_version", "string", default = "5.9.0", docs = "Swift tools version of the declaring package, which selects the plugin API and language version.", configurable = False),

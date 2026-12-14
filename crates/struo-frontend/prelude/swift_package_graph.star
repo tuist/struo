@@ -33,6 +33,15 @@ def swift_package_xcode_roots(objects, project, project_path = ""):
 def swift_package_selected_target_name(identity, name, target_prefix = "SwiftPackage"):
     return _xcode_swift_package_target_id(identity, name, target_prefix) + "_" + content_sha256(_json_encode([identity, name]))[:16]
 
+def _swiftpm_dependency_inventory(ctx, pin):
+    if pin.get("root"):
+        return _dependency_inventory_record(ctx, "swiftpm.v1")
+    source = pin.get("registry_endpoint") or pin.get("location") or pin.get("path") or ""
+    origin = _dependency_inventory_url(source) if "://" in source else source
+    return _dependency_inventory_record(ctx, "swiftpm.v1", "swift", pin["identity"], pin.get("version") or "",
+        source = (pin.get("kind") or "source") + ":" + origin if origin else "",
+        revision = pin.get("revision") or "")
+
 def _swiftpm_selected_package_infos(selection, sources, target_prefix):
     if selection.get("status") != "resolved":
         fail("Swift package lowering requires a settled selection")

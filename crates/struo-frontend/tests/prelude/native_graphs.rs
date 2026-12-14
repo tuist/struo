@@ -2413,7 +2413,7 @@ sources = {
     _swiftpm_source_key(client): {"path": ".struo/out/client/tree", "producer": "./client"},
 }
 graph = swift_package_lower_selected_graph({
-    "label": {"package": "apps"},
+    "label": {"package": "apps", "id": "apps/packages"},
     "args": {"identity": "client", "selection": {"status": "resolved", "pins": [vendor, client], "traits": {"client": ["Enabled"], "vendor": []}}, "sources": sources},
     "inputs": {"apps/client": [{"kind": "tree", "output": ".struo/out/client/tree", "entries": ["Sources/Client/main.swift", "Sources/Client/Guide.docc/snippet.swift"], "files": {"Sources/Client/main.swift": "import Testing"}}]},
 })
@@ -2465,7 +2465,7 @@ sources = {{_swiftpm_source_key(pin): {{"path": ".struo/out/" + pin["identity"] 
 def lower(pin, selection):
     source = sources[_swiftpm_source_key(pin)]
     graph = swift_package_lower_selected_graph({{
-        "label": {{"package": ""}},
+        "label": {{"package": "", "id": "packages"}},
         "args": {{"identity": pin["identity"], "selection": {{"status": "resolved", "pins": selection, "traits": {{pin["identity"]: [] for pin in pins}}}}, "sources": sources}},
         "inputs": {{pin["identity"]: [{{"kind": "tree", "output": source["path"], "entries": ["source.swift"], "files": {{"source.swift": ""}}}}]}},
     }})
@@ -2502,7 +2502,7 @@ def lower(pins):
     for pin in pins:
         files = {target["name"] + "/source.swift": "" for target in pin["manifest"]["targets"]}
         graph = swift_package_lower_selected_graph({
-            "label": {"package": ""},
+            "label": {"package": "", "id": "packages"},
             "args": {"identity": pin["identity"], "selection": {"status": "resolved", "pins": pins, "traits": {pin["identity"]: [] for pin in pins}}, "sources": sources},
             "inputs": {pin["identity"]: [{"kind": "tree", "output": sources[_swiftpm_source_key(pin)]["path"], "entries": sorted(files), "files": files}]},
         })
@@ -2560,7 +2560,7 @@ pin = {"identity": "generated", "path": "generated", "manifest": {"targets": [
 ]}}
 files = {"Sources/Generated/main.swift": "", "Plugins/Generator/Plugin.swift": ""}
 targets = swift_package_lower_selected_graph({
-    "label": {"package": ""},
+    "label": {"package": "", "id": "packages"},
     "args": {"identity": "generated", "selection": {"status": "resolved", "pins": [pin], "traits": {"generated": []}}, "sources": {_swiftpm_source_key(pin): {"path": ".struo/out/generated/tree", "producer": "./generated"}}},
     "inputs": {"generated": [{"kind": "tree", "output": ".struo/out/generated/tree", "entries": sorted(files.keys()), "files": files}]},
 })["targets"]
@@ -2586,7 +2586,7 @@ sources = {_swiftpm_source_key(pin): {"path": ".struo/out/" + pin["identity"] + 
 def lower(pin, pins):
     source = sources[_swiftpm_source_key(pin)]
     graph = swift_package_lower_selected_graph({
-        "label": {"package": ""},
+        "label": {"package": "", "id": "packages"},
         "args": {"identity": pin["identity"], "selection": {"status": "resolved", "pins": pins, "traits": {"a_b": [], "a": []}}, "sources": sources},
         "inputs": {pin["identity"]: [{"kind": "tree", "output": source["path"], "entries": ["main.swift"], "files": {"main.swift": ""}}]},
     })

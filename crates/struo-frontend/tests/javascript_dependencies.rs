@@ -3,6 +3,7 @@ use std::fmt::Write as _;
 use std::fs;
 use std::path::Path;
 
+use sha2::{Digest, Sha256};
 use struo_frontend::analysis::AnalysisOptions;
 use struo_frontend::{AttrValue, GraphTarget};
 use tempfile::TempDir;
@@ -704,11 +705,61 @@ fn fetch_targets_carry_the_lockfile_pin_and_source() {
             .unwrap_or_else(|| panic!("{manager}: no fetch target for is-number@6.0.0"));
         assert_eq!(string_attr(package, "url"), url, "{manager}");
         assert_eq!(string_attr(package, "integrity"), integrity, "{manager}");
+        let AttrValue::Map(inventory) = &package.attrs["_dependency_inventory"] else {
+            panic!("{manager}: missing inventory")
+        };
+        assert_eq!(inventory["name"].as_str(), Some("is-number"));
+        assert_eq!(inventory["version"].as_str(), Some("6.0.0"));
+        assert_eq!(inventory["source_id"].as_str().unwrap().len(), 64);
+        if manager == "berry" {
+            assert_eq!(inventory["source_id"].as_str().unwrap(), hex::encode(Sha256::digest(format!("npm.source.v1\npath:{url}").as_bytes())));
+        }
+        assert_eq!(
+            inventory.get("osv_ecosystem").and_then(AttrValue::as_str),
+            matches!(manager, "npm" | "pnpm" | "bun").then_some("npm")
+        );
         let scoped = graph
             .iter()
             .find(|target| target.kind == "javascript_package" && string_attr(target, "package_name") == "@types/is-number")
             .unwrap_or_else(|| panic!("{manager}: scoped package target"));
         assert_eq!(string_attr(scoped, "package_name"), "@types/is-number");
+    }
+}
+
+#[test]
+fn npm_inventory_does_not_map_mismatched_or_traversing_tarballs() {
+    for url in [
+        "https://registry.npmjs.org/is-number/-/is-number-5.0.0.tgz",
+        "https://registry.npmjs.org/is-number/-/../is-number-5.0.0.tgz",
+        "https://registry.npmjs.org/is-number/-/%2e%2e/is-number-5.0.0.tgz",
+    ] {
+        let workspace = workspace("npm");
+        let lockfile = workspace.path().join("package-lock.json");
+        let mut lock: serde_json::Value =
+            serde_json::from_str(&fs::read_to_string(&lockfile).unwrap()).unwrap();
+        lock["packages"]["node_modules/is-number"]["resolved"] = url.into();
+        fs::write(lockfile, lock.to_string()).unwrap();
+        let graph = load(&workspace);
+        let package = graph
+            .iter()
+            .find(|target| {
+                target.kind == "javascript_package"
+                    && string_attr(target, "package_name") == "is-number"
+                    && string_attr(target, "version") == "6.0.0"
+                    && string_attr(target, "url") == url
+            })
+            .unwrap();
+        let AttrValue::Map(inventory) = &package.attrs["_dependency_inventory"] else {
+            panic!("missing inventory")
+        };
+        assert!(
+            !inventory.contains_key("osv_ecosystem"),
+            "{url}: {inventory:?}"
+        );
+        assert_eq!(
+            inventory["source_id"].as_str().unwrap(),
+            hex::encode(Sha256::digest(format!("npm.source.v1\n{url}").as_bytes()))
+        );
     }
 }
 
@@ -795,6 +846,16 @@ fn registry_configuration_selects_the_tarball_mirror() {
             url("js.@types+is-number@7.0.5"),
             "https://types.example/@types/is-number/-/is-number-7.0.5.tgz"
         );
+        for package in graph
+            .iter()
+            .filter(|target| target.kind == "javascript_package")
+        {
+            let AttrValue::Map(inventory) = &package.attrs["_dependency_inventory"] else {
+                panic!("missing private package inventory")
+            };
+            assert!(!inventory.contains_key("osv_ecosystem"));
+            assert!(!format!("{inventory:?}").contains("example"));
+        }
     }
 }
 

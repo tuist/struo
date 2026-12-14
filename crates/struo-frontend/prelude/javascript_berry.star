@@ -19,7 +19,7 @@ def _js_berry_acquisitions(ctx, args, result):
         archive = {key: value for key, value in archive.items() if key != "expected_checksum"}
         target = "js.berry." + content_sha256(_json_encode([locator, archive, args["berry_yarn"]]))
         acquisitions[locator] = target
-        targets.append({"name": target, "kind": "javascript_berry_package", "attrs": dict(archive, locator = locator, berry_yarn = args["berry_yarn"])})
+        targets.append({"name": target, "kind": "javascript_berry_package", "attrs": dict(archive, locator = locator, berry_yarn = args["berry_yarn"], _dependency_inventory = _js_dependency_inventory(ctx, archive))})
     after = ["./" + target for target in sorted(acquisitions.values())] + ctx["after"]
     return {"targets": targets, "deferred": [defer_graph(
         key = _js_resolution_member_key(args["member"]) + ".berry.cache",
@@ -170,7 +170,7 @@ def _javascript_berry_package_impl(ctx):
 
 javascript_berry_package = target_kind(
     docs = "An integrity-pinned npm archive converted to Yarn 4.19.0's deterministic cache ZIP without native dependency selection. Generated for Berry graph updates.",
-    attrs = [attr(name, "string", required = True, configurable = False) for name in ["name", "version", "url", "integrity", "locator", "berry_yarn"]],
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [attr(name, "string", required = True, configurable = False) for name in ["name", "version", "url", "integrity", "locator", "berry_yarn"]],
     providers = ["javascript_package", "javascript_resolution"],
     capabilities = [capability("build", ["default"])],
     tools = [_JS_DEPS_NODE_TOOL],

@@ -2227,6 +2227,16 @@ def _mix_locked_identity(app, entry):
         }
     fail("mix.lock entry `" + app + "` uses unsupported source `" + kind + "`; supported locked sources are Hex and Git")
 
+def _mix_dependency_inventory(ctx, identity, origin, verified = False, options = []):
+    hex_package = identity["source"].startswith("hex:")
+    origin = _dependency_inventory_url(origin) if "://" in origin else origin
+    projection = sorted([option for option in options if option[0] in ["subdir", "sparse", "submodules"]])
+    return _dependency_inventory_record(ctx, "mix.v1", "hex" if hex_package else "mix",
+        identity["package_name"], identity["version"] if hex_package else "",
+        source = _json_encode(["hex" if hex_package else "git", origin, projection]),
+        revision = identity["revision"],
+        osv_ecosystem = "Hex" if verified and hex_package and identity["repository"] == "hexpm" else "")
+
 def _mix_dependency_index(dependencies):
     index = {}
     for dependency in dependencies:
@@ -2347,6 +2357,7 @@ def _mix_dependencies_resolver(ctx):
         managers = [dependency["manager"]] if dependency.get("manager") else identity["managers"]
         attrs = {
             "app_name": app,
+            "_dependency_inventory": _mix_dependency_inventory(ctx, identity, "snapshot:" + _elixir_workspace_source_root(ctx["label"]["package"], source_root), options = _mix_lock_value(lock[app], 3, []) if identity["revision"] else []),
             "mix_env": dependency.get("mix_env") or dependency_mix_env,
             "version": identity["version"],
             "config": root_config,
@@ -2418,6 +2429,7 @@ def _mix_dependencies_resolver(ctx):
                 "_mix_local": True,
                 "_mix_package_name": app,
                 "_mix_source": "path:" + workspace_source_root,
+                "_dependency_inventory": _dependency_inventory_record(ctx, "mix.v1", "mix", app, source = "path:" + workspace_source_root),
                 "_mix_managers": managers,
                 "_mix_custom_compile": dependency.get("custom_compile") or False,
                 "_mix_source_root": source_root,
@@ -2435,6 +2447,7 @@ def _mix_dependencies_resolver(ctx):
         "roots": roots,
         "attrs": {
             "_mix_resolved": True,
+            "_dependency_inventory": _dependency_inventory_record(ctx, "mix.v1"),
             "_mix_locked_roots": roots,
             "_mix_path_destinations": path_dependency_destinations,
         },
@@ -4124,7 +4137,7 @@ _MIX_WORKSPACE_ATTRS = [
     attr("_default_test_roots", "list<string>", default = "[]", docs = "Resolver-owned first-party test target names used by targetless test selection.", configurable = False),
 ]
 
-_MIX_DEPENDENCIES_ATTRS = [
+_MIX_DEPENDENCIES_ATTRS = _DEPENDENCY_INVENTORY_ATTRS + [
     attr("_mix_umbrella", "bool", default = "false", docs = "Resolver-owned marker for the dependency set an umbrella root shares with its children, which leaves the children to their own targets and builds their other path dependencies from the root's lockfile.", configurable = False),
     attr("_mix_promised_apps", "list<string>", default = "[]", docs = "Resolver-owned direct application names referenced by umbrella children before the root dependency solution settles.", configurable = False),
     attr("_mix_path_only", "bool", default = "false", docs = "Resolver-owned marker allowing an absent lockfile only when every active dependency is workspace-local.", configurable = False),
@@ -4148,7 +4161,7 @@ _MIX_DEPENDENCIES_ATTRS = [
     attr("_mix_path_destinations", "map<string, string>", default = "{}", docs = "Resolver-owned workspace-relative source roots for mapped path dependencies.", configurable = False),
 ]
 
-_MIX_PACKAGE_ATTRS = _ELIXIR_LIBRARY_ATTRS + [
+_MIX_PACKAGE_ATTRS = _ELIXIR_LIBRARY_ATTRS + _DEPENDENCY_INVENTORY_ATTRS + [
     attr("_mix_context_inputs", "list<string>", default = "[]", docs = "Resolver-owned supporting source inputs projected at workspace-relative paths.", configurable = False),
     attr("_mix_env_unset", "list<string>", default = "[]", docs = "Resolver-owned dependency system environment removals.", configurable = False),
     attr("_mix_immutable", "bool", default = "false", docs = "Compile acquired sources in a private writable stage.", configurable = False),

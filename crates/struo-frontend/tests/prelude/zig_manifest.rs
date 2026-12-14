@@ -154,6 +154,46 @@ fn zig_manifest_graph_reader_ignores_unknown_native_values() {
 }
 
 #[test]
+fn zig_inventory_distinguishes_same_named_local_packages_in_different_owners() {
+    let temp = tempfile::tempdir().unwrap();
+    for owner in ["a", "b"] {
+        let root = temp.path().join(owner);
+        std::fs::create_dir_all(root.join("dep/src")).unwrap();
+        std::fs::write(root.join("dep/src/root.zig"), owner).unwrap();
+        std::fs::write(
+            root.join("dep/build.zig.zon"),
+            ".{ .name = .same, .version = \"1.2.3\" }",
+        )
+        .unwrap();
+        std::fs::write(
+            root.join("build.zig.zon"),
+            ".{ .dependencies = .{ .dep = .{ .path = \"dep\" } } }",
+        )
+        .unwrap();
+        std::fs::write(root.join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"zig_dependencies\"\nsrcs = [\"build.zig.zon\", \"dep/build.zig.zon\"]\n").unwrap();
+    }
+    let graph = struo_frontend::load_graph_workspace(temp.path()).unwrap();
+    let packages = graph
+        .iter()
+        .filter(|target| target.kind == "zig_package")
+        .collect::<Vec<_>>();
+    assert_eq!(packages.len(), 2);
+    let inventories = packages
+        .iter()
+        .map(|target| {
+            let struo_frontend::AttrValue::Map(record) = &target.attrs["_dependency_inventory"]
+            else {
+                panic!("package inventory missing")
+            };
+            assert_eq!(record["name"].as_str(), Some("same"));
+            assert_eq!(record["version"].as_str(), Some("1.2.3"));
+            record
+        })
+        .collect::<Vec<_>>();
+    assert_ne!(inventories[0]["source_id"], inventories[1]["source_id"]);
+}
+
+#[test]
 fn zig_manifest_publishes_complete_lazy_free_packages_before_unrelated_sources() {
     let temp = tempfile::tempdir().unwrap();
     for (name, dependencies) in [
@@ -232,6 +272,18 @@ fn zig_manifest_publishes_complete_lazy_free_packages_before_unrelated_sources()
             "{name} published before convergence"
         );
     }
+    let source = graph
+        .iter()
+        .find(|target| {
+            target.kind == "zig_package_source" && target.attrs["hash"].as_str() == Some("N-V-data")
+        })
+        .unwrap();
+    let struo_frontend::AttrValue::Map(inventory) = &source.attrs["_dependency_inventory"] else {
+        panic!("source-only archive inventory missing")
+    };
+    assert_eq!(inventory["name"].as_str(), Some("data"));
+    assert_eq!(inventory["version"].as_str(), Some(""));
+    assert!(!inventory.contains_key("osv_ecosystem"));
 }
 
 #[test]

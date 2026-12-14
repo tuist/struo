@@ -4256,19 +4256,11 @@ def _cargo_rustc_env(package, target, source_root):
         env["CARGO_MANIFEST_LINKS"] = links
     return env
 
-def _cargo_inventory_location(source):
-    source = source.partition("?")[0].partition("#")[0]
-    scheme, separator, rest = source.partition("://")
-    if separator:
-        authority, slash, path = rest.partition("/")
-        return scheme + separator + authority.split("@")[-1] + slash + path
-    return source
-
 def _cargo_inventory_registry_origin(ctx, source):
     public = source in _CARGO_CRATES_IO_SOURCES
-    origin = "crates.io" if public else _cargo_inventory_location(source.removeprefix("registry+")).rstrip("/")
+    origin = "crates.io" if public else _dependency_inventory_url(source.removeprefix("registry+")).rstrip("/")
     sources = _cargo_config_document(ctx).get("source") or {}
-    names = ["crates-io"] if public else [name for name, entry in sources.items() if _cargo_inventory_location((entry.get("registry") or "").removeprefix("registry+")).rstrip("/") == origin]
+    names = ["crates-io"] if public else [name for name, entry in sources.items() if _dependency_inventory_url((entry.get("registry") or "").removeprefix("registry+")).rstrip("/") == origin]
     if len(names) > 1:
         return "", False
     name = names[0] if names else ""
@@ -4291,11 +4283,11 @@ def _cargo_inventory_registry_origin(ctx, source):
         kind = kinds[0]
         location = entry[kind]
         if kind == "registry":
-            canonical = "crates.io" if location in _CARGO_CRATES_IO_SOURCES else _cargo_inventory_location(location.removeprefix("registry+")).rstrip("/")
+            canonical = "crates.io" if location in _CARGO_CRATES_IO_SOURCES else _dependency_inventory_url(location.removeprefix("registry+")).rstrip("/")
             return canonical, False
         if kind in ["directory", "local-registry"]:
             return kind + "+" + _cargo_manifest_path(ctx["label"]["package"], location), False
-        return kind + "+" + _cargo_inventory_location(location), False
+        return kind + "+" + _dependency_inventory_url(location), False
     return "", False
 
 def _cargo_dependency_inventory(ctx, package):
@@ -4315,7 +4307,7 @@ def _cargo_dependency_inventory(ctx, package):
     if source.startswith("path+"):
         origin = "path+" + _cargo_workspace_relative_root(ctx, source.removeprefix("path+"))
     else:
-        origin = _cargo_inventory_location(source)
+        origin = _dependency_inventory_url(source)
     public = False
     if source.startswith("registry+") or source.startswith("sparse+"):
         origin, public = _cargo_inventory_registry_origin(ctx, source)

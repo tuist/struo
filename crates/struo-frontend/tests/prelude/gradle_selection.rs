@@ -19,6 +19,10 @@ fn gradle_empty_configuration_needs_no_artifact_trust_but_keeps_lock_validation(
     let result = run(&ctx).unwrap();
     assert_eq!(result["output"]["targets"].as_array().unwrap().len(), 1);
     assert_eq!(
+        result["output"]["targets"][0]["attrs"]["_dependency_inventory"]["resolver_family"],
+        "gradle.v1"
+    );
+    assert_eq!(
         result["output"]["targets"][0]["attrs"]["_affected_srcs"],
         json!([])
     );
@@ -188,6 +192,49 @@ fn production_selection_converges_a_diamond_and_retracts_evicted_edges() {
         })
         .collect::<Vec<_>>();
     assert_eq!(ordered, ["app", "upgrader", "left", "shared"]);
+    for target in targets
+        .iter()
+        .filter(|target| target["kind"] == "maven_artifact")
+    {
+        let inventory = &target["attrs"]["_dependency_inventory"];
+        assert_eq!(inventory["namespace"], "maven");
+        assert_eq!(
+            inventory["name"],
+            format!("g:{}", target["attrs"]["module"].as_str().unwrap())
+        );
+        assert_eq!(inventory["version"], target["attrs"]["version"]);
+        assert_eq!(inventory["source_id"].as_str().unwrap().len(), 64);
+        assert!(inventory.get("osv_ecosystem").is_none());
+    }
+}
+
+#[test]
+fn gradle_inventory_maps_only_verified_maven_central_artifacts() {
+    let mut records = Vec::new();
+    for repository in [
+        "https://repo.maven.apache.org/maven2",
+        "https://private.example/maven",
+    ] {
+        let result = selection(
+            &[metadata("library", "1.2.3", &[])],
+            &json!({"runtime": ["g:library:1.2.3"]}),
+            &json!({"repositories": [repository]}),
+        )
+        .unwrap();
+        let target = result["targets"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|target| target["kind"] == "maven_artifact")
+            .unwrap();
+        let inventory = &target["attrs"]["_dependency_inventory"];
+        assert_eq!(inventory["name"], "g:library");
+        assert_eq!(inventory["version"], "1.2.3");
+        records.push(inventory.clone());
+    }
+    assert_eq!(records[0]["osv_ecosystem"], "Maven");
+    assert!(records[1].get("osv_ecosystem").is_none());
+    assert_ne!(records[0]["source_id"], records[1]["source_id"]);
 }
 
 #[test]

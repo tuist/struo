@@ -175,7 +175,7 @@ def _gradle_dependencies_resolver(ctx):
             _diagnostic_fail("gradle_requirements_missing", "requirements", "Repository discovery requires configuration declarations", "Declare native dependency requirements and consumer attributes")
         return _gradle_lock_proposal(ctx, _gradle_acquisition_resolver(selection))
     if ctx["attr"].get("requirements"):
-        return _gradle_lock_proposal(ctx, _gradle_aar_targets(_gradle_selection_resolver(selection)))
+        return _gradle_lock_proposal(ctx, _gradle_aar_targets(selection, _gradle_selection_resolver(selection)))
     if ctx["attr"].get("lock_proposal"):
         _diagnostic_fail("gradle_lock_proposal_invalid", "lock_proposal", "Lock proposals require native requirements", "Declare requirements and choose update mode")
     files = ctx["files"]
@@ -257,7 +257,7 @@ def _gradle_dependencies_resolver(ctx):
             "deps": ["./" + modules[key]["target"] for key in sorted(configurations[name])],
             "attrs": {"configuration": name, "_affected_srcs": affected},
         })
-    return _gradle_aar_targets({"targets": targets, "roots": roots})
+    return _gradle_aar_targets(ctx, {"targets": targets, "roots": roots})
 
 def _gradle_dependencies_impl(ctx):
     return {"label_id": ctx["label"]["id"]}
@@ -349,7 +349,7 @@ gradle_dependencies = target_kind(
 
 maven_artifact = target_kind(
     docs = "One selected Maven archive fetched with its checksum. JARs remain whole; supported AARs use deferred contents discovery to expose optional classes, embedded JARs, assets and native libraries. A metadata-only module provides an empty classpath.",
-    attrs = [
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("group", "string", required = True, docs = "Maven group.", configurable = False),
         attr("module", "string", required = True, docs = "Maven artifact name.", configurable = False),
         attr("version", "string", required = True, docs = "Locked version.", configurable = False),
@@ -368,7 +368,7 @@ maven_artifact = target_kind(
 
 gradle_classpath = target_kind(
     docs = "The locked modules of one Gradle configuration, such as compileClasspath, as a java_library provider for Kotlin, Java, and Android consumers.",
-    attrs = [
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("configuration", "string", required = True, docs = "Gradle configuration name.", configurable = False),
         attr("_selected_coordinates", "list<string>", default = "[]", docs = "Resolver-owned converged coordinates for explicit native lock publication.", configurable = False),
         attr("_affected_srcs", "list<string>", default = "[]", docs = "Resolver-owned lockfile and verification paths that select this classpath's consumers in `struo query affected-tests`.", configurable = False),

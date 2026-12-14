@@ -51,7 +51,7 @@ def _gradle_acquisition_round(state):
     for _ in range(1024):
         resolved = _gradle_selection_resolver(selection)
         if not resolved.get("pending"):
-            result = _gradle_aar_targets(resolved)
+            result = _gradle_aar_targets(selection, resolved)
             return {"targets": result["targets"], "deferred": result["deferred"]}
         targets = {}
         requests = {}

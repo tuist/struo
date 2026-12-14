@@ -3944,6 +3944,74 @@ fn c_and_zig_target_kind_schemas_are_discoverable() {
 }
 
 #[test]
+fn javascript_berry_updates_report_the_verified_archive_identity() {
+    let source = format!(
+        r#"{}
+def defer_graph(**request):
+    return request
+def inventory(url, name = "library", version = "1.2.3"):
+    ctx = {{"label": {{"package": "web", "id": "web/deps"}}, "after": []}}
+    result = _js_berry_acquisitions(ctx, {{"berry_yarn": "yarn.cjs", "member": ""}}, {{"archives": {{name + "@npm:" + version: {{"name": name, "version": version, "url": url, "integrity": "sha512-verified"}}}}}})
+    return _json_encode(result["targets"][0]["attrs"]["_dependency_inventory"])
+"#,
+        all_prelude_source()
+    );
+    let public = eval_prelude_string_function_in(
+        &source,
+        "inventory",
+        r#"("https://registry.npmjs.org/library/-/library-1.2.3.tgz")"#,
+    )
+    .unwrap();
+    let private = eval_prelude_string_function_in(
+        &source,
+        "inventory",
+        r#"("https://user:secret@private.example/library.tgz?token=secret")"#,
+    )
+    .unwrap();
+    let public: serde_json::Value = serde_json::from_str(&public).unwrap();
+    let private: serde_json::Value = serde_json::from_str(&private).unwrap();
+    assert_eq!(public["name"], "library");
+    assert_eq!(public["version"], "1.2.3");
+    assert_eq!(public["osv_ecosystem"], "npm");
+    assert!(private.get("osv_ecosystem").is_none());
+    assert_ne!(public["source_id"], private["source_id"]);
+    let scoped = eval_prelude_string_function_in(
+        &source,
+        "inventory",
+        r#"("https://registry.npmjs.org/@scope/library/-/library-1.2.3.tgz", "@scope/library")"#,
+    )
+    .unwrap();
+    let scoped: serde_json::Value = serde_json::from_str(&scoped).unwrap();
+    assert_eq!(scoped["osv_name"], "@scope/library");
+    for (name, version, url) in [
+        (
+            "library",
+            "1.2.3",
+            "https://registry.npmjs.org/library/-/library-1.0.0.tgz",
+        ),
+        (
+            "@scope/..",
+            "1.2.3",
+            "https://registry.npmjs.org/@scope/../-/..-1.2.3.tgz",
+        ),
+        (
+            "library",
+            "1.2.3/../../other",
+            "https://registry.npmjs.org/library/-/library-1.2.3/../../other.tgz",
+        ),
+    ] {
+        let record = eval_prelude_string_function_in(
+            &source,
+            "inventory",
+            &format!("({url:?}, {name:?}, {version:?})"),
+        )
+        .unwrap();
+        let record: serde_json::Value = serde_json::from_str(&record).unwrap();
+        assert!(record.get("osv_ecosystem").is_none(), "{url}");
+    }
+}
+
+#[test]
 fn zig_dependency_target_kinds_are_discoverable() {
     let dependencies =
         built_in_target_kind_schema("zig_dependencies").expect("zig_dependencies schema");
@@ -4042,6 +4110,13 @@ fn prelude_zig_dependencies_expands_and_preserves_locked_hashes() {
         package.attrs.get("package_version"),
         Some(&struo_frontend::AttrValue::String("1.0.0".to_string()))
     );
+    let struo_frontend::AttrValue::Map(inventory) = &package.attrs["_dependency_inventory"] else {
+        panic!("missing Zig package inventory")
+    };
+    assert_eq!(inventory["name"].as_str(), Some("math"));
+    assert_eq!(inventory["version"].as_str(), Some("1.0.0"));
+    assert_eq!(inventory["resolver_family"].as_str(), Some("zig.v1"));
+    assert!(!inventory.contains_key("osv_ecosystem"));
     assert_eq!(
         package.attrs.get("source_root"),
         Some(&struo_frontend::AttrValue::String(

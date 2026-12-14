@@ -745,6 +745,34 @@ def native_entry_point(ctx, kind, attribute, preferences):
             )
     return None
 
+_DEPENDENCY_INVENTORY_ATTRS = [
+    attr("_dependency_inventory", "map<string,string>", docs = "Resolver-owned selected-package identity and inventory coverage.", configurable = False),
+    attr("_dependency_inventories", "list<map<string,string>>", docs = "Resolver-owned selected-package identities for a target that consumes multiple packages.", configurable = False),
+]
+
+def _dependency_inventory_url(source):
+    source = source.partition("?")[0].partition("#")[0]
+    scheme, separator, rest = source.partition("://")
+    if separator:
+        authority, slash, path = rest.partition("/")
+        return scheme + separator + authority.split("@")[-1] + slash + path
+    return source
+
+def _dependency_inventory_record(ctx, family, namespace = "", name = "", version = "", source = "", revision = "", osv_ecosystem = ""):
+    record = {
+        "resolver_id": content_sha256(family + "\n" + ctx["label"]["id"]),
+        "resolver_family": family,
+    }
+    if name:
+        record.update({
+            "namespace": namespace, "name": name, "version": version,
+            "source_id": content_sha256(namespace + ".source.v1\n" + source) if source else "",
+            "revision": revision,
+        })
+        if osv_ecosystem and version:
+            record.update({"osv_ecosystem": osv_ecosystem, "osv_name": name, "osv_version": version})
+    return record
+
 def _json_encode(value):
     return json_encode(value)
 

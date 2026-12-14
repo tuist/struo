@@ -88,11 +88,17 @@ async fn dependency_inventory_is_selected_root_scoped_and_survives_cache_hits() 
     };
     let mut root = annotated("app", &["v1", "v2", "private", "host"], "", "", "ab");
     root.definition_deps = Arc::new(vec!["acquisition".into()]);
+    let mut aggregate = annotated("v2", &[], "library", "2.0.0", "cd");
+    let package = aggregate.attrs.remove("_dependency_inventory").unwrap();
+    aggregate.attrs.insert(
+        "_dependency_inventories".into(),
+        AttrValue::List(vec![package.clone(), package]),
+    );
     let graph = vec![
         root,
         annotated("other-app", &["other"], "", "", "ab"),
         annotated("v1", &[], "library", "1.2.3", "cd"),
-        annotated("v2", &[], "library", "2.0.0", "cd"),
+        aggregate,
         annotated("private", &[], "library", "1.2.3", "ef"),
         annotated("host", &[], "library", "1.2.3", "cd"),
         annotated("other", &[], "unselected", "3.0.0", "cd"),
@@ -155,6 +161,26 @@ async fn dependency_inventory_is_selected_root_scoped_and_survives_cache_hits() 
         assert_eq!(inventory.dependencies[0].name, "unselected");
     }
     assert_eq!(inventories[0], inventories[1]);
+    let mut malformed = graph;
+    let AttrValue::List(records) = malformed[3]
+        .attrs
+        .get_mut("_dependency_inventories")
+        .unwrap()
+    else {
+        unreachable!()
+    };
+    records.push(AttrValue::String("not a dependency record".into()));
+    let session = BuildSession::new_with_analyzer(
+        workspace.path(),
+        &cache,
+        malformed,
+        AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap(),
+        SandboxMode::default(),
+    );
+    let inventory = session.collect_dependencies("v2");
+    assert!(!inventory.complete);
+    assert_eq!(inventory.dependencies.len(), 1);
+    assert_eq!(inventory.dependencies[0].version, "2.0.0");
 }
 
 fn test_target(name: &str, deps: &[&str], script: impl Into<String>) -> GraphTarget {

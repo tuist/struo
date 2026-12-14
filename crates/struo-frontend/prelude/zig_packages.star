@@ -567,6 +567,14 @@ def _zig_materialize_packages(ctx, manifest, direct, vendor_dir, package_paths, 
     if cursor < len(queue):
         fail(ctx["label"]["id"] + ": Zig dependency graph exceeds the package limit of 10000")
 
+def _zig_dependency_inventory(ctx, record, fields):
+    root = record["source_root"]
+    if not root.startswith(".struo/"):
+        root = "/".join([part for part in [ctx["label"]["package"], root] if part])
+    source = record.get("verified_identity") or ("path:" + root)
+    return _dependency_inventory_record(ctx, "zig.v1", "zig", fields.get("name") or record["alias"],
+        fields.get("version") or "", source = source)
+
 def _zig_dependency_resolver_impl(ctx):
     attrs = ctx["attr"]
     files = dict(ctx["files"])
@@ -653,6 +661,7 @@ def _zig_dependency_resolver_impl(ctx):
         ]
         target_attrs = {
             "main": main,
+            "_dependency_inventory": _zig_dependency_inventory(ctx, record, child_fields),
             "import_name": record["alias"],
             "import_names": import_names,
             "package_name": child_fields.get("name") or record["alias"],
@@ -681,7 +690,7 @@ def _zig_dependency_resolver_impl(ctx):
     return {
         "targets": targets,
         "roots": root_names,
-        "attrs": {"_root_packages": root_names},
+        "attrs": {"_root_packages": root_names, "_dependency_inventory": _dependency_inventory_record(ctx, "zig.v1")},
     }
 
 def _zig_package_impl(ctx):
@@ -748,7 +757,7 @@ def _zig_graph_dependencies(ctx, manifest, files, dependencies):
     result = _zig_graph_packages(ctx, records, files, options)
     roots = [record["target_name"] for record in records if not record["source_only"]]
     result["roots"] = roots + [_zig_graph_source(ctx, record, options)["name"] for record in records if record["source_only"]]
-    result["attrs"] = {"_root_packages": roots, "_lazy_packages": {alias: dependency["hash"] for alias, dependency in dependencies.items() if not selected and dependency.get("lazy") and dependency.get("hash")}}
+    result["attrs"] = {"_root_packages": roots, "_dependency_inventory": _dependency_inventory_record(ctx, "zig.v1"), "_lazy_packages": {alias: dependency["hash"] for alias, dependency in dependencies.items() if not selected and dependency.get("lazy") and dependency.get("hash")}}
     return result
 
 def _zig_graph_source(ctx, record, options):
@@ -760,6 +769,8 @@ def _zig_graph_source(ctx, record, options):
         location = "file:" + record["source_root"]
         inputs = [record["source_root"] + "/**/*"]
     attrs = {"url": location, "hash": pin, "zig": options["zig"]}
+    if record["source_only"]:
+        attrs["_dependency_inventory"] = _zig_dependency_inventory(ctx, dict(record, verified_identity = pin), {})
     if not pin:
         attrs.update({"_dependency_alias": record["alias"], "_declaring_manifest": record["declared_in"] + "/build.zig.zon" if record["declared_in"] else "build.zig.zon"})
     return {
@@ -861,6 +872,7 @@ def _zig_graph_packages_round(ctx, records, files, options, ready, lazy_ready):
             "srcs": [] if record.get("producer_root") else [record["source_root"] + "/**/*"],
             "attrs": {
                 "main": main,
+                "_dependency_inventory": _zig_dependency_inventory(ctx, record, fields),
                 "_source_files": source_files,
                 "_module_names": [module["name"] for module in _zig_build_exported_modules(files.get(record["source_root"] + "/build.zig") or "") if module["root"] != ""],
                 "import_name": record["alias"],
@@ -1056,7 +1068,7 @@ def _zig_dependencies_impl(ctx):
     }
 zig_dependencies = target_kind(
     docs = "Locked Zig package dependency set imported from build.zig.zon. Zig remains authoritative for package identity and content hashes; Struo lowers complete materialized package source trees into ordinary Zig module targets.",
-    attrs = [
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("manifest", "string", default = "build.zig.zon", docs = "Package-relative Zig package manifest used as the locked root graph.", configurable = False),
         attr("resolver_inputs", "list<string>", default = "[]", docs = "Package-relative text globs supplied to the resolver. Defaults to srcs when empty or omitted; normally include every materialized build.zig.zon file.", configurable = False),
         attr("vendor_dir", "string", default = "zig-pkg", docs = "Package-relative native source directory. Missing pinned packages become graph acquisition actions with immutable outputs. Set another directory to use a manually maintained vendor tree instead.", configurable = False),
@@ -1094,7 +1106,7 @@ zig_dependencies = target_kind(
 
 zig_package_source = target_kind(
     docs = "Acquires one specified Zig package as a cacheable graph action, verified by its native tree hash before exposing its source directory.",
-    attrs = [
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("url", "string", required = True, docs = "Immutable package source URL or absolute local archive path.", configurable = False),
         attr("hash", "string", required = True, docs = "Expected native Zig package tree hash.", configurable = False),
         attr("zig", "string", docs = "Zig compiler used for source acquisition and verification.", configurable = False),
@@ -1110,7 +1122,7 @@ zig_package_source = target_kind(
 
 zig_package = target_kind(
     docs = "One content-identified Zig package lowered from build.zig.zon into a Zig module provider.",
-    attrs = _ZIG_MODULE_ATTRS + [
+    attrs = _ZIG_MODULE_ATTRS + _DEPENDENCY_INVENTORY_ATTRS + [
         attr("package_name", "string", required = True, docs = "Package name declared by the dependency package or its root alias.", configurable = False),
         attr("package_version", "string", docs = "Semantic version declared by the dependency package when present.", configurable = False),
         attr("package_fingerprint", "string", docs = "Stable package fingerprint declared by modern Zig package manifests.", configurable = False),

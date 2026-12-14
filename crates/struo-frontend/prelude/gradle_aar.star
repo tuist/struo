@@ -1,7 +1,32 @@
-def _gradle_aar_targets(result):
+def _gradle_dependency_inventory(ctx, attrs):
+    name = attrs["group"] + ":" + attrs["module"]
+    coordinate = name + ":" + attrs["version"]
+    origin = (ctx.get("_gradle_repository_origins") or {}).get(coordinate) or ""
+    module_path = "/" + attrs["group"].replace(".", "/") + "/" + attrs["module"] + "/" + attrs["version"] + "/"
+    if origin.endswith(module_path):
+        origin = origin[:-len(module_path)]
+    urls = attrs.get("urls") or []
+    repositories = (ctx.get("attr") or {}).get("repositories", _GRADLE_DEFAULT_REPOSITORIES)
+    if not origin and len(urls) == 1:
+        suffix = module_path + attrs["file"]
+        origin = urls[0][:-len(suffix)] if urls[0].endswith(suffix) else urls[0]
+    if not origin and not attrs.get("file") and len(repositories) == 1:
+        origin = repositories[0]
+    origin = _dependency_inventory_url(origin).rstrip("/")
+    public = origin in ["https://repo.maven.apache.org/maven2", "https://repo1.maven.org/maven2"]
+    source = origin or _json_encode(["mirrors", sorted([_dependency_inventory_url(url) for url in urls or repositories]), attrs.get("integrity") or {}])
+    return _dependency_inventory_record(ctx, "gradle.v1", "maven", name, attrs["version"],
+        source = "https://repo.maven.apache.org/maven2" if public else source,
+        osv_ecosystem = "Maven" if public and attrs.get("integrity") else "")
+
+def _gradle_aar_targets(ctx, result):
     targets = []
     deferred = list(result.get("deferred") or [])
     for target in result["targets"]:
+        if target["kind"] == "maven_artifact":
+            target["attrs"]["_dependency_inventory"] = _gradle_dependency_inventory(ctx, target["attrs"])
+        elif target["kind"] == "gradle_classpath":
+            target["attrs"]["_dependency_inventory"] = _dependency_inventory_record(ctx, "gradle.v1")
         if target["kind"] != "maven_artifact" or not target["attrs"].get("file", "").endswith(".aar"):
             targets.append(target)
             continue
