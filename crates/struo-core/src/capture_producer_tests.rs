@@ -34,6 +34,87 @@ pub(crate) fn before_capture(path: &Path) {
 }
 
 #[tokio::test]
+async fn fast_file_capture_borrows_spare_capacity_and_restores_identical_bytes() {
+    use crate::{Executor, ExecutorResources};
+    use futures::FutureExt;
+    use std::task::Poll;
+    use std::time::Duration;
+
+    let threshold = 2 * 1024 * 1024;
+    for (size, cpus, memory, cap, fills_pool) in [
+        (threshold - 1, 3, 1024 * 1024 * 1024, 2, false),
+        (threshold + 7, 3, 1024 * 1024 * 1024, 2, true),
+        (threshold + 7, 3, 1024 * 1024 * 1024, 1, false),
+        (threshold + 7, 1, 1024 * 1024 * 1024, 2, true),
+        (threshold + 7, 3, 250 * 1024 * 1024, 2, true),
+    ] {
+        let root = tempfile::tempdir().unwrap();
+        let path = root.path().join("file");
+        let bytes = (0..size)
+            .map(|i| u8::try_from(i % 251).unwrap())
+            .collect::<Vec<_>>();
+        std::fs::write(&path, &bytes).unwrap();
+        let expected = digest_output_file(&path).unwrap().unwrap();
+        let cache = CacheProvider::open_local(root.path().join("cas"));
+        let pool = Arc::new(ResourcePool::new(ResourceLimits::new(cpus, memory)));
+        let resources = ExecutorResources::new(Arc::clone(&pool));
+        let lease = resources
+            .acquire(Executor::Local, &ResourceRequest::default())
+            .await;
+        let output = WorkspacePath::try_from("file").unwrap();
+        let mut filled = false;
+        let mut capture = Box::pin(capture_output_file_uncompressed_with_workers(
+            &output,
+            root.path(),
+            &cache,
+            &lease,
+            cap,
+        ));
+        let digest = tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                match futures::poll!(&mut capture) {
+                    Poll::Ready(result) => break result.unwrap().unwrap(),
+                    Poll::Pending => {
+                        filled |= pool
+                            .acquire(ResourceRequest::new(1, 1))
+                            .now_or_never()
+                            .is_none();
+                        tokio::task::yield_now().await;
+                    }
+                }
+            }
+        })
+        .await
+        .expect("capture waited for optional capacity");
+        assert_eq!(
+            filled, fills_pool,
+            "size {size}, CPUs {cpus}, memory {memory}, cap {cap}"
+        );
+        assert_eq!(digest, expected);
+        drop(capture);
+        drop(lease);
+        assert!(pool
+            .acquire(ResourceRequest::new(cpus, memory))
+            .now_or_never()
+            .is_some());
+        std::fs::remove_file(&path).unwrap();
+        restore(
+            &ActionResult {
+                exit_code: 0,
+                stdout: None,
+                stderr: None,
+                outputs: BTreeMap::from([("file".to_owned(), digest)]),
+            },
+            root.path(),
+            &cache,
+        )
+        .await
+        .unwrap();
+        assert_eq!(std::fs::read(path).unwrap(), bytes);
+    }
+}
+
+#[tokio::test]
 async fn large_file_capture_only_holds_a_fourth_slot_when_eligible_and_available() {
     use futures::FutureExt;
     use std::time::Duration;

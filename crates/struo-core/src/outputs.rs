@@ -491,7 +491,8 @@ pub async fn capture_output_file_uncompressed(
 
 /// Like [`capture_output_file_uncompressed`], capping compression threads to
 /// `max_workers` so background captures overlapped with active downstream
-/// compilation do not starve compiler threads.
+/// compilation do not starve compiler threads. Extra workers borrow available
+/// CPU and memory reservations without waiting or evicting cache entries.
 pub async fn capture_output_file_uncompressed_with_workers(
     output: &WorkspacePath,
     workspace_root: &Path,
@@ -501,7 +502,6 @@ pub async fn capture_output_file_uncompressed_with_workers(
 ) -> Result<Option<Digest>> {
     let abs = output.resolve(workspace_root);
     let cap = max_workers.max(1);
-    let workers = u32::try_from(lease.host_request().cpu_slots.clamp(1, cap)).unwrap_or(1);
     let work = async move {
         let metadata = tokio::fs::symlink_metadata(&abs)
             .await
@@ -510,10 +510,34 @@ pub async fn capture_output_file_uncompressed_with_workers(
             return Ok(None);
         }
         let guard = crate::resource_scope::current();
+        let mut extra_workers = Vec::new();
+        let mut slots = lease.host_request().cpu_slots;
+        if cap > 1 && metadata.len() >= 2 * 1024 * 1024 {
+            if let Some(base) = &guard {
+                // Keep one slot for the reader/hash pipeline alongside the codec.
+                while slots < cap.saturating_add(1) {
+                    let Some(extra) = base
+                        .try_additional_default_without_eviction()
+                        .filter(|extra| extra.request().memory_bytes >= 32 * 1024 * 1024)
+                    else {
+                        break;
+                    };
+                    slots += extra.request().cpu_slots;
+                    extra_workers.push(extra);
+                }
+            }
+        }
+        let workers = u32::try_from(slots.saturating_sub(1).clamp(1, cap)).unwrap_or(1);
+        tracing::debug!(
+            output_bytes = metadata.len(),
+            workers,
+            additional_reservations = extra_workers.len(),
+            "capturing local output with budgeted compression"
+        );
         let digest = cache
             .local_tier()
             .put_prefixed_file_fast_sized(
-                guard,
+                (guard, extra_workers),
                 abs,
                 file_blob_header(&metadata),
                 metadata.len(),
