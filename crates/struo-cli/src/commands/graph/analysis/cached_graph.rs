@@ -10,11 +10,14 @@ use json_pool::{JsonPool, PoolEncoder, PoolVal};
 
 pub(super) const MAX_BYTES: u64 = 16 * 1024 * 1024;
 pub(super) const MEMORY_BYTES: u64 = MAX_BYTES * 16;
+pub(super) const DEFINITION_MEMORY_BYTES: u64 = MEMORY_BYTES / 2;
 
 #[derive(Deserialize, Serialize)]
 pub(super) struct CachedGraph {
     targets: Vec<CachedTarget>,
     expansions: Vec<CachedExpansion>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    common_definitions: Vec<usize>,
     definitions: Vec<Vec<usize>>,
     #[serde(default)]
     pool: JsonPool,
@@ -106,11 +109,14 @@ impl CachedGraph {
                 definition,
             });
         }
+        let pool = pool.finish();
+        let common_definitions = factor_common_definitions(&mut result_definitions, &pool.strings);
         Self {
             targets: result_targets,
             expansions: result_expansions,
+            common_definitions,
             definitions: result_definitions,
-            pool: pool.finish(),
+            pool,
         }
     }
 
@@ -139,21 +145,7 @@ impl CachedGraph {
                 *referenced_definitions.get_mut(index)? = true;
             }
         }
-        // Targets share each decoded list, so memory grows with the unique
-        // lists, not with how many targets reference them.
-        let mut definition_bytes = 0_u64;
-        for values in &self.definitions {
-            definition_bytes = definition_bytes.checked_add(size_of::<Vec<String>>() as u64)?;
-            for &string_index in values {
-                let value = self.pool.strings.get(string_index)?;
-                definition_bytes = definition_bytes
-                    .checked_add(size_of::<String>() as u64)?
-                    .checked_add(value.len() as u64)?;
-                if definition_bytes > MEMORY_BYTES / 4 {
-                    return None;
-                }
-            }
-        }
+        self.validate_definitions()?;
         let mut scratch = Vec::new();
         let expansions = self
             .expansions
@@ -175,11 +167,16 @@ impl CachedGraph {
                 if !referenced {
                     return Some(Arc::default());
                 }
-                values
-                    .iter()
-                    .map(|&index| self.pool.strings.get(index).cloned())
-                    .collect::<Option<Vec<_>>>()
-                    .map(Arc::new)
+                if self.common_definitions.is_empty() {
+                    values
+                        .iter()
+                        .map(|&index| self.pool.strings.get(index).cloned())
+                        .collect::<Option<Vec<_>>>()
+                        .map(Arc::new)
+                } else {
+                    merge_sorted_definitions(&self.common_definitions, values, &self.pool.strings)
+                        .map(Arc::new)
+                }
             })
             .collect::<Option<Vec<_>>>()?;
         Some(
@@ -196,6 +193,137 @@ impl CachedGraph {
                 .collect(),
         )
     }
+
+    fn validate_definitions(&self) -> Option<()> {
+        let mut common_entry_bytes = 0_u64;
+        if !self.common_definitions.is_empty() {
+            let mut prev: Option<&str> = None;
+            for &string_index in &self.common_definitions {
+                let value = self.pool.strings.get(string_index)?;
+                if prev.is_some_and(|before| before >= value.as_str()) {
+                    return None;
+                }
+                prev = Some(value.as_str());
+                common_entry_bytes = common_entry_bytes
+                    .checked_add(size_of::<String>() as u64)?
+                    .checked_add(value.len() as u64)?;
+                if common_entry_bytes > DEFINITION_MEMORY_BYTES {
+                    return None;
+                }
+            }
+        }
+        // Targets share each decoded list, so memory grows with the unique
+        // lists, not with how many targets reference them.
+        let mut definition_bytes = 0_u64;
+        for values in &self.definitions {
+            definition_bytes = definition_bytes
+                .checked_add(size_of::<Vec<String>>() as u64)?
+                .checked_add(common_entry_bytes)?;
+            if definition_bytes > DEFINITION_MEMORY_BYTES {
+                return None;
+            }
+            let mut prev: Option<&str> = None;
+            for &string_index in values {
+                let value = self.pool.strings.get(string_index)?;
+                if !self.common_definitions.is_empty() {
+                    if prev.is_some_and(|before| before >= value.as_str()) {
+                        return None;
+                    }
+                    prev = Some(value.as_str());
+                }
+                definition_bytes = definition_bytes
+                    .checked_add(size_of::<String>() as u64)?
+                    .checked_add(value.len() as u64)?;
+                if definition_bytes > DEFINITION_MEMORY_BYTES {
+                    return None;
+                }
+            }
+        }
+        Some(())
+    }
+}
+
+fn factor_common_definitions(definitions: &mut [Vec<usize>], strings: &[String]) -> Vec<usize> {
+    if definitions.len() < 2 {
+        return Vec::new();
+    }
+    let strictly_sorted = definitions.iter().all(|list| {
+        list.windows(2)
+            .all(|pair| strings[pair[0]] < strings[pair[1]])
+    });
+    if !strictly_sorted {
+        return Vec::new();
+    }
+    let mut common: Vec<usize> = definitions[0].clone();
+    for list in &definitions[1..] {
+        if common.is_empty() {
+            return Vec::new();
+        }
+        let mut next = Vec::with_capacity(common.len().min(list.len()));
+        let (mut i, mut j) = (0, 0);
+        while i < common.len() && j < list.len() {
+            match strings[common[i]].cmp(&strings[list[j]]) {
+                std::cmp::Ordering::Equal => {
+                    next.push(common[i]);
+                    i += 1;
+                    j += 1;
+                }
+                std::cmp::Ordering::Less => i += 1,
+                std::cmp::Ordering::Greater => j += 1,
+            }
+        }
+        common = next;
+    }
+    if common.is_empty() {
+        return Vec::new();
+    }
+    for list in definitions.iter_mut() {
+        let mut remainder = Vec::with_capacity(list.len().saturating_sub(common.len()));
+        let mut j = 0;
+        for &idx in list.iter() {
+            while j < common.len() && strings[common[j]] < strings[idx] {
+                j += 1;
+            }
+            if j < common.len() && strings[common[j]] == strings[idx] {
+                j += 1;
+            } else {
+                remainder.push(idx);
+            }
+        }
+        *list = remainder;
+    }
+    common
+}
+
+fn merge_sorted_definitions(
+    common: &[usize],
+    extra: &[usize],
+    strings: &[String],
+) -> Option<Vec<String>> {
+    let mut merged = Vec::with_capacity(common.len() + extra.len());
+    let (mut i, mut j) = (0, 0);
+    while i < common.len() && j < extra.len() {
+        let left = strings.get(common[i])?;
+        let right = strings.get(extra[j])?;
+        match left.cmp(right) {
+            std::cmp::Ordering::Less => {
+                merged.push(left.clone());
+                i += 1;
+            }
+            std::cmp::Ordering::Greater => {
+                merged.push(right.clone());
+                j += 1;
+            }
+            std::cmp::Ordering::Equal => return None,
+        }
+    }
+    for &idx in &common[i..] {
+        merged.push(strings.get(idx)?.clone());
+    }
+    for &idx in &extra[j..] {
+        merged.push(strings.get(idx)?.clone());
+    }
+    Some(merged)
 }
 
 #[cfg(test)]

@@ -83,7 +83,8 @@ fn malformed_references_and_excessive_materialization_are_cache_misses() {
     let mut encoded = CachedGraph::encode([&target]);
     let big_string = encoded.pool.strings.len();
     encoded.pool.strings.push("x".repeat(1024 * 1024));
-    encoded.definitions = vec![vec![big_string]; 65];
+    let overflow_count = (DEFINITION_MEMORY_BYTES / (1024 * 1024)) as usize + 1;
+    encoded.definitions = vec![vec![big_string]; overflow_count];
     assert!(encoded.decode().is_none());
 }
 
@@ -196,7 +197,8 @@ fn cyclic_and_exponential_arg_pools_are_rejected() {
     let big_string = unreferenced.pool.strings.len();
     unreferenced.pool.strings.push("x".repeat(1024 * 1024));
     unreferenced.targets[0].definition = None;
-    unreferenced.definitions = vec![vec![big_string; 65]];
+    let overflow_count = (DEFINITION_MEMORY_BYTES / (1024 * 1024)) as usize + 1;
+    unreferenced.definitions = vec![vec![big_string; overflow_count]];
     assert!(unreferenced.decode().is_none());
 
     // Pool nesting past MAX_ARGS_DEPTH must be rejected before decoding.
@@ -235,4 +237,38 @@ fn serde_json_private_number_key_round_trips_through_cached_graph_pool() {
         .decode()
         .unwrap();
     assert_eq!(restored, vec![first]);
+}
+
+#[test]
+fn sorted_definition_lists_factor_common_entries_and_round_trip() {
+    let shared: Vec<String> = (0..200).map(|i| format!("dep-{i:04}")).collect();
+    let mut targets = Vec::new();
+    for i in 0..8 {
+        let mut t = target(&format!("member-{i}"));
+        let mut deps = shared.clone();
+        deps.push(format!("dep-00{:02}-extra-{i}", i * 10));
+        deps.sort();
+        t.definition_deps = Arc::new(deps);
+        targets.push(t);
+    }
+    let encoded = CachedGraph::encode(&targets);
+    assert_eq!(encoded.common_definitions.len(), shared.len());
+    assert!(encoded.definitions.iter().all(|extra| extra.len() == 1));
+    let bytes = serde_json::to_vec(&encoded).unwrap();
+    let restored = serde_json::from_slice::<CachedGraph>(&bytes)
+        .unwrap()
+        .decode()
+        .unwrap();
+    assert_eq!(restored, targets);
+
+    // Overlapping common and extra entries must be rejected.
+    let mut duplicate = serde_json::from_slice::<CachedGraph>(&bytes).unwrap();
+    let shared_entry = duplicate.common_definitions[0];
+    duplicate.definitions[0].insert(0, shared_entry);
+    assert!(duplicate.decode().is_none());
+
+    // Unsorted common entries must be rejected.
+    let mut unsorted = serde_json::from_slice::<CachedGraph>(&bytes).unwrap();
+    unsorted.common_definitions.swap(0, 1);
+    assert!(unsorted.decode().is_none());
 }
