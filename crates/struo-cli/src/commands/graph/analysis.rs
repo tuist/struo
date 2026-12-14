@@ -64,7 +64,7 @@ use self::actions::{
 use self::analysis_memo::AnalysisMemo;
 pub(crate) use self::graph_tools::prepare_graph_tools;
 use self::graph_tools::{resolve_graph_tools, write_graph_tool_cache, GRAPH_TOOL_ENVIRONMENT_KEYS};
-use self::input_layers::InputLayer;
+use self::input_layers::{InputLayer, InputLayers};
 use self::resolution_cache::ResolutionCache;
 use self::scheduler::{BuildScheduler, DependencyInputs};
 use self::source_digest_cache::SourceDigestCache;
@@ -149,6 +149,34 @@ pub(super) struct BuildOutcome {
     /// command. Dependents read this instead of the whole map.
     #[serde(skip)]
     input_layer: Option<Arc<InputLayer>>,
+}
+
+impl BuildOutcome {
+    /// Resolve `available_inputs` even after the scheduler has dropped the
+    /// flat map in favor of the shared `input_layer`.
+    pub(super) fn resolved_available_inputs(
+        &self,
+    ) -> std::borrow::Cow<'_, BTreeMap<String, AvailableInput>> {
+        if !self.available_inputs.is_empty() {
+            return std::borrow::Cow::Borrowed(&self.available_inputs);
+        }
+        match &self.input_layer {
+            Some(layer) => {
+                std::borrow::Cow::Owned(InputLayers::new(vec![Arc::clone(layer)]).flatten())
+            }
+            None => std::borrow::Cow::Borrowed(&self.available_inputs),
+        }
+    }
+
+    pub(super) fn into_available_inputs(self) -> BTreeMap<String, AvailableInput> {
+        if !self.available_inputs.is_empty() {
+            return self.available_inputs;
+        }
+        match self.input_layer {
+            Some(layer) => InputLayers::new(vec![layer]).flatten(),
+            None => self.available_inputs,
+        }
+    }
 }
 
 #[derive(Deserialize, Serialize)]
@@ -359,7 +387,7 @@ impl BuildSession {
         struct Snapshot<'a> {
             graph: Vec<&'a GraphTarget>,
             loading: &'a struo_frontend::LoadingInputs,
-            outcomes: BTreeMap<&'a String, &'a BuildOutcome>,
+            outcomes: BTreeMap<&'a String, std::borrow::Cow<'a, BuildOutcome>>,
             fingerprints: Vec<DiscoveryFingerprint>,
         }
         crate::commands::test_schedule::DiscoveryHandoff::capture_with(|writer| {
@@ -375,7 +403,19 @@ impl BuildSession {
                 .discovery_outcomes
                 .lock()
                 .expect("discovery outcomes lock");
-            let outcomes: BTreeMap<_, _> = completed.iter().collect();
+            let outcomes: BTreeMap<_, _> = completed
+                .iter()
+                .map(|(id, outcome)| {
+                    if outcome.available_inputs.is_empty() && outcome.input_layer.is_some() {
+                        let mut materialized = outcome.clone();
+                        materialized.available_inputs =
+                            outcome.resolved_available_inputs().into_owned();
+                        (id, std::borrow::Cow::Owned(materialized))
+                    } else {
+                        (id, std::borrow::Cow::Borrowed(outcome))
+                    }
+                })
+                .collect();
             let mut fingerprints = Vec::new();
             for (id, outcome) in &outcomes {
                 for (path, digest) in &outcome.result.outputs {
@@ -1547,13 +1587,14 @@ impl BuildSession {
         let mut available_inputs = BTreeMap::new();
         for (dep_id, outcome) in dep_outcomes {
             dep_action_digests.push((dep_id.clone(), outcome.action_digest));
-            available_inputs.extend(outcome.available_inputs.into_iter().map(
+            let provider = outcome.provider.clone();
+            available_inputs.extend(outcome.into_available_inputs().into_iter().map(
                 |(path, mut input)| {
                     input.same_target = false;
                     (path, input)
                 },
             ));
-            providers_by_id.insert(dep_id, outcome.provider);
+            providers_by_id.insert(dep_id, provider);
         }
         let dep_providers = target
             .deps
@@ -2038,7 +2079,7 @@ async fn intermediate_outputs_cached(
 fn materialized_output_blobs(outcome: &BuildOutcome) -> Vec<Digest> {
     if outcome.cache_keys.is_empty() {
         return outcome
-            .available_inputs
+            .resolved_available_inputs()
             .values()
             .map(|input| input.blob_digest)
             .collect();
@@ -2066,7 +2107,7 @@ async fn materialize_cached_outputs(outcome: &BuildOutcome, repair: Repair<'_>) 
         // already on disk are skipped, as action inputs are: a producer still
         // running holds their locks until it exits.
         let results = outcome
-            .available_inputs
+            .resolved_available_inputs()
             .iter()
             .filter(|(_, input)| !input.materialized)
             .map(|(path, input)| ActionResult {
@@ -2087,14 +2128,15 @@ async fn materialize_cached_outputs(outcome: &BuildOutcome, repair: Repair<'_>) 
 /// Cloned once per spawned build task. Every field is a handle or an
 /// `Arc`, so a clone is a few refcount bumps rather than a deep copy of
 /// the analyzer or the cache.
-pub(super) struct PendingTargetOutcome {
+struct PendingTargetOutcome {
     pub target: Arc<GraphTarget>,
     pub analysis_key: String,
     pub providers: Vec<SharedProvider>,
     pub providers_by_role: BTreeMap<String, Vec<SharedProvider>>,
     pub observations: struo_frontend::analysis::AnalysisObservations,
     pub declared_inputs: struo_frontend::analysis::DeclaredInputs,
-    pub early_dependency_inputs: BTreeMap<String, AvailableInput>,
+    pub early_input_layers: InputLayers,
+    pub own_added: Vec<(String, AvailableInput)>,
     pub outcome: BuildOutcome,
 }
 
@@ -2499,6 +2541,20 @@ async fn build_one(
                     &resources,
                 );
             } else if let Some((providers, providers_by_role)) = pending_providers {
+                let own_added = outcome
+                    .available_inputs
+                    .iter()
+                    .filter(|(path, input)| {
+                        available_inputs.get(*path).is_none_or(|base| {
+                            base.blob_digest != input.blob_digest
+                                || base.same_target != input.same_target
+                        })
+                    })
+                    .map(|(path, input)| (path.clone(), *input))
+                    .collect();
+                let saved_available = std::mem::take(&mut outcome.available_inputs);
+                let pending_outcome = outcome.clone();
+                outcome.available_inputs = saved_available;
                 pending_outcomes
                     .lock()
                     .expect("pending target outcomes lock poisoned")
@@ -2509,8 +2565,9 @@ async fn build_one(
                         providers_by_role,
                         observations,
                         declared_inputs,
-                        early_dependency_inputs: available_inputs,
-                        outcome: outcome.clone(),
+                        early_input_layers: input_layers,
+                        own_added,
+                        outcome: pending_outcome,
                     });
             }
         }

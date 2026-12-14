@@ -180,19 +180,21 @@ def _cargo_locked_sources_request(args, read):
 
 def cargo_locked_sources(ctx):
     args = _cargo_unpack_args(ctx["args"])
+    inputs_index = _cargo_graph_inputs_index(ctx)
     registries = dict(args.get("registries") or {})
     records_list = list(args.get("records") or [])
     for request in args["pending"]:
-        text = _cargo_registry_body(ctx, request["producer"])
-        if text == None:
+        entry = _cargo_registry_body_entry(inputs_index, request["producer"])
+        if entry == None:
             continue
+        files, body_key = entry
         if not request["name"]:
-            registries[request["source"]] = json_decode(text)
+            registries[request["source"]] = json_decode(files[body_key])
             continue
         versions = args["pinned"].get(_json_encode([request["source"], request["name"]]))
         if versions == None:
             continue
-        for package in _cargo_registry_candidates(_cargo_registry_packages(text, request["source"], request["name"], max_work = 2000000, compact = True, versions = versions)):
+        for package in _cargo_registry_candidates(_cargo_registry_packages(files, request["source"], request["name"], max_work = 2000000, compact = True, versions = versions, text_key = body_key)):
             records_list.append(package)
     if args.get("pending_rest"):
         return {"targets": [], "deferred": [_cargo_locked_sources_defer(dict(args, registries = registries, records = records_list), args["pending_rest"], None, args.get("chunk", 0) + 1)]}

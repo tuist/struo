@@ -24,13 +24,35 @@ def _cargo_decode_plan(raw):
         raw = raw.replace(_CARGO_PLAN_WORKSPACE_TOKEN, token)
     return json_decode(raw)
 
+def _cargo_graph_inputs_index(ctx):
+    index = {}
+    for producer, outputs in ctx["inputs"].items():
+        name = producer.rsplit("/", 1)[-1]
+        if name not in index:
+            index[name] = outputs
+    return index
+
+def _cargo_graph_input_from(index, name):
+    outputs = index.get(name)
+    if outputs == None:
+        fail("missing declared Cargo producer `" + name + "`")
+    if len(outputs) != 1:
+        fail("Cargo source producer must declare exactly one output")
+    return outputs[0]
+
 def _cargo_graph_input(ctx, name):
     for producer, outputs in ctx["inputs"].items():
-        if producer.split("/")[-1] == name:
+        if producer.rsplit("/", 1)[-1] == name:
             if len(outputs) != 1:
                 fail("Cargo source producer must declare exactly one output")
             return outputs[0]
     fail("missing declared Cargo producer `" + name + "`")
+
+def _cargo_registry_body_entry(inputs_index, producer):
+    files = _cargo_graph_input_from(inputs_index, producer)["files"]
+    if "cached-index" in files:
+        return (files, "cached-index")
+    return (files, "body") if json_decode(files["response.json"])["status"] == "found" else None
 
 def _cargo_registry_body(ctx, producer):
     files = _cargo_graph_input(ctx, producer)["files"]
@@ -339,17 +361,19 @@ def _cargo_graph_source_target(ctx, registry, package):
 def cargo_graph_metadata(ctx):
     args = _cargo_unpack_args(ctx["args"])
     pinned = args.get("pinned")
+    inputs_index = _cargo_graph_inputs_index(ctx)
     for request in args["pending"]:
-        text = _cargo_registry_body(ctx, request["producer"])
-        if text == None:
+        entry = _cargo_registry_body_entry(inputs_index, request["producer"])
+        if entry == None:
             if not request["name"]:
                 fail("Cargo registry configuration was not found")
             continue
+        files, body_key = entry
         if request["name"]:
             versions = pinned.get(_json_encode([request["source"], request["name"]])) if pinned != None else None
-            args["registry_packages"].extend(_cargo_registry_packages(text, request["source"], request["name"], max_work = 2000000, compact = True, versions = versions))
+            args["registry_packages"].extend(_cargo_registry_packages(files, request["source"], request["name"], max_work = 2000000, compact = True, versions = versions, text_key = body_key))
         else:
-            args["registries"][request["source"]] = json_decode(text)
+            args["registries"][request["source"]] = json_decode(files[body_key])
     args["observed"] = args.get("observed", []) + args["pending"]
     if args.get("pending_rest"):
         next_round = args["round"] + 1
@@ -468,9 +492,9 @@ def _cargo_graph_scoped_promises(consumer, package, host_units, variants, split_
 
 def _cargo_graph_consumer_lowering(args, answer, plan_targets = None):
     selection = answer["selection"]["packages"]
-    selection_by_id = {_cargo_solver_identity(package): package for package in selection}
-    packages_by_id = {_cargo_solver_identity(package): package for package in args["packages"]}
-    acquisitions_by_id = {tuple(item["identity"]): item for item in args["acquisitions"]}
+    selection_by_id = {_cargo_solver_identity(package): freeze(package) for package in selection}
+    packages_by_id = {_cargo_solver_identity(package): freeze(package) for package in args["packages"]}
+    acquisitions_by_id = {tuple(item["identity"]): freeze(item) for item in args["acquisitions"]}
     prepared = {_cargo_solver_identity(package): package for package in answer["packages"]}
     budget = [max(4000000, len(args["packages"]) * 32000)]
     selected_units = {(tuple(unit["package"]), unit["context"]): unit for unit in answer["units"]}
@@ -613,17 +637,24 @@ def _cargo_graph_consumer_lowering(args, answer, plan_targets = None):
     lowering_ctx = {key: value for key, value in args["ctx"].items() if key not in ("files", "_cargo_cache_root")}
     lowering_ctx["files"] = config_files
     lowering_ctx["_cargo_manifest_profile"] = manifest_profile
+    lowering_ctx = freeze(lowering_ctx)
     local = args.get("local")
-    lowering_local = {
+    lowering_local = freeze({
         "root": local["root"],
         "manifest_inputs": local["manifest_inputs"],
         "default_members": local["default_members"],
-    } if local != None else None
-    external_local = {
+    }) if local != None else None
+    external_local = freeze({
         "root": local["root"],
         "manifest_inputs": [],
         "default_members": [],
-    } if local != None else None
+    }) if local != None else None
+    frozen_roots = [freeze(root) for root in (args.get("roots") or [])]
+    frozen_resolver = freeze(args.get("resolver"))
+    frozen_host = freeze(args.get("host"))
+    frozen_target = freeze(args.get("target"))
+    frozen_all_packages = freeze(args["packages"]) if all_sources else None
+    frozen_all_selection = freeze(answer["selection"]) if all_sources else None
 
     if plan_name != None:
         plan_selection = [selection_by_id.get(_cargo_solver_identity(package)) for package in args["packages"]]
@@ -675,9 +706,9 @@ def _cargo_graph_consumer_lowering(args, answer, plan_targets = None):
             })
         acquisitions = {item["producer"]: item for record in records for item in record["acquisitions"]}
         if all_sources:
-            group_packages = args["packages"]
-            group_selection = answer["selection"]
-            group_roots = args.get("roots") or []
+            group_packages = frozen_all_packages
+            group_selection = frozen_all_selection
+            group_roots = frozen_roots
             group_duplicate_counts = duplicate_counts
             group_dev_variants = [list(identity) for identity in sorted(dev_variants)] if needs_test else []
             slice_local = lowering_local
@@ -690,7 +721,7 @@ def _cargo_graph_consumer_lowering(args, answer, plan_targets = None):
             group_packages = [packages_by_id[req] for req in sorted_required if req in packages_by_id]
             group_selection = {"packages": [selection_by_id[req] for req in sorted_required if req in selection_by_id]}
             root_keys = {(req[0], req[2]): True for req in sorted_required}
-            group_roots = [root for root in (args.get("roots") or []) if (root["name"], root["source"]) in root_keys]
+            group_roots = [root for root in frozen_roots if (root["name"], root["source"]) in root_keys]
             group_names = {pkg["name"]: True for pkg in group_packages}
             group_duplicate_counts = {crate_name: duplicate_counts[crate_name] for crate_name in sorted(group_names) if crate_name in duplicate_counts}
             group_dev_variants = [list(identity) for identity in sorted(dev_variants) if identity in group_required] if needs_test else []
@@ -702,9 +733,9 @@ def _cargo_graph_consumer_lowering(args, answer, plan_targets = None):
             "packages": group_packages,
             "selection": group_selection,
             "roots": group_roots,
-            "resolver": args.get("resolver"),
-            "host": args.get("host"),
-            "target": args.get("target"),
+            "resolver": frozen_resolver,
+            "host": frozen_host,
+            "target": frozen_target,
             "split_host": args["split_host"],
             "definitions": args["definitions"],
             "build_definitions": build_definitions,
@@ -1637,8 +1668,9 @@ def _cargo_graph_acquire(args, answer):
 
 def cargo_graph_lower(ctx):
     args = _cargo_unpack_args(ctx["args"])
+    inputs_index = _cargo_graph_inputs_index(ctx)
     if "plan_producer" in args:
-        plan = _cargo_decode_plan(_cargo_graph_input(ctx, args["plan_producer"])["files"]["plan.json"])
+        plan = _cargo_decode_plan(_cargo_graph_input_from(inputs_index, args["plan_producer"])["files"]["plan.json"])
         all_packages = plan["packages"]
         all_selection = plan["selection"]
         all_acquisitions = plan["acquisitions"]
@@ -1690,7 +1722,7 @@ def cargo_graph_lower(ctx):
         }
     acquired = {}
     for acquisition in args["acquisitions"]:
-        acquired[tuple(acquisition["identity"])] = (_cargo_graph_input(ctx, acquisition["producer"]), acquisition["producer"], acquisition.get("git_subdir"))
+        acquired[tuple(acquisition["identity"])] = (_cargo_graph_input_from(inputs_index, acquisition["producer"]), acquisition["producer"], acquisition.get("git_subdir"))
     packages = []
     producers = {_cargo_solver_identity(package): package["_graph_producer"] for package in args["packages"] if package.get("_graph_producer")}
     for package in args["packages"]:

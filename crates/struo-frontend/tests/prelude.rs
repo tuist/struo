@@ -21216,6 +21216,24 @@ def check():
         fail("expected coalesced promises: " + repr(by_key["r1+r2"]))
     if by_key["r3"]["read"] != {"./p1": ["Cargo.toml", "src/**"]}:
         fail("distinct read patterns were not preserved: " + repr(by_key["r3"]))
+    keyed = _defer_graph_parts(
+        [
+            {"group_key": (1,), "read": {"./p2": ["Cargo.toml"]}, "promises": {"t3": "kind_a"}, "record": "r3"},
+            {"group_key": (0,), "read": {"./p1": ["Cargo.toml"]}, "promises": {"t1": "kind_a"}, "record": "r1"},
+            {"group_key": (0,), "read": {"./p1": ["Cargo.toml"]}, "promises": {"t2": "kind_a"}, "record": "r2"},
+            {"read": {"./p3": ["Cargo.toml"]}, "promises": {"t4": "kind_a"}, "record": "r4"},
+        ],
+        implementation = "lower",
+        name = lambda records: "+".join(records),
+        args = lambda records: {"records": records},
+    )
+    if [spec["key"] for spec in keyed] != ["r1+r2", "r3", "r4"]:
+        fail("unexpected group_key coalescing or order: " + repr(keyed))
+    # Dense already-visited edges must still consume _graph_closure budget.
+    budget = [6]
+    _graph_closure(["a"], {"a": ["b", "c"], "b": ["a"], "c": ["a"]}, budget)
+    if budget[0] != 1:
+        fail("expected already-visited edges to consume closure budget, remaining: " + repr(budget[0]))
     return "ok"
 
 result = check()

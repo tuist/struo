@@ -168,11 +168,11 @@ def _cargo_registry_candidates(packages):
 # `versions` limits the result to those versions of the package. A row that
 # does not spell one of them is skipped before it is decoded, so reading the
 # few versions a lockfile pins does not cost a pass over every release.
-def _cargo_registry_packages(text, source, name, max_work = 100000, compact = False, versions = None):
+def _cargo_registry_packages(text, source, name, max_work = 100000, compact = False, versions = None, text_key = None):
     budget = [max_work]
     # Compact graph observations already have a byte limit on the input file.
     # Keep scanning that bounded file separate from normalizing its entries.
-    _cargo_manifest_spend(budget, len(source) + len(name) + (0 if compact else len(text)))
+    _cargo_manifest_spend(budget, len(source) + len(name) + (0 if compact else len(text if text_key == None else text[text_key])))
     source = _cargo_registry_source(source)
     packages = []
     found = {}
@@ -183,19 +183,16 @@ def _cargo_registry_packages(text, source, name, max_work = 100000, compact = Fa
     platform_cache = {}
     if compact:
         row_limit = min(budget[0], 65536)
-        lines = text.removesuffix("\n").split("\n", row_limit)
-        if len(lines) > row_limit:
+        selected = select_lines(text, key = text_key, needles = spellings, max_lines = row_limit, max_line_chars = max_work)
+        if selected["exceeded_lines"]:
             fail("Cargo registry index exceeds its line limit")
-        _cargo_manifest_spend(budget, len(lines))
-    else:
-        lines = text.split("\n")
-    for line in lines:
-        if compact and len(line) > max_work:
+        _cargo_manifest_spend(budget, selected["total_lines"])
+        if selected["exceeded_line_chars"]:
             fail("Cargo registry index row exceeds its size limit")
-        if not line.strip():
-            continue
-        if spellings != None and not any([spelling in line for spelling in spellings]):
-            continue
+        lines = selected["lines"]
+    else:
+        lines = select_lines(text, key = text_key, needles = spellings)["lines"]
+    for line in lines:
         decoded = json_decode(line, capture_errors = True, report_duplicates = True)
         if decoded["error"] != None:
             continue

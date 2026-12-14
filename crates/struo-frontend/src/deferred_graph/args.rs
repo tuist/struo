@@ -251,7 +251,13 @@ impl Serialize for DeferredArgs {
         if self.is_null() {
             return serializer.serialize_unit();
         }
-        self.to_value().serialize(serializer)
+        // Emit the already-canonical JSON bytes verbatim without building an
+        // intermediate tree or re-escaping every string.
+        let raw = self.canonical_json();
+        let json = std::str::from_utf8(&raw).expect("canonical deferred arguments are UTF-8");
+        serde_json::from_str::<&serde_json::value::RawValue>(json)
+            .expect("canonical deferred arguments are valid JSON")
+            .serialize(serializer)
     }
 }
 
@@ -414,5 +420,31 @@ mod tests {
         };
         assert_eq!(compressed, raw);
         assert_eq!(raw, compressed);
+    }
+
+    #[test]
+    fn serializes_exactly_like_the_parsed_value_in_both_storages() {
+        let nested = serde_json::json!({
+            "zeta": [1, -2, 3.5, 1e300, 18_446_744_073_709_551_615_u64, -9_223_372_036_854_775_808_i64, [], {}],
+            "alpha": {"quote\"slash\\": "line\nbreak\ttab \u{1}", "emoji": "\u{1F980} caf\u{e9}"},
+            "Mixed": [null, true, false, "", {"b": [{"a": null}]}],
+            "number_string": "0.10",
+        });
+        let padding = "y".repeat(COMPRESS_THRESHOLD + 64);
+        for value in [
+            nested.clone(),
+            serde_json::json!({"padding": padding, "nested": nested}),
+            serde_json::json!(["top", 0.0, -0.0, 12]),
+            serde_json::json!("just a string"),
+            serde_json::json!(42),
+        ] {
+            let args = DeferredArgs::from_value(&value);
+            let expected = args.to_value();
+            assert_eq!(
+                serde_json::to_vec(&args).unwrap(),
+                serde_json::to_vec(&expected).unwrap()
+            );
+            assert_eq!(serde_json::to_value(&args).unwrap(), expected);
+        }
     }
 }

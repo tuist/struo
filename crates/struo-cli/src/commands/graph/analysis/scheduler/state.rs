@@ -85,6 +85,10 @@ pub(super) struct BuildState {
     incomplete_dependencies: FxHashSet<String>,
     released: FxHashMap<String, FxHashSet<Arc<str>>>,
     completed_dep_meta: FxHashMap<String, (SharedProvider, Digest, Arc<InputLayer>)>,
+    /// Dependencies read by at least one pipelined target that started with
+    /// early outputs; their `completed_dep_meta` must stay alive until
+    /// `flush_pending_outcomes` reconciles those targets.
+    pending_dep_refs: FxHashSet<String>,
     deferred_ids: FxHashSet<String>,
     pub(super) ready: BinaryHeap<(bool, usize, Reverse<String>)>,
     pub(super) outcomes: HashMap<String, BuildOutcome>,
@@ -178,6 +182,7 @@ impl BuildState {
             incomplete_dependencies: FxHashSet::default(),
             released: FxHashMap::default(),
             completed_dep_meta,
+            pending_dep_refs: FxHashSet::default(),
             deferred_ids,
             ready,
             completed: outcomes.len(),
@@ -266,15 +271,15 @@ impl BuildState {
         &mut self,
         targets: &HashMap<String, Arc<GraphTarget>>,
         reachable: &HashSet<String>,
-        previously_reachable: &HashSet<String>,
+        newly_reachable: &FxHashSet<String>,
         changed: &[String],
         replaced: &[Arc<GraphTarget>],
     ) -> Result<()> {
         let replaced_ids = replaced
             .iter()
             .map(|target| target.label.id.as_str())
-            .collect::<HashSet<_>>();
-        let mut stale = HashSet::new();
+            .collect::<FxHashSet<_>>();
+        let mut stale = FxHashSet::default();
         for previous in replaced {
             anyhow::ensure!(
                 !self.outcomes.contains_key(&previous.label.id),
@@ -284,12 +289,19 @@ impl BuildState {
             self.remaining_deps.remove(&previous.label.id);
             stale.extend(self.waits.dependency_ids(previous).map(String::as_str));
         }
+        let single_replaced = (replaced_ids.len() == 1)
+            .then(|| replaced_ids.iter().next().copied())
+            .flatten();
         for dep_id in stale {
             let Some(dependents) = self.dependents.get_mut(dep_id) else {
                 continue;
             };
             let before = dependents.len();
-            dependents.retain(|id| !replaced_ids.contains(&**id));
+            if let Some(single) = single_replaced {
+                dependents.retain(|id| &**id != single);
+            } else {
+                dependents.retain(|id| !replaced_ids.contains(&**id));
+            }
             let removed = before - dependents.len();
             if removed > 0 {
                 let readers = self
@@ -328,25 +340,42 @@ impl BuildState {
                 *self.remaining_readers.entry(dep_id.clone()).or_default() += 1;
             }
             self.remaining_deps.insert(target_id.clone(), dep_count);
-            if !previously_reachable.contains(target_id) {
+            if newly_reachable.contains(target_id) {
                 *self.remaining_readers.entry(target_id.clone()).or_default() += 1;
             }
         }
 
         self.propagate_critical_depths(targets, reachable, changed);
 
-        self.ready = self
-            .remaining_deps
-            .iter()
-            .filter(|(id, count)| **count == 0 && !self.outcomes.contains_key(*id))
-            .map(|(target_id, _)| {
-                (
-                    self.deferred_ids.contains(target_id),
-                    self.critical_depths.get(target_id).copied().unwrap_or(1),
-                    Reverse(target_id.clone()),
-                )
-            })
-            .collect();
+        let old_ready = std::mem::take(&mut self.ready);
+        let mut seen = FxHashSet::with_capacity_and_hasher(
+            old_ready.len().saturating_add(changed.len()),
+            rustc_hash::FxBuildHasher,
+        );
+        for (_, _, Reverse(target_id)) in old_ready {
+            if replaced_ids.contains(target_id.as_str())
+                || self.outcomes.contains_key(&target_id)
+                || self.remaining_deps.get(&target_id).copied() != Some(0)
+                || !seen.insert(target_id.clone())
+            {
+                continue;
+            }
+            let deferred = self.deferred_ids.contains(&target_id);
+            let depth = self.critical_depths.get(&target_id).copied().unwrap_or(1);
+            self.ready.push((deferred, depth, Reverse(target_id)));
+        }
+        for target_id in changed {
+            if self.outcomes.contains_key(target_id)
+                || self.remaining_deps.get(target_id).copied() != Some(0)
+                || !seen.insert(target_id.clone())
+            {
+                continue;
+            }
+            let deferred = self.deferred_ids.contains(target_id);
+            let depth = self.critical_depths.get(target_id).copied().unwrap_or(1);
+            self.ready
+                .push((deferred, depth, Reverse(target_id.clone())));
+        }
         Ok(())
     }
 
@@ -356,8 +385,15 @@ impl BuildState {
         reachable: &HashSet<String>,
         changed: &[String],
     ) {
-        let mut in_degree: FxHashMap<&str, usize> = FxHashMap::default();
-        let mut explore = Vec::with_capacity(changed.len());
+        // `critical_depths` satisfies `depth[dep] >= depth[target] + 1` for
+        // every pre-existing edge. Only edges out of `changed` (or nodes whose
+        // depth actually increased) can tighten a dependency's depth. Driving
+        // updates with a min-heap visits upstream nodes before downstream ones,
+        // avoiding quadratic re-relaxation on reverse-ordered chains and
+        // stopping as soon as a dependency already meets or exceeds the
+        // propagated depth.
+        let max_depth = reachable.len();
+        let mut heap: BinaryHeap<Reverse<(usize, &str)>> = BinaryHeap::with_capacity(changed.len());
         for target_id in changed {
             let from_dependents = self
                 .dependents
@@ -369,50 +405,33 @@ impl BuildState {
                 .map_or(1, |depth| depth.saturating_add(1));
             let depth = self.critical_depths.entry(target_id.clone()).or_insert(1);
             *depth = (*depth).max(from_dependents);
-            if in_degree.insert(target_id.as_str(), 0).is_none() {
-                explore.push(target_id.as_str());
-            }
+            heap.push(Reverse((*depth, target_id.as_str())));
         }
-        // Each target's reachable dependencies, collected once and walked again
-        // in topological order below.
-        let mut edges: FxHashMap<&str, Vec<&str>> = FxHashMap::default();
-        while let Some(target_id) = explore.pop() {
-            let deps = self
+        while let Some(Reverse((depth, target_id))) = heap.pop() {
+            if self
+                .critical_depths
+                .get(target_id)
+                .is_some_and(|&current| depth < current)
+            {
+                continue;
+            }
+            let next = depth.saturating_add(1);
+            if next > max_depth {
+                continue;
+            }
+            for dep in self
                 .waits
                 .dependency_ids(&targets[target_id])
                 .filter(|dep_id| reachable.contains(*dep_id))
-                .map(String::as_str)
-                .collect::<Vec<_>>();
-            for &dep in &deps {
-                match in_degree.entry(dep) {
-                    std::collections::hash_map::Entry::Vacant(entry) => {
-                        entry.insert(1);
-                        explore.push(dep);
+            {
+                if let Some(current) = self.critical_depths.get_mut(dep) {
+                    if next > *current {
+                        *current = next;
+                        heap.push(Reverse((next, dep.as_str())));
                     }
-                    std::collections::hash_map::Entry::Occupied(mut entry) => {
-                        *entry.get_mut() += 1;
-                    }
-                }
-            }
-            edges.insert(target_id, deps);
-        }
-        let mut pending: Vec<&str> = in_degree
-            .iter()
-            .filter_map(|(&id, &degree)| (degree == 0).then_some(id))
-            .collect();
-        while let Some(target_id) = pending.pop() {
-            let next = self.critical_depths[target_id].saturating_add(1);
-            for &dep in &edges[target_id] {
-                match self.critical_depths.get_mut(dep) {
-                    Some(depth) => *depth = (*depth).max(next),
-                    None => {
-                        self.critical_depths.insert(dep.to_owned(), next);
-                    }
-                }
-                let degree = in_degree.get_mut(dep).expect("visited dependency");
-                *degree -= 1;
-                if *degree == 0 {
-                    pending.push(dep);
+                } else {
+                    self.critical_depths.insert(dep.clone(), next);
+                    heap.push(Reverse((next, dep.as_str())));
                 }
             }
         }
@@ -425,10 +444,14 @@ impl BuildState {
     ) -> Result<()> {
         self.early.remove(target_id);
         self.scheduled.remove(target_id);
+        let had_layer = outcome.input_layer.is_some();
         let layer = outcome
             .input_layer
             .get_or_insert_with(|| InputLayer::whole(&outcome.available_inputs))
             .clone();
+        if had_layer {
+            outcome.available_inputs = BTreeMap::new();
+        }
         self.completed_dep_meta.insert(
             target_id.to_string(),
             (outcome.provider.clone(), outcome.action_digest, layer),
@@ -535,34 +558,26 @@ impl BuildState {
             }
             let final_input_layers = InputLayers::new(final_layers);
             let final_dep_inputs = final_input_layers.flatten();
-            let early_matches = item
-                .early_dependency_inputs
-                .iter()
-                .all(|(path, early_input)| {
-                    final_dep_inputs.get(path).is_some_and(|final_input| {
-                        final_input.blob_digest == early_input.blob_digest
-                            && final_input.same_target == early_input.same_target
-                    })
-                });
+            let early_dep_inputs = item.early_input_layers.flatten();
+            let early_matches = early_dep_inputs.iter().all(|(path, early_input)| {
+                final_dep_inputs.get(path).is_some_and(|final_input| {
+                    final_input.blob_digest == early_input.blob_digest
+                        && final_input.same_target == early_input.same_target
+                })
+            });
             if !early_matches {
                 continue;
             }
-            let mut own_added = Vec::new();
             let mut merged_available = final_dep_inputs.clone();
-            for (path, input) in &item.outcome.available_inputs {
-                let changed = item.early_dependency_inputs.get(path).is_none_or(|base| {
-                    base.blob_digest != input.blob_digest || base.same_target != input.same_target
-                });
-                if changed {
-                    own_added.push((path.clone(), *input));
-                    merged_available.insert(path.clone(), *input);
-                }
+            for (path, input) in &item.own_added {
+                merged_available.insert(path.clone(), *input);
             }
             item.outcome.available_inputs = merged_available;
+            let settled_layer = InputLayer::above(&final_input_layers, item.own_added);
             if let Some(stored) = self.outcomes.get_mut(&item.target.label.id) {
-                stored.available_inputs = item.outcome.available_inputs.clone();
+                stored.available_inputs = BTreeMap::new();
+                stored.input_layer = Some(Arc::clone(&settled_layer));
             }
-            let settled_layer = InputLayer::above(&final_input_layers, own_added);
             self.completed_dep_meta.insert(
                 item.target.label.id.clone(),
                 (

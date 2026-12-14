@@ -66,7 +66,15 @@ def _cargo_feature_closure(package, requested, default_features = True, budget =
             for dependency in dependencies:
                 alias = dependency.get("alias", dependency["name"])
                 if (active_slots == None or dependency.get("slot") in active_slots) and (not dependency.get("optional", False) or alias in active):
-                    selected.append(dict(dependency, features = sorted(_unique((dependency.get("features") or []) + forwarded.get(alias, [])))))
+                    dep_features = dependency.get("features") or []
+                    extra_features = forwarded.get(alias)
+                    if extra_features:
+                        combined = sorted(_unique(dep_features + extra_features)) if dep_features else sorted(_unique(extra_features))
+                    elif dep_features:
+                        combined = sorted(_unique(dep_features))
+                    else:
+                        combined = []
+                    selected.append(dict(dependency, features = combined))
             return {"status": "resolved", "features": sorted(enabled), "dependencies": selected}
         value = pending.pop()
         if not _cargo_solver_spend(budget, 1 + len(value)):

@@ -82,7 +82,11 @@ pub(super) async fn build_target_deferring(
     let capability = ensure_capability(target, "build")?;
     if let Some(outcome) = session.build_with_analysis(target).await? {
         let selected = if outcome.cache_keys.is_empty() {
-            outcome.available_inputs.keys().cloned().collect()
+            outcome
+                .resolved_available_inputs()
+                .keys()
+                .cloned()
+                .collect()
         } else {
             Vec::new()
         };

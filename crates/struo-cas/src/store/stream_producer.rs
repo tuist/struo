@@ -317,7 +317,7 @@ async fn produce_prefixed_file_impl<G>(
 where
     G: Send + 'static,
 {
-    use std::io::Read;
+    use std::io::{BufRead, Read};
 
     const CHUNK_BYTES: usize = 256 * 1024;
     const PIPELINE_THRESHOLD: u64 = 2 * 1024 * 1024;
@@ -470,17 +470,19 @@ where
             let buf_len = usize::try_from(expected_file_len)
                 .unwrap_or(256 * 1024)
                 .clamp(8 * 1024, 256 * 1024);
-            let mut buf = vec![0_u8; buf_len];
+            // A `BufReader` reads into uninitialized memory, so no buffer is
+            // zero-filled per file.
+            let mut src = io::BufReader::with_capacity(buf_len, src);
             let mut total = 0_u64;
             loop {
                 check(&cancelled)?;
-                let n = match src.read(&mut buf) {
-                    Ok(0) => break,
-                    Ok(n) => n,
+                let slice = match src.fill_buf() {
+                    Ok([]) => break,
+                    Ok(slice) => slice,
                     Err(err) if err.kind() == io::ErrorKind::Interrupted => continue,
                     Err(err) => return Err(err),
                 };
-                let slice = &buf[..n];
+                let n = slice.len();
                 if prefix.len() < magic.len() {
                     let need = (magic.len() - prefix.len()).min(slice.len());
                     prefix.extend_from_slice(&slice[..need]);
@@ -494,6 +496,7 @@ where
                 }
                 hasher.update(slice);
                 raw.write_all(slice)?;
+                src.consume(n);
             }
             (Digest::from_bytes(*hasher.finalize().as_bytes()), total)
         };

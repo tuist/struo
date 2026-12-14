@@ -5,7 +5,8 @@ use starlark::values::dict::{AllocDict, DictRef};
 use starlark::values::float::StarlarkFloat;
 use starlark::values::list::ListRef;
 use starlark::values::tuple::TupleRef;
-use starlark::values::{Heap, Value, ValueLike};
+use starlark::values::ValueLike;
+use starlark::values::{Heap, Value};
 
 use super::{json_to_value, MAX_JSON_DEPTH};
 use crate::deferred_graph::{parse_canonical_json, CanonicalJsonVisitor};

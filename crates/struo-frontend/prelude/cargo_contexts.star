@@ -45,7 +45,12 @@ def _cargo_context_request(states, features, pending, identity, context, request
     for value in requested:
         if not _cargo_solver_spend(budget, len(value)):
             return False
-    merged = sorted(_unique(pool["requested"] + requested))
+    if not requested:
+        merged = pool["requested"]
+    elif not pool["requested"]:
+        merged = sorted(_unique(requested))
+    else:
+        merged = sorted(_unique(pool["requested"] + requested))
     changed = merged != pool["requested"] or (defaults and not pool["defaults"])
     pool["requested"] = merged
     pool["defaults"] = pool["defaults"] or defaults
@@ -79,6 +84,7 @@ def _cargo_compile_contexts(packages, selection, roots, resolver, host, target, 
     states = {}
     features = {}
     definitions = {}
+    slotted_packages = {}
     pending = []
     unified = resolver == "1"
     selected_roots = {}
@@ -124,7 +130,11 @@ def _cargo_compile_contexts(packages, selection, roots, resolver, host, target, 
                 feature_slots[slot] = True
             if active and (kind != "dev" or context == "target" or package.get("proc_macro", False)):
                 active_slots[slot] = True
-        closure = _cargo_feature_closure(dict(package, dependencies = [dict(dep, slot = slot) for slot, dep in enumerate(package["dependencies"])]), pool["requested"], default_features = pool["defaults"], budget = budget, active_slots = feature_slots, definitions = definitions)
+        slotted = slotted_packages.get(identity)
+        if slotted == None:
+            slotted = dict(package, dependencies = [dict(dep, slot = slot) for slot, dep in enumerate(package["dependencies"])])
+            slotted_packages[identity] = slotted
+        closure = _cargo_feature_closure(slotted, pool["requested"], default_features = pool["defaults"], budget = budget, active_slots = feature_slots, definitions = definitions)
         if closure["status"] != "resolved":
             if closure["status"] == "limit" or partial:
                 return None

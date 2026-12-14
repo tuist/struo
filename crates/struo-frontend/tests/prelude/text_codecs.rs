@@ -446,8 +446,133 @@ fn text_codecs_reject_invalid_utf8_and_unknown_algorithms() {
         "url_normalize(\"../relative/repository\")",
         "url_normalize(\"https://[broken\")",
         "url_normalize(\"https://example.invalid:99999/repo\")",
+        "select_lines(\"a\", max_lines = -1)",
+        "select_lines(\"a\", max_line_chars = -1)",
+        "select_lines(\"a\", needles = 42)",
+        "select_lines(\"a\", needles = [1])",
+        "select_lines(\"a\", key = \"body\")",
+        "select_lines({\"a\": 1}, key = \"a\")",
     ] {
         let error = eval_prelude_source_to_repr(format!("result = {expression}")).unwrap_err();
         assert!(!error.contains("not found"), "{error}");
     }
+    let missing_key = eval_prelude_source_to_repr(
+        "result = select_lines({\"a\": \"x\"}, key = \"missing\")".to_string(),
+    )
+    .unwrap_err();
+    assert!(
+        missing_key.contains("select_lines key `missing` not found"),
+        "{missing_key}"
+    );
+}
+
+#[test]
+fn select_lines_filters_lines_and_enforces_limits_across_full_input() {
+    let source = r#"
+def assert_eq(actual, expected):
+    if actual != expected:
+        fail("expected " + repr(expected) + ", got " + repr(actual))
+
+sample = "alpha\n  \nbeta\ngamma\n"
+assert_eq(
+    select_lines(sample),
+    {"lines": ["alpha", "beta", "gamma"], "total_lines": 4, "exceeded_lines": False, "exceeded_line_chars": False},
+)
+assert_eq(
+    select_lines(sample, needles = ["alp", "gam"]),
+    {"lines": ["alpha", "gamma"], "total_lines": 4, "exceeded_lines": False, "exceeded_line_chars": False},
+)
+assert_eq(
+    select_lines(sample, needles = []),
+    {"lines": [], "total_lines": 4, "exceeded_lines": False, "exceeded_line_chars": False},
+)
+assert_eq(
+    select_lines(sample, max_lines = 4),
+    {"lines": ["alpha", "beta", "gamma"], "total_lines": 4, "exceeded_lines": False, "exceeded_line_chars": False},
+)
+assert_eq(
+    select_lines(sample, max_lines = 3)["exceeded_lines"],
+    True,
+)
+# Line-count limit takes precedence over per-line character limit even when an
+# earlier line exceeds max_line_chars; matched lines are cleared when a limit trips.
+both = select_lines("toolong\na\nb\nc\n", needles = ["b"], max_lines = 3, max_line_chars = 3)
+assert_eq(both["exceeded_lines"], True)
+assert_eq(both["exceeded_line_chars"], True)
+assert_eq(both["lines"], [])
+# Unmatched lines are still checked against max_line_chars using Unicode scalar count.
+assert_eq(
+    select_lines("😀😀😀\nmatch\n", needles = ["match"], max_line_chars = 5),
+    {"lines": ["match"], "total_lines": 2, "exceeded_lines": False, "exceeded_line_chars": False},
+)
+long_only = select_lines("match\nunmatched_long_line\n", needles = ["match"], max_line_chars = 5)
+assert_eq(long_only["exceeded_line_chars"], True)
+assert_eq(long_only["lines"], [])
+assert_eq(
+    select_lines({"body": sample, "other": "ignored"}, key = "body", needles = ["bet"]),
+    {"lines": ["beta"], "total_lines": 4, "exceeded_lines": False, "exceeded_line_chars": False},
+)
+result = "ok"
+"#;
+    assert_eq!(
+        eval_prelude_source_to_repr(source.to_string()).unwrap(),
+        "ok"
+    );
+}
+
+#[test]
+fn freeze_returns_immutable_native_starlark_values_and_rejects_cycles() {
+    let source = r#"
+def assert_eq(actual, expected):
+    if actual != expected:
+        fail("expected " + repr(expected) + ", got " + repr(actual))
+
+shared = {"nums": [1, 2], "pair": ("a", 3), "flag": True, "empty": None}
+frozen = freeze({"left": shared, "right": shared, "big": 5000000000})
+shared["nums"].append(99)
+assert_eq(type(frozen), "dict")
+assert_eq(type(frozen["left"]), "dict")
+assert_eq(type(frozen["left"]["nums"]), "list")
+assert_eq(type(frozen["left"]["pair"]), "tuple")
+assert_eq(frozen["left"]["nums"], [1, 2])
+assert_eq(frozen["right"]["nums"], [1, 2])
+assert_eq(frozen["big"], 5000000000)
+# Standard dict operations work symmetrically on frozen dicts.
+assert_eq(dict(frozen)["big"], 5000000000)
+assert_eq({"left": {"nums": [1, 2], "pair": ("a", 3), "flag": True, "empty": None}, "right": {"nums": [1, 2], "pair": ("a", 3), "flag": True, "empty": None}, "big": 5000000000} == frozen, True)
+plain = {"extra": 1}
+plain.update(frozen)
+assert_eq(plain["big"], 5000000000)
+assert_eq(({"extra": 1} | frozen)["big"], 5000000000)
+assert_eq(json_encode(frozen["left"]["nums"]), "[1,2]")
+# Deep shared DAG freezes without exponential blowup.
+def _make_dag():
+    node = [1]
+    for _ in range(40):
+        node = [node, node]
+    return node
+frozen_dag = freeze(_make_dag())
+assert_eq(len(frozen_dag), 2)
+result = "ok"
+"#;
+    assert_eq!(
+        eval_prelude_source_to_repr(source.to_string()).unwrap(),
+        "ok"
+    );
+    let cycle_err = eval_prelude_source_to_repr(
+        "d = {}\nd[\"self\"] = d\nresult = repr(freeze(d))".to_string(),
+    )
+    .unwrap_err();
+    assert!(
+        cycle_err.contains("cannot freeze cyclic value"),
+        "{cycle_err}"
+    );
+    let mutate_err = eval_prelude_source_to_repr(
+        "d = freeze({\"a\": [1]})\nd[\"a\"].append(2)\nresult = \"bad\"".to_string(),
+    )
+    .unwrap_err();
+    assert!(
+        mutate_err.to_ascii_lowercase().contains("immutable"),
+        "{mutate_err}"
+    );
 }

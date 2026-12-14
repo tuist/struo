@@ -75,7 +75,10 @@ project = target_kind(resolver = _seed)
             expanding: HashSet::new(),
             eligible: HashSet::new(),
             validated: false,
+            reverse_deps: ReverseDepIndex::from_targets(&targets),
+            completed_acyclic: FxHashSet::default(),
             pending_expansions: std::collections::BinaryHeap::new(),
+            waiting_on_expansion: Vec::new(),
             scan_cache: Arc::default(),
         };
         let mut scheduler = BuildScheduler::new(

@@ -1,4 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
+
+use rustc_hash::{FxHashMap, FxHashSet};
 use std::io::{self, BufWriter, Write};
 
 use serde::Serialize;
@@ -118,13 +120,134 @@ struct DeferredState {
     /// expansion slots, kept separate from `builds.ready` so queued expansions
     /// never block regular build actions.
     pending_expansions: std::collections::BinaryHeap<(usize, Reverse<String>)>,
+    /// Deferred targets skipped while another promise of the same expansion was
+    /// already running, re-checked once an expansion settles.
+    waiting_on_expansion: Vec<String>,
     /// Targets that may start once their dependencies' ready outputs exist.
     /// Deferred promises never qualify: their expansions read completed
     /// producer outcomes.
     eligible: HashSet<String>,
     /// Whether every reachable target has passed validation against `targets`.
     validated: bool,
+    /// Compact interned reverse dependency index (`dep_id -> [dependent_id]`)
+    /// used to find already-validated dependents of an expansion without
+    /// scanning the whole graph.
+    reverse_deps: ReverseDepIndex,
+    /// Completed targets whose transitive dependency closure is already
+    /// completed and immutable, so cycle validation stops at them.
+    completed_acyclic: FxHashSet<String>,
     scan_cache: Arc<super::deferred_inputs::RootScanCache>,
+}
+
+#[derive(Default)]
+struct ReverseDepIndex {
+    names: Vec<Arc<str>>,
+    ids: FxHashMap<Arc<str>, u32>,
+    dependents: Vec<Vec<u32>>,
+}
+
+impl ReverseDepIndex {
+    fn from_targets(targets: &HashMap<String, Arc<GraphTarget>>) -> Self {
+        let mut index = Self::default();
+        index.names.reserve(targets.len());
+        index.ids.reserve(targets.len());
+        index.dependents.reserve(targets.len());
+        let mut scratch = Vec::new();
+        for (id, target) in targets {
+            index.record_target_with_scratch(id, target, None, &mut scratch, &mut Vec::new());
+        }
+        index
+    }
+
+    fn intern(&mut self, id: &str) -> u32 {
+        if let Some(&idx) = self.ids.get(id) {
+            return idx;
+        }
+        let idx = u32::try_from(self.names.len()).expect("target count exceeds u32");
+        let name: Arc<str> = Arc::from(id);
+        self.names.push(Arc::clone(&name));
+        self.dependents.push(Vec::new());
+        self.ids.insert(name, idx);
+        idx
+    }
+
+    fn collect_unique_dep_ids(&mut self, target: &GraphTarget, out: &mut Vec<u32>) {
+        out.clear();
+        for dep in target.dependency_ids() {
+            out.push(self.intern(dep));
+        }
+        out.sort_unstable();
+        out.dedup();
+    }
+
+    fn record_target_with_scratch(
+        &mut self,
+        id: &str,
+        target: &GraphTarget,
+        previous: Option<&GraphTarget>,
+        new_deps: &mut Vec<u32>,
+        old_deps: &mut Vec<u32>,
+    ) {
+        let owner = self.intern(id);
+        self.collect_unique_dep_ids(target, new_deps);
+        let Some(previous) = previous else {
+            for &dep in new_deps.iter() {
+                self.dependents[dep as usize].push(owner);
+            }
+            return;
+        };
+        old_deps.clear();
+        for dep in previous.dependency_ids() {
+            if let Some(&idx) = self.ids.get(dep.as_str()) {
+                old_deps.push(idx);
+            }
+        }
+        old_deps.sort_unstable();
+        old_deps.dedup();
+
+        // Two-pointer diff over sorted dep lists avoids touching unchanged
+        // high-fanout edges when a promise is replaced by its lowered target.
+        let mut i = 0;
+        let mut j = 0;
+        while i < old_deps.len() && j < new_deps.len() {
+            match old_deps[i].cmp(&new_deps[j]) {
+                std::cmp::Ordering::Equal => {
+                    i += 1;
+                    j += 1;
+                }
+                std::cmp::Ordering::Less => {
+                    let list = &mut self.dependents[old_deps[i] as usize];
+                    if let Some(pos) = list.iter().position(|&entry| entry == owner) {
+                        list.swap_remove(pos);
+                    }
+                    i += 1;
+                }
+                std::cmp::Ordering::Greater => {
+                    self.dependents[new_deps[j] as usize].push(owner);
+                    j += 1;
+                }
+            }
+        }
+        for &dep in &old_deps[i..] {
+            let list = &mut self.dependents[dep as usize];
+            if let Some(pos) = list.iter().position(|&entry| entry == owner) {
+                list.swap_remove(pos);
+            }
+        }
+        for &dep in &new_deps[j..] {
+            self.dependents[dep as usize].push(owner);
+        }
+    }
+
+    fn dependents_of(&self, dep_id: &str) -> &[u32] {
+        self.ids
+            .get(dep_id)
+            .map_or(&[], |&idx| self.dependents[idx as usize].as_slice())
+    }
+
+    fn name(&self, idx: u32) -> &str {
+        &self.names[idx as usize]
+    }
 }
 
 impl BuildScheduler<'_> {
@@ -138,6 +261,7 @@ impl BuildScheduler<'_> {
         let mut reachable = self.reachable.clone();
         extend_reachable(
             &targets,
+            &HashSet::new(),
             &mut reachable,
             self.reachable.iter().cloned().collect(),
             &self.context.analyzer,
@@ -164,6 +288,7 @@ impl BuildScheduler<'_> {
         let (pipeline, ready_outputs) =
             super::super::pipeline::Pipeline::new(targets.len(), completed_producers);
         self.context.pipeline = Some(Arc::new(pipeline));
+        let reverse_deps = ReverseDepIndex::from_targets(&targets);
         let state = DeferredState {
             partial_requests: PartialReadiness::new(&targets, &reachable, &builds.outcomes),
             targets,
@@ -178,8 +303,11 @@ impl BuildScheduler<'_> {
                 .clone(),
             expanding: HashSet::new(),
             pending_expansions: std::collections::BinaryHeap::new(),
+            waiting_on_expansion: Vec::new(),
             eligible,
             validated: false,
+            reverse_deps,
+            completed_acyclic: FxHashSet::default(),
             scan_cache: Arc::default(),
         };
         validate_keys(&state.targets)?;
@@ -332,6 +460,13 @@ impl DeferredState {
     fn record_completion(&mut self, id: &str, outcome: BuildOutcome) -> Result<()> {
         self.builds.record_completion(id, outcome)?;
         self.partial_requests.complete(id);
+        if self.targets.get(id).is_some_and(|target| {
+            target
+                .dependency_ids()
+                .all(|dep| self.completed_acyclic.contains(dep))
+        }) {
+            self.completed_acyclic.insert(id.to_owned());
+        }
         Ok(())
     }
 
@@ -377,6 +512,7 @@ impl DeferredState {
             };
             if let Some(expansion) = target.deferred.as_ref() {
                 if self.expanding.contains(&expansion.id()) {
+                    self.waiting_on_expansion.push(target_id);
                     continue;
                 }
                 self.schedule_expansion(
@@ -402,6 +538,7 @@ impl DeferredState {
             );
             if let Some(expansion) = target.deferred.as_ref() {
                 if self.expanding.contains(&expansion.id()) {
+                    self.waiting_on_expansion.push(target_id);
                     continue;
                 }
                 if running.expansions.len() >= MAX_CONCURRENT_EXPANSIONS {
@@ -469,6 +606,9 @@ impl DeferredState {
         }
         let outputs = self.completed_producer_outputs(expansion)?;
         self.expanding.insert(key);
+        if !partial {
+            self.waiting_on_expansion.push(target.label.id.clone());
+        }
         let digests = outputs
             .keys()
             .map(|id| {
@@ -547,6 +687,7 @@ impl DeferredState {
             .collect()
     }
 
+    #[allow(clippy::too_many_lines)]
     fn apply_expansion(
         &mut self,
         scheduler: &BuildScheduler<'_>,
@@ -569,17 +710,27 @@ impl DeferredState {
                 &self.builds.outcomes,
             );
         }
-        let mut candidate = self.targets.clone();
-        let additions =
-            self.expansion_additions(target, result.targets, producers, &mut candidate)?;
+        let additions = self.expansion_additions(target, result.targets, producers)?;
+        // Apply the additions in place and put back what they replaced if the
+        // expanded graph does not hold, instead of copying the whole graph for
+        // every expansion.
+        let previous_targets = additions
+            .iter()
+            .filter_map(|(id, added)| {
+                self.targets
+                    .insert(id.clone(), Arc::clone(added))
+                    .map(|previous| (id.as_str(), previous))
+            })
+            .collect::<FxHashMap<_, _>>();
         // A target becomes reachable only through a target this expansion
         // added or replaced: every other reachable target already had each of
         // its dependencies resolved, and a replaced target was a reachable
         // deferred promise.
-        let mut next_reachable = self.reachable.clone();
-        extend_reachable(
-            &candidate,
-            &mut next_reachable,
+        let mut newly_reachable = FxHashSet::default();
+        let checked = extend_reachable(
+            &self.targets,
+            &self.reachable,
+            &mut newly_reachable,
             additions
                 .keys()
                 .filter(|id| self.reachable.contains(*id))
@@ -587,34 +738,46 @@ impl DeferredState {
                 .collect(),
             &scheduler.context.analyzer,
             !scheduler.resolve_only,
-        )?;
-        self.validate_expansion(scheduler, &candidate, &additions, &next_reachable)?;
+        )
+        .and_then(|()| self.validate_expansion(scheduler, &additions, &newly_reachable))
+        .and_then(|()| {
+            anyhow::ensure!(
+                self.targets.len() <= 100_000,
+                "deferred graph exceeds 100000 targets"
+            );
+            validate_keys(&self.targets)
+        });
+        if let Err(error) = checked {
+            restore_targets(&mut self.targets, &additions, &previous_targets);
+            return Err(error);
+        }
         self.validated = true;
-        let previous_targets = std::mem::replace(&mut self.targets, candidate);
         self.expanded.insert(key.clone(), fingerprint);
-        anyhow::ensure!(
-            self.targets.len() <= 100_000,
-            "deferred graph exceeds 100000 targets"
-        );
-        validate_keys(&self.targets)?;
-        let changed = next_reachable
-            .iter()
-            .filter(|id| additions.contains_key(*id) || !self.reachable.contains(*id))
+        let changed = additions
+            .keys()
+            .filter(|id| self.reachable.contains(*id) && !newly_reachable.contains(*id))
+            .chain(&newly_reachable)
             .cloned()
             .collect::<Vec<_>>();
         let replaced = additions
             .keys()
             .filter(|id| self.reachable.contains(*id))
-            .filter_map(|id| previous_targets.get(id).cloned())
+            .filter_map(|id| previous_targets.get(id.as_str()).cloned())
             .collect::<Vec<_>>();
+        self.reachable.extend(newly_reachable.iter().cloned());
+        for (_, Reverse(target_id)) in self.pending_expansions.drain() {
+            self.builds.ready.push((true, 0, Reverse(target_id)));
+        }
+        for target_id in self.waiting_on_expansion.drain(..) {
+            self.builds.ready.push((true, 0, Reverse(target_id)));
+        }
         self.builds.apply_expansion(
             &self.targets,
-            &next_reachable,
             &self.reachable,
+            &newly_reachable,
             &changed,
             &replaced,
         )?;
-        self.pending_expansions.clear();
         let mut producers = Vec::new();
         for id in &changed {
             if scheduler.accepts_ready_dependencies(&self.targets[id]) {
@@ -627,9 +790,28 @@ impl DeferredState {
         if let Some(pipeline) = &scheduler.context.pipeline {
             pipeline.add_completed_producers(producers);
         }
-        self.reachable = next_reachable;
-        self.partial_requests =
-            PartialReadiness::new(&self.targets, &self.reachable, &self.builds.outcomes);
+        let has_partial_changes = changed.iter().any(|id| {
+            self.targets[id]
+                .deferred
+                .as_ref()
+                .is_some_and(|deferred| deferred.request.after_any)
+        });
+        if !self.partial_requests.is_empty() || has_partial_changes {
+            self.partial_requests =
+                PartialReadiness::new(&self.targets, &self.reachable, &self.builds.outcomes);
+        }
+        let mut new_deps = Vec::new();
+        let mut old_deps = Vec::new();
+        for (id, added) in &additions {
+            let previous = previous_targets.get(id.as_str()).map(Arc::as_ref);
+            self.reverse_deps.record_target_with_scratch(
+                id,
+                added,
+                previous,
+                &mut new_deps,
+                &mut old_deps,
+            );
+        }
         scheduler
             .context
             .resolved_targets
@@ -648,14 +830,9 @@ impl DeferredState {
     fn validate_expansion(
         &self,
         scheduler: &BuildScheduler<'_>,
-        candidate: &HashMap<String, Arc<GraphTarget>>,
-        additions: &HashMap<String, Arc<GraphTarget>>,
-        next_reachable: &HashSet<String>,
+        additions: &FxHashMap<String, Arc<GraphTarget>>,
+        newly_reachable: &FxHashSet<String>,
     ) -> Result<()> {
-        let graph = candidate
-            .values()
-            .map(|target| (target.label.id.as_str(), target.as_ref()))
-            .collect::<BTreeMap<_, _>>();
         // Once the reachable graph holds, an expansion can change the
         // diagnostics only of the targets it adds or replaces, of the targets
         // that depend on those, and of the targets it makes reachable; any
@@ -664,30 +841,61 @@ impl DeferredState {
         // visibility, and target-typed attributes), not schema or source checks.
         let mut direct = Vec::new();
         let mut dependents = Vec::new();
-        for &target in graph.values() {
-            let id = &target.label.id;
-            if !self.validated
-                || additions.contains_key(id)
-                || (next_reachable.contains(id) && !self.reachable.contains(id))
-            {
-                direct.push(target);
-            } else if target
-                .dependency_ids()
-                .any(|dependency| additions.contains_key(dependency))
-            {
-                dependents.push(target);
+        if self.validated {
+            direct.reserve(additions.len() + newly_reachable.len());
+            let mut direct_ids = FxHashSet::default();
+            for id in additions.keys().chain(newly_reachable.iter()) {
+                if direct_ids.insert(id.as_str()) {
+                    if let Some(target) = self.targets.get(id) {
+                        direct.push(target.as_ref());
+                    }
+                }
+            }
+            let mut seen_dependents = FxHashSet::default();
+            for added_id in additions.keys() {
+                for &owner_idx in self.reverse_deps.dependents_of(added_id.as_str()) {
+                    if !seen_dependents.insert(owner_idx) {
+                        continue;
+                    }
+                    let owner_id = self.reverse_deps.name(owner_idx);
+                    if direct_ids.contains(owner_id) {
+                        continue;
+                    }
+                    if let Some(target) = self.targets.get(owner_id) {
+                        if target
+                            .dependency_ids()
+                            .any(|dependency| additions.contains_key(dependency))
+                        {
+                            dependents.push(target.as_ref());
+                        }
+                    }
+                }
+            }
+        } else {
+            direct.reserve(self.targets.len());
+            for target in self.targets.values() {
+                direct.push(target.as_ref());
             }
         }
+        direct.sort_unstable_by(|left, right| left.label.id.cmp(&right.label.id));
+        let validated = self.validated;
         if let Some(diagnostic) = scheduler
             .context
             .analyzer
-            .validate_expansion_targets(&scheduler.context.workspace, &graph, &direct, &dependents)
+            .validate_expansion_targets(
+                &scheduler.context.workspace,
+                &self.targets,
+                &direct,
+                &dependents,
+                &|id| validated && self.completed_acyclic.contains(id),
+            )
             .into_iter()
             .find(|diagnostic| {
-                diagnostic
-                    .target
-                    .as_ref()
-                    .is_none_or(|id| next_reachable.contains(id) || additions.contains_key(id))
+                diagnostic.target.as_ref().is_none_or(|id| {
+                    self.reachable.contains(id)
+                        || newly_reachable.contains(id)
+                        || additions.contains_key(id)
+                })
             })
         {
             return Err(struo_frontend::analysis::AnalysisFailure { diagnostic }.into());
@@ -700,16 +908,15 @@ impl DeferredState {
         target: &GraphTarget,
         emitted_targets: Vec<GraphTarget>,
         producers: &[String],
-        candidate: &mut HashMap<String, Arc<GraphTarget>>,
-    ) -> Result<HashMap<String, Arc<GraphTarget>>> {
+    ) -> Result<FxHashMap<String, Arc<GraphTarget>>> {
         let expansion = target
             .deferred
             .as_ref()
             .context("missing deferred request")?;
         let key = expansion.id();
-        let mut additions = HashMap::new();
-        let mut fingerprints = HashMap::new();
-        let mut shared_definitions = HashSet::<Arc<Vec<String>>>::new();
+        let mut additions = FxHashMap::default();
+        let mut fingerprints = FxHashMap::default();
+        let mut shared_definitions = FxHashSet::<Arc<Vec<String>>>::default();
         for mut emitted in emitted_targets {
             let id = emitted.label.id.clone();
             if let Some(request) = emitted.deferred.as_deref() {
@@ -755,7 +962,7 @@ impl DeferredState {
                 .iter()
                 .chain(emitted.dependency_edges.values().flatten())
                 .map(String::as_str)
-                .collect::<HashSet<_>>();
+                .collect::<FxHashSet<_>>();
             let inherited = target
                 .definition_deps
                 .iter()
@@ -775,9 +982,7 @@ impl DeferredState {
                 shared_definitions.insert(Arc::clone(&shared));
                 shared
             };
-            let emitted = Arc::new(emitted);
-            additions.insert(id.clone(), emitted.clone());
-            candidate.insert(id, emitted);
+            additions.insert(id, Arc::new(emitted));
         }
         Ok(additions)
     }
@@ -891,11 +1096,17 @@ fn same_expansion(left: &DeferredExpansion, right: &DeferredExpansion) -> bool {
 }
 
 fn validate_keys(targets: &HashMap<String, Arc<GraphTarget>>) -> Result<()> {
-    let mut keys = HashMap::new();
+    // Promises of one expansion share its request, so derive each distinct
+    // request's key once instead of once per target.
+    let mut seen = FxHashSet::default();
+    let mut keys = FxHashMap::default();
     for target in targets.values() {
         let Some(expansion) = target.deferred.as_deref() else {
             continue;
         };
+        if !seen.insert(std::ptr::from_ref(expansion)) {
+            continue;
+        }
         if let Some(previous) = keys.insert(expansion.id(), expansion) {
             anyhow::ensure!(
                 same_expansion(previous, expansion),
@@ -907,10 +1118,29 @@ fn validate_keys(targets: &HashMap<String, Arc<GraphTarget>>) -> Result<()> {
     Ok(())
 }
 
+/// Undo inserting `additions` into `targets`.
+fn restore_targets(
+    targets: &mut HashMap<String, Arc<GraphTarget>>,
+    additions: &FxHashMap<String, Arc<GraphTarget>>,
+    previous: &FxHashMap<&str, Arc<GraphTarget>>,
+) {
+    for id in additions.keys() {
+        match previous.get(id.as_str()) {
+            Some(previous) => {
+                targets.insert(id.clone(), Arc::clone(previous));
+            }
+            None => {
+                targets.remove(id);
+            }
+        }
+    }
+}
+
 /// Add to `reachable` every target reachable from `pending` that has work.
-fn extend_reachable(
+fn extend_reachable<S: std::hash::BuildHasher>(
     targets: &HashMap<String, Arc<GraphTarget>>,
-    reachable: &mut HashSet<String>,
+    known: &HashSet<String>,
+    reachable: &mut HashSet<String, S>,
     mut pending: Vec<String>,
     analyzer: &struo_frontend::analysis::AnalysisEngine,
     include_build_deps: bool,
@@ -932,6 +1162,7 @@ fn extend_reachable(
                 format!("unresolved promised target `{dependency}` required by `{id}`")
             })?;
             if (target.deferred.is_some() || analyzer.target_kind_has_impl(&target.kind))
+                && !known.contains(dependency)
                 && reachable.insert(dependency.clone())
             {
                 pending.push(dependency.clone());
@@ -1016,7 +1247,10 @@ project = target_kind(resolver = _seed)
             expanding: HashSet::new(),
             eligible: HashSet::new(),
             validated: false,
+            reverse_deps: ReverseDepIndex::from_targets(&targets),
+            completed_acyclic: FxHashSet::default(),
             pending_expansions: std::collections::BinaryHeap::new(),
+            waiting_on_expansion: Vec::new(),
             scan_cache: Arc::default(),
         };
         let mut scheduler = BuildScheduler::new(
@@ -1257,5 +1491,491 @@ project = target_kind(resolver = _seed)
             &session.uncached_work,
         );
         assert_eq!(scheduler.max_in_flight, 4);
+    }
+
+    #[tokio::test]
+    #[allow(clippy::too_many_lines)]
+    async fn apply_expansion_rolls_back_targets_on_cycle_error() {
+        use crate::commands::graph::analysis::BuildSession;
+        use struo_cas::CacheProvider;
+        use struo_frontend::analysis::{AnalysisOptions, ExpandedGraph};
+        use struo_frontend::deferred_graph::{DeferredArgs, DeferredExpansion, DeferredGraph};
+        use struo_frontend::GraphTarget;
+
+        let workspace = tempfile::tempdir().unwrap();
+        std::fs::write(workspace.path().join("struo.toml"), "").unwrap();
+        let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+        let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
+        let session = BuildSession::new_with_options(
+            workspace.path(),
+            &cache,
+            graph,
+            AnalysisOptions::default(),
+            struo_core::SandboxMode::default(),
+        )
+        .await
+        .unwrap();
+
+        let make_target = |id: &str, deps: &[&str]| {
+            let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
+                "label": {"id": id, "name": id, "package": "."},
+                "kind": "custom",
+                "capabilities": [],
+            }))
+            .unwrap();
+            target.deps = deps.iter().map(|dep| (*dep).to_string()).collect();
+            target
+        };
+
+        let mut promise = make_target("promise", &[]);
+        promise.deferred = Some(Arc::new(DeferredExpansion {
+            owner: promise.label.clone(),
+            request: DeferredGraph {
+                key: "expand".into(),
+                after: Vec::new(),
+                after_any: false,
+                implementation: "expand".into(),
+                promises: BTreeMap::from([("promise".into(), "custom".into())]),
+                build_deps: BTreeMap::new(),
+                selectors: BTreeMap::new(),
+                args: DeferredArgs::from(serde_json::json!({})),
+                read: BTreeMap::new(),
+            },
+        }));
+        let root = make_target("root", &["promise"]);
+        let targets = HashMap::from([
+            ("root".to_string(), Arc::new(root)),
+            ("promise".to_string(), Arc::new(promise.clone())),
+        ]);
+        let reachable = targets.keys().cloned().collect::<HashSet<_>>();
+        let builds = BuildState::new(
+            &targets,
+            &reachable,
+            &reachable,
+            HashMap::new(),
+            Waits::default(),
+        )
+        .unwrap();
+        let mut state = DeferredState {
+            partial_requests: PartialReadiness::new(&targets, &reachable, &builds.outcomes),
+            targets: targets.clone(),
+            reachable: reachable.clone(),
+            builds,
+            active: HashSet::new(),
+            expanded: HashMap::new(),
+            expanding: HashSet::new(),
+            eligible: HashSet::new(),
+            validated: false,
+            reverse_deps: ReverseDepIndex::from_targets(&targets),
+            completed_acyclic: FxHashSet::default(),
+            pending_expansions: std::collections::BinaryHeap::new(),
+            waiting_on_expansion: Vec::new(),
+            scan_cache: Arc::default(),
+        };
+        let scheduler = BuildScheduler::new(
+            "root",
+            session.build_context(),
+            &targets,
+            &reachable,
+            &reachable,
+            &session.uncached_work,
+        );
+
+        // Expansion replaces `promise` and introduces a brand-new `cycle_a` that
+        // cycles with `promise`.
+        let bad_result = ExpandedGraph {
+            targets: vec![
+                make_target("promise", &["cycle_a"]),
+                make_target("cycle_a", &["promise"]),
+            ],
+            observations: struo_frontend::analysis::AnalysisObservations::default(),
+        };
+        let err = state
+            .apply_expansion(
+                &scheduler,
+                &promise,
+                bad_result,
+                Digest::of_bytes(b"fp"),
+                &[],
+            )
+            .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("cycle"),
+            "expected cycle error, got: {err:#}"
+        );
+        // Rollback must remove newly inserted `cycle_a` and restore original `promise`.
+        assert_eq!(state.targets.len(), 2);
+        assert!(!state.targets.contains_key("cycle_a"));
+        assert!(state.targets["promise"].deferred.is_some());
+        assert!(state.targets["promise"].deps.is_empty());
+    }
+
+    #[test]
+    fn reverse_dep_index_diffs_replacements_and_deduplicates_edges() {
+        use struo_frontend::GraphTarget;
+
+        let make = |id: &str, deps: &[&str], def_deps: &[&str]| {
+            let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
+                "label": {"id": id, "name": id, "package": "."},
+                "kind": "custom",
+                "capabilities": [],
+            }))
+            .unwrap();
+            target.deps = deps.iter().map(|d| (*d).to_string()).collect();
+            target.definition_deps = Arc::new(def_deps.iter().map(|d| (*d).to_string()).collect());
+            Arc::new(target)
+        };
+
+        let a = make("a", &["shared", "old_dep"], &["shared"]);
+        let b = make("b", &["shared"], &[]);
+        let targets = HashMap::from([("a".to_string(), Arc::clone(&a)), ("b".to_string(), b)]);
+        let mut index = ReverseDepIndex::from_targets(&targets);
+
+        let names_of = |index: &ReverseDepIndex, dep: &str| {
+            let mut names = index
+                .dependents_of(dep)
+                .iter()
+                .map(|&idx| index.name(idx).to_string())
+                .collect::<Vec<_>>();
+            names.sort();
+            names
+        };
+        // Duplicate `shared` across `deps` and `definition_deps` is recorded once.
+        assert_eq!(names_of(&index, "shared"), vec!["a", "b"]);
+        assert_eq!(names_of(&index, "old_dep"), vec!["a"]);
+
+        // Replacing `a` drops `old_dep`, keeps `shared`, and adds `new_dep`.
+        let a_next = make("a", &["shared", "new_dep"], &[]);
+        let mut new_deps = Vec::new();
+        let mut old_deps = Vec::new();
+        index.record_target_with_scratch("a", &a_next, Some(&a), &mut new_deps, &mut old_deps);
+        assert_eq!(names_of(&index, "shared"), vec!["a", "b"]);
+        assert!(names_of(&index, "old_dep").is_empty());
+        assert_eq!(names_of(&index, "new_dep"), vec!["a"]);
+    }
+
+    #[tokio::test]
+    async fn validate_expansion_catches_dependent_visibility_error_after_initial_validation() {
+        use crate::commands::graph::analysis::BuildSession;
+        use struo_cas::CacheProvider;
+        use struo_frontend::analysis::{AnalysisOptions, ExpandedGraph};
+        use struo_frontend::deferred_graph::{DeferredArgs, DeferredExpansion, DeferredGraph};
+        use struo_frontend::GraphTarget;
+
+        let workspace = tempfile::tempdir().unwrap();
+        std::fs::write(workspace.path().join("struo.toml"), "").unwrap();
+        let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+        let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
+        let session = BuildSession::new_with_options(
+            workspace.path(),
+            &cache,
+            graph,
+            AnalysisOptions::default(),
+            struo_core::SandboxMode::default(),
+        )
+        .await
+        .unwrap();
+
+        let make = |id: &str, pkg: &str, deps: &[&str], visibility: &[&str]| {
+            let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
+                "label": {"id": id, "name": id, "package": pkg},
+                "kind": "custom",
+                "capabilities": [],
+                "visibility": visibility,
+            }))
+            .unwrap();
+            target.deps = deps.iter().map(|d| (*d).to_string()).collect();
+            target
+        };
+
+        let mut promise = make("pkg_b:lib", "pkg_b", &[], &["public"]);
+        promise.deferred = Some(Arc::new(DeferredExpansion {
+            owner: promise.label.clone(),
+            request: DeferredGraph {
+                key: "expand_b".into(),
+                after: Vec::new(),
+                after_any: false,
+                implementation: "expand".into(),
+                promises: BTreeMap::from([("pkg_b:lib".into(), "custom".into())]),
+                build_deps: BTreeMap::new(),
+                selectors: BTreeMap::new(),
+                args: DeferredArgs::from(serde_json::json!({})),
+                read: BTreeMap::new(),
+            },
+        }));
+        let consumer = make("pkg_a:app", "pkg_a", &["pkg_b:lib"], &["public"]);
+        let targets = HashMap::from([
+            ("pkg_a:app".to_string(), Arc::new(consumer)),
+            ("pkg_b:lib".to_string(), Arc::new(promise.clone())),
+        ]);
+        let reachable = targets.keys().cloned().collect::<HashSet<_>>();
+        let builds = BuildState::new(
+            &targets,
+            &reachable,
+            &reachable,
+            HashMap::new(),
+            Waits::default(),
+        )
+        .unwrap();
+        let mut state = DeferredState {
+            partial_requests: PartialReadiness::new(&targets, &reachable, &builds.outcomes),
+            targets: targets.clone(),
+            reachable: reachable.clone(),
+            builds,
+            active: HashSet::new(),
+            expanded: HashMap::new(),
+            expanding: HashSet::new(),
+            eligible: HashSet::new(),
+            validated: true,
+            reverse_deps: ReverseDepIndex::from_targets(&targets),
+            completed_acyclic: FxHashSet::default(),
+            pending_expansions: std::collections::BinaryHeap::new(),
+            waiting_on_expansion: Vec::new(),
+            scan_cache: Arc::default(),
+        };
+        let scheduler = BuildScheduler::new(
+            "pkg_a:app",
+            session.build_context(),
+            &targets,
+            &reachable,
+            &reachable,
+            &session.uncached_work,
+        );
+
+        // Expansion narrows `pkg_b:lib` to private; already-validated `pkg_a:app`
+        // must be re-checked via `reverse_deps` and fail visibility validation.
+        let narrowed = ExpandedGraph {
+            targets: vec![make("pkg_b:lib", "pkg_b", &[], &["private"])],
+            observations: struo_frontend::analysis::AnalysisObservations::default(),
+        };
+        let err = state
+            .apply_expansion(&scheduler, &promise, narrowed, Digest::of_bytes(b"fp"), &[])
+            .unwrap_err();
+        assert!(
+            format!("{err:#}").contains("not visible"),
+            "expected visibility error on dependent, got: {err:#}"
+        );
+    }
+
+    fn test_deferred_state(
+        targets: &HashMap<String, Arc<GraphTarget>>,
+        reachable: &HashSet<String>,
+    ) -> DeferredState {
+        let builds = BuildState::new(
+            targets,
+            reachable,
+            reachable,
+            HashMap::new(),
+            Waits::default(),
+        )
+        .unwrap();
+        DeferredState {
+            partial_requests: PartialReadiness::new(targets, reachable, &builds.outcomes),
+            targets: targets.clone(),
+            reachable: reachable.clone(),
+            builds,
+            active: HashSet::new(),
+            expanded: HashMap::new(),
+            expanding: HashSet::new(),
+            eligible: HashSet::new(),
+            validated: true,
+            reverse_deps: ReverseDepIndex::from_targets(targets),
+            completed_acyclic: FxHashSet::default(),
+            pending_expansions: std::collections::BinaryHeap::new(),
+            waiting_on_expansion: Vec::new(),
+            scan_cache: Arc::default(),
+        }
+    }
+
+    #[tokio::test]
+    async fn newly_reachable_after_any_promise_rebuilds_partial_readiness() {
+        use crate::commands::graph::analysis::BuildSession;
+        use struo_cas::CacheProvider;
+        use struo_frontend::analysis::{AnalysisOptions, ExpandedGraph};
+        use struo_frontend::deferred_graph::{DeferredArgs, DeferredExpansion, DeferredGraph};
+
+        let workspace = tempfile::tempdir().unwrap();
+        std::fs::write(
+            workspace.path().join("module.star"),
+            "custom = target_kind(deps = [dep(\"deps\", [])])\n",
+        )
+        .unwrap();
+        std::fs::write(
+            workspace.path().join("struo.toml"),
+            "[modules]\npaths = [\"module.star\"]\n",
+        )
+        .unwrap();
+        let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+        let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
+        let session = BuildSession::new_with_options(
+            workspace.path(),
+            &cache,
+            graph,
+            AnalysisOptions::default(),
+            struo_core::SandboxMode::default(),
+        )
+        .await
+        .unwrap();
+
+        let make = |id: &str, deps: &[&str]| {
+            let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
+                "label": {"id": id, "name": id, "package": ""},
+                "kind": "custom", "capabilities": [], "visibility": ["public"],
+            }))
+            .unwrap();
+            target.deps = deps.iter().map(|d| (*d).to_string()).collect();
+            target
+        };
+        let make_deferred =
+            |target: &GraphTarget, key: &str, after: Vec<String>, after_any: bool| {
+                Arc::new(DeferredExpansion {
+                    owner: target.label.clone(),
+                    request: DeferredGraph {
+                        key: key.to_string(),
+                        after,
+                        after_any,
+                        implementation: "expand".to_string(),
+                        promises: BTreeMap::from([(target.label.id.clone(), "custom".to_string())]),
+                        build_deps: BTreeMap::new(),
+                        selectors: BTreeMap::new(),
+                        args: DeferredArgs::from(serde_json::json!({})),
+                        read: BTreeMap::new(),
+                    },
+                })
+            };
+        let producer = make("producer", &[]);
+        let mut root = make("root", &[]);
+        root.deferred = Some(make_deferred(&root, "root_expand", Vec::new(), false));
+        let mut partial_promise = make("part", &["producer"]);
+        partial_promise.deferred = Some(make_deferred(
+            &partial_promise,
+            "part_expand",
+            vec!["producer".to_string()],
+            true,
+        ));
+        let targets = HashMap::from([
+            ("root".to_string(), Arc::new(root.clone())),
+            ("part".to_string(), Arc::new(partial_promise)),
+            ("producer".to_string(), Arc::new(producer)),
+        ]);
+        let reachable = HashSet::from(["root".to_string()]);
+        let mut state = test_deferred_state(&targets, &reachable);
+        assert!(state.partial_requests.is_empty());
+        let scheduler = BuildScheduler::new(
+            "root",
+            session.build_context(),
+            &targets,
+            &reachable,
+            &reachable,
+            &session.uncached_work,
+        );
+        let expanded = ExpandedGraph {
+            targets: vec![make("root", &["part"])],
+            observations: struo_frontend::analysis::AnalysisObservations::default(),
+        };
+        state
+            .apply_expansion(&scheduler, &root, expanded, Digest::of_bytes(b"fp"), &[])
+            .unwrap();
+        assert!(
+            !state.partial_requests.is_empty(),
+            "existing after_any promise becoming reachable must rebuild partial_requests"
+        );
+        assert_eq!(state.partial_requests.complete("producer"), 1);
+    }
+
+    #[tokio::test]
+    async fn self_repeating_promise_requeues_and_reports_repeat_error() {
+        use crate::commands::graph::analysis::BuildSession;
+        use struo_cas::CacheProvider;
+        use struo_frontend::analysis::{AnalysisOptions, ExpandedGraph};
+        use struo_frontend::deferred_graph::{DeferredArgs, DeferredExpansion, DeferredGraph};
+        use struo_frontend::GraphTarget;
+
+        let workspace = tempfile::tempdir().unwrap();
+        std::fs::write(workspace.path().join("struo.toml"), "").unwrap();
+        let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+        let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
+        let session = BuildSession::new_with_options(
+            workspace.path(),
+            &cache,
+            graph,
+            AnalysisOptions::default(),
+            struo_core::SandboxMode::default(),
+        )
+        .await
+        .unwrap();
+
+        let mut promise: GraphTarget = serde_json::from_value(serde_json::json!({
+            "label": {"id": "loop", "name": "loop", "package": ""},
+            "kind": "custom",
+            "capabilities": [],
+            "visibility": ["public"],
+        }))
+        .unwrap();
+        promise.deferred = Some(Arc::new(DeferredExpansion {
+            owner: promise.label.clone(),
+            request: DeferredGraph {
+                key: "loop_expand".to_string(),
+                after: Vec::new(),
+                after_any: false,
+                implementation: "expand".to_string(),
+                promises: BTreeMap::from([("loop".to_string(), "custom".to_string())]),
+                build_deps: BTreeMap::new(),
+                selectors: BTreeMap::new(),
+                args: DeferredArgs::from(serde_json::json!({})),
+                read: BTreeMap::new(),
+            },
+        }));
+        let targets = HashMap::from([("loop".to_string(), Arc::new(promise.clone()))]);
+        let reachable = HashSet::from(["loop".to_string()]);
+        let builds = BuildState::new(
+            &targets,
+            &reachable,
+            &reachable,
+            HashMap::new(),
+            Waits::default(),
+        )
+        .unwrap();
+        let mut state = DeferredState {
+            partial_requests: PartialReadiness::new(&targets, &reachable, &builds.outcomes),
+            targets: targets.clone(),
+            reachable: reachable.clone(),
+            builds,
+            active: HashSet::new(),
+            expanded: HashMap::new(),
+            expanding: HashSet::new(),
+            eligible: HashSet::new(),
+            validated: true,
+            reverse_deps: ReverseDepIndex::from_targets(&targets),
+            completed_acyclic: FxHashSet::default(),
+            pending_expansions: std::collections::BinaryHeap::new(),
+            waiting_on_expansion: Vec::new(),
+            scan_cache: Arc::default(),
+        };
+        let scheduler = BuildScheduler::new(
+            "loop",
+            session.build_context(),
+            &targets,
+            &reachable,
+            &reachable,
+            &session.uncached_work,
+        );
+        // Simulate popping `loop` and starting its full expansion (as `schedule_expansion` does).
+        assert!(state.builds.ready.pop().is_some());
+        state.expanding.insert("loop_expand".to_string());
+        state.waiting_on_expansion.push("loop".to_string());
+        let repeated = ExpandedGraph {
+            targets: vec![promise.clone()],
+            observations: struo_frontend::analysis::AnalysisObservations::default(),
+        };
+        state
+            .apply_expansion(&scheduler, &promise, repeated, Digest::of_bytes(b"fp"), &[])
+            .unwrap();
+        let mut running = RunningTasks::new();
+        let err = state.schedule_ready(&scheduler, &mut running).unwrap_err();
+        assert!(
+            format!("{err:#}").contains("repeated without fulfilling its promises"),
+            "expected repeated-expansion diagnostic, got: {err:#}"
+        );
     }
 }

@@ -100,16 +100,22 @@ impl AnalysisEngine {
     pub fn validate_expansion_targets(
         &self,
         workspace: &Path,
-        targets: &std::collections::BTreeMap<&str, &GraphTarget>,
+        targets: &impl crate::workspace_validator::TargetIndex,
         direct: &[&GraphTarget],
         dependents: &[&GraphTarget],
+        known_acyclic: &dyn Fn(&str) -> bool,
     ) -> Vec<Diagnostic> {
         let schemas = match self.target_kind_schemas() {
             Ok(schemas) => schemas,
             Err(error) => return vec![Diagnostic::new("invalid_prelude", format!("{error:#}"))],
         };
         crate::workspace_validator::validate_expansion_targets(
-            workspace, targets, direct, dependents, schemas,
+            workspace,
+            targets,
+            direct,
+            dependents,
+            schemas,
+            known_acyclic,
         )
     }
 
@@ -118,6 +124,15 @@ impl AnalysisEngine {
         workspace: &Path,
         target: &GraphTarget,
         inputs: &JsonValue,
+    ) -> Result<ExpandedGraph> {
+        self.expand_graph_owned(workspace, target, inputs.clone())
+    }
+
+    pub fn expand_graph_owned(
+        &self,
+        workspace: &Path,
+        target: &GraphTarget,
+        inputs: JsonValue,
     ) -> Result<ExpandedGraph> {
         self.validate_loading_resource_pool()?;
         let expansion = target.deferred.as_ref().context("target is not deferred")?;
@@ -140,12 +155,7 @@ impl AnalysisEngine {
                 let callback = module.heap().access_owned_frozen_value(&callback);
                 let mut eval = Evaluator::new(&module);
                 let heap = eval.heap();
-                let mut context = inputs
-                    .as_object()
-                    .into_iter()
-                    .flatten()
-                    .map(|(key, member)| (key.as_str(), json_to_value(heap, member)))
-                    .collect::<Vec<_>>();
+                let mut context = crate::analysis::values::deferred_inputs_to_context(heap, inputs);
                 let expanded_args = crate::analysis::values::canonical_json_to_value(
                     heap,
                     &expansion.request.args.canonical_json(),
@@ -169,12 +179,18 @@ impl AnalysisEngine {
                         json_to_value(heap, &serde_json::to_value(&self.configuration)?),
                     ),
                 ] {
-                    match context.iter_mut().find(|(known, _)| *known == key) {
+                    match context.iter_mut().find(|(known, _)| known == key) {
                         Some(entry) => entry.1 = member,
-                        None => context.push((key, member)),
+                        None => context.push((key.to_owned(), member)),
                     }
                 }
-                let callback_context = heap.alloc(AllocDict(context));
+                let callback_context = heap.alloc(AllocDict(
+                    context
+                        .iter()
+                        .map(|(k, v)| (k.as_str(), *v))
+                        .collect::<Vec<_>>(),
+                ));
+                drop(context);
                 let returned = eval
                     .eval_function(callback, &[callback_context], &[])
                     .map_err(|error| analysis_failure(target, "deferred", &error.to_string()))?;

@@ -112,6 +112,59 @@ fn convert_json<'v, E>(
     })
 }
 
+/// Convert deferred-expansion `inputs` into Starlark values by consuming the
+/// JSON tree so Rust-side buffers are freed as values move onto the Starlark
+/// bump heap.
+pub(super) fn deferred_inputs_to_context(
+    heap: Heap<'_>,
+    inputs: JsonValue,
+) -> Vec<(String, Value<'_>)> {
+    let JsonValue::Object(entries) = inputs else {
+        return Vec::new();
+    };
+    let mut context = Vec::with_capacity(entries.len() + 5);
+    for (key, value) in entries {
+        context.push((key, owned_json_to_value(heap, value)));
+    }
+    context
+}
+
+fn owned_json_to_value(heap: Heap<'_>, json: JsonValue) -> Value<'_> {
+    match json {
+        JsonValue::Null => Value::new_none(),
+        JsonValue::Bool(boolean) => Value::new_bool(boolean),
+        JsonValue::Number(number) => {
+            if let Some(integer) = number.as_i64() {
+                heap.alloc(integer)
+            } else if let Some(float) = number.as_f64() {
+                heap.alloc(float)
+            } else {
+                Value::new_none()
+            }
+        }
+        JsonValue::String(string) => heap.alloc_str(&string).to_value(),
+        JsonValue::Array(items) => {
+            let values = items
+                .into_iter()
+                .map(|item| owned_json_to_value(heap, item))
+                .collect::<Vec<_>>();
+            heap.alloc(values)
+        }
+        JsonValue::Object(entries) => {
+            let pairs = entries
+                .into_iter()
+                .map(|(key, value)| {
+                    (
+                        heap.alloc_str(&key).to_value(),
+                        owned_json_to_value(heap, value),
+                    )
+                })
+                .collect::<Vec<_>>();
+            heap.alloc(AllocDict(pairs))
+        }
+    }
+}
+
 /// Deepest Starlark nesting `value_to_json` will follow before it stops
 /// recursing. A Starlark value can be nested arbitrarily deep with a
 /// trivial loop (`x = []; for _ in range(1_000_000): x = [x]`); following
@@ -181,7 +234,7 @@ pub(super) fn value_to_json(value: Value<'_>) -> JsonValue {
     value_to_json_at(value, 0)
 }
 
-fn value_to_json_at(value: Value<'_>, depth: usize) -> JsonValue {
+pub(super) fn value_to_json_at(value: Value<'_>, depth: usize) -> JsonValue {
     if depth >= MAX_JSON_DEPTH {
         return JsonValue::String("<struo: value nested too deeply to serialize>".to_string());
     }

@@ -131,14 +131,11 @@ async fn ingest_impl<R: AsyncRead + Unpin, G: Send + 'static, W: io::Write + Sen
     });
     let read = async {
         loop {
-            let mut bytes = vec![0; STREAM_CHUNK];
-            let count = reader.read(&mut bytes).await?;
-            let chunk = if count == 0 {
-                None
-            } else {
-                bytes.truncate(count);
-                Some(bytes)
-            };
+            // Read into spare capacity: zero-filling a chunk this large makes
+            // the allocator purge pages for every read, however short.
+            let mut bytes = Vec::with_capacity(STREAM_CHUNK);
+            let count = reader.read_buf(&mut bytes).await?;
+            let chunk = (count != 0).then_some(bytes);
             sender
                 .send(chunk)
                 .await

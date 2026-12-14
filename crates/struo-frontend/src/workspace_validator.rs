@@ -1,10 +1,56 @@
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::hash::BuildHasher;
 use std::path::Path;
+use std::sync::Arc;
+
+use rustc_hash::FxHashSet;
 
 use crate::{
     load_graph_workspace, target_kind_schemas_for_workspace, AttrValue, Diagnostic, GraphTarget,
     TargetKindSchema, TargetSpec,
 };
+
+/// Read-only target lookup table accepted by graph validators so callers that
+/// already store targets in a hash map do not need to rebuild a `BTreeMap` on
+/// every deferred expansion.
+pub trait TargetIndex {
+    fn get_target(&self, id: &str) -> Option<&GraphTarget>;
+    fn contains_target(&self, id: &str) -> bool {
+        self.get_target(id).is_some()
+    }
+    fn target_len(&self) -> usize;
+    fn target_ids(&self) -> Vec<&str>;
+}
+
+impl TargetIndex for BTreeMap<&str, &GraphTarget> {
+    fn get_target(&self, id: &str) -> Option<&GraphTarget> {
+        self.get(id).copied()
+    }
+
+    fn target_len(&self) -> usize {
+        self.len()
+    }
+
+    fn target_ids(&self) -> Vec<&str> {
+        self.keys().copied().collect()
+    }
+}
+
+impl<S: BuildHasher> TargetIndex for HashMap<String, Arc<GraphTarget>, S> {
+    fn get_target(&self, id: &str) -> Option<&GraphTarget> {
+        self.get(id).map(Arc::as_ref)
+    }
+
+    fn target_len(&self) -> usize {
+        self.len()
+    }
+
+    fn target_ids(&self) -> Vec<&str> {
+        let mut ids: Vec<&str> = self.keys().map(String::as_str).collect();
+        ids.sort_unstable();
+        ids
+    }
+}
 
 mod sources;
 use sources::validate_sources;
@@ -59,6 +105,7 @@ pub(crate) fn validate_graph_awaiting_changes(
         &[],
         schemas,
         awaited,
+        &|_| false,
         changed_paths,
     )
 }
@@ -75,7 +122,16 @@ pub(crate) fn validate_graph_refs_awaiting(
         .iter()
         .map(|target| (target.label.id.as_str(), *target))
         .collect::<BTreeMap<_, _>>();
-    validate_targets_awaiting(workspace, &targets, graph, &[], schemas, awaited, None)
+    validate_targets_awaiting(
+        workspace,
+        &targets,
+        graph,
+        &[],
+        schemas,
+        awaited,
+        &|_| false,
+        None,
+    )
 }
 
 /// Check only source patterns affected by `changed_paths`, for a graph whose
@@ -117,19 +173,31 @@ pub(crate) fn validate_targets(
     checked: &[&GraphTarget],
     schemas: &[TargetKindSchema],
 ) -> Vec<Diagnostic> {
-    validate_targets_awaiting(workspace, targets, checked, &[], schemas, &|_| false, None)
+    validate_targets_awaiting(
+        workspace,
+        targets,
+        checked,
+        &[],
+        schemas,
+        &|_| false,
+        &|_| false,
+        None,
+    )
 }
 
 /// The diagnostics after a deferred expansion, where `direct` holds the newly
 /// added, replaced, or newly reachable targets (or every target before the
 /// first validation) and `dependents` holds already-validated targets whose
 /// own declaration did not change but that depend on a target in `direct`.
+/// `known_acyclic` identifies targets whose transitive dependency closure is
+/// already validated and immutable, so cycle traversal can stop at them.
 pub(crate) fn validate_expansion_targets(
     workspace: &Path,
-    targets: &BTreeMap<&str, &GraphTarget>,
+    targets: &impl TargetIndex,
     direct: &[&GraphTarget],
     dependents: &[&GraphTarget],
     schemas: &[TargetKindSchema],
+    known_acyclic: &dyn Fn(&str) -> bool,
 ) -> Vec<Diagnostic> {
     validate_targets_awaiting(
         workspace,
@@ -138,17 +206,20 @@ pub(crate) fn validate_expansion_targets(
         dependents,
         schemas,
         &|_| false,
+        known_acyclic,
         None,
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate_targets_awaiting(
     workspace: &Path,
-    targets: &BTreeMap<&str, &GraphTarget>,
+    targets: &impl TargetIndex,
     direct: &[&GraphTarget],
     dependents: &[&GraphTarget],
     schemas: &[TargetKindSchema],
     awaited: &dyn Fn(&str) -> bool,
+    known_acyclic: &dyn Fn(&str) -> bool,
     changed_paths: Option<&BTreeSet<String>>,
 ) -> Vec<Diagnostic> {
     let mut diagnostics = direct
@@ -172,7 +243,7 @@ fn validate_targets_awaiting(
         validate_visibility(dependents, targets, &mut diagnostics);
     }
     validate_sources(workspace, direct, awaited, changed_paths, &mut diagnostics);
-    validate_cycles(direct, targets, &mut diagnostics);
+    validate_cycles(direct, targets, known_acyclic, &mut diagnostics);
     diagnostics.sort_by(|left, right| {
         (&left.target, &left.attribute, &left.code, &left.message).cmp(&(
             &right.target,
@@ -188,7 +259,7 @@ fn validate_targets_awaiting(
 fn validate_target_attributes(
     graph: &[&GraphTarget],
     schemas: &HashMap<&str, &TargetKindSchema>,
-    targets: &BTreeMap<&str, &GraphTarget>,
+    targets: &impl TargetIndex,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for target in graph {
@@ -225,7 +296,7 @@ fn validate_target_attributes(
                         continue;
                     }
                 };
-                if !targets.contains_key(normalized.as_str()) {
+                if !targets.contains_target(normalized.as_str()) {
                     diagnostics.push(
                         Diagnostic::new(
                             "missing_target_attribute",
@@ -365,17 +436,17 @@ fn validate_unique_ids(graph: &[&GraphTarget], diagnostics: &mut Vec<Diagnostic>
 fn validate_dependencies(
     graph: &[&GraphTarget],
     schemas: &HashMap<&str, &TargetKindSchema>,
-    targets: &BTreeMap<&str, &GraphTarget>,
+    targets: &impl TargetIndex,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for target in graph {
         for dependency in target.definition_deps.iter() {
-            if !targets.contains_key(dependency.as_str()) {
+            if !targets.contains_target(dependency.as_str()) {
                 diagnostics.push(missing_dependency_diagnostic(
                     target,
                     "definition_deps",
                     dependency,
-                    targets.keys().copied(),
+                    targets.target_ids(),
                 ));
             }
         }
@@ -385,12 +456,12 @@ fn validate_dependencies(
                 .iter()
                 .chain(target.dependency_edges.values().flatten())
             {
-                if !targets.contains_key(dependency.as_str()) {
+                if !targets.contains_target(dependency.as_str()) {
                     diagnostics.push(missing_dependency_diagnostic(
                         target,
                         "deps",
                         dependency,
-                        targets.keys().copied(),
+                        targets.target_ids(),
                     ));
                 }
             }
@@ -521,7 +592,7 @@ fn validate_dependency_role(
     dependencies: &[String],
     accepted: &BTreeSet<&String>,
     role_declared: bool,
-    targets: &BTreeMap<&str, &GraphTarget>,
+    targets: &impl TargetIndex,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let attribute = if role == "deps" {
@@ -530,12 +601,12 @@ fn validate_dependency_role(
         format!("dependencies.{role}")
     };
     for dependency_id in dependencies {
-        let Some(dependency) = targets.get(dependency_id.as_str()) else {
+        let Some(dependency) = targets.get_target(dependency_id.as_str()) else {
             diagnostics.push(missing_dependency_diagnostic(
                 target,
                 role,
                 dependency_id,
-                targets.keys().copied(),
+                targets.target_ids(),
             ));
             continue;
         };
@@ -588,7 +659,7 @@ fn validate_dependency_role(
 
 fn validate_visibility(
     graph: &[&GraphTarget],
-    targets: &BTreeMap<&str, &GraphTarget>,
+    targets: &impl TargetIndex,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for target in graph {
@@ -638,11 +709,11 @@ fn validate_visibility_edges(
     consumer: &GraphTarget,
     attribute: &str,
     dependency_ids: &[String],
-    targets: &BTreeMap<&str, &GraphTarget>,
+    targets: &impl TargetIndex,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for dependency_id in dependency_ids {
-        let Some(dependency) = targets.get(dependency_id.as_str()) else {
+        let Some(dependency) = targets.get_target(dependency_id.as_str()) else {
             continue;
         };
         if dependency_is_visible_to(dependency, consumer) {
@@ -724,16 +795,23 @@ fn visibility_repair_for(consumer: &GraphTarget) -> String {
 
 fn validate_cycles<'a>(
     graph: &[&'a GraphTarget],
-    targets: &BTreeMap<&'a str, &'a GraphTarget>,
+    targets: &'a impl TargetIndex,
+    known_acyclic: &dyn Fn(&str) -> bool,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    let mut complete = HashSet::<&'a str>::with_capacity(targets.len());
+    let mut complete = FxHashSet::<&'a str>::with_capacity_and_hasher(
+        targets
+            .target_len()
+            .min(graph.len().saturating_mul(8).max(64)),
+        rustc_hash::FxBuildHasher,
+    );
     let mut stack = Vec::<&'a str>::new();
-    let mut on_stack = HashSet::<&'a str>::new();
+    let mut on_stack = FxHashSet::<&'a str>::default();
     for target in graph {
         visit_target(
             target.label.id.as_str(),
             targets,
+            known_acyclic,
             &mut stack,
             &mut on_stack,
             &mut complete,
@@ -744,13 +822,14 @@ fn validate_cycles<'a>(
 
 fn visit_target<'a>(
     target_id: &'a str,
-    targets: &BTreeMap<&'a str, &'a GraphTarget>,
+    targets: &'a impl TargetIndex,
+    known_acyclic: &dyn Fn(&str) -> bool,
     stack: &mut Vec<&'a str>,
-    on_stack: &mut HashSet<&'a str>,
-    complete: &mut HashSet<&'a str>,
+    on_stack: &mut FxHashSet<&'a str>,
+    complete: &mut FxHashSet<&'a str>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    if complete.contains(target_id) {
+    if complete.contains(target_id) || known_acyclic(target_id) {
         return;
     }
     if on_stack.contains(target_id) {
@@ -774,7 +853,7 @@ fn visit_target<'a>(
         );
         return;
     }
-    let Some(target) = targets.get(target_id) else {
+    let Some(target) = targets.get_target(target_id) else {
         return;
     };
     stack.push(target_id);
@@ -783,6 +862,7 @@ fn visit_target<'a>(
         visit_target(
             dependency.as_str(),
             targets,
+            known_acyclic,
             stack,
             on_stack,
             complete,
@@ -1373,8 +1453,14 @@ consumer = target_kind(
             (dep.label.id.as_str(), &dep),
             (consumer.label.id.as_str(), &consumer),
         ]);
-        let diagnostics =
-            validate_expansion_targets(tmp.path(), &targets, &[&dep], &[&consumer], &schemas);
+        let diagnostics = validate_expansion_targets(
+            tmp.path(),
+            &targets,
+            &[&dep],
+            &[&consumer],
+            &schemas,
+            &|_| false,
+        );
         let codes = diagnostics
             .iter()
             .map(|diagnostic| diagnostic.code.as_str())

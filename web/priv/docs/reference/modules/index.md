@@ -3432,6 +3432,22 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
   `string`), lists, and string-keyed dicts into compact deterministic JSON with
   sorted object keys. Non-JSON values and nesting deeper than 128 levels fail
   evaluation.
+- `freeze(value)` returns an immutable frozen copy of a Starlark data value
+  (scalars, lists, tuples, and dicts) that stays a standard Starlark value.
+  Already-frozen subtrees are reused in place, shared DAG nodes are frozen
+  once, and cycles or excessive nesting fail evaluation. `defer_graph`
+  arguments remain independent mutable snapshots, including when their
+  source is frozen.
+- `select_lines(text, key = None, needles = None, max_lines = None, max_line_chars = None)`
+  splits newline-delimited text in Rust after stripping a single trailing
+  newline and returns `{"lines": [...], "total_lines": int, "exceeded_lines": bool, "exceeded_line_chars": bool}`.
+  When `key` is set, `text` is a string-valued dict and `text[key]` is scanned
+  directly.
+  `lines` contains only non-blank lines that include at least one substring from
+  `needles`, or every non-blank line when `needles` is `None`. When `max_lines`
+  or `max_line_chars` is set, every line is checked before filtering so line
+  count and per-line character limits apply to the full input; if either limit
+  is exceeded, `lines` is returned empty.
 - `xml_decode(text, preserve_comments = False)` decodes UTF-8 XML 1.0 into a record with qualified
   `name`, an `attributes` dictionary, immediate `text`, and ordered `children`.
   Child text is not included in its parent's text, and mixed-content positions

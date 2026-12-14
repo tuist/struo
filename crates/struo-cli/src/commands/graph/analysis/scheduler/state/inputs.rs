@@ -33,7 +33,8 @@ impl BuildState {
             .iter()
             .filter(|dep_id| reachable.contains(*dep_id))
         {
-            let (provider, digest) = self.read_dependency(dep_id, &mut layers)?;
+            let (provider, digest) =
+                self.read_dependency(dep_id, &mut layers, early_dependencies)?;
             providers.push(provider);
             action_digests.push((dep_id.clone(), digest));
         }
@@ -43,7 +44,8 @@ impl BuildState {
             }
             let mut role_providers = Vec::new();
             for dep_id in dep_ids.iter().filter(|dep_id| reachable.contains(*dep_id)) {
-                let (provider, digest) = self.read_dependency(dep_id, &mut layers)?;
+                let (provider, digest) =
+                    self.read_dependency(dep_id, &mut layers, early_dependencies)?;
                 role_providers.push(provider);
                 action_digests.push((dep_id.clone(), digest));
             }
@@ -54,7 +56,7 @@ impl BuildState {
             .iter()
             .filter(|dep_id| reachable.contains(*dep_id))
         {
-            let (_, digest) = self.read_dependency(dep_id, &mut layers)?;
+            let (_, digest) = self.read_dependency(dep_id, &mut layers, early_dependencies)?;
             action_digests.push((dep_id.clone(), digest));
         }
         let input_layers = InputLayers::new(layers);
@@ -73,7 +75,11 @@ impl BuildState {
         &mut self,
         dep_id: &str,
         layers: &mut Vec<Arc<InputLayer>>,
+        early_consumer: bool,
     ) -> Result<(SharedProvider, Digest)> {
+        if early_consumer {
+            self.pending_dep_refs.insert(dep_id.to_owned());
+        }
         let remaining = self
             .remaining_readers
             .get_mut(dep_id)
@@ -87,6 +93,9 @@ impl BuildState {
             return Ok((early.provider.clone(), Digest::of_bytes(dep_id.as_bytes())));
         }
         if *remaining == 0 {
+            if !self.pending_dep_refs.contains(dep_id) {
+                self.completed_dep_meta.remove(dep_id);
+            }
             let outcome = self
                 .outcomes
                 .remove(dep_id)

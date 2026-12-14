@@ -76,7 +76,12 @@ def _cargo_solver_activate(state, request, package, budget, activate_features, d
             for value in values:
                 if not _cargo_solver_spend(budget, len(value)):
                     return "limit"
-        requested = sorted(_unique(previous["requested"] + incoming))
+        if not incoming:
+            requested = previous["requested"]
+        elif not previous["requested"]:
+            requested = sorted(_unique(incoming))
+        else:
+            requested = sorted(_unique(previous["requested"] + incoming))
         defaults = previous["defaults"] or request[2].get("default_features", True)
         if not first and requested == previous["requested"] and defaults == previous["defaults"]:
             return "activated"

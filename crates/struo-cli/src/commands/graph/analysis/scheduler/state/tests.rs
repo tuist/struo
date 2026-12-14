@@ -521,7 +521,10 @@ fn an_expansion_updates_state_as_a_rebuild_would() {
         .apply_expansion(
             &after,
             &reachable_after,
-            &reachable_before,
+            &reachable_after
+                .difference(&reachable_before)
+                .cloned()
+                .collect(),
             &["promised".to_string(), "fresh".to_string()],
             &[Arc::clone(&before["promised"])],
         )
@@ -666,7 +669,16 @@ fn apply_expansion_computes_exact_diamond_depths_and_ranks_deferred_first() {
         "short".to_string(),
     ];
     state
-        .apply_expansion(&targets, &next_reachable, &prev_reachable, &changed, &[])
+        .apply_expansion(
+            &targets,
+            &next_reachable,
+            &next_reachable
+                .difference(&prev_reachable)
+                .cloned()
+                .collect(),
+            &changed,
+            &[],
+        )
         .unwrap();
 
     assert_eq!(state.critical_depths["root"], 1);
@@ -684,4 +696,152 @@ fn apply_expansion_computes_exact_diamond_depths_and_ranks_deferred_first() {
     assert!(!second.0);
     assert_eq!(second.2 .0, "leaf");
     assert_eq!(second.1, 4);
+}
+
+#[test]
+fn apply_expansion_propagates_depths_regardless_of_changed_order_and_evicts_non_early_dep_meta() {
+    // Reverse-ordered `changed` list (child before parent) must still compute
+    // identical depths to a full rebuild, and non-early dependencies must be
+    // evicted from `completed_dep_meta` once their last reader consumes them.
+    let before = HashMap::from([
+        ("leaf".to_string(), target("leaf", &[], &[])),
+        ("mid".to_string(), target("mid", &["leaf"], &[])),
+    ]);
+    let prev_reachable = HashSet::from(["leaf".to_string(), "mid".to_string()]);
+    let mut state = BuildState::new(
+        &before,
+        &prev_reachable,
+        &HashSet::new(),
+        HashMap::new(),
+        Waits::default(),
+    )
+    .unwrap();
+
+    // Complete `leaf`, consume it from non-early `mid`: its metadata should be
+    // evicted from `completed_dep_meta` because no early consumer referenced it.
+    state.record_completion("leaf", outcome()).unwrap();
+    assert!(state.completed_dep_meta.contains_key("leaf"));
+    let _inputs = state
+        .dependency_inputs(&before["mid"], &prev_reachable)
+        .unwrap();
+    assert!(!state.outcomes.contains_key("leaf"));
+    assert!(
+        !state.completed_dep_meta.contains_key("leaf"),
+        "non-early consumed dependency should be evicted from completed_dep_meta"
+    );
+
+    // Add a new chain above `mid` with `changed` listed downstream-before-upstream.
+    let mut after = before.clone();
+    after.insert("top".to_string(), target("top", &["upper"], &[]));
+    after.insert("upper".to_string(), target("upper", &["mid"], &[]));
+    let next_reachable = after.keys().cloned().collect::<HashSet<_>>();
+    let newly_reachable = FxHashSet::from_iter(["upper".to_string(), "top".to_string()]);
+    state
+        .apply_expansion(
+            &after,
+            &next_reachable,
+            &newly_reachable,
+            &["upper".to_string(), "top".to_string()],
+            &[],
+        )
+        .unwrap();
+    assert_eq!(state.critical_depths["top"], 1);
+    assert_eq!(state.critical_depths["upper"], 2);
+    assert_eq!(state.critical_depths["mid"], 3);
+}
+
+#[test]
+fn early_consumer_pins_dependency_in_completed_dep_meta() {
+    let targets = HashMap::from([
+        ("early_dep".to_string(), target("early_dep", &[], &[])),
+        ("done_dep".to_string(), target("done_dep", &[], &[])),
+        (
+            "consumer".to_string(),
+            target("consumer", &["early_dep", "done_dep"], &[]),
+        ),
+    ]);
+    let reachable = targets.keys().cloned().collect::<HashSet<_>>();
+    let mut state = BuildState::new(
+        &targets,
+        &reachable,
+        &HashSet::new(),
+        HashMap::new(),
+        Waits::default(),
+    )
+    .unwrap();
+    state.record_completion("done_dep", outcome()).unwrap();
+    // Schedule `early_dep` so it can publish an early output.
+    let _ = state
+        .dependency_inputs(&targets["early_dep"], &reachable)
+        .unwrap();
+    let eligible = HashSet::from(["consumer".to_string()]);
+    state
+        .record_early(
+            crate::commands::graph::analysis::pipeline::EarlyTarget {
+                target_id: "early_dep".to_string(),
+                provider: serde_json::json!({"early": true}).into(),
+                path: "out.rmeta".to_string(),
+                input: AvailableInput {
+                    blob_digest: Digest::of_bytes(b"rmeta"),
+                    same_target: false,
+                    materialized: false,
+                },
+            },
+            &eligible,
+        )
+        .unwrap();
+    let inputs = state
+        .dependency_inputs(&targets["consumer"], &reachable)
+        .unwrap();
+    assert!(inputs.early_dependencies);
+    assert!(
+        state.completed_dep_meta.contains_key("done_dep"),
+        "early consumer must keep its already-completed sibling in completed_dep_meta for flush_pending_outcomes"
+    );
+}
+
+#[test]
+fn record_completion_drops_flat_available_inputs_when_input_layer_is_present() {
+    let dep = target("dep", &[], &[]);
+    let root = target("root", &["dep"], &[]);
+    let targets = HashMap::from([
+        ("dep".to_string(), dep),
+        ("root".to_string(), Arc::clone(&root)),
+    ]);
+    let reachable = targets.keys().cloned().collect();
+    let mut state = BuildState::new(
+        &targets,
+        &reachable,
+        &reachable,
+        HashMap::new(),
+        Waits::default(),
+    )
+    .unwrap();
+    let mut dep_outcome = outcome();
+    let expected_digest = dep_outcome.available_inputs["out"].blob_digest;
+    dep_outcome.input_layer = Some(InputLayer::whole(&dep_outcome.available_inputs));
+    state.record_completion("dep", dep_outcome).unwrap();
+
+    // Retained outcome releases the flat map because `input_layer` owns it.
+    let stored = &state.outcomes["dep"];
+    assert!(stored.available_inputs.is_empty());
+    let resolved = stored.resolved_available_inputs();
+    assert_eq!(resolved.len(), 1);
+    assert_eq!(resolved["out"].blob_digest, expected_digest);
+    assert!(!resolved["out"].same_target);
+
+    // Downstream dependency flattening sees the exact same entry.
+    let inputs = state.dependency_inputs(&root, &reachable).unwrap();
+    let flattened = inputs.input_layers.flatten();
+    assert_eq!(flattened.len(), 1);
+    assert_eq!(flattened["out"].blob_digest, expected_digest);
+    let owned = state
+        .outcomes
+        .remove("dep")
+        .unwrap()
+        .into_available_inputs();
+    assert_eq!(owned.len(), 1);
+    assert_eq!(owned["out"].blob_digest, flattened["out"].blob_digest);
+    assert_eq!(owned["out"].same_target, flattened["out"].same_target);
+    assert_eq!(owned["out"].materialized, flattened["out"].materialized);
 }

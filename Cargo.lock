@@ -7007,6 +7007,7 @@ dependencies = [
  "percent-encoding",
  "plist",
  "quick-xml 0.42.0",
+ "rustc-hash",
  "rustix 1.1.4",
  "semver",
  "serde",

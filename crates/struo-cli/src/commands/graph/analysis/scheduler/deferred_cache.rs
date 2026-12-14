@@ -412,7 +412,14 @@ fn local_key(
                 "expand_graph.v3",
                 identity,
             )?;
-            Some(Digest::of_bytes(&serde_json::to_vec(&(base, inputs)).ok()?).to_hex())
+            let mut hasher = blake3::Hasher::new();
+            {
+                use std::io::Write as _;
+                let mut writer = std::io::BufWriter::new(&mut hasher);
+                serde_json::to_writer(&mut writer, &(base, inputs)).ok()?;
+                writer.flush().ok()?;
+            }
+            Some(Digest::from_bytes(*hasher.finalize().as_bytes()).to_hex())
         })
 }
 
@@ -614,7 +621,7 @@ pub(super) async fn evaluate_with_cache(
                 &memo,
                 &workspace,
                 &target,
-                &inputs,
+                Arc::unwrap_or_clone(inputs),
                 key,
                 Some(remote),
             )
@@ -623,7 +630,15 @@ pub(super) async fn evaluate_with_cache(
     }
 
     tokio::task::spawn_blocking(move || {
-        run_and_prepare(&engine, &memo, &workspace, &target, &inputs, key, None)
+        run_and_prepare(
+            &engine,
+            &memo,
+            &workspace,
+            &target,
+            Arc::unwrap_or_clone(inputs),
+            key,
+            None,
+        )
     })
     .await?
 }
@@ -633,12 +648,12 @@ fn run_and_prepare(
     memo: &AnalysisMemo,
     workspace: &Path,
     target: &GraphTarget,
-    inputs: &serde_json::Value,
+    inputs: serde_json::Value,
     key: Option<String>,
     remote: Option<RemoteStep>,
 ) -> Result<EvaluatedStep> {
     let expansion = target.deferred.as_ref().expect("deferred cache request");
-    let result = engine.expand_graph(workspace, target, inputs)?;
+    let result = engine.expand_graph_owned(workspace, target, inputs)?;
     let complete = result.observations.is_complete();
     tracing::debug!(
         deferred = %target.label.id,
@@ -869,5 +884,26 @@ mod tests {
         let l3 = local_key(&engine, &memo, workspace.path(), &third, &inputs).unwrap();
         assert_eq!(l1, l2);
         assert_ne!(l1, l3);
+
+        // Streaming BLAKE3 hash must match Digest::of_bytes(&serde_json::to_vec(&(base, inputs))).
+        let mut canonical: GraphTarget = serde_json::from_value(serde_json::json!({
+            "label": {"id": "", "name": "", "package": ""},
+            "kind": "",
+            "capabilities": [],
+        }))
+        .unwrap();
+        canonical.deferred = Some(Arc::clone(&shared));
+        let base = engine
+            .analysis_key(
+                &canonical,
+                workspace.path(),
+                &[],
+                &BTreeMap::new(),
+                "expand_graph.v3",
+                memo.executable_identity().unwrap(),
+            )
+            .unwrap();
+        let expected = Digest::of_bytes(&serde_json::to_vec(&(base, &inputs)).unwrap()).to_hex();
+        assert_eq!(l1, expected);
     }
 }

@@ -60,20 +60,8 @@ fn split_request(
 ) -> Option<(JsonValue, DeferredArgs)> {
     let dict = DictRef::from_value(request)?;
     let raw_args = dict.get_str(ARGUMENTS)?;
-    let reused = dict
-        .get_str("key")
-        .and_then(Value::unpack_str)
-        .and_then(|key| captured.get(key))
-        .and_then(|candidates| {
-            candidates
-                .iter()
-                .find(|candidate| matches_canonical_json(raw_args, &candidate.canonical_json()))
-                .cloned()
-        });
-    let arguments = match reused {
-        Some(args) => args,
-        None => exact_deferred_args(raw_args).ok()?,
-    };
+    let key = dict.get_str("key").and_then(Value::unpack_str);
+    let arguments = reuse_or_encode_args(key, raw_args, captured)?;
     let members = dict
         .iter()
         .filter_map(|(name, member)| {
@@ -82,4 +70,23 @@ fn split_request(
         })
         .collect();
     Some((JsonValue::Object(members), arguments))
+}
+
+fn reuse_or_encode_args(
+    key: Option<&str>,
+    raw_args: Value<'_>,
+    captured: &HashMap<String, Vec<DeferredArgs>>,
+) -> Option<DeferredArgs> {
+    let reused = key
+        .and_then(|key| captured.get(key))
+        .and_then(|candidates| {
+            candidates
+                .iter()
+                .find(|candidate| matches_canonical_json(raw_args, &candidate.canonical_json()))
+                .cloned()
+        });
+    match reused {
+        Some(args) => Some(args),
+        None => exact_deferred_args(raw_args).ok(),
+    }
 }

@@ -2,14 +2,20 @@
 
 use anyhow::Context;
 use base64::Engine as _;
+use rustc_hash::{FxHashMap, FxHashSet};
 use serde_json::Value as JsonValue;
 use starlark::environment::GlobalsBuilder;
 use starlark::eval::Evaluator;
 use starlark::starlark_module;
-use starlark::values::Value;
+use starlark::values::dict::{AllocDict, DictRef};
+use starlark::values::float::StarlarkFloat;
+use starlark::values::list::{AllocList, ListRef};
+use starlark::values::tuple::{AllocTuple, TupleRef};
+use starlark::values::{FrozenHeap, FrozenValue, UnpackValue, Value, ValueIdentity, ValueLike};
 use unicode_normalization::UnicodeNormalization;
 
 use crate::analysis::values::{json_to_value, toml_value_to_starlark};
+use crate::deferred_graph::MAX_ARGS_DEPTH;
 
 mod json;
 
@@ -323,6 +329,267 @@ pub(super) fn codec_globals(builder: &mut GlobalsBuilder) {
         write_canonical_json(value, &mut out, 0)?;
         Ok(out)
     }
+
+    /// Return an immutable frozen copy of a Starlark data value (scalars,
+    /// lists, tuples, and dicts) allocated on the evaluation's frozen heap.
+    /// Already-frozen subtrees are returned as-is, shared DAG nodes are frozen
+    /// once, and cycles or excessive nesting fail cleanly.
+    fn freeze<'v>(value: Value<'v>, eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<Value<'v>> {
+        let mut memo = FxHashMap::default();
+        let mut visiting = FxHashSet::default();
+        let mut remaining = MAX_FREEZE_NODES;
+        let frozen = freeze_value(
+            value,
+            eval.frozen_heap(),
+            0,
+            &mut memo,
+            &mut visiting,
+            &mut remaining,
+        )?;
+        Ok(frozen.to_value())
+    }
+
+    /// Split newline-delimited text in Rust and allocate Starlark strings only
+    /// for non-blank lines that contain at least one substring in `needles`
+    /// (or all non-blank lines when `needles` is `None`). When `key` is given,
+    /// `text` is treated as a string-valued dict (including lazy deferred input
+    /// file maps) and `text[key]` is scanned without copying the full string
+    /// onto the Starlark heap. When `max_lines` or `max_line_chars` is set,
+    /// every line is checked before filtering so line count and per-line length
+    /// limits apply to the whole input.
+    fn select_lines<'v>(
+        text: Value<'v>,
+        #[starlark(require = named)] key: Option<Value<'v>>,
+        #[starlark(require = named)] needles: Option<Value<'v>>,
+        #[starlark(require = named)] max_lines: Option<Value<'v>>,
+        #[starlark(require = named)] max_line_chars: Option<Value<'v>>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<Value<'v>> {
+        let needle_list = match needles {
+            None => None,
+            Some(value) if value.is_none() => None,
+            Some(value) => {
+                let list = ListRef::from_value(value)
+                    .context("select_lines needles must be a list of strings or None")?;
+                let mut parsed = Vec::with_capacity(list.len());
+                for item in list.iter() {
+                    let needle = item
+                        .unpack_str()
+                        .context("select_lines needles entries must be strings")?;
+                    parsed.push(needle);
+                }
+                Some(parsed)
+            }
+        };
+        let max_lines = parse_non_negative_limit("max_lines", max_lines)?;
+        let max_line_chars = parse_non_negative_limit("max_line_chars", max_line_chars)?;
+        let key_str = match key {
+            None => None,
+            Some(value) if value.is_none() => None,
+            Some(value) => Some(
+                value
+                    .unpack_str()
+                    .context("select_lines key must be a string or None")?,
+            ),
+        };
+        let heap = eval.heap();
+
+        if let Some(lookup_key) = key_str {
+            let dict = DictRef::from_value(text)
+                .context("select_lines with key requires a dict as its first argument")?;
+            let entry = dict.get_str(lookup_key).ok_or_else(|| {
+                anyhow::anyhow!("select_lines key `{lookup_key}` not found in mapping")
+            })?;
+            let content = entry.unpack_str().with_context(|| {
+                format!("select_lines value for key `{lookup_key}` must be a string")
+            })?;
+            return select_lines_from_str(
+                heap,
+                content,
+                needle_list.as_deref(),
+                max_lines,
+                max_line_chars,
+            );
+        }
+
+        let content = text
+            .unpack_str()
+            .context("select_lines first argument must be a string unless key is provided")?;
+        select_lines_from_str(
+            heap,
+            content,
+            needle_list.as_deref(),
+            max_lines,
+            max_line_chars,
+        )
+    }
+}
+
+fn select_lines_from_str<'v>(
+    heap: starlark::values::Heap<'v>,
+    text: &str,
+    needle_list: Option<&[&str]>,
+    max_lines: Option<usize>,
+    max_line_chars: Option<usize>,
+) -> anyhow::Result<Value<'v>> {
+    let body = text.strip_suffix('\n').unwrap_or(text);
+    let mut total_lines = 0usize;
+    let mut exceeded_lines = false;
+    let mut exceeded_line_chars = false;
+    let mut matched = Vec::new();
+
+    for line in body.split('\n') {
+        total_lines += 1;
+        if let Some(limit) = max_lines {
+            if total_lines > limit {
+                exceeded_lines = true;
+                break;
+            }
+        }
+        if let Some(limit) = max_line_chars {
+            if line.len() > limit && line.chars().count() > limit {
+                exceeded_line_chars = true;
+                continue;
+            }
+        }
+        if exceeded_line_chars || line.trim().is_empty() {
+            continue;
+        }
+        if let Some(needles) = needle_list {
+            if !needles.iter().any(|needle| line.contains(needle)) {
+                continue;
+            }
+        }
+        matched.push(heap.alloc_str(line).to_value());
+    }
+    if exceeded_lines || exceeded_line_chars {
+        matched.clear();
+    }
+
+    let total_lines_i32 =
+        i32::try_from(total_lines).context("select_lines line count exceeds integer range")?;
+    Ok(heap.alloc(AllocDict([
+        ("lines", heap.alloc(matched)),
+        ("total_lines", heap.alloc(total_lines_i32)),
+        ("exceeded_lines", Value::new_bool(exceeded_lines)),
+        ("exceeded_line_chars", Value::new_bool(exceeded_line_chars)),
+    ])))
+}
+
+fn parse_non_negative_limit(name: &str, value: Option<Value<'_>>) -> anyhow::Result<Option<usize>> {
+    match value {
+        None => Ok(None),
+        Some(value) if value.is_none() => Ok(None),
+        Some(value) => {
+            let n = value
+                .unpack_i32()
+                .with_context(|| format!("select_lines {name} must be an integer or None"))?;
+            let n = usize::try_from(n)
+                .map_err(|_| anyhow::anyhow!("select_lines {name} must be non-negative"))?;
+            Ok(Some(n))
+        }
+    }
+}
+
+const MAX_FREEZE_NODES: usize = 1_000_000;
+
+fn freeze_value<'v>(
+    value: Value<'v>,
+    frozen_heap: &FrozenHeap,
+    depth: usize,
+    memo: &mut FxHashMap<ValueIdentity<'v>, FrozenValue>,
+    visiting: &mut FxHashSet<ValueIdentity<'v>>,
+    remaining: &mut usize,
+) -> anyhow::Result<FrozenValue> {
+    if let Some(frozen) = value.unpack_frozen() {
+        return Ok(frozen);
+    }
+    if value.is_none() {
+        return Ok(FrozenValue::new_none());
+    }
+    if let Some(boolean) = value.unpack_bool() {
+        return Ok(FrozenValue::new_bool(boolean));
+    }
+    if let Some(integer) = value.unpack_i32() {
+        return Ok(frozen_heap.alloc(integer));
+    }
+    if value.get_type() == "int" {
+        if let Ok(Some(integer)) = i64::unpack_value(value) {
+            return Ok(frozen_heap.alloc(integer));
+        }
+        if let Ok(Some(unsigned)) = u64::unpack_value(value) {
+            return Ok(frozen_heap.alloc(unsigned));
+        }
+        anyhow::bail!("cannot freeze integer outside 64-bit range");
+    }
+    if let Some(float) = value.downcast_ref::<StarlarkFloat>() {
+        return Ok(frozen_heap.alloc(float.0));
+    }
+    if let Some(string) = value.unpack_str() {
+        return Ok(frozen_heap.alloc_str(string).to_frozen_value());
+    }
+    let id = value.identity();
+    if let Some(&cached) = memo.get(&id) {
+        return Ok(cached);
+    }
+    anyhow::ensure!(
+        depth < MAX_ARGS_DEPTH,
+        "freeze value exceeds maximum nesting depth of {MAX_ARGS_DEPTH}"
+    );
+    anyhow::ensure!(visiting.insert(id), "cannot freeze cyclic value");
+    let result = (|| -> anyhow::Result<FrozenValue> {
+        if let Some(list) = ListRef::from_value(value) {
+            *remaining = remaining
+                .checked_sub(list.len().saturating_add(1))
+                .ok_or_else(|| anyhow::anyhow!("freeze value exceeds maximum node budget"))?;
+            let mut items = Vec::with_capacity(list.len());
+            for item in list.iter() {
+                items.push(freeze_value(
+                    item,
+                    frozen_heap,
+                    depth + 1,
+                    memo,
+                    visiting,
+                    remaining,
+                )?);
+            }
+            return Ok(frozen_heap.alloc(AllocList(items)));
+        }
+        if let Some(tuple) = TupleRef::from_value(value) {
+            *remaining = remaining
+                .checked_sub(tuple.len().saturating_add(1))
+                .ok_or_else(|| anyhow::anyhow!("freeze value exceeds maximum node budget"))?;
+            let mut items = Vec::with_capacity(tuple.len());
+            for item in tuple.iter() {
+                items.push(freeze_value(
+                    item,
+                    frozen_heap,
+                    depth + 1,
+                    memo,
+                    visiting,
+                    remaining,
+                )?);
+            }
+            return Ok(frozen_heap.alloc(AllocTuple(items)));
+        }
+        if let Some(dict) = DictRef::from_value(value) {
+            *remaining = remaining
+                .checked_sub(dict.len().saturating_add(1))
+                .ok_or_else(|| anyhow::anyhow!("freeze value exceeds maximum node budget"))?;
+            let mut entries = Vec::with_capacity(dict.len());
+            for (k, v) in dict.iter() {
+                let fk = freeze_value(k, frozen_heap, depth + 1, memo, visiting, remaining)?;
+                let fv = freeze_value(v, frozen_heap, depth + 1, memo, visiting, remaining)?;
+                entries.push((fk, fv));
+            }
+            return Ok(frozen_heap.alloc(AllocDict(entries)));
+        }
+        anyhow::bail!("cannot freeze value of type {}", value.get_type())
+    })();
+    visiting.remove(&id);
+    let frozen = result?;
+    memo.insert(id, frozen);
+    Ok(frozen)
 }
 
 fn write_canonical_json(value: Value<'_>, out: &mut String, depth: usize) -> anyhow::Result<()> {

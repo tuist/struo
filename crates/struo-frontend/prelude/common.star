@@ -410,7 +410,14 @@ def _graph_closure(seeds, edges, budget):
         node = pending.pop()
         if node not in result:
             result[node] = True
-            pending.extend(edges.get(node) or [])
+            children = edges.get(node) or ()
+            before_len = len(pending)
+            for child in children:
+                if child not in result:
+                    pending.append(child)
+            budget[0] -= len(children) - (len(pending) - before_len)
+            if budget[0] < 0:
+                break
     fail("dependency graph closure exhausted its work budget")
 
 # Lowers a resolved dependency graph in parts, each as soon as the producers
@@ -425,13 +432,26 @@ def _graph_closure(seeds, edges, budget):
 def _defer_graph_parts(parts, implementation, name, args):
     groups = {}
     for part in parts:
-        group = groups.setdefault(_json_encode(part["read"]), {"read": part["read"], "promises": {}, "build_deps": {}, "records": []})
+        if "group_key" in part:
+            key = (0, part["group_key"])
+            encoded_read = None
+        else:
+            encoded_read = _json_encode(part["read"])
+            key = (1, encoded_read)
+        group = groups.get(key)
+        if group == None:
+            group = {"read": part["read"], "sort_key": encoded_read, "promises": {}, "build_deps": {}, "records": []}
+            groups[key] = group
         group["promises"].update(part["promises"])
         group["build_deps"].update(part.get("build_deps") or {})
         group["records"].append(part["record"])
+    ordered = sorted(
+        [(group["sort_key"] if group["sort_key"] != None else _json_encode(group["read"]), group) for group in groups.values()],
+        key = lambda item: item[0],
+    )
     return [
-        defer_graph(key = name(groups[key]["records"]), after = sorted(groups[key]["read"]), read = groups[key]["read"], implementation = implementation, promises = groups[key]["promises"], build_deps = groups[key]["build_deps"], args = args(groups[key]["records"]))
-        for key in sorted(groups)
+        defer_graph(key = name(group["records"]), after = sorted(group["read"]), read = group["read"], implementation = implementation, promises = group["promises"], build_deps = group["build_deps"], args = args(group["records"]))
+        for _, group in ordered
     ]
 
 def _action_source_files(paths):

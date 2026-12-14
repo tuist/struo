@@ -61,6 +61,10 @@ impl PartialReadiness {
         }
     }
 
+    pub(super) fn is_empty(&self) -> bool {
+        self.requests.is_empty()
+    }
+
     pub(super) fn complete(&mut self, producer: &str) -> usize {
         let Some(dependents) = self.dependents.remove(producer) else {
             return 0;

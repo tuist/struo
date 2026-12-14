@@ -33,6 +33,7 @@ pub(super) fn gather(
     gather_with_cache(workspace, target, outputs, &BTreeMap::new(), None)
 }
 
+#[allow(clippy::too_many_lines)]
 pub(super) fn gather_with_cache(
     workspace: &Path,
     target: &GraphTarget,
@@ -42,7 +43,7 @@ pub(super) fn gather_with_cache(
 ) -> Result<serde_json::Value> {
     let expansion = target.deferred.as_ref().context("missing expansion")?;
     let workspace = std::fs::canonicalize(workspace)?;
-    let mut inputs = BTreeMap::new();
+    let mut inputs = serde_json::Map::with_capacity(outputs.len());
     let mut total_bytes = expansion.request.argument_bytes()? as u64;
     let mut total_entries = 0;
     let mut path_bytes = 0;
@@ -56,7 +57,7 @@ pub(super) fn gather_with_cache(
             .map(|pattern| glob::Pattern::new(pattern))
             .collect::<std::result::Result<Vec<_>, _>>()?;
         let producer_digests = digests.get(producer);
-        let mut trees = Vec::new();
+        let mut trees = Vec::with_capacity(roots.len());
         let mut roots = roots.iter().collect::<Vec<_>>();
         roots.sort();
         roots.dedup();
@@ -108,7 +109,7 @@ pub(super) fn gather_with_cache(
                 }
                 scanned
             };
-            let mut files = BTreeMap::new();
+            let mut files = serde_json::Map::new();
             if !patterns.is_empty() {
                 for relative in &scanned.entries {
                     let selected = Path::new(relative);
@@ -124,19 +125,54 @@ pub(super) fn gather_with_cache(
                         root_path.clone()
                     };
                     let text = read_metadata_file(&file_path, &mut total_bytes)?;
-                    files.insert(relative.clone(), text);
+                    files.insert(relative.clone(), serde_json::Value::String(text));
                 }
             }
-            trees.push(serde_json::json!({
-                "output": root,
-                "kind": scanned.kind,
-                "files": files,
-                "entries": scanned.entries
-            }));
+            let mut tree = serde_json::Map::with_capacity(4);
+            tree.insert(
+                "output".to_string(),
+                serde_json::Value::String(root.clone()),
+            );
+            tree.insert(
+                "kind".to_string(),
+                serde_json::Value::String(scanned.kind.to_string()),
+            );
+            tree.insert("files".to_string(), serde_json::Value::Object(files));
+            tree.insert(
+                "entries".to_string(),
+                serde_json::Value::Array(
+                    scanned
+                        .entries
+                        .iter()
+                        .cloned()
+                        .map(serde_json::Value::String)
+                        .collect(),
+                ),
+            );
+            trees.push(serde_json::Value::Object(tree));
         }
-        inputs.insert(producer, trees);
+        inputs.insert(producer.clone(), serde_json::Value::Array(trees));
     }
-    Ok(serde_json::json!({"outputs": outputs, "inputs": inputs}))
+    let mut outputs_map = serde_json::Map::with_capacity(outputs.len());
+    for (producer, roots) in outputs {
+        outputs_map.insert(
+            producer.clone(),
+            serde_json::Value::Array(
+                roots
+                    .iter()
+                    .cloned()
+                    .map(serde_json::Value::String)
+                    .collect(),
+            ),
+        );
+    }
+    let mut result = serde_json::Map::with_capacity(2);
+    result.insert(
+        "outputs".to_string(),
+        serde_json::Value::Object(outputs_map),
+    );
+    result.insert("inputs".to_string(), serde_json::Value::Object(inputs));
+    Ok(serde_json::Value::Object(result))
 }
 
 fn scan_root_uncached(

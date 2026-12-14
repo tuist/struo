@@ -1,11 +1,16 @@
+use std::collections::BTreeMap;
+
+use anyhow::Context;
 use starlark::environment::GlobalsBuilder;
 use starlark::eval::Evaluator;
 use starlark::starlark_module;
-use starlark::values::dict::AllocDict;
-use starlark::values::Value;
+use starlark::values::dict::{AllocDict, DictRef};
+use starlark::values::list::ListRef;
+use starlark::values::tuple::TupleRef;
+use starlark::values::{Heap, Value};
 
 use crate::analysis::store::with_store_mut;
-use crate::analysis::values::{clone_json_value, exact_deferred_args, json_to_value};
+use crate::analysis::values::{clone_json_value, exact_deferred_args};
 
 #[starlark_module]
 pub(super) fn deferred_graph_globals(builder: &mut GlobalsBuilder) {
@@ -22,19 +27,32 @@ pub(super) fn deferred_graph_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] build_deps: Option<Value<'v>>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
-        let value = serde_json::json!({
-            "key": key,
-            "after": after.to_json_value()?,
-            "after_any": after_any,
-            "implementation": implementation,
-            "promises": promises.to_json_value()?,
-            "read": read.map(starlark::values::Value::to_json_value).transpose()?.unwrap_or_else(|| serde_json::json!({})),
-            "selectors": selectors.map(starlark::values::Value::to_json_value).transpose()?.unwrap_or_else(|| serde_json::json!({})),
-            "build_deps": build_deps.map(starlark::values::Value::to_json_value).transpose()?.unwrap_or_else(|| serde_json::json!({})),
-        });
-        let mut request: crate::deferred_graph::DeferredGraph = serde_json::from_value(value)?;
+        let after_vec = parse_string_seq(after, "after")?;
+        let promises_map = parse_string_map(promises, "promises")?;
+        let read_map = match read {
+            Some(value) => parse_string_seq_map(value, "read")?,
+            None => BTreeMap::new(),
+        };
+        let selectors_map = match selectors {
+            Some(value) => parse_string_map(value, "selectors")?,
+            None => BTreeMap::new(),
+        };
+        let build_deps_map = match build_deps {
+            Some(value) => parse_string_seq_map(value, "build_deps")?,
+            None => BTreeMap::new(),
+        };
+        let mut request = crate::deferred_graph::DeferredGraph {
+            key: key.to_string(),
+            after: after_vec,
+            after_any,
+            implementation: implementation.to_string(),
+            promises: promises_map,
+            build_deps: build_deps_map,
+            selectors: selectors_map,
+            args: crate::deferred_graph::DeferredArgs::default(),
+            read: read_map,
+        };
         request.normalize_selectors()?;
-        let fields = serde_json::to_value(&request)?;
         let arguments = args
             .map(exact_deferred_args)
             .transpose()?
@@ -44,20 +62,23 @@ pub(super) fn deferred_graph_globals(builder: &mut GlobalsBuilder) {
             Some(raw) => clone_json_value(heap, raw)?,
             None => Value::new_none(),
         };
-        let members = fields
-            .as_object()
-            .into_iter()
-            .flatten()
-            .map(|(name, field)| {
-                let value = if name == "args" {
-                    copied_args
-                } else {
-                    json_to_value(heap, field)
-                };
-                (name.as_str(), value)
-            })
-            .collect::<Vec<_>>();
-        let declaration = heap.alloc(AllocDict(members));
+        let declaration = heap.alloc(AllocDict([
+            ("key", heap.alloc_str(&request.key).to_value()),
+            ("after", alloc_string_list(heap, &request.after)),
+            ("after_any", Value::new_bool(request.after_any)),
+            (
+                "implementation",
+                heap.alloc_str(&request.implementation).to_value(),
+            ),
+            ("promises", alloc_string_map(heap, &request.promises)),
+            (
+                "build_deps",
+                alloc_string_list_map(heap, &request.build_deps),
+            ),
+            ("selectors", alloc_string_map(heap, &request.selectors)),
+            ("args", copied_args),
+            ("read", alloc_string_list_map(heap, &request.read)),
+        ]));
         with_store_mut(|store| {
             if let Some(store) = store.filter(|store| store.graph_expansion) {
                 store
@@ -69,4 +90,85 @@ pub(super) fn deferred_graph_globals(builder: &mut GlobalsBuilder) {
         });
         Ok(declaration)
     }
+}
+
+fn parse_string_seq(value: Value<'_>, field: &str) -> anyhow::Result<Vec<String>> {
+    if let Some(list) = ListRef::from_value(value) {
+        let mut out = Vec::with_capacity(list.len());
+        for item in list.iter() {
+            let text = item
+                .unpack_str()
+                .with_context(|| format!("defer_graph `{field}` entries must be strings"))?;
+            out.push(text.to_string());
+        }
+        return Ok(out);
+    }
+    if let Some(tuple) = TupleRef::from_value(value) {
+        let mut out = Vec::with_capacity(tuple.len());
+        for item in tuple.iter() {
+            let text = item
+                .unpack_str()
+                .with_context(|| format!("defer_graph `{field}` entries must be strings"))?;
+            out.push(text.to_string());
+        }
+        return Ok(out);
+    }
+    anyhow::bail!("defer_graph `{field}` must be a list of strings")
+}
+
+fn parse_string_map(value: Value<'_>, field: &str) -> anyhow::Result<BTreeMap<String, String>> {
+    let dict = DictRef::from_value(value)
+        .with_context(|| format!("defer_graph `{field}` must be a dict"))?;
+    let mut out = BTreeMap::new();
+    for (k, v) in dict.iter() {
+        let key = k
+            .unpack_str()
+            .with_context(|| format!("defer_graph `{field}` keys must be strings"))?;
+        let val = v
+            .unpack_str()
+            .with_context(|| format!("defer_graph `{field}` values must be strings"))?;
+        out.insert(key.to_string(), val.to_string());
+    }
+    Ok(out)
+}
+
+fn parse_string_seq_map(
+    value: Value<'_>,
+    field: &str,
+) -> anyhow::Result<BTreeMap<String, Vec<String>>> {
+    let dict = DictRef::from_value(value)
+        .with_context(|| format!("defer_graph `{field}` must be a dict"))?;
+    let mut out = BTreeMap::new();
+    for (k, v) in dict.iter() {
+        let key = k
+            .unpack_str()
+            .with_context(|| format!("defer_graph `{field}` keys must be strings"))?;
+        let items = parse_string_seq(v, field)?;
+        out.insert(key.to_string(), items);
+    }
+    Ok(out)
+}
+
+fn alloc_string_list<'v>(heap: Heap<'v>, items: &[String]) -> Value<'v> {
+    let values = items
+        .iter()
+        .map(|item| heap.alloc_str(item).to_value())
+        .collect::<Vec<_>>();
+    heap.alloc(values)
+}
+
+fn alloc_string_map<'v>(heap: Heap<'v>, map: &BTreeMap<String, String>) -> Value<'v> {
+    let pairs = map
+        .iter()
+        .map(|(k, v)| (heap.alloc_str(k).to_value(), heap.alloc_str(v).to_value()))
+        .collect::<Vec<_>>();
+    heap.alloc(AllocDict(pairs))
+}
+
+fn alloc_string_list_map<'v>(heap: Heap<'v>, map: &BTreeMap<String, Vec<String>>) -> Value<'v> {
+    let pairs = map
+        .iter()
+        .map(|(k, v)| (heap.alloc_str(k).to_value(), alloc_string_list(heap, v)))
+        .collect::<Vec<_>>();
+    heap.alloc(AllocDict(pairs))
 }
