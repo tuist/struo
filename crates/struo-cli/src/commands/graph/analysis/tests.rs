@@ -78,6 +78,15 @@ async fn dependency_inventory_is_selected_root_scoped_and_survives_cache_hits() 
                     ("name", package.into()),
                     ("version", version.into()),
                     ("source_id", source.repeat(32)),
+                    (
+                        "license_declaration",
+                        match version {
+                            "2.0.0" => "MIT AND Apache-2.0".into(),
+                            "3.0.0" => "x".repeat(1025),
+                            _ => "MIT OR Apache-2.0".into(),
+                        },
+                    ),
+                    ("license_provenance", "manifest#license".into()),
                 ]
                 .into_iter()
                 .map(|(key, value)| (key.into(), AttrValue::String(value)))
@@ -126,6 +135,18 @@ async fn dependency_inventory_is_selected_root_scoped_and_survives_cache_hits() 
         let inventory = record.dependency_inventory.unwrap();
         assert!(inventory.complete);
         assert_eq!(inventory.dependencies.len(), 3);
+        for package in &inventory.dependencies {
+            let license = package.declared_license.as_ref().unwrap();
+            assert_eq!(
+                license.declaration,
+                if package.version == "2.0.0" {
+                    "MIT AND Apache-2.0"
+                } else {
+                    "MIT OR Apache-2.0"
+                }
+            );
+            assert_eq!(license.provenance, "manifest#license");
+        }
         assert!(inventory
             .dependencies
             .iter()
@@ -159,28 +180,39 @@ async fn dependency_inventory_is_selected_root_scoped_and_survives_cache_hits() 
         let inventory = record.dependency_inventory.unwrap();
         assert_eq!(inventory.dependencies.len(), 1);
         assert_eq!(inventory.dependencies[0].name, "unselected");
+        assert!(inventory.complete);
+        assert!(inventory.dependencies[0].declared_license.is_none());
     }
     assert_eq!(inventories[0], inventories[1]);
-    let mut malformed = graph;
-    let AttrValue::List(records) = malformed[3]
-        .attrs
-        .get_mut("_dependency_inventories")
-        .unwrap()
-    else {
-        unreachable!()
-    };
-    records.push(AttrValue::String("not a dependency record".into()));
-    let session = BuildSession::new_with_analyzer(
-        workspace.path(),
-        &cache,
-        malformed,
-        AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap(),
-        SandboxMode::default(),
-    );
-    let inventory = session.collect_dependencies("v2");
-    assert!(!inventory.complete);
-    assert_eq!(inventory.dependencies.len(), 1);
-    assert_eq!(inventory.dependencies[0].version, "2.0.0");
+    for malformed in [false, true] {
+        let mut targets = graph.clone();
+        let AttrValue::List(records) = targets[3].attrs.get_mut("_dependency_inventories").unwrap()
+        else {
+            unreachable!()
+        };
+        let AttrValue::Map(conflicting) = &mut records[1] else {
+            unreachable!()
+        };
+        conflicting.insert(
+            "license_declaration".into(),
+            AttrValue::String("BSD-2-Clause".into()),
+        );
+        if malformed {
+            records.push(AttrValue::String("not a dependency record".into()));
+        }
+        let session = BuildSession::new_with_analyzer(
+            workspace.path(),
+            &cache,
+            targets,
+            AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap(),
+            SandboxMode::default(),
+        );
+        let inventory = session.collect_dependencies("v2");
+        assert_eq!(inventory.complete, !malformed);
+        assert_eq!(inventory.dependencies.len(), 1);
+        assert_eq!(inventory.dependencies[0].version, "2.0.0");
+        assert!(inventory.dependencies[0].declared_license.is_none());
+    }
 }
 
 fn test_target(name: &str, deps: &[&str], script: impl Into<String>) -> GraphTarget {

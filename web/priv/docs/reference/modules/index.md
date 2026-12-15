@@ -36,6 +36,24 @@ not infer ecosystem mappings or interpret namespace/family names. For example,
 Cargo emits `crates.io` only for verified public crates.io packages; it reports
 private registry, Git and path dependencies without that coordinate.
 
+Resolvers can also set `license_declaration` and `license_provenance` together
+when metadata from the exact resolved source and version declares a license.
+Preserve the declaration verbatim, including SPDX `AND`, `OR`, `WITH` and
+parentheses. Do not turn an expression into an unordered list. Provenance is a
+metadata locator such as `Cargo.toml#package.license`, without source URLs or
+absolute paths. Both values require a non-whitespace character, at most 1,024
+UTF-8 bytes and no control characters. Invalid optional license metadata is
+omitted without discarding the dependency identity.
+
+Cargo reports resolved package declarations, including private sources. npm
+reports declarations from exact pinned lock entries, including private sources,
+with provenance `package-lock.json#packages.license`. Other resolvers currently
+leave them absent. A missing declaration is **Not reported**; a license-file
+path alone is not a declaration. No license-file matching or compliance gate
+runs. The Rust core transports declarations without interpreting the ecosystem
+or rewriting expressions. Providers receive this optional metadata only with
+the separately negotiated `dependency_inventory.declared_license.v1` feature.
+
 Built-in resolvers report these families:
 
 | Family | Selected dependency inventory | Public OSV mapping |
@@ -57,11 +75,13 @@ archives use their declared alias and an empty version. Legacy SwiftPM lowering
 without settled pins is outside this coverage. Unmapped packages must appear as
 unscanned, never as clean.
 
-All values must be strings of at most 1,024 UTF-8 bytes without control
+All identity values must be strings of at most 1,024 UTF-8 bytes without control
 characters, and a record can contain at most 16 fields. Invalid or conflicting
-records make the report incomplete. Struo walks the selected root's ordinary
-and named-role dependency edges, excluding definition/acquisition gates. Emit
-metadata on targets reachable by those edges, including deferred replacements.
+identity records make the report incomplete. Conflicting license declarations
+for one identity are omitted without changing dependency completeness. Struo
+walks the selected root's ordinary and named-role dependency edges, excluding
+definition/acquisition gates. Emit metadata on targets reachable by those edges,
+including deferred replacements.
 The client preserves it across graph reuse and whole-build receipts. Inventory
 metadata does not change action identity. Missing metadata does not imply that
 the selected build has no dependencies outside the reported resolver coverage.

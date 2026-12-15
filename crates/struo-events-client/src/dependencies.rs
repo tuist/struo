@@ -40,7 +40,7 @@ impl EventSession {
         let chunk_index = scope.chunks;
         scope.chunks = scope.chunks.saturating_add(1);
         scope.valid &= dependency.is_valid();
-        let chunk = DependencyInventoryChunk {
+        let mut chunk = DependencyInventoryChunk {
             scope_id: scope_id.to_owned(),
             chunk_index,
             dependencies: vec![ResolvedDependency {
@@ -54,10 +54,21 @@ impl EventSession {
                     name: osv.name.clone(),
                     version: osv.version.clone(),
                 }),
+                declared_license: dependency
+                    .declared_license
+                    .as_ref()
+                    .filter(|license| self.declared_license_enabled && license.is_valid())
+                    .map(|license| crate::proto::DeclaredLicense {
+                        declaration: license.declaration.clone(),
+                        provenance: license.provenance.clone(),
+                    }),
             }],
         };
         // One bounded record per chunk keeps publication incremental and lets
         // normal transport backpressure drain arbitrarily large inventories.
+        if chunk.encoded_len().saturating_add(64) > self.max_event_bytes() {
+            chunk.dependencies[0].declared_license = None;
+        }
         let fits = chunk.encoded_len().saturating_add(64) <= self.max_event_bytes();
         self.dependency_scopes.get_mut(scope_id).unwrap().valid &= fits;
         self.push_ordinary(Payload::DependencyInventoryChunk(chunk), epoch_ms, 0);

@@ -714,6 +714,10 @@ mod tests {
                 source_id: "cd".repeat(32),
                 revision: String::new(),
                 osv: None,
+                declared_license: Some(struo_core::DeclaredLicense {
+                    declaration: "MIT OR Apache-2.0".into(),
+                    provenance: "manifest#license".into(),
+                }),
             }],
             reservation: None,
         });
@@ -778,11 +782,20 @@ mod tests {
         assert!(inventory.complete);
         assert_eq!(inventory.dependencies[0].name, "library");
         assert_eq!(inventory.dependencies[0].version, "1.2.3");
+        assert_eq!(
+            inventory.dependencies[0]
+                .declared_license
+                .as_ref()
+                .unwrap()
+                .declaration,
+            "MIT OR Apache-2.0"
+        );
         let bus = struo_core::RunEventBus::new(8);
         let mut events = bus.subscribe();
         super::super::analysis::dependencies::report_record(&bus, &replayed).await;
         assert!(
-            matches!(events.recv().await.unwrap(), struo_core::RunEvent::DependencyResolved { dependency, .. } if dependency.version == "1.2.3")
+            matches!(events.recv().await.unwrap(), struo_core::RunEvent::DependencyResolved { dependency, .. }
+                if dependency.version == "1.2.3" && dependency.declared_license.as_ref().unwrap().declaration == "MIT OR Apache-2.0")
         );
         assert!(matches!(
             events.recv().await.unwrap(),

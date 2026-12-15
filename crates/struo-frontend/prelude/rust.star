@@ -4320,7 +4320,7 @@ def _cargo_dependency_inventory(ctx, package):
     })
     if public and _cargo_lock_is_hex(package.get("checksum") or "", [64]):
         record.update({"osv_ecosystem": "crates.io", "osv_name": package["name"], "osv_version": package["version"]})
-    return record
+    return _dependency_inventory_license(record, package.get("license"), "Cargo.toml#package.license")
 
 def _cargo_metadata_attrs(ctx, package, target, node, source_root, crate_root, aliases, host_source_root = ""):
     attrs = {

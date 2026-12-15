@@ -550,6 +550,7 @@ def _js_read_npm(ctx, text, registries, platform):
     if packages == None:
         _diagnostic_fail("javascript.lockfile_version", "lockfile", ctx["label"]["id"] + ": package-lock.json has no `packages` section; Struo reads lockfile versions 2 and 3 (npm 7 and later).", ["Regenerate the lockfile with npm 7 or later: `npm install --package-lock-only`"])
     entries = {}
+    licenses = {}
     for path, entry in packages.items():
         if "node_modules/" not in "/" + path:
             model["importers"][path] = {"deps": {}, "locked": _js_declared(_js_npm_normalize(entry), _JS_DEP_FIELDS + ["peerDependencies"])}
@@ -568,9 +569,13 @@ def _js_read_npm(ctx, text, registries, platform):
             model["unsupported"].append(path)
             continue
         key = _js_add_package(model, name, entry.get("version") or "", url, integrity)
+        license = _dependency_inventory_license({}, entry.get("license"), "package-lock.json#packages.license")
+        licenses[key] = license if key not in licenses or licenses[key] == license else {}
         model["nodes"][path] = {"package": key, "name": path.split("node_modules/")[-1], "deps": {}, "path": path, "optional": entry.get("optionalDependencies") or {}}
         model["positions"][path] = "node:" + path
         entries[path] = entry
+    for key, license in licenses.items():
+        model["packages"][key].update(license)
     for path, entry in entries.items():
         node = model["nodes"][path]
         for name in _js_declared(entry, _JS_PACKAGE_DEP_FIELDS):
@@ -1155,9 +1160,10 @@ def _js_dependency_inventory(ctx, package):
         for part in parts
     ])
     public = canonical_name and version == version.strip() and _js_semver_parse(version) != None and source == _js_tarball_url(_JS_DEFAULT_REGISTRY, name, version)
-    return _dependency_inventory_record(ctx, "javascript.v1", "npm", package["name"], package["version"],
+    record = _dependency_inventory_record(ctx, "javascript.v1", "npm", package["name"], package["version"],
         source = "https://registry.npmjs.org" if public else source,
         osv_ecosystem = "npm" if public and package["integrity"] else "")
+    return _dependency_inventory_license(record, package.get("license_declaration"), package.get("license_provenance"))
 
 def _javascript_dependencies_resolver(ctx):
     graph, _ = _js_resolve_dependencies(ctx)

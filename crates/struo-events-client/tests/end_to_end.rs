@@ -422,7 +422,14 @@ async fn capabilities_roundtrip() {
 #[allow(clippy::too_many_lines)]
 async fn dependency_inventory_obeys_frozen_provider_capabilities_and_byte_limits() {
     use struo_events_client::proto::{run_event::Payload, InventoryState};
-    for (enabled, oversized) in [(false, false), (true, false), (true, true)] {
+    for (enabled, licenses, oversized, long_license) in [
+        (false, false, false, false),
+        (false, true, false, false),
+        (true, false, false, false),
+        (true, true, false, false),
+        (true, true, true, false),
+        (true, true, false, true),
+    ] {
         let (channel, recorded) = start_server().await;
         {
             let mut server = recorded.lock().await;
@@ -431,12 +438,17 @@ async fn dependency_inventory_obeys_frozen_provider_capabilities_and_byte_limits
             } else {
                 vec![]
             };
+            if licenses {
+                server
+                    .supported_features
+                    .push(struo_core::DECLARED_LICENSE_FEATURE.into());
+            }
             server.max_event_bytes = Some(512);
         }
         let mut client = EventClient::authenticated(
             channel,
             TransportConfig {
-                run_id: format!("dependencies-{enabled}-{oversized}"),
+                run_id: format!("dependencies-{enabled}-{licenses}-{oversized}-{long_license}"),
                 batch_flush: std::time::Duration::from_millis(1),
                 ..Default::default()
             },
@@ -445,7 +457,14 @@ async fn dependency_inventory_obeys_frozen_provider_capabilities_and_byte_limits
         .unwrap();
         client.capabilities().await.unwrap();
         // A rolling server upgrade cannot change the decision after preflight.
-        recorded.lock().await.supported_features = vec!["unrelated-feature".into()];
+        recorded.lock().await.supported_features = if licenses {
+            vec![]
+        } else {
+            vec![
+                struo_core::DEPENDENCY_INVENTORY_FEATURE.into(),
+                struo_core::DECLARED_LICENSE_FEATURE.into(),
+            ]
+        };
         let bus = RunEventBus::new(16);
         let delivery = client.run_with_bus(bus.clone());
         bus.publish(RunEvent::RunStarted { at_epoch_ms: 1 });
@@ -466,6 +485,14 @@ async fn dependency_inventory_obeys_frozen_provider_capabilities_and_byte_limits
                     ecosystem: "example".into(),
                     name: "library".into(),
                     version: "2.3.4".into(),
+                }),
+                declared_license: Some(struo_core::DeclaredLicense {
+                    declaration: if long_license {
+                        "x".repeat(1000)
+                    } else {
+                        "MIT OR (Apache-2.0 AND BSD-2-Clause)".into()
+                    },
+                    provenance: "manifest#license".into(),
                 }),
             }),
         });
@@ -520,6 +547,14 @@ async fn dependency_inventory_obeys_frozen_provider_capabilities_and_byte_limits
                     chunks[0].dependencies[0].osv.as_ref().unwrap().version,
                     "2.3.4"
                 );
+                let license = &chunks[0].dependencies[0].declared_license;
+                if licenses && !long_license {
+                    let license = license.as_ref().unwrap();
+                    assert_eq!(license.declaration, "MIT OR (Apache-2.0 AND BSD-2-Clause)");
+                    assert_eq!(license.provenance, "manifest#license");
+                } else {
+                    assert!(license.is_none());
+                }
             }
         } else {
             assert!(chunks.is_empty());

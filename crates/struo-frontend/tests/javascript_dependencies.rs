@@ -727,6 +727,76 @@ fn fetch_targets_carry_the_lockfile_pin_and_source() {
 }
 
 #[test]
+fn npm_inventory_preserves_exact_declarations_for_private_and_versioned_packages() {
+    let workspace = workspace("npm");
+    let path = workspace.path().join("package-lock.json");
+    let mut lock: serde_json::Value =
+        serde_json::from_str(&fs::read_to_string(&path).unwrap()).unwrap();
+    for entry in lock["packages"].as_object_mut().unwrap().values_mut() {
+        if !entry["resolved"]
+            .as_str()
+            .is_some_and(|url| url.contains("/is-number-"))
+        {
+            continue;
+        }
+        match entry["version"].as_str().unwrap() {
+            "6.0.0" => {
+                entry["license"] = "MIT OR Apache-2.0".into();
+                entry["resolved"] = "https://private.example/is-number-6.0.0.tgz".into();
+            }
+            "3.0.0" => entry["license"] = "MIT AND (Apache-2.0 OR BSD-2-Clause)".into(),
+            _ => {
+                entry.as_object_mut().unwrap().remove("license");
+            }
+        }
+    }
+    fs::write(&path, lock.to_string()).unwrap();
+    let graph = load(&workspace);
+    for package in graph.iter().filter(|target| {
+        target.kind == "javascript_package" && string_attr(target, "package_name") == "is-number"
+    }) {
+        let AttrValue::Map(inventory) = &package.attrs["_dependency_inventory"] else {
+            panic!("missing inventory")
+        };
+        let expected = match string_attr(package, "version") {
+            "6.0.0" => Some("MIT OR Apache-2.0"),
+            "3.0.0" => Some("MIT AND (Apache-2.0 OR BSD-2-Clause)"),
+            _ => None,
+        };
+        assert_eq!(
+            inventory
+                .get("license_declaration")
+                .and_then(AttrValue::as_str),
+            expected
+        );
+        if expected.is_some() {
+            assert_eq!(
+                inventory["license_provenance"].as_str(),
+                Some("package-lock.json#packages.license")
+            );
+        }
+        if string_attr(package, "version") == "6.0.0" {
+            assert!(!inventory.contains_key("osv_ecosystem"));
+        }
+    }
+    lock["packages"]["node_modules/is-number"]["license"] = "BSD-2-Clause".into();
+    fs::write(path, lock.to_string()).unwrap();
+    let graph = load(&workspace);
+    let package = graph
+        .iter()
+        .find(|target| {
+            target.kind == "javascript_package"
+                && string_attr(target, "package_name") == "is-number"
+                && string_attr(target, "version") == "6.0.0"
+        })
+        .unwrap();
+    let AttrValue::Map(inventory) = &package.attrs["_dependency_inventory"] else {
+        panic!("missing inventory")
+    };
+    assert!(!inventory.contains_key("license_declaration"));
+}
+
+#[test]
 fn npm_inventory_does_not_map_mismatched_or_traversing_tarballs() {
     for url in [
         "https://registry.npmjs.org/is-number/-/is-number-5.0.0.tgz",

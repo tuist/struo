@@ -494,6 +494,7 @@ impl EventClient {
         .await
     }
 
+    #[allow(clippy::too_many_lines)]
     async fn drive(
         mut self,
         mut bus_rx: broadcast::Receiver<CoreEvent>,
@@ -515,6 +516,11 @@ impl EventClient {
             session.dependency_inventory_enabled = capabilities
                 .supported_features
                 .contains(&DEPENDENCY_INVENTORY_FEATURE.into());
+            session.declared_license_enabled = session.dependency_inventory_enabled
+                && capabilities
+                    .supported_features
+                    .iter()
+                    .any(|feature| feature == struo_core::DECLARED_LICENSE_FEATURE);
             let mut backoff = policy.initial_backoff;
             for attempt in 0..policy.max_attempts.max(1) {
                 if attempt > 0 {

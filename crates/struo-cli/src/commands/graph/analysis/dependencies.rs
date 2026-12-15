@@ -1,6 +1,8 @@
 use std::collections::{BTreeMap, HashSet};
 
-use struo_core::{DependencyInventory, OsvCoordinate, ResolvedDependency, RunEvent};
+use struo_core::{
+    DeclaredLicense, DependencyInventory, OsvCoordinate, ResolvedDependency, RunEvent,
+};
 use struo_frontend::AttrValue;
 
 use super::BuildSession;
@@ -24,7 +26,8 @@ impl BuildSession {
         let resolved = self.resolved_targets.lock().expect("resolved graph lock");
         let mut stack = vec![root];
         let mut seen = HashSet::from([root]);
-        let mut packages = BTreeMap::new();
+        let mut packages: BTreeMap<_, (Option<OsvCoordinate>, Option<DeclaredLicense>)> =
+            BTreeMap::new();
         let mut used = 128_u64;
         inventory.complete = true;
         while let Some(id) = stack.pop() {
@@ -77,10 +80,11 @@ impl BuildSession {
                     continue;
                 };
                 if fields.len() > 16
-                    || fields.values().any(|value| {
-                        value.as_str().is_none_or(|text| {
-                            text.len() > 1024 || text.chars().any(char::is_control)
-                        })
+                    || fields.iter().any(|(key, value)| {
+                        !matches!(key.as_str(), "license_declaration" | "license_provenance")
+                            && value.as_str().is_none_or(|text| {
+                                text.len() > 1024 || text.chars().any(char::is_control)
+                            })
                     })
                 {
                     inventory.complete = false;
@@ -127,16 +131,26 @@ impl BuildSession {
                     source_id: get("source_id").to_owned(),
                     revision: get("revision").to_owned(),
                     osv,
+                    declared_license: (get("license_declaration").len() <= 1024
+                        && get("license_provenance").len() <= 1024)
+                        .then(|| DeclaredLicense {
+                            declaration: get("license_declaration").to_owned(),
+                            provenance: get("license_provenance").to_owned(),
+                        })
+                        .filter(DeclaredLicense::is_valid),
                 };
                 if !package.is_valid() {
                     inventory.complete = false;
                     continue;
                 }
                 let bytes = package.accounted_bytes() as u64;
-                let osv = package.osv.take();
+                let metadata = (package.osv.take(), package.declared_license.take());
                 match packages.entry(package) {
-                    std::collections::btree_map::Entry::Occupied(entry) => {
-                        inventory.complete &= entry.get() == &osv;
+                    std::collections::btree_map::Entry::Occupied(mut entry) => {
+                        inventory.complete &= entry.get().0 == metadata.0;
+                        if entry.get().1 != metadata.1 {
+                            entry.get_mut().1 = None;
+                        }
                     }
                     std::collections::btree_map::Entry::Vacant(entry) => {
                         used += bytes;
@@ -144,7 +158,7 @@ impl BuildSession {
                             inventory.complete = false;
                             break;
                         }
-                        entry.insert(osv);
+                        entry.insert(metadata);
                     }
                 }
             }
@@ -152,8 +166,9 @@ impl BuildSession {
         inventory.complete &= !inventory.coverage.is_empty();
         inventory.dependencies = packages
             .into_iter()
-            .map(|(mut package, osv)| {
+            .map(|(mut package, (osv, license))| {
                 package.osv = osv;
+                package.declared_license = license;
                 package
             })
             .collect();

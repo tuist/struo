@@ -44,6 +44,7 @@ impl Default for SessionLimits {
 }
 
 /// Client-side session for one run.
+#[allow(clippy::struct_excessive_bools)] // Independent negotiated features and delivery flags.
 pub struct EventSession {
     run_id: String,
     next_seq: u64,
@@ -63,6 +64,7 @@ pub struct EventSession {
     log_offsets: HashMap<(Option<crate::proto::LogScope>, i32), i64>,
     source_files: crate::SourceFileSnapshot,
     pub(crate) dependency_inventory_enabled: bool,
+    pub(crate) declared_license_enabled: bool,
     pub(crate) dependency_scopes: HashMap<String, crate::dependencies::InventoryScope>,
 }
 
@@ -108,6 +110,7 @@ impl EventSession {
             log_offsets: HashMap::new(),
             source_files: crate::SourceFileSnapshot::default(),
             dependency_inventory_enabled: false,
+            declared_license_enabled: false,
             dependency_scopes: HashMap::new(),
         }
     }

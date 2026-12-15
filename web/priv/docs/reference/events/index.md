@@ -47,7 +47,7 @@ Every call carries the bearer token in the `authorization` metadata. Clients als
 | `finalization_grace_ms` | `uint32` | 9 |  |
 | `dedup_retention_seconds` | `uint32` | 10 |  |
 | `safe_literal_allowlist_version` | `string` | 11 |  |
-| `supported_features` | `repeated string` | 13 | Optional extensions the server can ingest AND project. Clients must not send dependency inventories unless this contains dependency_inventory.v1. |
+| `supported_features` | `repeated string` | 13 | Optional extensions the server can ingest AND project. Clients must not send dependency inventories unless this contains dependency_inventory.v1. Declared licenses also require dependency_inventory.declared_license.v1. |
 
 ## message `ArgvHashKey`
 
@@ -205,6 +205,16 @@ One inventory per selected root/capability scope. Replays use normal run/seq ide
 | `source_id` | `bytes` | 4 | SHA-256 of the resolver's versioned credential-free canonical source. |
 | `revision` | `string` | 5 |  |
 | `osv` | `OsvCoordinate` | 6 | Absent for sources without a verified public advisory lookup mapping. |
+| `declared_license` | `DeclaredLicense` | 7 | Send only with dependency_inventory.declared_license.v1 capability. |
+
+## message `DeclaredLicense`
+
+Optional declaration from the exact resolved package's metadata. Absence is "Not reported", never permission, a license-file match or a compliance result. Both fields require a non-whitespace character, at most 1024 UTF-8 bytes, and no Unicode control characters (general category Cc).
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `declaration` | `string` | 1 | Verbatim, including SPDX AND/OR/WITH and parentheses. No normalization. |
+| `provenance` | `string` | 2 | Resolver-owned metadata locator, without source URLs or absolute paths. |
 
 ## message `OsvCoordinate`
 

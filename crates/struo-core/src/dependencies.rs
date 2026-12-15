@@ -13,6 +13,24 @@ pub struct OsvCoordinate {
     pub version: String,
 }
 
+/// Verbatim package declaration, not a license inferred from source files.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
+#[serde(deny_unknown_fields)]
+pub struct DeclaredLicense {
+    pub declaration: String,
+    /// Resolver-owned metadata locator, without source URLs or absolute paths.
+    pub provenance: String,
+}
+
+impl DeclaredLicense {
+    #[must_use]
+    pub fn is_valid(&self) -> bool {
+        [&self.declaration, &self.provenance].iter().all(|field| {
+            !field.trim().is_empty() && field.len() <= 1024 && !field.chars().any(char::is_control)
+        })
+    }
+}
+
 /// One selected package. Source identities are fingerprints, never locators.
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord)]
 #[serde(deny_unknown_fields)]
@@ -25,6 +43,8 @@ pub struct ResolvedDependency {
     #[serde(default)]
     pub revision: String,
     pub osv: Option<OsvCoordinate>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub declared_license: Option<DeclaredLicense>,
 }
 
 impl ResolvedDependency {
@@ -38,6 +58,9 @@ impl ResolvedDependency {
             + self.revision.len()
             + self.osv.as_ref().map_or(0, |osv| {
                 osv.ecosystem.len() + osv.name.len() + osv.version.len()
+            })
+            + self.declared_license.as_ref().map_or(0, |license| {
+                license.declaration.len() + license.provenance.len()
             })
     }
 
@@ -89,3 +112,54 @@ pub struct DependencyInventory {
 
 /// Optional event-service capability. An absent advertisement disables reporting.
 pub const DEPENDENCY_INVENTORY_FEATURE: &str = "dependency_inventory.v1";
+
+/// Optional inventory metadata, negotiated independently of base inventories.
+pub const DECLARED_LICENSE_FEATURE: &str = "dependency_inventory.declared_license.v1";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn declarations_preserve_expressions_and_validate_utf8_byte_limits() {
+        let expression = " MIT OR (Apache-2.0 AND GPL-2.0-only WITH Classpath-exception-2.0) ";
+        let license = DeclaredLicense {
+            declaration: expression.into(),
+            provenance: "manifest#license".into(),
+        };
+        let encoded = serde_json::to_vec(&license).unwrap();
+        let decoded: DeclaredLicense = serde_json::from_slice(&encoded).unwrap();
+        assert!(decoded.is_valid());
+        assert_eq!(decoded.declaration, expression);
+        for (value, valid) in [
+            ("é".repeat(512), true),
+            ("é".repeat(513), false),
+            (String::new(), false),
+            (" \u{2003}".into(), false),
+            ("MIT\nOR Apache-2.0".into(), false),
+            ("MIT\u{0085}".into(), false),
+        ] {
+            assert_eq!(
+                DeclaredLicense {
+                    declaration: value.clone(),
+                    ..license.clone()
+                }
+                .is_valid(),
+                valid
+            );
+            assert_eq!(
+                DeclaredLicense {
+                    provenance: value,
+                    ..license.clone()
+                }
+                .is_valid(),
+                valid
+            );
+        }
+        let legacy: ResolvedDependency = serde_json::from_value(serde_json::json!({
+            "namespace": "fixture", "name": "library", "version": "1", "source_id": "ab".repeat(32)
+        }))
+        .unwrap();
+        assert!(legacy.declared_license.is_none());
+    }
+}

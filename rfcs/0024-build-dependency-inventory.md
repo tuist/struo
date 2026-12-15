@@ -63,6 +63,7 @@ not add fields to action identity or action execution fingerprints.
 | `source_id` | Exactly 32 bytes: SHA-256 of the resolver's versioned, credential-free canonical source identity. |
 | `revision` | Exact resolved revision when available; otherwise empty. |
 | `osv` | Optional `OsvCoordinate` with nonempty `ecosystem`, `name`, `version`. |
+| `declared_license` | Optional `DeclaredLicense`, field 7, negotiated separately as described below. |
 
 The native key is `(namespace, name, version, source_id, revision)`. The client
 deduplicates identical keys, including host/target twins, while preserving
@@ -92,6 +93,44 @@ the [OSV query API](https://google.github.io/osv.dev/post-v1-query/) request:
 The initial contract supports package/version lookups. It does not instruct
 servers to guess a public coordinate from a native package name, or to treat an
 unmapped package as free of vulnerabilities.
+
+## Declared licenses are optional reporting metadata
+
+Servers advertise `dependency_inventory.declared_license.v1` alongside the base
+inventory feature to accept `ResolvedDependency.declared_license` (field 7).
+The client freezes both decisions for the run, including reconnects. Without
+both advertisements it omits field 7, preserving compatibility with providers
+that reject unknown fields. Providers must deploy compatible ingestion and
+projection to every replica before advertising the extension.
+
+`DeclaredLicense` contains `declaration` (string, field 1) and `provenance`
+(string, field 2). Each must contain a non-whitespace character, be at most
+1,024 UTF-8 bytes, and contain no Unicode control characters. The declaration
+is the exact resolved package metadata string. Preserve its whitespace,
+SPDX `AND`, `OR`, `WITH`, and parentheses; do not split it into an unordered
+license list, normalize it, or claim it is a validated SPDX expression.
+Provenance is a resolver-owned metadata locator without source URLs or absolute
+paths. The containing native identity binds it to the selected source and version.
+
+Cargo reports the resolved `package.license` value from package metadata,
+including inherited declarations and private registry, Git and path packages.
+Its provenance is `Cargo.toml#package.license`. npm reports a string declaration
+from the exact pinned package entry with provenance
+`package-lock.json#packages.license`, including private sources. It does not
+borrow declarations across versions or sources, or choose one when identical
+package pins have conflicting lockfile declarations. Other resolvers currently
+leave the field absent. No separate registry lookup or license-file detection
+is performed. A license-file path alone is not a declared license expression.
+
+Missing, blank, malformed, conflicting or unavailable declarations mean
+**Not reported**, not unlicensed, permissively licensed or compliant. Invalid
+optional metadata does not discard the dependency identity. The transport omits
+the license if it cannot fit the negotiated event limit without truncation.
+License metadata stays outside native identity, OSV inputs and action identity,
+and survives receipt replay. Conflicting declarations for one native identity
+are suppressed without changing dependency completeness. Reporting never gates
+a build; any future license-file evidence or policy enforcement needs a separate
+contract.
 
 ## Complete refers to stated resolver coverage
 

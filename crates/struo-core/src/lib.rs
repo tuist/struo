@@ -17,7 +17,8 @@ mod archive;
 mod contract;
 mod dependencies;
 pub use dependencies::{
-    DependencyInventory, OsvCoordinate, ResolvedDependency, DEPENDENCY_INVENTORY_FEATURE,
+    DeclaredLicense, DependencyInventory, OsvCoordinate, ResolvedDependency,
+    DECLARED_LICENSE_FEATURE, DEPENDENCY_INVENTORY_FEATURE,
 };
 mod digest_writer;
 mod directory_blob;

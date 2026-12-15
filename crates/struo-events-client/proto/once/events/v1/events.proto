@@ -32,6 +32,7 @@ message ServerCapabilities {
   reserved "live_url_template";
   // Optional extensions the server can ingest AND project. Clients must not
   // send dependency inventories unless this contains dependency_inventory.v1.
+  // Declared licenses also require dependency_inventory.declared_license.v1.
   repeated string supported_features = 13;
 }
 
@@ -182,6 +183,19 @@ message ResolvedDependency {
   string revision = 5;
   // Absent for sources without a verified public advisory lookup mapping.
   OsvCoordinate osv = 6;
+  // Send only with dependency_inventory.declared_license.v1 capability.
+  DeclaredLicense declared_license = 7;
+}
+
+// Optional declaration from the exact resolved package's metadata. Absence is
+// "Not reported", never permission, a license-file match or a compliance result.
+// Both fields require a non-whitespace character, at most 1024 UTF-8 bytes,
+// and no Unicode control characters (general category Cc).
+message DeclaredLicense {
+  // Verbatim, including SPDX AND/OR/WITH and parentheses. No normalization.
+  string declaration = 1;
+  // Resolver-owned metadata locator, without source URLs or absolute paths.
+  string provenance = 2;
 }
 
 message OsvCoordinate {

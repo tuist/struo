@@ -55,6 +55,8 @@ def resolve(source, manifest, resolver = "cargo", configuration = ""):
     ctx = {"label": {"package": "", "name": resolver, "id": resolver}, "attrs": {}, "files": {".cargo/config.toml": configuration}}
     package = {"id": "dependency", "name": "same", "version": "1.2.3", "source": source,
         "checksum": "a" * 64, "manifest_path": manifest,
+        "license": None if manifest == "/local/two/Cargo.toml" else "MIT AND Apache-2.0" if source and "private.example" in source else "MIT OR Apache-2.0",
+        "license_file": "LICENSE",
         "targets": [{"name": "same", "kind": ["lib"], "crate_types": ["lib"], "src_path": manifest.removesuffix("Cargo.toml") + "src/lib.rs", "edition": "2021"}]}
     metadata = {"workspace_members": ["root"], "packages": [package], "resolve": {"nodes": [{"id": "dependency", "features": [], "deps": []}]}}
     return _cargo_metadata_resolution(ctx, metadata, None, True)["specs"][0]["attrs"]["_dependency_inventory"]
@@ -83,6 +85,14 @@ result = json_encode(records)
     let records: Vec<serde_json::Value> = serde_json::from_str(&records).unwrap();
     assert_eq!(records[0]["source_id"], records[1]["source_id"]);
     assert_eq!(records[0]["osv_ecosystem"], "crates.io");
+    assert_eq!(records[0]["license_declaration"], "MIT OR Apache-2.0");
+    assert_eq!(records[2]["license_declaration"], "MIT AND Apache-2.0");
+    assert_eq!(records[5]["license_declaration"], "MIT OR Apache-2.0");
+    assert_eq!(
+        records[5]["license_provenance"],
+        "Cargo.toml#package.license"
+    );
+    assert!(records[6].get("license_declaration").is_none());
     assert_eq!(records[2]["source_id"], records[3]["source_id"]);
     assert_ne!(records[0]["source_id"], records[2]["source_id"]);
     assert_eq!(records[4]["revision"], "b".repeat(40));

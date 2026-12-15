@@ -773,6 +773,11 @@ def _dependency_inventory_record(ctx, family, namespace = "", name = "", version
             record.update({"osv_ecosystem": osv_ecosystem, "osv_name": name, "osv_version": version})
     return record
 
+def _dependency_inventory_license(record, declaration, provenance):
+    if type(declaration) == "string" and declaration.strip():
+        record.update({"license_declaration": declaration, "license_provenance": provenance})
+    return record
+
 def _json_encode(value):
     return json_encode(value)
 
