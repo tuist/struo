@@ -237,6 +237,10 @@ pub(crate) fn expand_workspace_targets(
     Ok(expanded)
 }
 
+#[allow(
+    clippy::too_many_lines,
+    reason = "keep the ordered resolver expansion and its shared state in one pass"
+)]
 fn expand_resolver_targets<F>(
     root: &Path,
     mut targets: Vec<Target>,

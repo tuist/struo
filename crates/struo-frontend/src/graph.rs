@@ -195,6 +195,10 @@ impl Diagnostic {
 
 /// Target kind metadata used for schema queries and graph target enrichment.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag describes an independent target-kind capability"
+)]
 pub struct TargetKindSchema {
     /// Target kind matched by `target.kind`.
     pub kind: String,

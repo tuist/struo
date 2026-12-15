@@ -4,6 +4,10 @@ use serde_json::json;
 use tempfile::TempDir;
 
 #[test]
+#[allow(
+    clippy::too_many_lines,
+    reason = "keep installed-package fixtures and selected-inventory assertions together"
+)]
 fn installed_dependency_inventory_uses_selected_manifests_not_lockfile_versions() {
     for (kind, attrs) in [
         (

@@ -12,6 +12,10 @@ use super::PreludeExports;
 // Public schema JSON deliberately omits resolvers and example locations.
 #[derive(Serialize, Deserialize)]
 #[serde(remote = "TargetKindSchema")]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "the cache mirrors the independent target-kind capability flags"
+)]
 struct Schema {
     kind: String,
     docs: String,
