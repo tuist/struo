@@ -159,9 +159,11 @@ def _version_manager_tool(name, path):
 def _native_project_generated_dirs():
     return ["_build", "deps", "target", "third_party", "vendor"]
 
-def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], capabilities = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False):
+def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], capabilities = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False):
     if type(accepts_ready_dependencies) != "bool":
         fail("accepts_ready_dependencies must be a bool")
+    if type(resolver_metadata_only) != "bool":
+        fail("resolver_metadata_only must be a bool")
     return {
         "_struo_target_kind": True,
         "kind": kind,
@@ -175,10 +177,11 @@ def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], c
         "source_references": source_references,
         "impl": impl,
         "resolver": resolver,
+        "resolver_metadata_only": resolver_metadata_only,
         "accepts_ready_dependencies": accepts_ready_dependencies,
     }
 
-def rule(kind = None, docs = "", attrs = [], deps = [], providers = [], capabilities = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False):
+def rule(kind = None, docs = "", attrs = [], deps = [], providers = [], capabilities = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False):
     return target_kind(
         kind = kind,
         docs = docs,
@@ -189,6 +192,7 @@ def rule(kind = None, docs = "", attrs = [], deps = [], providers = [], capabili
         examples = examples,
         impl = impl,
         resolver = resolver,
+        resolver_metadata_only = resolver_metadata_only,
         tools = tools,
         source_references = source_references,
         accepts_ready_dependencies = accepts_ready_dependencies,
@@ -758,11 +762,13 @@ def _dependency_inventory_url(source):
         return scheme + separator + authority.split("@")[-1] + slash + path
     return source
 
-def _dependency_inventory_record(ctx, family, namespace = "", name = "", version = "", source = "", revision = "", osv_ecosystem = ""):
+def _dependency_inventory_record(ctx, family, namespace = "", name = "", version = "", source = "", revision = "", osv_ecosystem = "", complete = True):
     record = {
         "resolver_id": content_sha256(family + "\n" + ctx["label"]["id"]),
         "resolver_family": family,
     }
+    if not complete:
+        record["complete"] = "false"
     if name:
         record.update({
             "namespace": namespace, "name": name, "version": version,
@@ -772,6 +778,9 @@ def _dependency_inventory_record(ctx, family, namespace = "", name = "", version
         if osv_ecosystem and version:
             record.update({"osv_ecosystem": osv_ecosystem, "osv_name": name, "osv_version": version})
     return record
+
+def _dependency_inventory_partial(ctx, family):
+    return {"attrs": {"_dependency_inventory": _dependency_inventory_record(ctx, family, complete = False)}}
 
 def _dependency_inventory_license(record, declaration, provenance):
     if type(declaration) == "string" and declaration.strip():

@@ -70,7 +70,7 @@ pub(super) fn observed_which(name: &str, caller: &str) -> Result<Option<String>>
     Ok(resolved)
 }
 
-pub(super) fn read_host_dir_names(path: &str) -> (Vec<String>, bool) {
+pub(super) fn read_host_dir_names(path: &str, max_entries: Option<usize>) -> (Vec<String>, bool) {
     use std::io::ErrorKind;
     let mut names = Vec::new();
     let entries = match std::fs::read_dir(path) {
@@ -83,7 +83,11 @@ pub(super) fn read_host_dir_names(path: &str) -> (Vec<String>, bool) {
         }
     };
     let mut complete = true;
-    for entry in entries {
+    for (index, entry) in entries.enumerate() {
+        if max_entries.is_some_and(|limit| index >= limit) {
+            complete = false;
+            break;
+        }
         match entry {
             Ok(entry) => names.push(entry.file_name().to_string_lossy().into_owned()),
             Err(_) => complete = false,
@@ -580,8 +584,9 @@ pub fn receipt_observation_holds(observation: &Observation) -> bool {
             path,
             names,
             excluded,
+            max_entries,
         } => {
-            let (mut actual, complete) = read_host_dir_names(path);
+            let (mut actual, complete) = read_host_dir_names(path, *max_entries);
             actual.retain(|name| !excluded.contains(name));
             complete && &actual == names
         }
@@ -681,7 +686,7 @@ pub(super) fn observation_holds(
             }
         }
         Observation::FileText { path, sha256 } => {
-            read_bounded_host_file(path).is_ok_and(|bytes| &sha256_hex(&bytes) == sha256)
+            read_bounded_host_file(path, None).is_ok_and(|bytes| &sha256_hex(&bytes) == sha256)
         }
         Observation::FileContains {
             path,
@@ -735,7 +740,7 @@ pub(super) fn observation_holds(
 
 fn file_contains(path: &str, needle: &str) -> bool {
     needle.is_empty()
-        || read_bounded_host_file(path).is_ok_and(|content| {
+        || read_bounded_host_file(path, None).is_ok_and(|content| {
             content
                 .windows(needle.len())
                 .any(|window| window == needle.as_bytes())

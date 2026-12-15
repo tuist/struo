@@ -843,7 +843,7 @@ async fn dispatch_test(
         None => {
             let resolver_kinds = struo_frontend::target_kind_schemas_for_workspace(workspace)?
                 .into_iter()
-                .filter(struo_frontend::TargetKindSchema::has_resolver)
+                .filter(struo_frontend::TargetKindSchema::expands_graph)
                 .map(|schema| schema.kind)
                 .collect();
             let plan =
@@ -1544,7 +1544,7 @@ fn without_targets_built_by_selected_resolvers(
     };
     let resolver_kinds = schemas
         .into_iter()
-        .filter(struo_frontend::TargetKindSchema::has_resolver)
+        .filter(struo_frontend::TargetKindSchema::expands_graph)
         .map(|schema| schema.kind)
         .collect::<std::collections::BTreeSet<_>>();
     let selected = targets
@@ -1663,13 +1663,13 @@ fn select_workspace_owned(
     let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)?;
     let resolver_kinds = schemas
         .iter()
-        .filter(|schema| schema.has_resolver())
+        .filter(|schema| schema.expands_graph())
         .map(|schema| schema.kind.clone())
         .collect::<std::collections::BTreeSet<_>>();
     let capable_resolver_kinds = schemas
         .iter()
         .filter(|schema| {
-            schema.has_resolver()
+            schema.expands_graph()
                 && schema
                     .capabilities
                     .iter()

@@ -99,7 +99,7 @@ pub fn load_workspace_with_native_seeds(
         crate::graph::target_kind_schemas_for_workspace_recorded(root, loading)?;
     let resolver_kinds = target_kind_schemas
         .iter()
-        .filter(|schema| schema.has_resolver)
+        .filter(|schema| schema.expands_graph())
         .map(|schema| schema.kind.clone())
         .collect::<BTreeSet<_>>();
     let native_project_schemas =

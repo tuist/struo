@@ -684,7 +684,9 @@ _DOCKERFILE_REFERENCES = [
 
 dockerfile_image = target_kind(
     docs = "Builds a Dockerfile, by default as independently declared image snapshot actions, and exports a Docker or Open Container Initiative archive.",
-    attrs = [
+    resolver = lambda ctx: _dependency_inventory_partial(ctx, "dockerfile.v1"),
+    resolver_metadata_only = True,
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("execution_mode", "string", default = "\"auto\"", docs = "auto translates Dockerfile instructions into independently declared snapshot actions and falls back to a single whole-file build when the Dockerfile uses extended syntax or a whole-file-only option; the metadata provider reports the reason. instructions requires translatable syntax. buildkit always runs one whole-file build.", configurable = False, allowed_values = ["auto", "instructions", "buildkit"]),
         attr("dockerfile", "string", default = "\"Dockerfile\"", docs = "Dockerfile path relative to the target package. A discovered target uses the Dockerfile that discovery found.", configurable = False),
         attr("resolver_inputs", "list<string>", default = "[]", docs = "Dockerfile marker supplied by native project discovery. Explicit targets should use srcs to control the build context.", configurable = False),

@@ -594,6 +594,12 @@ impl AnalysisEngine {
             .is_some_and(TargetKindSchema::has_resolver)
     }
 
+    #[must_use]
+    pub fn target_kind_expands_graph(&self, kind: &str) -> bool {
+        self.target_kind_schema(kind)
+            .is_some_and(TargetKindSchema::expands_graph)
+    }
+
     pub fn load_graph_workspace(&self, root: &Path) -> Result<Vec<GraphTarget>> {
         super::with_analysis_resources_blocking(Arc::clone(&self.host_cache.resources), || {
             crate::graph::load_graph_workspace_with_compiled_schemas(

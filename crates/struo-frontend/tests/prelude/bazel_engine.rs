@@ -1,6 +1,144 @@
 use super::*;
 use serde_json::json;
 
+#[test]
+fn bazel_inventory_excludes_unselected_repositories_and_retains_native_identities() {
+    let result = eval_prelude_json(r#"
+ctx = {"label": {"id": "workspace/bazel"}}
+catalog = {
+    "selected": {"kind": "bcr", "name": "real-name", "version": "1.8.3"},
+    "unused": {"kind": "bcr", "name": "unused", "version": "9.0.0"},
+    "crate": {"kind": "cargo_crate", "name": "itoa", "version": "1.0.15", "source": "registry+https://github.com/rust-lang/crates.io-index", "checksum": "pin"},
+    "archive": {"kind": "http_archive", "attrs": {"urls": ["https://user:credential@example.test/source?token=secret"], "sha256": "abc"}},
+    "custom": {"kind": "starlark_repo_rule", "attrs": {"url": {"secret": True}, "urls": 7, "remote": ["mirror-a", "mirror-b"], "commit": False}},
+}
+repositories = _bazel_engine_inventory(ctx, catalog, {})
+actions = [{"inputs": ["external/selected/include.h", "bazel-out/k8/bin/external/crate/lib.rlib", "external/archive/source.h", "external/custom/data"], "outputs": ["bazel-out/k8/bin/pkg/external/unused/app"]}]
+result = _json_encode(_bazel_dependency_inventories(ctx, actions, repositories))
+"#).unwrap();
+    let records = result.as_array().unwrap();
+    assert_eq!(records.len(), 5);
+    assert!(!records.iter().any(|record| record["name"] == "unused"));
+    let selected = records
+        .iter()
+        .find(|record| record["name"] == "real-name")
+        .unwrap();
+    assert_eq!(selected["version"], "1.8.3");
+    assert_eq!(selected["namespace"], "bazel");
+    assert!(selected.get("osv_ecosystem").is_none());
+    let cargo = records
+        .iter()
+        .find(|record| record["name"] == "itoa")
+        .unwrap();
+    assert_eq!(cargo["osv_ecosystem"], "crates.io");
+    assert_eq!(cargo["osv_version"], "1.0.15");
+    let archive = records
+        .iter()
+        .find(|record| record["name"] == "archive")
+        .unwrap();
+    assert_eq!(archive["version"], "");
+    assert_eq!(archive["complete"], "false");
+    let custom = records
+        .iter()
+        .find(|record| record["name"] == "custom")
+        .unwrap();
+    assert_eq!(custom["version"], "");
+    assert_eq!(custom["complete"], "false");
+    assert!(custom.get("osv_ecosystem").is_none());
+    assert_eq!(custom["revision"], "");
+    for secret in ["credential", "secret", "example.test"] {
+        assert!(!result.to_string().contains(secret));
+    }
+}
+
+#[test]
+fn bazel_workspace_inventory_follows_local_repository_action_inputs() {
+    let workspace = TempDir::new().unwrap();
+    for (path, contents) in [
+        ("MODULE.bazel", "module(name='app')\nbazel_dep(name='selected', version='1.2.0')\nlocal_path_override(module_name='selected', path='vendor/selected')\nbazel_dep(name='unused', version='4.0.0')\nlocal_path_override(module_name='unused', path='vendor/unused')\ncrate = use_extension('//:extensions.bzl', 'crate')\ncrate.from_cargo(name='crates', cargo_toml='//:Cargo.toml', cargo_lock='//:Cargo.lock')\nuse_repo(crate, 'crates')\n"),
+        ("Cargo.toml", "[package]\nname = 'app'\nversion = '0.1.0'\n"),
+        ("Cargo.lock", "version = 4\n[[package]]\nname = 'app'\nversion = '0.1.0'\n"),
+        ("BUILD.bazel", "genrule(name='app', srcs=['@selected//:input.txt'], outs=['app.txt'], cmd='cat $< > $@')\n"),
+        ("vendor/selected/BUILD.bazel", "exports_files(['input.txt'])\n"),
+        ("vendor/selected/input.txt", "selected"),
+        ("vendor/unused/BUILD.bazel", "exports_files(['unused.txt'])\n"),
+        ("vendor/unused/unused.txt", "unused"),
+    ] {
+        let path = workspace.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+    }
+    let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+    let diagnostics = struo_frontend::validate_workspace_graph(workspace.path(), &graph).unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let target = graph
+        .iter()
+        .find(|target| {
+            target
+                .attrs
+                .get("bazel_label")
+                .and_then(struo_frontend::AttrValue::as_str)
+                == Some("//:app")
+        })
+        .unwrap();
+    let inventory = serde_json::to_value(&target.attrs["_dependency_inventories"]).unwrap();
+    let records = inventory.as_array().unwrap();
+    assert!(records.iter().any(|record| record["name"] == "selected"
+        && record["version"] == ""
+        && record["complete"] == "false"));
+    assert!(!records.iter().any(|record| record["name"] == "unused"));
+}
+
+#[test]
+fn bazel_source_only_targets_report_external_dependencies_without_actions() {
+    let workspace = TempDir::new().unwrap();
+    for (path, contents) in [
+        ("MODULE.bazel", "module(name='app')\nbazel_dep(name='headers', version='1.2.0')\nlocal_path_override(module_name='headers', path='vendor/headers')\n"),
+        ("BUILD.bazel", "filegroup(name='headers', srcs=['@headers//:header.h'])\n"),
+        ("vendor/headers/BUILD.bazel", "exports_files(['header.h'])\n"),
+        ("vendor/headers/header.h", ""),
+    ] {
+        let path = workspace.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+    }
+    let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+    let target = graph
+        .iter()
+        .find(|target| {
+            target
+                .attrs
+                .get("bazel_label")
+                .and_then(struo_frontend::AttrValue::as_str)
+                == Some("//:headers")
+        })
+        .unwrap();
+    let records = serde_json::to_value(&target.attrs["_dependency_inventories"]).unwrap();
+    assert!(records
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|record| record["name"] == "headers"
+            && record["version"] == ""
+            && record["complete"] == "false"));
+
+    let result = eval_prelude_json(r#"
+def _bazel_native_record(ctx, target):
+    return ({"files": {"stdout.txt": "{\"artifacts\": [], \"actions\": []}", "configured-outputs.json": "{\"//:headers\": [\"external/headers/header.h\"]}"}}, {"exit_code": 0})
+def _bazel_graph_file(ctx, target, name):
+    return "{}"
+ctx = {"label": {"id": "bazel"}}
+record = _dependency_inventory_record(ctx, "bazel.v1", "bazel", "headers", "1.2.0")
+ctx["args"] = {"analysis": "analysis", "rule": {"label": "//:headers", "kind": "filegroup"}, "target": "headers", "attrs": {}, "inventory_repositories": {"headers": record}}
+result = _json_encode(bazel_workspace_actions_ready(ctx)["targets"][0]["attrs"]["_dependency_inventories"])
+"#).unwrap();
+    assert!(result
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|record| record["name"] == "headers" && record["version"] == "1.2.0"));
+}
+
 fn eval_prelude_json(body: &str) -> std::result::Result<serde_json::Value, String> {
     eval_prelude_source_to_repr(format!("{}\n{body}", all_prelude_source()))
         .map(|text| serde_json::from_str(&text).unwrap())

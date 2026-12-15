@@ -1,3 +1,22 @@
+def _bazel_dependency_inventories(ctx, actions, repositories, outputs = []):
+    selected = {}
+    for action in actions + [{"inputs": outputs}]:
+        owner = action.get("owner") or ""
+        if owner.startswith("@@") and not owner.startswith("@@//"):
+            selected[owner[2:].partition("//")[0]] = True
+        for path in action["inputs"] + action.get("outputs", []):
+            if path.startswith("external/"):
+                selected[path[len("external/"):].partition("/")[0]] = True
+            elif path.startswith("bazel-out/"):
+                parts = path.split("/")
+                if len(parts) > 4 and parts[2] in ["bin", "genfiles", "testlogs"] and parts[3] == "external":
+                    selected[parts[4]] = True
+    records = [_dependency_inventory_record(ctx, "bazel.v1")]
+    for name in sorted(selected.keys()):
+        record = repositories.get(name)
+        records.append(record if record != None else _dependency_inventory_record(ctx, "bazel.v1", complete = False))
+    return records
+
 def _bazel_graph_tool(ctx):
     tool = dict(ctx["attr"].get("native_tool") or {})
     for key, variable in [("install_base", "STRUO_BAZEL_INSTALL_BASE"), ("bridge", "STRUO_BAZEL_BRIDGE_CLASSPATH"), ("driver", "STRUO_BAZEL_DRIVER"), ("python", "STRUO_BAZEL_PYTHON")]:
@@ -110,6 +129,19 @@ def bazel_workspace_selection_ready(ctx):
     catalog = _bazel_analysis_extension_catalog(selected)
     catalog = [entry if entry["calls"] else dict(entry, repositories = sorted({name: True for usage in entry["usages"] for name in usage["imports"].values()}.keys())) for entry in catalog]
     records = _bazel_analysis_module_records(selected)
+    inventory_repositories = {}
+    for key, module in records.items():
+        if key == "<root>":
+            continue
+        origin = selected.get("registry_origins", {}).get(key)
+        source = graph["sources"].get(key)
+        if origin != None:
+            identity = _json_encode([_dependency_inventory_url(origin["module_url"]), origin["module_sha256"], origin.get("patch_digests", {})])
+        elif source != None:
+            identity = "local:" + source["path"]
+        else:
+            continue
+        inventory_repositories[module["canonical_name"]] = _dependency_inventory_record(ctx, "bazel.v1", "bazel", module["name"], module["version"], source = identity)
     repositories = {module["canonical_name"]: {"state": "pending", "producer": "./" + _bazel_graph_source_name(graph, module["canonical_name"])} for key, module in records.items() if key != "<root>"}
     for entry in catalog:
         for internal in entry["repositories"]:
@@ -178,7 +210,7 @@ def bazel_workspace_selection_ready(ctx):
         key = name + "_rules", after = ["./" + query for query in queries], implementation = "bazel_workspace_rules_ready",
         promises = {graph["name"] + "_ready": "bazel_resolved_graph"},
         selectors = {"bz_": "./" + graph["name"] + "_ready"},
-        args = dict(graph, selected = document, query = name), read = {"./" + query: ["outcome.json", "stdout.txt"] for query in queries},
+        args = dict(graph, selected = document, query = name, inventory_repositories = inventory_repositories), read = {"./" + query: ["outcome.json", "stdout.txt"] for query in queries},
     ))
     return {"targets": targets, "deferred": deferred}
 
@@ -262,7 +294,7 @@ def bazel_workspace_rules_ready(ctx):
             "prefix": analysis + "_", "result": analysis, "round": 0, "ready": [], "trees": {}, "files": graph["files"], "tool": graph["tool"],
             "request": {"operation": "aquery", "expression": "deps(" + rule["label"] + ")", "selected": graph["selected"], "flags": ["--output=jsonproto", "--include_file_write_contents", "--include_param_files", "--incompatible_autoload_externally="] + _bazel_rc_flags(graph, "aquery"), "env": graph["attrs"].get("env", {})},
         }
-        lower = {"attrs": graph["attrs"], "rule": rule, "target": name, "analysis": analysis, "rc": graph.get("rc", {})}
+        lower = {"attrs": graph["attrs"], "rule": rule, "target": name, "analysis": analysis, "rc": graph.get("rc", {}), "inventory_repositories": graph.get("inventory_repositories", {})}
         if outcome.get("configured_outputs") and rule["kind"] != "test_suite":
             discovery = _bazel_native_discovery(dict(state, lower = lower))
         else:
@@ -314,6 +346,7 @@ def bazel_workspace_actions_ready(ctx):
     attrs = {key: value for key, value in graph["attrs"].items() if key in ["env", "toolchain_inputs", "test_env", "coverage_per_test", "coverage_sources"]}
     attrs.update({"bazel_label": graph["rule"]["label"], "bazel_rule_kind": graph["rule"]["kind"], "_bazel_resolved": True, "_graph_actions": record["files"]["stdout.txt"], "_graph_outputs": outputs, "_graph_repositories": json_decode(_bazel_graph_file(ctx, "./" + graph["analysis"], "repositories.json"))})
     attrs["_graph_analysis_paths"] = outcome.get("analysis_paths", {})
+    attrs["_dependency_inventories"] = _bazel_dependency_inventories(ctx, actions, graph.get("inventory_repositories", {}), outputs = outputs)
     return {"targets": [{"name": graph["target"], "kind": _bazel_kind_for_rule(graph["rule"]["kind"]), "deps": ["./" + graph["analysis"]] + extra, "srcs": sources, "attrs": attrs}]}
 
 def _bazel_graph_local_source(ctx):

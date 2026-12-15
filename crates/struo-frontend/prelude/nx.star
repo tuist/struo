@@ -964,8 +964,17 @@ nx_workspace = target_kind(
     impl = _nx_workspace_impl,
 )
 
+def _nx_task_inventory(ctx):
+    if ctx["attr"].get("dependencies", ["node_modules/**/*"]) != ["node_modules/**/*"]:
+        return _dependency_inventory_partial(ctx, "javascript-installed.v1")
+    directories = [""]
+    for directory in [ctx["attr"].get("project_root", ""), ctx["attr"].get("command_cwd", "")]:
+        parts = directory.split("/")
+        directories.extend(["/".join(parts[:end]) for end in range(1, len(parts) + 1)])
+    return _javascript_installed_inventory(ctx, _unique(directories))
+
 def _nx_task_attrs():
-    return [
+    return _DEPENDENCY_INVENTORY_ATTRS + [
         attr("project", "string", required = True, docs = "Nx project name as it appears in the project graph.", configurable = False),
         attr("task", "string", required = True, docs = "Nx target name for this project, such as `build`, `test`, or `lint`.", configurable = False),
         attr("project_root", "string", default = "\"\"", docs = "Workspace-relative directory that holds the project's sources.", configurable = False),
@@ -992,6 +1001,8 @@ def _nx_task_attrs():
 nx_task = target_kind(
     docs = "One Nx task. Struo schedules and caches resolved commands or invokes a plugin through Nx's executor API without Nx scheduling or caching.",
     attrs = _nx_task_attrs(),
+    resolver = _nx_task_inventory,
+    resolver_metadata_only = True,
     deps = [dep("deps", ["nx_task"], "Upstream Nx tasks whose outputs this task depends on.")],
     providers = ["nx_task"],
     capabilities = [capability("build", [])],
@@ -1008,6 +1019,8 @@ nx_task = target_kind(
 
 nx_test = target_kind(
     docs = "One Nx test task, executed as a cacheable target-level suite with normalized results and logs. Uses the same resolved commands and plugin executor API as nx_task.",
+    resolver = _nx_task_inventory,
+    resolver_metadata_only = True,
     attrs = _nx_task_attrs() + [
         attr("coverage_per_test", "bool", default = "false", docs = "Discover and isolate native cases for a single Jest or Vitest command task.", configurable = False),
         attr("coverage_sources", "list<string>", default = "[]", docs = "Product JavaScript or TypeScript source globs to instrument.", configurable = False),

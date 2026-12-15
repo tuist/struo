@@ -10,6 +10,56 @@ _JAVASCRIPT_TEST_DEPENDENCIES = ["node_modules/**/*"]
 # never hide a package.
 _JAVASCRIPT_NODE_MODULES_STATE = [".cache", ".vite", ".vite-temp", ".vitest-cache", ".modules.yaml", ".pnpm-workspace-state*.json"]
 
+def _javascript_installed_inventory(ctx, directories):
+    root = workspace_root() + ("/" + ctx["label"]["package"] if ctx["label"]["package"] else "")
+    records = [_dependency_inventory_record(ctx, "javascript-installed.v1", complete = False)]
+    pending = [(directory.rstrip("/") + "/" if directory not in ["", "."] else "") + "node_modules" for directory in directories if not directory.startswith("/") and ".." not in directory.split("/")]
+    seen = {}
+    read_bytes = 0
+    for _ in range(4096):
+        if not pending or read_bytes >= 4 * 1024 * 1024:
+            break
+        directory = pending.pop()
+        if directory in seen:
+            continue
+        seen[directory] = True
+        absolute = root + "/" + directory
+        if not host_directory_exists(absolute) or host_symlink_target(absolute) or not host_path_is_within(absolute, root):
+            continue
+        for entry in host_read_dir(absolute, max_entries = 4096)["entries"]:
+            if len(pending) >= 4096 or len(records) >= 4096 or read_bytes >= 4 * 1024 * 1024:
+                break
+            path = directory + "/" + entry
+            source = root + "/" + path
+            if host_symlink_target(source) or not host_directory_exists(source, no_follow = True):
+                continue
+            if entry in [".pnpm", ".bun"]:
+                pending.extend([path + "/" + item + "/node_modules" for item in host_read_dir(source, max_entries = 4096 - len(pending))["entries"]])
+                continue
+            if entry.startswith("@"):
+                pending.append(path)
+                continue
+            if entry.startswith("."):
+                continue
+            pending.append(path + "/node_modules")
+            manifest = source + "/package.json"
+            if not host_file_exists(manifest, no_follow = True):
+                continue
+            limit = min(1024 * 1024, 4 * 1024 * 1024 - read_bytes)
+            text = host_file_read(manifest, capture_errors = True, optional = True, max_bytes = limit)["value"]
+            if text == None:
+                read_bytes += limit
+                continue
+            # Starlark counts characters; charge up to four UTF-8 bytes each.
+            read_bytes += min(limit, 4 * len(text))
+            decoded = json_decode(text, capture_errors = True)
+            package = decoded.get("value")
+            if type(package) != "dict" or type(package.get("name")) != "string" or not package["name"] or type(package.get("version")) != "string":
+                continue
+            record = _dependency_inventory_record(ctx, "javascript-installed.v1", "npm", package["name"], package["version"], source = "installed:" + ctx["label"]["package"] + "/" + path)
+            records.append(_dependency_inventory_license(record, package.get("license"), "installed-package.json#license"))
+    return {"attrs": {"_dependency_inventories": records}}
+
 def _javascript_node_modules_state_excludes():
     out = []
     for prefix in ["node_modules/", "**/node_modules/"]:

@@ -902,7 +902,7 @@ def _cmake_selected_target_names(ctx, snapshot, targets, by_name):
                     selected[dep] = True
     return selected
 
-def _cmake_target_spec(target):
+def _cmake_target_spec(ctx, target):
     return {
         "name": target["struo_name"],
         "kind": "cmake_target",
@@ -916,6 +916,7 @@ def _cmake_target_spec(target):
             "compile_definitions": target.get("compile_definitions") or [],
             "snapshot_fingerprint": target.get("snapshot_fingerprint") or "",
             "_cmake_resolved": True,
+            "_dependency_inventory": _dependency_inventory_record(ctx, "cmake.v1", complete = False),
         },
     }
 
@@ -928,7 +929,7 @@ def _cmake_workspace_resolver(ctx):
     _cmake_validate_snapshot(ctx, snapshot, path)
     targets, by_name = _cmake_snapshot_targets(snapshot)
     selected = _cmake_selected_target_names(ctx, snapshot, targets, by_name)
-    specs = [_cmake_target_spec(target) for target in targets if selected.get(target["struo_name"])]
+    specs = [_cmake_target_spec(ctx, target) for target in targets if selected.get(target["struo_name"])]
     roots = []
     requested = attrs.get("exports") or snapshot.get("exports") or []
     if requested:
@@ -1524,7 +1525,7 @@ def _cmake_native_resolve_locked(ctx, build):
             interfaces.append(name)
     return {
         "targets": specs,
-        "fallback_targets": [_cmake_target_spec({"struo_name": name, "type": "INTERFACE_LIBRARY"}) for name in sorted(_unique(interfaces)) if _cmake_native_interface_name(name)],
+        "fallback_targets": [_cmake_target_spec(ctx, {"struo_name": name, "type": "INTERFACE_LIBRARY"}) for name in sorted(_unique(interfaces)) if _cmake_native_interface_name(name)],
         "roots": roots,
         "bare_build": {"roots": ["cmake_default"], "variants": bare_variants},
         "attrs": {
@@ -1575,7 +1576,9 @@ _CMAKE_SOURCE_REFERENCES = [
 
 cmake_project = target_kind(
     docs = "Coarse bridge that keeps CMake authoritative, runs uncached configure and build, stages only declared products, and exposes native link providers. Compiler selection remains native to CMake and is not assumed from default host tools.",
-    attrs = [
+    resolver = lambda ctx: _dependency_inventory_partial(ctx, "cmake.v1"),
+    resolver_metadata_only = True,
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("cmake", "string", default = "\"cmake\"", docs = "CMake executable name, absolute path, or workspace-relative path.", configurable = False),
         attr("source_dir", "string", default = "\".\"", docs = "Package-relative CMake source directory.", configurable = False),
         attr("generator", "string", default = "\"Ninja\"", docs = "CMake generated-build backend.", configurable = False),
@@ -1612,7 +1615,9 @@ cmake_project = target_kind(
 
 cmake_test = target_kind(
     docs = "Builds and runs a CTest suite or explicit native CMake test targets uncached at its original local workspace path, preserving native compiler selection. Reports suite-level results, native JUnit for CTest, and normalized failure on timeout.",
-    attrs = [
+    resolver = lambda ctx: _dependency_inventory_partial(ctx, "cmake.v1"),
+    resolver_metadata_only = True,
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("cmake", "string", default = "\"cmake\"", docs = "CMake executable name or path.", configurable = False),
         attr("ctest", "string", default = "\"ctest\"", docs = "CTest executable name or path, requiring CTest 3.21 or newer.", configurable = False),
         attr("source_dir", "string", default = "\".\"", docs = "Package-relative CMake source directory.", configurable = False),
@@ -1665,7 +1670,7 @@ cmake_workspace = target_kind(
 
 cmake_target = target_kind(
     docs = "Resolver-generated logical CMake target used for graph queries, dependency explanations, and affected-input reasoning.",
-    attrs = [
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("cmake_name", "string", required = True, docs = "Original configured CMake target name.", configurable = False),
         attr("cmake_type", "string", required = True, docs = "Configured CMake target type.", configurable = False),
         attr("artifacts", "list<string>", default = "[]", docs = "Normalized artifacts reported by CMake.", configurable = False),

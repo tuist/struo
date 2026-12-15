@@ -280,7 +280,15 @@ where
                 index += 1;
                 continue;
             }
-            let (files, gathered) = resolver_files_recorded(root, &target, loading.as_deref_mut())?;
+            let metadata_only = schemas
+                .iter()
+                .find(|schema| schema.kind == target.kind)
+                .is_some_and(|schema| schema.resolver_metadata_only);
+            let (files, gathered) = if metadata_only {
+                (BTreeMap::new(), ResolverInputs::default())
+            } else {
+                resolver_files_recorded(root, &target, loading.as_deref_mut())?
+            };
             inputs.push(gathered);
             let raw = match resolve(&graph_target, &files) {
                 Ok(Some(raw)) => raw,
@@ -299,6 +307,16 @@ where
                     continue;
                 }
             };
+            if metadata_only
+                && !raw
+                    .as_object()
+                    .is_some_and(|fields| fields.keys().all(|key| key == "attrs"))
+            {
+                return Err(resolution_error(
+                    &target.id(),
+                    "metadata-only resolvers may only return attrs",
+                ));
+            }
             let ResolvedTargetSet {
                 targets: specs,
                 fallback_targets,
@@ -500,7 +518,9 @@ impl FallbackTargets {
             if !spec.deps.is_empty()
                 || !spec.dependencies.is_empty()
                 || spec.attrs.contains_key("_affected_deps")
-                || target_kind_has_resolver(schemas, &spec.kind)
+                || schemas
+                    .iter()
+                    .any(|schema| schema.kind == spec.kind && schema.expands_graph())
             {
                 return Err(resolution_error(
                     &owner.id(),
@@ -719,7 +739,7 @@ pub(crate) fn deferred_output(
         }
         let mut graph_target = graph_target_from_schema(&target, schemas);
         graph_target.deferred = deferred.remove(&target.id());
-        if graph_target.deferred.is_none() && target_kind_has_resolver(schemas, &target.kind) {
+        if graph_target.deferred.is_none() && schemas.iter().any(|schema| schema.kind == target.kind && schema.expands_graph()) {
             return Err(resolution_error(&owner.id(), "deferred callbacks must emit concrete targets or further deferred declarations, not load-time resolvers"));
         }
         Ok(graph_target)

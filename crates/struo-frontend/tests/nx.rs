@@ -4,6 +4,132 @@ use serde_json::json;
 use tempfile::TempDir;
 
 #[test]
+fn installed_dependency_inventory_uses_selected_manifests_not_lockfile_versions() {
+    for (kind, attrs) in [
+        (
+            "nx_task",
+            "project = 'app'\ntask = 'build'\nproject_root = 'app'",
+        ),
+        (
+            "turbo_task",
+            "package = 'app'\ntask = 'build'\ncommand = 'compile'\nsource_dirs = ['app']",
+        ),
+    ] {
+        let workspace = TempDir::new().unwrap();
+        fs::write(
+            workspace.path().join("struo.toml"),
+            format!("[[target]]\nname = 'app'\nkind = '{kind}'\nsrcs = ['asset.bin']\n[target.attrs]\n{attrs}\n"),
+        )
+        .unwrap();
+        fs::File::create(workspace.path().join("asset.bin"))
+            .unwrap()
+            .set_len(20 * 1024 * 1024)
+            .unwrap();
+        fs::write(
+            workspace.path().join("package-lock.json"),
+            r#"{"packages":{"node_modules/library":{"name":"library","version":"99.0.0"}}}"#,
+        )
+        .unwrap();
+        for (path, manifest) in [
+            (
+                "node_modules/library",
+                json!({"name":"library", "version":"1.4.0", "license":"MIT OR Apache-2.0"}),
+            ),
+            (
+                "node_modules/library/node_modules/library",
+                json!({"name":"library", "version":"2.7.0"}),
+            ),
+            (
+                "app/node_modules/@scope/scoped",
+                json!({"name":"@scope/scoped", "version":"3.2.1"}),
+            ),
+            (
+                "node_modules/.pnpm/transitive@4.8.0/node_modules/transitive",
+                json!({"name":"transitive", "version":"4.8.0"}),
+            ),
+            (
+                "other/node_modules/unselected",
+                json!({"name":"unselected", "version":"5.0.0"}),
+            ),
+            (
+                "node_modules/malformed",
+                json!({"name":"malformed", "version":17}),
+            ),
+        ] {
+            fs::create_dir_all(workspace.path().join(path)).unwrap();
+            fs::write(
+                workspace.path().join(path).join("package.json"),
+                manifest.to_string(),
+            )
+            .unwrap();
+        }
+        fs::create_dir_all(workspace.path().join("node_modules/broken")).unwrap();
+        fs::write(
+            workspace.path().join("node_modules/broken/package.json"),
+            "not JSON",
+        )
+        .unwrap();
+        fs::create_dir_all(workspace.path().join("node_modules/unreadable")).unwrap();
+        fs::write(
+            workspace
+                .path()
+                .join("node_modules/unreadable/package.json"),
+            [0xff],
+        )
+        .unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            "../other",
+            workspace.path().join("node_modules/linked-workspace"),
+        )
+        .unwrap();
+        let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+        let diagnostics =
+            struo_frontend::validate_workspace_graph(workspace.path(), &graph).unwrap();
+        assert!(diagnostics.is_empty(), "{kind}: {diagnostics:?}");
+        let target = graph
+            .iter()
+            .find(|target| target.label.id == "app")
+            .unwrap();
+        let inventory = serde_json::to_value(&target.attrs["_dependency_inventories"]).unwrap();
+        let records = inventory.as_array().unwrap();
+        assert_eq!(records[0]["complete"], "false", "{kind}");
+        let mut packages: Vec<_> = records
+            .iter()
+            .skip(1)
+            .map(|record| {
+                assert!(record.get("osv_ecosystem").is_none());
+                assert_eq!(record["source_id"].as_str().unwrap().len(), 64);
+                (
+                    record["name"].as_str().unwrap(),
+                    record["version"].as_str().unwrap(),
+                )
+            })
+            .collect();
+        packages.sort_unstable();
+        assert_eq!(
+            packages,
+            [
+                ("@scope/scoped", "3.2.1"),
+                ("library", "1.4.0"),
+                ("library", "2.7.0"),
+                ("transitive", "4.8.0")
+            ],
+            "{kind}"
+        );
+        let library = records
+            .iter()
+            .find(|record| record["version"] == "1.4.0")
+            .unwrap();
+        assert_eq!(library["license_declaration"], "MIT OR Apache-2.0");
+        assert_eq!(
+            library["license_provenance"],
+            "installed-package.json#license"
+        );
+    }
+}
+
+#[test]
 fn coverage_opt_in_reaches_only_generated_test_targets() {
     let workspace = TempDir::new().unwrap();
     fs::create_dir(workspace.path().join("app")).unwrap();

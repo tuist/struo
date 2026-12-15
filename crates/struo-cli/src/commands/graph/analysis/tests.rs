@@ -184,6 +184,37 @@ async fn dependency_inventory_is_selected_root_scoped_and_survives_cache_hits() 
         assert!(inventory.dependencies[0].declared_license.is_none());
     }
     assert_eq!(inventories[0], inventories[1]);
+    for complete in ["false", "invalid"] {
+        let mut targets = graph.clone();
+        let AttrValue::Map(record) = targets[0].attrs.get_mut("_dependency_inventory").unwrap()
+        else {
+            unreachable!()
+        };
+        record.insert("complete".into(), AttrValue::String(complete.into()));
+        for _ in 0..2 {
+            let session = BuildSession::new_with_analyzer(
+                workspace.path(),
+                &cache,
+                targets.clone(),
+                AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap(),
+                SandboxMode::default(),
+            )
+            .with_dependency_reporting(true);
+            let (record, _, _) = crate::commands::graph::capability::build_target_deferring(
+                workspace.path(),
+                &cache,
+                &targets[0],
+                &session,
+                SandboxMode::default(),
+            )
+            .await
+            .unwrap();
+            let inventory = record.dependency_inventory.unwrap();
+            assert!(!inventory.complete);
+            assert_eq!(inventory.dependencies.len(), 3);
+            assert!(session.collect_dependencies("other-app").complete);
+        }
+    }
     for malformed in [false, true] {
         let mut targets = graph.clone();
         let AttrValue::List(records) = targets[3].attrs.get_mut("_dependency_inventories").unwrap()

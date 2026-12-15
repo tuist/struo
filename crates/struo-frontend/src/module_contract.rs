@@ -270,6 +270,10 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Import an authoritative locked dependency graph before validation and scheduling.",
             ),
             entry(
+                "target_kind(resolver_metadata_only = True)",
+                "Run an attrs-only resolver without reading srcs or resolver_inputs into ctx.files. It cannot add graph edges or targets and does not claim nested native projects. Deferred and fallback producers must supply its resolved attributes themselves; their concrete outputs do not run load-time callbacks.",
+            ),
+            entry(
                 "ctx[\"files\"]",
                 "Files selected by non-empty resolver_inputs, or srcs when resolver_inputs is empty or omitted, decoded as text and keyed relative to the owner package.",
             ),
@@ -412,8 +416,8 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Test canonical host-path containment, resolving symbolic links.",
             ),
             entry(
-                "host_file_read(path)",
-                "Read a host text file during analysis.",
+                "host_file_read(path, capture_errors = False, optional = False, max_bytes = None)",
+                "Read a host text file during analysis. max_bytes lowers the default read bound before allocation; optional captured failures return no value.",
             ),
             entry(
                 "host_file_cms_content(path)",
@@ -444,8 +448,8 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Search a host text file.",
             ),
             entry(
-                "host_read_dir(path)",
-                "List sorted names in a host directory.",
+                "host_read_dir(path, exclude = [], max_entries = None)",
+                "List sorted names in a host directory. A bounded call returns entries and complete; a truncated listing cannot be reused from an analysis receipt.",
             ),
             entry(
                 "walk_workspace_files(root, excluded_paths = [], excluded_names = [])",

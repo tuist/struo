@@ -1498,7 +1498,9 @@ react_native_autolinking = target_kind(
 
 react_native_apple_application = target_kind(
     docs = "Builds and runs a current React Native iOS native project with CocoaPods, New Architecture code generation, and Hermes.",
-    attrs = [
+    resolver = lambda ctx: _dependency_inventory_partial(ctx, "react-native-native.v1"),
+    resolver_metadata_only = True,
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("bundle_id", "string", required = True, docs = "Application bundle identifier.", configurable = False),
         attr("product_name", "string", docs = "Apple product name. Defaults to the target name.", configurable = False),
         attr("native_root", "string", default = "\"ios\"", docs = "Package-relative iOS project directory.", configurable = False),
@@ -1526,7 +1528,9 @@ react_native_apple_application = target_kind(
 
 react_native_android_application = target_kind(
     docs = "Builds and runs a current React Native Android native project through its pinned Gradle wrapper, New Architecture code generation, CMake, Prefab, and Hermes.",
-    attrs = [
+    resolver = lambda ctx: _dependency_inventory_partial(ctx, "react-native-native.v1"),
+    resolver_metadata_only = True,
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("application_id", "string", required = True, docs = "Android application identifier.", configurable = False),
         attr("native_root", "string", default = "\"android\"", docs = "Package-relative Android project directory.", configurable = False),
         attr("module", "string", default = "\"app\"", docs = "Gradle application module.", configurable = False),

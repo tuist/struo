@@ -113,6 +113,7 @@ impl BuildSession {
                 } else if inventory.coverage[resolver_id] != family {
                     inventory.complete = false;
                 }
+                inventory.complete &= matches!(get("complete"), "" | "true");
                 if get("name").is_empty() {
                     continue;
                 }

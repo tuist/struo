@@ -18,7 +18,7 @@ impl BuildSession {
             DefinitionScope::Default => {
                 let kinds = struo_frontend::target_kind_schemas_for_workspace(&self.workspace)?
                     .into_iter()
-                    .filter(struo_frontend::TargetKindSchema::has_resolver)
+                    .filter(struo_frontend::TargetKindSchema::expands_graph)
                     .map(|schema| schema.kind)
                     .collect::<BTreeSet<_>>();
                 for target in self.graph_targets().values() {
@@ -46,7 +46,7 @@ impl BuildSession {
             if catalog {
                 if let Some(roots) = crate::commands::query::test_plan::catalog_roots(&target)? {
                     pending.extend(roots.into_iter().map(|id| (id, true)));
-                    if self.analyzer.target_kind_has_resolver(&target.kind) {
+                    if self.analyzer.target_kind_expands_graph(&target.kind) {
                         pending
                             .extend(target.definition_deps.iter().cloned().map(|id| (id, false)));
                     } else {

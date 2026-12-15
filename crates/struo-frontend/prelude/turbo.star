@@ -1164,8 +1164,13 @@ turbo_workspace = target_kind(
     impl = _turbo_workspace_impl,
 )
 
+def _turbo_task_inventory(ctx):
+    if ctx["attr"].get("dependencies", ["node_modules/**/*"]) != ["node_modules/**/*"]:
+        return _dependency_inventory_partial(ctx, "javascript-installed.v1")
+    return _javascript_installed_inventory(ctx, _unique([""] + ctx["attr"].get("source_dirs", [])))
+
 def _turbo_task_attrs():
-    return [
+    return _DEPENDENCY_INVENTORY_ATTRS + [
         attr("package", "string", required = True, docs = "Workspace package name, or `//` for a root task.", configurable = False),
         attr("task", "string", required = True, docs = "Turborepo task name, such as `build`, `test`, or `lint`.", configurable = False),
         attr("_default_build", "bool", default = "true", docs = "Resolver-owned opt-out from targetless `struo build` for tasks other than `build`. Explicit invocations and dependencies can still run them.", configurable = False),
@@ -1195,6 +1200,8 @@ def _turbo_task_attrs():
 turbo_task = target_kind(
     docs = "One Turborepo package task. Struo runs the package script directly, caches its outputs, and can execute it remotely without `turbo run`.",
     attrs = _turbo_task_attrs(),
+    resolver = _turbo_task_inventory,
+    resolver_metadata_only = True,
     deps = [dep("deps", ["turbo_task"], "Upstream Turborepo tasks whose outputs this task depends on.")],
     providers = ["turbo_task"],
     capabilities = [capability("build", [])],
@@ -1211,6 +1218,8 @@ turbo_task = target_kind(
 
 turbo_test = target_kind(
     docs = "One Turborepo test task, executed as a cacheable target-level suite with normalized results and logs.",
+    resolver = _turbo_task_inventory,
+    resolver_metadata_only = True,
     attrs = _turbo_task_attrs() + [
         attr("coverage_per_test", "bool", default = "false", docs = "Discover and isolate native cases for a single Jest or Vitest package script.", configurable = False),
         attr("coverage_sources", "list<string>", default = "[]", docs = "Product JavaScript or TypeScript source globs to instrument.", configurable = False),

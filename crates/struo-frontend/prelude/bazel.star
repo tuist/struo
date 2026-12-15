@@ -796,7 +796,7 @@ def _bazel_binary_impl(ctx):
         result["struo_executable"] = True
     return result
 
-_BAZEL_TARGET_ATTRS = [
+_BAZEL_TARGET_ATTRS = _DEPENDENCY_INVENTORY_ATTRS + [
     attr("_engine_plan", "string", default = "\"\"", docs = "Resolver-owned pure-Starlark Bazel engine action and execution plan.", configurable = False),
     attr("_graph_actions", "string", docs = "Resolver-owned native JSON action graph from selected-graph analysis.", configurable = False),
     attr("_graph_outputs", "list<string>", default = "[]", docs = "Resolver-owned default, hidden and validation outputs selecting the required action closure.", configurable = False),

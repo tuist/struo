@@ -17,6 +17,8 @@ struct Schema {
     docs: String,
     attrs: Vec<AttrSchema>,
     has_resolver: bool,
+    #[serde(default)]
+    resolver_metadata_only: bool,
     has_impl: bool,
     #[serde(default)]
     accepts_ready_dependencies: bool,

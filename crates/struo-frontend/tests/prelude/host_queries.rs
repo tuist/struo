@@ -1,6 +1,58 @@
 use super::*;
 
 #[test]
+fn optional_host_reads_enforce_byte_limits_without_truncating_utf8() {
+    let workspace = TempDir::new().unwrap();
+    let path = workspace.path().join("metadata.json");
+    std::fs::write(&path, "éx").unwrap();
+    for (limit, expected) in [(2, serde_json::Value::Null), (3, serde_json::json!("éx"))] {
+        let (_, result) = with_active_store(store_for(workspace.path(), ""), || {
+            eval_prelude_source_to_repr(format!(
+                "result = json_encode(host_file_read({:?}, max_bytes = {limit}, capture_errors = True, optional = True)['value'])",
+                path.to_str().unwrap(),
+            ))
+        });
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&result.unwrap()).unwrap(),
+            expected
+        );
+    }
+}
+
+#[test]
+fn bounded_directory_queries_report_truncation_and_revalidate_the_same_bound() {
+    use struo_frontend::analysis::{receipt_observation_holds, Observation};
+
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("a"), "").unwrap();
+    std::fs::write(workspace.path().join("b"), "").unwrap();
+    for (limit, expected_len, expected_complete) in
+        [(0, 0, false), (1, 1, false), (2, 2, true), (3, 2, true)]
+    {
+        let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
+            eval_prelude_source_to_repr(format!(
+                "listing = host_read_dir({:?}, max_entries = {limit})\nresult = json_encode([len(listing['entries']), listing['complete']])",
+                workspace.path().to_str().unwrap(),
+            ))
+        });
+        assert_eq!(
+            serde_json::from_str::<serde_json::Value>(&result.unwrap()).unwrap(),
+            serde_json::json!([expected_len, expected_complete]),
+        );
+        let observation = store
+            .observations
+            .entries()
+            .iter()
+            .find(|entry| matches!(entry, Observation::ReadDir { .. }))
+            .unwrap();
+        assert_eq!(receipt_observation_holds(observation), expected_complete);
+        std::fs::write(workspace.path().join("c"), "").unwrap();
+        assert!(!receipt_observation_holds(observation));
+        std::fs::remove_file(workspace.path().join("c")).unwrap();
+    }
+}
+
+#[test]
 fn private_empty_file_requires_confined_execution() {
     let workspace = TempDir::new().unwrap();
     for sandbox in ["off", "read-only-workspace"] {

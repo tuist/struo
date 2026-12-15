@@ -95,7 +95,7 @@ fn describe(access: &TrackedAccess, untracked: &[String]) -> Option<Vec<Observat
             });
         }
         AccessKind::List if metadata.is_dir() => {
-            let (mut names, complete) = read_host_dir_names(&text);
+            let (mut names, complete) = read_host_dir_names(&text, None);
             if !complete {
                 return None;
             }
@@ -104,6 +104,7 @@ fn describe(access: &TrackedAccess, untracked: &[String]) -> Option<Vec<Observat
                 path: text,
                 names,
                 excluded: untracked.to_vec(),
+                max_entries: None,
             });
         }
         _ => {}

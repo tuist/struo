@@ -56,6 +56,21 @@ fn cmake_snapshot_expands_to_queryable_logical_targets() {
     );
     assert_eq!(imported.srcs, vec!["src/greeting.c"]);
     assert!(imported.diagnostics.is_empty());
+    let inventory = serde_json::to_value(&imported.attrs["_dependency_inventory"]).unwrap();
+    assert_eq!(inventory["complete"], "false");
+}
+
+#[test]
+fn native_cmake_interface_fallback_remains_a_resolver_free_inventory_leaf() {
+    let workspace = TempDir::new().unwrap();
+    fs::write(workspace.path().join("CMakeLists.txt"), "cmake_minimum_required(VERSION 3.19)\nproject(inventory NONE)\nadd_library(headers INTERFACE)\n").unwrap();
+    let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+    let target = graph
+        .iter()
+        .find(|target| target.kind == "cmake_target" && target.label.id == "headers")
+        .unwrap();
+    let inventory = serde_json::to_value(&target.attrs["_dependency_inventory"]).unwrap();
+    assert_eq!(inventory["complete"], "false");
 }
 
 #[test]

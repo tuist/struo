@@ -43,7 +43,10 @@ gates, unrelated roots, prefetched packages and unselected development
 dependencies. This is build-input evidence, not a deployment SBOM or proof of
 runtime reachability. Only resolvers that emit inventory metadata have coverage.
 Built-in producers cover Cargo, JavaScript lockfiles, Gradle/Maven, Mix,
-settled SwiftPM selections, Go import closures and Zig packages.
+settled SwiftPM selections, Go import closures, Zig packages and selected Bazel
+repositories. Installed Nx/Turbo packages, CocoaPods and unattributed Apple
+prebuilt imports provide partial inventories. Opaque native execution reports
+incomplete coverage as described below.
 
 The client retains inventory snapshots in whole-build receipts and recollects
 legacy receipts that lack a supported snapshot when the server requests the
@@ -118,9 +121,11 @@ Its provenance is `Cargo.toml#package.license`. npm reports a string declaration
 from the exact pinned package entry with provenance
 `package-lock.json#packages.license`, including private sources. It does not
 borrow declarations across versions or sources, or choose one when identical
-package pins have conflicting lockfile declarations. Other resolvers currently
-leave the field absent. No separate registry lookup or license-file detection
-is performed. A license-file path alone is not a declared license expression.
+package pins have conflicting lockfile declarations. Installed JavaScript
+manifests and CocoaPods podspecs can also report declarations from the selected
+installed metadata. Other resolvers leave the field absent. No separate registry
+lookup or license-file detection is performed. A license-file path alone is not
+a declared license expression.
 
 Missing, blank, malformed, conflicting or unavailable declarations mean
 **Not reported**, not unlicensed, permissively licensed or compliant. Invalid
@@ -138,10 +143,27 @@ Completion state is `UNSPECIFIED = 0`, `COMPLETE = 1` or `INCOMPLETE = 2`.
 Coverage entries contain `resolver_id`, a 64-character SHA-256 fingerprint
 identifying a resolver instance, and `resolver_family`, its versioned selection
 and mapping contract. The built-in families are `cargo.v1`, `javascript.v1`,
-`gradle.v1`, `mix.v1`, `swiftpm.v1`, `go.v1` and `zig.v1`.
+`gradle.v1`, `mix.v1`, `swiftpm.v1`, `go.v1`, `zig.v1` and `bazel.v1`.
+Partial adapters use `javascript-installed.v1`, `cocoapods.v1`,
+`apple-prebuilt.v1`, `cmake.v1`, `dockerfile.v1` and `react-native-native.v1`.
 Completeness concerns only these instances within this selected root. It does
 not claim coverage of other toolchains, vendored code, compiler components or
 undeclared inputs.
+
+Resolver records can set `complete = "false"` to preserve a known coverage
+gap even when other resolvers in the same selected build report all their
+packages. Missing or `"true"` values permit completeness; other values make
+collection incomplete. This folds into the existing completion state and does
+not change the provider wire format or require another capability.
+
+Nx and Turbo report bounded installed-manifest inventories with partial
+coverage and no public origin inference. CocoaPods reports exact-name installed
+podspecs with partial coverage. Unattributed prebuilt Apple imports retain native
+bundle identities without inferred versions. CMake, Dockerfile and delegated
+React Native native execution emit incomplete coverage rather than a complete
+empty package list. Bazel attaches repository identities only to selected action
+inputs, outputs or owners and selected source-only outputs, including generated
+external artifacts. Unidentified repositories make its inventory incomplete.
 
 JavaScript maps integrity-pinned public npm tarballs; Gradle maps integrity-pinned
 artifacts with an established Maven Central origin; Mix maps verified public Hex

@@ -131,7 +131,7 @@ fn read_observed(path: &Path) -> Result<Option<Vec<u8>>> {
         });
         return Ok(None);
     }
-    let bytes = read_bounded_host_file(&display)?;
+    let bytes = read_bounded_host_file(&display, None)?;
     observe(Observation::FileText {
         path: display,
         sha256: sha256_hex(&bytes),

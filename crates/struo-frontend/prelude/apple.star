@@ -9584,7 +9584,7 @@ swift_package_pin = target_kind(
 apple_resource_bundle = target_kind(
     docs = "Processes files into a named Apple resource bundle and propagates that bundle to the top-level application.",
     impl = _apple_resource_bundle_target_impl,
-    attrs = [
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("prepackage_actions", "list<string>", default = "[]", docs = "Ordered serialized scripts run after linking and before resource packaging.", configurable = False),
         attr("prebuild_actions", "list<string>", default = "[]", docs = "Ordered serialized build preparation actions that run before resource processing.", configurable = False),
         attr("postbuild_actions", "list<string>", default = "[]", docs = "Ordered serialized scripts run after product assembly and before final signing. Undeclared side effects require cache bypass.", configurable = False),
@@ -9733,9 +9733,19 @@ apple_system_module = target_kind(
     ],
 )
 
+def _apple_prebuilt_inventory(ctx, bundle):
+    return _dependency_inventory_record(ctx, "apple-prebuilt.v1", "apple-binary", _basename(bundle), source = "path:" + bundle, complete = False)
+
+def _apple_prebuilt_inventory_resolver(ctx):
+    if ctx["attr"].get("_dependency_inventory") or ctx["attr"].get("_dependency_inventories"):
+        return {}
+    return {"attrs": {"_dependency_inventory": _apple_prebuilt_inventory(ctx, _configured_attr(ctx, "bundle", ""))}}
+
 apple_xcframework_import = target_kind(
     docs = "Selects a platform and architecture slice from a prebuilt XCFramework and exposes its framework or static library to Apple targets.",
     impl = _apple_xcframework_import_impl,
+    resolver = _apple_prebuilt_inventory_resolver,
+    resolver_metadata_only = True,
     attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("bundle", "string", required = True, docs = "Workspace-relative `.xcframework` bundle or extracted archive containing one XCFramework"),
         attr("platform", "string", required = True, docs = "Apple platform whose slice is imported", configurable = False),
@@ -9758,6 +9768,8 @@ apple_xcframework_import = target_kind(
 apple_artifact_bundle_import = target_kind(
     docs = "Selects the variant of a Swift Package Manager static library artifact bundle that matches the destination triple and exposes its library, headers, and module map to Apple targets.",
     impl = _apple_artifact_bundle_import_impl,
+    resolver = _apple_prebuilt_inventory_resolver,
+    resolver_metadata_only = True,
     attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("bundle", "string", required = True, docs = "Workspace-relative `.artifactbundle` directory with `info.json`, or a directory that contains exactly one such bundle, such as an extracted archive"),
         attr("platform", "string", required = True, docs = "Apple platform whose variant is imported", configurable = False),

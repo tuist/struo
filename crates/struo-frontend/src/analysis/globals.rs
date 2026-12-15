@@ -200,20 +200,30 @@ fn git_checkouts(repositories: &[super::repository::Checkout], cache_root: &str)
     Ok(())
 }
 
-fn read_bounded_host_file(path: &str) -> Result<Vec<u8>> {
+fn read_bounded_host_file(path: &str, max_bytes: Option<u64>) -> Result<Vec<u8>> {
     use std::io::Read;
 
+    let limit = max_bytes
+        .unwrap_or(MAX_HOST_FILE_READ_BYTES)
+        .min(MAX_HOST_FILE_READ_BYTES);
+    let oversized = || {
+        if limit == MAX_HOST_FILE_READ_BYTES {
+            anyhow!("host file `{path}` exceeds the 16 mebibyte analysis limit")
+        } else {
+            anyhow!("host file `{path}` exceeds the {limit} byte analysis limit")
+        }
+    };
     let file = std::fs::File::open(path).with_context(|| format!("reading host file `{path}`"))?;
     let metadata = file.metadata()?;
-    if metadata.len() > MAX_HOST_FILE_READ_BYTES {
-        anyhow::bail!("host file `{path}` exceeds the 16 mebibyte analysis limit");
+    if metadata.len() > limit {
+        return Err(oversized());
     }
     let mut bytes = Vec::new();
-    file.take(MAX_HOST_FILE_READ_BYTES + 1)
+    file.take(limit + 1)
         .read_to_end(&mut bytes)
         .with_context(|| format!("reading host file `{path}`"))?;
-    if bytes.len() as u64 > MAX_HOST_FILE_READ_BYTES {
-        anyhow::bail!("host file `{path}` exceeds the 16 mebibyte analysis limit");
+    if bytes.len() as u64 > limit {
+        return Err(oversized());
     }
     Ok(bytes)
 }

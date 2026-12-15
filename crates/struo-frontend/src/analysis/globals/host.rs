@@ -6,6 +6,7 @@ use anyhow::{anyhow, Context, Result};
 use starlark::environment::GlobalsBuilder;
 use starlark::eval::Evaluator;
 use starlark::starlark_module;
+use starlark::values::dict::AllocDict;
 use starlark::values::none::NoneType;
 use starlark::values::Value;
 
@@ -887,11 +888,16 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         path: &str,
         #[starlark(require = named, default = false)] capture_errors: bool,
         #[starlark(require = named, default = false)] optional: bool,
+        #[starlark(require = named)] max_bytes: Option<i32>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
+        let max_bytes = max_bytes
+            .map(u64::try_from)
+            .transpose()
+            .context("host_file_read max_bytes must be non-negative")?;
         let bytes = if analysis_active() {
             observe_host_path(Path::new(path))?;
-            let bytes = match read_bounded_host_file(path) {
+            let bytes = match read_bounded_host_file(path, max_bytes) {
                 Ok(bytes) => bytes,
                 Err(_) if optional => {
                     observe_unrecordable();
@@ -934,7 +940,7 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
             return Ok(String::new());
         }
         observe_host_path(Path::new(path))?;
-        let bytes = read_bounded_host_file(path)?;
+        let bytes = read_bounded_host_file(path, None)?;
         observe(Observation::FileText {
             path: path.to_string(),
             sha256: sha256_hex(&bytes),
@@ -954,7 +960,7 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
         let found = if needle.is_empty() {
             true
         } else {
-            let content = read_bounded_host_file(path)?;
+            let content = read_bounded_host_file(path, None)?;
             content
                 .windows(needle.len())
                 .any(|window| window == needle.as_bytes())
@@ -977,18 +983,30 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
     fn host_read_dir<'v>(
         path: &str,
         #[starlark(require = named)] exclude: Option<Value<'v>>,
+        #[starlark(require = named)] max_entries: Option<i32>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         let heap = eval.heap();
+        let max_entries = max_entries
+            .map(usize::try_from)
+            .transpose()
+            .context("host_read_dir max_entries must be non-negative")?;
         if !analysis_active() {
-            return Ok(heap.alloc(Vec::<String>::new()));
+            return Ok(if max_entries.is_some() {
+                heap.alloc(AllocDict([
+                    ("entries", heap.alloc(Vec::<String>::new())),
+                    ("complete", Value::new_bool(true)),
+                ]))
+            } else {
+                heap.alloc(Vec::<String>::new())
+            });
         }
         reject_toolchain_text("host_read_dir", [path])?;
         let excluded = exclude
             .map(|value| unpack_string_list(value, "exclude"))
             .transpose()?
             .unwrap_or_default();
-        let (mut names, complete) = read_host_dir_names(path);
+        let (mut names, complete) = read_host_dir_names(path, max_entries);
         if !complete {
             observe_unrecordable();
         }
@@ -997,7 +1015,15 @@ pub(super) fn host_globals(builder: &mut GlobalsBuilder) {
             path: path.to_string(),
             names: names.clone(),
             excluded,
+            max_entries,
         });
-        Ok(heap.alloc(names))
+        Ok(if max_entries.is_some() {
+            heap.alloc(AllocDict([
+                ("entries", heap.alloc(names)),
+                ("complete", Value::new_bool(complete)),
+            ]))
+        } else {
+            heap.alloc(names)
+        })
     }
 }

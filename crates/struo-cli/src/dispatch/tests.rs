@@ -31,6 +31,41 @@ fn default_build_target_falls_back_to_the_lone_native_project_resolver() {
 }
 
 #[test]
+fn default_build_selects_all_native_seeds_with_metadata_only_resolvers() {
+    let temporary = tempfile::tempdir().unwrap();
+    for path in ["Dockerfile", "Dockerfile.tools"] {
+        std::fs::write(temporary.path().join(path), "FROM scratch\n").unwrap();
+    }
+    let resolved =
+        commands::graph::resolve_invocation_configuration(temporary.path(), &[]).unwrap();
+    let graph = resolved.load_graph(temporary.path()).unwrap();
+    let mut expected = graph
+        .iter()
+        .filter(|target| target.kind == "dockerfile_image")
+        .map(|target| target.label.id.clone())
+        .collect::<Vec<_>>();
+    expected.sort();
+    assert_eq!(expected.len(), 2);
+    assert_eq!(
+        resolve_capability_targets(temporary.path(), None, false, "build", &resolved).unwrap(),
+        expected
+    );
+}
+
+#[test]
+fn metadata_only_resolvers_do_not_hide_selected_dependency_builds() {
+    let temporary = tempfile::tempdir().unwrap();
+    std::fs::write(temporary.path().join("struo.toml"), "[[target]]\nname = 'app'\nkind = 'dockerfile_image'\ndeps = ['base']\n[[target]]\nname = 'base'\nkind = 'dockerfile_image'\n").unwrap();
+    let resolved =
+        commands::graph::resolve_invocation_configuration(temporary.path(), &[]).unwrap();
+    let selected = vec!["app".to_string(), "base".to_string()];
+    assert_eq!(
+        without_targets_built_by_selected_resolvers(temporary.path(), selected.clone(), &resolved),
+        selected
+    );
+}
+
+#[test]
 fn explicit_target_bypasses_default_selection_for_build_and_lint() {
     let temporary = tempfile::tempdir().unwrap();
     let project = temporary.path().join("App.xcodeproj");

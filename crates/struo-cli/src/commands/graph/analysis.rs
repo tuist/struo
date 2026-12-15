@@ -1350,7 +1350,7 @@ impl BuildSession {
             .values()
             .filter(|target| {
                 let package = &target.label.package;
-                self.analyzer.target_kind_has_resolver(&target.kind)
+                self.analyzer.target_kind_expands_graph(&target.kind)
                     && (package.is_empty()
                         || target_id == package
                         || target_id.starts_with(&format!("{package}/")))

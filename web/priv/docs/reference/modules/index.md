@@ -22,6 +22,12 @@ selection/mapping contract of at most 128 bytes. A coverage-only record omits
 `name` or sets it to an empty string. It records the resolver's coverage even
 when the selected graph has no third-party dependencies.
 
+A record can set `complete` to the string `"false"` when its adapter cannot
+enumerate all of its selected dependencies. This makes the whole selected
+root's report incomplete while retaining its known packages and coverage.
+An absent value or `"true"` permits completeness; any other value makes the
+report incomplete. This is resolver metadata, not a provider-specific switch.
+
 A package record additionally sets `namespace`, `name`, `version`, `source_id`
 and optionally `revision`. `namespace` and `name` must be nonempty. Use the
 exact resolved version, or an empty string for an unversioned source.
@@ -47,8 +53,9 @@ omitted without discarding the dependency identity.
 
 Cargo reports resolved package declarations, including private sources. npm
 reports declarations from exact pinned lock entries, including private sources,
-with provenance `package-lock.json#packages.license`. Other resolvers currently
-leave them absent. A missing declaration is **Not reported**; a license-file
+with provenance `package-lock.json#packages.license`. Installed JavaScript
+packages and CocoaPods can report declarations from their installed manifests.
+Other resolvers leave them absent. A missing declaration is **Not reported**; a license-file
 path alone is not a declaration. No license-file matching or compliance gate
 runs. The Rust core transports declarations without interpreting the ecosystem
 or rewriting expressions. Providers receive this optional metadata only with
@@ -65,6 +72,11 @@ Built-in resolvers report these families:
 | `swiftpm.v1` | Packages from the settled SwiftPM selection, including host tools | None; source-control, registry and local pins retain native identities |
 | `go.v1` | Modules reached by the selected package's import probe, excluding workspace modules; explicit vendor dependency sets report their declared modules | Checksum-authenticated public proxy modules without identity-changing replacements or private-source policy; no public mapping for vendor snapshots |
 | `zig.v1` | Selected Zig package modules and source-only archives | None; Zig content identities or local source paths distinguish packages |
+| `bazel.v1` | Repositories consumed by selected actions, including BCR modules and Cargo extension packages | Verified public crates.io extension packages only; no inferred mapping from BCR names |
+| `javascript-installed.v1` | Installed package manifests read from Nx and Turbo task installation trees; always partial | None; an installed manifest does not establish a public registry origin |
+| `cocoapods.v1` | Exact-name installed podspecs for selected CocoaPods native targets; always partial | None; private and public spec sources are not inferred |
+| `apple-prebuilt.v1` | Referenced XCFramework and artifact-bundle imports without settled package identities; always partial | None; bundle names do not establish package versions |
+| `cmake.v1`, `dockerfile.v1`, `react-native-native.v1` | Explicit incomplete coverage for opaque native execution | None; these adapters do not enumerate their native packages |
 
 Versions are empty for sources without an exact version. Go replacements use
 their effective source module and version; version-only replacements can retain
@@ -75,14 +87,22 @@ archives use their declared alias and an empty version. Legacy SwiftPM lowering
 without settled pins is outside this coverage. Unmapped packages must appear as
 unscanned, never as clean.
 
-Native build support does not imply package inventory coverage. CMake, Bazel
-and Dockerfile builds do not currently report their third-party package
-inventories. Nx and Turbo tasks that consume installed dependencies bypass the
-JavaScript package resolver. React Native reports its resolved JavaScript
-packages, but its delegated Gradle build does not report native Maven
-dependencies. Xcode reports settled Swift packages, not CocoaPods or directly
-referenced prebuilt frameworks. A complete report describes the stated resolver
-coverage, not every third-party input to a mixed build.
+Native build support does not imply exhaustive package inventory coverage.
+Nx and Turbo report installed manifest versions, not possibly stale lockfile
+versions, and leave coverage partial. Their bounded scan includes nested and
+scoped packages and pnpm/Bun stores, skips symlinked package trees, and does not
+infer packages for custom dependency patterns. CocoaPods targets without an
+exact matching installed podspec retain incomplete coverage. Prebuilt bundle
+imports retain their native names and source fingerprints without invented
+versions. Existing settled package annotations take precedence on those imports.
+
+CMake, Dockerfile and delegated React Native native builds explicitly mark
+their coverage incomplete. In particular, a Dockerfile's `RUN` commands do not
+reveal the packages installed in its image. These markers prevent a reporting
+resolver elsewhere in a mixed build from turning unknown coverage into a
+complete empty inventory. Bazel repository extensions without identified
+package metadata also remain incomplete. A complete report describes the
+stated resolver coverage, not every third-party input to a build.
 
 All identity values must be strings of at most 1,024 UTF-8 bytes without control
 characters, and a record can contain at most 16 fields. Invalid or conflicting
@@ -1163,6 +1183,13 @@ discovery.
   declared role with an empty provider list accepts any existing target.
   Omitting the role does not grant that permission.
 - `providers`: provider names this target kind can return.
+- `resolver_metadata_only`: `False` by default. Set `True` for a resolver that
+  only returns `attrs`. Struo supplies an empty `ctx["files"]` without reading
+  `srcs` or `resolver_inputs`. The callback cannot add targets, edges or deferred
+  work and does not claim nested native projects. Such kinds may appear as
+  concrete deferred or fallback outputs; their producer must supply the resolved
+  attributes because those outputs do not run load-time callbacks. `rule(...)`
+  accepts the same option.
 - `accepts_ready_dependencies`: `False` by default. Set `True` only when
   analysis uses dependency providers as descriptions, without reading their
   generated files or probing whether those files exist. Struo may analyze
@@ -3063,11 +3090,15 @@ separate update workflow.
 - `host_directory_exists(path, no_follow = False)` checks whether a host path
   is a directory. Set `no_follow = True` to reject a symbolic link at the final
   path component. The answer is recorded and rechecked with the same policy.
-- `host_read_dir(path, exclude = [])` returns the sorted entry names of a host
+- `host_read_dir(path, exclude = [], max_entries = None)` returns the sorted entry names of a host
   directory, or an empty list when it is missing. Names in `exclude` are left
   out of the result and of the recorded answer, so replay ignores one of them
   appearing or disappearing later. Use it for entries the caller never reads,
-  such as build output directories.
+  such as build output directories. A nonnegative `max_entries` bounds directory
+  enumeration before allocating or sorting names and returns
+  `{entries: [...], complete: bool}` instead of a list. The bound counts entries
+  before exclusions. Truncated or unreadable listings set `complete` to false
+  and cannot be replayed as complete observations. Replay uses the same bound.
 - `host_path_exists(path)` checks whether a host path currently exists,
   including directories and symbolic links. Use it when a resolver probes a
   source tree rather than reads a regular file.
@@ -3079,7 +3110,7 @@ separate update workflow.
 - `host_path_is_within(path, root)` canonicalizes two existing host paths and
   reports whether the first is contained by the second. Symbolic links are
   resolved before the containment check.
-- `host_file_read(path, capture_errors = False)` reads a host file as
+- `host_file_read(path, capture_errors = False, optional = False, max_bytes = None)` reads a host file as
   [Unicode Transformation Format, 8-bit (UTF-8)](https://www.unicode.org/faq/utf_bom.html#UTF8)
   text. With `capture_errors = True`, it returns `{value, error}`: valid text
   with `error = None`, or `value = None` and a nonempty error for invalid UTF-8.
@@ -3087,6 +3118,9 @@ separate update workflow.
   and files larger than 16 mebibytes still fail analysis by default. With
   `optional = True`, read failures return `None` (or the error envelope if
   requested) and prevent reuse of that analysis result.
+  A nonnegative `max_bytes` lowers the 16 mebibyte limit before allocating file
+  contents. It applies to metadata checks and streamed reads. Oversized files
+  fail or take the optional-error path; text is never truncated.
 - `host_file_mode(path)` returns the POSIX permission bits of a regular host
   file, including special bits, and records its mode for replay. Non-Unix hosts
   and nonregular files fail. It does not capture ownership or ACL contents.

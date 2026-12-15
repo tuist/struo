@@ -1,6 +1,284 @@
 use super::*;
 
 #[test]
+fn metadata_only_resolvers_reject_graph_mutations() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(
+        workspace.path().join("struo.toml"),
+        "[modules]\npaths = ['defs.star']\n[[target]]\nname = 'app'\nkind = 'metadata'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        workspace.path().join("defs.star"),
+        "def resolve(ctx):\n    return {\"targets\": []}\nmetadata = target_kind(resolver = resolve, resolver_metadata_only = True)\n",
+    )
+    .unwrap();
+    let error = struo_frontend::load_graph_workspace(workspace.path()).unwrap_err();
+    assert!(
+        error
+            .to_string()
+            .contains("metadata-only resolvers may only return attrs"),
+        "{error:#}"
+    );
+}
+
+#[test]
+fn deferred_apple_imports_keep_producer_inventory_without_rerunning_resolvers() {
+    use std::sync::Arc;
+    use struo_frontend::analysis::AnalysisEngine;
+    use struo_frontend::deferred_graph::DeferredExpansion;
+    use struo_frontend::GraphTarget;
+
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(
+        workspace.path().join("struo.toml"),
+        "[modules]\npaths = ['defs.star']\n",
+    )
+    .unwrap();
+    std::fs::write(workspace.path().join("defs.star"), r#"
+def imports_ready(ctx):
+    record = _dependency_inventory_record(ctx, "swift-package.v1", "swift", "library", "2.4.1")
+    return {"targets": [
+        {"name": "framework", "kind": "apple_xcframework_import", "attrs": {"bundle": "Library.xcframework", "platform": "ios", "_dependency_inventory": record}},
+        {"name": "artifact", "kind": "apple_artifact_bundle_import", "attrs": {"bundle": "Library.artifactbundle", "platform": "macos", "_dependency_inventory": record}},
+    ]}
+"#).unwrap();
+    let engine = AnalysisEngine::for_workspace(workspace.path()).unwrap();
+    let mut owner: GraphTarget = serde_json::from_value(serde_json::json!({
+        "label": {"id": "owner", "package": "", "name": "owner"},
+        "kind": "custom", "capabilities": [],
+    }))
+    .unwrap();
+    owner.deferred = Some(Arc::new(DeferredExpansion {
+        owner: owner.label.clone(),
+        request: serde_json::from_value(serde_json::json!({
+            "key": "imports", "after": [], "implementation": "imports_ready",
+            "promises": {"framework": "apple_xcframework_import", "artifact": "apple_artifact_bundle_import"},
+            "args": {},
+        }))
+        .unwrap(),
+    }));
+    let expansion = engine
+        .expand_graph(workspace.path(), &owner, &serde_json::json!({}))
+        .unwrap();
+    assert_eq!(expansion.targets.len(), 2);
+    for target in expansion.targets {
+        let record = serde_json::to_value(&target.attrs["_dependency_inventory"]).unwrap();
+        assert_eq!(record["name"], "library");
+        assert_eq!(record["version"], "2.4.1");
+    }
+}
+
+#[test]
+fn opaque_native_targets_report_incomplete_coverage_without_inventing_versions() {
+    for (kind, attrs) in [
+        ("cmake_project", "products = ['library.a']"),
+        ("cmake_test", ""),
+        ("dockerfile_image", ""),
+        (
+            "react_native_android_application",
+            "application_id = 'test.app'",
+        ),
+        ("react_native_apple_application", "bundle_id = 'test.app'"),
+        (
+            "apple_xcframework_import",
+            "bundle = 'Library.xcframework'\nplatform = 'ios'",
+        ),
+        (
+            "apple_artifact_bundle_import",
+            "bundle = 'Library.artifactbundle'\nplatform = 'macos'",
+        ),
+    ] {
+        let workspace = TempDir::new().unwrap();
+        std::fs::write(
+            workspace.path().join("struo.toml"),
+            format!("[[target]]\nname = 'app'\nkind = '{kind}'\nsrcs = ['large.bin']\n[target.attrs]\n{attrs}\n"),
+        )
+        .unwrap();
+        std::fs::File::create(workspace.path().join("large.bin"))
+            .unwrap()
+            .set_len(20 * 1024 * 1024)
+            .unwrap();
+        let graph = struo_frontend::load_graph_workspace(workspace.path()).unwrap();
+        let diagnostics =
+            struo_frontend::validate_workspace_graph(workspace.path(), &graph).unwrap();
+        assert!(diagnostics.is_empty(), "{kind}: {diagnostics:?}");
+        let target = graph
+            .iter()
+            .find(|target| target.label.id == "app")
+            .unwrap();
+        let inventory = serde_json::to_value(&target.attrs["_dependency_inventory"]).unwrap();
+        assert_eq!(inventory["complete"], "false", "{kind}");
+        assert!(inventory.get("version").is_none_or(|version| version == ""));
+        assert!(inventory.get("osv_ecosystem").is_none());
+    }
+}
+
+#[test]
+fn apple_prebuilt_inventory_uses_the_selected_bundle_path() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(
+        workspace.path().join("struo.toml"),
+        r#"
+[[target]]
+name = "framework"
+kind = "apple_xcframework_import"
+[target.attrs]
+platform = "ios"
+bundle = { select = { default = "Default.xcframework", release = "Release.xcframework" } }
+[[target]]
+name = "artifact"
+kind = "apple_artifact_bundle_import"
+[target.attrs]
+platform = "macos"
+bundle = { select = { default = "Default.artifactbundle", release = "Release.artifactbundle" } }
+"#,
+    )
+    .unwrap();
+    for (tokens, expected) in [(vec![], "Default"), (vec!["release".into()], "Release")] {
+        let configuration = struo_frontend::BuildConfiguration {
+            tokens,
+            ..Default::default()
+        };
+        let graph = struo_frontend::load_graph_workspace_with_configuration(
+            workspace.path(),
+            &configuration,
+        )
+        .unwrap();
+        assert_eq!(graph.len(), 2);
+        for target in graph {
+            let record = serde_json::to_value(&target.attrs["_dependency_inventory"]).unwrap();
+            let extension = if target.label.id == "framework" {
+                "xcframework"
+            } else {
+                "artifactbundle"
+            };
+            assert_eq!(record["name"], format!("{expected}.{extension}"));
+        }
+    }
+}
+
+#[test]
+fn installed_inventory_stops_reading_when_its_aggregate_budget_is_exhausted() {
+    let workspace = TempDir::new().unwrap();
+    let mut manifest = r#"{"name":"library","version":"1.0.0"}"#.to_string();
+    manifest.push_str(&" ".repeat(1024 * 1024 - manifest.len()));
+    for index in 0..5 {
+        let path = workspace
+            .path()
+            .join(format!("node_modules/package{index}"));
+        std::fs::create_dir_all(&path).unwrap();
+        std::fs::write(path.join("package.json"), &manifest).unwrap();
+    }
+    let (_, result) = with_active_store(store_for(workspace.path(), ""), || {
+        eval_prelude_source_to_repr(format!(
+            r#"{}
+ctx = {{"label": {{"id": "app", "package": ""}}}}
+records = _javascript_installed_inventory(ctx, [""])["attrs"]["_dependency_inventories"]
+result = _json_encode([len(records), records[0]["complete"]])
+"#,
+            all_prelude_source()
+        ))
+    });
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&result.unwrap()).unwrap(),
+        serde_json::json!([5, "false"])
+    );
+}
+
+#[test]
+fn cocoapods_inventory_reads_installed_podspecs_and_keeps_missing_metadata_partial() {
+    let workspace = TempDir::new().unwrap();
+    let directory = workspace.path().join("Pods/Local Podspecs");
+    std::fs::create_dir_all(&directory).unwrap();
+    std::fs::write(directory.join("Library.podspec.json"), r#"{"name":"Library", "version":"1.7.3", "source":{"git":"https://user:secret@example.test/library.git", "tag":"1.7.3"}, "license":{"type":"MIT", "file":"LICENSE"}}"#).unwrap();
+    std::fs::write(directory.join("Unreadable.podspec.json"), [0xff]).unwrap();
+    let store = store_for(workspace.path(), "");
+    let (_, result) = with_active_store(store, || {
+        eval_prelude_source_to_repr(format!(
+            r#"{}
+ctx = {{"label": {{"id": "xcode"}}}}
+result = _json_encode([_xcode_pod_inventory(ctx, "Pods", name) for name in ["Library", "Missing", "Library/Subspec", "Unreadable"]])
+"#,
+            all_prelude_source()
+        ))
+    });
+    let result: serde_json::Value = serde_json::from_str(&result.unwrap()).unwrap();
+    assert_eq!(result[0]["name"], "Library");
+    assert_eq!(result[0]["version"], "1.7.3");
+    assert_eq!(result[0]["license_declaration"], "MIT");
+    for record in result.as_array().unwrap() {
+        assert_eq!(record["complete"], "false");
+        assert!(record.get("osv_ecosystem").is_none());
+    }
+    assert!(result[1].get("name").is_none());
+    assert!(result[2].get("name").is_none());
+    assert!(result[3].get("name").is_none());
+    assert!(!result.to_string().contains("secret"));
+    assert!(!result.to_string().contains("example.test"));
+}
+
+#[test]
+fn cocoapods_workspace_reports_installed_versions_on_selected_native_targets() {
+    let workspace = TempDir::new().unwrap();
+    let project = serde_json::json!({
+        "rootObject": "PROJECT",
+        "objects": {
+            "PROJECT": {"isa": "PBXProject", "buildConfigurationList": "CONFIGS", "targets": ["LIBRARY"]},
+            "LIBRARY": {"isa": "PBXNativeTarget", "name": "Library", "productType": "com.apple.product-type.bundle", "buildConfigurationList": "CONFIGS", "buildPhases": []},
+            "CONFIGS": {"isa": "XCConfigurationList", "buildConfigurations": ["DEBUG"], "defaultConfigurationName": "Debug"},
+            "DEBUG": {"isa": "XCBuildConfiguration", "name": "Debug", "buildSettings": {"SDKROOT": "macosx"}},
+        },
+    }).to_string();
+    for (path, contents) in [
+        (
+            "Demo.xcworkspace/contents.xcworkspacedata",
+            "<Workspace>\n<FileRef location=\"group:Pods/Pods.xcodeproj\"/>\n</Workspace>\n",
+        ),
+        ("Pods/Pods.xcodeproj/project.pbxproj", &project),
+        (
+            "Pods/Local Podspecs/Library.podspec.json",
+            r#"{"name":"Library","version":"2.3.4","license":"MIT"}"#,
+        ),
+    ] {
+        let path = workspace.path().join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+    }
+    let source = format!(
+        r#"{}
+def host_which(name):
+    return name
+def _xcode_read_pbxproj(ctx, path):
+    return json_decode({project:?})
+def host_command(argv, **kwargs):
+    if argv == ["xcrun", "--sdk", "macosx", "--show-sdk-path"]:
+        return "/SDK"
+    if argv == ["xcrun", "xcodebuild", "-version"]:
+        return "Xcode 16.0"
+    fail("unexpected host command: " + repr(argv))
+def inventories(project):
+    ctx = {{"label": {{"package": "", "id": "xcode", "name": "xcode"}}, "attr": {{"project": project}}}}
+    return [spec["attrs"]["_dependency_inventory"] for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "Library"]
+result = _json_encode([inventories(path) for path in ["Demo.xcworkspace", "Pods/Pods.xcodeproj/project.pbxproj", "Pods/Pods.xcodeproj/project.xcproj"]])
+"#,
+        xcode_prelude_source()
+    );
+    let (_, result) = with_active_store(store_for(workspace.path(), ""), || {
+        eval_prelude_source_to_repr(source)
+    });
+    let records: serde_json::Value = serde_json::from_str(&result.unwrap()).unwrap();
+    assert_eq!(records.as_array().unwrap().len(), 3);
+    for records in records.as_array().unwrap() {
+        assert_eq!(records.as_array().unwrap().len(), 1);
+        assert_eq!(records[0]["name"], "Library");
+        assert_eq!(records[0]["version"], "2.3.4");
+        assert_eq!(records[0]["license_declaration"], "MIT");
+        assert_eq!(records[0]["complete"], "false");
+    }
+}
+
+#[test]
 fn xcode_rejects_unsupported_native_products_instead_of_omitting_targets() {
     let source = package_source(
         r#"
@@ -362,7 +640,7 @@ def _bazel_native_record(ctx, producer):
     return {{"files": {{"stdout.txt": '{{"actions": []}}' if producer == "./analysis" else ""}}}}, {{"exit_code": 0}}
 def _bazel_graph_file(ctx, producer, name):
     return "{{}}"
-ctx = {{"args": {{"analysis": "analysis", "outputs": "outputs", "target": "bz_lib_core", "attrs": {{"env": {{"SDK_ROOT": "", "CUSTOM": "declared"}}}}, "rule": {{"label": "//lib:core", "kind": "cc_library"}}}}}}
+ctx = {{"label": {{"id": "bazel"}}, "args": {{"analysis": "analysis", "outputs": "outputs", "target": "bz_lib_core", "attrs": {{"env": {{"SDK_ROOT": "", "CUSTOM": "declared"}}}}, "rule": {{"label": "//lib:core", "kind": "cc_library"}}}}}}
 graph = bazel_workspace_actions_ready(ctx)
 result = repr(graph["targets"][0]["attrs"]["env"])
 "#,

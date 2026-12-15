@@ -626,6 +626,8 @@ pub enum Observation {
         /// command that declared its answer does not depend on them.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         excluded: Vec<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        max_entries: Option<usize>,
     },
     Paths {
         expansion: String,

@@ -328,7 +328,30 @@ def _bazel_engine_toolchain_identity_for_actions(ctx, actions, host_tools):
         entries.append([path, digest])
     return "struo.bazel.engine.v1\x00" + content_sha256(_json_encode(entries))
 
-def _bazel_engine_emit_targets(workspace_name, package_prefix, workspace_abs, attrs, rc_opts, config, analysis, mounted_repos, repo_producers):
+def _bazel_engine_inventory(ctx, catalog, mounted_repos):
+    records = {}
+    for name, repository in catalog.items():
+        kind = repository["kind"]
+        if kind == "bcr":
+            records[name] = _dependency_inventory_record(ctx, "bazel.v1", "bazel", repository["name"], repository["version"], source = _json_encode(["https://bcr.bazel.build", repository.get("patches", []), repository.get("patch_strip", 0)]))
+        elif kind == "cargo_crate":
+            source = repository.get("source") or ""
+            public = source in ["registry+https://github.com/rust-lang/crates.io-index", "sparse+https://index.crates.io/"] and bool(repository.get("checksum"))
+            records[name] = _dependency_inventory_record(ctx, "bazel.v1", "cargo", repository["name"], repository["version"], source = "https://crates.io" if public else _dependency_inventory_url(source) + ":" + (repository.get("checksum") or ""), revision = source.partition("#")[2] if source.startswith("git+") else "", osv_ecosystem = "crates.io" if public else "")
+        elif kind in ["archive", "git", "http_archive", "http_file", "http_jar", "git_repository", "new_git_repository"]:
+            spec = repository.get("override") or repository.get("attrs") or {}
+            urls = spec.get("urls") or ([spec["url"]] if spec.get("url") else [])
+            remote = spec.get("remote") or ""
+            identity = _json_encode([[_dependency_inventory_url(url) for url in urls], _dependency_inventory_url(remote), spec.get("sha256", ""), spec.get("integrity", ""), spec.get("commit", ""), spec.get("tag", ""), spec.get("patches", [])])
+            records[name] = _dependency_inventory_record(ctx, "bazel.v1", "bazel-repository", name, source = identity, revision = spec.get("commit") or "", complete = False)
+        else:
+            records[name] = _dependency_inventory_record(ctx, "bazel.v1", "bazel-repository", name, source = _json_encode(repository), complete = False)
+    for name, repository in mounted_repos.items():
+        if name not in records and repository.get("is_local") and repository.get("root"):
+            records[name] = _dependency_inventory_record(ctx, "bazel.v1", "bazel-repository", name, source = "local:" + repository["root"], complete = False)
+    return records
+
+def _bazel_engine_emit_targets(workspace_name, package_prefix, workspace_abs, attrs, rc_opts, config, analysis, mounted_repos, repo_producers, inventory_repositories = {}):
     """Materializes Struo graph targets (`bazel_target`, `bazel_binary`, `bazel_test`) with cross-target action sharing."""
     graph_data = analysis["graph"]
     query_expr = _bazel_query_expression({"attr": attrs})
@@ -570,6 +593,7 @@ def _bazel_engine_emit_targets(workspace_name, package_prefix, workspace_abs, at
             "bazel_label": display_label,
             "bazel_rule_kind": rule_kind,
             "_bazel_resolved": True,
+            "_dependency_inventories": _bazel_dependency_inventories({"label": {"id": package_prefix + "/" + name}}, req_actions, inventory_repositories, outputs = target_summary["outputs"]),
             "_engine_plan": _json_encode({
                 "actions": req_actions,
                 "target": target_summary,
@@ -777,6 +801,7 @@ def _bazel_engine_step(ctx_name, package, workspace_abs, workspace_name, attrs, 
         analysis,
         mounted_repos,
         repo_producers,
+        _bazel_engine_inventory({"label": {"id": package + "/" + ctx_name}}, remote_catalog, mounted_repos),
     )
     targets = list(emitted["targets"])
     targets.append({

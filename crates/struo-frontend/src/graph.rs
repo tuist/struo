@@ -205,6 +205,7 @@ pub struct TargetKindSchema {
     /// Whether this target kind expands locked graph data before validation.
     #[serde(skip)]
     pub(crate) has_resolver: bool,
+    pub resolver_metadata_only: bool,
     /// Whether this target kind declares an analysis `impl`.
     #[serde(skip)]
     pub(crate) has_impl: bool,
@@ -230,9 +231,14 @@ pub struct TargetKindSchema {
 }
 
 impl TargetKindSchema {
-    /// Whether this target kind expands an authoritative project graph.
+    /// Whether this target kind runs a load-time resolver.
     pub fn has_resolver(&self) -> bool {
         self.has_resolver
+    }
+
+    /// Whether this target kind can expand an authoritative project graph.
+    pub fn expands_graph(&self) -> bool {
+        self.has_resolver && !self.resolver_metadata_only
     }
 }
 

@@ -4679,6 +4679,7 @@ def _xcode_local_swift_package_specs(ctx, package_infos, platform, minimum_os, s
                             "bundle": artifact["bundle"],
                             "platform": platform,
                             "sdk_variant": sdk_variant,
+                            "_dependency_inventory": _apple_prebuilt_inventory(ctx, artifact["bundle"]),
                         },
                     })
                 continue
@@ -7030,6 +7031,26 @@ def _xcode_test_host_ref(objects, target, settings, name_map, subs):
 # Resolver
 # ---------------------------------------------------------------------------
 
+def _xcode_pod_inventory(ctx, project_dir, name):
+    record = _dependency_inventory_record(ctx, "cocoapods.v1", complete = False)
+    if not name or "/" in name or "\\" in name or name in [".", ".."]:
+        return record
+    manifest = _xcode_abs(project_dir + "/Local Podspecs/" + name + ".podspec.json")
+    text = host_file_read(manifest, capture_errors = True, optional = True, max_bytes = 1024 * 1024)["value"]
+    if text == None:
+        return record
+    package = json_decode(text, capture_errors = True).get("value")
+    if type(package) != "dict" or package.get("name") != name or type(package.get("version")) != "string":
+        return record
+    source = package.get("source") or {}
+    if type(source) != "dict":
+        return record
+    source = {key: _dependency_inventory_url(value) for key, value in source.items() if type(value) == "string"}
+    record = _dependency_inventory_record(ctx, "cocoapods.v1", "cocoapods", name, package["version"], source = _json_encode([project_dir, source]), complete = False)
+    license = package.get("license")
+    declaration = license.get("type") if type(license) == "dict" else license
+    return _dependency_inventory_license(record, declaration, "installed-podspec.json#license")
+
 def _xcode_workspace_resolver(ctx):
     ctx = dict(ctx)
     ctx["_xcconfig_cache"] = {}
@@ -7292,6 +7313,8 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
             spec["deps"] = [dep for dep in _xcode_renamed_deps(spec["deps"], rename) if dep != "./" + spec["name"]]
             if spec["name"] in import_deps:
                 import_deps[spec["name"]] = _xcode_renamed_deps(import_deps[spec["name"]], rename)
+            if _basename(project_bundle) == "Pods.xcodeproj" and spec["kind"] in ["apple_library", "apple_framework", "apple_resource_bundle"]:
+                spec["attrs"]["_dependency_inventory"] = _xcode_pod_inventory(ctx, project_dir, target.get("name") or "")
             all_specs.append(spec)
             if collect_variants:
                 logical_name = name_to_id.get(target.get("name") or "")
@@ -7759,6 +7782,7 @@ def _xcode_workspace_xcframework_specs(projects, platform, sdk_variant):
                 "bundle": bundle,
                 "platform": platform,
                 "sdk_variant": sdk_variant,
+                "_dependency_inventory": _apple_prebuilt_inventory({"label": {"id": name}}, bundle),
             },
         })
     return specs
@@ -7821,6 +7845,7 @@ def _xcode_register_absolute_xcframework_refs(objects, xcframework_specs, xcfram
                 "bundle": alias,
                 "platform": platform,
                 "sdk_variant": sdk_variant,
+                "_dependency_inventory": _apple_prebuilt_inventory({"label": {"id": name}}, alias),
             },
         })
         xcframework_names[source] = name
@@ -8237,8 +8262,8 @@ xcode = native_project(
     target_name = "xcode",
     docs = "Recognizes a native Xcode project from a checked-in `*.xcodeproj/project.pbxproj`.",
     markers = ["*.xcodeproj/project.pbxproj"],
-    inputs = ["*.xcodeproj/**/*.xcscheme", "*.xcworkspace/contents.xcworkspacedata", "**/*.xcconfig"],
-    manifests = ["**/*.xcodeproj/project.pbxproj", "**/*.xcodeproj/project.xcproj", "**/*.xcscheme", "**/*.xctestplan", "**/*.xcworkspace/contents.xcworkspacedata", "**/Package.resolved", "**/Package.swift", "**/*.xcconfig", "**/*.xcdatamodeld/.xccurrentversion", "**/*.xcframework/Info.plist", "**/*.modulemap", "**/*.entitlements", "**/*.xcfilelist"],
+    inputs = ["*.xcodeproj/**/*.xcscheme", "*.xcworkspace/contents.xcworkspacedata", "**/*.xcconfig", "**/Local Podspecs/*.podspec.json"],
+    manifests = ["**/*.xcodeproj/project.pbxproj", "**/*.xcodeproj/project.xcproj", "**/*.xcscheme", "**/*.xctestplan", "**/*.xcworkspace/contents.xcworkspacedata", "**/Package.resolved", "**/Package.swift", "**/*.xcconfig", "**/*.xcdatamodeld/.xccurrentversion", "**/*.xcframework/Info.plist", "**/*.modulemap", "**/*.entitlements", "**/*.xcfilelist", "**/Local Podspecs/*.podspec.json"],
     exclude = _native_project_generated_dirs() + ["Pods", "Carthage", "DerivedData", "node_modules"],
     input_exclude = ["DerivedData", ".build", ".git"],
     export_roots = ["Tuist/.build/tuist-derived", "Tuist/.build/checkouts"],
@@ -8258,8 +8283,8 @@ xcode_workspace_file = native_project(
     target_name = "xcode",
     docs = "Recognizes a native Xcode workspace from a checked-in `*.xcworkspace/contents.xcworkspacedata`, including one whose projects all live in subdirectories.",
     markers = ["*.xcworkspace/contents.xcworkspacedata"],
-    inputs = ["*.xcodeproj/**/*.xcscheme", "**/*.xcconfig"],
-    manifests = ["**/*.xcodeproj/project.pbxproj", "**/*.xcodeproj/project.xcproj", "**/*.xcscheme", "**/*.xctestplan", "**/*.xcworkspace/contents.xcworkspacedata", "**/Package.resolved", "**/Package.swift", "**/*.xcconfig", "**/*.xcdatamodeld/.xccurrentversion", "**/*.xcframework/Info.plist", "**/*.modulemap", "**/*.entitlements", "**/*.xcfilelist"],
+    inputs = ["*.xcodeproj/**/*.xcscheme", "**/*.xcconfig", "**/Local Podspecs/*.podspec.json"],
+    manifests = ["**/*.xcodeproj/project.pbxproj", "**/*.xcodeproj/project.xcproj", "**/*.xcscheme", "**/*.xctestplan", "**/*.xcworkspace/contents.xcworkspacedata", "**/Package.resolved", "**/Package.swift", "**/*.xcconfig", "**/*.xcdatamodeld/.xccurrentversion", "**/*.xcframework/Info.plist", "**/*.modulemap", "**/*.entitlements", "**/*.xcfilelist", "**/Local Podspecs/*.podspec.json"],
     exclude = _native_project_generated_dirs() + ["Pods", "Carthage", "DerivedData", "node_modules"],
     input_exclude = ["DerivedData", ".build", ".git"],
     export_roots = ["Tuist/.build/tuist-derived", "Tuist/.build/checkouts"],
@@ -8275,8 +8300,8 @@ xcode_new_format = native_project(
     target_name = "xcode",
     docs = "Recognizes a native Xcode project from the Xcode 27.2 JSON `*.xcodeproj/project.xcproj` manifest.",
     markers = ["*.xcodeproj/project.xcproj"],
-    inputs = ["*.xcodeproj/**/*.xcscheme", "*.xcworkspace/contents.xcworkspacedata", "**/*.xcconfig"],
-    manifests = ["**/*.xcodeproj/project.pbxproj", "**/*.xcodeproj/project.xcproj", "**/*.xcscheme", "**/*.xctestplan", "**/*.xcworkspace/contents.xcworkspacedata", "**/Package.resolved", "**/Package.swift", "**/*.xcconfig", "**/*.xcdatamodeld/.xccurrentversion", "**/*.xcframework/Info.plist", "**/*.modulemap", "**/*.entitlements", "**/*.xcfilelist"],
+    inputs = ["*.xcodeproj/**/*.xcscheme", "*.xcworkspace/contents.xcworkspacedata", "**/*.xcconfig", "**/Local Podspecs/*.podspec.json"],
+    manifests = ["**/*.xcodeproj/project.pbxproj", "**/*.xcodeproj/project.xcproj", "**/*.xcscheme", "**/*.xctestplan", "**/*.xcworkspace/contents.xcworkspacedata", "**/Package.resolved", "**/Package.swift", "**/*.xcconfig", "**/*.xcdatamodeld/.xccurrentversion", "**/*.xcframework/Info.plist", "**/*.modulemap", "**/*.entitlements", "**/*.xcfilelist", "**/Local Podspecs/*.podspec.json"],
     exclude = _native_project_generated_dirs() + ["Pods", "Carthage", "DerivedData", "node_modules"],
     input_exclude = ["DerivedData", ".build", ".git"],
     export_roots = ["Tuist/.build/tuist-derived", "Tuist/.build/checkouts"],
