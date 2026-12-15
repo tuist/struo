@@ -63,7 +63,7 @@ Built-in resolvers report these families:
 | `gradle.v1` | Selected Maven components and versions, after conflict resolution | Integrity-pinned Maven Central artifacts with an established origin |
 | `mix.v1` | Selected Hex, Git and local path packages | Verified public Hex acquisition |
 | `swiftpm.v1` | Packages from the settled SwiftPM selection, including host tools | None; source-control, registry and local pins retain native identities |
-| `go.v1` | Modules reached by the selected package's import probe, excluding workspace modules | Checksum-authenticated public proxy modules without identity-changing replacements or private-source policy |
+| `go.v1` | Modules reached by the selected package's import probe, excluding workspace modules; explicit vendor dependency sets report their declared modules | Checksum-authenticated public proxy modules without identity-changing replacements or private-source policy; no public mapping for vendor snapshots |
 | `zig.v1` | Selected Zig package modules and source-only archives | None; Zig content identities or local source paths distinguish packages |
 
 Versions are empty for sources without an exact version. Go replacements use
@@ -74,6 +74,15 @@ candidate origins and integrity, without a public mapping. Zig source-only
 archives use their declared alias and an empty version. Legacy SwiftPM lowering
 without settled pins is outside this coverage. Unmapped packages must appear as
 unscanned, never as clean.
+
+Native build support does not imply package inventory coverage. CMake, Bazel
+and Dockerfile builds do not currently report their third-party package
+inventories. Nx and Turbo tasks that consume installed dependencies bypass the
+JavaScript package resolver. React Native reports its resolved JavaScript
+packages, but its delegated Gradle build does not report native Maven
+dependencies. Xcode reports settled Swift packages, not CocoaPods or directly
+referenced prebuilt frameworks. A complete report describes the stated resolver
+coverage, not every third-party input to a mixed build.
 
 All identity values must be strings of at most 1,024 UTF-8 bytes without control
 characters, and a record can contain at most 16 fields. Invalid or conflicting

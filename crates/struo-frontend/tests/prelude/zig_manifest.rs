@@ -194,6 +194,59 @@ fn zig_inventory_distinguishes_same_named_local_packages_in_different_owners() {
 }
 
 #[test]
+fn zig_manual_vendor_inventory_keeps_selected_source_only_archives() {
+    let temp = tempfile::tempdir().unwrap();
+    for directory in ["module/src", "vendor/N-V-direct", "vendor/N-V-transitive"] {
+        std::fs::create_dir_all(temp.path().join(directory)).unwrap();
+    }
+    std::fs::write(temp.path().join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"zig_dependencies\"\nsrcs = [\"build.zig.zon\", \"module/build.zig.zon\"]\n[target.attrs]\nvendor_dir = \"vendor\"\npackages = [\"data\", \"module\"]\n").unwrap();
+    std::fs::write(temp.path().join("build.zig.zon"), r#".{ .dependencies = .{ .data = .{ .url = "https://example.com/data.tar.gz", .hash = "N-V-direct" }, .module = .{ .path = "module" }, .unused = .{ .url = "https://example.com/unused.tar.gz", .hash = "N-V-unused" } } }"#).unwrap();
+    std::fs::write(temp.path().join("module/build.zig.zon"), r#".{ .name = .module, .version = "1.2.3", .dependencies = .{ .nested = .{ .url = "https://example.com/nested.tar.gz", .hash = "N-V-transitive" } } }"#).unwrap();
+    std::fs::write(
+        temp.path().join("module/src/root.zig"),
+        "pub const value = 1;",
+    )
+    .unwrap();
+    let graph = struo_frontend::load_graph_workspace(temp.path()).unwrap();
+    let diagnostics = struo_frontend::validate_workspace_graph(temp.path(), &graph).unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let owner = graph
+        .iter()
+        .find(|target| target.kind == "zig_dependencies")
+        .unwrap();
+    let roots = serde_json::to_value(&owner.attrs["_dependency_inventories"]).unwrap();
+    let roots = roots.as_array().unwrap();
+    assert_eq!(roots.len(), 1);
+    assert_eq!(roots[0]["name"], "data");
+    assert_eq!(roots[0]["version"], "");
+    let targets = graph
+        .iter()
+        .filter(|target| target.kind == "zig_package")
+        .collect::<Vec<_>>();
+    assert_eq!(
+        targets.len(),
+        1,
+        "source-only packages must not become modules"
+    );
+    assert!(owner.deps.contains(&targets[0].label.id));
+    let package = serde_json::to_value(&targets[0].attrs["_dependency_inventory"]).unwrap();
+    assert_eq!(package["name"], "module");
+    let nested = serde_json::to_value(&targets[0].attrs["_dependency_inventories"]).unwrap();
+    let nested = nested.as_array().unwrap();
+    assert_eq!(nested.len(), 1);
+    assert_eq!(nested[0]["name"], "nested");
+    assert_eq!(nested[0]["version"], "");
+    assert_ne!(roots[0]["source_id"], nested[0]["source_id"]);
+    assert!(roots[0].get("osv_ecosystem").is_none());
+    assert!(nested[0].get("osv_ecosystem").is_none());
+    assert_eq!(
+        graph.len(),
+        2,
+        "unselected archives must not enter the graph"
+    );
+}
+
+#[test]
 fn zig_manifest_publishes_complete_lazy_free_packages_before_unrelated_sources() {
     let temp = tempfile::tempdir().unwrap();
     for (name, dependencies) in [

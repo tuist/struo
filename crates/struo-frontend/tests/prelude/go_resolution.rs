@@ -133,6 +133,64 @@ result = _json_encode(_go_package_lower(state, records)[0]["attrs"]["_dependency
 }
 
 #[test]
+fn explicit_go_vendor_inventory_preserves_replacements_and_owner_identity() {
+    let temp = tempfile::tempdir().unwrap();
+    for owner in ["a", "b"] {
+        let root = temp.path().join(owner);
+        std::fs::create_dir_all(root.join("vendor")).unwrap();
+        for path in ["example.com/old/sub", "example.com/local"] {
+            let directory = root.join("vendor").join(path);
+            std::fs::create_dir_all(&directory).unwrap();
+            std::fs::write(directory.join("value.go"), "package value\n").unwrap();
+        }
+        std::fs::write(root.join("struo.toml"), "[[target]]\nname = \"deps\"\nkind = \"go_dependencies\"\nsrcs = [\"go.mod\", \"go.sum\", \"vendor/modules.txt\"]\n").unwrap();
+        std::fs::write(root.join("go.mod"), "module app\ngo 1.22\nrequire example.com/old v1.0.0\nrequire example.com/local v1.0.0\nreplace example.com/old => example.com/new v1.8.1\nreplace example.com/local => ./local\n").unwrap();
+        std::fs::write(
+            root.join("go.sum"),
+            "example.com/new v1.8.1 h1:replacement\n",
+        )
+        .unwrap();
+        std::fs::write(root.join("vendor/modules.txt"), "# example.com/old v1.0.0 => example.com/new v1.8.1\n## explicit\nexample.com/old/sub\n# example.com/local v1.0.0 => ./local\n## explicit\nexample.com/local\n").unwrap();
+    }
+    let graph = struo_frontend::load_graph_workspace(temp.path()).unwrap();
+    let diagnostics = struo_frontend::validate_workspace_graph(temp.path(), &graph).unwrap();
+    assert!(diagnostics.is_empty(), "{diagnostics:?}");
+    let mut source_ids = Vec::new();
+    for owner in ["a", "b"] {
+        let targets = graph
+            .iter()
+            .filter(|target| target.label.package == owner)
+            .collect::<Vec<_>>();
+        let deps = targets
+            .iter()
+            .find(|target| target.kind == "go_dependencies")
+            .unwrap();
+        let coverage = serde_json::to_value(&deps.attrs["_dependency_inventory"]).unwrap();
+        assert_eq!(coverage["resolver_family"], "go.v1");
+        let modules = targets
+            .iter()
+            .filter(|target| target.kind == "go_module")
+            .collect::<Vec<_>>();
+        assert_eq!(modules.len(), 2);
+        for module in modules {
+            assert!(deps.deps.contains(&module.label.id));
+            let inventory = serde_json::to_value(&module.attrs["_dependency_inventory"]).unwrap();
+            assert!(inventory.get("osv_ecosystem").is_none());
+            if module.attrs["module_path"].as_str() == Some("example.com/old") {
+                assert_eq!(inventory["name"], "example.com/new");
+                assert_eq!(inventory["version"], "v1.8.1");
+                source_ids.push(inventory["source_id"].clone());
+            } else {
+                assert_eq!(inventory["name"], "example.com/local");
+                assert_eq!(inventory["version"], "");
+            }
+        }
+    }
+    assert_eq!(source_ids.len(), 2);
+    assert_ne!(source_ids[0], source_ids[1]);
+}
+
+#[test]
 fn go_vendored_package_closure_keeps_transitive_module_edges_without_reprobing() {
     let source = format!(
         "{}\n{}",

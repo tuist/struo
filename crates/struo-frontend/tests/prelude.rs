@@ -2353,7 +2353,7 @@ ctx = {{
         "vendor/modules.txt": "# github.com/pkg/errors v0.9.1\n## explicit\ngithub.com/pkg/errors\n",
     }},
 }}
-result = repr(_go_dependencies_resolver(ctx))
+result = _json_encode(_go_dependencies_resolver(ctx))
 "##,
         go_prelude_source()
     );
@@ -2364,6 +2364,16 @@ result = repr(_go_dependencies_resolver(ctx))
     assert!(out.contains("h1:checksum"));
     assert!(out.contains("vendor/github.com/pkg/errors/**/*"));
     assert!(out.contains("_go_resolved"));
+    let result: serde_json::Value = serde_json::from_str(&out).unwrap();
+    let inventory = &result["targets"][0]["attrs"]["_dependency_inventory"];
+    assert_eq!(inventory["name"], "github.com/pkg/errors");
+    assert_eq!(inventory["version"], "v0.9.1");
+    assert_eq!(inventory["source_id"].as_str().unwrap().len(), 64);
+    assert!(inventory.get("osv_ecosystem").is_none());
+    assert_eq!(
+        result["attrs"]["_dependency_inventory"]["resolver_family"],
+        "go.v1"
+    );
 }
 
 #[test]

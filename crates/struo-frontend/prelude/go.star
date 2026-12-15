@@ -1867,6 +1867,10 @@ def _go_dependencies_resolver(ctx):
             "deps": [],
             "srcs": [source_root + "/**/*"],
             "attrs": {
+                "_dependency_inventory": _dependency_inventory_record(ctx, "go.v1", "go",
+                    module["replacement_path"] if module["replacement_version"] else module["path"],
+                    module["replacement_version"] if module["replacement_path"] else module["version"],
+                    source = "vendor:" + _go_join(ctx["label"]["package"], source_root)),
                 "module_path": module["path"],
                 "version": module["version"],
                 "checksum": checksum or "",
@@ -1880,7 +1884,7 @@ def _go_dependencies_resolver(ctx):
     return {
         "targets": targets,
         "roots": names,
-        "attrs": {"_go_resolved": True, "_go_module_targets": names},
+        "attrs": {"_go_resolved": True, "_go_module_targets": names, "_dependency_inventory": _dependency_inventory_record(ctx, "go.v1")},
     }
 
 def _go_host_module_cache(ctx):
@@ -2387,7 +2391,7 @@ _GO_BINARY_EXAMPLES = [
 
 go_dependencies = target_kind(
     docs = "Locked Go module graph read from go.mod or go.work checksum files and materialized from vendor sources.",
-    attrs = [
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("manifest", "string", default = "\"go.mod\"", docs = "Package-relative Go module manifest.", configurable = False),
         attr("workspace_file", "string", docs = "Package-relative go.work file for a multi-module workspace.", configurable = False),
         attr("sum_files", "list<string>", default = "[\"go.sum\"]", docs = "Package-relative checksum files that authenticate vendored module source versions.", configurable = False),
@@ -2413,7 +2417,7 @@ go_dependencies = target_kind(
 
 go_module = target_kind(
     docs = "One Go module generated from go_dependencies or native Go module discovery, read from a vendor directory, a local replacement, or a native download authenticated against go.sum.",
-    attrs = [
+    attrs = _DEPENDENCY_INVENTORY_ATTRS + [
         attr("go", "string", docs = "Override path to the Go command used for authenticated acquisition.", configurable = False),
         attr("_go_toolchain", "map<string,string>", default = "{}", configurable = False),
         attr("_go_download_policy", "map<string,string>", default = "{}", configurable = False),

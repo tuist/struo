@@ -603,6 +603,7 @@ def _zig_dependency_resolver_impl(ctx):
     queue = []
     queued = {}
     root_names = []
+    root_inventories = []
     for alias, dependency in direct.items():
         record = _zig_materialized_record(ctx, _zig_package_record(alias, dependency, manifest, vendor_dir, package_paths, files), files)
         if record == None:
@@ -611,6 +612,7 @@ def _zig_dependency_resolver_impl(ctx):
         if record["source_only"]:
             source_only[alias] = True
             source_only[record["identity"]] = True
+            root_inventories.append(_zig_dependency_inventory(ctx, record, {}))
         if record["key"] in queued or record["source_only"]:
             continue
         queued[record["key"]] = True
@@ -631,6 +633,7 @@ def _zig_dependency_resolver_impl(ctx):
         child_dependencies = _zig_zon_dependencies(child_source)
         child_fields = _zig_zon_package_fields(child_source)
         deps = []
+        inventories = []
         import_names = {}
         for child_alias, child_dependency in child_dependencies.items():
             child = _zig_materialized_record(ctx, _zig_package_record(child_alias, child_dependency, record["manifest"], vendor_dir, package_paths, files), files)
@@ -640,6 +643,7 @@ def _zig_dependency_resolver_impl(ctx):
             if child["source_only"]:
                 source_only[child_alias] = True
                 source_only[child["identity"]] = True
+                inventories.append(_zig_dependency_inventory(ctx, child, {}))
                 continue
             deps.append("./" + child["target_name"])
             import_names[child["target_name"]] = child_alias
@@ -662,6 +666,7 @@ def _zig_dependency_resolver_impl(ctx):
         target_attrs = {
             "main": main,
             "_dependency_inventory": _zig_dependency_inventory(ctx, record, child_fields),
+            "_dependency_inventories": inventories,
             "import_name": record["alias"],
             "import_names": import_names,
             "package_name": child_fields.get("name") or record["alias"],
@@ -690,7 +695,7 @@ def _zig_dependency_resolver_impl(ctx):
     return {
         "targets": targets,
         "roots": root_names,
-        "attrs": {"_root_packages": root_names, "_dependency_inventory": _dependency_inventory_record(ctx, "zig.v1")},
+        "attrs": {"_root_packages": root_names, "_dependency_inventory": _dependency_inventory_record(ctx, "zig.v1"), "_dependency_inventories": root_inventories},
     }
 
 def _zig_package_impl(ctx):
