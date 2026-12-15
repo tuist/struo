@@ -203,8 +203,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           %Item{
             label: "Bazel",
             slug: "/docs/guide/graph/bazel",
-            icon: "bazel",
-            status: :experimental
+            icon: "bazel"
           },
           %Item{
             label: "C and C++",
