@@ -62,6 +62,9 @@ crate_name = "cmake"
 crate_root = "tests/cmake.rs"
 edition = "2021"
 cargo_package = "struo-frontend"
+# Native CMake discovery uses the host toolchains, not only declared fixtures.
+env_inherit = ["PATH", "HOME"]
+cacheable = false
 
 [target.attrs.rustc_env]
 CARGO_MANIFEST_DIR = "crates/struo-frontend"
