@@ -354,10 +354,15 @@ impl Server {
         ))
     }
 
+    fn load_graph(&self) -> Result<Vec<struo_frontend::GraphTarget>> {
+        struo_frontend::analysis::with_analysis_resources_blocking(self.resources.clone(), || {
+            struo_frontend::load_graph_workspace(&self.workspace).context("loading graph")
+        })
+    }
+
     fn tool_query_targets(&self, args: &Value) -> Result<Value> {
         let kind = args.get("kind").and_then(Value::as_str).map(str::to_string);
-        let graph =
-            struo_frontend::load_graph_workspace(&self.workspace).context("loading graph")?;
+        let graph = self.load_graph()?;
         crate::commands::query::ensure_graph_discoverable(&graph)?;
         let records: Vec<TargetView> = graph
             .into_iter()
@@ -372,8 +377,7 @@ impl Server {
             .get("target")
             .and_then(Value::as_str)
             .ok_or_else(|| anyhow::anyhow!("missing `target` argument"))?;
-        let graph =
-            struo_frontend::load_graph_workspace(&self.workspace).context("loading graph")?;
+        let graph = self.load_graph()?;
         let target = graph
             .into_iter()
             .find(|target| target.label.id == target_id)
@@ -386,8 +390,7 @@ impl Server {
             .get("target")
             .and_then(Value::as_str)
             .ok_or_else(|| anyhow::anyhow!("missing `target` argument"))?;
-        let graph =
-            struo_frontend::load_graph_workspace(&self.workspace).context("loading graph")?;
+        let graph = self.load_graph()?;
         let target = graph
             .into_iter()
             .find(|target| target.label.id == target_id)

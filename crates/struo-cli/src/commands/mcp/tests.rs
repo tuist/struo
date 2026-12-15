@@ -1384,7 +1384,11 @@ main_class = "dev.struo.hello.MainKt"
 #[test]
 fn apply_edit_then_get_target_round_trips_through_disk() {
     let tmp = TempDir::new().unwrap();
-    let server = server(tmp.path().to_path_buf());
+    let server = Server::with_resource_limits(
+        tmp.path().to_path_buf(),
+        false,
+        ResourceLimits::new(1, 512 << 20),
+    );
     // 1) Create a target via apply_edit.
     let create = server
         .tool_apply_edit(&json!({
@@ -1404,13 +1408,58 @@ fn apply_edit_then_get_target_round_trips_through_disk() {
         .unwrap();
     assert_eq!(create["applied"], true);
     // 2) Read it back via get_target.
-    let target = server
-        .tool_get_target(&json!({ "target": "apps/Hello/Hello" }))
-        .unwrap();
+    let unrelated = Arc::new(ResourcePool::new(ResourceLimits::new(1, 256 << 20)));
+    let _held = unrelated.try_reserve_memory(200 << 20).unwrap();
+    let target = struo_frontend::analysis::with_analysis_resources_blocking(unrelated, || {
+        server.tool_get_target(&json!({ "target": "apps/Hello/Hello" }))
+    })
+    .unwrap();
     assert_eq!(target["label"]["id"], "apps/Hello/Hello");
     assert_eq!(target["kind"], "kotlin_jvm_binary");
     assert_eq!(
         target["dependency_edges"]["runtime_deps"],
         json!(["apps/Hello/Runtime"])
     );
+}
+
+#[test]
+fn graph_queries_enforce_the_servers_memory_budget() {
+    let tmp = TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("struo.toml"),
+        "[[target]]\nname = \"library\"\nkind = \"kotlin_jvm_library\"\n",
+    )
+    .unwrap();
+    for memory_mib in [64, 512] {
+        let server = Server::with_resource_limits(
+            tmp.path().to_path_buf(),
+            false,
+            ResourceLimits::new(1, memory_mib << 20),
+        );
+        for name in [
+            "struo_query_targets",
+            "struo_query_capabilities",
+            "struo_get_target",
+        ] {
+            let response = server
+                .dispatch(request(
+                    "tools/call",
+                    json!({ "name": name, "arguments": { "target": "library" } }),
+                ))
+                .result
+                .unwrap();
+            if memory_mib == 64 {
+                assert_eq!(response["isError"], true, "{name}: {response}");
+            } else {
+                assert_ne!(response["isError"], true, "{name}: {response}");
+                let result = &response["structuredContent"]["result"];
+                let id = match name {
+                    "struo_query_targets" => &result[0]["id"],
+                    "struo_query_capabilities" => &result["id"],
+                    _ => &result["label"]["id"],
+                };
+                assert_eq!(id, "library", "{name}: {response}");
+            }
+        }
+    }
 }
