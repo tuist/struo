@@ -1,0 +1,130 @@
+[
+  {
+    "variant": "llvm-managed",
+    "scenario": "cold",
+    "n": 3,
+    "median": 27.848775647000366,
+    "min": 27.73654876100045,
+    "max": 43.36871743100164
+  },
+  {
+    "variant": "llvm-managed",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.01142833600169979,
+    "min": 0.010868413000935107,
+    "max": 0.01152487799845403
+  },
+  {
+    "variant": "llvm-managed",
+    "scenario": "leaf-first",
+    "n": 3,
+    "median": 4.24403573300151,
+    "min": 4.143429666000884,
+    "max": 4.416532558001563
+  },
+  {
+    "variant": "llvm-managed",
+    "scenario": "leaf-second",
+    "n": 3,
+    "median": 4.131589423999685,
+    "min": 4.095297066998683,
+    "max": 4.379109662999326
+  },
+  {
+    "variant": "llvm-stateless",
+    "scenario": "cold",
+    "n": 3,
+    "median": 26.997016134999285,
+    "min": 22.353069766999397,
+    "max": 30.49886075700124
+  },
+  {
+    "variant": "llvm-stateless",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.010628761001498788,
+    "min": 0.010421001999930013,
+    "max": 0.01132164500086219
+  },
+  {
+    "variant": "llvm-stateless",
+    "scenario": "leaf-first",
+    "n": 3,
+    "median": 4.416694150999319,
+    "min": 4.174007188999894,
+    "max": 4.54342064299999
+  },
+  {
+    "variant": "llvm-stateless",
+    "scenario": "leaf-second",
+    "n": 3,
+    "median": 4.412767743000586,
+    "min": 4.40289706799922,
+    "max": 4.565208215000894
+  },
+  {
+    "variant": "forge-stateless",
+    "scenario": "cold",
+    "n": 3,
+    "median": 24.640998619999664,
+    "min": 24.544559332998688,
+    "max": 25.558994558999984
+  },
+  {
+    "variant": "forge-stateless",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.010955026000374346,
+    "min": 0.010373942999649444,
+    "max": 0.01101279400063504
+  },
+  {
+    "variant": "forge-stateless",
+    "scenario": "leaf-first",
+    "n": 3,
+    "median": 4.641526143999727,
+    "min": 4.216571488999762,
+    "max": 4.896617750000587
+  },
+  {
+    "variant": "forge-stateless",
+    "scenario": "leaf-second",
+    "n": 3,
+    "median": 4.650287701999332,
+    "min": 4.124486728000193,
+    "max": 4.958372885001154
+  },
+  {
+    "variant": "forge-managed",
+    "scenario": "cold",
+    "n": 3,
+    "median": 28.596087574000194,
+    "min": 27.232254461001503,
+    "max": 29.814613089998602
+  },
+  {
+    "variant": "forge-managed",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.011621630001172889,
+    "min": 0.01116085200010275,
+    "max": 0.012651397999434266
+  },
+  {
+    "variant": "forge-managed",
+    "scenario": "leaf-first",
+    "n": 3,
+    "median": 4.450737006000054,
+    "min": 4.3279732020000665,
+    "max": 4.564307478998671
+  },
+  {
+    "variant": "forge-managed",
+    "scenario": "leaf-second",
+    "n": 3,
+    "median": 4.3539186470006825,
+    "min": 4.288412152998717,
+    "max": 4.416643847000159
+  }
+]

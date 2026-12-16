@@ -1,0 +1,1090 @@
+[
+  {
+    "variant": "forge-broad",
+    "scenario": "cold",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 23.466627544999938,
+      "min": 22.694703283999843,
+      "max": 32.330140747999394
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.518,
+      "min": 0.507,
+      "max": 0.7
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 22.959627544999936,
+      "min": 22.176703283999842,
+      "max": 31.630140747999395
+    },
+    "command_count": {
+      "n": 3,
+      "median": 388,
+      "min": 388,
+      "max": 388
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0009831535313811978,
+      "min": 0.0009354536950420954,
+      "max": 0.027266517399719175
+    }
+  },
+  {
+    "variant": "forge-broad",
+    "scenario": "no-op",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.009202082999763661,
+      "min": 0.009086767000553664,
+      "max": 0.012413734999427106
+    },
+    "root_command": null,
+    "outside_root_command": null,
+    "command_count": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    }
+  },
+  {
+    "variant": "forge-broad",
+    "scenario": "leaf-first",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 3.7071475089996966,
+      "min": 3.655402475000301,
+      "max": 4.05686546799916
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.53,
+      "min": 0.519,
+      "max": 0.623
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 3.1881475089996965,
+      "min": 3.1254024750003007,
+      "max": 3.4338654679991594
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 149,
+      "min": 149,
+      "max": 149
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 2,
+      "min": 2,
+      "max": 2
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0020453383330492586,
+      "min": 0.0018900343642611684,
+      "max": 0.01353637901861252
+    }
+  },
+  {
+    "variant": "forge-broad",
+    "scenario": "leaf-second",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 3.7310324589998345,
+      "min": 3.7133544869993784,
+      "max": 4.0799787279993325
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.542,
+      "min": 0.541,
+      "max": 0.635
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 3.1900324589998346,
+      "min": 3.1713544869993786,
+      "max": 3.4449787279993327
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 149,
+      "min": 149,
+      "max": 149
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 2,
+      "min": 2,
+      "max": 2
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0015274949083503055,
+      "min": 0.001005867560771165,
+      "max": 0.007350689127105666
+    }
+  },
+  {
+    "variant": "forge-broad",
+    "scenario": "core",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.840193135998561,
+      "min": 4.811944261000463,
+      "max": 5.192855495999538
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.412,
+      "min": 0.41,
+      "max": 0.484
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 4.428193135998561,
+      "min": 4.401944261000462,
+      "max": 4.708855495999538
+    },
+    "command_count": {
+      "n": 3,
+      "median": 14,
+      "min": 14,
+      "max": 14
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 149,
+      "min": 149,
+      "max": 149
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 2,
+      "min": 2,
+      "max": 2
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0014250550589454593,
+      "min": 0.0009103914683313824,
+      "max": 0.013534555036531322
+    }
+  },
+  {
+    "variant": "forge-broad",
+    "scenario": "revert",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 5.446435995001593,
+      "min": 5.422377500999573,
+      "max": 5.973266246001003
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.44,
+      "min": 0.431,
+      "max": 0.443
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 5.003435995001594,
+      "min": 4.991377500999573,
+      "max": 5.533266246001003
+    },
+    "command_count": {
+      "n": 3,
+      "median": 12,
+      "min": 12,
+      "max": 12
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 2,
+      "min": 2,
+      "max": 2
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0012630612010563784,
+      "min": 0.0009218713989398478,
+      "max": 0.02064957974473384
+    }
+  },
+  {
+    "variant": "forge-narrow",
+    "scenario": "cold",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 23.21937723499832,
+      "min": 22.651061237998874,
+      "max": 23.75990127300065
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.515,
+      "min": 0.499,
+      "max": 0.526
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 22.72037723499832,
+      "min": 22.125061237998874,
+      "max": 23.24490127300065
+    },
+    "command_count": {
+      "n": 3,
+      "median": 388,
+      "min": 388,
+      "max": 388
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.001595598349381018,
+      "min": 0.00043001505052676843,
+      "max": 0.004612038468593591
+    }
+  },
+  {
+    "variant": "forge-narrow",
+    "scenario": "no-op",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.009337317000245093,
+      "min": 0.00929203099985898,
+      "max": 0.009569572999680531
+    },
+    "root_command": null,
+    "outside_root_command": null,
+    "command_count": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    }
+  },
+  {
+    "variant": "forge-narrow",
+    "scenario": "leaf-first",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.183920555999066,
+      "min": 4.106050824999329,
+      "max": 4.233884035000301
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.533,
+      "min": 0.53,
+      "max": 0.575
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 3.6539205559990657,
+      "min": 3.573050824999329,
+      "max": 3.658884035000301
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0022928767960868237,
+      "min": 0.002259036144578313,
+      "max": 0.005175983436853002
+    }
+  },
+  {
+    "variant": "forge-narrow",
+    "scenario": "leaf-second",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.333254105000378,
+      "min": 4.207829660999778,
+      "max": 4.333785883000019
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.535,
+      "min": 0.531,
+      "max": 0.557
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 3.7762541050003784,
+      "min": 3.6728296609997777,
+      "max": 3.8027858830000185
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0018813314037626628,
+      "min": 0.001193673530289466,
+      "max": 0.006081668114682885
+    }
+  },
+  {
+    "variant": "forge-narrow",
+    "scenario": "core",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 5.321481623001091,
+      "min": 5.218747615001121,
+      "max": 5.3679319549992215
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.421,
+      "min": 0.412,
+      "max": 0.425
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 4.900481623001091,
+      "min": 4.806747615001121,
+      "max": 4.942931954999222
+    },
+    "command_count": {
+      "n": 3,
+      "median": 14,
+      "min": 14,
+      "max": 14
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0017496792254753295,
+      "min": 0.0005998080614203454,
+      "max": 0.0018805829807240243
+    }
+  },
+  {
+    "variant": "forge-narrow",
+    "scenario": "revert",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 5.331436550000944,
+      "min": 5.308287283000027,
+      "max": 5.350693557998966
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.443,
+      "min": 0.44,
+      "max": 0.459
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 4.872436550000945,
+      "min": 4.8682872830000266,
+      "max": 4.907693557998966
+    },
+    "command_count": {
+      "n": 3,
+      "median": 12,
+      "min": 12,
+      "max": 12
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0011739845034045551,
+      "min": 0.0008173750583839327,
+      "max": 0.0018885741265344666
+    }
+  },
+  {
+    "variant": "llvm-broad",
+    "scenario": "cold",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 24.907758270001068,
+      "min": 22.706090900999698,
+      "max": 25.923598238001432
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.646,
+      "min": 0.544,
+      "max": 0.657
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 24.261758270001067,
+      "min": 22.162090900999697,
+      "max": 25.266598238001432
+    },
+    "command_count": {
+      "n": 3,
+      "median": 333,
+      "min": 333,
+      "max": 333
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0014271764440772178,
+      "min": 0.0007152879033811109,
+      "max": 0.03461865206720785
+    }
+  },
+  {
+    "variant": "llvm-broad",
+    "scenario": "no-op",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.009690219998446992,
+      "min": 0.009410633998413687,
+      "max": 0.010546296998654725
+    },
+    "root_command": null,
+    "outside_root_command": null,
+    "command_count": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.05555555555555555
+    }
+  },
+  {
+    "variant": "llvm-broad",
+    "scenario": "leaf-first",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 3.9084894780007744,
+      "min": 3.582288706998952,
+      "max": 3.9663644840002235
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.59,
+      "min": 0.556,
+      "max": 0.746
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 3.1624894780007744,
+      "min": 3.026288706998952,
+      "max": 3.3763644840002236
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 149,
+      "min": 149,
+      "max": 149
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 2,
+      "min": 2,
+      "max": 2
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.004239949748743719,
+      "min": 0.0007012622720897616,
+      "max": 0.052779953014878624
+    }
+  },
+  {
+    "variant": "llvm-broad",
+    "scenario": "leaf-second",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 3.828147803998945,
+      "min": 3.5550687550003204,
+      "max": 3.944962649000445
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.571,
+      "min": 0.565,
+      "max": 0.773
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 3.1719626490004447,
+      "min": 2.9900687550003204,
+      "max": 3.2571478039989454
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 149,
+      "min": 149,
+      "max": 149
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 2,
+      "min": 2,
+      "max": 2
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0037502038154247513,
+      "min": 0.0008818342151675485,
+      "max": 0.05577936163619461
+    }
+  },
+  {
+    "variant": "llvm-broad",
+    "scenario": "core",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.745213291000255,
+      "min": 4.6930517139990116,
+      "max": 5.296670604999235
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.423,
+      "min": 0.408,
+      "max": 0.518
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 4.337213291000254,
+      "min": 4.2700517139990115,
+      "max": 4.778670604999236
+    },
+    "command_count": {
+      "n": 3,
+      "median": 14,
+      "min": 14,
+      "max": 14
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 149,
+      "min": 149,
+      "max": 149
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 2,
+      "min": 2,
+      "max": 2
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0013187392852433075,
+      "min": 0.0010698047606311847,
+      "max": 0.056690383291255454
+    }
+  },
+  {
+    "variant": "llvm-broad",
+    "scenario": "revert",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 5.364917372000491,
+      "min": 5.361463896000714,
+      "max": 6.017580433999683
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.441,
+      "min": 0.438,
+      "max": 0.547
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 4.926917372000491,
+      "min": 4.920463896000714,
+      "max": 5.470580433999683
+    },
+    "command_count": {
+      "n": 3,
+      "median": 12,
+      "min": 12,
+      "max": 12
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 2,
+      "min": 2,
+      "max": 2
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0012871518839223028,
+      "min": 0.0005840439201027917,
+      "max": 0.050868108437404816
+    }
+  },
+  {
+    "variant": "llvm-narrow",
+    "scenario": "cold",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 23.127603770999485,
+      "min": 21.828775762000078,
+      "max": 24.57451774800029
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.534,
+      "min": 0.521,
+      "max": 0.65
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 22.606603770999484,
+      "min": 21.29477576200008,
+      "max": 23.92451774800029
+    },
+    "command_count": {
+      "n": 3,
+      "median": 333,
+      "min": 333,
+      "max": 333
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0007149189281935429,
+      "min": 0.0006741270055278415,
+      "max": 0.029087461956792897
+    }
+  },
+  {
+    "variant": "llvm-narrow",
+    "scenario": "no-op",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.009464916000069934,
+      "min": 0.009433117000298807,
+      "max": 0.010320542998670135
+    },
+    "root_command": null,
+    "outside_root_command": null,
+    "command_count": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    }
+  },
+  {
+    "variant": "llvm-narrow",
+    "scenario": "leaf-first",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 3.9725731359994825,
+      "min": 3.898721741999907,
+      "max": 4.495815880000009
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.559,
+      "min": 0.54,
+      "max": 0.811
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 3.4135731359994823,
+      "min": 3.358721741999907,
+      "max": 3.6848158800000093
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0014211274277593558,
+      "min": 0.0006445375443119562,
+      "max": 0.050258785072187416
+    }
+  },
+  {
+    "variant": "llvm-narrow",
+    "scenario": "leaf-second",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.063305273999504,
+      "min": 4.051583589000074,
+      "max": 6.4887414000004355
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.587,
+      "min": 0.55,
+      "max": 1.383
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 3.513305273999504,
+      "min": 3.4645835890000747,
+      "max": 5.1057414000004355
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0018492834026814608,
+      "min": 0.0009309542280837859,
+      "max": 0.14448081469358065
+    }
+  },
+  {
+    "variant": "llvm-narrow",
+    "scenario": "core",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 5.204082491000008,
+      "min": 5.120663859999695,
+      "max": 8.500323751999531
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.432,
+      "min": 0.43,
+      "max": 0.575
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 4.774082491000009,
+      "min": 4.688663859999695,
+      "max": 7.925323751999531
+    },
+    "command_count": {
+      "n": 3,
+      "median": 14,
+      "min": 14,
+      "max": 14
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0012075836251660428,
+      "min": 0.0004891769597651951,
+      "max": 0.1578174186778594
+    }
+  },
+  {
+    "variant": "llvm-narrow",
+    "scenario": "revert",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 5.248398173000169,
+      "min": 5.245587203000468,
+      "max": 6.272628489999988
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.454,
+      "min": 0.447,
+      "max": 0.568
+    },
+    "outside_root_command": {
+      "n": 3,
+      "median": 4.798587203000468,
+      "min": 4.794398173000169,
+      "max": 5.704628489999989
+    },
+    "command_count": {
+      "n": 3,
+      "median": 12,
+      "min": 12,
+      "max": 12
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "graph_input_invalidations": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0009540846750149076,
+      "min": 0.0008378216636744464,
+      "max": 0.005003001801080648
+    }
+  }
+]

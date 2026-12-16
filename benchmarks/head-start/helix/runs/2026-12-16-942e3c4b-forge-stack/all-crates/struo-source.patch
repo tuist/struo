@@ -1,0 +1,402 @@
+diff --git a/crates/struo-cli/src/commands/graph/analysis/deferred_replay/reader.rs b/crates/struo-cli/src/commands/graph/analysis/deferred_replay/reader.rs
+index 53dc280e..f889a008 100644
+--- a/crates/struo-cli/src/commands/graph/analysis/deferred_replay/reader.rs
++++ b/crates/struo-cli/src/commands/graph/analysis/deferred_replay/reader.rs
+@@ -500,6 +500,7 @@ fn read(
+         parse_ms,
+         validate_ms = started.elapsed().as_millis() - read_ms - parse_ms,
+         ok = result.is_ok(),
++        reason = result.as_ref().err().copied(),
+         "read stored deferred graph"
+     );
+     let (graph, evidence) = result?;
+@@ -590,14 +591,16 @@ fn validate(
+     };
+     let (obs_err, graph_invalid) = std::thread::scope(|scope| {
+         let validate_handle = scope.spawn(|| {
+-            !engine
+-                .validate_graph_awaiting_changes(
+-                    workspace,
+-                    &graph,
+-                    &|source| awaited.produces(source),
+-                    changed_paths,
+-                )
+-                .is_empty()
++            let diagnostics = engine.validate_graph_awaiting_changes(
++                workspace,
++                &graph,
++                &|source| awaited.produces(source),
++                changed_paths,
++            );
++            if let Some(first) = diagnostics.first() {
++                tracing::debug!(code = %first.code, target = first.target.as_deref(), count = diagnostics.len(), "stored graph validation failed");
++            }
++            !diagnostics.is_empty()
+         });
+         let worker_count = struo_frontend::analysis::analysis_resource_pool()
+             .limits()
+diff --git a/crates/struo-frontend/prelude/index.star b/crates/struo-frontend/prelude/index.star
+index f242be28..4ee57d04 100644
+--- a/crates/struo-frontend/prelude/index.star
++++ b/crates/struo-frontend/prelude/index.star
+@@ -44,6 +44,7 @@ PRELUDE_SOURCES = [
+     "cargo_graph.star",
+     "cargo_locked_sources.star",
+     "cargo_publish.star",
++    "rust_codegen.star",
+     "rust.star",
+     "swift_package_traits.star",
+     "xcode_setting_types.star",
+@@ -188,7 +189,7 @@ PRELUDE_DEPENDENCIES = {
+     "zig_update.star": ["zig_manifest.star"],
+     "elixir.star": ["test_coverage.star", "elixir_coverage.star", "elixir_resolution.star", "elixir_publication.star", "elixir_sources.star", "elixir_git.star", "elixir_acquisition.star"],
+     "cmake.star": ["test_coverage.star", "llvm_coverage.star", "cmake_coverage.star"],
+-    "rust.star": ["test_coverage.star", "llvm_coverage.star", "rust_coverage.star", "cargo_lock.star", "cargo_versions.star", "cargo_lock_write.star", "cargo_lock_policy.star", "cargo_manifest.star", "cargo_solver.star", "cargo_features.star", "cargo_platform.star", "cargo_contexts.star", "cargo_registry.star", "cargo_layout.star", "cargo_local.star", "cargo_git.star", "cargo_directory.star", "cargo_graph.star", "cargo_locked_sources.star", "cargo_publish.star"],
++    "rust.star": ["test_coverage.star", "llvm_coverage.star", "rust_coverage.star", "rust_codegen.star", "cargo_lock.star", "cargo_versions.star", "cargo_lock_write.star", "cargo_lock_policy.star", "cargo_manifest.star", "cargo_solver.star", "cargo_features.star", "cargo_platform.star", "cargo_contexts.star", "cargo_registry.star", "cargo_layout.star", "cargo_local.star", "cargo_git.star", "cargo_directory.star", "cargo_graph.star", "cargo_locked_sources.star", "cargo_publish.star"],
+     "cargo_graph.star": ["rust.star"],
+     "cargo_locked_sources.star": ["rust.star"],
+     "cargo_publish.star": ["rust.star"],
+diff --git a/crates/struo-frontend/prelude/rust.star b/crates/struo-frontend/prelude/rust.star
+index ae14831d..40b715e0 100644
+--- a/crates/struo-frontend/prelude/rust.star
++++ b/crates/struo-frontend/prelude/rust.star
+@@ -2066,6 +2066,8 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
+         return None
+     if _rust_attr(ctx, "coverage", False) or not _rust_attr(ctx, "_cargo_local_state_supported", True):
+         return None
++    if _rust_codegen_backend(ctx) not in ("llvm", "forge") and not _rust_attr(ctx, "_cargo_host_tool", False):
++        return None
+     if "release" in _configuration_tokens(ctx, []):
+         return None
+     # Cargo keeps incremental state for a development profile at any
+@@ -2197,6 +2199,9 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
+     rustc_args.extend(feature_flags)
+     rustc_args.extend(_cargo_implicit_strip_flags(ctx, deps))
+     rustc_args.extend(_rust_codegen_flags(ctx))
++    backend_args, backend_identity, jobs = _rust_codegen_configuration(ctx, rustc, crate_type, test, compile_env)
++    rustc_args.extend(backend_args)
++    identity += backend_identity
+     rustc_args.extend(_rust_cap_lints(ctx))
+     rustc_args.extend(_rust_builtin_extern_args(crate_type))
+     rustc_args.extend(dep_args)
+@@ -2227,7 +2232,7 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
+         compile_cwd = _rust_manifest_dir(ctx, crate_manifest_dir)
+     run_action(
+         display_name = "Compile Rust crate · " + ctx["label"]["name"],
+-        resources = _rust_action_resources(),
++        resources = _rust_action_resources(jobs),
+         history = _rust_action_history(ctx, "test.compile" if test else "crate.compile." + crate_type, target or host_triple),
+         presentation = _rust_action_metadata(ctx, target or host_triple, _rust_platform_usage(ctx, target, host_triple, crate_type), crate_type),
+         source_files = _action_source_files(srcs),
+@@ -3232,6 +3237,9 @@ def _cargo_resolved_metadata(ctx, default_vendor_dir = "third_party/rust/vendor"
+ # identities, so a build script that mixes a workspace member with a host twin
+ # of a shared dependency stops type-checking.
+ def _cargo_requires_host_variants(ctx, target, host_triple):
++    shared = ("llvm", "forge") if host_triple in ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin") else ("llvm",)
++    if _rust_codegen_backend(ctx) not in shared or any([value not in shared for value in _rust_attr(ctx, "codegen_backend_overrides", {}).values()]):
++        return True
+     if target and target != host_triple:
+         return True
+     if target and _cargo_config_rustflags(ctx)["target"]:
+@@ -3513,9 +3521,12 @@ def _cargo_shared_attrs(ctx):
+         "build_script_jobs": _rust_attr(ctx, "build_script_jobs", 4),
+         "cargo_config_env": _cargo_config_env(ctx),
+         "rustflags": _cargo_config_rustflags(ctx),
++        "codegen_backend": _rust_codegen_backend(ctx),
++        "codegen_backend_overrides": {name: _rust_codegen_backend_path(ctx, backend) for name, backend in _rust_attr(ctx, "codegen_backend_overrides", {}).items()},
+     }
+ 
+ def _cargo_apply_shared_attrs(attrs, shared):
++    _cargo_codegen_attrs(attrs, shared)
+     if shared["build_script_tools"] and attrs.get("build_script"):
+         attrs["build_script_tools"] = shared["build_script_tools"]
+     if attrs.get("build_script"):
+@@ -5144,6 +5155,7 @@ _RUST_COMMON_ATTRS = [
+     attr("rustc_env", "map<string, string>", default = "{}", docs = "Bazel-compatible rustc environment variables.", configurable = False),
+     attr("rustc_env_files", "list<string>", default = "[]", docs = "Package-relative files containing `NAME=value` entries merged into the rustc environment before `env` and `rustc_env`.", configurable = False),
+     attr("rustc_flags", "list<string>", default = "[]", docs = "Additional rustc flags appended after Struo-managed flags.", configurable = False),
++    _RUST_CODEGEN_ATTR,
+     attr("coverage", "bool", default = "false", docs = "Compile this crate with LLVM source coverage and retain unused instrumented functions.", configurable = False),
+     attr("cap_lints", "string", docs = "Optional rustc lint cap passed as `--cap-lints`; generated Cargo dependencies use `allow` to match Cargo dependency builds.", configurable = False),
+     attr("linker", "string", docs = "Optional linker path passed as `-C linker=...`. Defaults to `cc` for host Unix binary-like targets and to the Android Native Development Kit clang wrapper for Android targets when ANDROID_NDK_HOME or android_ndk is set.", configurable = False),
+@@ -5295,6 +5307,8 @@ def _cargo_split_build_scripts(targets, linked = None):
+ cargo_workspace = target_kind(
+     docs = "Cargo project seed. Its graph-owned resolver reads manifests and native locks and emits first-party libraries, binaries, tests, procedural macros, build scripts, and external packages as ordinary Struo targets.",
+     attrs = [
++        _RUST_CODEGEN_ATTR,
++        _CARGO_CODEGEN_OVERRIDES_ATTR,
+         attr("manifest", "string", default = "Cargo.toml", docs = "Package-relative Cargo manifest path read by dependency resolution.", configurable = False),
+         attr("lockfile", "string", default = "Cargo.lock", docs = "Package-relative Cargo lockfile path read as a declared resolver input.", configurable = False),
+         attr("resolver_inputs", "list<string>", default = "[]", docs = "Package-relative text globs supplied to dependency resolution. Defaults to srcs when empty.", configurable = False),
+@@ -5363,6 +5377,8 @@ cargo = native_project(
+ cargo_dependencies = target_kind(
+     docs = "Cargo dependency graph consumed by Rust targets. Local path dependencies resolve in Starlark; external packages require an explicitly bound metadata_file snapshot. Native Cargo selection is never invoked.",
+     attrs = [
++        _RUST_CODEGEN_ATTR,
++        _CARGO_CODEGEN_OVERRIDES_ATTR,
+         attr("manifest", "string", default = "Cargo.toml", docs = "Package-relative Cargo manifest path read by dependency resolution.", configurable = False),
+         attr("lockfile", "string", default = "Cargo.lock", docs = "Package-relative Cargo lockfile path read as a declared resolver input.", configurable = False),
+         attr("resolver_inputs", "list<string>", default = "[]", docs = "Package-relative text globs supplied to the resolver. Defaults to srcs when empty or omitted; set this when build sources include binary or large files.", configurable = False),
+diff --git a/crates/struo-frontend/src/workspace_validator.rs b/crates/struo-frontend/src/workspace_validator.rs
+index 4e88deb5..a7461203 100644
+--- a/crates/struo-frontend/src/workspace_validator.rs
++++ b/crates/struo-frontend/src/workspace_validator.rs
+@@ -323,9 +323,29 @@ fn validate_dependencies(
+     targets: &BTreeMap<&str, &GraphTarget>,
+     diagnostics: &mut Vec<Diagnostic>,
+ ) {
++    // Expanded targets share immutable definition lists. Only missing or
++    // restricted dependencies need a diagnostic check for each consumer.
++    let mut definitions = HashMap::new();
+     for target in graph {
+-        for dependency in target.definition_deps.iter() {
+-            if !targets.contains_key(dependency.as_str()) {
++        let checks = definitions
++            .entry(std::sync::Arc::as_ptr(&target.definition_deps))
++            .or_insert_with(|| {
++                target
++                    .definition_deps
++                    .iter()
++                    .filter_map(|id| {
++                        let dependency = targets.get(id.as_str()).copied();
++                        if dependency.is_some_and(|dep| dep.visibility.is_empty()) {
++                            return None;
++                        }
++                        Some((id, dependency))
++                    })
++                    .collect::<Vec<_>>()
++            });
++        for &(dependency, resolved) in checks.iter() {
++            if let Some(resolved) = resolved {
++                validate_visibility_edge(target, "definition_deps", resolved, diagnostics);
++            } else {
+                 diagnostics.push(missing_dependency_diagnostic(
+                     target,
+                     "definition_deps",
+@@ -570,13 +590,6 @@ fn validate_visibility(
+ 
+     for consumer in graph {
+         validate_visibility_edges(consumer, "deps", &consumer.deps, targets, diagnostics);
+-        validate_visibility_edges(
+-            consumer,
+-            "definition_deps",
+-            &consumer.definition_deps,
+-            targets,
+-            diagnostics,
+-        );
+         for (role, dependencies) in &consumer.dependency_edges {
+             validate_visibility_edges(
+                 consumer,
+@@ -600,28 +613,37 @@ fn validate_visibility_edges(
+         let Some(dependency) = targets.get(dependency_id.as_str()) else {
+             continue;
+         };
+-        if dependency_is_visible_to(dependency, consumer) {
+-            continue;
+-        }
+-        diagnostics.push(
+-            Diagnostic::new(
+-                "dependency_not_visible",
+-                format!(
+-                    "target `{}` cannot depend on `{}` because the dependency is not visible to it",
+-                    consumer.label.id, dependency.label.id
+-                ),
+-            )
+-            .with_target(&consumer.label.id)
+-            .with_attribute(attribute)
+-            .with_repair(format!(
+-                "Add `{}` to target `{}` visibility, or remove the dependency",
+-                visibility_repair_for(consumer),
+-                dependency.label.id
+-            )),
+-        );
++        validate_visibility_edge(consumer, attribute, dependency, diagnostics);
+     }
+ }
+ 
++fn validate_visibility_edge(
++    consumer: &GraphTarget,
++    attribute: &str,
++    dependency: &GraphTarget,
++    diagnostics: &mut Vec<Diagnostic>,
++) {
++    if dependency_is_visible_to(dependency, consumer) {
++        return;
++    }
++    diagnostics.push(
++        Diagnostic::new(
++            "dependency_not_visible",
++            format!(
++                "target `{}` cannot depend on `{}` because the dependency is not visible to it",
++                consumer.label.id, dependency.label.id
++            ),
++        )
++        .with_target(&consumer.label.id)
++        .with_attribute(attribute)
++        .with_repair(format!(
++            "Add `{}` to target `{}` visibility, or remove the dependency",
++            visibility_repair_for(consumer),
++            dependency.label.id
++        )),
++    );
++}
++
+ pub(crate) fn visibility_entry_is_valid(package: &str, entry: &str) -> bool {
+     if matches!(entry, "public" | "private") {
+         return true;
+@@ -800,6 +822,35 @@ deps = ["packages/lib/Library"]
+         .unwrap();
+     }
+ 
++    #[test]
++    fn shared_definition_dependencies_still_check_each_consumer() {
++        let tmp = TempDir::new().unwrap();
++        write_visibility_workspace(tmp.path(), "\"apps/client/Client\"");
++        let mut graph = load_graph_workspace(tmp.path()).unwrap();
++        let client = graph.iter_mut().find(|t| t.label.name == "Client").unwrap();
++        client.definition_deps =
++            std::sync::Arc::new(vec!["packages/lib/Library".into(), "missing".into()]);
++        client.deps.clear();
++        let mut other = client.clone();
++        other.label.name = "Other".into();
++        other.label.id = "apps/client/Other".into();
++        graph.push(other);
++        let diagnostics = validate_workspace_graph(tmp.path(), &graph).unwrap();
++        let hidden = diagnostics
++            .iter()
++            .filter(|d| d.code == "dependency_not_visible")
++            .map(|d| d.target.as_deref())
++            .collect::<Vec<_>>();
++        assert_eq!(hidden, [Some("apps/client/Other")]);
++        assert_eq!(
++            diagnostics
++                .iter()
++                .filter(|d| d.code == "missing_dependency")
++                .count(),
++            2
++        );
++    }
++
+     #[test]
+     fn private_targets_reject_cross_package_dependencies() {
+         let tmp = TempDir::new().unwrap();
+diff --git a/crates/struo-frontend/tests/prelude/cargo_paths.rs b/crates/struo-frontend/tests/prelude/cargo_paths.rs
+index b262b4d8..e1020d52 100644
+--- a/crates/struo-frontend/tests/prelude/cargo_paths.rs
++++ b/crates/struo-frontend/tests/prelude/cargo_paths.rs
+@@ -537,6 +537,34 @@ fn cargo_build_script_data_reaches_only_the_named_build_script_package() {
+     assert!(error.contains("Use one of: app"), "{error}");
+ }
+ 
++#[test]
++fn cargo_shares_native_forge_dependencies_only_on_supported_hosts() {
++    let source = format!(
++        r#"{}
++ctx = {{"label": {{"id": "cargo"}}, "attr": {{"codegen_backend": "forge"}}}}
++host = "x86_64-unknown-linux-gnu"
++result = _json_encode([
++    _cargo_requires_host_variants(ctx, "", host),
++    _cargo_requires_host_variants(ctx, "", "aarch64-apple-darwin"),
++    _cargo_requires_host_variants(ctx, "", "x86_64-unknown-linux-musl"),
++    _cargo_requires_host_variants(ctx, "wasm32-unknown-unknown", host),
++    _cargo_requires_host_variants(dict(ctx, attr = {{"codegen_backend_overrides": {{"lib": "/other.so"}}}}), "", host),
++    _cargo_requires_host_variants(dict(ctx, attr = {{"codegen_backend": "forge", "dep_rustc_flags": ["-Cpanic=abort"]}}), "", host),
++])
++"#,
++        all_prelude_source()
++    );
++    let value = with_active_store(store_for(Path::new("/workspace"), ""), || {
++        eval_prelude_source_to_repr(source)
++    })
++    .1
++    .unwrap();
++    assert_eq!(
++        serde_json::from_str::<Vec<bool>>(&value).unwrap(),
++        [false, false, true, true, true, true]
++    );
++}
++
+ #[test]
+ #[allow(clippy::too_many_lines)]
+ fn cargo_native_rustflags_precedence_and_host_roles() {
+diff --git a/crates/struo-frontend/tests/prelude/rust_local_state.rs b/crates/struo-frontend/tests/prelude/rust_local_state.rs
+index f8124b3b..feff7507 100644
+--- a/crates/struo-frontend/tests/prelude/rust_local_state.rs
++++ b/crates/struo-frontend/tests/prelude/rust_local_state.rs
+@@ -14,6 +14,10 @@ def host_os():
+     return {os:?}
+ def _rustc_toolchain(target):
+     return ("/toolchain/bin/rustc", "rustc verbose identity", "x86_64-unknown-linux-gnu")
++def _rust_forge_plugin(ctx, rustc):
++    return {plugin:?}
++def host_env(name, default = ""):
++    return {threads:?} if name == "FORGE_CODEGEN_THREADS" else default
+ def host_file_sha256(path):
+     return {compiler:?}
+ def host_tree_sha256(path):
+@@ -46,6 +50,12 @@ result = "ok"
+         } else {
+             "compiler-v1"
+         },
++        plugin = root.join("forge.so"),
++        threads = match variant {
++            "parallel" => "4",
++            "invalid-threads" => "0",
++            _ => "",
++        },
+         crate_type = if variant == "bin" {
+             "bin"
+         } else if variant == "proc-macro" {
+@@ -198,6 +208,52 @@ fn rust_local_state_covers_optimized_development_profiles() {
+     }
+ }
+ 
++#[test]
++fn rust_local_state_supports_forge_without_reusing_llvm_configuration() {
++    let workspace = TempDir::new().unwrap();
++    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
++    std::fs::write(workspace.path().join("forge.so"), "test backend").unwrap();
++    let attrs = serde_json::json!({"crate_root": "lib.rs", "codegen_backend": "forge"});
++    let disabled = compile(workspace.path(), false, attrs.clone(), "rlib").unwrap();
++    assert!(disabled.local_state.is_none());
++    assert_eq!(disabled.env["FORGE_CODEGEN_THREADS"], "1");
++    let parallel = compile(workspace.path(), true, attrs.clone(), "parallel").unwrap();
++    assert_eq!(parallel.env["FORGE_CODEGEN_THREADS"], "4");
++    assert!(parallel.argv.iter().any(|arg| arg == "-Zthreads=4"));
++    let mut explicit = attrs.clone();
++    explicit["rustc_flags"] = serde_json::json!(["-Zthreads=2"]);
++    let explicit = compile(workspace.path(), true, explicit, "parallel").unwrap();
++    assert!(explicit.argv.iter().any(|arg| arg == "-Zthreads=2"));
++    assert!(!explicit.argv.iter().any(|arg| arg == "-Zthreads=4"));
++    assert_eq!(parallel.resources.cpu_slots, 4);
++    assert_eq!(parallel.resources.memory_bytes, 2 * 1024 * 1024 * 1024);
++    assert!(
++        compile(workspace.path(), true, attrs.clone(), "invalid-threads")
++            .unwrap_err()
++            .contains("FORGE_CODEGEN_THREADS")
++    );
++    let mut dependency = attrs.clone();
++    dependency["source"] = "registry+https://example.org/index".into();
++    let dependency = compile(workspace.path(), true, dependency, "parallel").unwrap();
++    assert_eq!(dependency.env["FORGE_CODEGEN_THREADS"], "1");
++    assert_eq!(dependency.resources.cpu_slots, 1);
++    let managed = compile(workspace.path(), true, attrs, "rlib").unwrap();
++    let state = managed.local_state.as_ref().unwrap();
++    assert!(managed
++        .argv
++        .iter()
++        .any(|arg| arg == &format!("incremental={}", state.path)));
++
++    let llvm = compile(
++        workspace.path(),
++        true,
++        serde_json::json!({"crate_root": "lib.rs"}),
++        "rlib",
++    )
++    .unwrap();
++    assert_ne!(state.compatibility, llvm.local_state.unwrap().compatibility);
++}
++
+ #[test]
+ fn rust_local_state_excludes_unsupported_variants() {
+     let workspace = TempDir::new().unwrap();

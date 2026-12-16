@@ -1,0 +1,11 @@
+[local_execution_state]
+enabled = true
+max_size = "2GiB"
+
+[[target]]
+name = "cargo"
+kind = "cargo_workspace"
+srcs = ["Cargo.toml", "Cargo.lock", ".cargo/config.toml", "helix-*/Cargo.toml", "helix-*/src/**", "helix-*/build.rs", "helix-*/templates/**"]
+
+[target.attrs]
+codegen_backend = { select = { forge = "forge", default = "llvm" } }

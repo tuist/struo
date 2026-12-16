@@ -1,0 +1,78 @@
+[1m[92m   Compiling[0m struo-frontend v0.0.0 (/workspace/amp/repo/crates/struo-frontend)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 56.31s
+[1m[33mwarning[0m: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+[1m[92mnote[0m: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+[1m[92m     Running[0m unittests src/lib.rs (target/release/build/struo-frontend/0c4667c68e67ba31/out/struo_frontend-0c4667c68e67ba31)
+
+running 14 tests
+test workspace_validator::tests::expansion_validation_checks_dependent_edges_without_rechecking_unchanged_sources ... ok
+test workspace_validator::tests::missing_dependency_repairs_name_the_label_to_write ... ok
+test workspace_validator::tests::accepts_a_complete_script_graph ... ok
+test workspace_validator::tests::nested_targets_validate_runtime_sources_from_the_workspace_root ... ok
+test workspace_validator::tests::reports_missing_dependencies_and_sources ... ok
+test workspace_validator::tests::reports_schema_diagnostics_with_canonical_target_ids ... ok
+test workspace_validator::tests::source_validation_uses_analysis_glob_semantics ... ok
+test workspace_validator::tests::package_visibility_allows_matching_consumers ... ok
+test workspace_validator::tests::private_targets_reject_cross_package_dependencies ... ok
+test workspace_validator::tests::named_dependency_roles_check_their_own_provider_contract ... ok
+test workspace_validator::tests::unknown_dependency_role_does_not_duplicate_provider_diagnostic ... ok
+test workspace_validator::tests::target_attributes_reference_existing_workspace_targets ... ok
+test workspace_validator::tests::shared_definition_dependencies_still_check_each_consumer ... ok
+test workspace_validator::tests::declared_untyped_dependency_roles_accept_existing_targets ... ok
+
+test result: ok. 14 passed; 0 failed; 0 ignored; 0 measured; 583 filtered out; finished in 0.08s
+
+[1m[92m     Running[0m tests/prelude.rs (target/release/build/struo-frontend/9054973442c7890d/out/prelude-9054973442c7890d)
+
+running 40 tests
+test cargo_contexts::cargo_contexts_are_order_independent_and_bound_platform_work ... ok
+test cargo_contexts::cargo_compile_unit_boundaries_release_at_early_outputs ... ok
+test cargo_paths::cargo_coverage_opt_in_reaches_generated_tests_and_product_compilation ... ok
+test cargo_contexts::cargo_contexts_resolve_a_wide_locked_workspace_within_budget ... ok
+test cargo_contexts::cargo_consumers_with_the_same_archives_share_one_lowering ... ok
+test cargo_paths::cargo_cfg_predicates_use_rustc_facts ... ok
+test cargo_contexts::cargo_contexts_reactivate_a_package_with_a_large_feature_table_like_native_cargo ... ok
+test cargo_paths::cargo_dev_profile_reaches_workspace_and_external_crates ... ok
+test cargo_contexts::cargo_contexts_selected_proc_macro_roots_also_contribute_normal_features ... ok
+test cargo_paths::cargo_build_script_data_reaches_only_the_named_build_script_package ... ok
+test cargo_contexts::cargo_contexts_preserve_native_development_cycles_in_the_package_graph ... ok
+test cargo_paths::cargo_host_crates_stay_unoptimized_and_test_targets_use_the_test_profile ... ok
+test cargo_paths::cargo_first_party_roots_stay_relative_to_the_owning_package ... ok
+test cargo_paths::cargo_keeps_bitcode_only_where_the_profile_enables_lto ... ok
+test cargo_paths::cargo_implicit_strip_requires_known_no_debug_units ... ok
+test cargo_paths::cargo_native_rustflags_precedence_and_host_roles ... ok
+test cargo_paths::glob_matches_checks_missing_paths_without_crossing_separators ... ok
+test cargo_paths::cargo_materialized_sources_keep_verbatim_paths_but_compare_source_spellings ... ok
+test cargo_contexts::cargo_contexts_inactive_optional_entries_do_not_activate_active_alias_features ... ok
+test cargo_paths::cargo_rustflags_cfg_probe_uses_initial_flags_and_repeats_once ... ok
+test cargo_contexts::cargo_contexts_match_native_compilation_through_optional_diamonds_and_proc_macros ... ok
+test cargo_contexts::cargo_contexts_selected_build_dependencies_do_not_compile_host_development_edges ... ok
+test cargo_paths::cargo_workspace_bounds_each_package_by_cargo_rules ... ok
+test cargo_paths::cargo_shares_native_forge_dependencies_only_on_supported_hosts ... ok
+test cargo_paths::cargo_strip_profile_layers_reach_workspace_and_external_crates ... ok
+test cargo_paths::cargo_workspace_rustflags_reach_products_tests_and_encoded_build_environment ... ok
+test cargo_paths::cargo_workspace_loads_path_dependencies_from_a_canonical_root ... ok
+test rust_local_state::rust_local_state_covers_optimized_development_profiles ... ok
+test cargo_paths::the_release_token_selects_cargos_release_profile ... ok
+test rust_local_state::rust_local_state_tracks_dynamic_configuration_without_excluding_consumers ... ok
+test cargo_contexts::cargo_contexts_match_native_host_target_and_development_feature_separation ... ok
+test rust_local_state::rust_local_state_defaults_unchanged_and_response_file_contains_incremental ... ok
+test cargo_paths::cargo_workspace_still_rejects_packages_outside_the_project ... ok
+test rust_local_state::rust_local_state_supports_forge_without_reusing_llvm_configuration ... ok
+test rust_local_state::rust_local_state_excludes_unsupported_variants ... ok
+test cargo_contexts::cargo_contexts_only_activate_development_dependencies_of_selected_members ... ok
+test rust_local_state::rust_local_state_survives_source_and_dependency_content_edits_but_not_configuration ... ok
+test cargo_paths::cargo_workspace_accepts_windows_verbatim_and_metadata_path_spellings ... ok
+test rust_local_state::rust_local_state_rejects_all_unmanaged_incremental_spellings ... ok
+test cargo_contexts::cargo_contexts_platform_predicates_match_native_cargo_grammar_and_activation ... ok
+
+test result: ok. 40 passed; 0 failed; 0 ignored; 0 measured; 1272 filtered out; finished in 11.71s
+
+[1m[92m     Running[0m tests/rust_codegen.rs (target/release/build/struo-frontend/158919158fd65756/out/rust_codegen-158919158fd65756)
+
+running 2 tests
+test external_backend_is_explicit_and_its_bytes_partition_compiler_identity ... ok
+test external_backend_rejects_missing_plugins_coverage_and_lto ... ok
+
+test result: ok. 2 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.58s
+

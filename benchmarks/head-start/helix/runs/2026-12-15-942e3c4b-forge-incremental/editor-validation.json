@@ -1,0 +1,38 @@
+[
+  {
+    "tool": "llvm-managed",
+    "exit": 0,
+    "expected": "FORGE-checkoriginal\n",
+    "actual": "FORGE-checkoriginal\n",
+    "binary_sha256": "0477c8f1e7061825a46218663c8d1631cb6806513e234dbab0a35234c95b0ffa",
+    "origin": "incremental diagnostic round 1 revert",
+    "passed": true
+  },
+  {
+    "tool": "llvm-stateless",
+    "exit": 0,
+    "expected": "FORGE-checkoriginal\n",
+    "actual": "FORGE-checkoriginal\n",
+    "binary_sha256": "30895fa2f7793a17c809094c6785a5c458a7da9c46750ac1527c8b909954192a",
+    "origin": "incremental diagnostic round 1 revert",
+    "passed": true
+  },
+  {
+    "tool": "forge-stateless",
+    "exit": 0,
+    "expected": "FORGE-checkoriginal\n",
+    "actual": "FORGE-checkoriginal\n",
+    "binary_sha256": "7164c33090717fc1b7488e73daf1bc234f08c5220b69e1e3a70c6aa0ae5e7a01",
+    "origin": "incremental diagnostic round 1 revert",
+    "passed": true
+  },
+  {
+    "tool": "forge-managed",
+    "exit": 0,
+    "expected": "FORGE-checkoriginal\n",
+    "actual": "FORGE-checkoriginal\n",
+    "binary_sha256": "ec039083155fd5ca8b903b0c019e28f8df148d56dc245219cc899f38b16432a5",
+    "origin": "incremental diagnostic round 1 revert",
+    "passed": true
+  }
+]

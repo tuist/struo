@@ -1,0 +1,470 @@
+[
+  {
+    "profile": "dev",
+    "scenario": "cold",
+    "numerator": "struo-original",
+    "denominator": "struo-base",
+    "paired": [
+      0.8067501423327842,
+      0.8822764676307362,
+      0.9747337024987269
+    ],
+    "paired_median": 0.8822764676307362,
+    "ratio_of_medians": 0.9747337024987269
+  },
+  {
+    "profile": "dev",
+    "scenario": "cold",
+    "numerator": "struo-base",
+    "denominator": "struo-four",
+    "paired": [
+      0.7688286992142509,
+      1.0574278312939136,
+      0.9333261842093697
+    ],
+    "paired_median": 0.9333261842093697,
+    "ratio_of_medians": 0.9333261842093697
+  },
+  {
+    "profile": "dev",
+    "scenario": "cold",
+    "numerator": "struo-original",
+    "denominator": "struo-four",
+    "paired": [
+      0.6202526625206263,
+      0.9329436917684242,
+      0.9097444871734078
+    ],
+    "paired_median": 0.9097444871734078,
+    "ratio_of_medians": 0.9097444871734078
+  },
+  {
+    "profile": "dev",
+    "scenario": "no-op",
+    "numerator": "struo-original",
+    "denominator": "struo-base",
+    "paired": [
+      0.7482905917077493,
+      1.052349134184652,
+      1.2900657796031925
+    ],
+    "paired_median": 1.052349134184652,
+    "ratio_of_medians": 0.998563476793141
+  },
+  {
+    "profile": "dev",
+    "scenario": "no-op",
+    "numerator": "struo-base",
+    "denominator": "struo-four",
+    "paired": [
+      1.0286301536255997,
+      0.9904048922883076,
+      0.6795980185901228
+    ],
+    "paired_median": 0.9904048922883076,
+    "ratio_of_medians": 0.7897703892619781
+  },
+  {
+    "profile": "dev",
+    "scenario": "no-op",
+    "numerator": "struo-original",
+    "denominator": "struo-four",
+    "paired": [
+      0.769714266304933,
+      1.0422517308918442,
+      0.8767261476692518
+    ],
+    "paired_median": 0.8767261476692518,
+    "ratio_of_medians": 0.788635865769713
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-edit",
+    "numerator": "struo-original",
+    "denominator": "struo-base",
+    "paired": [
+      3.7117403507046287,
+      3.632692582477203,
+      4.193187337187908
+    ],
+    "paired_median": 3.7117403507046287,
+    "ratio_of_medians": 3.782139305054591
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-edit",
+    "numerator": "struo-base",
+    "denominator": "struo-four",
+    "paired": [
+      0.8928111480866021,
+      1.1770559833264247,
+      0.8712904105621866
+    ],
+    "paired_median": 0.8928111480866021,
+    "ratio_of_medians": 0.8887404783597475
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-edit",
+    "numerator": "struo-original",
+    "denominator": "struo-four",
+    "paired": [
+      3.313883163911967,
+      4.275882539790313,
+      3.6534839165826143
+    ],
+    "paired_median": 3.6534839165826143,
+    "ratio_of_medians": 3.36134029519742
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-second",
+    "numerator": "struo-original",
+    "denominator": "struo-base",
+    "paired": [
+      3.458809589489314,
+      3.5522572287512677,
+      4.157639927410718
+    ],
+    "paired_median": 3.5522572287512677,
+    "ratio_of_medians": 3.5609640840483925
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-second",
+    "numerator": "struo-base",
+    "denominator": "struo-four",
+    "paired": [
+      0.9508485675514468,
+      1.258656114545453,
+      0.8545680465793098
+    ],
+    "paired_median": 0.9508485675514468,
+    "ratio_of_medians": 0.9508485675514468
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-second",
+    "numerator": "struo-original",
+    "denominator": "struo-four",
+    "paired": [
+      3.2888041435991218,
+      4.471070281406068,
+      3.5529862311475204
+    ],
+    "paired_median": 3.5529862311475204,
+    "ratio_of_medians": 3.385937598419564
+  },
+  {
+    "profile": "dev",
+    "scenario": "library-edit",
+    "numerator": "struo-original",
+    "denominator": "struo-base",
+    "paired": [
+      1.2038703994437823,
+      1.3949024199588764,
+      1.8186900643318904
+    ],
+    "paired_median": 1.3949024199588764,
+    "ratio_of_medians": 1.3949024199588764
+  },
+  {
+    "profile": "dev",
+    "scenario": "library-edit",
+    "numerator": "struo-base",
+    "denominator": "struo-four",
+    "paired": [
+      1.3335040104161995,
+      1.2239164974649694,
+      0.8741443497547268
+    ],
+    "paired_median": 1.2239164974649694,
+    "ratio_of_medians": 1.15264785796717
+  },
+  {
+    "profile": "dev",
+    "scenario": "library-edit",
+    "numerator": "struo-original",
+    "denominator": "struo-four",
+    "paired": [
+      1.6053660056796357,
+      1.7072440841414778,
+      1.5897976436907826
+    ],
+    "paired_median": 1.6053660056796357,
+    "ratio_of_medians": 1.6078312864388207
+  },
+  {
+    "profile": "dev",
+    "scenario": "revert",
+    "numerator": "struo-original",
+    "denominator": "struo-base",
+    "paired": [
+      1.082047161816547,
+      1.388396999788477,
+      1.591252768164344
+    ],
+    "paired_median": 1.388396999788477,
+    "ratio_of_medians": 1.388396999788477
+  },
+  {
+    "profile": "dev",
+    "scenario": "revert",
+    "numerator": "struo-base",
+    "denominator": "struo-four",
+    "paired": [
+      1.2619098370100132,
+      1.2567322522387439,
+      1.0300826169261466
+    ],
+    "paired_median": 1.2567322522387439,
+    "ratio_of_medians": 1.0785956716431988
+  },
+  {
+    "profile": "dev",
+    "scenario": "revert",
+    "numerator": "struo-original",
+    "denominator": "struo-four",
+    "paired": [
+      1.3654459576050664,
+      1.7448432885456877,
+      1.6391218156217022
+    ],
+    "paired_median": 1.6391218156217022,
+    "ratio_of_medians": 1.4975189944942546
+  },
+  {
+    "profile": "release",
+    "scenario": "cold",
+    "numerator": "struo-original",
+    "denominator": "struo-base",
+    "paired": [
+      1.1778102543932498,
+      0.9814655978272521,
+      1.1602224241627725
+    ],
+    "paired_median": 1.1602224241627725,
+    "ratio_of_medians": 1.1437649177144824
+  },
+  {
+    "profile": "release",
+    "scenario": "cold",
+    "numerator": "struo-base",
+    "denominator": "struo-four",
+    "paired": [
+      1.043845425991452,
+      1.0722815263003274,
+      0.9856202650728697
+    ],
+    "paired_median": 1.043845425991452,
+    "ratio_of_medians": 1.0722815263003274
+  },
+  {
+    "profile": "release",
+    "scenario": "cold",
+    "numerator": "struo-original",
+    "denominator": "struo-four",
+    "paired": [
+      1.2294518467342224,
+      1.0524074292494692,
+      1.1435387332467992
+    ],
+    "paired_median": 1.1435387332467992,
+    "ratio_of_medians": 1.2264379916956534
+  },
+  {
+    "profile": "release",
+    "scenario": "no-op",
+    "numerator": "struo-original",
+    "denominator": "struo-base",
+    "paired": [
+      1.074908215526049,
+      0.964683035581235,
+      1.1151160895190526
+    ],
+    "paired_median": 1.074908215526049,
+    "ratio_of_medians": 1.0073888118109506
+  },
+  {
+    "profile": "release",
+    "scenario": "no-op",
+    "numerator": "struo-base",
+    "denominator": "struo-four",
+    "paired": [
+      1.005701957956566,
+      1.0516097247217213,
+      0.7955414268634451
+    ],
+    "paired_median": 1.005701957956566,
+    "ratio_of_medians": 1.025166755073628
+  },
+  {
+    "profile": "release",
+    "scenario": "no-op",
+    "numerator": "struo-original",
+    "denominator": "struo-four",
+    "paired": [
+      1.0810372969781457,
+      1.0144700614912971,
+      0.8871210449743724
+    ],
+    "paired_median": 1.0144700614912971,
+    "ratio_of_medians": 1.03274151930171
+  },
+  {
+    "profile": "release",
+    "scenario": "app-edit",
+    "numerator": "struo-original",
+    "denominator": "struo-base",
+    "paired": [
+      2.3171543002728097,
+      2.212348926706907,
+      2.7320739953865085
+    ],
+    "paired_median": 2.3171543002728097,
+    "ratio_of_medians": 2.212348926706907
+  },
+  {
+    "profile": "release",
+    "scenario": "app-edit",
+    "numerator": "struo-base",
+    "denominator": "struo-four",
+    "paired": [
+      1.411013344778976,
+      1.529806954556287,
+      1.2711021245346752
+    ],
+    "paired_median": 1.411013344778976,
+    "ratio_of_medians": 1.5276855479591929
+  },
+  {
+    "profile": "release",
+    "scenario": "app-edit",
+    "numerator": "struo-original",
+    "denominator": "struo-four",
+    "paired": [
+      3.269535639596925,
+      3.384466773981363,
+      3.47274505992173
+    ],
+    "paired_median": 3.384466773981363,
+    "ratio_of_medians": 3.3797734823731735
+  },
+  {
+    "profile": "release",
+    "scenario": "app-second",
+    "numerator": "struo-original",
+    "denominator": "struo-base",
+    "paired": [
+      2.3205539763688394,
+      2.181865524640878,
+      2.518424365677402
+    ],
+    "paired_median": 2.3205539763688394,
+    "ratio_of_medians": 2.181865524640878
+  },
+  {
+    "profile": "release",
+    "scenario": "app-second",
+    "numerator": "struo-base",
+    "denominator": "struo-four",
+    "paired": [
+      1.4174384649701324,
+      1.5141420938717438,
+      1.4308319316661422
+    ],
+    "paired_median": 1.4308319316661422,
+    "ratio_of_medians": 1.5096974050211074
+  },
+  {
+    "profile": "release",
+    "scenario": "app-second",
+    "numerator": "struo-original",
+    "denominator": "struo-four",
+    "paired": [
+      3.289242466144585,
+      3.30365443402631,
+      3.6034419998972758
+    ],
+    "paired_median": 3.30365443402631,
+    "ratio_of_medians": 3.29395672065535
+  },
+  {
+    "profile": "release",
+    "scenario": "library-edit",
+    "numerator": "struo-original",
+    "denominator": "struo-base",
+    "paired": [
+      1.0941295374780768,
+      0.9988652207675183,
+      1.1207134783410768
+    ],
+    "paired_median": 1.0941295374780768,
+    "ratio_of_medians": 1.0130377367491383
+  },
+  {
+    "profile": "release",
+    "scenario": "library-edit",
+    "numerator": "struo-base",
+    "denominator": "struo-four",
+    "paired": [
+      1.3317667797115542,
+      1.3336038510490933,
+      1.248501160103687
+    ],
+    "paired_median": 1.3317667797115542,
+    "ratio_of_medians": 1.3336038510490933
+  },
+  {
+    "profile": "release",
+    "scenario": "library-edit",
+    "numerator": "struo-original",
+    "denominator": "struo-four",
+    "paired": [
+      1.4571253707144705,
+      1.332090505094565,
+      1.3992120778526729
+    ],
+    "paired_median": 1.3992120778526729,
+    "ratio_of_medians": 1.3509910269867085
+  },
+  {
+    "profile": "release",
+    "scenario": "revert",
+    "numerator": "struo-original",
+    "denominator": "struo-base",
+    "paired": [
+      7.828621400827551,
+      6.543221953701194,
+      7.232433626066323
+    ],
+    "paired_median": 7.232433626066323,
+    "ratio_of_medians": 6.919235104131173
+  },
+  {
+    "profile": "release",
+    "scenario": "revert",
+    "numerator": "struo-base",
+    "denominator": "struo-four",
+    "paired": [
+      0.9833634415811989,
+      0.9551339997776812,
+      1.007848692508088
+    ],
+    "paired_median": 0.9833634415811989,
+    "ratio_of_medians": 0.9551339997776812
+  },
+  {
+    "profile": "release",
+    "scenario": "revert",
+    "numerator": "struo-original",
+    "denominator": "struo-four",
+    "paired": [
+      7.698380083554007,
+      6.249653756071756,
+      7.2891987736824735
+    ],
+    "paired_median": 7.2891987736824735,
+    "ratio_of_medians": 6.608796700410948
+  }
+]

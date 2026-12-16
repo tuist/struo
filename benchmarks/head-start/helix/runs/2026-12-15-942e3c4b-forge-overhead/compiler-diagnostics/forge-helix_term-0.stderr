@@ -1,0 +1,11 @@
+time:   0.000; rss:   36MB ->   38MB (   +2MB)	parse_crate
+time:   0.079; rss:   44MB ->  184MB ( +139MB)	expand_crate
+time:   0.079; rss:   44MB ->  184MB ( +139MB)	macro_expand_crate
+time:   0.002; rss:  184MB ->  184MB (   +0MB)	finalize_imports
+time:   0.000; rss:  184MB ->  184MB (   +0MB)	lint_reexports
+time:   0.039; rss:  184MB ->  208MB (  +24MB)	late_resolve_crate
+time:   0.048; rss:  184MB ->  208MB (  +24MB)	resolve_crate
+{"$message_type":"diagnostic","message":"error writing dependencies to `/tmp/forge-overhead/compiler-profile/forge/helix_term/cfg-eeffd1e85f3e95eb/libhelix_term-CARGO_HELIX_TERM.rlib.d`: No such file or directory (os error 2)","code":null,"level":"error","spans":[],"children":[],"rendered":"error: error writing dependencies to `/tmp/forge-overhead/compiler-profile/forge/helix_term/cfg-eeffd1e85f3e95eb/libhelix_term-CARGO_HELIX_TERM.rlib.d`: No such file or directory (os error 2)\n\n"}
+time:   0.002; rss:  209MB ->  209MB (   +0MB)	write_dep_info
+{"$message_type":"diagnostic","message":"aborting due to 1 previous error","code":null,"level":"error","spans":[],"children":[],"rendered":"error: aborting due to 1 previous error\n\n"}
+time:   0.148; rss:   26MB ->   62MB (  +36MB)	total

@@ -1,0 +1,168 @@
+[
+  {
+    "case": "initial",
+    "backend": "forge",
+    "command": [
+      "/tmp/forge-regression/struo-patched",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed",
+      "--config",
+      "token=forge"
+    ],
+    "exit": 0,
+    "cache": "miss",
+    "expected": "sum=42:build=2\n",
+    "actual": "sum=42:build=2\n",
+    "passed": true
+  },
+  {
+    "case": "dependency-edit",
+    "backend": "forge",
+    "command": [
+      "/tmp/forge-regression/struo-patched",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed",
+      "--config",
+      "token=forge"
+    ],
+    "exit": 0,
+    "cache": "miss",
+    "expected": "sum=63:build=3\n",
+    "actual": "sum=63:build=3\n",
+    "passed": true
+  },
+  {
+    "case": "dependency-revert",
+    "backend": "forge",
+    "command": [
+      "/tmp/forge-regression/struo-patched",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed",
+      "--config",
+      "token=forge"
+    ],
+    "exit": 0,
+    "cache": "miss",
+    "expected": "sum=42:build=2\n",
+    "actual": "sum=42:build=2\n",
+    "passed": true
+  },
+  {
+    "case": "compiler-option",
+    "backend": "forge",
+    "command": [
+      "/tmp/forge-regression/struo-patched",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed",
+      "--config",
+      "token=forge"
+    ],
+    "exit": 0,
+    "cache": "miss",
+    "expected": "sum=53:build=2\n",
+    "actual": "sum=53:build=2\n",
+    "passed": true
+  },
+  {
+    "case": "removed-source",
+    "backend": "forge",
+    "command": [
+      "/tmp/forge-regression/struo-patched",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed",
+      "--config",
+      "token=forge"
+    ],
+    "exit": 0,
+    "cache": "miss",
+    "expected": "sum=60:build=2\n",
+    "actual": "sum=60:build=2\n",
+    "passed": true
+  },
+  {
+    "case": "switch-llvm",
+    "backend": "llvm",
+    "command": [
+      "/tmp/forge-regression/struo-patched",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed"
+    ],
+    "exit": 0,
+    "cache": "miss",
+    "expected": "sum=60:build=2\n",
+    "actual": "sum=60:build=2\n",
+    "passed": true
+  },
+  {
+    "case": "switch-forge",
+    "backend": "forge",
+    "command": [
+      "/tmp/forge-regression/struo-patched",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed",
+      "--config",
+      "token=forge"
+    ],
+    "exit": 0,
+    "cache": "miss",
+    "expected": "sum=60:build=2\n",
+    "actual": "sum=60:build=2\n",
+    "passed": true
+  },
+  {
+    "case": "clean-control",
+    "backend": "forge",
+    "command": [
+      "/tmp/forge-regression/struo-patched",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed",
+      "--config",
+      "token=forge"
+    ],
+    "exit": 0,
+    "cache": "miss",
+    "expected": "sum=60:build=2\n",
+    "actual": "sum=60:build=2\n",
+    "passed": true
+  }
+]

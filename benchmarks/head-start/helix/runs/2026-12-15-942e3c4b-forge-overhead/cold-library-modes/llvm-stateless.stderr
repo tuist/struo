@@ -1,0 +1,37 @@
+time:   0.000; rss:   33MB ->   36MB (   +2MB)	parse_crate
+time:   0.066; rss:   40MB ->  178MB ( +138MB)	expand_crate
+time:   0.066; rss:   40MB ->  178MB ( +138MB)	macro_expand_crate
+time:   0.001; rss:  178MB ->  179MB (   +0MB)	finalize_imports
+time:   0.000; rss:  179MB ->  179MB (   +0MB)	lint_reexports
+time:   0.024; rss:  179MB ->  204MB (  +25MB)	late_resolve_crate
+time:   0.029; rss:  178MB ->  204MB (  +25MB)	resolve_crate
+{"$message_type":"artifact","artifact":"/tmp/forge-overhead/cold-library/llvm-stateless/libhelix_term-CARGO_HELIX_TERM.rlib.d","emit":"dep-info"}
+time:   0.001; rss:  204MB ->  204MB (   +1MB)	write_dep_info
+time:   0.000; rss:  216MB ->  216MB (   +0MB)	drop_ast
+time:   0.000; rss:  219MB ->  219MB (   +0MB)	drop_ast
+time:   0.000; rss:  220MB ->  221MB (   +0MB)	check_externally_implementable_items
+time:   0.000; rss:  220MB ->  221MB (   +0MB)	unused_lib_feature_checking
+time:   0.009; rss:  220MB ->  221MB (   +1MB)	misc_checking_1
+time:   0.130; rss:  221MB ->  323MB ( +102MB)	coherence_checking
+time:   0.484; rss:  221MB ->  386MB ( +165MB)	type_check_crate
+time:   0.721; rss:  386MB ->  485MB (  +99MB)	MIR_borrow_checking
+time:   0.019; rss:  485MB ->  486MB (   +1MB)	module_lints
+time:   0.019; rss:  485MB ->  486MB (   +1MB)	lint_checking
+time:   0.017; rss:  486MB ->  486MB (   +0MB)	privacy_checking_modules
+time:   0.045; rss:  485MB ->  486MB (   +1MB)	misc_checking_3
+time:   0.000; rss:  494MB ->  494MB (   +0MB)	monomorphization_collector_root_collections
+time:   1.389; rss:  494MB ->  804MB ( +310MB)	monomorphization_collector_graph_walk
+time:   0.374; rss:  809MB ->  861MB (  +52MB)	partition_and_assert_distinct_symbols
+time:   1.895; rss:  486MB ->  848MB ( +362MB)	generate_crate_metadata
+{"$message_type":"artifact","artifact":"/tmp/forge-overhead/cold-library/llvm-stateless/metadata/libhelix_term-CARGO_HELIX_TERM.rmeta","emit":"metadata"}
+time:   1.397; rss:  848MB -> 1017MB ( +169MB)	codegen_to_LLVM_IR
+time:   1.399; rss:  848MB -> 1017MB ( +169MB)	codegen_crate
+time:   1.505; rss:  865MB ->  670MB ( -195MB)	LLVM_passes
+time:   0.000; rss:  661MB ->  659MB (   -2MB)	join_worker_thread
+time:   0.205; rss:  681MB ->  658MB (  -23MB)	finish_ongoing_codegen
+time:   0.048; rss:  658MB ->  620MB (  -39MB)	link_rlib
+{"$message_type":"artifact","artifact":"/tmp/forge-overhead/cold-library/llvm-stateless/libhelix_term-CARGO_HELIX_TERM.rlib","emit":"link"}
+time:   0.051; rss:  658MB ->  620MB (  -39MB)	link_binary
+time:   0.052; rss:  658MB ->  615MB (  -43MB)	link_crate
+time:   0.052; rss:  658MB ->  615MB (  -43MB)	link
+time:   5.027; rss:   27MB ->  110MB (  +83MB)	total

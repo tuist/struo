@@ -1,0 +1,218 @@
+[
+  {
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "cold",
+    "n": 3,
+    "median": 31.094809800000803,
+    "min": 30.523022556000797,
+    "max": 31.183741677999933
+  },
+  {
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.01111266199950478,
+    "min": 0.010876258998905541,
+    "max": 0.014309207999758655
+  },
+  {
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "app-edit",
+    "n": 3,
+    "median": 1.117275320000772,
+    "min": 1.1054294720015605,
+    "max": 1.1262815420013794
+  },
+  {
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "app-second",
+    "n": 3,
+    "median": 1.1766385310002079,
+    "min": 1.1632089529994118,
+    "max": 1.1926469370009727
+  },
+  {
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "library-edit",
+    "n": 3,
+    "median": 3.806562526999187,
+    "min": 3.7324939149984857,
+    "max": 3.831191311001021
+  },
+  {
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "revert",
+    "n": 3,
+    "median": 3.8899447779986076,
+    "min": 3.8764909929996065,
+    "max": 3.939437214001373
+  },
+  {
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "cold",
+    "n": 3,
+    "median": 28.596354723998957,
+    "min": 28.328124666000804,
+    "max": 29.1211226589985
+  },
+  {
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.014442938998399768,
+    "min": 0.011682369997288333,
+    "max": 0.015162898998823948
+  },
+  {
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "app-edit",
+    "n": 3,
+    "median": 1.0812321089979378,
+    "min": 1.0777461609977763,
+    "max": 1.0970427620013652
+  },
+  {
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "app-second",
+    "n": 3,
+    "median": 1.1358940719983366,
+    "min": 1.1236451379991195,
+    "max": 1.140849466999498
+  },
+  {
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "library-edit",
+    "n": 3,
+    "median": 3.767983218000154,
+    "min": 3.7487769649997063,
+    "max": 3.7866607289979584
+  },
+  {
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "revert",
+    "n": 3,
+    "median": 3.866643222001585,
+    "min": 3.8335250680029276,
+    "max": 3.8843136059986136
+  },
+  {
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "cold",
+    "n": 3,
+    "median": 46.08114763300182,
+    "min": 44.94747157999882,
+    "max": 46.28431255399846
+  },
+  {
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.010042686000815593,
+    "min": 0.009639088999392698,
+    "max": 0.011762280999391805
+  },
+  {
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "app-edit",
+    "n": 3,
+    "median": 1.4534102889992937,
+    "min": 1.4482599990005838,
+    "max": 1.467712774003303
+  },
+  {
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "app-second",
+    "n": 3,
+    "median": 1.460848779999651,
+    "min": 1.4451230660015426,
+    "max": 1.4616994860007253
+  },
+  {
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "library-edit",
+    "n": 3,
+    "median": 21.559475565998582,
+    "min": 21.22699317900333,
+    "max": 21.917721606001578
+  },
+  {
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "revert",
+    "n": 3,
+    "median": 0.6601938469975721,
+    "min": 0.6591159859999607,
+    "max": 0.680521141999634
+  },
+  {
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "cold",
+    "n": 3,
+    "median": 39.71540308200201,
+    "min": 39.21665324599962,
+    "max": 42.77890294499957
+  },
+  {
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.011073639001551783,
+    "min": 0.01008020600056625,
+    "max": 0.013785325001663296
+  },
+  {
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "app-edit",
+    "n": 3,
+    "median": 1.4239610139993601,
+    "min": 1.403987732999667,
+    "max": 1.4406620480003767
+  },
+  {
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "app-second",
+    "n": 3,
+    "median": 1.413827198000945,
+    "min": 1.408559248000529,
+    "max": 1.4837043180014007
+  },
+  {
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "library-edit",
+    "n": 3,
+    "median": 16.526981715000147,
+    "min": 15.276124051000807,
+    "max": 17.84726285999932
+  },
+  {
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "revert",
+    "n": 3,
+    "median": 0.6275242020019505,
+    "min": 0.618190968001727,
+    "max": 0.6742086829981417
+  }
+]

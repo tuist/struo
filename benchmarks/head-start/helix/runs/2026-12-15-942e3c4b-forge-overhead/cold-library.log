@@ -1,0 +1,4 @@
+{"backend": "llvm", "incremental": false, "seconds": 5.03368878999936, "exit": 0, "user_seconds": 8.187621, "system_seconds": 0.8526729999999999}
+{"backend": "llvm", "incremental": true, "seconds": 5.705525561999821, "exit": 0, "user_seconds": 9.309272, "system_seconds": 0.659045}
+{"backend": "forge", "incremental": true, "seconds": 5.566463817000113, "exit": 0, "user_seconds": 7.894611000000001, "system_seconds": 0.47060800000000014}
+{"backend": "forge", "incremental": false, "seconds": 4.942788808999467, "exit": 0, "user_seconds": 7.217980000000001, "system_seconds": 0.802384}

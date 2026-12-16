@@ -1,0 +1,10 @@
+{
+  "name": "forge",
+  "version": "v0.2.0",
+  "channel": "stable",
+  "git_sha": "3d67651fed3d7c99d6664f549d66b2c7a3504063",
+  "rustc_toolchain": "1.100.1",
+  "rustc_toolchains": ["1.100.1", "1.99.1", "nightly-2026-11-13"],
+  "target": "x86_64-unknown-linux-gnu",
+  "built_at": "2026-12-11T10:37:32Z"
+}

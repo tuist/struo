@@ -1,0 +1,97 @@
+[
+  {
+    "profile": "dev",
+    "crate": "hx",
+    "differences": {
+      "cargo": {},
+      "forge": {
+        "incremental": {
+          "cargo": true,
+          "actual": false
+        }
+      },
+      "struo-llvm": {},
+      "struo-forge": {}
+    }
+  },
+  {
+    "profile": "dev",
+    "crate": "helix_term",
+    "differences": {
+      "cargo": {},
+      "forge": {
+        "incremental": {
+          "cargo": true,
+          "actual": false
+        }
+      },
+      "struo-llvm": {},
+      "struo-forge": {}
+    }
+  },
+  {
+    "profile": "dev",
+    "crate": "helix_core",
+    "differences": {
+      "cargo": {},
+      "forge": {
+        "incremental": {
+          "cargo": true,
+          "actual": false
+        }
+      },
+      "struo-llvm": {},
+      "struo-forge": {}
+    }
+  },
+  {
+    "profile": "dev",
+    "crate": "regex_automata",
+    "counts": {
+      "cargo": 1,
+      "forge": 1,
+      "struo-llvm": 1,
+      "struo-forge": 2
+    }
+  },
+  {
+    "profile": "release",
+    "crate": "hx",
+    "differences": {
+      "cargo": {},
+      "forge": {},
+      "struo-llvm": {},
+      "struo-forge": {}
+    }
+  },
+  {
+    "profile": "release",
+    "crate": "helix_term",
+    "differences": {
+      "cargo": {},
+      "forge": {},
+      "struo-llvm": {},
+      "struo-forge": {}
+    }
+  },
+  {
+    "profile": "release",
+    "crate": "helix_core",
+    "differences": {
+      "cargo": {},
+      "forge": {},
+      "struo-llvm": {},
+      "struo-forge": {}
+    }
+  },
+  {
+    "profile": "release",
+    "crate": "regex_automata",
+    "counts": {
+      "cargo": 2,
+      "forge": 2,
+      "struo-llvm": 1,
+      "struo-forge": 2
+    }
+  }
+]

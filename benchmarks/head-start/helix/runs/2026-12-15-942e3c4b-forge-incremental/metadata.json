@@ -1,0 +1,56 @@
+{
+  "utc": "2026-12-15T15:54:25Z",
+  "host": {
+    "system": "Linux",
+    "node": "sbx-6a35b623",
+    "release": "6.1.155+",
+    "version": "#1 SMP PREEMPT_DYNAMIC Thu Dec 18 15:17:16 UTC 2025",
+    "machine": "x86_64",
+    "processor": "x86_64"
+  },
+  "cpus": 16,
+  "meminfo": "MemTotal:       16399960 kB\nMemFree:         5089188 kB\nMemAvailable:    6809712 kB\nBuffers:           82508 kB\nCached:          2409396 kB\nSwapCached:            0 kB\nActive:           944960 kB\nInactive:        1732212 kB\nActive(anon):     189396 kB\nInactive(anon):   581260 kB\nActive(file):     755564 kB\nInactive(file):  1150952 kB\nUnevictable:           4 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:                68 kB\nWriteback:             0 kB\nAnonPages:        185012 kB\nMapped:           147168 kB\nShmem:            585056 kB\nKReclaimable:     134420 kB\nSlab:             180648 kB\nSReclaimable:     134420 kB\nSUnreclaim:        46228 kB\nKernelStack:        4352 kB\nPageTables:         2268 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:     8199980 kB\nCommitted_AS:     994948 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:        9196 kB\nVmallocChunk:          0 kB\nPercpu:             3200 kB\nAnonHugePages:         0 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:       22528 kB\nDirectMap2M:     3123200 kB\nDirectMap1G:    15728640 kB\n",
+  "struo_revision": "942e3c4b9debc93a74117384b9f4830422484987",
+  "helix_revision": "1a3fdfda6dfdda4567af6093a6249bb2bb422fc6",
+  "forge_revision": "3d67651fed3d7c99d6664f549d66b2c7a3504063",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5\n",
+  "binary_sha256": {
+    "baseline": "0a86b11a117f55cfe7717ecd8dc2a02a99c7f027554a2a68c54ec45d1f4eb3c3",
+    "patched": "2856d071b0690f814d7e3ad2d1f91f333878f9a0cc4f18d7e52a6070392f5acc",
+    "plugin": "48a6dac65f18d77f1f8fc48ebb79bf9cc2a757e6ae16a179a77d98233bcfde3a"
+  },
+  "variants": {
+    "llvm-managed": [
+      "/tmp/forge-regression/struo-baseline",
+      "llvm",
+      true
+    ],
+    "llvm-stateless": [
+      "/tmp/forge-regression/struo-baseline",
+      "llvm",
+      false
+    ],
+    "forge-stateless": [
+      "/tmp/forge-regression/struo-baseline",
+      "forge",
+      true
+    ],
+    "forge-managed": [
+      "/tmp/forge-regression/struo-patched",
+      "forge",
+      true
+    ]
+  },
+  "command": [
+    "STRUO",
+    "--cpu-limit",
+    "8",
+    "--memory-limit",
+    "4GiB",
+    "--format=json",
+    "build",
+    "cargo_helix_term_bin_hx",
+    "BACKEND_CONFIG"
+  ],
+  "method": "Unpublished causal diagnostic on a restored orb. Three rotated tool-order rounds; every variant starts from empty workspace outputs and isolated Struo CAS, then no-op, two semantic leaf edits, one semantic helix-loader edit, and revert. Dependencies/toolchains/page cache retained. Dev debug=0, grammar downloads disabled. Stable XDG_STATE_HOME; live tracker enabled. 2GiB state storage cap, 8 CPU slots, 4GiB action budget. Forge-stateless keeps the original enabled manifest but its product actions are stateless under the original guard; host actions remain unchanged. No Forge CLI or remote cache."
+}

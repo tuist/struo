@@ -5,12 +5,114 @@ written in Rust. We build its `hx` binary with Cargo and with Struo, which
 loads the graph from Helix's Cargo manifests without Struo configuration.
 Thanks to the Helix maintainers for making their work available.
 
-Compiler-command inspection found a configuration mismatch in the retained
-measurements: Cargo applies Helix's `tokio_unstable` and
-`target-feature=-crt-static` flags, while Struo omits them. These results are
-diagnostic observations, not an apples-to-apples parity claim. The native
-configuration handling must be corrected and the comparison rerun before
-using these numbers in a new performance claim.
+The historical shared-cache and early live-checkout measurements below have
+a compiler-configuration mismatch: Cargo applies Helix's `tokio_unstable`
+and `target-feature=-crt-static` flags, while Struo omits them. Those results
+remain diagnostic observations, not an apples-to-apples parity claim. The
+Forge comparisons below explicitly retain those native flags.
+
+## Selective Forge frontend threads
+
+The [matched follow-up](runs/2026-12-16-942e3c4b-forge-stack/RESULTS.md)
+cut median cold development builds from 31.095 to 28.596 seconds, cold
+release builds from 46.081 to 39.715 seconds and release library edits from
+21.559 to 16.527 seconds. App edits saved 29 to 47 ms. These are three
+pairs per scenario on unpublished Struo builds with the same Forge plugin.
+
+## Graph reuse and Forge workers
+
+The [three-way Helix rerun](runs/2026-12-16-942e3c4b-forge-workers/RESULTS.md)
+found that the earlier Forge fixtures listed an absent templates directory.
+That prevented Struo from reusing the saved graph. Removing the unmatched
+pattern reduced the first development edit from 4.496 to 1.189 seconds on
+the same binary. Treat the older edit timings below as replay-heavy controls.
+
+With the corrected fixture, four workspace Forge workers reduced the first
+release edit from 2.010 to 1.316 seconds and the release library edit from
+27.838 to 20.875 seconds. The development app edit rose to 1.338 seconds.
+Cold development medians were 31.941 and 34.223 seconds; cold release medians
+were 46.593 and 43.452 seconds. All figures are unpublished medians of three
+runs. Cold times varied widely. The report includes ranges, no-ops, reverts,
+successive edits, validation and all controls.
+
+## Matched Cargo, Forge and Struo comparison
+
+The [2026-12-16 matched comparison](runs/2026-12-16-942e3c4b-forge-matched-021/RESULTS.md)
+adds the published Forge v0.2.1 CLI and Cargo, with the same compiler,
+requested profiles, eight CPU slots, and empty build outputs and local
+caches before every cold seed. Three rotated rounds cover both development
+and release. All 144 timed artifacts pass semantic version and help checks.
+
+| Median seconds, n=3 | Cargo + LLVM | Forge CLI | Unpublished Struo + Forge |
+| --- | ---: | ---: | ---: |
+| Development cold | 22.025 | 16.301 | 25.860 |
+| Development first app edit | 1.455 | 4.748 | 4.424 |
+| Development second app edit | 1.475 | 1.566 | 4.694 |
+| Development shared-library edit | 2.739 | 6.333 | 5.634 |
+| Release cold | 45.848 | 25.676 | 47.006 |
+| Release first app edit | 17.121 | 0.683 | 4.781 |
+| Release shared-library edit | 24.998 | 11.415 | 28.570 |
+
+Native Forge improves cold and release builds here, with a development
+first-edit and shared-library-edit cost. The existing Struo integration
+does not retain its cold-build benefit. Forge's CLI uses Forge host tools,
+frontend parallelism and its own store; Struo's integration retains LLVM
+host tools and limits compiler parallelism. Struo also replays 150 cached
+deferred expansions on edits. These are workflow comparisons, not isolated
+backend timings or a Struo speedup announcement.
+
+All routes disable whole-program LTO, replacing Helix's normal thin-LTO
+setting because this integration does not support it. Development debug
+information is disabled. Dependencies, toolchains and OS page caches remain
+warm. The report retains ranges, the Struo + LLVM control, exact settings,
+store hits, failed smoke setup attempts and correctness evidence. Runtime
+performance and shared caches were not measured.
+
+## Corrected Forge backend comparison
+
+The [2026-12-16 corrected comparison](runs/2026-12-16-942e3c4b-forge-corrected/RESULTS.md)
+narrows graph-resolution inputs without removing compilation sources. Three
+rotated rounds compare both backends and retain the broad-input controls.
+All 72 timed artifacts pass exact version and help checks; 20 separate
+correctness controls pass across the two backends.
+
+| Corrected configuration, median seconds, n=3 | LLVM | Forge |
+| --- | ---: | ---: |
+| Cold outputs and action cache | 23.128 | 23.219 |
+| First semantic app edit | 3.973 | 4.184 |
+| Second semantic app edit | 4.063 | 4.333 |
+| Shared-library edit | 5.204 | 5.321 |
+
+Narrowing the inputs removes the initial source-triggered graph invalidation,
+but edits still replay 150 cached deferred expansions. The first app edit's
+compiler command takes 0.559 seconds with LLVM and 0.533 with Forge; work
+outside that command takes 3.414 and 3.654 seconds. The corrected configuration
+does not improve app-edit medians against the broad-input controls. The report
+retains ranges, host variation, correctness checks and untimed replay probes.
+These unpublished diagnostics establish no Forge whole-build speedup and do
+not compare Cargo, shared caches or release-runtime performance.
+
+## Experimental Forge overhead diagnostic
+
+The [2026-12-15 backend diagnostic](runs/2026-12-15-942e3c4b-forge-overhead/RESULTS.md)
+uses the same unpublished Struo executable with LLVM and Forge, retains the
+native compiler flags, and measures three rotated rounds per route. With
+managed incremental state, LLVM takes 27.849 seconds cold and 4.244/4.132
+seconds for successive semantic app edits; Forge takes 28.596 seconds cold
+and 4.451/4.354 seconds for those edits. The earlier large penalty does not
+reproduce consistently, but these samples do not establish parity.
+
+About 3.5 seconds of a Forge app edit occurs outside the final compiler
+command. Cold Forge builds execute 388 command actions against LLVM's 333,
+largely because host tools retain LLVM dependencies. The report keeps all
+four routes, ranges, failed profiling attempts and raw evidence. This is
+neither a Cargo comparison nor a shared-cache or general speedup claim.
+
+That experiment's explicit configuration also treats Rust sources as
+graph-resolution inputs. Every app edit therefore reloads the graph and
+replays 149 cached expansions. Forge's host variants enlarge these records.
+The corrected comparison above narrows these inputs and repeats correctness
+checks and timings; it preserves this earlier experiment separately.
 
 ## Shared-cache measurement
 

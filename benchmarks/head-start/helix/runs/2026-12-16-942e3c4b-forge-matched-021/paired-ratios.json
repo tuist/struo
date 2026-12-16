@@ -1,0 +1,626 @@
+[
+  {
+    "profile": "dev",
+    "scenario": "cold",
+    "numerator": "forge",
+    "denominator": "cargo",
+    "paired_ratios": [
+      0.773741951853339,
+      0.740132429005823,
+      0.9491740744622537
+    ],
+    "median_paired_ratio": 0.773741951853339,
+    "ratio_of_medians": 0.740132429005823
+  },
+  {
+    "profile": "dev",
+    "scenario": "cold",
+    "numerator": "struo-forge",
+    "denominator": "forge",
+    "paired_ratios": [
+      1.6965961327187749,
+      1.5854021745704052,
+      1.26724186484501
+    ],
+    "median_paired_ratio": 1.5854021745704052,
+    "ratio_of_medians": 1.5863712356901112
+  },
+  {
+    "profile": "dev",
+    "scenario": "cold",
+    "numerator": "struo-forge",
+    "denominator": "struo-llvm",
+    "paired_ratios": [
+      1.0109179436191478,
+      1.1117318019412135,
+      1.0081705926033093
+    ],
+    "median_paired_ratio": 1.0109179436191478,
+    "ratio_of_medians": 1.0109179436191478
+  },
+  {
+    "profile": "dev",
+    "scenario": "cold",
+    "numerator": "struo-llvm",
+    "denominator": "cargo",
+    "paired_ratios": [
+      1.2985501063884641,
+      1.0554771936603786,
+      1.1930849134154107
+    ],
+    "median_paired_ratio": 1.1930849134154107,
+    "ratio_of_medians": 1.1614442135361183
+  },
+  {
+    "profile": "dev",
+    "scenario": "no-op",
+    "numerator": "forge",
+    "denominator": "cargo",
+    "paired_ratios": [
+      0.8366532564883179,
+      0.8426819048103565,
+      0.7926979332112912
+    ],
+    "median_paired_ratio": 0.8366532564883179,
+    "ratio_of_medians": 0.8426819048103565
+  },
+  {
+    "profile": "dev",
+    "scenario": "no-op",
+    "numerator": "struo-forge",
+    "denominator": "forge",
+    "paired_ratios": [
+      0.1303823373148831,
+      0.11678100272164571,
+      0.12139235302976635
+    ],
+    "median_paired_ratio": 0.12139235302976635,
+    "ratio_of_medians": 0.12516885984490025
+  },
+  {
+    "profile": "dev",
+    "scenario": "no-op",
+    "numerator": "struo-forge",
+    "denominator": "struo-llvm",
+    "paired_ratios": [
+      1.0584630421574515,
+      1.0035987083952869,
+      0.9973088381946951
+    ],
+    "median_paired_ratio": 1.0035987083952869,
+    "ratio_of_medians": 1.0584630421574515
+  },
+  {
+    "profile": "dev",
+    "scenario": "no-op",
+    "numerator": "struo-llvm",
+    "denominator": "cargo",
+    "paired_ratios": [
+      0.10305962774166316,
+      0.0980563615675554,
+      0.09648712983286091
+    ],
+    "median_paired_ratio": 0.0980563615675554,
+    "ratio_of_medians": 0.09965159768077268
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-edit",
+    "numerator": "forge",
+    "denominator": "cargo",
+    "paired_ratios": [
+      3.1616824089049045,
+      3.2643991308148226,
+      2.6202955260168284
+    ],
+    "median_paired_ratio": 3.1616824089049045,
+    "ratio_of_medians": 3.2632337738224484
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-edit",
+    "numerator": "struo-forge",
+    "denominator": "forge",
+    "paired_ratios": [
+      0.9838206863910108,
+      0.8110706853473708,
+      0.7867275012699867
+    ],
+    "median_paired_ratio": 0.8110706853473708,
+    "ratio_of_medians": 0.9317247632446213
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-edit",
+    "numerator": "struo-forge",
+    "denominator": "struo-llvm",
+    "paired_ratios": [
+      1.109292564866974,
+      1.0354068723491445,
+      0.9959680674150774
+    ],
+    "median_paired_ratio": 1.0354068723491445,
+    "ratio_of_medians": 1.0842956977974805
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-edit",
+    "numerator": "struo-llvm",
+    "denominator": "cargo",
+    "paired_ratios": [
+      2.80406509174811,
+      2.5571188592464122,
+      2.0698038614053442
+    ],
+    "median_paired_ratio": 2.5571188592464122,
+    "ratio_of_medians": 2.80406509174811
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-second",
+    "numerator": "forge",
+    "denominator": "cargo",
+    "paired_ratios": [
+      0.9218537905374229,
+      1.0616584000914049,
+      0.8871643882456525
+    ],
+    "median_paired_ratio": 0.9218537905374229,
+    "ratio_of_medians": 1.0616584000914049
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-second",
+    "numerator": "struo-forge",
+    "denominator": "forge",
+    "paired_ratios": [
+      3.5526681326538587,
+      2.4896686153315226,
+      3.0412686268885056
+    ],
+    "median_paired_ratio": 3.0412686268885056,
+    "ratio_of_medians": 2.9981471616621445
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-second",
+    "numerator": "struo-forge",
+    "denominator": "struo-llvm",
+    "paired_ratios": [
+      1.1228250913915325,
+      1.029083652191839,
+      1.0353278354107909
+    ],
+    "median_paired_ratio": 1.0353278354107909,
+    "ratio_of_medians": 1.1228250913915325
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-second",
+    "numerator": "struo-llvm",
+    "denominator": "cargo",
+    "paired_ratios": [
+      2.916786069101524,
+      2.5684769098031635,
+      2.6060394868005257
+    ],
+    "median_paired_ratio": 2.6060394868005257,
+    "ratio_of_medians": 2.8348209737137897
+  },
+  {
+    "profile": "dev",
+    "scenario": "library-edit",
+    "numerator": "forge",
+    "denominator": "cargo",
+    "paired_ratios": [
+      2.457649094745255,
+      2.27910930815845,
+      2.4005583754183535
+    ],
+    "median_paired_ratio": 2.4005583754183535,
+    "ratio_of_medians": 2.3119152945632666
+  },
+  {
+    "profile": "dev",
+    "scenario": "library-edit",
+    "numerator": "struo-forge",
+    "denominator": "forge",
+    "paired_ratios": [
+      0.8896203355509179,
+      0.8184808879041805,
+      0.76814760133126
+    ],
+    "median_paired_ratio": 0.8184808879041805,
+    "ratio_of_medians": 0.8896203355509179
+  },
+  {
+    "profile": "dev",
+    "scenario": "library-edit",
+    "numerator": "struo-forge",
+    "denominator": "struo-llvm",
+    "paired_ratios": [
+      0.9983117723958996,
+      1.0195660319464421,
+      0.9627891896340839
+    ],
+    "median_paired_ratio": 0.9983117723958996,
+    "ratio_of_medians": 0.9983117723958996
+  },
+  {
+    "profile": "dev",
+    "scenario": "library-edit",
+    "numerator": "struo-llvm",
+    "denominator": "cargo",
+    "paired_ratios": [
+      2.190071952258452,
+      1.8296092177678596,
+      1.9152512074155048
+    ],
+    "median_paired_ratio": 1.9152512074155048,
+    "ratio_of_medians": 2.060204954989791
+  },
+  {
+    "profile": "dev",
+    "scenario": "revert",
+    "numerator": "forge",
+    "denominator": "cargo",
+    "paired_ratios": [
+      1.0441906123134843,
+      0.8181459697491819,
+      0.9415773665334399
+    ],
+    "median_paired_ratio": 0.9415773665334399,
+    "ratio_of_medians": 0.867559179644831
+  },
+  {
+    "profile": "dev",
+    "scenario": "revert",
+    "numerator": "struo-forge",
+    "denominator": "forge",
+    "paired_ratios": [
+      2.079110380480524,
+      1.9625204459818988,
+      2.163926770268504
+    ],
+    "median_paired_ratio": 2.079110380480524,
+    "ratio_of_medians": 2.079110380480524
+  },
+  {
+    "profile": "dev",
+    "scenario": "revert",
+    "numerator": "struo-forge",
+    "denominator": "struo-llvm",
+    "paired_ratios": [
+      1.075647771094135,
+      1.0152523643032865,
+      0.9088068621119246
+    ],
+    "median_paired_ratio": 1.0152523643032865,
+    "ratio_of_medians": 1.075647771094135
+  },
+  {
+    "profile": "dev",
+    "scenario": "revert",
+    "numerator": "struo-llvm",
+    "denominator": "cargo",
+    "paired_ratios": [
+      2.018307107216872,
+      1.5815064804427363,
+      2.2419554194229887
+    ],
+    "median_paired_ratio": 2.018307107216872,
+    "ratio_of_medians": 1.6768977211248095
+  },
+  {
+    "profile": "release",
+    "scenario": "cold",
+    "numerator": "forge",
+    "denominator": "cargo",
+    "paired_ratios": [
+      0.5160729266124131,
+      0.5190872685054179,
+      0.5928563043033437
+    ],
+    "median_paired_ratio": 0.5190872685054179,
+    "ratio_of_medians": 0.5600192755643979
+  },
+  {
+    "profile": "release",
+    "scenario": "cold",
+    "numerator": "struo-forge",
+    "denominator": "forge",
+    "paired_ratios": [
+      1.8607344494327587,
+      1.9351571210001128,
+      1.8050477029493592
+    ],
+    "median_paired_ratio": 1.8607344494327587,
+    "ratio_of_medians": 1.830755135208736
+  },
+  {
+    "profile": "release",
+    "scenario": "cold",
+    "numerator": "struo-forge",
+    "denominator": "struo-llvm",
+    "paired_ratios": [
+      0.9414281344845207,
+      1.0555327326058586,
+      0.7567899434169979
+    ],
+    "median_paired_ratio": 0.9414281344845207,
+    "ratio_of_medians": 0.9985866003481855
+  },
+  {
+    "profile": "release",
+    "scenario": "cold",
+    "numerator": "struo-llvm",
+    "denominator": "cargo",
+    "paired_ratios": [
+      1.0200190941745115,
+      0.9516667679161858,
+      1.414043513091642
+    ],
+    "median_paired_ratio": 1.0200190941745115,
+    "ratio_of_medians": 1.0267093151439368
+  },
+  {
+    "profile": "release",
+    "scenario": "no-op",
+    "numerator": "forge",
+    "denominator": "cargo",
+    "paired_ratios": [
+      0.8538848712723641,
+      0.7592936570894445,
+      0.9304396839330695
+    ],
+    "median_paired_ratio": 0.8538848712723641,
+    "ratio_of_medians": 0.8613354525041211
+  },
+  {
+    "profile": "release",
+    "scenario": "no-op",
+    "numerator": "struo-forge",
+    "denominator": "forge",
+    "paired_ratios": [
+      0.1289015962675925,
+      0.1425772262925104,
+      0.11181408715573579
+    ],
+    "median_paired_ratio": 0.1289015962675925,
+    "ratio_of_medians": 0.1277865930349928
+  },
+  {
+    "profile": "release",
+    "scenario": "no-op",
+    "numerator": "struo-forge",
+    "denominator": "struo-llvm",
+    "paired_ratios": [
+      0.9340483362221571,
+      1.2061780509381919,
+      1.0346456325390647
+    ],
+    "median_paired_ratio": 1.0346456325390647,
+    "ratio_of_medians": 1.0810519164313142
+  },
+  {
+    "profile": "release",
+    "scenario": "no-op",
+    "numerator": "struo-llvm",
+    "denominator": "cargo",
+    "paired_ratios": [
+      0.11783878699568366,
+      0.08975290462722654,
+      0.1005525569727077
+    ],
+    "median_paired_ratio": 0.1005525569727077,
+    "ratio_of_medians": 0.10181483540503831
+  },
+  {
+    "profile": "release",
+    "scenario": "app-edit",
+    "numerator": "forge",
+    "denominator": "cargo",
+    "paired_ratios": [
+      0.038848289473118865,
+      0.04170690550506934,
+      0.03987472700005183
+    ],
+    "median_paired_ratio": 0.03987472700005183,
+    "ratio_of_medians": 0.03987472700005183
+  },
+  {
+    "profile": "release",
+    "scenario": "app-edit",
+    "numerator": "struo-forge",
+    "denominator": "forge",
+    "paired_ratios": [
+      7.362319336619378,
+      6.895912639816476,
+      6.005423837654019
+    ],
+    "median_paired_ratio": 6.895912639816476,
+    "ratio_of_medians": 7.002476689239173
+  },
+  {
+    "profile": "release",
+    "scenario": "app-edit",
+    "numerator": "struo-forge",
+    "denominator": "struo-llvm",
+    "paired_ratios": [
+      1.0506151728943665,
+      1.1595040612322762,
+      0.8307886771707594
+    ],
+    "median_paired_ratio": 1.0506151728943665,
+    "ratio_of_medians": 1.0506151728943665
+  },
+  {
+    "profile": "release",
+    "scenario": "app-edit",
+    "numerator": "struo-llvm",
+    "denominator": "cargo",
+    "paired_ratios": [
+      0.27223432533777725,
+      0.24804326820070058,
+      0.288237722330968
+    ],
+    "median_paired_ratio": 0.27223432533777725,
+    "ratio_of_medians": 0.2657698589469286
+  },
+  {
+    "profile": "release",
+    "scenario": "app-second",
+    "numerator": "forge",
+    "denominator": "cargo",
+    "paired_ratios": [
+      0.03838265660908106,
+      0.044851571600855324,
+      0.03613646632664982
+    ],
+    "median_paired_ratio": 0.03838265660908106,
+    "ratio_of_medians": 0.036991228850957326
+  },
+  {
+    "profile": "release",
+    "scenario": "app-second",
+    "numerator": "struo-forge",
+    "denominator": "forge",
+    "paired_ratios": [
+      7.394275401389125,
+      6.423655319893644,
+      6.2727978944831895
+    ],
+    "median_paired_ratio": 6.423655319893644,
+    "ratio_of_medians": 7.090391915172415
+  },
+  {
+    "profile": "release",
+    "scenario": "app-second",
+    "numerator": "struo-forge",
+    "denominator": "struo-llvm",
+    "paired_ratios": [
+      0.9066671882243699,
+      1.121266145785334,
+      0.8641589466267693
+    ],
+    "median_paired_ratio": 0.9066671882243699,
+    "ratio_of_medians": 0.9767930852634575
+  },
+  {
+    "profile": "release",
+    "scenario": "app-second",
+    "numerator": "struo-llvm",
+    "denominator": "cargo",
+    "paired_ratios": [
+      0.3130276878777484,
+      0.2569515164641239,
+      0.2623090934517322
+    ],
+    "median_paired_ratio": 0.2623090934517322,
+    "ratio_of_medians": 0.26851368415080296
+  },
+  {
+    "profile": "release",
+    "scenario": "library-edit",
+    "numerator": "forge",
+    "denominator": "cargo",
+    "paired_ratios": [
+      0.4192541954840469,
+      0.45663699742553787,
+      0.47164063281898555
+    ],
+    "median_paired_ratio": 0.45663699742553787,
+    "ratio_of_medians": 0.45663699742553787
+  },
+  {
+    "profile": "release",
+    "scenario": "library-edit",
+    "numerator": "struo-forge",
+    "denominator": "forge",
+    "paired_ratios": [
+      3.2696331581499183,
+      2.5028192544045114,
+      2.2423381448222677
+    ],
+    "median_paired_ratio": 2.5028192544045114,
+    "ratio_of_medians": 2.5028192544045114
+  },
+  {
+    "profile": "release",
+    "scenario": "library-edit",
+    "numerator": "struo-forge",
+    "denominator": "struo-llvm",
+    "paired_ratios": [
+      1.1496498192364002,
+      1.0919399506207734,
+      0.7947713498977468
+    ],
+    "median_paired_ratio": 1.0919399506207734,
+    "ratio_of_medians": 1.0783159665123432
+  },
+  {
+    "profile": "release",
+    "scenario": "library-edit",
+    "numerator": "struo-llvm",
+    "denominator": "cargo",
+    "paired_ratios": [
+      1.192369534019151,
+      1.0466508426405374,
+      1.3306692317912434
+    ],
+    "median_paired_ratio": 1.192369534019151,
+    "ratio_of_medians": 1.059874753711177
+  },
+  {
+    "profile": "release",
+    "scenario": "revert",
+    "numerator": "forge",
+    "denominator": "cargo",
+    "paired_ratios": [
+      0.006622479548774467,
+      0.007110135490720533,
+      0.0076955019796993065
+    ],
+    "median_paired_ratio": 0.007110135490720533,
+    "ratio_of_medians": 0.007110135490720533
+  },
+  {
+    "profile": "release",
+    "scenario": "revert",
+    "numerator": "struo-forge",
+    "denominator": "forge",
+    "paired_ratios": [
+      29.08059032749121,
+      25.240829632250662,
+      18.35343088015984
+    ],
+    "median_paired_ratio": 25.240829632250662,
+    "ratio_of_medians": 24.662477281895686
+  },
+  {
+    "profile": "release",
+    "scenario": "revert",
+    "numerator": "struo-forge",
+    "denominator": "struo-llvm",
+    "paired_ratios": [
+      1.0546688564746103,
+      1.0374202379334496,
+      1.0351485796511017
+    ],
+    "median_paired_ratio": 1.0374202379334496,
+    "ratio_of_medians": 1.0546688564746103
+  },
+  {
+    "profile": "release",
+    "scenario": "revert",
+    "numerator": "struo-llvm",
+    "denominator": "cargo",
+    "paired_ratios": [
+      0.18260292178707696,
+      0.17299230535640334,
+      0.13644308309841782
+    ],
+    "median_paired_ratio": 0.17299230535640334,
+    "ratio_of_medians": 0.16626408747598853
+  }
+]

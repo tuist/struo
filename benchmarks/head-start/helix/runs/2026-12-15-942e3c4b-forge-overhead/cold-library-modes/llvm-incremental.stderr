@@ -1,0 +1,39 @@
+time:   0.000; rss:   33MB ->   36MB (   +2MB)	parse_crate
+time:   0.070; rss:   42MB ->  182MB ( +140MB)	expand_crate
+time:   0.070; rss:   42MB ->  182MB ( +140MB)	macro_expand_crate
+time:   0.002; rss:  182MB ->  182MB (   +0MB)	finalize_imports
+time:   0.000; rss:  182MB ->  182MB (   +0MB)	lint_reexports
+time:   0.026; rss:  182MB ->  207MB (  +24MB)	late_resolve_crate
+time:   0.033; rss:  182MB ->  207MB (  +25MB)	resolve_crate
+{"$message_type":"artifact","artifact":"/tmp/forge-overhead/cold-library/llvm-incremental/libhelix_term-CARGO_HELIX_TERM.rlib.d","emit":"dep-info"}
+time:   0.001; rss:  207MB ->  208MB (   +1MB)	write_dep_info
+time:   0.000; rss:  219MB ->  219MB (   +0MB)	drop_ast
+time:   0.000; rss:  223MB ->  224MB (   +0MB)	check_externally_implementable_items
+time:   0.000; rss:  224MB ->  224MB (   +0MB)	unused_lib_feature_checking
+time:   0.011; rss:  223MB ->  224MB (   +1MB)	misc_checking_1
+time:   0.162; rss:  224MB ->  332MB ( +108MB)	coherence_checking
+time:   0.590; rss:  224MB ->  398MB ( +174MB)	type_check_crate
+time:   0.762; rss:  398MB ->  496MB (  +98MB)	MIR_borrow_checking
+time:   0.020; rss:  496MB ->  497MB (   +1MB)	module_lints
+time:   0.020; rss:  496MB ->  497MB (   +1MB)	lint_checking
+time:   0.018; rss:  497MB ->  497MB (   +0MB)	privacy_checking_modules
+time:   0.047; rss:  496MB ->  497MB (   +1MB)	misc_checking_3
+time:   0.000; rss:  506MB ->  506MB (   +0MB)	monomorphization_collector_root_collections
+time:   1.932; rss:  506MB ->  840MB ( +334MB)	monomorphization_collector_graph_walk
+time:   0.381; rss:  843MB ->  890MB (  +47MB)	partition_and_assert_distinct_symbols
+time:   2.430; rss:  497MB ->  877MB ( +380MB)	generate_crate_metadata
+{"$message_type":"artifact","artifact":"/tmp/forge-overhead/cold-library/llvm-incremental/metadata/libhelix_term-CARGO_HELIX_TERM.rmeta","emit":"metadata"}
+time:   1.484; rss:  877MB ->  989MB ( +112MB)	codegen_to_LLVM_IR
+time:   1.500; rss:  877MB ->  989MB ( +112MB)	codegen_crate
+time:   1.419; rss:  895MB ->  987MB (  +92MB)	LLVM_passes
+time:   0.079; rss:  990MB ->  996MB (   +6MB)	encode_query_values
+time:   0.086; rss:  990MB ->  991MB (   +0MB)	incr_comp_serialize_result_cache
+time:   0.086; rss:  990MB ->  991MB (   +0MB)	incr_comp_persist_result_cache
+time:   0.086; rss:  990MB ->  991MB (   +0MB)	serialize_dep_graph
+time:   0.000; rss:  627MB ->  627MB (   +0MB)	serialize_work_products
+time:   0.045; rss:  613MB ->  620MB (   +7MB)	link_rlib
+{"$message_type":"artifact","artifact":"/tmp/forge-overhead/cold-library/llvm-incremental/libhelix_term-CARGO_HELIX_TERM.rlib","emit":"link"}
+time:   0.046; rss:  613MB ->  620MB (   +7MB)	link_binary
+time:   0.046; rss:  613MB ->  615MB (   +2MB)	link_crate
+time:   0.047; rss:  627MB ->  615MB (  -12MB)	link
+time:   5.699; rss:   27MB ->  111MB (  +85MB)	total

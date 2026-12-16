@@ -1,0 +1,11 @@
+--- a/crates/struo-frontend/prelude/rust.star
++++ b/crates/struo-frontend/prelude/rust.star
+@@ -2066,7 +2066,7 @@
+         return None
+     if _rust_attr(ctx, "coverage", False) or not _rust_attr(ctx, "_cargo_local_state_supported", True):
+         return None
+-    if _rust_codegen_backend(ctx) != "llvm" and not _rust_attr(ctx, "_cargo_host_tool", False):
++    if _rust_codegen_backend(ctx) not in ("llvm", "forge") and not _rust_attr(ctx, "_cargo_host_tool", False):
+         return None
+     if "release" in _configuration_tokens(ctx, []):
+         return None

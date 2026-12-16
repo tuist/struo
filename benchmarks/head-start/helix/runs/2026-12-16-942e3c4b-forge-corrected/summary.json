@@ -1,0 +1,194 @@
+[
+  {
+    "variant": "llvm-broad",
+    "scenario": "cold",
+    "n": 3,
+    "median": 24.907758270001068,
+    "min": 22.706090900999698,
+    "max": 25.923598238001432
+  },
+  {
+    "variant": "llvm-broad",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.009690219998446992,
+    "min": 0.009410633998413687,
+    "max": 0.010546296998654725
+  },
+  {
+    "variant": "llvm-broad",
+    "scenario": "leaf-first",
+    "n": 3,
+    "median": 3.9084894780007744,
+    "min": 3.582288706998952,
+    "max": 3.9663644840002235
+  },
+  {
+    "variant": "llvm-broad",
+    "scenario": "leaf-second",
+    "n": 3,
+    "median": 3.828147803998945,
+    "min": 3.5550687550003204,
+    "max": 3.944962649000445
+  },
+  {
+    "variant": "llvm-broad",
+    "scenario": "core",
+    "n": 3,
+    "median": 4.745213291000255,
+    "min": 4.6930517139990116,
+    "max": 5.296670604999235
+  },
+  {
+    "variant": "llvm-broad",
+    "scenario": "revert",
+    "n": 3,
+    "median": 5.364917372000491,
+    "min": 5.361463896000714,
+    "max": 6.017580433999683
+  },
+  {
+    "variant": "llvm-narrow",
+    "scenario": "cold",
+    "n": 3,
+    "median": 23.127603770999485,
+    "min": 21.828775762000078,
+    "max": 24.57451774800029
+  },
+  {
+    "variant": "llvm-narrow",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.009464916000069934,
+    "min": 0.009433117000298807,
+    "max": 0.010320542998670135
+  },
+  {
+    "variant": "llvm-narrow",
+    "scenario": "leaf-first",
+    "n": 3,
+    "median": 3.9725731359994825,
+    "min": 3.898721741999907,
+    "max": 4.495815880000009
+  },
+  {
+    "variant": "llvm-narrow",
+    "scenario": "leaf-second",
+    "n": 3,
+    "median": 4.063305273999504,
+    "min": 4.051583589000074,
+    "max": 6.4887414000004355
+  },
+  {
+    "variant": "llvm-narrow",
+    "scenario": "core",
+    "n": 3,
+    "median": 5.204082491000008,
+    "min": 5.120663859999695,
+    "max": 8.500323751999531
+  },
+  {
+    "variant": "llvm-narrow",
+    "scenario": "revert",
+    "n": 3,
+    "median": 5.248398173000169,
+    "min": 5.245587203000468,
+    "max": 6.272628489999988
+  },
+  {
+    "variant": "forge-broad",
+    "scenario": "cold",
+    "n": 3,
+    "median": 23.466627544999938,
+    "min": 22.694703283999843,
+    "max": 32.330140747999394
+  },
+  {
+    "variant": "forge-broad",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.009202082999763661,
+    "min": 0.009086767000553664,
+    "max": 0.012413734999427106
+  },
+  {
+    "variant": "forge-broad",
+    "scenario": "leaf-first",
+    "n": 3,
+    "median": 3.7071475089996966,
+    "min": 3.655402475000301,
+    "max": 4.05686546799916
+  },
+  {
+    "variant": "forge-broad",
+    "scenario": "leaf-second",
+    "n": 3,
+    "median": 3.7310324589998345,
+    "min": 3.7133544869993784,
+    "max": 4.0799787279993325
+  },
+  {
+    "variant": "forge-broad",
+    "scenario": "core",
+    "n": 3,
+    "median": 4.840193135998561,
+    "min": 4.811944261000463,
+    "max": 5.192855495999538
+  },
+  {
+    "variant": "forge-broad",
+    "scenario": "revert",
+    "n": 3,
+    "median": 5.446435995001593,
+    "min": 5.422377500999573,
+    "max": 5.973266246001003
+  },
+  {
+    "variant": "forge-narrow",
+    "scenario": "cold",
+    "n": 3,
+    "median": 23.21937723499832,
+    "min": 22.651061237998874,
+    "max": 23.75990127300065
+  },
+  {
+    "variant": "forge-narrow",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.009337317000245093,
+    "min": 0.00929203099985898,
+    "max": 0.009569572999680531
+  },
+  {
+    "variant": "forge-narrow",
+    "scenario": "leaf-first",
+    "n": 3,
+    "median": 4.183920555999066,
+    "min": 4.106050824999329,
+    "max": 4.233884035000301
+  },
+  {
+    "variant": "forge-narrow",
+    "scenario": "leaf-second",
+    "n": 3,
+    "median": 4.333254105000378,
+    "min": 4.207829660999778,
+    "max": 4.333785883000019
+  },
+  {
+    "variant": "forge-narrow",
+    "scenario": "core",
+    "n": 3,
+    "median": 5.321481623001091,
+    "min": 5.218747615001121,
+    "max": 5.3679319549992215
+  },
+  {
+    "variant": "forge-narrow",
+    "scenario": "revert",
+    "n": 3,
+    "median": 5.331436550000944,
+    "min": 5.308287283000027,
+    "max": 5.350693557998966
+  }
+]

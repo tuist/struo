@@ -1,0 +1,607 @@
+time:   0.000; rss:   35MB ->   37MB (   +2MB)	parse_crate
+time:   0.007; rss:   44MB ->  116MB (  +72MB)	expand_crate
+time:   0.007; rss:   44MB ->  116MB (  +72MB)	macro_expand_crate
+time:   0.000; rss:  116MB ->  116MB (   +1MB)	finalize_imports
+time:   0.000; rss:  116MB ->  116MB (   +0MB)	finalize_macro_resolutions
+time:   0.001; rss:  116MB ->  123MB (   +7MB)	late_resolve_crate
+time:   0.002; rss:  116MB ->  123MB (   +7MB)	resolve_crate
+time:   0.000; rss:  123MB ->  125MB (   +2MB)	write_dep_info
+time:   0.000; rss:  126MB ->  128MB (   +1MB)	check_externally_implementable_items
+time:   0.000; rss:  126MB ->  128MB (   +1MB)	misc_checking_1
+time:   0.001; rss:  128MB ->  139MB (  +11MB)	coherence_checking
+time:   0.009; rss:  128MB ->  165MB (  +37MB)	type_check_crate
+time:   0.023; rss:  165MB ->  218MB (  +54MB)	MIR_borrow_checking
+time:   0.000; rss:  218MB ->  219MB (   +1MB)	misc_checking_3
+time:   0.000; rss:  228MB ->  228MB (   +0MB)	monomorphization_collector_root_collections
+time:   0.127; rss:  228MB ->  323MB (  +95MB)	monomorphization_collector_graph_walk
+time:   0.007; rss:  323MB ->  324MB (   +2MB)	partition_and_assert_distinct_symbols
+time:   0.000; rss:  324MB ->  325MB (   +0MB)	write_allocator_module
+[forge] cgu evuo03umnshr86193avd7273z: MIR->IR 4.98443ms
+[forge] cgu awt19fcgj3ac8dmxw0nyz3ysv: MIR->IR 13.164µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu awt19fcgj3ac8dmxw0nyz3ysv: 1 fns, 1008 bytes, backend 243.538µs
+[forge] cgu 9v3mm3kljugjjhbmzbawrbyk8: MIR->IR 2.448387ms
+[forge] cgu cytay80zxdmlol1wsw1i533zn: MIR->IR 13.795µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu cytay80zxdmlol1wsw1i533zn: 1 fns, 1112 bytes, backend 103.575µs
+[forge] cgu em1ysufgjsxs8f46yqpx64oj7: MIR->IR 1.399855ms
+[forge] cgu a9psq672p1p6vm840cw76anwi: MIR->IR 11.231µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu a9psq672p1p6vm840cw76anwi: 1 fns, 1008 bytes, backend 129.634µs
+[forge] cgu b4bodhehasvnutrsawzdpqt16: MIR->IR 2.017386ms
+[forge] cgu 9u2f1umh4clks067udvho2q6t: MIR->IR 15.77µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 9u2f1umh4clks067udvho2q6t: 1 fns, 1256 bytes, backend 126.638µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 3.7, object 0.3, free 0.0
+[forge] cgu em1ysufgjsxs8f46yqpx64oj7: 38 fns, 76976 bytes, backend 4.14506ms
+[forge] cgu daay2rliaxhp2n6jm9ezrhw3w: MIR->IR 2.304155ms
+[forge] cgu 4mtzoxg9hzwjct9bm6qft0hvo: MIR->IR 18.925µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 4mtzoxg9hzwjct9bm6qft0hvo: 1 fns, 1248 bytes, backend 91.152µs
+[forge] cgu 1ws37drv3lujqcz46r9rjwn26: MIR->IR 1.407107ms
+[forge] cgu 4jco700rghvqihbmjyg0orauf: MIR->IR 16.831µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] phases (ms): optimize 0.0, prepare 0.1, codegen 3.0, object 1.0, free 0.1
+[forge] cgu 4jco700rghvqihbmjyg0orauf: 1 fns, 1080 bytes, backend 126.418µs
+[forge] cgu b4bodhehasvnutrsawzdpqt16: 162 fns, 173488 bytes, backend 4.214612ms
+[forge] phases (ms): optimize 0.1, prepare 0.0, codegen 2.8, object 0.2, free 0.0
+[forge] cgu daay2rliaxhp2n6jm9ezrhw3w: 46 fns, 65880 bytes, backend 3.228595ms
+[forge] cgu 34yco97ba1wsspsjlduowp0v7: MIR->IR 2.21624ms
+[forge] cgu 1kfra3d8u8m0wvg0tk2nro5p9: MIR->IR 47.56µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 1kfra3d8u8m0wvg0tk2nro5p9: 1 fns, 1464 bytes, backend 88.055µs
+[forge] phases (ms): optimize 0.2, prepare 0.0, codegen 9.4, object 0.3, free 0.0
+[forge] cgu 9v3mm3kljugjjhbmzbawrbyk8: 21 fns, 91296 bytes, backend 10.088184ms
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 1.9, object 0.6, free 0.0
+[forge] cgu 1ws37drv3lujqcz46r9rjwn26: 80 fns, 95440 bytes, backend 2.578473ms
+[forge] phases (ms): optimize 0.3, prepare 0.0, codegen 11.8, object 0.7, free 0.1
+[forge] cgu evuo03umnshr86193avd7273z: 64 fns, 163472 bytes, backend 12.914073ms
+[forge] cgu 7ozhbek5g8xlayo91o97ydnhz: MIR->IR 696.681µs
+[forge] cgu a7w6awjtu2os9astdi5f9gqjf: MIR->IR 25.608µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu a7w6awjtu2os9astdi5f9gqjf: 1 fns, 1344 bytes, backend 96.392µs
+[forge] cgu 0bm3zmsiojcts58zk61z70i7g: MIR->IR 1.061077ms
+[forge] cgu 5c1rrhwa37v6k5gb3rg5s11j6: MIR->IR 19.487µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.9, object 0.2, free 0.0
+[forge] cgu 7ozhbek5g8xlayo91o97ydnhz: 32 fns, 38496 bytes, backend 1.196472ms
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 5c1rrhwa37v6k5gb3rg5s11j6: 1 fns, 1400 bytes, backend 113.755µs
+[forge] cgu 1qceu6mnnsj2ns338ylc1qdos: MIR->IR 552.169µs
+[forge] cgu 3l8306jdvh86i2hqigpv7a4h3: MIR->IR 15.469µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 3l8306jdvh86i2hqigpv7a4h3: 2 fns, 2208 bytes, backend 105.158µs
+[forge] phases (ms): optimize 0.1, prepare 0.0, codegen 2.3, object 0.4, free 0.0
+[forge] cgu 34yco97ba1wsspsjlduowp0v7: 40 fns, 84968 bytes, backend 2.823333ms
+[forge] cgu 9ofbdi3wj5i2pen3tzydmeutu: MIR->IR 644.222µs
+[forge] cgu 3ewyh568dvmtwko72ryxuer9a: MIR->IR 19.967µs
+[forge] phases (ms): optimize 0.1, prepare 0.0, codegen 1.1, object 0.2, free 0.0
+[forge] cgu 0bm3zmsiojcts58zk61z70i7g: 23 fns, 36768 bytes, backend 1.435892ms
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 3ewyh568dvmtwko72ryxuer9a: 1 fns, 1488 bytes, backend 133.081µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.9, object 0.2, free 0.0
+[forge] cgu 1qceu6mnnsj2ns338ylc1qdos: 66 fns, 58728 bytes, backend 1.257967ms
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.9, object 0.3, free 0.0
+[forge] cgu 9ofbdi3wj5i2pen3tzydmeutu: 86 fns, 79152 bytes, backend 1.300678ms
+[forge] cgu 5ek5kv2p45prd6lnjceb3g4st: MIR->IR 1.52558ms
+[forge] cgu 2ldimo0aqhk95qx6tp7yo7o6n: MIR->IR 42.309µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 2ldimo0aqhk95qx6tp7yo7o6n: 1 fns, 1312 bytes, backend 85.882µs
+[forge] cgu cdmtl4g3oioykpax7v2nld8cu: MIR->IR 803.392µs
+[forge] cgu 2946lizmyjy6k3b619l2w4p12: MIR->IR 40.365µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 2946lizmyjy6k3b619l2w4p12: 1 fns, 1656 bytes, backend 77.907µs
+[forge] cgu 31hmcnthxfh7hqjxnbewhq81h: MIR->IR 1.076555ms
+[forge] cgu epvvdmftv2921vqxdek9invxb: MIR->IR 23.474µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu epvvdmftv2921vqxdek9invxb: 1 fns, 1104 bytes, backend 81.203µs
+[forge] phases (ms): optimize 0.1, prepare 0.0, codegen 1.9, object 0.3, free 0.0
+[forge] cgu 5ek5kv2p45prd6lnjceb3g4st: 30 fns, 56832 bytes, backend 2.359159ms
+[forge] cgu 6nu95ft6u6t8o80l0a4dygqy7: MIR->IR 1.294496ms
+[forge] cgu 7p028d8jfki27qd8yf4cgcl2c: MIR->IR 30.658µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 7p028d8jfki27qd8yf4cgcl2c: 1 fns, 1352 bytes, backend 128.162µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.9, object 0.6, free 0.0
+[forge] cgu 31hmcnthxfh7hqjxnbewhq81h: 37 fns, 90640 bytes, backend 1.643193ms
+[forge] phases (ms): optimize 0.1, prepare 0.0, codegen 2.4, object 0.2, free 0.0
+[forge] cgu cdmtl4g3oioykpax7v2nld8cu: 28 fns, 51016 bytes, backend 2.844262ms
+[forge] cgu 0u9t11fpurasttl789uv5y8se: MIR->IR 964.906µs
+[forge] cgu 3pfl74lfbq4oaq141fsba0d63: MIR->IR 53.31µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 3pfl74lfbq4oaq141fsba0d63: 1 fns, 1032 bytes, backend 70.783µs
+[forge] cgu 62fuwbb11qi5o7ptx44trzzmf: MIR->IR 296.708µs
+[forge] cgu 1du2pd7yz1pu2v5unw4pr89cs: MIR->IR 49.282µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 1du2pd7yz1pu2v5unw4pr89cs: 1 fns, 1344 bytes, backend 108.154µs
+[forge] phases (ms): optimize 0.1, prepare 0.0, codegen 1.4, object 0.1, free 0.0
+[forge] cgu 6nu95ft6u6t8o80l0a4dygqy7: 31 fns, 40696 bytes, backend 1.705629ms
+[forge] cgu 1z2foi2g3ai7ij6m7y1c9w9z6: MIR->IR 502.145µs
+[forge] cgu 49n0k28riyz17bdljrx1m0xct: MIR->IR 27.802µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.5, object 0.1, free 0.0
+[forge] cgu 62fuwbb11qi5o7ptx44trzzmf: 20 fns, 21864 bytes, backend 723.451µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 49n0k28riyz17bdljrx1m0xct: 1 fns, 1280 bytes, backend 100.739µs
+[forge] cgu cfnnqgirfsma8j1mwaukqn04q: MIR->IR 317.307µs
+[forge] cgu 3stnp67wwyzk957y4pi5pf3f0: MIR->IR 29.595µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 3stnp67wwyzk957y4pi5pf3f0: 1 fns, 1400 bytes, backend 98.796µs
+[forge] cgu 8liy0q94mf2od693o6q4m1em3: MIR->IR 524.357µs
+[forge] phases (ms): optimize 0.1, prepare 0.0, codegen 1.7, object 0.2, free 0.0
+[forge] cgu 0u9t11fpurasttl789uv5y8se: 23 fns, 44216 bytes, backend 2.014201ms
+[forge] cgu 3q9kvevq8hgv4l79l9u9xrpp0: MIR->IR 21.801µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.5, object 0.1, free 0.0
+[forge] cgu cfnnqgirfsma8j1mwaukqn04q: 20 fns, 35368 bytes, backend 664.621µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 3q9kvevq8hgv4l79l9u9xrpp0: 2 fns, 1816 bytes, backend 109.446µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 1.2, object 0.2, free 0.0
+[forge] cgu 1z2foi2g3ai7ij6m7y1c9w9z6: 36 fns, 48752 bytes, backend 1.502417ms
+[forge] cgu c450k3kc43pu6451blnqm15uc: MIR->IR 1.021032ms
+[forge] cgu 1bybcczbab35o0u8a40kj25ax: MIR->IR 24.706µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 1bybcczbab35o0u8a40kj25ax: 2 fns, 1336 bytes, backend 121.568µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 1.1, object 0.2, free 0.0
+[forge] cgu 8liy0q94mf2od693o6q4m1em3: 20 fns, 41832 bytes, backend 1.417879ms
+[forge] cgu cxqojym1bdukscpgn8jsfe0ad: MIR->IR 460.877µs
+[forge] cgu 7bml5wtfjaas426y29h4ph32v: MIR->IR 37.251µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 7bml5wtfjaas426y29h4ph32v: 1 fns, 1928 bytes, backend 123.432µs
+[forge] cgu 78qud6zydms2zsvpa5qzrikt7: MIR->IR 352.062µs
+[forge] cgu 79q4zujuatl4wd4m8c5choqny: MIR->IR 23.554µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 79q4zujuatl4wd4m8c5choqny: 2 fns, 1664 bytes, backend 120.297µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.7, object 0.1, free 0.0
+[forge] cgu cxqojym1bdukscpgn8jsfe0ad: 9 fns, 15720 bytes, backend 824.471µs
+[forge] phases (ms): optimize 0.1, prepare 0.0, codegen 1.4, object 0.1, free 0.0
+[forge] cgu c450k3kc43pu6451blnqm15uc: 5 fns, 29272 bytes, backend 1.629246ms
+[forge] cgu 9xftnai768rjq221alu2m6f8h: MIR->IR 764.698µs
+[forge] cgu 6zv8d89g8rv4hk95kwzdvc13t: MIR->IR 80.601µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 6zv8d89g8rv4hk95kwzdvc13t: 2 fns, 2112 bytes, backend 102.473µs
+[forge] phases (ms): optimize 0.1, prepare 0.0, codegen 1.0, object 0.1, free 0.0
+[forge] cgu 78qud6zydms2zsvpa5qzrikt7: 24 fns, 17576 bytes, backend 1.226168ms
+[forge] cgu d70ji0z5du43i1nbll42lwvbh: MIR->IR 514.278µs
+[forge] cgu 6u52abxq4x8kuw0kctakhx85n: MIR->IR 37µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.7, object 0.1, free 0.0
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 9xftnai768rjq221alu2m6f8h: 5 fns, 17208 bytes, backend 838.588µs
+[forge] cgu 6u52abxq4x8kuw0kctakhx85n: 1 fns, 1616 bytes, backend 112.963µs
+[forge] cgu 45vvm1lwg6tqkzh1ehsefr7nq: MIR->IR 322.557µs
+[forge] cgu 5f90b82zaj4nz98xsnuwijg1g: MIR->IR 20.71µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 5f90b82zaj4nz98xsnuwijg1g: 1 fns, 1936 bytes, backend 106.069µs
+[forge] cgu 4zszbv8g3jocntgr13pzr7c0i: MIR->IR 282.251µs
+[forge] cgu 558ukz6cpvja07bs2e3qzvggd: MIR->IR 23.054µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.8, object 0.1, free 0.0
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu d70ji0z5du43i1nbll42lwvbh: 12 fns, 24136 bytes, backend 935.48µs
+[forge] cgu 558ukz6cpvja07bs2e3qzvggd: 2 fns, 2128 bytes, backend 116.81µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.6, object 0.1, free 0.0
+[forge] cgu 9a0xp0v1vmxwe5scr7det5u1j: MIR->IR 338.106µs
+[forge] cgu 45vvm1lwg6tqkzh1ehsefr7nq: 4 fns, 13584 bytes, backend 726.447µs
+[forge] cgu 4l7t97uaunes6ypq9o3hqqxs9: MIR->IR 39.645µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 4l7t97uaunes6ypq9o3hqqxs9: 1 fns, 1888 bytes, backend 96.572µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.4, object 0.2, free 0.0
+[forge] cgu 4zszbv8g3jocntgr13pzr7c0i: 11 fns, 35224 bytes, backend 706.139µs
+[forge] cgu 2dcf7cxd7mjffue40o46at8rg: MIR->IR 341.923µs
+[forge] cgu 3vy95rxd8dfuetzwnu8ucs3qz: MIR->IR 14.377µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 3vy95rxd8dfuetzwnu8ucs3qz: 1 fns, 1120 bytes, backend 93.816µs
+[forge] cgu 09eczlif0u3fud44vmo8x41ql: MIR->IR 319.542µs
+[forge] cgu 9y14dkkhggyi65hilr1wvsda6: MIR->IR 15.179µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.6, object 0.1, free 0.0
+[forge] cgu 9a0xp0v1vmxwe5scr7det5u1j: 11 fns, 22592 bytes, backend 847.485µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 9y14dkkhggyi65hilr1wvsda6: 1 fns, 1048 bytes, backend 124.554µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.6, object 0.0, free 0.0
+[forge] cgu 2dcf7cxd7mjffue40o46at8rg: 1 fns, 12704 bytes, backend 720.125µs
+[forge] cgu 26oi4w9zqataxetp2lldfdmsh: MIR->IR 389.573µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.1, free 0.0
+[forge] cgu 09eczlif0u3fud44vmo8x41ql: 11 fns, 18776 bytes, backend 455.788µs
+[forge] cgu 9hxr2pnw2nuze0fsa1v4a5wj6: MIR->IR 28.223µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 9hxr2pnw2nuze0fsa1v4a5wj6: 3 fns, 1672 bytes, backend 125.446µs
+[forge] cgu 7oo4zdiuejvrz09n1bx00zeq6: MIR->IR 283.073µs
+[forge] cgu 7cnk03g9jur5cpdtx06k8uwu8: MIR->IR 35.036µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 7cnk03g9jur5cpdtx06k8uwu8: 2 fns, 1872 bytes, backend 90.38µs
+[forge] cgu 9s27ml7yvl4l4dh2qim9tqtyo: MIR->IR 202.141µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.5, object 0.1, free 0.0
+[forge] cgu 5io2fii7ax4lcox2kv20ex1oi: MIR->IR 52.129µs
+[forge] cgu 26oi4w9zqataxetp2lldfdmsh: 8 fns, 19280 bytes, backend 706.86µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 5io2fii7ax4lcox2kv20ex1oi: 2 fns, 2864 bytes, backend 118.432µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.0, free 0.0
+[forge] cgu 9s27ml7yvl4l4dh2qim9tqtyo: 5 fns, 5504 bytes, backend 388.531µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.4, object 0.2, free 0.0
+[forge] cgu 7oo4zdiuejvrz09n1bx00zeq6: 15 fns, 29720 bytes, backend 754.831µs
+[forge] cgu 20hmxky9mmxt6ghllyjnmz6nx: MIR->IR 541.55µs
+[forge] cgu 21p8yw37140a1urbj8fhoe3s8: MIR->IR 28.373µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 21p8yw37140a1urbj8fhoe3s8: 2 fns, 1896 bytes, backend 110.648µs
+[forge] cgu 84w9ad9axqenzc1wot4kyg6dm: MIR->IR 288.954µs
+[forge] cgu bk0u24trin4j17f8737tr1mvw: MIR->IR 39.394µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu bk0u24trin4j17f8737tr1mvw: 2 fns, 1848 bytes, backend 128.171µs
+[forge] cgu 49pb720jf5avi0w0wuup26exv: MIR->IR 194.415µs
+[forge] cgu 87m7efosmjj2stpab4fwn8o7v: MIR->IR 70.723µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 87m7efosmjj2stpab4fwn8o7v: 3 fns, 2512 bytes, backend 126.728µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.7, object 0.1, free 0.0
+[forge] cgu 20hmxky9mmxt6ghllyjnmz6nx: 16 fns, 25368 bytes, backend 927.436µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.4, object 0.1, free 0.0
+[forge] cgu 84w9ad9axqenzc1wot4kyg6dm: 10 fns, 17232 bytes, backend 602.373µs
+[forge] cgu dw7n4lv2mkxf9fkui4c77p6rg: MIR->IR 256.853µs
+[forge] cgu 5lqobaafrejrc0tlxq445wiva: MIR->IR 29.195µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.4, object 0.1, free 0.0
+[forge] cgu 49pb720jf5avi0w0wuup26exv: 15 fns, 21680 bytes, backend 548.782µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 5lqobaafrejrc0tlxq445wiva: 2 fns, 3936 bytes, backend 148.299µs
+[forge] cgu 4e1qhnecxr6fl51u86rlzpzsa: MIR->IR 341.001µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.1, free 0.0
+[forge] cgu dw7n4lv2mkxf9fkui4c77p6rg: 38 fns, 26792 bytes, backend 389.474µs
+[forge] cgu 5kayq01fhv2jpe3zejvuzlyq0: MIR->IR 24.977µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 5kayq01fhv2jpe3zejvuzlyq0: 4 fns, 2016 bytes, backend 94.477µs
+[forge] cgu 4tx9gjjygl44b6e3jlryf9y2n: MIR->IR 253.788µs
+[forge] cgu alum3rrc37refpsjzmvrspvx0: MIR->IR 30.316µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu alum3rrc37refpsjzmvrspvx0: 3 fns, 2680 bytes, backend 94.779µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu 4a52o8w6ohp2bc8xptgkyzw90: MIR->IR 254.829µs
+[forge] cgu 4tx9gjjygl44b6e3jlryf9y2n: 6 fns, 8416 bytes, backend 301.447µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.4, object 0.3, free 0.0
+[forge] cgu 8xnhvqgf8kavms0zz014a901f: MIR->IR 63.25µs
+[forge] cgu 4e1qhnecxr6fl51u86rlzpzsa: 30 fns, 45904 bytes, backend 742.328µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 8xnhvqgf8kavms0zz014a901f: 1 fns, 3544 bytes, backend 139.473µs
+[forge] cgu 49b2f1xmbd9mbgy9s45wz2idu: MIR->IR 219.173µs
+[forge] cgu 1iyhc3ftajygrtk7o43jcc48n: MIR->IR 29.567µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 1iyhc3ftajygrtk7o43jcc48n: 2 fns, 1384 bytes, backend 106.09µs
+[forge] cgu 400w4ihzjov99y3le6np4nowg: MIR->IR 197.171µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.5, object 0.1, free 0.0
+[forge] cgu 4a52o8w6ohp2bc8xptgkyzw90: 9 fns, 13888 bytes, backend 610.178µs
+[forge] cgu f07njc9xaeaxj0jgs80cje5kk: MIR->IR 27.361µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.1, free 0.0
+[forge] cgu 49b2f1xmbd9mbgy9s45wz2idu: 9 fns, 7176 bytes, backend 344.268µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu f07njc9xaeaxj0jgs80cje5kk: 5 fns, 4784 bytes, backend 116.369µs
+[forge] cgu ax3o755h4kebangzwt7etmzvz: MIR->IR 197.833µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.1, free 0.0
+[forge] cgu efxrkx0jy7okjgt14el4ld6lw: MIR->IR 57.849µs
+[forge] cgu 400w4ihzjov99y3le6np4nowg: 5 fns, 7496 bytes, backend 364.286µs
+[forge] cgu 4tzu12k463g0c6emzjj0wyahc: MIR->IR 130.455µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu efxrkx0jy7okjgt14el4ld6lw: 1 fns, 2632 bytes, backend 135.544µs
+[forge] cgu 1oosnt711f4mr717q69fw1g09: MIR->IR 23.855µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 1oosnt711f4mr717q69fw1g09: 1 fns, 1584 bytes, backend 102.483µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.1, free 0.0
+[forge] cgu 54as4n0quvncnup0xe3u1w605: MIR->IR 223.281µs
+[forge] cgu ax3o755h4kebangzwt7etmzvz: 10 fns, 15592 bytes, backend 483.32µs
+[forge] cgu 1c98njjnpeveydzombu8calfk: MIR->IR 42.049µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.1, free 0.0
+[forge] cgu 4tzu12k463g0c6emzjj0wyahc: 12 fns, 9536 bytes, backend 349.077µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 1c98njjnpeveydzombu8calfk: 1 fns, 1240 bytes, backend 95.829µs
+[forge] cgu cwux0cr2vw9uuiam7sfv0bb0t: MIR->IR 182.924µs
+[forge] cgu di6ixr2uulxl9pg65vjtwjx1a: MIR->IR 117.181µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.4, object 0.1, free 0.0
+[forge] cgu dsnhm9f8qsz2h0hc4gyqygcwz: MIR->IR 101.161µs
+[forge] cgu 54as4n0quvncnup0xe3u1w605: 8 fns, 13048 bytes, backend 508.317µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu di6ixr2uulxl9pg65vjtwjx1a: 1 fns, 2536 bytes, backend 158.708µs
+[forge] cgu a1v1mqjdgjueg70lgqpcehscr: MIR->IR 70.653µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.1, free 0.0
+[forge] cgu cwux0cr2vw9uuiam7sfv0bb0t: 12 fns, 12224 bytes, backend 386.307µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu a1v1mqjdgjueg70lgqpcehscr: 2 fns, 2832 bytes, backend 134.233µs
+[forge] cgu eoqejy9yujgajhc9f9mt09jye: MIR->IR 271.02µs
+[forge] cgu 2lm2yitita0i7vm2z01vclrwx: MIR->IR 30.888µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.0, free 0.0
+[forge] cgu dsnhm9f8qsz2h0hc4gyqygcwz: 2 fns, 8176 bytes, backend 432.123µs
+[forge] cgu aero4zsvvfpobli542ybe6w7y: MIR->IR 28.905µs
+[forge] cgu 2c61tozx5z4rijlmba5norwll: MIR->IR 27.351µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 2lm2yitita0i7vm2z01vclrwx: 1 fns, 1376 bytes, backend 151.114µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu blj33y7rvmjfza4lbpk9ol1uh: MIR->IR 181.462µs
+[forge] cgu 2c61tozx5z4rijlmba5norwll: 1 fns, 1840 bytes, backend 150.063µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu aero4zsvvfpobli542ybe6w7y: 2 fns, 2200 bytes, backend 211.929µs
+[forge] cgu 1zvpnvz7tfy65871mjbckrtdr: MIR->IR 18.996µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.1, free 0.0
+[forge] cgu eoqejy9yujgajhc9f9mt09jye: 4 fns, 8504 bytes, backend 440.6µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 1zvpnvz7tfy65871mjbckrtdr: 1 fns, 1680 bytes, backend 98.105µs
+[forge] cgu 8ekjvbgvdhowgpmqwvps9zc10: MIR->IR 243.177µs
+[forge] cgu 1finvddkvv5bycg9j475xblcs: MIR->IR 20.759µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 8awxt8nuozjgqchmk7fryeum2: MIR->IR 103.054µs
+[forge] cgu 1finvddkvv5bycg9j475xblcs: 1 fns, 1408 bytes, backend 85.211µs
+[forge] cgu 515yl3as2kzgber2omghqy8uc: MIR->IR 42.499µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] phases (ms): optimize 0.1, prepare 0.0, codegen 0.5, object 0.0, free 0.0
+[forge] cgu 515yl3as2kzgber2omghqy8uc: 4 fns, 3632 bytes, backend 103.043µs
+[forge] cgu cgb7p5yeh2atatqu4t3n9kxsd: MIR->IR 133.861µs
+[forge] cgu blj33y7rvmjfza4lbpk9ol1uh: 6 fns, 6976 bytes, backend 686.222µs
+[forge] cgu c24vmbyfb5mtn83wppmvpmyfw: MIR->IR 79.46µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.1, free 0.0
+[forge] cgu 8ekjvbgvdhowgpmqwvps9zc10: 15 fns, 19104 bytes, backend 513.536µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.1, free 0.0
+[forge] cgu 8awxt8nuozjgqchmk7fryeum2: 11 fns, 6280 bytes, backend 367.772µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu 17vekl6s8xwh1k6xmdba358ps: MIR->IR 217.589µs
+[forge] cgu c24vmbyfb5mtn83wppmvpmyfw: 2 fns, 2120 bytes, backend 204.285µs
+[forge] cgu cgb7p5yeh2atatqu4t3n9kxsd: 9 fns, 7160 bytes, backend 305.585µs
+[forge] cgu bqzx57y2tektfceyvs8cfcc2g: MIR->IR 31.029µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu bqzx57y2tektfceyvs8cfcc2g: 1 fns, 1152 bytes, backend 122.541µs
+[forge] cgu 3gpyr9ps9ivsc4f2rzvl8fsxs: MIR->IR 202.511µs
+[forge] cgu avlexuooe3s7fvloznbvuq26s: MIR->IR 28.865µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.2, free 0.0
+[forge] cgu 12o428bbac7jkvkntyy0e00xd: MIR->IR 108.294µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 17vekl6s8xwh1k6xmdba358ps: 20 fns, 29896 bytes, backend 366.71µs
+[forge] cgu avlexuooe3s7fvloznbvuq26s: 2 fns, 1920 bytes, backend 100.399µs
+[forge] cgu 7tmzh7u013lc9xp8ash37msu2: MIR->IR 24.075µs
+[forge] cgu caw71og99uc8lwsb10amjghbh: MIR->IR 120.447µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 7tmzh7u013lc9xp8ash37msu2: 1 fns, 1664 bytes, backend 107.392µs
+[forge] cgu 62he57h2r4agl3fhr136tbxtu: MIR->IR 34.605µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.1, free 0.0
+[forge] cgu 3gpyr9ps9ivsc4f2rzvl8fsxs: 23 fns, 21088 bytes, backend 461.499µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 62he57h2r4agl3fhr136tbxtu: 4 fns, 2888 bytes, backend 104.978µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.1, free 0.0
+[forge] cgu 12o428bbac7jkvkntyy0e00xd: 1 fns, 11112 bytes, backend 382.07µs
+[forge] cgu 7l8f7750wtz5sg2w1c1b3i287: MIR->IR 210.968µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu caw71og99uc8lwsb10amjghbh: 2 fns, 4184 bytes, backend 314.692µs
+[forge] cgu 48hhg8ohxwttc3a0tze4hz0ww: MIR->IR 60.263µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 4xe4ukrio8nri8j052dfoiwbk: MIR->IR 140.905µs
+[forge] cgu 48hhg8ohxwttc3a0tze4hz0ww: 5 fns, 2640 bytes, backend 128.181µs
+[forge] cgu 0wqfif9hljkn81op109j8j28p: MIR->IR 60.995µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.1, free 0.0
+[forge] cgu 7l8f7750wtz5sg2w1c1b3i287: 6 fns, 16624 bytes, backend 399.622µs
+[forge] cgu bw703f85v3vb7hnq8k5lwmlv2: MIR->IR 124.174µs
+[forge] cgu apdkci6limwa1rb2kmv6ai1o0: MIR->IR 25.427µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 0wqfif9hljkn81op109j8j28p: 2 fns, 2120 bytes, backend 175.621µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu apdkci6limwa1rb2kmv6ai1o0: 1 fns, 1688 bytes, backend 119.646µs
+[forge] cgu 1yogywp13altw9u3htpv1rbc3: MIR->IR 160.562µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.1, free 0.0
+[forge] cgu 4xe4ukrio8nri8j052dfoiwbk: 5 fns, 10864 bytes, backend 432.174µs
+[forge] cgu 45ase0tjg0eujqkw1t1l94kyq: MIR->IR 24.276µs
+[forge] cgu 6x0aynca6dccp3jh4amtfsmc9: MIR->IR 49.113µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.1, free 0.0
+[forge] cgu bw703f85v3vb7hnq8k5lwmlv2: 3 fns, 7424 bytes, backend 367.591µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 45ase0tjg0eujqkw1t1l94kyq: 1 fns, 1680 bytes, backend 118.102µs
+[forge] cgu 3haa9p2gwx7x3ctwu7ynwapov: MIR->IR 78.268µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 7497v4qijmm6jw82ipmje5rka: MIR->IR 113.163µs
+[forge] cgu 6x0aynca6dccp3jh4amtfsmc9: 1 fns, 1360 bytes, backend 188.466µs
+[forge] cgu 04isz463n1d84iun4hcw24ztq: MIR->IR 50.235µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.1, free 0.0
+[forge] cgu 1yogywp13altw9u3htpv1rbc3: 8 fns, 7408 bytes, backend 426.252µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 3haa9p2gwx7x3ctwu7ynwapov: 2 fns, 4672 bytes, backend 231.806µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 04isz463n1d84iun4hcw24ztq: 2 fns, 4872 bytes, backend 218.761µs
+[forge] cgu 0cy0o75j5203tpwujkfm3vw2z: MIR->IR 260.241µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu 7497v4qijmm6jw82ipmje5rka: 6 fns, 11848 bytes, backend 358.785µs
+[forge] cgu d3vnd9tmspnrmxt3eq6ouo937: MIR->IR 70.513µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu d3vnd9tmspnrmxt3eq6ouo937: 2 fns, 2616 bytes, backend 129.224µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.1, free 0.0
+[forge] cgu 2c4c1jllghwlsdml92deza3yu: MIR->IR 255.1µs
+[forge] cgu 0cy0o75j5203tpwujkfm3vw2z: 5 fns, 5352 bytes, backend 325.242µs
+[forge] cgu a0rmwlwrkfeemuuqznirrgqku: MIR->IR 77.466µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 2c4c1jllghwlsdml92deza3yu: 5 fns, 4592 bytes, backend 188.454µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu a0rmwlwrkfeemuuqznirrgqku: 4 fns, 5672 bytes, backend 173.837µs
+[forge] cgu 936en5wj7edsszhb6x457tymp: MIR->IR 205.407µs
+[forge] cgu 5mi2lf0utcldij4oedpx2yebs: MIR->IR 66.214µs
+[forge] cgu cilo77xtmo57rr8lvlhojw7to: MIR->IR 111.951µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 5mi2lf0utcldij4oedpx2yebs: 4 fns, 2696 bytes, backend 110.227µs
+[forge] cgu 35k85mglsjtl6nebfemb9bi2m: MIR->IR 34.245µs
+[forge] cgu 2hlgfm8xw09ji6llp8q26o4ts: MIR->IR 106.38µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 27lyt86z0jwg6h7d54l1o7p2r: MIR->IR 40.666µs
+[forge] cgu 35k85mglsjtl6nebfemb9bi2m: 1 fns, 1240 bytes, backend 159.049µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.1, free 0.0
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.1, free 0.0
+[forge] cgu 936en5wj7edsszhb6x457tymp: 9 fns, 7304 bytes, backend 511.994µs
+[forge] cgu cilo77xtmo57rr8lvlhojw7to: 21 fns, 17832 bytes, backend 295.095µs
+[forge] cgu a9o1zzjzxbjl69ls73e4sc2xf: MIR->IR 139.853µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 27lyt86z0jwg6h7d54l1o7p2r: 1 fns, 1768 bytes, backend 150.884µs
+[forge] cgu asorz7ff56c7w6q6sjfqd6i13: MIR->IR 61.275µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu 2hlgfm8xw09ji6llp8q26o4ts: 8 fns, 7984 bytes, backend 300.255µs
+[forge] cgu bjlvlr2fzwj76827m48s4jkb6: MIR->IR 114.385µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu a9o1zzjzxbjl69ls73e4sc2xf: 3 fns, 3088 bytes, backend 244.019µs
+[forge] cgu 8fc1ofr1ksstn8aorft97x20d: MIR->IR 50.606µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu asorz7ff56c7w6q6sjfqd6i13: 4 fns, 3448 bytes, backend 187.383µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu bjlvlr2fzwj76827m48s4jkb6: 3 fns, 3608 bytes, backend 239.681µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 8fc1ofr1ksstn8aorft97x20d: 2 fns, 1920 bytes, backend 168.297µs
+[forge] cgu 28ic8km5nv1tcfz8hblvr0kpz: MIR->IR 237.938µs
+[forge] cgu aiwkh19ki6jyao1eiv581k07b: MIR->IR 92.243µs
+[forge] cgu b3e0ekabrggmxmrg3nvkm9sus: MIR->IR 122.422µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.1, free 0.0
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu aiwkh19ki6jyao1eiv581k07b: 9 fns, 11560 bytes, backend 197.452µs
+[forge] cgu 28ic8km5nv1tcfz8hblvr0kpz: 4 fns, 7440 bytes, backend 311.766µs
+[forge] cgu a32ujt2vz47j63t5gl9vevoov: MIR->IR 89.388µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu a32ujt2vz47j63t5gl9vevoov: 2 fns, 2088 bytes, backend 145.895µs
+[forge] cgu 33jnehz45ubdkxlk14trd1qmb: MIR->IR 213.011µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.0, free 0.0
+[forge] cgu b3e0ekabrggmxmrg3nvkm9sus: 5 fns, 6576 bytes, backend 366.44µs
+[forge] cgu dlnq5nfhni6uny7cllbe6sv7t: MIR->IR 102.233µs
+[forge] cgu doj63bxy3ptpv8t4mhixdw905: MIR->IR 124.855µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu dlnq5nfhni6uny7cllbe6sv7t: 1 fns, 4552 bytes, backend 157.846µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.3, object 0.1, free 0.0
+[forge] cgu 45ti5oe1c7ojjjl6sml2v8yla: MIR->IR 160.272µs
+[forge] cgu 33jnehz45ubdkxlk14trd1qmb: 5 fns, 10200 bytes, backend 405.533µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.1, free 0.0
+[forge] cgu doj63bxy3ptpv8t4mhixdw905: 20 fns, 19888 bytes, backend 284.595µs
+[forge] cgu 9uo3m52eah08wy0rzdr2u9bf6: MIR->IR 120.917µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 45ti5oe1c7ojjjl6sml2v8yla: 6 fns, 5568 bytes, backend 190.658µs
+[forge] cgu 3m5dw4d9ehf6odu3ip08ki4gq: MIR->IR 82.896µs
+[forge] cgu egesyqpgeuol0tv3vlj2ge4no: MIR->IR 40.636µs
+[forge] cgu 35449xa552vwaxtvlkolegkcm: MIR->IR 57.308µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.1, free 0.0
+[forge] cgu egesyqpgeuol0tv3vlj2ge4no: 1 fns, 1216 bytes, backend 157.406µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 3m5dw4d9ehf6odu3ip08ki4gq: 4 fns, 3488 bytes, backend 222.439µs
+[forge] cgu 35449xa552vwaxtvlkolegkcm: 1 fns, 1136 bytes, backend 106.12µs
+[forge] cgu 9uo3m52eah08wy0rzdr2u9bf6: 3 fns, 9224 bytes, backend 335.902µs
+[forge] cgu 0yobn0l2jheoituo1dz1hf8kc: MIR->IR 132.369µs
+[forge] cgu etlua43draeamt079gqhbyhlb: MIR->IR 124.164µs
+[forge] cgu 42yioniu7g4e3rjdqww41rtv5: MIR->IR 66.094µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu etlua43draeamt079gqhbyhlb: 1 fns, 3744 bytes, backend 139.953µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.1, free 0.0
+[forge] cgu eaau1qblfbjy3vx9m7a32yq8f: MIR->IR 86.784µs
+[forge] cgu 0yobn0l2jheoituo1dz1hf8kc: 3 fns, 9096 bytes, backend 307.579µs
+[forge] cgu 3wkwn2zetwk0sau7qzuaw9tjq: MIR->IR 146.556µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.1, free 0.0
+[forge] cgu eaau1qblfbjy3vx9m7a32yq8f: 2 fns, 2448 bytes, backend 138.962µs
+[forge] cgu 42yioniu7g4e3rjdqww41rtv5: 4 fns, 6448 bytes, backend 272.694µs
+[forge] cgu d3avf0gi0gkwtp01wsv7p19fh: MIR->IR 166.053µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 14mpv4zdgqgio4qqtazaw1ecd: MIR->IR 135.995µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.1, free 0.0
+[forge] cgu d3avf0gi0gkwtp01wsv7p19fh: 3 fns, 3824 bytes, backend 129.884µs
+[forge] cgu 3wkwn2zetwk0sau7qzuaw9tjq: 8 fns, 8280 bytes, backend 309.091µs
+[forge] cgu 9nwvffr1g109ombd270zi397n: MIR->IR 135.084µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 07lbyx1agbddh62ks80z5i5xq: MIR->IR 70.814µs
+[forge] cgu 14mpv4zdgqgio4qqtazaw1ecd: 2 fns, 5680 bytes, backend 216.748µs
+[forge] cgu 89qi4m5ollq16fe37aax390ow: MIR->IR 59.222µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 9nwvffr1g109ombd270zi397n: 1 fns, 2776 bytes, backend 175.701µs
+[forge] cgu 4hxgwfhoh2bnlrgqgnx4tcj3d: MIR->IR 87.565µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.1, free 0.0
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 07lbyx1agbddh62ks80z5i5xq: 8 fns, 8904 bytes, backend 219.553µs
+[forge] cgu 89qi4m5ollq16fe37aax390ow: 3 fns, 2336 bytes, backend 151.505µs
+[forge] cgu 7vvj7krzv6ocx6xkw7vx3nuae: MIR->IR 77.135µs
+[forge] cgu 82ukvh78qqq9urhoq6qwhijgz: MIR->IR 103.255µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu 4hxgwfhoh2bnlrgqgnx4tcj3d: 4 fns, 2896 bytes, backend 216.727µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 7vvj7krzv6ocx6xkw7vx3nuae: 1 fns, 4344 bytes, backend 204.115µs
+[forge] cgu 62rr2vbc2zbvabkkiy9p87vbf: MIR->IR 125.626µs
+[forge] cgu 61hs49vw01u3zav137nrhottc: MIR->IR 55.435µs
+[forge] cgu 4fh5m67dj9s4vfr3n48l0gjlu: MIR->IR 39.475µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.1, free 0.0
+[forge] cgu 82ukvh78qqq9urhoq6qwhijgz: 15 fns, 11136 bytes, backend 283.253µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 62rr2vbc2zbvabkkiy9p87vbf: 1 fns, 3680 bytes, backend 172.836µs
+[forge] cgu bv48ichyzpbi71epbhuuawhea: MIR->IR 80.781µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.1, free 0.0
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 61hs49vw01u3zav137nrhottc: 3 fns, 3632 bytes, backend 216.768µs
+[forge] cgu 4fh5m67dj9s4vfr3n48l0gjlu: 1 fns, 1480 bytes, backend 152.266µs
+[forge] cgu ea3y7cejvh70ks8x772klbhtq: MIR->IR 76.204µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu ea3y7cejvh70ks8x772klbhtq: 1 fns, 2192 bytes, backend 122.962µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu bv48ichyzpbi71epbhuuawhea: 4 fns, 7192 bytes, backend 274.397µs
+[forge] cgu 3zp5zjjes2r611goz7wfrgev2: MIR->IR 202.492µs
+[forge] cgu 2wl80bafhjkv9ev1beoalvjsj: MIR->IR 33.963µs
+[forge] cgu 9czcfoc02xfb5b2ch5gruhp2s: MIR->IR 93.806µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 2wl80bafhjkv9ev1beoalvjsj: 2 fns, 1912 bytes, backend 142.219µs
+[forge] cgu 68yxbzm3xjz7wti39jbsz3sqh: MIR->IR 83.387µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu 3zp5zjjes2r611goz7wfrgev2: 2 fns, 5960 bytes, backend 322.187µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.1, free 0.0
+[forge] cgu 9czcfoc02xfb5b2ch5gruhp2s: 6 fns, 5072 bytes, backend 219.162µs
+[forge] cgu 7e36jjv45w21bnywcaw7fagkx: MIR->IR 155.172µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.1, free 0.0
+[forge] cgu 68yxbzm3xjz7wti39jbsz3sqh: 7 fns, 9080 bytes, backend 231.716µs
+[forge] cgu 2r6wsgciufvpapkgsg1gdzp2q: MIR->IR 145.614µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 5rweaczbl32bwh919xvtjmzdi: MIR->IR 84.45µs
+[forge] cgu 7e36jjv45w21bnywcaw7fagkx: 9 fns, 7072 bytes, backend 219.984µs
+[forge] cgu bzhstutrhl52m8m47n7q0oxoy: MIR->IR 77.475µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.1, free 0.0
+[forge] cgu 2r6wsgciufvpapkgsg1gdzp2q: 6 fns, 6088 bytes, backend 213.252µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 7a4aq0hyww4tvycx05mubp3og: MIR->IR 147.457µs
+[forge] cgu 5rweaczbl32bwh919xvtjmzdi: 4 fns, 4936 bytes, backend 215.655µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 0vr45rg312z2ra1mxf0gfkxo3: MIR->IR 32.822µs
+[forge] cgu bzhstutrhl52m8m47n7q0oxoy: 8 fns, 6600 bytes, backend 190.82µs
+[forge] cgu 08ra70eteyomoj3wprfh8q96z: MIR->IR 102.171µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 0vr45rg312z2ra1mxf0gfkxo3: 2 fns, 2496 bytes, backend 148.159µs
+[forge] cgu 6j2obzvw4k78xsk5yg58zxvzg: MIR->IR 99.888µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.1, free 0.0
+[forge] cgu 7a4aq0hyww4tvycx05mubp3og: 5 fns, 7608 bytes, backend 355.319µs
+[forge] cgu 9dlcl84quds10z9o7b3ud9lb5: MIR->IR 106.1µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu 08ra70eteyomoj3wprfh8q96z: 3 fns, 5608 bytes, backend 261.753µs
+[forge] cgu 9ac8pa6ns7bg6jzhr8c7cmjyn: MIR->IR 115.348µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu 6j2obzvw4k78xsk5yg58zxvzg: 3 fns, 3816 bytes, backend 306.257µs
+[forge] cgu 6kwdv8hffqnm70h3beomwgkom: MIR->IR 93.255µs
+[forge] cgu 4cvm6vymbzonvtffhf9wivy1t: MIR->IR 64.332µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu 9ac8pa6ns7bg6jzhr8c7cmjyn: 2 fns, 4480 bytes, backend 217.479µs
+[forge] cgu 9dlcl84quds10z9o7b3ud9lb5: 2 fns, 6240 bytes, backend 343.798µs
+[forge] cgu au7e596oi9beplpynwqxgugd9: MIR->IR 126.649µs
+[forge] cgu 5oohfuox0h942le378ox1tceu: MIR->IR 28.694µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 6kwdv8hffqnm70h3beomwgkom: 2 fns, 4168 bytes, backend 278.745µs
+[forge] cgu 4cvm6vymbzonvtffhf9wivy1t: 1 fns, 2176 bytes, backend 191.922µs
+[forge] cgu 96vmkgt6dklytaxgfyubr4o44: MIR->IR 49.323µs
+[forge] cgu 2fg905xizlxurwfrno27oj4jd: MIR->IR 55.815µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu 5oohfuox0h942le378ox1tceu: 2 fns, 2512 bytes, backend 198.784µs
+[forge] cgu au7e596oi9beplpynwqxgugd9: 5 fns, 3264 bytes, backend 279.907µs
+[forge] cgu abl583chywpz8mu1gy2u6yq60: MIR->IR 114.305µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 2fg905xizlxurwfrno27oj4jd: 1 fns, 2632 bytes, backend 172.093µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.1, free 0.0
+[forge] cgu 96vmkgt6dklytaxgfyubr4o44: 2 fns, 5624 bytes, backend 284.145µs
+[forge] cgu 1awfqqlmejj4kseniuia2g2rs: MIR->IR 204.404µs
+time:   0.049; rss:  325MB ->  341MB (  +16MB)	codegen_to_LLVM_IR
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.1, free 0.0
+time:   0.207; rss:  219MB ->  341MB ( +122MB)	codegen_crate
+[forge] cgu abl583chywpz8mu1gy2u6yq60: 8 fns, 12848 bytes, backend 244.79µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.2, object 0.0, free 0.0
+[forge] cgu 1awfqqlmejj4kseniuia2g2rs: 1 fns, 3896 bytes, backend 246.735µs
+time:   0.049; rss:  330MB ->  341MB (  +11MB)	LLVM_passes
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 37owi3fj6uz6xoc5iyywwbfhu: 5 fns, 2720 bytes, backend 91.002µs
+time:   0.002; rss:  341MB ->  342MB (   +0MB)	incr_comp_persist_result_cache
+time:   0.002; rss:  341MB ->  342MB (   +0MB)	serialize_dep_graph
+time:   0.000; rss:  166MB ->  166MB (   +0MB)	serialize_work_products
+time:   0.260; rss:  166MB ->  167MB (   +0MB)	run_linker
+time:   0.262; rss:  166MB ->  167MB (   +1MB)	link_binary
+time:   0.262; rss:  166MB ->  167MB (   +1MB)	link_crate
+time:   0.262; rss:  166MB ->  167MB (   +1MB)	link
+time:   0.528; rss:   26MB ->   88MB (  +62MB)	total

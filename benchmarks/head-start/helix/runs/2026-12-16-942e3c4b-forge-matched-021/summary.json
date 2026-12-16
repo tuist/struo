@@ -1,0 +1,434 @@
+[
+  {
+    "profile": "dev",
+    "route": "cargo",
+    "scenario": "cold",
+    "n": 3,
+    "median": 22.025083414999244,
+    "min": 19.699590766002075,
+    "max": 23.550548039002024
+  },
+  {
+    "profile": "dev",
+    "route": "cargo",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.09173187600026722,
+    "min": 0.08869843800130184,
+    "max": 0.1039849980006693
+  },
+  {
+    "profile": "dev",
+    "route": "cargo",
+    "scenario": "app-edit",
+    "n": 3,
+    "median": 1.4549297699995805,
+    "min": 1.4544103750013164,
+    "max": 2.1458692109990807
+  },
+  {
+    "profile": "dev",
+    "route": "cargo",
+    "scenario": "app-second",
+    "n": 3,
+    "median": 1.4748144270015473,
+    "min": 1.4333704189994023,
+    "max": 1.7752830589997757
+  },
+  {
+    "profile": "dev",
+    "route": "cargo",
+    "scenario": "library-edit",
+    "n": 3,
+    "median": 2.739371219999157,
+    "min": 2.576931847001106,
+    "max": 3.1512651550001465
+  },
+  {
+    "profile": "dev",
+    "route": "cargo",
+    "scenario": "revert",
+    "n": 3,
+    "median": 3.165321143998881,
+    "min": 2.6298870940008783,
+    "max": 3.192004649001319
+  },
+  {
+    "profile": "dev",
+    "route": "forge",
+    "scenario": "cold",
+    "n": 3,
+    "median": 16.301478486999258,
+    "min": 15.24239980999846,
+    "max": 22.35356963799859
+  },
+  {
+    "profile": "dev",
+    "route": "forge",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.07730079199973261,
+    "min": 0.07420983699921635,
+    "max": 0.0824286930001108
+  },
+  {
+    "profile": "dev",
+    "route": "forge",
+    "scenario": "app-edit",
+    "n": 3,
+    "median": 4.747775964002358,
+    "min": 4.600025859999732,
+    "max": 5.622811492998153
+  },
+  {
+    "profile": "dev",
+    "route": "forge",
+    "scenario": "app-second",
+    "n": 3,
+    "median": 1.5657491250021849,
+    "min": 1.3213579539988132,
+    "max": 1.5749679090004065
+  },
+  {
+    "profile": "dev",
+    "route": "forge",
+    "scenario": "library-edit",
+    "n": 3,
+    "median": 6.333194221002486,
+    "min": 6.243326446001447,
+    "max": 7.564795960999618
+  },
+  {
+    "profile": "dev",
+    "route": "forge",
+    "scenario": "revert",
+    "n": 3,
+    "median": 2.746103415000107,
+    "min": 2.611525739001081,
+    "max": 2.9803947469990817
+  },
+  {
+    "profile": "dev",
+    "route": "struo-llvm",
+    "scenario": "cold",
+    "n": 3,
+    "median": 25.5809056850012,
+    "min": 23.246973232999153,
+    "max": 28.0978035679982
+  },
+  {
+    "profile": "dev",
+    "route": "struo-llvm",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.009141228001681156,
+    "min": 0.00899489400035236,
+    "max": 0.01003321400276036
+  },
+  {
+    "profile": "dev",
+    "route": "struo-llvm",
+    "scenario": "app-edit",
+    "n": 3,
+    "median": 4.07971777900093,
+    "min": 3.719100198999513,
+    "max": 4.441528378996736
+  },
+  {
+    "profile": "dev",
+    "route": "struo-llvm",
+    "scenario": "app-second",
+    "n": 3,
+    "median": 4.180834869999671,
+    "min": 3.7880268019980576,
+    "max": 4.626457752001443
+  },
+  {
+    "profile": "dev",
+    "route": "struo-llvm",
+    "scenario": "library-edit",
+    "n": 3,
+    "median": 5.643666160998691,
+    "min": 5.011978834998445,
+    "max": 6.035464393000439
+  },
+  {
+    "profile": "dev",
+    "route": "struo-llvm",
+    "scenario": "revert",
+    "n": 3,
+    "median": 5.307919812999899,
+    "min": 5.048176037998928,
+    "max": 7.096508893002465
+  },
+  {
+    "profile": "dev",
+    "route": "struo-forge",
+    "scenario": "cold",
+    "n": 3,
+    "median": 25.860196570996777,
+    "min": 25.844399442001304,
+    "max": 28.327379274000123
+  },
+  {
+    "profile": "dev",
+    "route": "struo-forge",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.009675651999714319,
+    "min": 0.009027264000906143,
+    "max": 0.01000621300045168
+  },
+  {
+    "profile": "dev",
+    "route": "struo-forge",
+    "scenario": "app-edit",
+    "n": 3,
+    "median": 4.4236204359986,
+    "min": 3.8507819049991667,
+    "max": 4.525600599001336
+  },
+  {
+    "profile": "dev",
+    "route": "struo-forge",
+    "scenario": "app-second",
+    "n": 3,
+    "median": 4.694346295000287,
+    "min": 3.8981964560007327,
+    "max": 4.789900489999127
+  },
+  {
+    "profile": "dev",
+    "route": "struo-forge",
+    "scenario": "library-edit",
+    "n": 3,
+    "median": 5.634138367997366,
+    "min": 5.110043372998916,
+    "max": 5.8108798720022605
+  },
+  {
+    "profile": "dev",
+    "route": "struo-forge",
+    "scenario": "revert",
+    "n": 3,
+    "median": 5.7094521159997385,
+    "min": 5.125172657997609,
+    "max": 6.449355978998938
+  },
+  {
+    "profile": "release",
+    "route": "cargo",
+    "scenario": "cold",
+    "n": 3,
+    "median": 45.847761442000774,
+    "min": 43.925149268001405,
+    "max": 49.46303195400105
+  },
+  {
+    "profile": "release",
+    "route": "cargo",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.0899269439978525,
+    "min": 0.0897454949990788,
+    "max": 0.10201226400022279
+  },
+  {
+    "profile": "release",
+    "route": "cargo",
+    "scenario": "app-edit",
+    "n": 3,
+    "median": 17.12104188199737,
+    "min": 16.714486244,
+    "max": 18.078118835997884
+  },
+  {
+    "profile": "release",
+    "route": "cargo",
+    "scenario": "app-second",
+    "n": 3,
+    "median": 18.09498994200112,
+    "min": 16.722326298000553,
+    "max": 18.523004102000414
+  },
+  {
+    "profile": "release",
+    "route": "cargo",
+    "scenario": "library-edit",
+    "n": 3,
+    "median": 24.99828864799929,
+    "min": 22.220506535999448,
+    "max": 25.045683864002058
+  },
+  {
+    "profile": "release",
+    "route": "cargo",
+    "scenario": "revert",
+    "n": 3,
+    "median": 24.593157644998428,
+    "min": 22.39262588999918,
+    "max": 28.556394707000436
+  },
+  {
+    "profile": "release",
+    "route": "forge",
+    "scenario": "cold",
+    "n": 3,
+    "median": 25.675630148998607,
+    "min": 23.66078842600109,
+    "max": 26.041301661000034
+  },
+  {
+    "profile": "release",
+    "route": "forge",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.07745726500070305,
+    "min": 0.07678725699952338,
+    "max": 0.08350277000135975
+  },
+  {
+    "profile": "release",
+    "route": "forge",
+    "scenario": "app-edit",
+    "n": 3,
+    "median": 0.6826968710010988,
+    "min": 0.6493292000013753,
+    "max": 0.753982394002378
+  },
+  {
+    "profile": "release",
+    "route": "forge",
+    "scenario": "app-second",
+    "n": 3,
+    "median": 0.6693559140003345,
+    "min": 0.6418473080011609,
+    "max": 0.8115887370004202
+  },
+  {
+    "profile": "release",
+    "route": "forge",
+    "scenario": "library-edit",
+    "n": 3,
+    "median": 11.415143468999304,
+    "min": 9.316040590998455,
+    "max": 11.812562187002186
+  },
+  {
+    "profile": "release",
+    "route": "forge",
+    "scenario": "revert",
+    "n": 3,
+    "median": 0.17486068300058832,
+    "min": 0.14829470699987723,
+    "max": 0.21975579200079665
+  },
+  {
+    "profile": "release",
+    "route": "struo-llvm",
+    "scenario": "cold",
+    "n": 3,
+    "median": 47.0723237509992,
+    "min": 46.76559209599873,
+    "max": 62.112072383999475
+  },
+  {
+    "profile": "release",
+    "route": "struo-llvm",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.00915589700161945,
+    "min": 0.009024138998938724,
+    "max": 0.010596881998935714
+  },
+  {
+    "profile": "release",
+    "route": "struo-llvm",
+    "scenario": "app-edit",
+    "n": 3,
+    "median": 4.550256886002899,
+    "min": 4.48415567900156,
+    "max": 4.934930116000032
+  },
+  {
+    "profile": "release",
+    "route": "struo-llvm",
+    "scenario": "app-second",
+    "n": 3,
+    "median": 4.858752413998445,
+    "min": 4.649535106000258,
+    "max": 5.2345511370003805
+  },
+  {
+    "profile": "release",
+    "route": "struo-llvm",
+    "scenario": "library-edit",
+    "n": 3,
+    "median": 26.495055023999157,
+    "min": 26.164479877999838,
+    "max": 33.32752090699796
+  },
+  {
+    "profile": "release",
+    "route": "struo-llvm",
+    "scenario": "revert",
+    "n": 3,
+    "median": 4.088958913998795,
+    "min": 3.896322535998479,
+    "max": 4.254427037001733
+  },
+  {
+    "profile": "release",
+    "route": "struo-forge",
+    "scenario": "cold",
+    "n": 3,
+    "median": 47.00579174499944,
+    "min": 44.026444125000125,
+    "max": 49.686378518999845
+  },
+  {
+    "profile": "release",
+    "route": "struo-forge",
+    "scenario": "no-op",
+    "n": 3,
+    "median": 0.00989800000024843,
+    "min": 0.0093367860026774,
+    "max": 0.011043642000004184
+  },
+  {
+    "profile": "release",
+    "route": "struo-forge",
+    "scenario": "app-edit",
+    "n": 3,
+    "median": 4.780568925001717,
+    "min": 4.099884063001809,
+    "max": 5.199396721000085
+  },
+  {
+    "profile": "release",
+    "route": "struo-forge",
+    "scenario": "app-second",
+    "n": 3,
+    "median": 4.745995761000813,
+    "min": 4.198734368001169,
+    "max": 5.213366307998513
+  },
+  {
+    "profile": "release",
+    "route": "struo-forge",
+    "scenario": "library-edit",
+    "n": 3,
+    "median": 28.570040866001364,
+    "min": 26.48775878000015,
+    "max": 30.46003521899911
+  },
+  {
+    "profile": "release",
+    "route": "struo-forge",
+    "scenario": "revert",
+    "n": 3,
+    "median": 4.312497621998773,
+    "min": 4.033272739001404,
+    "max": 4.413628708996839
+  }
+]

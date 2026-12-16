@@ -1,0 +1,2250 @@
+[
+  {
+    "profile": "dev",
+    "scenario": "cold",
+    "route": "cargo",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 22.025083414999244,
+      "min": 19.699590766002075,
+      "max": 23.550548039002024
+    },
+    "user": {
+      "n": 3,
+      "median": 89.65191499999946,
+      "min": 77.290647,
+      "max": 94.13419599999997
+    },
+    "system": {
+      "n": 3,
+      "median": 10.04389900000001,
+      "min": 8.299483,
+      "max": 10.579331000000025
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0057156465825196475,
+      "min": 0.000539751079502159,
+      "max": 0.007872677843226098
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "cold",
+    "route": "forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 16.301478486999258,
+      "min": 15.24239980999846,
+      "max": 22.35356963799859
+    },
+    "user": {
+      "n": 3,
+      "median": 77.98723199999995,
+      "min": 73.43176600000001,
+      "max": 109.48110300000008
+    },
+    "system": {
+      "n": 3,
+      "median": 9.735117000000002,
+      "min": 8.920678000000002,
+      "max": 14.456850000000031
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0017256586263757333,
+      "min": 0.00045157847202266103,
+      "max": 0.028428139979496274
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "forge_compiled": {
+      "n": 3,
+      "median": 289,
+      "min": 289,
+      "max": 289
+    }
+  },
+  {
+    "profile": "dev",
+    "scenario": "cold",
+    "route": "struo-llvm",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 25.5809056850012,
+      "min": 23.246973232999153,
+      "max": 28.0978035679982
+    },
+    "user": {
+      "n": 3,
+      "median": 91.65026799999998,
+      "min": 83.04438500000015,
+      "max": 104.98814700000003
+    },
+    "system": {
+      "n": 3,
+      "median": 9.650459999999999,
+      "min": 9.246893999999998,
+      "max": 11.344941999999946
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0002446842349947393,
+      "min": 0.0002152736666487272,
+      "max": 0.004628908423278068
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.55,
+      "min": 0.536,
+      "max": 0.632
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 25.030905685001198,
+      "min": 22.71097323299915,
+      "max": 27.465803567998197
+    },
+    "command_count": {
+      "n": 3,
+      "median": 333,
+      "min": 333,
+      "max": 333
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "cold",
+    "route": "struo-forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 25.860196570996777,
+      "min": 25.844399442001304,
+      "max": 28.327379274000123
+    },
+    "user": {
+      "n": 3,
+      "median": 95.72297200000003,
+      "min": 91.31801700000005,
+      "max": 106.31548199999997
+    },
+    "system": {
+      "n": 3,
+      "median": 10.910076000000004,
+      "min": 10.729652000000002,
+      "max": 12.319641999999988
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0026881069430654105,
+      "min": 0.0009428716485748133,
+      "max": 0.0027372464184013596
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.536,
+      "min": 0.514,
+      "max": 0.551
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 25.330399442001305,
+      "min": 25.30919657099678,
+      "max": 27.79137927400012
+    },
+    "command_count": {
+      "n": 3,
+      "median": 388,
+      "min": 388,
+      "max": 388
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "no-op",
+    "route": "cargo",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.09173187600026722,
+      "min": 0.08869843800130184,
+      "max": 0.1039849980006693
+    },
+    "user": {
+      "n": 3,
+      "median": 0.05660100000000057,
+      "min": 0.0516909999996642,
+      "max": 0.05974900000001071
+    },
+    "system": {
+      "n": 3,
+      "median": 0.03997500000002674,
+      "min": 0.03253400000000006,
+      "max": 0.044638000000020384
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "no-op",
+    "route": "forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.07730079199973261,
+      "min": 0.07420983699921635,
+      "max": 0.0824286930001108
+    },
+    "user": {
+      "n": 3,
+      "median": 0.04911899999979141,
+      "min": 0.045570999999995365,
+      "max": 0.06493499999942287
+    },
+    "system": {
+      "n": 3,
+      "median": 0.031085999999959313,
+      "min": 0.01907600000004095,
+      "max": 0.03146500000000074
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "no-op",
+    "route": "struo-llvm",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.009141228001681156,
+      "min": 0.00899489400035236,
+      "max": 0.01003321400276036
+    },
+    "user": {
+      "n": 3,
+      "median": 0.006280000000003838,
+      "min": 0.004969999999957508,
+      "max": 0.0074100000001635635
+    },
+    "system": {
+      "n": 3,
+      "median": 0.004187000000001717,
+      "min": 0.0037060000000224136,
+      "max": 0.004969000000016877
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "no-op",
+    "route": "struo-forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.009675651999714319,
+      "min": 0.009027264000906143,
+      "max": 0.01000621300045168
+    },
+    "user": {
+      "n": 3,
+      "median": 0.005387999999982185,
+      "min": 0.0029500000000552973,
+      "max": 0.006800999999995838
+    },
+    "system": {
+      "n": 3,
+      "median": 0.005387999999996396,
+      "min": 0.0034009999999966567,
+      "max": 0.00809500000002572
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-edit",
+    "route": "cargo",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 1.4549297699995805,
+      "min": 1.4544103750013164,
+      "max": 2.1458692109990807
+    },
+    "user": {
+      "n": 3,
+      "median": 1.490495999999439,
+      "min": 1.4334770000000105,
+      "max": 1.8712610000002314
+    },
+    "system": {
+      "n": 3,
+      "median": 0.548311,
+      "min": 0.506341999999961,
+      "max": 0.6959229999999934
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0004288164665523156,
+      "min": 0.0,
+      "max": 0.049663299663299666
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-edit",
+    "route": "forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.747775964002358,
+      "min": 4.600025859999732,
+      "max": 5.622811492998153
+    },
+    "user": {
+      "n": 3,
+      "median": 10.22341200000028,
+      "min": 9.974257000000023,
+      "max": 12.055116999999882
+    },
+    "system": {
+      "n": 3,
+      "median": 0.8802289999999857,
+      "min": 0.7787910000000018,
+      "max": 1.054226999999969
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0002630194634402946,
+      "min": 0.0,
+      "max": 0.008502650176678445
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "forge_compiled": {
+      "n": 3,
+      "median": 2,
+      "min": 2,
+      "max": 2
+    }
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-edit",
+    "route": "struo-llvm",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.07971777900093,
+      "min": 3.719100198999513,
+      "max": 4.441528378996736
+    },
+    "user": {
+      "n": 3,
+      "median": 8.722680999999966,
+      "min": 7.920292000000245,
+      "max": 9.637166000000434
+    },
+    "system": {
+      "n": 3,
+      "median": 5.393143000000002,
+      "min": 4.748282000000017,
+      "max": 5.949764999999957
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.00030764497769573913,
+      "min": 0.0,
+      "max": 0.0028276544606249117
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.629,
+      "min": 0.564,
+      "max": 0.695
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 3.45071777900093,
+      "min": 3.155100198999513,
+      "max": 3.7465283789967363
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-edit",
+    "route": "struo-forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.4236204359986,
+      "min": 3.8507819049991667,
+      "max": 4.525600599001336
+    },
+    "user": {
+      "n": 3,
+      "median": 9.279787000000397,
+      "min": 8.45444499999985,
+      "max": 10.217712000000006
+    },
+    "system": {
+      "n": 3,
+      "median": 6.3428989999999885,
+      "min": 5.385996999999975,
+      "max": 6.966160000000002
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0009930486593843098,
+      "min": 0.0,
+      "max": 0.002351313969571231
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.649,
+      "min": 0.571,
+      "max": 0.75
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 3.7746204359986004,
+      "min": 3.279781904999167,
+      "max": 3.7756005990013364
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-second",
+    "route": "cargo",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 1.4748144270015473,
+      "min": 1.4333704189994023,
+      "max": 1.7752830589997757
+    },
+    "user": {
+      "n": 3,
+      "median": 1.4954909999996744,
+      "min": 1.435411000000002,
+      "max": 1.7570660000001226
+    },
+    "system": {
+      "n": 3,
+      "median": 0.5307699999999613,
+      "min": 0.5182950000000002,
+      "max": 0.6135189999999966
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.00042265426880811494,
+      "min": 0.0,
+      "max": 0.017247326664367024
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-second",
+    "route": "forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 1.5657491250021849,
+      "min": 1.3213579539988132,
+      "max": 1.5749679090004065
+    },
+    "user": {
+      "n": 3,
+      "median": 1.7905300000002171,
+      "min": 1.506810999999999,
+      "max": 1.898102000000108
+    },
+    "system": {
+      "n": 3,
+      "median": 0.6154019999999996,
+      "min": 0.598544000000004,
+      "max": 0.6560609999999087
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.005926511260371394
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "forge_compiled": {
+      "n": 3,
+      "median": 2,
+      "min": 2,
+      "max": 2
+    }
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-second",
+    "route": "struo-llvm",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.180834869999671,
+      "min": 3.7880268019980576,
+      "max": 4.626457752001443
+    },
+    "user": {
+      "n": 3,
+      "median": 8.933708999999965,
+      "min": 8.053159999999934,
+      "max": 9.812455000000227
+    },
+    "system": {
+      "n": 3,
+      "median": 5.029312999999995,
+      "min": 4.904487000000017,
+      "max": 5.981534000000011
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.00033030553261767135,
+      "min": 0.00014997000599880023,
+      "max": 0.0027122321670735015
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.625,
+      "min": 0.581,
+      "max": 0.746
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 3.5558348699996714,
+      "min": 3.2070268019980577,
+      "max": 3.8804577520014427
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "app-second",
+    "route": "struo-forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.694346295000287,
+      "min": 3.8981964560007327,
+      "max": 4.789900489999127
+    },
+    "user": {
+      "n": 3,
+      "median": 10.104314999999986,
+      "min": 8.348649000000023,
+      "max": 10.571367000000464
+    },
+    "system": {
+      "n": 3,
+      "median": 6.859039999999993,
+      "min": 5.689140000000009,
+      "max": 6.884045999999998
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.000400427122263748,
+      "min": 0.0001606941989394183,
+      "max": 0.003539127015336217
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.648,
+      "min": 0.572,
+      "max": 0.74
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 4.046346295000287,
+      "min": 3.3261964560007327,
+      "max": 4.049900489999127
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "library-edit",
+    "route": "cargo",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 2.739371219999157,
+      "min": 2.576931847001106,
+      "max": 3.1512651550001465
+    },
+    "user": {
+      "n": 3,
+      "median": 3.1009809999995923,
+      "min": 2.8600350000000105,
+      "max": 3.5114370000001145
+    },
+    "system": {
+      "n": 3,
+      "median": 1.0918039999999998,
+      "min": 1.0342519999999809,
+      "max": 1.444107000000031
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.001829407729247656,
+      "min": 0.0,
+      "max": 0.02243464689816621
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "library-edit",
+    "route": "forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 6.333194221002486,
+      "min": 6.243326446001447,
+      "max": 7.564795960999618
+    },
+    "user": {
+      "n": 3,
+      "median": 15.311594000000014,
+      "min": 15.175277000000278,
+      "max": 17.921940000000177
+    },
+    "system": {
+      "n": 3,
+      "median": 1.6440149999999676,
+      "min": 1.6402049999999981,
+      "max": 2.3695820000000367
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.00039377830281551486,
+      "min": 0.0,
+      "max": 0.019683110094740282
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "forge_compiled": {
+      "n": 3,
+      "median": 11,
+      "min": 11,
+      "max": 11
+    }
+  },
+  {
+    "profile": "dev",
+    "scenario": "library-edit",
+    "route": "struo-llvm",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 5.643666160998691,
+      "min": 5.011978834998445,
+      "max": 6.035464393000439
+    },
+    "user": {
+      "n": 3,
+      "median": 12.650233000000014,
+      "min": 10.879888999999821,
+      "max": 13.443443000000116
+    },
+    "system": {
+      "n": 3,
+      "median": 6.275826000000002,
+      "min": 5.815065000000004,
+      "max": 7.188018
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.002214103841470165,
+      "min": 0.00012503125781445363,
+      "max": 0.0047663454564293856
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.443,
+      "min": 0.413,
+      "max": 0.461
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 5.182666160998691,
+      "min": 4.598978834998444,
+      "max": 5.592464393000439
+    },
+    "command_count": {
+      "n": 3,
+      "median": 14,
+      "min": 14,
+      "max": 14
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "library-edit",
+    "route": "struo-forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 5.634138367997366,
+      "min": 5.110043372998916,
+      "max": 5.8108798720022605
+    },
+    "user": {
+      "n": 3,
+      "median": 13.06584700000002,
+      "min": 11.09232400000019,
+      "max": 13.62626199999977
+    },
+    "system": {
+      "n": 3,
+      "median": 7.624725000000012,
+      "min": 7.151996000000054,
+      "max": 8.024322000000012
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0013327410039982231,
+      "min": 0.0002453385672227674,
+      "max": 0.003236595101952746
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.442,
+      "min": 0.428,
+      "max": 0.443
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 5.192138367997366,
+      "min": 4.682043372998916,
+      "max": 5.367879872002261
+    },
+    "command_count": {
+      "n": 3,
+      "median": 14,
+      "min": 14,
+      "max": 14
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "revert",
+    "route": "cargo",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 3.165321143998881,
+      "min": 2.6298870940008783,
+      "max": 3.192004649001319
+    },
+    "user": {
+      "n": 3,
+      "median": 3.549587999999858,
+      "min": 2.9000130000000013,
+      "max": 3.561945000000378
+    },
+    "system": {
+      "n": 3,
+      "median": 1.1965210000000184,
+      "min": 1.0994710000000012,
+      "max": 1.2792890000000057
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.009199451947543551,
+      "min": 0.0,
+      "max": 0.010303265940902022
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "revert",
+    "route": "forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 2.746103415000107,
+      "min": 2.611525739001081,
+      "max": 2.9803947469990817
+    },
+    "user": {
+      "n": 3,
+      "median": 3.4506199999999865,
+      "min": 3.3132439999999406,
+      "max": 3.606339000000844
+    },
+    "system": {
+      "n": 3,
+      "median": 1.2660699999999991,
+      "min": 1.244248999999968,
+      "max": 1.406979999999976
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.00023894862604540023,
+      "min": 0.00022722108611679165,
+      "max": 0.007506255212677231
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "forge_compiled": {
+      "n": 3,
+      "median": 11,
+      "min": 11,
+      "max": 11
+    }
+  },
+  {
+    "profile": "dev",
+    "scenario": "revert",
+    "route": "struo-llvm",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 5.307919812999899,
+      "min": 5.048176037998928,
+      "max": 7.096508893002465
+    },
+    "user": {
+      "n": 3,
+      "median": 11.570430999999985,
+      "min": 10.609063999999762,
+      "max": 15.050475000000006
+    },
+    "system": {
+      "n": 3,
+      "median": 6.040939999999999,
+      "min": 5.900189000000012,
+      "max": 7.019092999999998
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.00047286913346731294,
+      "min": 0.00012393109431156277,
+      "max": 0.009501187648456057
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.462,
+      "min": 0.446,
+      "max": 0.639
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 4.845919812999899,
+      "min": 4.6021760379989285,
+      "max": 6.457508893002465
+    },
+    "command_count": {
+      "n": 3,
+      "median": 12,
+      "min": 12,
+      "max": 12
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "dev",
+    "scenario": "revert",
+    "route": "struo-forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 5.7094521159997385,
+      "min": 5.125172657997609,
+      "max": 6.449355978998938
+    },
+    "user": {
+      "n": 3,
+      "median": 13.176572000000021,
+      "min": 10.958320000000185,
+      "max": 14.25104199999987
+    },
+    "system": {
+      "n": 3,
+      "median": 7.478591999999992,
+      "min": 6.905056000000002,
+      "max": 8.060272999999995
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0003290917068889864,
+      "min": 0.0002442002442002442,
+      "max": 0.011675028946352759
+    },
+    "root_command": {
+      "n": 3,
+      "median": 0.467,
+      "min": 0.461,
+      "max": 0.799
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 5.248452115999738,
+      "min": 4.65817265799761,
+      "max": 5.650355978998937
+    },
+    "command_count": {
+      "n": 3,
+      "median": 12,
+      "min": 12,
+      "max": 12
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "cold",
+    "route": "cargo",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 45.847761442000774,
+      "min": 43.925149268001405,
+      "max": 49.46303195400105
+    },
+    "user": {
+      "n": 3,
+      "median": 300.07357300000007,
+      "min": 287.3028889999996,
+      "max": 315.80443700000023
+    },
+    "system": {
+      "n": 3,
+      "median": 11.870213000000007,
+      "min": 11.11384099999998,
+      "max": 13.135814000000039
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0008052958438545007,
+      "min": 0.00058326457450138,
+      "max": 0.008224724788055169
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "cold",
+    "route": "forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 25.675630148998607,
+      "min": 23.66078842600109,
+      "max": 26.041301661000034
+    },
+    "user": {
+      "n": 3,
+      "median": 142.2922309999999,
+      "min": 132.84187300000008,
+      "max": 146.86173099999996
+    },
+    "system": {
+      "n": 3,
+      "median": 11.588561999999968,
+      "min": 10.709964,
+      "max": 12.244816000000014
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.001585280906972834,
+      "min": 0.00042362784293997725,
+      "max": 0.005804311774461028
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "forge_compiled": {
+      "n": 3,
+      "median": 334,
+      "min": 334,
+      "max": 334
+    }
+  },
+  {
+    "profile": "release",
+    "scenario": "cold",
+    "route": "struo-llvm",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 47.0723237509992,
+      "min": 46.76559209599873,
+      "max": 62.112072383999475
+    },
+    "user": {
+      "n": 3,
+      "median": 295.8807509999997,
+      "min": 289.3572529999999,
+      "max": 362.61381100000017
+    },
+    "system": {
+      "n": 3,
+      "median": 12.220657999999986,
+      "min": 10.962828000000002,
+      "max": 15.125590999999986
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0009037265429801712,
+      "min": 0.00014713947484583796,
+      "max": 0.026640714677845984
+    },
+    "root_command": {
+      "n": 3,
+      "median": 1.367,
+      "min": 1.334,
+      "max": 1.484
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 45.7383237509992,
+      "min": 45.39859209599873,
+      "max": 60.62807238399947
+    },
+    "command_count": {
+      "n": 3,
+      "median": 333,
+      "min": 333,
+      "max": 333
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "cold",
+    "route": "struo-forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 47.00579174499944,
+      "min": 44.026444125000125,
+      "max": 49.686378518999845
+    },
+    "user": {
+      "n": 3,
+      "median": 135.13751500000012,
+      "min": 133.95019599999978,
+      "max": 143.28223199999957
+    },
+    "system": {
+      "n": 3,
+      "median": 10.811491000000018,
+      "min": 10.682062000000087,
+      "max": 11.196573
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0011501434129440832,
+      "min": 0.000505050505050505,
+      "max": 0.0018473835017342784
+    },
+    "root_command": {
+      "n": 3,
+      "median": 1.305,
+      "min": 1.283,
+      "max": 1.422
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 45.70079174499944,
+      "min": 42.743444125000124,
+      "max": 48.26437851899985
+    },
+    "command_count": {
+      "n": 3,
+      "median": 388,
+      "min": 388,
+      "max": 388
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "no-op",
+    "route": "cargo",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.0899269439978525,
+      "min": 0.0897454949990788,
+      "max": 0.10201226400022279
+    },
+    "user": {
+      "n": 3,
+      "median": 0.070508000000018,
+      "min": 0.06063899999981004,
+      "max": 0.07594200000039564
+    },
+    "system": {
+      "n": 3,
+      "median": 0.020037999999999556,
+      "min": 0.014204999999947177,
+      "max": 0.040923999999961325
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "no-op",
+    "route": "forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.07745726500070305,
+      "min": 0.07678725699952338,
+      "max": 0.08350277000135975
+    },
+    "user": {
+      "n": 3,
+      "median": 0.053654000000278756,
+      "min": 0.04959800000005998,
+      "max": 0.06645099999968807
+    },
+    "system": {
+      "n": 3,
+      "median": 0.02726999999998725,
+      "min": 0.02040799999997489,
+      "max": 0.030242999999998688
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "no-op",
+    "route": "struo-llvm",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.00915589700161945,
+      "min": 0.009024138998938724,
+      "max": 0.010596881998935714
+    },
+    "user": {
+      "n": 3,
+      "median": 0.004974000000402157,
+      "min": 0.0,
+      "max": 0.005167000000255939
+    },
+    "system": {
+      "n": 3,
+      "median": 0.005167000000028565,
+      "min": 0.004972000000066146,
+      "max": 0.011586999999991576
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "no-op",
+    "route": "struo-forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.00989800000024843,
+      "min": 0.0093367860026774,
+      "max": 0.011043642000004184
+    },
+    "user": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0033140000000457803
+    },
+    "system": {
+      "n": 3,
+      "median": 0.010424999999941065,
+      "min": 0.00888299999999731,
+      "max": 0.01096300000000383
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.05
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "app-edit",
+    "route": "cargo",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 17.12104188199737,
+      "min": 16.714486244,
+      "max": 18.078118835997884
+    },
+    "user": {
+      "n": 3,
+      "median": 81.39794499999971,
+      "min": 81.119819,
+      "max": 84.1295399999999
+    },
+    "system": {
+      "n": 3,
+      "median": 1.5605980000000272,
+      "min": 1.3095169999999996,
+      "max": 1.5924300000000358
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0010950503723171265,
+      "min": 0.0002243493867783428,
+      "max": 0.005532503457814661
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "app-edit",
+    "route": "forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.6826968710010988,
+      "min": 0.6493292000013753,
+      "max": 0.753982394002378
+    },
+    "user": {
+      "n": 3,
+      "median": 1.5166300000000774,
+      "min": 1.512459999999919,
+      "max": 1.6999889999997322
+    },
+    "system": {
+      "n": 3,
+      "median": 0.22606199999995624,
+      "min": 0.20293999999999812,
+      "max": 0.2809700000000248
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0016638935108153079
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": {
+      "n": 3,
+      "median": 1,
+      "min": 1,
+      "max": 1
+    },
+    "forge_compiled": {
+      "n": 3,
+      "median": 1,
+      "min": 1,
+      "max": 1
+    }
+  },
+  {
+    "profile": "release",
+    "scenario": "app-edit",
+    "route": "struo-llvm",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.550256886002899,
+      "min": 4.48415567900156,
+      "max": 4.934930116000032
+    },
+    "user": {
+      "n": 3,
+      "median": 16.26023299999997,
+      "min": 15.481648000000405,
+      "max": 16.708000999999967
+    },
+    "system": {
+      "n": 3,
+      "median": 5.939126999999985,
+      "min": 5.6085060000000055,
+      "max": 7.043458999999984
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0002796029637914162,
+      "min": 0.00013776002204160352,
+      "max": 0.0007620983106820779
+    },
+    "root_command": {
+      "n": 3,
+      "median": 1.852,
+      "min": 1.78,
+      "max": 1.994
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 2.70415567900156,
+      "min": 2.6982568860028984,
+      "max": 2.9409301160000325
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "app-edit",
+    "route": "struo-forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.780568925001717,
+      "min": 4.099884063001809,
+      "max": 5.199396721000085
+    },
+    "user": {
+      "n": 3,
+      "median": 11.374067000000196,
+      "min": 9.263984999999593,
+      "max": 12.194332999999915
+    },
+    "system": {
+      "n": 3,
+      "median": 6.94122999999999,
+      "min": 5.923200000000065,
+      "max": 7.380646999999982
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0021645021645021645,
+      "min": 0.00015255530129672007,
+      "max": 0.0022271714922048997
+    },
+    "root_command": {
+      "n": 3,
+      "median": 1.569,
+      "min": 1.393,
+      "max": 1.876
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 3.2115689250017168,
+      "min": 2.7068840630018096,
+      "max": 3.3233967210000848
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "app-second",
+    "route": "cargo",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 18.09498994200112,
+      "min": 16.722326298000553,
+      "max": 18.523004102000414
+    },
+    "user": {
+      "n": 3,
+      "median": 83.89694400000008,
+      "min": 79.68784100000005,
+      "max": 86.18439899999976
+    },
+    "system": {
+      "n": 3,
+      "median": 1.5301979999999276,
+      "min": 1.3459299999999956,
+      "max": 1.6211129999999798
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.006175130757550194,
+      "min": 0.00014948800358771208,
+      "max": 0.00656371990188966
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "app-second",
+    "route": "forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.6693559140003345,
+      "min": 0.6418473080011609,
+      "max": 0.8115887370004202
+    },
+    "user": {
+      "n": 3,
+      "median": 1.562090000000353,
+      "min": 1.533907999999883,
+      "max": 1.7179040000000896
+    },
+    "system": {
+      "n": 3,
+      "median": 0.25622199999997974,
+      "min": 0.1763260000000031,
+      "max": 0.29888299999998935
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0023148148148148147
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": {
+      "n": 3,
+      "median": 1,
+      "min": 1,
+      "max": 1
+    },
+    "forge_compiled": {
+      "n": 3,
+      "median": 1,
+      "min": 1,
+      "max": 1
+    }
+  },
+  {
+    "profile": "release",
+    "scenario": "app-second",
+    "route": "struo-llvm",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.858752413998445,
+      "min": 4.649535106000258,
+      "max": 5.2345511370003805
+    },
+    "user": {
+      "n": 3,
+      "median": 16.494455000000016,
+      "min": 15.17333299999973,
+      "max": 18.199172999999973
+    },
+    "system": {
+      "n": 3,
+      "median": 6.661144000000036,
+      "min": 6.515079000000014,
+      "max": 7.061639000000014
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0011578541103820917,
+      "min": 0.00013473457289140393,
+      "max": 0.0015535372848948376
+    },
+    "root_command": {
+      "n": 3,
+      "median": 1.935,
+      "min": 1.924,
+      "max": 2.109
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 2.9347524139984453,
+      "min": 2.7145351060002576,
+      "max": 3.1255511370003806
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "app-second",
+    "route": "struo-forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.745995761000813,
+      "min": 4.198734368001169,
+      "max": 5.213366307998513
+    },
+    "user": {
+      "n": 3,
+      "median": 10.924087999999983,
+      "min": 9.174307999999655,
+      "max": 11.504488999999921
+    },
+    "system": {
+      "n": 3,
+      "median": 7.1097839999999906,
+      "min": 6.136949999999956,
+      "max": 7.114539000000008
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0004795588058985733,
+      "min": 0.00014914243102162565,
+      "max": 0.0017179859918065284
+    },
+    "root_command": {
+      "n": 3,
+      "median": 1.638,
+      "min": 1.331,
+      "max": 1.724
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 3.1079957610008133,
+      "min": 2.867734368001169,
+      "max": 3.4893663079985124
+    },
+    "command_count": {
+      "n": 3,
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "library-edit",
+    "route": "cargo",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 24.99828864799929,
+      "min": 22.220506535999448,
+      "max": 25.045683864002058
+    },
+    "user": {
+      "n": 3,
+      "median": 140.8935819999997,
+      "min": 131.558047,
+      "max": 141.62139500000012
+    },
+    "system": {
+      "n": 3,
+      "median": 2.887264000000016,
+      "min": 2.4912900000000064,
+      "max": 2.9203180000000657
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.007613009510021715,
+      "min": 5.6268287193337834e-05,
+      "max": 0.008228291316526611
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "library-edit",
+    "route": "forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 11.415143468999304,
+      "min": 9.316040590998455,
+      "max": 11.812562187002186
+    },
+    "user": {
+      "n": 3,
+      "median": 45.09381800000028,
+      "min": 40.4185759999998,
+      "max": 47.557880000000296
+    },
+    "system": {
+      "n": 3,
+      "median": 1.900225999999975,
+      "min": 1.6727730000000065,
+      "max": 1.9316589999999678
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.004046147957788835,
+      "min": 0.00040198311670909824,
+      "max": 0.0044909388703967875
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "forge_compiled": {
+      "n": 3,
+      "median": 11,
+      "min": 11,
+      "max": 11
+    }
+  },
+  {
+    "profile": "release",
+    "scenario": "library-edit",
+    "route": "struo-llvm",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 26.495055023999157,
+      "min": 26.164479877999838,
+      "max": 33.32752090699796
+    },
+    "user": {
+      "n": 3,
+      "median": 152.1927579999999,
+      "min": 146.4530789999999,
+      "max": 188.0918160000001
+    },
+    "system": {
+      "n": 3,
+      "median": 9.263147999999973,
+      "min": 8.614920999999981,
+      "max": 9.61355500000002
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.0030817745287751736,
+      "min": 0.001721413917513618,
+      "max": 0.0035794602698650674
+    },
+    "root_command": {
+      "n": 3,
+      "median": 1.447,
+      "min": 1.382,
+      "max": 1.487
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 25.048055023999158,
+      "min": 24.677479877999836,
+      "max": 31.94552090699796
+    },
+    "command_count": {
+      "n": 3,
+      "median": 14,
+      "min": 14,
+      "max": 14
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "library-edit",
+    "route": "struo-forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 28.570040866001364,
+      "min": 26.48775878000015,
+      "max": 30.46003521899911
+    },
+    "user": {
+      "n": 3,
+      "median": 48.86353500000041,
+      "min": 44.129633999999896,
+      "max": 51.22051299999998
+    },
+    "system": {
+      "n": 3,
+      "median": 8.333895000000012,
+      "min": 7.038126999999918,
+      "max": 8.33930700000002
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.00043109642189969824,
+      "min": 4.718205194743919e-05,
+      "max": 0.0006996676578625153
+    },
+    "root_command": {
+      "n": 3,
+      "median": 1.327,
+      "min": 1.251,
+      "max": 1.362
+    },
+    "outside_root": {
+      "n": 3,
+      "median": 27.243040866001365,
+      "min": 25.236758780000148,
+      "max": 29.098035218999108
+    },
+    "command_count": {
+      "n": 3,
+      "median": 14,
+      "min": 14,
+      "max": 14
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "revert",
+    "route": "cargo",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 24.593157644998428,
+      "min": 22.39262588999918,
+      "max": 28.556394707000436
+    },
+    "user": {
+      "n": 3,
+      "median": 138.59354900000017,
+      "min": 131.09646300000009,
+      "max": 152.88656099999935
+    },
+    "system": {
+      "n": 3,
+      "median": 2.673858999999993,
+      "min": 2.399760999999998,
+      "max": 3.1835159999999405
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.004246749266669585,
+      "min": 8.375677033893574e-05,
+      "max": 0.007827589712310663
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "revert",
+    "route": "forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 0.17486068300058832,
+      "min": 0.14829470699987723,
+      "max": 0.21975579200079665
+    },
+    "user": {
+      "n": 3,
+      "median": 0.09671100000014121,
+      "min": 0.07305200000018885,
+      "max": 0.10366499999963708
+    },
+    "system": {
+      "n": 3,
+      "median": 0.14481399999999667,
+      "min": 0.09198799999998641,
+      "max": 0.1679829999999356
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.002824858757062147,
+      "min": 0.0,
+      "max": 0.0035714285714285713
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": null,
+    "cached_expansions": null,
+    "store_hits": {
+      "n": 3,
+      "median": 11,
+      "min": 11,
+      "max": 11
+    },
+    "forge_compiled": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    }
+  },
+  {
+    "profile": "release",
+    "scenario": "revert",
+    "route": "struo-llvm",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.088958913998795,
+      "min": 3.896322535998479,
+      "max": 4.254427037001733
+    },
+    "user": {
+      "n": 3,
+      "median": 8.499233999999888,
+      "min": 7.794274000000769,
+      "max": 8.77835600000003
+    },
+    "system": {
+      "n": 3,
+      "median": 6.427639999999997,
+      "min": 6.228901000000008,
+      "max": 6.605588000000012
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.00045934772622875517,
+      "min": 0.0003211303789338471,
+      "max": 0.002067030857817806
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  },
+  {
+    "profile": "release",
+    "scenario": "revert",
+    "route": "struo-forge",
+    "n": 3,
+    "wall": {
+      "n": 3,
+      "median": 4.312497621998773,
+      "min": 4.033272739001404,
+      "max": 4.413628708996839
+    },
+    "user": {
+      "n": 3,
+      "median": 9.27080100000012,
+      "min": 8.223943999999392,
+      "max": 9.383258999999725
+    },
+    "system": {
+      "n": 3,
+      "median": 6.330753999999985,
+      "min": 5.520588000000089,
+      "max": 6.567722000000003
+    },
+    "host_steal_fraction": {
+      "n": 3,
+      "median": 0.00029086678301337986,
+      "min": 0.00015530361857431278,
+      "max": 0.0012785907089075152
+    },
+    "root_command": null,
+    "outside_root": null,
+    "command_count": {
+      "n": 3,
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "cached_expansions": {
+      "n": 3,
+      "median": 150,
+      "min": 150,
+      "max": 150
+    },
+    "store_hits": null,
+    "forge_compiled": null
+  }
+]

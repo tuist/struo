@@ -1,0 +1,359 @@
+diff --git a/benchmarks/head-start/helix/README.md b/benchmarks/head-start/helix/README.md
+index 5de8f16b..fd279e40 100644
+--- a/benchmarks/head-start/helix/README.md
++++ b/benchmarks/head-start/helix/README.md
+@@ -12,6 +12,28 @@ diagnostic observations, not an apples-to-apples parity claim. The native
+ configuration handling must be corrected and the comparison rerun before
+ using these numbers in a new performance claim.
+ 
++## Experimental Forge overhead diagnostic
++
++The [2026-12-15 backend diagnostic](runs/2026-12-15-942e3c4b-forge-overhead/RESULTS.md)
++uses the same unpublished Struo executable with LLVM and Forge, retains the
++native compiler flags, and measures three rotated rounds per route. With
++managed incremental state, LLVM takes 27.849 seconds cold and 4.244/4.132
++seconds for successive semantic app edits; Forge takes 28.596 seconds cold
++and 4.451/4.354 seconds for those edits. The earlier large penalty does not
++reproduce consistently, but these samples do not establish parity.
++
++About 3.5 seconds of a Forge app edit occurs outside the final compiler
++command. Cold Forge builds execute 388 command actions against LLVM's 333,
++largely because host tools retain LLVM dependencies. The report keeps all
++four routes, ranges, failed profiling attempts and raw evidence. This is
++neither a Cargo comparison nor a shared-cache or general speedup claim.
++
++The explicit benchmark configuration also treats Rust sources as graph-resolution
++inputs. Every app edit therefore reloads the graph and replays 149 cached
++expansions. Forge's host variants enlarge these records. Narrowing resolution
++inputs and rerunning correctness checks and timings remains necessary before
++using this experiment to judge the backend's benefit.
++
+ ## Shared-cache measurement
+ 
+ Measured on 2026-11-28, median of three runs on a 16-CPU, 8 GiB Linux orb,
+diff --git a/crates/struo-frontend/prelude/index.star b/crates/struo-frontend/prelude/index.star
+index f242be28..4ee57d04 100644
+--- a/crates/struo-frontend/prelude/index.star
++++ b/crates/struo-frontend/prelude/index.star
+@@ -44,6 +44,7 @@ PRELUDE_SOURCES = [
+     "cargo_graph.star",
+     "cargo_locked_sources.star",
+     "cargo_publish.star",
++    "rust_codegen.star",
+     "rust.star",
+     "swift_package_traits.star",
+     "xcode_setting_types.star",
+@@ -188,7 +189,7 @@ PRELUDE_DEPENDENCIES = {
+     "zig_update.star": ["zig_manifest.star"],
+     "elixir.star": ["test_coverage.star", "elixir_coverage.star", "elixir_resolution.star", "elixir_publication.star", "elixir_sources.star", "elixir_git.star", "elixir_acquisition.star"],
+     "cmake.star": ["test_coverage.star", "llvm_coverage.star", "cmake_coverage.star"],
+-    "rust.star": ["test_coverage.star", "llvm_coverage.star", "rust_coverage.star", "cargo_lock.star", "cargo_versions.star", "cargo_lock_write.star", "cargo_lock_policy.star", "cargo_manifest.star", "cargo_solver.star", "cargo_features.star", "cargo_platform.star", "cargo_contexts.star", "cargo_registry.star", "cargo_layout.star", "cargo_local.star", "cargo_git.star", "cargo_directory.star", "cargo_graph.star", "cargo_locked_sources.star", "cargo_publish.star"],
++    "rust.star": ["test_coverage.star", "llvm_coverage.star", "rust_coverage.star", "rust_codegen.star", "cargo_lock.star", "cargo_versions.star", "cargo_lock_write.star", "cargo_lock_policy.star", "cargo_manifest.star", "cargo_solver.star", "cargo_features.star", "cargo_platform.star", "cargo_contexts.star", "cargo_registry.star", "cargo_layout.star", "cargo_local.star", "cargo_git.star", "cargo_directory.star", "cargo_graph.star", "cargo_locked_sources.star", "cargo_publish.star"],
+     "cargo_graph.star": ["rust.star"],
+     "cargo_locked_sources.star": ["rust.star"],
+     "cargo_publish.star": ["rust.star"],
+diff --git a/crates/struo-frontend/prelude/rust.star b/crates/struo-frontend/prelude/rust.star
+index ae14831d..0377ef23 100644
+--- a/crates/struo-frontend/prelude/rust.star
++++ b/crates/struo-frontend/prelude/rust.star
+@@ -2066,6 +2066,8 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
+         return None
+     if _rust_attr(ctx, "coverage", False) or not _rust_attr(ctx, "_cargo_local_state_supported", True):
+         return None
++    if _rust_codegen_backend(ctx) not in ("llvm", "forge") and not _rust_attr(ctx, "_cargo_host_tool", False):
++        return None
+     if "release" in _configuration_tokens(ctx, []):
+         return None
+     # Cargo keeps incremental state for a development profile at any
+@@ -2197,6 +2199,9 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
+     rustc_args.extend(feature_flags)
+     rustc_args.extend(_cargo_implicit_strip_flags(ctx, deps))
+     rustc_args.extend(_rust_codegen_flags(ctx))
++    backend_args, backend_identity = _rust_codegen_configuration(ctx, rustc, crate_type, test, compile_env)
++    rustc_args.extend(backend_args)
++    identity += backend_identity
+     rustc_args.extend(_rust_cap_lints(ctx))
+     rustc_args.extend(_rust_builtin_extern_args(crate_type))
+     rustc_args.extend(dep_args)
+@@ -3232,6 +3237,8 @@ def _cargo_resolved_metadata(ctx, default_vendor_dir = "third_party/rust/vendor"
+ # identities, so a build script that mixes a workspace member with a host twin
+ # of a shared dependency stops type-checking.
+ def _cargo_requires_host_variants(ctx, target, host_triple):
++    if _rust_codegen_backend(ctx) != "llvm" or any([value != "llvm" for value in _rust_attr(ctx, "codegen_backend_overrides", {}).values()]):
++        return True
+     if target and target != host_triple:
+         return True
+     if target and _cargo_config_rustflags(ctx)["target"]:
+@@ -3513,9 +3520,12 @@ def _cargo_shared_attrs(ctx):
+         "build_script_jobs": _rust_attr(ctx, "build_script_jobs", 4),
+         "cargo_config_env": _cargo_config_env(ctx),
+         "rustflags": _cargo_config_rustflags(ctx),
++        "codegen_backend": _rust_codegen_backend(ctx),
++        "codegen_backend_overrides": {name: _rust_codegen_backend_path(ctx, backend) for name, backend in _rust_attr(ctx, "codegen_backend_overrides", {}).items()},
+     }
+ 
+ def _cargo_apply_shared_attrs(attrs, shared):
++    _cargo_codegen_attrs(attrs, shared)
+     if shared["build_script_tools"] and attrs.get("build_script"):
+         attrs["build_script_tools"] = shared["build_script_tools"]
+     if attrs.get("build_script"):
+@@ -5144,6 +5154,7 @@ _RUST_COMMON_ATTRS = [
+     attr("rustc_env", "map<string, string>", default = "{}", docs = "Bazel-compatible rustc environment variables.", configurable = False),
+     attr("rustc_env_files", "list<string>", default = "[]", docs = "Package-relative files containing `NAME=value` entries merged into the rustc environment before `env` and `rustc_env`.", configurable = False),
+     attr("rustc_flags", "list<string>", default = "[]", docs = "Additional rustc flags appended after Struo-managed flags.", configurable = False),
++    _RUST_CODEGEN_ATTR,
+     attr("coverage", "bool", default = "false", docs = "Compile this crate with LLVM source coverage and retain unused instrumented functions.", configurable = False),
+     attr("cap_lints", "string", docs = "Optional rustc lint cap passed as `--cap-lints`; generated Cargo dependencies use `allow` to match Cargo dependency builds.", configurable = False),
+     attr("linker", "string", docs = "Optional linker path passed as `-C linker=...`. Defaults to `cc` for host Unix binary-like targets and to the Android Native Development Kit clang wrapper for Android targets when ANDROID_NDK_HOME or android_ndk is set.", configurable = False),
+@@ -5295,6 +5306,8 @@ def _cargo_split_build_scripts(targets, linked = None):
+ cargo_workspace = target_kind(
+     docs = "Cargo project seed. Its graph-owned resolver reads manifests and native locks and emits first-party libraries, binaries, tests, procedural macros, build scripts, and external packages as ordinary Struo targets.",
+     attrs = [
++        _RUST_CODEGEN_ATTR,
++        _CARGO_CODEGEN_OVERRIDES_ATTR,
+         attr("manifest", "string", default = "Cargo.toml", docs = "Package-relative Cargo manifest path read by dependency resolution.", configurable = False),
+         attr("lockfile", "string", default = "Cargo.lock", docs = "Package-relative Cargo lockfile path read as a declared resolver input.", configurable = False),
+         attr("resolver_inputs", "list<string>", default = "[]", docs = "Package-relative text globs supplied to dependency resolution. Defaults to srcs when empty.", configurable = False),
+@@ -5363,6 +5376,8 @@ cargo = native_project(
+ cargo_dependencies = target_kind(
+     docs = "Cargo dependency graph consumed by Rust targets. Local path dependencies resolve in Starlark; external packages require an explicitly bound metadata_file snapshot. Native Cargo selection is never invoked.",
+     attrs = [
++        _RUST_CODEGEN_ATTR,
++        _CARGO_CODEGEN_OVERRIDES_ATTR,
+         attr("manifest", "string", default = "Cargo.toml", docs = "Package-relative Cargo manifest path read by dependency resolution.", configurable = False),
+         attr("lockfile", "string", default = "Cargo.lock", docs = "Package-relative Cargo lockfile path read as a declared resolver input.", configurable = False),
+         attr("resolver_inputs", "list<string>", default = "[]", docs = "Package-relative text globs supplied to the resolver. Defaults to srcs when empty or omitted; set this when build sources include binary or large files.", configurable = False),
+diff --git a/crates/struo-frontend/tests/prelude/rust_local_state.rs b/crates/struo-frontend/tests/prelude/rust_local_state.rs
+index f8124b3b..d645048d 100644
+--- a/crates/struo-frontend/tests/prelude/rust_local_state.rs
++++ b/crates/struo-frontend/tests/prelude/rust_local_state.rs
+@@ -14,6 +14,8 @@ def host_os():
+     return {os:?}
+ def _rustc_toolchain(target):
+     return ("/toolchain/bin/rustc", "rustc verbose identity", "x86_64-unknown-linux-gnu")
++def _rust_forge_plugin(ctx, rustc):
++    return {plugin:?}
+ def host_file_sha256(path):
+     return {compiler:?}
+ def host_tree_sha256(path):
+@@ -46,6 +48,7 @@ result = "ok"
+         } else {
+             "compiler-v1"
+         },
++        plugin = root.join("forge.so"),
+         crate_type = if variant == "bin" {
+             "bin"
+         } else if variant == "proc-macro" {
+@@ -198,6 +201,31 @@ fn rust_local_state_covers_optimized_development_profiles() {
+     }
+ }
+ 
++#[test]
++fn rust_local_state_supports_forge_without_reusing_llvm_configuration() {
++    let workspace = TempDir::new().unwrap();
++    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
++    std::fs::write(workspace.path().join("forge.so"), "test backend").unwrap();
++    let attrs = serde_json::json!({"crate_root": "lib.rs", "codegen_backend": "forge"});
++    let disabled = compile(workspace.path(), false, attrs.clone(), "rlib").unwrap();
++    assert!(disabled.local_state.is_none());
++    let managed = compile(workspace.path(), true, attrs, "rlib").unwrap();
++    let state = managed.local_state.as_ref().unwrap();
++    assert!(managed
++        .argv
++        .iter()
++        .any(|arg| arg == &format!("incremental={}", state.path)));
++
++    let llvm = compile(
++        workspace.path(),
++        true,
++        serde_json::json!({"crate_root": "lib.rs"}),
++        "rlib",
++    )
++    .unwrap();
++    assert_ne!(state.compatibility, llvm.local_state.unwrap().compatibility);
++}
++
+ #[test]
+ fn rust_local_state_excludes_unsupported_variants() {
+     let workspace = TempDir::new().unwrap();
+diff --git a/web/priv/docs/guide/graph/rust.md b/web/priv/docs/guide/graph/rust.md
+index dab41f25..ec6db635 100644
+--- a/web/priv/docs/guide/graph/rust.md
++++ b/web/priv/docs/guide/graph/rust.md
+@@ -164,6 +164,48 @@ This support does not merge ancestor or Cargo-home configuration files, process
+ Cargo `--config` overrides, or implement unstable `[host]` and
+ `target-applies-to-host` settings.
+ 
++### Choose a codegen backend
++
++LLVM remains the default. To try [Forge](https://forge.prismsdk.dev/) for local
++development builds, install it separately with a backend matching your exact
++Rust compiler, then select it on a Cargo seed:
++
++```toml
++[[target]]
++name = "cargo"
++kind = "cargo_workspace"
++srcs = ["Cargo.toml", "Cargo.lock", "src/**"]
++
++[target.attrs]
++codegen_backend = "forge"
++codegen_backend_overrides = { unsupported_package = "llvm" }
++```
++
++Struo uses the installed code generator directly. Struo still resolves the
++graph, schedules compiler actions, and caches their outputs. It does not run
++the Forge CLI or use Forge's store. Plugin contents participate in compiler
++identity, keeping cached LLVM and Forge outputs separate. Build scripts,
++procedural macros, and their host dependencies stay on LLVM.
++
++`codegen_backend` also accepts a plugin path, absolute or relative to the
++declaring package. Forge discovery uses `FORGE_BACKEND` when set; otherwise it
++checks the plugins and version markers under `$FORGE_HOME/backend` (default
++`~/.forge/backend`). Struo never changes the selected Rust compiler to match a
++plugin. External plugins use rustc's unstable backend interface, with
++`RUSTC_BOOTSTRAP=1` scoped to those compiler actions.
++
++This is experimental. External backends currently require local execution and
++reject LLVM coverage and LTO. Forge's own whole-program LTO is disabled. Named
++Forge builds support the same opt-in [local incremental state](#local-incremental-compilation)
++as LLVM; arbitrary plugin paths remain stateless. Managed state keeps stateful
++results workspace-local, while pure prerequisites remain shareable. With state
++disabled, Forge outputs use the normal shared action cache. Unlike the Forge
++CLI, Struo does not retry failed crates with LLVM:
++set an override by package name or `name@version` when needed. Forge's target
++support, generated-code correctness, and limited debugging information remain
++upstream constraints. Keep LLVM for release and debugging workflows until you
++have validated your project.
++
+ ### Confirm caching
+ 
+ Run the same build twice without changing an input:
+@@ -790,7 +832,11 @@ generation.
+ 
+ The initial subset includes workspace `rlib` and binary compilation at any
+ optimization level, as Cargo's development profile does, without LTO or a
+-`release` configuration token.
++`release` configuration token. Both LLVM and the named `forge` backend support
++this mode; arbitrary plugin paths remain stateless. Backend identity and plugin
++contents participate in compatibility, so LLVM and Forge never reuse each
++other's compiler state. Incremental state can reduce repeated compilation but
++also adds cold-build and disk costs; measure your project's edit cycle.
+ Downloaded or materialized dependency sources, test compilation, proc macros,
+ other crate types, coverage and unstable `-Z` options stay stateless. Eligible
+ crates can consume proc-macro dependencies and build-script directives. Struo
+diff --git a/web/priv/docs/reference/modules/index.md b/web/priv/docs/reference/modules/index.md
+index ea767de1..466d10f2 100644
+--- a/web/priv/docs/reference/modules/index.md
++++ b/web/priv/docs/reference/modules/index.md
+@@ -4206,6 +4206,11 @@ combinations fail closed. See the
+ [Rust guide](/guide/graph/rust#local-incremental-compilation) for configuration
+ and the built-in compiler subset.
+ 
++Built-in Rust targets admit eligible workspace libraries and binaries using
++LLVM or the named `forge` backend. Arbitrary codegen plugin paths remain
++stateless. Backend identity, including plugin contents, partitions state
++compatibility; selecting a backend never enables managed state by itself.
++
+ The Rust resolver's `_cargo_local_state_supported` boolean marks LTO profile
+ variants ineligible even when the profile emits no LTO argument. It defaults
+ to `True`; target-kind authors should preserve a resolver's `False` value.
+diff --git a/web/priv/docs/reference/prelude/cargo_dependencies.md b/web/priv/docs/reference/prelude/cargo_dependencies.md
+index 4669bae6..d9b49803 100644
+--- a/web/priv/docs/reference/prelude/cargo_dependencies.md
++++ b/web/priv/docs/reference/prelude/cargo_dependencies.md
+@@ -61,6 +61,8 @@ package without synthetic target collisions.
+ | `no_default_features` | bool | no | `false` | Require a snapshot selected without default features |
+ | `target` | string | no | host target | Destination Rust target triple bound by the metadata snapshot |
+ | `dep_rustc_flags` | list&lt;string&gt; | no | `[]` | Additional rustc flags applied to resolved crate builds. Panic strategy flags are stripped for procedural macro and host-tool crates so they keep the compiler's unwind strategy |
++| `codegen_backend` | string | no | `llvm` | Backend for generated product crates: `llvm`, installed `forge`, or a plugin path relative to this seed or absolute; host tools keep LLVM; see [backend selection](/guide/graph/rust/#choose-a-codegen-backend) |
++| `codegen_backend_overrides` | map&lt;string, string&gt; | no | `{}` | Package name or `name@version` to backend overrides; version-specific entries take precedence |
+ | `build_script_jobs` | int | no | `4` | `NUM_JOBS` for package build scripts that depend on `cc`, `cmake`, or `autotools`, reserved as CPU slots for their runs; other build scripts get one |
+ | `build_script_tools` | list&lt;string&gt; | no | `cmake`, `nasm`, `perl`, `pkg-config`, `protoc`, `python3` | Host tool names package build scripts may invoke; each is resolved on the search path during graph loading |
+ | `_cargo_resolved` | bool | resolver-owned | `false` | Marks an owner whose locked packages were expanded into graph targets |
+diff --git a/web/priv/docs/reference/prelude/cargo_workspace.md b/web/priv/docs/reference/prelude/cargo_workspace.md
+index f4a32ff8..b0a064c6 100644
+--- a/web/priv/docs/reference/prelude/cargo_workspace.md
++++ b/web/priv/docs/reference/prelude/cargo_workspace.md
+@@ -62,8 +62,10 @@ compiler flags. Build scripts see the matching `OPT_LEVEL`, `DEBUG`, and
+ Packages are compiled once for the execution host. A second, host-only build
+ of a package appears only when it would differ: when `target` names something
+ other than the host, or when `dep_rustc_flags` carries a panic strategy that
+-compiler plugins and build scripts must not inherit. Cargo target names are normalized to valid Rust crate
+-identifiers while binary names retain their manifest spelling. Multi-output
++compiler plugins and build scripts must not inherit, or when an external
++codegen backend requires host tools to keep LLVM. Cargo target names are
++normalized to valid Rust crate identifiers while binary names retain their
++manifest spelling. Multi-output
+ libraries emit one target per declared Rust library crate type. Cargo's
+ workspace member list determines which packages are first-party, so local path
+ dependencies outside that list remain ordinary dependency targets.
+@@ -85,6 +87,8 @@ dependencies outside that list remain ordinary dependency targets.
+ | `no_default_features` | bool | no | `false` | Disable default Cargo features |
+ | `target` | string | no | host | Destination Rust target triple |
+ | `dep_rustc_flags` | list&lt;string&gt; | no | `[]` | Additional flags for external packages |
++| `codegen_backend` | string | no | `llvm` | Backend for generated product crates: `llvm`, installed `forge`, or a plugin path relative to this seed or absolute; host tools keep LLVM; see [backend selection](/guide/graph/rust/#choose-a-codegen-backend) |
++| `codegen_backend_overrides` | map&lt;string, string&gt; | no | `{}` | Package name or `name@version` to backend overrides; version-specific entries take precedence |
+ | `build_script_jobs` | int | no | `4` | `NUM_JOBS` for package build scripts that depend on `cc`, `cmake`, or `autotools`, reserved as CPU slots for their runs; other build scripts get one |
+ | `build_script_tools` | list&lt;string&gt; | no | `cmake`, `nasm`, `perl`, `pkg-config`, `protoc`, `python3` | Host tool names package build scripts may invoke; each is resolved on the search path during graph loading |
+ | `test_env` | map&lt;string, string&gt; | no | `{}` | Environment variables applied to generated tests after inherited variables |
+diff --git a/web/priv/docs/reference/prelude/rust_binary.md b/web/priv/docs/reference/prelude/rust_binary.md
+index 01a61f5f..65a29142 100644
+--- a/web/priv/docs/reference/prelude/rust_binary.md
++++ b/web/priv/docs/reference/prelude/rust_binary.md
+@@ -23,6 +23,7 @@ identity.
+ | `rustc_env` | map&lt;string, string&gt; | no | `{}` | Bazel-compatible rustc environment variables |
+ | `rustc_env_files` | list&lt;string&gt; | no | `[]` | Files with `NAME=value` entries merged into the rustc environment before `env` and `rustc_env` |
+ | `rustc_flags` | list&lt;string&gt; | no | `[]` | Additional `rustc` flags appended after Struo-managed flags |
++| `codegen_backend` | string | no | `llvm` | `llvm`, installed `forge`, or an absolute or package-relative plugin path; see [backend selection](/guide/graph/rust/#choose-a-codegen-backend) |
+ | `coverage` | bool | no | `false` | Compile with LLVM source coverage and retain unused instrumented functions |
+ | `cap_lints` | string | no | empty | Optional rustc lint cap passed as `--cap-lints`; generated Cargo dependencies use `allow` |
+ | `linker` | string | no | empty | Optional linker path passed as `-C linker=...`; defaults to `cc` for host Unix binary-like targets and to the Android NDK clang wrapper for Android targets when available |
+diff --git a/web/priv/docs/reference/prelude/rust_crate.md b/web/priv/docs/reference/prelude/rust_crate.md
+index 4ee9a7ee..722bba02 100644
+--- a/web/priv/docs/reference/prelude/rust_crate.md
++++ b/web/priv/docs/reference/prelude/rust_crate.md
+@@ -25,6 +25,7 @@ Struo graph target. `rust_crate` compiles to an rlib and emits the same
+ | `rustc_env` | map&lt;string, string&gt; | no | `{}` | Bazel-compatible rustc environment variables |
+ | `rustc_env_files` | list&lt;string&gt; | no | `[]` | Files with `NAME=value` entries merged into the rustc environment before `env` and `rustc_env` |
+ | `rustc_flags` | list&lt;string&gt; | no | `[]` | Additional `rustc` flags appended after Struo-managed flags |
++| `codegen_backend` | string | no | `llvm` | `llvm`, installed `forge`, or an absolute or package-relative plugin path; see [backend selection](/guide/graph/rust/#choose-a-codegen-backend) |
+ | `coverage` | bool | no | `false` | Compile with LLVM source coverage and retain unused instrumented functions |
+ | `cap_lints` | string | no | empty | Optional rustc lint cap passed as `--cap-lints`; generated Cargo dependencies use `allow` |
+ | `linker` | string | no | empty | Optional linker path passed as `-C linker=...`; defaults to `cc` for host Unix binary-like targets and to the Android NDK clang wrapper for Android targets when available |
+diff --git a/web/priv/docs/reference/prelude/rust_library.md b/web/priv/docs/reference/prelude/rust_library.md
+index 86dd3b4d..767b554c 100644
+--- a/web/priv/docs/reference/prelude/rust_library.md
++++ b/web/priv/docs/reference/prelude/rust_library.md
+@@ -30,6 +30,7 @@ tests through Struo.
+ | `rustc_env` | map&lt;string, string&gt; | no | `{}` | Bazel-compatible rustc environment variables |
+ | `rustc_env_files` | list&lt;string&gt; | no | `[]` | Files with `NAME=value` entries merged into the rustc environment before `env` and `rustc_env` |
+ | `rustc_flags` | list&lt;string&gt; | no | `[]` | Additional `rustc` flags appended after Struo-managed flags |
++| `codegen_backend` | string | no | `llvm` | `llvm`, installed `forge`, or an absolute or package-relative plugin path; see [backend selection](/guide/graph/rust/#choose-a-codegen-backend) |
+ | `coverage` | bool | no | `false` | Compile with LLVM source coverage and retain unused instrumented functions |
+ | `cap_lints` | string | no | empty | Optional rustc lint cap passed as `--cap-lints`; generated Cargo dependencies use `allow` |
+ | `linker` | string | no | empty | Optional linker path passed as `-C linker=...`; defaults to `cc` for host Unix binary-like targets and to the Android Native Development Kit clang wrapper for Android targets when available |
+diff --git a/web/priv/docs/reference/prelude/rust_proc_macro.md b/web/priv/docs/reference/prelude/rust_proc_macro.md
+index 38f8a805..1312957d 100644
+--- a/web/priv/docs/reference/prelude/rust_proc_macro.md
++++ b/web/priv/docs/reference/prelude/rust_proc_macro.md
+@@ -22,6 +22,7 @@ dependency instead of a normal target dependency.
+ | `rustc_env` | map&lt;string, string&gt; | no | `{}` | Bazel-compatible rustc environment variables |
+ | `rustc_env_files` | list&lt;string&gt; | no | `[]` | Files with `NAME=value` entries merged into the rustc environment before `env` and `rustc_env` |
+ | `rustc_flags` | list&lt;string&gt; | no | `[]` | Additional `rustc` flags appended after Struo-managed flags |
++| `codegen_backend` | string | no | `llvm` | Accepted for shared configuration; procedural macros always use LLVM |
+ | `coverage` | bool | no | `false` | Compile with LLVM source coverage and retain unused instrumented functions |
+ | `cap_lints` | string | no | empty | Optional rustc lint cap passed as `--cap-lints`; generated Cargo dependencies use `allow` |
+ | `linker` | string | no | empty | Optional linker path passed as `-C linker=...`; defaults to `cc` for host Unix binary-like targets and to the Android NDK clang wrapper for Android targets when available |
+diff --git a/web/priv/docs/reference/prelude/rust_test.md b/web/priv/docs/reference/prelude/rust_test.md
+index 0a77585e..01f3217b 100644
+--- a/web/priv/docs/reference/prelude/rust_test.md
++++ b/web/priv/docs/reference/prelude/rust_test.md
+@@ -69,6 +69,7 @@ isolated coverage.
+ | `rustc_env` | map&lt;string, string&gt; | no | `{}` | Rust compiler environment variables |
+ | `rustc_env_files` | list&lt;string&gt; | no | `[]` | Files with `NAME=value` entries merged into the rustc environment before `env` and `rustc_env` |
+ | `rustc_flags` | list&lt;string&gt; | no | `[]` | Additional `rustc` flags appended after Struo-managed flags |
++| `codegen_backend` | string | no | `llvm` | `llvm`, installed `forge`, or an absolute or package-relative plugin path; see [backend selection](/guide/graph/rust/#choose-a-codegen-backend) |
+ | `coverage` | bool | no | `false` | Compile with LLVM source coverage and retain unused instrumented functions |
+ | `coverage_per_test` | bool | no | `false` | Measure each exact libtest case for approximate coverage selection |
+ | `coverage_sources` | list&lt;string&gt; | no | `[]` | Product source globs required in the instrumented binary |

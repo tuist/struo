@@ -1,0 +1,325 @@
+use super::*;
+
+#[allow(clippy::needless_pass_by_value)]
+fn compile(
+    root: &Path,
+    enabled: bool,
+    attrs: serde_json::Value,
+    variant: &str,
+) -> Result<DeclaredAction, String> {
+    let attrs = serde_json::to_string(&attrs).unwrap();
+    let source = format!(
+        r#"{prelude}
+def host_os():
+    return {os:?}
+def _rustc_toolchain(target):
+    return ("/toolchain/bin/rustc", "rustc verbose identity", "x86_64-unknown-linux-gnu")
+def _rust_forge_plugin(ctx, rustc):
+    return {plugin:?}
+def host_file_sha256(path):
+    return {compiler:?}
+def host_tree_sha256(path):
+    fail("local state must not hash a sysroot tree")
+def host_environment_sha256():
+    fail("local state must not hash unrelated inherited environment")
+def _rust_build_script(ctx, *args, **kwargs):
+    if {build_script}:
+        return ("generated", ["generated", "own-build.stdout"], {{"OUT_DIR": "generated"}}, "own-build.stdout")
+    return (None, [], {{}}, None)
+ctx = {{
+    "label": {{"package": "", "name": "app", "id": "app"}},
+    "attr": json_decode({attrs:?}),
+    "deps": [{{"label_id": "dep", "crate_name": "dep", "rlib": {dep_path:?}, "version": {dep_version:?}, "build_script_stdout": {dep_stdout:?}, "proc_macro": {proc_macro:?}}}],
+    "srcs": ["*.rs"],
+    "configuration": {{"tokens": []}},
+    "build_dir": ".struo/out/app",
+}}
+provider = _rust_compile(ctx, {crate_type:?}, "lib.rs", "libapp.rlib", test = {test})
+result = "ok"
+"#,
+        prelude = all_prelude_source(),
+        os = if variant == "windows" {
+            "windows"
+        } else {
+            "linux"
+        },
+        compiler = if variant == "compiler" {
+            "compiler-v2"
+        } else {
+            "compiler-v1"
+        },
+        plugin = root.join("forge.so"),
+        crate_type = if variant == "bin" {
+            "bin"
+        } else if variant == "proc-macro" {
+            "proc-macro"
+        } else {
+            "rlib"
+        },
+        test = if variant == "test" { "True" } else { "False" },
+        build_script = if variant == "build-script" {
+            "True"
+        } else {
+            "False"
+        },
+        dep_stdout = if variant == "build-script" {
+            "dep-build.stdout"
+        } else {
+            ""
+        },
+        proc_macro = if variant == "proc-macro-dep" {
+            ".struo/out/macro/libderive.so"
+        } else {
+            ""
+        },
+        dep_path = if variant == "dependency-path" {
+            ".struo/out/dep-v2/libdep.rlib"
+        } else {
+            ".struo/out/dep/libdep.rlib"
+        },
+        dep_version = if variant == "dependency-version" {
+            "2.0"
+        } else {
+            "1.0"
+        },
+    );
+    let mut store = AnalysisStore::new(root.into(), String::new(), ".struo/out/app".into());
+    store.local_execution_state = enabled;
+    let (store, result) = with_active_store(store, || eval_prelude_source_to_repr(source));
+    result?;
+    Ok(action_by_identifier(&store, "app:rustc").clone())
+}
+
+#[test]
+fn rust_local_state_defaults_unchanged_and_response_file_contains_incremental() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
+    let attrs = serde_json::json!({"crate_root": "lib.rs", "target": "wasm32-unknown-unknown"});
+    let plain = compile(workspace.path(), false, attrs.clone(), "rlib").unwrap();
+    assert!(plain.local_state.is_none());
+    assert!(!plain.argv.iter().any(|arg| arg.contains("incremental=")));
+    let managed = compile(workspace.path(), true, attrs.clone(), "rlib").unwrap();
+    let state = managed.local_state.as_ref().unwrap();
+    assert!(managed.cacheable);
+    let mut expected = plain.argv.to_vec();
+    expected.extend(["-C".into(), format!("incremental={}", state.path)]);
+    assert_eq!(managed.argv.to_vec(), expected);
+    assert_eq!(managed.inputs, plain.inputs);
+    assert_eq!(managed.outputs, plain.outputs);
+    let response = compile(workspace.path(), true, attrs.clone(), "windows").unwrap();
+    assert_eq!(response.arg_files.len(), 1);
+    assert!(response.arg_files[0].args.iter().any(|arg| arg
+        == &format!(
+            "incremental={}",
+            response.local_state.as_ref().unwrap().path
+        )));
+    assert!(compile(workspace.path(), true, attrs, "bin")
+        .unwrap()
+        .local_state
+        .is_some());
+}
+
+#[test]
+fn rust_local_state_survives_source_and_dependency_content_edits_but_not_configuration() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
+    let attrs = serde_json::json!({"crate_root": "lib.rs", "target": "wasm32-unknown-unknown"});
+    let before = compile(workspace.path(), true, attrs.clone(), "rlib")
+        .unwrap()
+        .local_state
+        .unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "pub fn renamed() {}\n").unwrap();
+    std::fs::create_dir_all(workspace.path().join(".struo/out/dep")).unwrap();
+    std::fs::write(
+        workspace.path().join(".struo/out/dep/libdep.rlib"),
+        "new dependency bytes",
+    )
+    .unwrap();
+    assert_eq!(
+        before,
+        compile(workspace.path(), true, attrs.clone(), "rlib")
+            .unwrap()
+            .local_state
+            .unwrap()
+    );
+    for (key, value) in [
+        ("features", serde_json::json!(["extra"])),
+        ("rustc_flags", serde_json::json!(["-Cdebuginfo=2"])),
+        ("rustc_env", serde_json::json!({"OPTION": "changed"})),
+        (
+            "_cargo_profile_flags",
+            serde_json::json!(["-Ccodegen-units=64"]),
+        ),
+    ] {
+        let mut changed = attrs.clone();
+        changed[key] = value;
+        let after = compile(workspace.path(), true, changed, "rlib")
+            .unwrap()
+            .local_state
+            .unwrap();
+        assert_eq!(before.path, after.path, "{key}");
+        assert_ne!(before.compatibility, after.compatibility, "{key}");
+    }
+    for variant in ["compiler", "dependency-path", "dependency-version"] {
+        let changed = compile(workspace.path(), true, attrs.clone(), variant)
+            .unwrap()
+            .local_state
+            .unwrap();
+        assert_eq!(before.path, changed.path);
+        assert_ne!(before.compatibility, changed.compatibility, "{variant}");
+    }
+}
+
+#[test]
+fn rust_local_state_covers_optimized_development_profiles() {
+    // Cargo keeps incremental state for a dev profile at any opt-level, as
+    // in workspaces that set `[profile.dev] opt-level = 3`.
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
+    for (key, flags) in [
+        (
+            "_cargo_profile_flags",
+            vec!["-Copt-level=3", "-Cdebuginfo=2"],
+        ),
+        ("rustc_flags", vec!["-O"]),
+    ] {
+        let mut attrs =
+            serde_json::json!({"crate_root": "lib.rs", "target": "wasm32-unknown-unknown"});
+        attrs[key] = serde_json::json!(flags);
+        let action = compile(workspace.path(), true, attrs, "rlib").unwrap();
+        let state = action
+            .local_state
+            .as_ref()
+            .unwrap_or_else(|| panic!("{flags:?}"));
+        assert!(
+            action
+                .argv
+                .iter()
+                .any(|arg| arg == &format!("incremental={}", state.path)),
+            "{flags:?}"
+        );
+    }
+}
+
+#[test]
+fn rust_local_state_supports_forge_without_reusing_llvm_configuration() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
+    std::fs::write(workspace.path().join("forge.so"), "test backend").unwrap();
+    let attrs = serde_json::json!({"crate_root": "lib.rs", "codegen_backend": "forge"});
+    let disabled = compile(workspace.path(), false, attrs.clone(), "rlib").unwrap();
+    assert!(disabled.local_state.is_none());
+    let managed = compile(workspace.path(), true, attrs, "rlib").unwrap();
+    let state = managed.local_state.as_ref().unwrap();
+    assert!(managed
+        .argv
+        .iter()
+        .any(|arg| arg == &format!("incremental={}", state.path)));
+
+    let llvm = compile(
+        workspace.path(),
+        true,
+        serde_json::json!({"crate_root": "lib.rs"}),
+        "rlib",
+    )
+    .unwrap();
+    assert_ne!(state.compatibility, llvm.local_state.unwrap().compatibility);
+}
+
+#[test]
+fn rust_local_state_excludes_unsupported_variants() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
+    let attrs = serde_json::json!({"crate_root": "lib.rs", "target": "wasm32-unknown-unknown"});
+    for variant in ["test", "proc-macro"] {
+        assert!(
+            compile(workspace.path(), true, attrs.clone(), variant)
+                .unwrap()
+                .local_state
+                .is_none(),
+            "{variant}"
+        );
+    }
+    for flags in [
+        vec!["-Clto=thin"],
+        vec!["--codegen", "lto"],
+        vec!["-C=lto=fat"],
+        vec!["-Zshare-generics=y"],
+    ] {
+        let mut attrs = attrs.clone();
+        attrs["rustc_flags"] = serde_json::json!(flags);
+        assert!(
+            compile(workspace.path(), true, attrs, "rlib")
+                .unwrap()
+                .local_state
+                .is_none(),
+            "{flags:?}"
+        );
+    }
+    let mut external = attrs.clone();
+    external["_cargo_source_root"] = serde_json::json!("/downloaded/source");
+    assert!(compile(workspace.path(), true, external, "rlib")
+        .unwrap()
+        .local_state
+        .is_none());
+    let mut vendor = attrs.clone();
+    vendor["source"] = serde_json::json!("registry+https://github.com/rust-lang/crates.io-index");
+    assert!(compile(workspace.path(), true, vendor, "rlib")
+        .unwrap()
+        .local_state
+        .is_none());
+    let mut lto = attrs;
+    lto["_cargo_local_state_supported"] = serde_json::json!(false);
+    assert!(compile(workspace.path(), true, lto, "rlib")
+        .unwrap()
+        .local_state
+        .is_none());
+}
+
+#[test]
+fn rust_local_state_tracks_dynamic_configuration_without_excluding_consumers() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
+    let attrs = serde_json::json!({"crate_root": "lib.rs", "target": "wasm32-unknown-unknown"});
+    let action = compile(workspace.path(), true, attrs.clone(), "build-script").unwrap();
+    let state = action.local_state.unwrap();
+    assert_eq!(
+        state.compatibility_inputs,
+        ["own-build.stdout", "dep-build.stdout"]
+    );
+    assert!(state
+        .compatibility_inputs
+        .iter()
+        .all(|input| action.inputs.iter().any(|declared| declared == input)));
+    assert!(compile(workspace.path(), true, attrs, "proc-macro-dep")
+        .unwrap()
+        .local_state
+        .is_some());
+}
+
+#[test]
+fn rust_local_state_rejects_all_unmanaged_incremental_spellings() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
+    for flags in [
+        vec!["-C", "incremental=custom"],
+        vec!["-Cincremental=custom"],
+        vec!["--codegen", "incremental=custom"],
+        vec!["--codegen=incremental=custom"],
+        vec!["-C=incremental=custom"],
+        vec!["-Cincremental="],
+        vec!["-C", "incremental"],
+        vec!["@opaque.rsp"],
+    ] {
+        let attrs = serde_json::json!({"crate_root": "lib.rs", "target": "wasm32-unknown-unknown", "rustc_flags": flags});
+        let error = compile(workspace.path(), true, attrs.clone(), "rlib").unwrap_err();
+        assert!(
+            error.contains("unmanaged rustc incremental"),
+            "{flags:?}: {error}"
+        );
+        assert!(compile(workspace.path(), false, attrs, "rlib")
+            .unwrap()
+            .local_state
+            .is_none());
+    }
+}

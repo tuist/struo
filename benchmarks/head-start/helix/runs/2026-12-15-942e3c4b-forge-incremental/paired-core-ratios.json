@@ -1,0 +1,17 @@
+[
+  {
+    "round": 1,
+    "forge_managed_over_stateless": 0.46142086008885974,
+    "llvm_stateless_over_managed": 2.186668505390542
+  },
+  {
+    "round": 2,
+    "forge_managed_over_stateless": 0.7636811262731473,
+    "llvm_stateless_over_managed": 1.7591649817438588
+  },
+  {
+    "round": 3,
+    "forge_managed_over_stateless": 0.47233716548122623,
+    "llvm_stateless_over_managed": 2.3116823797505432
+  }
+]

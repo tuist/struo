@@ -1,0 +1,44 @@
+time:   0.000; rss:   35MB ->   37MB (   +2MB)	parse_crate
+time:   0.000; rss:   54MB ->   55MB (   +1MB)	crate_injection
+time:   0.007; rss:   55MB ->  126MB (  +72MB)	expand_crate
+time:   0.007; rss:   55MB ->  126MB (  +72MB)	macro_expand_crate
+time:   0.000; rss:  126MB ->  127MB (   +1MB)	finalize_imports
+time:   0.000; rss:  127MB ->  127MB (   +0MB)	finalize_macro_resolutions
+time:   0.001; rss:  127MB ->  134MB (   +7MB)	late_resolve_crate
+time:   0.001; rss:  126MB ->  134MB (   +7MB)	resolve_crate
+time:   0.000; rss:  134MB ->  136MB (   +2MB)	write_dep_info
+time:   0.000; rss:  139MB ->  141MB (   +2MB)	misc_checking_1
+time:   0.001; rss:  141MB ->  146MB (   +6MB)	coherence_checking
+time:   0.011; rss:  141MB ->  181MB (  +40MB)	type_check_crate
+time:   0.022; rss:  181MB ->  230MB (  +50MB)	MIR_borrow_checking
+time:   0.000; rss:  230MB ->  232MB (   +2MB)	module_lints
+time:   0.000; rss:  230MB ->  232MB (   +2MB)	lint_checking
+time:   0.001; rss:  230MB ->  232MB (   +2MB)	misc_checking_3
+time:   0.000; rss:  238MB ->  239MB (   +0MB)	monomorphization_collector_root_collections
+time:   0.056; rss:  239MB ->  299MB (  +60MB)	monomorphization_collector_graph_walk
+time:   0.004; rss:  299MB ->  304MB (   +5MB)	partition_and_assert_distinct_symbols
+time:   0.000; rss:  304MB ->  305MB (   +0MB)	write_allocator_module
+[forge] cgu b4bodhehasvnutrsawzdpqt16: MIR->IR 8.900319ms
+[forge] cgu c450k3kc43pu6451blnqm15uc: MIR->IR 1.238181ms
+[forge] phases (ms): optimize 0.0, prepare 0.3, codegen 3.9, object 2.3, free 0.1
+[forge] cgu b4bodhehasvnutrsawzdpqt16: 162 fns, 173488 bytes, backend 6.642159ms
+[forge] phases (ms): optimize 0.1, prepare 0.0, codegen 3.5, object 0.3, free 0.0
+[forge] cgu c450k3kc43pu6451blnqm15uc: 5 fns, 29272 bytes, backend 4.004335ms
+[forge] cgu 28ic8km5nv1tcfz8hblvr0kpz: MIR->IR 894.473µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.4, object 0.2, free 0.0
+[forge] cgu 28ic8km5nv1tcfz8hblvr0kpz: 4 fns, 7440 bytes, backend 720.616µs
+time:   0.011; rss:  305MB ->  319MB (  +14MB)	codegen_to_LLVM_IR
+time:   0.101; rss:  232MB ->  319MB (  +87MB)	codegen_crate
+time:   0.021; rss:  305MB ->  319MB (  +15MB)	LLVM_passes
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.0, object 0.0, free 0.0
+[forge] cgu 37owi3fj6uz6xoc5iyywwbfhu: 5 fns, 2720 bytes, backend 97.985µs
+time:   0.001; rss:  320MB ->  320MB (   +1MB)	encode_query_values
+time:   0.001; rss:  320MB ->  320MB (   +1MB)	incr_comp_serialize_result_cache
+time:   0.004; rss:  320MB ->  320MB (   +1MB)	incr_comp_persist_result_cache
+time:   0.004; rss:  320MB ->  320MB (   +1MB)	serialize_dep_graph
+time:   0.000; rss:  158MB ->  158MB (   +0MB)	serialize_work_products
+time:   0.261; rss:  158MB ->  159MB (   +0MB)	run_linker
+time:   0.263; rss:  158MB ->  159MB (   +1MB)	link_binary
+time:   0.263; rss:  158MB ->  159MB (   +1MB)	link_crate
+time:   0.264; rss:  158MB ->  159MB (   +1MB)	link
+time:   0.431; rss:   26MB ->   87MB (  +60MB)	total

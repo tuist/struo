@@ -1,0 +1,4 @@
+cf33eab8d4299fc9529e4c20165ac5b6ed4c8d30de25bd7bf536dbe3be1e2938  forge-v0.2.1-aarch64-apple-darwin.tar.gz
+41705071d504c57228c2a0da7f0bfe19184d27ab6843bf226d203a027e2e4076  forge-v0.2.1-aarch64-unknown-linux-gnu.tar.gz
+5558951c47c480672b640c3323303649d328c09ca9d4ab81ceba22870834102a  forge-v0.2.1-x86_64-pc-windows-msvc.tar.gz
+c0ef07cbb359d02af875eb5a8d3506b49740d61c0268fc78add5ac572efb0c6d  forge-v0.2.1-x86_64-unknown-linux-gnu.tar.gz

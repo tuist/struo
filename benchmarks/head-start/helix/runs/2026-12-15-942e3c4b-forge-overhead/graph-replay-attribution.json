@@ -1,0 +1,606 @@
+{
+  "samples": [
+    {
+      "round": 1,
+      "variant": "forge-managed",
+      "scenario": "leaf-first",
+      "log": "raw/1-forge-managed-leaf-first/01a27bb8-2d9e-7259-b094-2eac3437f05b.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 6685,
+      "cached_expansions_after_app_action": 38,
+      "last_expansion_after_app_action_seconds": 0.8071208000183105,
+      "session_after_app_action_seconds": 0.9390599727630615,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 1,
+      "variant": "forge-managed",
+      "scenario": "leaf-second",
+      "log": "raw/1-forge-managed-leaf-second/01a27bb8-3e8e-7458-a64b-d65774670474.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 6685,
+      "cached_expansions_after_app_action": 40,
+      "last_expansion_after_app_action_seconds": 0.8301811218261719,
+      "session_after_app_action_seconds": 0.9530050754547119,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 1,
+      "variant": "forge-stateless",
+      "scenario": "leaf-first",
+      "log": "raw/1-forge-stateless-leaf-first/01a27bb7-9e04-76f5-9eb1-1c0a2f854a99.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 6685,
+      "cached_expansions_after_app_action": 34,
+      "last_expansion_after_app_action_seconds": 0.7880690097808838,
+      "session_after_app_action_seconds": 0.9196808338165283,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 1,
+      "variant": "forge-stateless",
+      "scenario": "leaf-second",
+      "log": "raw/1-forge-stateless-leaf-second/01a27bb7-b02e-70f6-a1e0-f99e5381378a.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 6685,
+      "cached_expansions_after_app_action": 35,
+      "last_expansion_after_app_action_seconds": 0.847977876663208,
+      "session_after_app_action_seconds": 0.9745640754699707,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 1,
+      "variant": "llvm-managed",
+      "scenario": "leaf-first",
+      "log": "raw/1-llvm-managed-leaf-first/01a27bb6-8cfa-7437-b7c2-e3f7933eff68.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 5324,
+      "cached_expansions_after_app_action": 36,
+      "last_expansion_after_app_action_seconds": 0.8131489753723145,
+      "session_after_app_action_seconds": 0.945763111114502,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 1,
+      "variant": "llvm-managed",
+      "scenario": "leaf-second",
+      "log": "raw/1-llvm-managed-leaf-second/01a27bb6-9e46-75b0-9f11-b1c55995060d.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 5324,
+      "cached_expansions_after_app_action": 37,
+      "last_expansion_after_app_action_seconds": 0.8836820125579834,
+      "session_after_app_action_seconds": 1.0174269676208496,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 1,
+      "variant": "llvm-stateless",
+      "scenario": "leaf-first",
+      "log": "raw/1-llvm-stateless-leaf-first/01a27bb7-19d4-70df-bd56-f40487a1ee16.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 5324,
+      "cached_expansions_after_app_action": 33,
+      "last_expansion_after_app_action_seconds": 0.7469708919525146,
+      "session_after_app_action_seconds": 0.8868668079376221,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 1,
+      "variant": "llvm-stateless",
+      "scenario": "leaf-second",
+      "log": "raw/1-llvm-stateless-leaf-second/01a27bb7-2ba1-7491-a8d2-98b2c783d502.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 5324,
+      "cached_expansions_after_app_action": 32,
+      "last_expansion_after_app_action_seconds": 0.6992888450622559,
+      "session_after_app_action_seconds": 0.8182559013366699,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 2,
+      "variant": "forge-managed",
+      "scenario": "leaf-first",
+      "log": "raw/2-forge-managed-leaf-first/01a27bb8-c511-70dc-8670-3ea471d47737.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 6685,
+      "cached_expansions_after_app_action": 30,
+      "last_expansion_after_app_action_seconds": 0.589493989944458,
+      "session_after_app_action_seconds": 0.7154340744018555,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 2,
+      "variant": "forge-managed",
+      "scenario": "leaf-second",
+      "log": "raw/2-forge-managed-leaf-second/01a27bb8-d6ee-77c2-867e-1f2239ac3235.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 6685,
+      "cached_expansions_after_app_action": 41,
+      "last_expansion_after_app_action_seconds": 0.87825608253479,
+      "session_after_app_action_seconds": 0.996100902557373,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 2,
+      "variant": "forge-stateless",
+      "scenario": "leaf-first",
+      "log": "raw/2-forge-stateless-leaf-first/01a27bb9-4893-70bd-b9dd-9df3ccfd6a11.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 6685,
+      "cached_expansions_after_app_action": 39,
+      "last_expansion_after_app_action_seconds": 0.8295679092407227,
+      "session_after_app_action_seconds": 0.9549150466918945,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 2,
+      "variant": "forge-stateless",
+      "scenario": "leaf-second",
+      "log": "raw/2-forge-stateless-leaf-second/01a27bb9-5915-7569-ae7a-ebab7609d5d9.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 6685,
+      "cached_expansions_after_app_action": 40,
+      "last_expansion_after_app_action_seconds": 0.7967939376831055,
+      "session_after_app_action_seconds": 0.9238879680633545,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 2,
+      "variant": "llvm-managed",
+      "scenario": "leaf-first",
+      "log": "raw/2-llvm-managed-leaf-first/01a27bba-50ca-7641-8c61-f069bd6f67cb.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 5324,
+      "cached_expansions_after_app_action": 36,
+      "last_expansion_after_app_action_seconds": 0.7249538898468018,
+      "session_after_app_action_seconds": 0.8460888862609863,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 2,
+      "variant": "llvm-managed",
+      "scenario": "leaf-second",
+      "log": "raw/2-llvm-managed-leaf-second/01a27bba-6105-77d3-8cd5-85a9c513cba1.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 5324,
+      "cached_expansions_after_app_action": 36,
+      "last_expansion_after_app_action_seconds": 0.7135009765625,
+      "session_after_app_action_seconds": 0.8340299129486084,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 2,
+      "variant": "llvm-stateless",
+      "scenario": "leaf-first",
+      "log": "raw/2-llvm-stateless-leaf-first/01a27bb9-c163-732b-936e-7df452973cdd.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 5324,
+      "cached_expansions_after_app_action": 36,
+      "last_expansion_after_app_action_seconds": 0.8345448970794678,
+      "session_after_app_action_seconds": 0.966174840927124,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 2,
+      "variant": "llvm-stateless",
+      "scenario": "leaf-second",
+      "log": "raw/2-llvm-stateless-leaf-second/01a27bb9-d1be-7222-bee4-a16af5b2728c.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 5324,
+      "cached_expansions_after_app_action": 34,
+      "last_expansion_after_app_action_seconds": 0.71663498878479,
+      "session_after_app_action_seconds": 0.8422768115997314,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 3,
+      "variant": "forge-managed",
+      "scenario": "leaf-first",
+      "log": "raw/3-forge-managed-leaf-first/01a27bbc-076e-7257-b018-003e8f4f3b40.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 6685,
+      "cached_expansions_after_app_action": 43,
+      "last_expansion_after_app_action_seconds": 1.0184221267700195,
+      "session_after_app_action_seconds": 1.170208215713501,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 3,
+      "variant": "forge-managed",
+      "scenario": "leaf-second",
+      "log": "raw/3-forge-managed-leaf-second/01a27bbc-18dd-7101-8c39-e84c1c3c349a.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 6685,
+      "cached_expansions_after_app_action": 44,
+      "last_expansion_after_app_action_seconds": 0.9104788303375244,
+      "session_after_app_action_seconds": 1.035891056060791,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 3,
+      "variant": "forge-stateless",
+      "scenario": "leaf-first",
+      "log": "raw/3-forge-stateless-leaf-first/01a27bba-d5db-75e7-bd6d-3f87575e7da5.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 6685,
+      "cached_expansions_after_app_action": 34,
+      "last_expansion_after_app_action_seconds": 0.7940089702606201,
+      "session_after_app_action_seconds": 0.9252591133117676,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 3,
+      "variant": "forge-stateless",
+      "scenario": "leaf-second",
+      "log": "raw/3-forge-stateless-leaf-second/01a27bba-e905-7391-9c74-db690318d3b2.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 6685,
+      "cached_expansions_after_app_action": 31,
+      "last_expansion_after_app_action_seconds": 0.7912290096282959,
+      "session_after_app_action_seconds": 0.9243619441986084,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 3,
+      "variant": "llvm-managed",
+      "scenario": "leaf-first",
+      "log": "raw/3-llvm-managed-leaf-first/01a27bbc-97f3-7326-b4ad-27d2ba18b3c8.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 5324,
+      "cached_expansions_after_app_action": 35,
+      "last_expansion_after_app_action_seconds": 0.7596619129180908,
+      "session_after_app_action_seconds": 0.8842978477478027,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 3,
+      "variant": "llvm-managed",
+      "scenario": "leaf-second",
+      "log": "raw/3-llvm-managed-leaf-second/01a27bbc-a893-7703-8333-43b1a0146954.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 5324,
+      "cached_expansions_after_app_action": 36,
+      "last_expansion_after_app_action_seconds": 0.7188351154327393,
+      "session_after_app_action_seconds": 0.8433830738067627,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 3,
+      "variant": "llvm-stateless",
+      "scenario": "leaf-first",
+      "log": "raw/3-llvm-stateless-leaf-first/01a27bbb-746d-74bc-8eda-a532eab22c02.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 5324,
+      "cached_expansions_after_app_action": 25,
+      "last_expansion_after_app_action_seconds": 0.5668249130249023,
+      "session_after_app_action_seconds": 0.6901419162750244,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    },
+    {
+      "round": 3,
+      "variant": "llvm-stateless",
+      "scenario": "leaf-second",
+      "log": "raw/3-llvm-stateless-leaf-second/01a27bbb-85b9-775d-8716-31291c11ef61.log",
+      "cached_expansions": 149,
+      "target_records_across_expansions": 5324,
+      "cached_expansions_after_app_action": 29,
+      "last_expansion_after_app_action_seconds": 0.6478910446166992,
+      "session_after_app_action_seconds": 0.7693150043487549,
+      "graph_reload_messages": 2,
+      "settled_graph_failures": [
+        "no settled graph is stored"
+      ]
+    }
+  ],
+  "summary": [
+    {
+      "variant": "forge-managed",
+      "scenario": "leaf-first",
+      "n": 3,
+      "cached_expansions": {
+        "median": 149,
+        "min": 149,
+        "max": 149
+      },
+      "target_records_across_expansions": {
+        "median": 6685,
+        "min": 6685,
+        "max": 6685
+      },
+      "cached_expansions_after_app_action": {
+        "median": 38,
+        "min": 30,
+        "max": 43
+      },
+      "last_expansion_after_app_action_seconds": {
+        "median": 0.8071208000183105,
+        "min": 0.589493989944458,
+        "max": 1.0184221267700195
+      },
+      "session_after_app_action_seconds": {
+        "median": 0.9390599727630615,
+        "min": 0.7154340744018555,
+        "max": 1.170208215713501
+      }
+    },
+    {
+      "variant": "forge-managed",
+      "scenario": "leaf-second",
+      "n": 3,
+      "cached_expansions": {
+        "median": 149,
+        "min": 149,
+        "max": 149
+      },
+      "target_records_across_expansions": {
+        "median": 6685,
+        "min": 6685,
+        "max": 6685
+      },
+      "cached_expansions_after_app_action": {
+        "median": 41,
+        "min": 40,
+        "max": 44
+      },
+      "last_expansion_after_app_action_seconds": {
+        "median": 0.87825608253479,
+        "min": 0.8301811218261719,
+        "max": 0.9104788303375244
+      },
+      "session_after_app_action_seconds": {
+        "median": 0.996100902557373,
+        "min": 0.9530050754547119,
+        "max": 1.035891056060791
+      }
+    },
+    {
+      "variant": "forge-stateless",
+      "scenario": "leaf-first",
+      "n": 3,
+      "cached_expansions": {
+        "median": 149,
+        "min": 149,
+        "max": 149
+      },
+      "target_records_across_expansions": {
+        "median": 6685,
+        "min": 6685,
+        "max": 6685
+      },
+      "cached_expansions_after_app_action": {
+        "median": 34,
+        "min": 34,
+        "max": 39
+      },
+      "last_expansion_after_app_action_seconds": {
+        "median": 0.7940089702606201,
+        "min": 0.7880690097808838,
+        "max": 0.8295679092407227
+      },
+      "session_after_app_action_seconds": {
+        "median": 0.9252591133117676,
+        "min": 0.9196808338165283,
+        "max": 0.9549150466918945
+      }
+    },
+    {
+      "variant": "forge-stateless",
+      "scenario": "leaf-second",
+      "n": 3,
+      "cached_expansions": {
+        "median": 149,
+        "min": 149,
+        "max": 149
+      },
+      "target_records_across_expansions": {
+        "median": 6685,
+        "min": 6685,
+        "max": 6685
+      },
+      "cached_expansions_after_app_action": {
+        "median": 35,
+        "min": 31,
+        "max": 40
+      },
+      "last_expansion_after_app_action_seconds": {
+        "median": 0.7967939376831055,
+        "min": 0.7912290096282959,
+        "max": 0.847977876663208
+      },
+      "session_after_app_action_seconds": {
+        "median": 0.9243619441986084,
+        "min": 0.9238879680633545,
+        "max": 0.9745640754699707
+      }
+    },
+    {
+      "variant": "llvm-managed",
+      "scenario": "leaf-first",
+      "n": 3,
+      "cached_expansions": {
+        "median": 149,
+        "min": 149,
+        "max": 149
+      },
+      "target_records_across_expansions": {
+        "median": 5324,
+        "min": 5324,
+        "max": 5324
+      },
+      "cached_expansions_after_app_action": {
+        "median": 36,
+        "min": 35,
+        "max": 36
+      },
+      "last_expansion_after_app_action_seconds": {
+        "median": 0.7596619129180908,
+        "min": 0.7249538898468018,
+        "max": 0.8131489753723145
+      },
+      "session_after_app_action_seconds": {
+        "median": 0.8842978477478027,
+        "min": 0.8460888862609863,
+        "max": 0.945763111114502
+      }
+    },
+    {
+      "variant": "llvm-managed",
+      "scenario": "leaf-second",
+      "n": 3,
+      "cached_expansions": {
+        "median": 149,
+        "min": 149,
+        "max": 149
+      },
+      "target_records_across_expansions": {
+        "median": 5324,
+        "min": 5324,
+        "max": 5324
+      },
+      "cached_expansions_after_app_action": {
+        "median": 36,
+        "min": 36,
+        "max": 37
+      },
+      "last_expansion_after_app_action_seconds": {
+        "median": 0.7188351154327393,
+        "min": 0.7135009765625,
+        "max": 0.8836820125579834
+      },
+      "session_after_app_action_seconds": {
+        "median": 0.8433830738067627,
+        "min": 0.8340299129486084,
+        "max": 1.0174269676208496
+      }
+    },
+    {
+      "variant": "llvm-stateless",
+      "scenario": "leaf-first",
+      "n": 3,
+      "cached_expansions": {
+        "median": 149,
+        "min": 149,
+        "max": 149
+      },
+      "target_records_across_expansions": {
+        "median": 5324,
+        "min": 5324,
+        "max": 5324
+      },
+      "cached_expansions_after_app_action": {
+        "median": 33,
+        "min": 25,
+        "max": 36
+      },
+      "last_expansion_after_app_action_seconds": {
+        "median": 0.7469708919525146,
+        "min": 0.5668249130249023,
+        "max": 0.8345448970794678
+      },
+      "session_after_app_action_seconds": {
+        "median": 0.8868668079376221,
+        "min": 0.6901419162750244,
+        "max": 0.966174840927124
+      }
+    },
+    {
+      "variant": "llvm-stateless",
+      "scenario": "leaf-second",
+      "n": 3,
+      "cached_expansions": {
+        "median": 149,
+        "min": 149,
+        "max": 149
+      },
+      "target_records_across_expansions": {
+        "median": 5324,
+        "min": 5324,
+        "max": 5324
+      },
+      "cached_expansions_after_app_action": {
+        "median": 32,
+        "min": 29,
+        "max": 34
+      },
+      "last_expansion_after_app_action_seconds": {
+        "median": 0.6992888450622559,
+        "min": 0.6478910446166992,
+        "max": 0.71663498878479
+      },
+      "session_after_app_action_seconds": {
+        "median": 0.8182559013366699,
+        "min": 0.7693150043487549,
+        "max": 0.8422768115997314
+      }
+    }
+  ]
+}

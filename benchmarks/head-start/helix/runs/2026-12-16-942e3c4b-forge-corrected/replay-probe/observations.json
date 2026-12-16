@@ -1,0 +1,36 @@
+[
+  {
+    "label": "seed",
+    "command": [
+      "/workspace/amp/repo/target/release/struo",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_helix_term_bin_hx"
+    ],
+    "version": "helix 25.07.1 (1a3fdfda)\n",
+    "source_sha256": "953047f4b846e3fcc3b96b6471fc2b72ff500ece3f2343755177d5a2841ad8d9",
+    "loading_source_sha256": null,
+    "producer_source_count": 0
+  },
+  {
+    "label": "edit",
+    "command": [
+      "/workspace/amp/repo/target/release/struo",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_helix_term_bin_hx"
+    ],
+    "version": "helix-probe 25.07.1 (1a3fdfda)\n",
+    "source_sha256": "bcd4c9f85e62d7b28b9e06931c2456328a5d854cacf91ff62322cdd5076c5e9d",
+    "loading_source_sha256": null,
+    "producer_source_count": 0
+  }
+]

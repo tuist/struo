@@ -1,0 +1,1 @@
+{"target":"cargo_mixed_bin_mixed","kind":"rust_binary","capability":"build","status":"completed","action_digest":"730ae9fa8dfb1590db78d2b8c9b60db6e5f7aa439fb0ff3dbf1c2c0f23c4ff2f","cache":"miss","output_groups":["binary"],"required_outputs":[],"outputs":[".struo/out/cargo_mixed_bin_mixed/mixed"]}

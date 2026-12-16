@@ -1,0 +1,83 @@
+time:   0.000; rss:   36MB ->   38MB (   +2MB)	parse_crate
+time:   0.067; rss:   42MB ->  180MB ( +139MB)	expand_crate
+time:   0.067; rss:   42MB ->  180MB ( +139MB)	macro_expand_crate
+time:   0.001; rss:  180MB ->  181MB (   +0MB)	finalize_imports
+time:   0.000; rss:  181MB ->  181MB (   +0MB)	lint_reexports
+time:   0.023; rss:  181MB ->  206MB (  +25MB)	late_resolve_crate
+time:   0.028; rss:  180MB ->  206MB (  +25MB)	resolve_crate
+{"$message_type":"artifact","artifact":"/tmp/forge-overhead/cold-library/forge-stateless/cfg-eeffd1e85f3e95eb/libhelix_term-CARGO_HELIX_TERM.rlib.d","emit":"dep-info"}
+time:   0.001; rss:  206MB ->  207MB (   +1MB)	write_dep_info
+time:   0.000; rss:  222MB ->  223MB (   +0MB)	check_externally_implementable_items
+time:   0.000; rss:  222MB ->  223MB (   +0MB)	unused_lib_feature_checking
+time:   0.010; rss:  222MB ->  223MB (   +1MB)	misc_checking_1
+time:   0.125; rss:  223MB ->  324MB ( +101MB)	coherence_checking
+time:   0.482; rss:  223MB ->  387MB ( +164MB)	type_check_crate
+time:   0.647; rss:  387MB ->  485MB (  +98MB)	MIR_borrow_checking
+time:   0.017; rss:  486MB ->  487MB (   +1MB)	module_lints
+time:   0.017; rss:  486MB ->  487MB (   +1MB)	lint_checking
+time:   0.016; rss:  487MB ->  487MB (   +0MB)	privacy_checking_modules
+time:   0.041; rss:  485MB ->  487MB (   +1MB)	misc_checking_3
+time:   0.000; rss:  495MB ->  495MB (   +0MB)	monomorphization_collector_root_collections
+time:   1.353; rss:  495MB ->  805MB ( +310MB)	monomorphization_collector_graph_walk
+time:   0.294; rss:  810MB ->  863MB (  +52MB)	partition_and_assert_distinct_symbols
+time:   1.750; rss:  487MB ->  849MB ( +363MB)	generate_crate_metadata
+{"$message_type":"artifact","artifact":"/tmp/forge-overhead/cold-library/forge-stateless/cfg-eeffd1e85f3e95eb/metadata/libhelix_term-CARGO_HELIX_TERM.rmeta","emit":"metadata"}
+[forge] cgu helix_term.9bd81f65454f1993-cgu.00: MIR->IR 65.348377ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.15: MIR->IR 55.551901ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.01: MIR->IR 52.630995ms
+[forge] phases (ms): optimize 6.0, prepare 0.8, codegen 73.6, object 34.3, free 0.1
+[forge] cgu helix_term.9bd81f65454f1993-cgu.00: 7328 fns, 9354528 bytes, backend 116.710944ms
+[forge] phases (ms): optimize 2.8, prepare 0.9, codegen 69.2, object 22.8, free 0.0
+[forge] cgu helix_term.9bd81f65454f1993-cgu.15: 4439 fns, 5543904 bytes, backend 96.571694ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.14: MIR->IR 64.782802ms
+[forge] phases (ms): optimize 12.4, prepare 0.9, codegen 67.3, object 12.7, free 0.1
+[forge] cgu helix_term.9bd81f65454f1993-cgu.01: 3968 fns, 4291160 bytes, backend 94.085486ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.02: MIR->IR 56.059926ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.13: MIR->IR 54.08525ms
+[forge] phases (ms): optimize 3.8, prepare 0.8, codegen 124.9, object 14.6, free 0.0
+[forge] cgu helix_term.9bd81f65454f1993-cgu.14: 2866 fns, 4048992 bytes, backend 144.994198ms
+[forge] phases (ms): optimize 7.4, prepare 0.7, codegen 104.5, object 22.2, free 0.0
+[forge] cgu helix_term.9bd81f65454f1993-cgu.02: 3172 fns, 4147232 bytes, backend 137.309979ms
+[forge] phases (ms): optimize 3.2, prepare 0.6, codegen 72.4, object 31.8, free 0.0
+[forge] cgu helix_term.9bd81f65454f1993-cgu.13: 4835 fns, 6530808 bytes, backend 109.979867ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.03: MIR->IR 432.363738ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.12: MIR->IR 71.160244ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.04: MIR->IR 98.750083ms
+[forge] phases (ms): optimize 3.0, prepare 0.5, codegen 66.7, object 69.7, free 0.1
+[forge] cgu helix_term.9bd81f65454f1993-cgu.12: 6577 fns, 8966544 bytes, backend 143.153695ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.11: MIR->IR 82.187876ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.05: MIR->IR 56.728635ms
+[forge] phases (ms): optimize 5.1, prepare 1.1, codegen 104.5, object 111.3, free 0.1
+[forge] cgu helix_term.9bd81f65454f1993-cgu.04: 10745 fns, 11907624 bytes, backend 227.75885ms
+[forge] phases (ms): optimize 6.6, prepare 1.1, codegen 120.8, object 28.2, free 0.1
+[forge] cgu helix_term.9bd81f65454f1993-cgu.11: 4211 fns, 4904704 bytes, backend 157.695501ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.10: MIR->IR 126.78437ms
+[forge] phases (ms): optimize 11.9, prepare 1.8, codegen 136.3, object 17.4, free 0.1
+[forge] cgu helix_term.9bd81f65454f1993-cgu.05: 3071 fns, 4285872 bytes, backend 168.248059ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.06: MIR->IR 73.473947ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.09: MIR->IR 65.03656ms
+[forge] phases (ms): optimize 4.7, prepare 1.5, codegen 125.2, object 23.6, free 0.1
+[forge] cgu helix_term.9bd81f65454f1993-cgu.10: 2823 fns, 4687656 bytes, backend 156.076735ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.07: MIR->IR 61.883888ms
+[forge] phases (ms): optimize 6.4, prepare 1.7, codegen 99.8, object 27.9, free 0.0
+[forge] cgu helix_term.9bd81f65454f1993-cgu.06: 5130 fns, 6097536 bytes, backend 140.426092ms
+[forge] phases (ms): optimize 5.5, prepare 1.1, codegen 92.6, object 33.9, free 0.1
+[forge] cgu helix_term.9bd81f65454f1993-cgu.09: 6003 fns, 7285176 bytes, backend 142.935073ms
+[forge] cgu helix_term.9bd81f65454f1993-cgu.08: MIR->IR 90.641465ms
+time:   1.508; rss:  849MB -> 1193MB ( +344MB)	codegen_to_LLVM_IR
+time:   1.510; rss:  849MB -> 1193MB ( +344MB)	codegen_crate
+[forge] phases (ms): optimize 7.5, prepare 2.1, codegen 78.0, object 25.5, free 0.1
+[forge] cgu helix_term.9bd81f65454f1993-cgu.07: 5099 fns, 6050264 bytes, backend 114.711611ms
+[forge] phases (ms): optimize 3.9, prepare 0.8, codegen 933.0, object 48.8, free 0.1
+[forge] cgu helix_term.9bd81f65454f1993-cgu.03: 3613 fns, 7667584 bytes, backend 991.774802ms
+[forge] phases (ms): optimize 8.2, prepare 2.2, codegen 196.7, object 57.2, free 0.1
+[forge] cgu helix_term.9bd81f65454f1993-cgu.08: 4574 fns, 7101104 bytes, backend 266.02899ms
+time:   1.713; rss:  875MB ->  734MB ( -141MB)	LLVM_passes
+time:   0.000; rss:  731MB ->  730MB (   -1MB)	join_worker_thread
+time:   0.197; rss:  810MB ->  720MB (  -90MB)	finish_ongoing_codegen
+time:   0.046; rss:  719MB ->  647MB (  -72MB)	link_rlib
+{"$message_type":"artifact","artifact":"/tmp/forge-overhead/cold-library/forge-stateless/cfg-eeffd1e85f3e95eb/libhelix_term-CARGO_HELIX_TERM.rlib","emit":"link"}
+time:   0.050; rss:  719MB ->  647MB (  -72MB)	link_binary
+time:   0.050; rss:  719MB ->  642MB (  -77MB)	link_crate
+time:   0.050; rss:  720MB ->  642MB (  -78MB)	link
+time:   4.937; rss:   26MB ->  108MB (  +82MB)	total

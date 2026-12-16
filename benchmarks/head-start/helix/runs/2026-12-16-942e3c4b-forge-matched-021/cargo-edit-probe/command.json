@@ -1,0 +1,13 @@
+[
+  "/home/user/.rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu/bin/cargo",
+  "build",
+  "--locked",
+  "--offline",
+  "-j8",
+  "-p",
+  "helix-term",
+  "--bin",
+  "hx",
+  "--release",
+  "-vv"
+]

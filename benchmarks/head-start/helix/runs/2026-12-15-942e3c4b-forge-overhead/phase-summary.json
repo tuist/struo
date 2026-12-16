@@ -1,0 +1,662 @@
+[
+  {
+    "variant": "llvm-managed",
+    "scenario": "cold",
+    "n": 3,
+    "wall": {
+      "median": 27.848775647000366,
+      "min": 27.73654876100045,
+      "max": 43.36871743100164
+    },
+    "root_command": {
+      "median": 0.773,
+      "min": 0.732,
+      "max": 0.787
+    },
+    "outside_root_command": {
+      "median": 27.061775647000367,
+      "min": 27.00454876100045,
+      "max": 42.59571743100164
+    },
+    "before_root_command": {
+      "median": 26.61747211265564,
+      "min": 26.586356037139893,
+      "max": 42.04740786743164
+    },
+    "after_root_command": {
+      "median": 0.4177870750427246,
+      "min": 0.39760708808898926,
+      "max": 0.5276200771331787
+    },
+    "root_state_prepare": {
+      "median": 0.001,
+      "min": 0.0,
+      "max": 0.001
+    },
+    "root_post_command_until_action_done": {
+      "median": 0.1074070930480957,
+      "min": 0.10714006423950195,
+      "max": 0.13382816314697266
+    },
+    "command_count": {
+      "median": 333,
+      "min": 333,
+      "max": 333
+    },
+    "state_count": {
+      "median": 16,
+      "min": 16,
+      "max": 16
+    },
+    "host_steal_fraction": {
+      "median": 0.028114846495590477,
+      "min": 0.009982841990329122,
+      "max": 0.13964810268928537
+    }
+  },
+  {
+    "variant": "llvm-managed",
+    "scenario": "leaf-first",
+    "n": 3,
+    "wall": {
+      "median": 4.24403573300151,
+      "min": 4.143429666000884,
+      "max": 4.416532558001563
+    },
+    "root_command": {
+      "median": 0.804,
+      "min": 0.803,
+      "max": 0.859
+    },
+    "outside_root_command": {
+      "median": 3.44003573300151,
+      "min": 3.340429666000884,
+      "max": 3.5575325580015633
+    },
+    "before_root_command": {
+      "median": 2.386141916275024,
+      "min": 2.346324893951416,
+      "max": 2.4492199096679688
+    },
+    "after_root_command": {
+      "median": 1.037559986114502,
+      "min": 0.9785139560699463,
+      "max": 1.0899951457977295
+    },
+    "root_state_prepare": {
+      "median": 0.001,
+      "min": 0.0,
+      "max": 0.001
+    },
+    "root_post_command_until_action_done": {
+      "median": 0.14423203468322754,
+      "min": 0.13242506980895996,
+      "max": 0.15326213836669922
+    },
+    "command_count": {
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "state_count": {
+      "median": 1,
+      "min": 1,
+      "max": 1
+    },
+    "host_steal_fraction": {
+      "median": 0.04013888888888889,
+      "min": 0.038786084381939305,
+      "max": 0.04439319688671087
+    }
+  },
+  {
+    "variant": "llvm-managed",
+    "scenario": "leaf-second",
+    "n": 3,
+    "wall": {
+      "median": 4.131589423999685,
+      "min": 4.095297066998683,
+      "max": 4.379109662999326
+    },
+    "root_command": {
+      "median": 0.777,
+      "min": 0.764,
+      "max": 0.811
+    },
+    "outside_root_command": {
+      "median": 3.367589423999685,
+      "min": 3.3182970669986824,
+      "max": 3.5681096629993263
+    },
+    "before_root_command": {
+      "median": 2.3727480754852293,
+      "min": 2.328062961578369,
+      "max": 2.405744899749756
+    },
+    "after_root_command": {
+      "median": 0.9769959449768066,
+      "min": 0.9723119735717773,
+      "max": 1.1434221267700195
+    },
+    "root_state_prepare": {
+      "median": 0.001,
+      "min": 0.0,
+      "max": 0.001
+    },
+    "root_post_command_until_action_done": {
+      "median": 0.13361287117004395,
+      "min": 0.12599515914916992,
+      "max": 0.13828206062316895
+    },
+    "command_count": {
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "state_count": {
+      "median": 1,
+      "min": 1,
+      "max": 1
+    },
+    "host_steal_fraction": {
+      "median": 0.03685945459994006,
+      "min": 0.03479236812570146,
+      "max": 0.04130885401243707
+    }
+  },
+  {
+    "variant": "llvm-stateless",
+    "scenario": "cold",
+    "n": 3,
+    "wall": {
+      "median": 26.997016134999285,
+      "min": 22.353069766999397,
+      "max": 30.49886075700124
+    },
+    "root_command": {
+      "median": 0.58,
+      "min": 0.514,
+      "max": 0.626
+    },
+    "outside_root_command": {
+      "median": 26.371016134999284,
+      "min": 21.839069766999398,
+      "max": 29.91886075700124
+    },
+    "before_root_command": {
+      "median": 25.934410022735594,
+      "min": 21.432025848388673,
+      "max": 29.503177089691164
+    },
+    "after_root_command": {
+      "median": 0.39479494094848633,
+      "min": 0.38858699798583984,
+      "max": 0.4095439910888672
+    },
+    "root_state_prepare": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "root_post_command_until_action_done": {
+      "median": 0.1076200008392334,
+      "min": 0.10203313827514648,
+      "max": 0.10798311233520508
+    },
+    "command_count": {
+      "median": 333,
+      "min": 333,
+      "max": 333
+    },
+    "state_count": {
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "median": 0.020277505638969264,
+      "min": 0.001871560658118942,
+      "max": 0.03391836325343496
+    }
+  },
+  {
+    "variant": "llvm-stateless",
+    "scenario": "leaf-first",
+    "n": 3,
+    "wall": {
+      "median": 4.416694150999319,
+      "min": 4.174007188999894,
+      "max": 4.54342064299999
+    },
+    "root_command": {
+      "median": 0.829,
+      "min": 0.631,
+      "max": 0.893
+    },
+    "outside_root_command": {
+      "median": 3.543007188999894,
+      "min": 3.5236941509993196,
+      "max": 3.7144206429999906
+    },
+    "before_root_command": {
+      "median": 2.6698199577331545,
+      "min": 2.4349639835357664,
+      "max": 2.676654096603394
+    },
+    "after_root_command": {
+      "median": 1.020150899887085,
+      "min": 0.833838939666748,
+      "max": 1.0877788066864014
+    },
+    "root_state_prepare": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "root_post_command_until_action_done": {
+      "median": 0.1332840919494629,
+      "min": 0.12160396575927734,
+      "max": 0.14369702339172363
+    },
+    "command_count": {
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "state_count": {
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "median": 0.0864,
+      "min": 0.006584854833882071,
+      "max": 0.09619565217391304
+    }
+  },
+  {
+    "variant": "llvm-stateless",
+    "scenario": "leaf-second",
+    "n": 3,
+    "wall": {
+      "median": 4.412767743000586,
+      "min": 4.40289706799922,
+      "max": 4.565208215000894
+    },
+    "root_command": {
+      "median": 0.811,
+      "min": 0.785,
+      "max": 0.815
+    },
+    "outside_root_command": {
+      "median": 3.597767743000586,
+      "min": 3.59189706799922,
+      "max": 3.7802082150008935
+    },
+    "before_root_command": {
+      "median": 2.6775330200195313,
+      "min": 2.633523998260498,
+      "max": 2.8004229927062987
+    },
+    "after_root_command": {
+      "median": 0.9490480422973633,
+      "min": 0.8990769386291504,
+      "max": 0.9634649753570557
+    },
+    "root_state_prepare": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "root_post_command_until_action_done": {
+      "median": 0.1297619342803955,
+      "min": 0.12118816375732422,
+      "max": 0.13079214096069336
+    },
+    "command_count": {
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "state_count": {
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "median": 0.08951336531871144,
+      "min": 0.011265283692814947,
+      "max": 0.09059899031245736
+    }
+  },
+  {
+    "variant": "forge-stateless",
+    "scenario": "cold",
+    "n": 3,
+    "wall": {
+      "median": 24.640998619999664,
+      "min": 24.544559332998688,
+      "max": 25.558994558999984
+    },
+    "root_command": {
+      "median": 0.558,
+      "min": 0.552,
+      "max": 0.576
+    },
+    "outside_root_command": {
+      "median": 24.082998619999664,
+      "min": 23.992559332998688,
+      "max": 24.982994558999984
+    },
+    "before_root_command": {
+      "median": 23.69016107749939,
+      "min": 23.565271900177002,
+      "max": 24.565844034194946
+    },
+    "after_root_command": {
+      "median": 0.39057302474975586,
+      "min": 0.3673689365386963,
+      "max": 0.4022331237792969
+    },
+    "root_state_prepare": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "root_post_command_until_action_done": {
+      "median": 0.08733296394348145,
+      "min": 0.08684086799621582,
+      "max": 0.09169793128967285
+    },
+    "command_count": {
+      "median": 388,
+      "min": 388,
+      "max": 388
+    },
+    "state_count": {
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "median": 0.008816787162757892,
+      "min": 0.004008016032064128,
+      "max": 0.022802085585910282
+    }
+  },
+  {
+    "variant": "forge-stateless",
+    "scenario": "leaf-first",
+    "n": 3,
+    "wall": {
+      "median": 4.641526143999727,
+      "min": 4.216571488999762,
+      "max": 4.896617750000587
+    },
+    "root_command": {
+      "median": 0.852,
+      "min": 0.624,
+      "max": 0.967
+    },
+    "outside_root_command": {
+      "median": 3.7895261439997268,
+      "min": 3.5925714889997615,
+      "max": 3.929617750000587
+    },
+    "before_root_command": {
+      "median": 2.744415996551514,
+      "min": 2.51604111289978,
+      "max": 2.8599011974334716
+    },
+    "after_root_command": {
+      "median": 1.0476880073547363,
+      "min": 1.0289878845214844,
+      "max": 1.0575530529022217
+    },
+    "root_state_prepare": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "root_post_command_until_action_done": {
+      "median": 0.10930705070495605,
+      "min": 0.10263800621032715,
+      "max": 0.12242889404296875
+    },
+    "command_count": {
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "state_count": {
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "median": 0.10149215333161822,
+      "min": 0.004466944609886838,
+      "max": 0.11294832826747721
+    }
+  },
+  {
+    "variant": "forge-stateless",
+    "scenario": "leaf-second",
+    "n": 3,
+    "wall": {
+      "median": 4.650287701999332,
+      "min": 4.124486728000193,
+      "max": 4.958372885001154
+    },
+    "root_command": {
+      "median": 0.864,
+      "min": 0.615,
+      "max": 1.078
+    },
+    "outside_root_command": {
+      "median": 3.786287701999332,
+      "min": 3.5094867280001925,
+      "max": 3.8803728850011536
+    },
+    "before_root_command": {
+      "median": 2.6590610370635988,
+      "min": 2.472040901184082,
+      "max": 2.822609970092773
+    },
+    "after_root_command": {
+      "median": 1.0388588905334473,
+      "min": 1.0203990936279297,
+      "max": 1.1096000671386719
+    },
+    "root_state_prepare": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "root_post_command_until_action_done": {
+      "median": 0.11449694633483887,
+      "min": 0.0965111255645752,
+      "max": 0.13503599166870117
+    },
+    "command_count": {
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "state_count": {
+      "median": 0,
+      "min": 0,
+      "max": 0
+    },
+    "host_steal_fraction": {
+      "median": 0.10636386964331537,
+      "min": 0.0025918585150175332,
+      "max": 0.12556642022418316
+    }
+  },
+  {
+    "variant": "forge-managed",
+    "scenario": "cold",
+    "n": 3,
+    "wall": {
+      "median": 28.596087574000194,
+      "min": 27.232254461001503,
+      "max": 29.814613089998602
+    },
+    "root_command": {
+      "median": 0.695,
+      "min": 0.679,
+      "max": 0.818
+    },
+    "outside_root_command": {
+      "median": 27.917087574000195,
+      "min": 26.537254461001503,
+      "max": 28.9966130899986
+    },
+    "before_root_command": {
+      "median": 27.500338932037355,
+      "min": 26.117134981155395,
+      "max": 28.531936962127684
+    },
+    "after_root_command": {
+      "median": 0.39954495429992676,
+      "min": 0.39449501037597656,
+      "max": 0.4396219253540039
+    },
+    "root_state_prepare": {
+      "median": 0.0,
+      "min": 0.0,
+      "max": 0.0
+    },
+    "root_post_command_until_action_done": {
+      "median": 0.09406495094299316,
+      "min": 0.09235095977783203,
+      "max": 0.09557485580444336
+    },
+    "command_count": {
+      "median": 388,
+      "min": 388,
+      "max": 388
+    },
+    "state_count": {
+      "median": 16,
+      "min": 16,
+      "max": 16
+    },
+    "host_steal_fraction": {
+      "median": 0.023919308357348703,
+      "min": 0.020333468889792598,
+      "max": 0.0268983268983269
+    }
+  },
+  {
+    "variant": "forge-managed",
+    "scenario": "leaf-first",
+    "n": 3,
+    "wall": {
+      "median": 4.450737006000054,
+      "min": 4.3279732020000665,
+      "max": 4.564307478998671
+    },
+    "root_command": {
+      "median": 0.803,
+      "min": 0.778,
+      "max": 1.062
+    },
+    "outside_root_command": {
+      "median": 3.5499732020000665,
+      "min": 3.502307478998671,
+      "max": 3.647737006000054
+    },
+    "before_root_command": {
+      "median": 2.4714709491729736,
+      "min": 2.351736042022705,
+      "max": 2.6556010608673093
+    },
+    "after_root_command": {
+      "median": 1.062258005142212,
+      "min": 0.8265769481658936,
+      "max": 1.2746140956878662
+    },
+    "root_state_prepare": {
+      "median": 0.001,
+      "min": 0.001,
+      "max": 0.001
+    },
+    "root_post_command_until_action_done": {
+      "median": 0.11114287376403809,
+      "min": 0.10440587997436523,
+      "max": 0.12319803237915039
+    },
+    "command_count": {
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "state_count": {
+      "median": 1,
+      "min": 1,
+      "max": 1
+    },
+    "host_steal_fraction": {
+      "median": 0.04669205811821131,
+      "min": 0.0074396406513194836,
+      "max": 0.05474890102570934
+    }
+  },
+  {
+    "variant": "forge-managed",
+    "scenario": "leaf-second",
+    "n": 3,
+    "wall": {
+      "median": 4.3539186470006825,
+      "min": 4.288412152998717,
+      "max": 4.416643847000159
+    },
+    "root_command": {
+      "median": 0.687,
+      "min": 0.597,
+      "max": 0.795
+    },
+    "outside_root_command": {
+      "median": 3.6014121529987166,
+      "min": 3.5589186470006826,
+      "max": 3.8196438470001595
+    },
+    "before_root_command": {
+      "median": 2.482113914489746,
+      "min": 2.4711609249114987,
+      "max": 2.6671351222991944
+    },
+    "after_root_command": {
+      "median": 1.113304853439331,
+      "min": 1.0600910186767578,
+      "max": 1.1344430446624756
+    },
+    "root_state_prepare": {
+      "median": 0.001,
+      "min": 0.0,
+      "max": 0.001
+    },
+    "root_post_command_until_action_done": {
+      "median": 0.1070859432220459,
+      "min": 0.09855198860168457,
+      "max": 0.11720395088195801
+    },
+    "command_count": {
+      "median": 3,
+      "min": 3,
+      "max": 3
+    },
+    "state_count": {
+      "median": 1,
+      "min": 1,
+      "max": 1
+    },
+    "host_steal_fraction": {
+      "median": 0.01232956193791703,
+      "min": 0.006375743836780958,
+      "max": 0.03924602616401744
+    }
+  }
+]

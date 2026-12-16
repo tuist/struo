@@ -1,0 +1,46 @@
+[
+  {
+    "scenario": "cold",
+    "n": 3,
+    "within_round_forge_over_llvm": [
+      0.6279239063116686,
+      1.0749215177023055,
+      1.0268346420852552
+    ],
+    "median_paired_ratio": 1.0268346420852552,
+    "ratio_of_medians": 1.0268346420852552
+  },
+  {
+    "scenario": "no-op",
+    "n": 3,
+    "within_round_forge_over_llvm": [
+      1.0083950565664848,
+      1.1640520100170793,
+      0.976594667713895
+    ],
+    "median_paired_ratio": 1.0083950565664848,
+    "ratio_of_medians": 1.016913573370992
+  },
+  {
+    "scenario": "leaf-first",
+    "n": 3,
+    "within_round_forge_over_llvm": [
+      0.9799482161993687,
+      1.10157715876085,
+      1.0487039426626972
+    ],
+    "median_paired_ratio": 1.0487039426626972,
+    "ratio_of_medians": 1.0487039426626972
+  },
+  {
+    "scenario": "leaf-second",
+    "n": 3,
+    "within_round_forge_over_llvm": [
+      0.9942474571460287,
+      1.0471553303315215,
+      1.0689938892148
+    ],
+    "median_paired_ratio": 1.0471553303315215,
+    "ratio_of_medians": 1.0538120321708457
+  }
+]

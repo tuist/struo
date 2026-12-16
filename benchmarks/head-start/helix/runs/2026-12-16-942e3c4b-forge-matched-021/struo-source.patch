@@ -1,0 +1,145 @@
+diff --git a/crates/struo-frontend/prelude/index.star b/crates/struo-frontend/prelude/index.star
+index f242be28..4ee57d04 100644
+--- a/crates/struo-frontend/prelude/index.star
++++ b/crates/struo-frontend/prelude/index.star
+@@ -44,6 +44,7 @@ PRELUDE_SOURCES = [
+     "cargo_graph.star",
+     "cargo_locked_sources.star",
+     "cargo_publish.star",
++    "rust_codegen.star",
+     "rust.star",
+     "swift_package_traits.star",
+     "xcode_setting_types.star",
+@@ -188,7 +189,7 @@ PRELUDE_DEPENDENCIES = {
+     "zig_update.star": ["zig_manifest.star"],
+     "elixir.star": ["test_coverage.star", "elixir_coverage.star", "elixir_resolution.star", "elixir_publication.star", "elixir_sources.star", "elixir_git.star", "elixir_acquisition.star"],
+     "cmake.star": ["test_coverage.star", "llvm_coverage.star", "cmake_coverage.star"],
+-    "rust.star": ["test_coverage.star", "llvm_coverage.star", "rust_coverage.star", "cargo_lock.star", "cargo_versions.star", "cargo_lock_write.star", "cargo_lock_policy.star", "cargo_manifest.star", "cargo_solver.star", "cargo_features.star", "cargo_platform.star", "cargo_contexts.star", "cargo_registry.star", "cargo_layout.star", "cargo_local.star", "cargo_git.star", "cargo_directory.star", "cargo_graph.star", "cargo_locked_sources.star", "cargo_publish.star"],
++    "rust.star": ["test_coverage.star", "llvm_coverage.star", "rust_coverage.star", "rust_codegen.star", "cargo_lock.star", "cargo_versions.star", "cargo_lock_write.star", "cargo_lock_policy.star", "cargo_manifest.star", "cargo_solver.star", "cargo_features.star", "cargo_platform.star", "cargo_contexts.star", "cargo_registry.star", "cargo_layout.star", "cargo_local.star", "cargo_git.star", "cargo_directory.star", "cargo_graph.star", "cargo_locked_sources.star", "cargo_publish.star"],
+     "cargo_graph.star": ["rust.star"],
+     "cargo_locked_sources.star": ["rust.star"],
+     "cargo_publish.star": ["rust.star"],
+diff --git a/crates/struo-frontend/prelude/rust.star b/crates/struo-frontend/prelude/rust.star
+index ae14831d..0377ef23 100644
+--- a/crates/struo-frontend/prelude/rust.star
++++ b/crates/struo-frontend/prelude/rust.star
+@@ -2066,6 +2066,8 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
+         return None
+     if _rust_attr(ctx, "coverage", False) or not _rust_attr(ctx, "_cargo_local_state_supported", True):
+         return None
++    if _rust_codegen_backend(ctx) not in ("llvm", "forge") and not _rust_attr(ctx, "_cargo_host_tool", False):
++        return None
+     if "release" in _configuration_tokens(ctx, []):
+         return None
+     # Cargo keeps incremental state for a development profile at any
+@@ -2197,6 +2199,9 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
+     rustc_args.extend(feature_flags)
+     rustc_args.extend(_cargo_implicit_strip_flags(ctx, deps))
+     rustc_args.extend(_rust_codegen_flags(ctx))
++    backend_args, backend_identity = _rust_codegen_configuration(ctx, rustc, crate_type, test, compile_env)
++    rustc_args.extend(backend_args)
++    identity += backend_identity
+     rustc_args.extend(_rust_cap_lints(ctx))
+     rustc_args.extend(_rust_builtin_extern_args(crate_type))
+     rustc_args.extend(dep_args)
+@@ -3232,6 +3237,8 @@ def _cargo_resolved_metadata(ctx, default_vendor_dir = "third_party/rust/vendor"
+ # identities, so a build script that mixes a workspace member with a host twin
+ # of a shared dependency stops type-checking.
+ def _cargo_requires_host_variants(ctx, target, host_triple):
++    if _rust_codegen_backend(ctx) != "llvm" or any([value != "llvm" for value in _rust_attr(ctx, "codegen_backend_overrides", {}).values()]):
++        return True
+     if target and target != host_triple:
+         return True
+     if target and _cargo_config_rustflags(ctx)["target"]:
+@@ -3513,9 +3520,12 @@ def _cargo_shared_attrs(ctx):
+         "build_script_jobs": _rust_attr(ctx, "build_script_jobs", 4),
+         "cargo_config_env": _cargo_config_env(ctx),
+         "rustflags": _cargo_config_rustflags(ctx),
++        "codegen_backend": _rust_codegen_backend(ctx),
++        "codegen_backend_overrides": {name: _rust_codegen_backend_path(ctx, backend) for name, backend in _rust_attr(ctx, "codegen_backend_overrides", {}).items()},
+     }
+ 
+ def _cargo_apply_shared_attrs(attrs, shared):
++    _cargo_codegen_attrs(attrs, shared)
+     if shared["build_script_tools"] and attrs.get("build_script"):
+         attrs["build_script_tools"] = shared["build_script_tools"]
+     if attrs.get("build_script"):
+@@ -5144,6 +5154,7 @@ _RUST_COMMON_ATTRS = [
+     attr("rustc_env", "map<string, string>", default = "{}", docs = "Bazel-compatible rustc environment variables.", configurable = False),
+     attr("rustc_env_files", "list<string>", default = "[]", docs = "Package-relative files containing `NAME=value` entries merged into the rustc environment before `env` and `rustc_env`.", configurable = False),
+     attr("rustc_flags", "list<string>", default = "[]", docs = "Additional rustc flags appended after Struo-managed flags.", configurable = False),
++    _RUST_CODEGEN_ATTR,
+     attr("coverage", "bool", default = "false", docs = "Compile this crate with LLVM source coverage and retain unused instrumented functions.", configurable = False),
+     attr("cap_lints", "string", docs = "Optional rustc lint cap passed as `--cap-lints`; generated Cargo dependencies use `allow` to match Cargo dependency builds.", configurable = False),
+     attr("linker", "string", docs = "Optional linker path passed as `-C linker=...`. Defaults to `cc` for host Unix binary-like targets and to the Android Native Development Kit clang wrapper for Android targets when ANDROID_NDK_HOME or android_ndk is set.", configurable = False),
+@@ -5295,6 +5306,8 @@ def _cargo_split_build_scripts(targets, linked = None):
+ cargo_workspace = target_kind(
+     docs = "Cargo project seed. Its graph-owned resolver reads manifests and native locks and emits first-party libraries, binaries, tests, procedural macros, build scripts, and external packages as ordinary Struo targets.",
+     attrs = [
++        _RUST_CODEGEN_ATTR,
++        _CARGO_CODEGEN_OVERRIDES_ATTR,
+         attr("manifest", "string", default = "Cargo.toml", docs = "Package-relative Cargo manifest path read by dependency resolution.", configurable = False),
+         attr("lockfile", "string", default = "Cargo.lock", docs = "Package-relative Cargo lockfile path read as a declared resolver input.", configurable = False),
+         attr("resolver_inputs", "list<string>", default = "[]", docs = "Package-relative text globs supplied to dependency resolution. Defaults to srcs when empty.", configurable = False),
+@@ -5363,6 +5376,8 @@ cargo = native_project(
+ cargo_dependencies = target_kind(
+     docs = "Cargo dependency graph consumed by Rust targets. Local path dependencies resolve in Starlark; external packages require an explicitly bound metadata_file snapshot. Native Cargo selection is never invoked.",
+     attrs = [
++        _RUST_CODEGEN_ATTR,
++        _CARGO_CODEGEN_OVERRIDES_ATTR,
+         attr("manifest", "string", default = "Cargo.toml", docs = "Package-relative Cargo manifest path read by dependency resolution.", configurable = False),
+         attr("lockfile", "string", default = "Cargo.lock", docs = "Package-relative Cargo lockfile path read as a declared resolver input.", configurable = False),
+         attr("resolver_inputs", "list<string>", default = "[]", docs = "Package-relative text globs supplied to the resolver. Defaults to srcs when empty or omitted; set this when build sources include binary or large files.", configurable = False),
+diff --git a/crates/struo-frontend/tests/prelude/rust_local_state.rs b/crates/struo-frontend/tests/prelude/rust_local_state.rs
+index f8124b3b..d645048d 100644
+--- a/crates/struo-frontend/tests/prelude/rust_local_state.rs
++++ b/crates/struo-frontend/tests/prelude/rust_local_state.rs
+@@ -14,6 +14,8 @@ def host_os():
+     return {os:?}
+ def _rustc_toolchain(target):
+     return ("/toolchain/bin/rustc", "rustc verbose identity", "x86_64-unknown-linux-gnu")
++def _rust_forge_plugin(ctx, rustc):
++    return {plugin:?}
+ def host_file_sha256(path):
+     return {compiler:?}
+ def host_tree_sha256(path):
+@@ -46,6 +48,7 @@ result = "ok"
+         } else {
+             "compiler-v1"
+         },
++        plugin = root.join("forge.so"),
+         crate_type = if variant == "bin" {
+             "bin"
+         } else if variant == "proc-macro" {
+@@ -198,6 +201,31 @@ fn rust_local_state_covers_optimized_development_profiles() {
+     }
+ }
+ 
++#[test]
++fn rust_local_state_supports_forge_without_reusing_llvm_configuration() {
++    let workspace = TempDir::new().unwrap();
++    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
++    std::fs::write(workspace.path().join("forge.so"), "test backend").unwrap();
++    let attrs = serde_json::json!({"crate_root": "lib.rs", "codegen_backend": "forge"});
++    let disabled = compile(workspace.path(), false, attrs.clone(), "rlib").unwrap();
++    assert!(disabled.local_state.is_none());
++    let managed = compile(workspace.path(), true, attrs, "rlib").unwrap();
++    let state = managed.local_state.as_ref().unwrap();
++    assert!(managed
++        .argv
++        .iter()
++        .any(|arg| arg == &format!("incremental={}", state.path)));
++
++    let llvm = compile(
++        workspace.path(),
++        true,
++        serde_json::json!({"crate_root": "lib.rs"}),
++        "rlib",
++    )
++    .unwrap();
++    assert_ne!(state.compatibility, llvm.local_state.unwrap().compatibility);
++}
++
+ #[test]
+ fn rust_local_state_excludes_unsupported_variants() {
+     let workspace = TempDir::new().unwrap();

@@ -1,0 +1,154 @@
+[
+  {
+    "backend": "llvm",
+    "case": "initial",
+    "command": [
+      "/workspace/amp/repo/target/release/struo",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed"
+    ],
+    "exit": 0,
+    "expected": "sum=42:build=2\n",
+    "actual": "sum=42:build=2\n",
+    "expected_failure": false,
+    "passed": true
+  },
+  {
+    "backend": "llvm",
+    "case": "dependency-edit",
+    "command": [
+      "/workspace/amp/repo/target/release/struo",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed"
+    ],
+    "exit": 0,
+    "expected": "sum=63:build=3\n",
+    "actual": "sum=63:build=3\n",
+    "expected_failure": false,
+    "passed": true
+  },
+  {
+    "backend": "llvm",
+    "case": "dependency-revert",
+    "command": [
+      "/workspace/amp/repo/target/release/struo",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed"
+    ],
+    "exit": 0,
+    "expected": "sum=42:build=2\n",
+    "actual": "sum=42:build=2\n",
+    "expected_failure": false,
+    "passed": true
+  },
+  {
+    "backend": "llvm",
+    "case": "build-script-edit",
+    "command": [
+      "/workspace/amp/repo/target/release/struo",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed"
+    ],
+    "exit": 0,
+    "expected": "sum=42:build=7\n",
+    "actual": "sum=42:build=7\n",
+    "expected_failure": false,
+    "passed": true
+  },
+  {
+    "backend": "llvm",
+    "case": "compiler-option",
+    "command": [
+      "/workspace/amp/repo/target/release/struo",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed"
+    ],
+    "exit": 0,
+    "expected": "sum=53:build=7\n",
+    "actual": "sum=53:build=7\n",
+    "expected_failure": false,
+    "passed": true
+  },
+  {
+    "backend": "llvm",
+    "case": "removed-source",
+    "command": [
+      "/workspace/amp/repo/target/release/struo",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed"
+    ],
+    "exit": 0,
+    "expected": "sum=60:build=7\n",
+    "actual": "sum=60:build=7\n",
+    "expected_failure": false,
+    "passed": true
+  },
+  {
+    "backend": "llvm",
+    "case": "added-source",
+    "command": [
+      "/workspace/amp/repo/target/release/struo",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_mixed"
+    ],
+    "exit": 0,
+    "expected": "sum=66:build=7\n",
+    "actual": "sum=66:build=7\n",
+    "expected_failure": false,
+    "passed": true
+  },
+  {
+    "backend": "llvm",
+    "case": "added-target",
+    "command": [
+      "/workspace/amp/repo/target/release/struo",
+      "--cpu-limit",
+      "8",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_mixed_bin_added"
+    ],
+    "exit": 0,
+    "expected": "added-bin\n",
+    "actual": "added-bin\n",
+    "expected_failure": false,
+    "passed": true
+  }
+]

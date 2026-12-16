@@ -1,0 +1,1 @@
+{"command": ["/workspace/amp/repo/target/release/struo", "--cpu-limit", "8", "--memory-limit", "4GiB", "--format=json", "build", "cargo_helix_term_bin_hx"], "exit": 0, "version": "helix 25.07.1 (1a3fdfda)\n"}

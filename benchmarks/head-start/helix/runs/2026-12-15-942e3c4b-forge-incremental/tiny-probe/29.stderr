@@ -1,0 +1,5 @@
+[forge] cgu brbnaqxlhrhxtm1ll5m81bfsm: MIR->IR 464.582µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.4, object 0.1, free 0.0
+[forge] cgu brbnaqxlhrhxtm1ll5m81bfsm: 3 fns, 2408 bytes, backend 551.154µs
+[forge] phases (ms): optimize 0.0, prepare 0.0, codegen 0.1, object 0.0, free 0.0
+[forge] cgu 9xl185tufv9b4hfofglwhc0pb: 5 fns, 2720 bytes, backend 179.677µs

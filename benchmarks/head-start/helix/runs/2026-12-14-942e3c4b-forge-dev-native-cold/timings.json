@@ -1,0 +1,164 @@
+[
+  {
+    "round": 1,
+    "tool": "forge",
+    "scenario": "cold",
+    "seconds": 32.79999295900052,
+    "exit": 0,
+    "version": "helix 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 1,
+    "tool": "forge",
+    "scenario": "no-op",
+    "seconds": 0.0791324869987875,
+    "exit": 0,
+    "version": "helix 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 1,
+    "tool": "forge",
+    "scenario": "leaf-first",
+    "seconds": 6.736006570999962,
+    "exit": 0,
+    "version": "helix-leaf1 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 1,
+    "tool": "forge",
+    "scenario": "leaf-second",
+    "seconds": 1.8391981079985271,
+    "exit": 0,
+    "version": "helix-leaf2 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 1,
+    "tool": "forge",
+    "scenario": "core",
+    "seconds": 9.230928633000076,
+    "exit": 0,
+    "version": "helix-leaf2 25.07.1 (1a3fdfda)-forge-core",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 1,
+    "tool": "forge",
+    "scenario": "revert",
+    "seconds": 3.35456096300004,
+    "exit": 0,
+    "version": "helix 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 2,
+    "tool": "forge",
+    "scenario": "cold",
+    "seconds": 32.685568974999114,
+    "exit": 0,
+    "version": "helix 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 2,
+    "tool": "forge",
+    "scenario": "no-op",
+    "seconds": 0.08178073899944138,
+    "exit": 0,
+    "version": "helix 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 2,
+    "tool": "forge",
+    "scenario": "leaf-first",
+    "seconds": 6.753007970000908,
+    "exit": 0,
+    "version": "helix-leaf1 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 2,
+    "tool": "forge",
+    "scenario": "leaf-second",
+    "seconds": 1.85890641900005,
+    "exit": 0,
+    "version": "helix-leaf2 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 2,
+    "tool": "forge",
+    "scenario": "core",
+    "seconds": 9.239577950000239,
+    "exit": 0,
+    "version": "helix-leaf2 25.07.1 (1a3fdfda)-forge-core",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 2,
+    "tool": "forge",
+    "scenario": "revert",
+    "seconds": 3.2341501179998886,
+    "exit": 0,
+    "version": "helix 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 3,
+    "tool": "forge",
+    "scenario": "cold",
+    "seconds": 31.5962178710015,
+    "exit": 0,
+    "version": "helix 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 3,
+    "tool": "forge",
+    "scenario": "no-op",
+    "seconds": 0.09476445400105149,
+    "exit": 0,
+    "version": "helix 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 3,
+    "tool": "forge",
+    "scenario": "leaf-first",
+    "seconds": 6.952580997000041,
+    "exit": 0,
+    "version": "helix-leaf1 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 3,
+    "tool": "forge",
+    "scenario": "leaf-second",
+    "seconds": 1.8007466979997844,
+    "exit": 0,
+    "version": "helix-leaf2 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 3,
+    "tool": "forge",
+    "scenario": "core",
+    "seconds": 9.573245251000117,
+    "exit": 0,
+    "version": "helix-leaf2 25.07.1 (1a3fdfda)-forge-core",
+    "validation": "version and help passed"
+  },
+  {
+    "round": 3,
+    "tool": "forge",
+    "scenario": "revert",
+    "seconds": 3.405972305999967,
+    "exit": 0,
+    "version": "helix 25.07.1 (1a3fdfda)",
+    "validation": "version and help passed"
+  }
+]

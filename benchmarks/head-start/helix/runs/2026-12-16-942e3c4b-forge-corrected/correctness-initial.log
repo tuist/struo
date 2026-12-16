@@ -1,0 +1,15 @@
+llvm initial passed
+llvm dependency-edit passed
+llvm dependency-revert passed
+llvm build-script-edit passed
+llvm compiler-option passed
+llvm removed-source passed
+llvm added-source passed
+llvm added-target passed
+Traceback (most recent call last):
+  File "/workspace/amp/repo/benchmarks/head-start/helix/runs/2026-12-16-942e3c4b-forge-corrected/correctness.py", line 78, in <module>
+    build('removed-target', None, target='cargo_mixed_bin_added', succeeds=False)
+  File "/workspace/amp/repo/benchmarks/head-start/helix/runs/2026-12-16-942e3c4b-forge-corrected/correctness.py", line 50, in build
+    assert p.returncode != 0 and 'not found' in p.stderr.lower(), (backend, label, p.stdout, p.stderr)
+           ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+AssertionError: ('llvm', 'removed-target', '', '2026-12-16T07:12:56.067468Z ERROR struo: session failed session_id=01a27db2-70cb-7382-8614-2554e5e8888a error=no target matches `cargo_mixed_bin_added`; use one of these valid target selectors: `cargo`, `cargo_macros`, `cargo_macros_unit_tests`, `cargo_mixed_bin_mixed`, `cargo_mixed_bin_mixed-build-script`. Run `struo query targets` to list the available targets\n{"schema":"struo.error.v1","error":{"code":"operation_failed","message":"no target matches `cargo_mixed_bin_added`; use one of these valid target selectors: `cargo`, `cargo_macros`, `cargo_macros_unit_tests`, `cargo_mixed_bin_mixed`, `cargo_mixed_bin_mixed-build-script`. Run `struo query targets` to list the available targets","diagnostics":[]}}\n')

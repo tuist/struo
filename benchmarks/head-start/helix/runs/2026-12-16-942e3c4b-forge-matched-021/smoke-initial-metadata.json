@@ -1,0 +1,92 @@
+{
+  "utc": "2026-12-16T07:36:22Z",
+  "mode": "smoke",
+  "host": {
+    "system": "Linux",
+    "node": "sbx-6a35b623",
+    "release": "6.1.155+",
+    "version": "#1 SMP PREEMPT_DYNAMIC Thu Dec 18 15:17:16 UTC 2025",
+    "machine": "x86_64",
+    "processor": "x86_64"
+  },
+  "cpu_affinity": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7
+  ],
+  "cpu": "Architecture:                            x86_64\nCPU op-mode(s):                          32-bit, 64-bit\nAddress sizes:                           48 bits physical, 48 bits virtual\nByte Order:                              Little Endian\nCPU(s):                                  16\nOn-line CPU(s) list:                     0-15\nVendor ID:                               AuthenticAMD\nModel name:                              AMD EPYC\nCPU family:                              26\nModel:                                   68\nThread(s) per core:                      1\nCore(s) per socket:                      16\nSocket(s):                               1\nStepping:                                0\nBogoMIPS:                                8583.84\nFlags:                                   fpu vme de pse tsc msr pae mce cx8 apic sep mtrr pge mca cmov pat pse36 clflush mmx fxsr sse sse2 ht syscall nx mmxext fxsr_opt pdpe1gb rdtscp lm constant_tsc rep_good nopl nonstop_tsc cpuid extd_apicid tsc_known_freq pni pclmulqdq ssse3 fma cx16 sse4_1 sse4_2 x2apic movbe popcnt tsc_deadline_timer aes xsave avx f16c rdrand hypervisor lahf_lm cmp_legacy svm cr8_legacy abm sse4a misalignsse 3dnowprefetch osvw topoext perfctr_core ssbd perfmon_v2 ibrs ibpb stibp ibrs_enhanced vmmcall fsgsbase tsc_adjust bmi1 avx2 smep bmi2 erms invpcid avx512f avx512dq rdseed adx smap avx512ifma clflushopt clwb avx512cd sha_ni avx512bw avx512vl xsaveopt xsavec xgetbv1 xsaves avx_vnni avx512_bf16 clzero xsaveerptr wbnoinvd arat npt lbrv nrip_save tsc_scale vmcb_clean flushbyasid pausefilter pfthreshold v_vmsave_vmload vgif avx512vbmi umip pku ospke avx512_vbmi2 gfni vaes vpclmulqdq avx512_vnni avx512_bitalg avx512_vpopcntdq rdpid movdiri movdir64b fsrm avx512_vp2intersect flush_l1d\nVirtualization:                          AMD-V\nHypervisor vendor:                       KVM\nVirtualization type:                     full\nL1d cache:                               768 KiB (16 instances)\nL1i cache:                               512 KiB (16 instances)\nL2 cache:                                16 MiB (16 instances)\nL3 cache:                                32 MiB (1 instance)\nNUMA node(s):                            1\nNUMA node0 CPU(s):                       0-15\nVulnerability Gather data sampling:      Not affected\nVulnerability Indirect target selection: Not affected\nVulnerability Itlb multihit:             Not affected\nVulnerability L1tf:                      Not affected\nVulnerability Mds:                       Not affected\nVulnerability Meltdown:                  Not affected\nVulnerability Mmio stale data:           Not affected\nVulnerability Reg file data sampling:    Not affected\nVulnerability Retbleed:                  Not affected\nVulnerability Spec rstack overflow:      Not affected\nVulnerability Spec store bypass:         Mitigation; Speculative Store Bypass disabled via prctl\nVulnerability Spectre v1:                Mitigation; usercopy/swapgs barriers and __user pointer sanitization\nVulnerability Spectre v2:                Mitigation; Enhanced / Automatic IBRS; IBPB conditional; STIBP disabled; PBRSB-eIBRS Not affected; BHI Not affected\nVulnerability Srbds:                     Not affected\nVulnerability Tsa:                       Not affected\nVulnerability Tsx async abort:           Not affected\nVulnerability Vmscape:                   Not affected\n",
+  "meminfo": "MemTotal:       16399960 kB\nMemFree:         5391352 kB\nMemAvailable:    6349012 kB\nBuffers:           97780 kB\nCached:          2068176 kB\nSwapCached:            0 kB\nActive:          1534492 kB\nInactive:         837936 kB\nActive(anon):     495376 kB\nInactive(anon):   717076 kB\nActive(file):    1039116 kB\nInactive(file):   120860 kB\nUnevictable:           4 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:                48 kB\nWriteback:             0 kB\nAnonPages:        206876 kB\nMapped:           113400 kB\nShmem:           1005960 kB\nKReclaimable:     126348 kB\nSlab:             180536 kB\nSReclaimable:     126348 kB\nSUnreclaim:        54188 kB\nKernelStack:        4032 kB\nPageTables:         2856 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:     8199980 kB\nCommitted_AS:    1415956 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:        9100 kB\nVmallocChunk:          0 kB\nPercpu:             3200 kB\nAnonHugePages:         0 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:       24576 kB\nDirectMap2M:     3121152 kB\nDirectMap1G:    15728640 kB\n",
+  "struo_revision": "942e3c4b9debc93a74117384b9f4830422484987",
+  "helix_revision": "1a3fdfda6dfdda4567af6093a6249bb2bb422fc6",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5\n",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)\n",
+  "forge": "forge v0.2.1 (349bab09df74, stable channel)\ntoolchain 1.100.1, 1.99.1 (stable), nightly-2026-11-13\nhost x86_64-unknown-linux-gnu\n",
+  "forge_release": {
+    "name": "forge",
+    "version": "v0.2.1",
+    "channel": "stable",
+    "git_sha": "349bab09df746bb4e036789a39e9a7d60cc1ce93",
+    "rustc_toolchain": "1.100.1",
+    "rustc_toolchains": [
+      "1.100.1",
+      "1.99.1",
+      "nightly-2026-11-13"
+    ],
+    "built_at": "2026-12-14T17:39:02Z",
+    "signing": {
+      "format": "openssh",
+      "identity": "releases@forge.prismsdk.dev",
+      "namespace": "file",
+      "fingerprint": "SHA256:5fpb1Y0tJP7e8RoNyjAgQFWKK8eUx10bqI0J1/6Tyfc",
+      "allowed_signers": "keys/allowed_signers"
+    },
+    "artifacts": {
+      "forge-v0.2.1-aarch64-apple-darwin.tar.gz": {
+        "sha256": "cf33eab8d4299fc9529e4c20165ac5b6ed4c8d30de25bd7bf536dbe3be1e2938",
+        "sig": "forge-v0.2.1-aarch64-apple-darwin.tar.gz.sig"
+      },
+      "forge-v0.2.1-aarch64-unknown-linux-gnu.tar.gz": {
+        "sha256": "41705071d504c57228c2a0da7f0bfe19184d27ab6843bf226d203a027e2e4076",
+        "sig": "forge-v0.2.1-aarch64-unknown-linux-gnu.tar.gz.sig"
+      },
+      "forge-v0.2.1-x86_64-pc-windows-msvc.tar.gz": {
+        "sha256": "5558951c47c480672b640c3323303649d328c09ca9d4ab81ceba22870834102a",
+        "sig": "forge-v0.2.1-x86_64-pc-windows-msvc.tar.gz.sig"
+      },
+      "forge-v0.2.1-x86_64-unknown-linux-gnu.tar.gz": {
+        "sha256": "c0ef07cbb359d02af875eb5a8d3506b49740d61c0268fc78add5ac572efb0c6d",
+        "sig": "forge-v0.2.1-x86_64-unknown-linux-gnu.tar.gz.sig"
+      }
+    }
+  },
+  "hashes": {
+    "/workspace/amp/repo/target/release/struo": "2856d071b0690f814d7e3ad2d1f91f333878f9a0cc4f18d7e52a6070392f5acc",
+    "/tmp/forge-matched-021/home/bin/forge": "d5bceafc6241ecd22f8ab98c7bd3c149651abdbfacca2c007c6fb185c69fe889",
+    "/tmp/forge-matched-021/home/backend/librustc_codegen_forge.so": "7d5f2d7e35aadc1d06e6db78969ba7bd88e4b29812ef2633f93bef17d98da7f7"
+  },
+  "environment": {
+    "FORGE_HOME": "/tmp/forge-matched-021/home",
+    "FORGE_STORE": "/tmp/forge-matched-021/store",
+    "FORGE_BACKEND": "/tmp/forge-matched-021/home/backend/librustc_codegen_forge.so",
+    "FORGE_CARGO": "/home/user/.rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu/bin/cargo",
+    "FORGE_RUSTC": "/home/user/.rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu/bin/rustc",
+    "FORGE_OFFLINE": "1",
+    "FORGE_MAX_MEMORY": "4GiB",
+    "CARGO_NET_OFFLINE": "true",
+    "RUSTC": "/home/user/.rustup/toolchains/1.100.1-x86_64-unknown-linux-gnu/bin/rustc",
+    "STRUO_CACHE_PROVIDER": "local",
+    "STRUO_CARGO_CACHE": "1",
+    "STRUO_CHANGE_TRACKER": "1",
+    "XDG_CACHE_HOME": "/tmp/forge-matched-021/cache",
+    "XDG_CONFIG_HOME": "/tmp/forge-matched-021/config",
+    "XDG_STATE_HOME": "/tmp/forge-matched-021/logs",
+    "CCACHE_DISABLE": "1",
+    "SCCACHE_DISABLE": "1"
+  },
+  "method": "Four routes; 8 CPU-affinity slots, -j8 or 8 action slots; Forge and Struo 4GiB scheduler budgets. Identical manifest profiles: dev debug=0, release opt-level=3 and lto=false. Native incremental defaults; Struo managed state enabled. Each sequence starts with empty target, .struo, isolated XDG caches, Forge store, probe cache and native cache. Dependencies/toolchains and OS page cache stay warm. No remote cache. Forge CLI defaults remain enabled, including frontend parallelism and host macros; Struo integration retains LLVM host tools and one backend thread. Timers include cache publication. Smoke traces are untimed evidence only."
+}

@@ -1,0 +1,1178 @@
+[
+  {
+    "round": 1,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "cold",
+    "seconds": 27.182591796998167,
+    "steal": 0.00016083080599209632,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 388,
+    "validation_ms": [],
+    "host_crates": 72,
+    "library": 5.952,
+    "binary": 0.56
+  },
+  {
+    "round": 1,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "no-op",
+    "seconds": 0.011076265000156127,
+    "steal": 0.0,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 0,
+    "validation_ms": [],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 1,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "app-edit",
+    "seconds": 0.989726582000003,
+    "steal": 0.0,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      72
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.46
+  },
+  {
+    "round": 1,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "app-second",
+    "seconds": 1.031631458998163,
+    "steal": 0.0,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      72
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.45
+  },
+  {
+    "round": 1,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "library-edit",
+    "seconds": 3.402506006001204,
+    "steal": 0.00018355359765051394,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 14,
+    "validation_ms": [
+      75
+    ],
+    "host_crates": 1,
+    "library": 1.139,
+    "binary": 0.457
+  },
+  {
+    "round": 1,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "revert",
+    "seconds": 3.5713031189989124,
+    "steal": 0.0,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 12,
+    "validation_ms": [
+      73
+    ],
+    "host_crates": 0,
+    "library": 1.166,
+    "binary": 0.497
+  },
+  {
+    "round": 1,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "cold",
+    "seconds": 25.793193978999625,
+    "steal": 0.0006301960879365925,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 333,
+    "validation_ms": [],
+    "host_crates": 21,
+    "library": 4.734,
+    "binary": 0.694
+  },
+  {
+    "round": 1,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "no-op",
+    "seconds": 0.012466512998798862,
+    "steal": 0.0,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 0,
+    "validation_ms": [],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 1,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "app-edit",
+    "seconds": 1.0878087730015977,
+    "steal": 0.0,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      54
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.507
+  },
+  {
+    "round": 1,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "app-second",
+    "seconds": 1.0984960290006711,
+    "steal": 0.0005714285714285715,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      49
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.527
+  },
+  {
+    "round": 1,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "library-edit",
+    "seconds": 3.611858113003109,
+    "steal": 0.0006926406926406926,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 14,
+    "validation_ms": [
+      48
+    ],
+    "host_crates": 1,
+    "library": 1.147,
+    "binary": 0.52
+  },
+  {
+    "round": 1,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "revert",
+    "seconds": 3.6628189840012055,
+    "steal": 0.0003418219107844813,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 12,
+    "validation_ms": [
+      45
+    ],
+    "host_crates": 0,
+    "library": 1.167,
+    "binary": 0.536
+  },
+  {
+    "round": 1,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "cold",
+    "seconds": 46.58191935099967,
+    "steal": 0.0007109322602280349,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 388,
+    "validation_ms": [],
+    "host_crates": 72,
+    "library": 10.333,
+    "binary": 0.726
+  },
+  {
+    "round": 1,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "no-op",
+    "seconds": 0.010719696998421568,
+    "steal": 0.0,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 0,
+    "validation_ms": [],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 1,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "app-edit",
+    "seconds": 1.3137667070004682,
+    "steal": 0.0004748338081671415,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      71
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.748
+  },
+  {
+    "round": 1,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "app-second",
+    "seconds": 1.2740993670013268,
+    "steal": 0.0,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      73
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.708
+  },
+  {
+    "round": 1,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "library-edit",
+    "seconds": 21.628803556999628,
+    "steal": 0.0014123479564189774,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 14,
+    "validation_ms": [
+      73
+    ],
+    "host_crates": 1,
+    "library": 11.645,
+    "binary": 0.9
+  },
+  {
+    "round": 1,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "revert",
+    "seconds": 0.7589303460008523,
+    "steal": 0.004922067268252666,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 0,
+    "validation_ms": [
+      86
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 1,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "cold",
+    "seconds": 48.09333660599805,
+    "steal": 0.0031242302855883533,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 333,
+    "validation_ms": [],
+    "host_crates": 21,
+    "library": 12.176,
+    "binary": 1.097
+  },
+  {
+    "round": 1,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "no-op",
+    "seconds": 0.020189738002954982,
+    "steal": 0.030303030303030304,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 0,
+    "validation_ms": [],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 1,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "app-edit",
+    "seconds": 1.7995921809997526,
+    "steal": 0.004498269896193772,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      67
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 1.053
+  },
+  {
+    "round": 1,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "app-second",
+    "seconds": 1.8378907029982656,
+    "steal": 0.004405286343612335,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      57
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 1.055
+  },
+  {
+    "round": 1,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "library-edit",
+    "seconds": 20.890017772999272,
+    "steal": 0.0036039792696729613,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 14,
+    "validation_ms": [
+      72
+    ],
+    "host_crates": 1,
+    "library": 11.854,
+    "binary": 0.904
+  },
+  {
+    "round": 1,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "revert",
+    "seconds": 0.7598085220015491,
+    "steal": 0.017059301380991064,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 0,
+    "validation_ms": [
+      55
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 2,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "cold",
+    "seconds": 58.59191562400156,
+    "steal": 0.013626224933137414,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 333,
+    "validation_ms": [],
+    "host_crates": 21,
+    "library": 13.252,
+    "binary": 0.962
+  },
+  {
+    "round": 2,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "no-op",
+    "seconds": 0.015123606000997825,
+    "steal": 0.0,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 0,
+    "validation_ms": [],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 2,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "app-edit",
+    "seconds": 1.8325539430006756,
+    "steal": 0.012781701984527414,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      74
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 1.1
+  },
+  {
+    "round": 2,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "app-second",
+    "seconds": 1.8392258179992496,
+    "steal": 0.011760752688172043,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      72
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 1.04
+  },
+  {
+    "round": 2,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "library-edit",
+    "seconds": 18.4800410880016,
+    "steal": 0.009053111587982833,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 14,
+    "validation_ms": [
+      67
+    ],
+    "host_crates": 1,
+    "library": 10.474,
+    "binary": 0.872
+  },
+  {
+    "round": 2,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "revert",
+    "seconds": 0.681865303999075,
+    "steal": 0.01085972850678733,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 0,
+    "validation_ms": [
+      49
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 2,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "cold",
+    "seconds": 56.38677895100045,
+    "steal": 0.008437145469164766,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 388,
+    "validation_ms": [],
+    "host_crates": 72,
+    "library": 15.453,
+    "binary": 1.303
+  },
+  {
+    "round": 2,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "no-op",
+    "seconds": 0.013791125998977805,
+    "steal": 0.0,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 0,
+    "validation_ms": [],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 2,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "app-edit",
+    "seconds": 1.7716796199965756,
+    "steal": 0.01188395665851101,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      110
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.964
+  },
+  {
+    "round": 2,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "app-second",
+    "seconds": 1.7376883149991045,
+    "steal": 0.010309278350515464,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      92
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.993
+  },
+  {
+    "round": 2,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "library-edit",
+    "seconds": 25.256325307000225,
+    "steal": 0.0065361083126520385,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 14,
+    "validation_ms": [
+      97
+    ],
+    "host_crates": 1,
+    "library": 12.49,
+    "binary": 0.889
+  },
+  {
+    "round": 2,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "revert",
+    "seconds": 0.8024523249987396,
+    "steal": 0.022307692307692306,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 0,
+    "validation_ms": [
+      100
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 2,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "cold",
+    "seconds": 37.153977731999476,
+    "steal": 0.020572717921491852,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 333,
+    "validation_ms": [],
+    "host_crates": 21,
+    "library": 8.618,
+    "binary": 1.442
+  },
+  {
+    "round": 2,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "no-op",
+    "seconds": 0.025560070000210544,
+    "steal": 0.023255813953488372,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 0,
+    "validation_ms": [],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 2,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "app-edit",
+    "seconds": 2.0933940700015228,
+    "steal": 0.036347775516138416,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      96
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 1.125
+  },
+  {
+    "round": 2,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "app-second",
+    "seconds": 2.2859661649999907,
+    "steal": 0.04153354632587859,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      97
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 1.175
+  },
+  {
+    "round": 2,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "library-edit",
+    "seconds": 6.121653438000067,
+    "steal": 0.02620218853528762,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 14,
+    "validation_ms": [
+      115
+    ],
+    "host_crates": 1,
+    "library": 1.886,
+    "binary": 0.754
+  },
+  {
+    "round": 2,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "revert",
+    "seconds": 4.91109023700119,
+    "steal": 0.006204102304380856,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 12,
+    "validation_ms": [
+      69
+    ],
+    "host_crates": 0,
+    "library": 1.544,
+    "binary": 0.71
+  },
+  {
+    "round": 2,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "cold",
+    "seconds": 32.72485858899745,
+    "steal": 0.009547128269369471,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 388,
+    "validation_ms": [],
+    "host_crates": 72,
+    "library": 7.099,
+    "binary": 0.768
+  },
+  {
+    "round": 2,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "no-op",
+    "seconds": 0.012945249000040349,
+    "steal": 0.0,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 0,
+    "validation_ms": [],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 2,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "app-edit",
+    "seconds": 1.2601288039986684,
+    "steal": 0.00842835894893406,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      89
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.623
+  },
+  {
+    "round": 2,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "app-second",
+    "seconds": 1.3764415879995795,
+    "steal": 0.00899685110211426,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      95
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.602
+  },
+  {
+    "round": 2,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "library-edit",
+    "seconds": 3.8773021349988994,
+    "steal": 0.006090719666613239,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 14,
+    "validation_ms": [
+      103
+    ],
+    "host_crates": 1,
+    "library": 1.271,
+    "binary": 0.491
+  },
+  {
+    "round": 2,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "revert",
+    "seconds": 3.9075238890000037,
+    "steal": 0.004472129052866954,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 12,
+    "validation_ms": [
+      86
+    ],
+    "host_crates": 0,
+    "library": 1.263,
+    "binary": 0.538
+  },
+  {
+    "round": 3,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "cold",
+    "seconds": 29.827896850998513,
+    "steal": 0.0074472745478440456,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 388,
+    "validation_ms": [],
+    "host_crates": 72,
+    "library": 6.625,
+    "binary": 0.625
+  },
+  {
+    "round": 3,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "no-op",
+    "seconds": 0.011789962998591363,
+    "steal": 0.0,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 0,
+    "validation_ms": [],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 3,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "app-edit",
+    "seconds": 1.0809573939986876,
+    "steal": 0.004629629629629629,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      82
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.5
+  },
+  {
+    "round": 3,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "app-second",
+    "seconds": 1.1733647200017003,
+    "steal": 0.007434944237918215,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      83
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.515
+  },
+  {
+    "round": 3,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "library-edit",
+    "seconds": 3.7692546019970905,
+    "steal": 0.005453644025780862,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 14,
+    "validation_ms": [
+      81
+    ],
+    "host_crates": 1,
+    "library": 1.272,
+    "binary": 0.489
+  },
+  {
+    "round": 3,
+    "profile": "dev",
+    "route": "struo-workers",
+    "scenario": "revert",
+    "seconds": 3.886933058001887,
+    "steal": 0.004006410256410256,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 12,
+    "validation_ms": [
+      86
+    ],
+    "host_crates": 0,
+    "library": 1.307,
+    "binary": 0.539
+  },
+  {
+    "round": 3,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "cold",
+    "seconds": 25.86503918100061,
+    "steal": 0.00842170929507174,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 333,
+    "validation_ms": [],
+    "host_crates": 21,
+    "library": 4.725,
+    "binary": 0.68
+  },
+  {
+    "round": 3,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "no-op",
+    "seconds": 0.013580530998297036,
+    "steal": 0.0,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 0,
+    "validation_ms": [],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 3,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "app-edit",
+    "seconds": 1.0704707549994055,
+    "steal": 0.005226480836236934,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      50
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.516
+  },
+  {
+    "round": 3,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "app-second",
+    "seconds": 1.1260138109973923,
+    "steal": 0.007760532150776054,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      47
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.532
+  },
+  {
+    "round": 3,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "library-edit",
+    "seconds": 3.6618608069984475,
+    "steal": 0.007295554801493044,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 14,
+    "validation_ms": [
+      54
+    ],
+    "host_crates": 1,
+    "library": 1.151,
+    "binary": 0.513
+  },
+  {
+    "round": 3,
+    "profile": "dev",
+    "route": "struo-stack",
+    "scenario": "revert",
+    "seconds": 3.5950855749979382,
+    "steal": 0.005710330507008133,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 12,
+    "validation_ms": [
+      54
+    ],
+    "host_crates": 0,
+    "library": 1.113,
+    "binary": 0.544
+  },
+  {
+    "round": 3,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "cold",
+    "seconds": 46.583611744001246,
+    "steal": 0.006603874272906772,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 388,
+    "validation_ms": [],
+    "host_crates": 72,
+    "library": 11.625,
+    "binary": 0.84
+  },
+  {
+    "round": 3,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "no-op",
+    "seconds": 0.016206296997552272,
+    "steal": 0.10344827586206896,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 0,
+    "validation_ms": [],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 3,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "app-edit",
+    "seconds": 1.4632307490028325,
+    "steal": 0.005091217649554518,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      86
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.825
+  },
+  {
+    "round": 3,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "app-second",
+    "seconds": 1.4563851289967715,
+    "steal": 0.00511727078891258,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      84
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.813
+  },
+  {
+    "round": 3,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "library-edit",
+    "seconds": 21.70609234800213,
+    "steal": 0.003751109583941815,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 14,
+    "validation_ms": [
+      75
+    ],
+    "host_crates": 1,
+    "library": 11.397,
+    "binary": 0.851
+  },
+  {
+    "round": 3,
+    "profile": "release",
+    "route": "struo-workers",
+    "scenario": "revert",
+    "seconds": 0.7170230350020574,
+    "steal": 0.004359197907585004,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 0,
+    "validation_ms": [
+      85
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 3,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "cold",
+    "seconds": 43.470802407999145,
+    "steal": 0.02698358510426446,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 333,
+    "validation_ms": [],
+    "host_crates": 21,
+    "library": 9.002,
+    "binary": 0.755
+  },
+  {
+    "round": 3,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "no-op",
+    "seconds": 0.015608375000738306,
+    "steal": 0.04,
+    "expansions": 0,
+    "partial": 0,
+    "actions": 0,
+    "validation_ms": [],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  },
+  {
+    "round": 3,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "app-edit",
+    "seconds": 1.3225609809996968,
+    "steal": 0.007487131492746842,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      55
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.738
+  },
+  {
+    "round": 3,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "app-second",
+    "seconds": 1.3357794530020328,
+    "steal": 0.006967022758941012,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 3,
+    "validation_ms": [
+      48
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": 0.738
+  },
+  {
+    "round": 3,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "library-edit",
+    "seconds": 14.995630421999522,
+    "steal": 0.005053433849722475,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 14,
+    "validation_ms": [
+      52
+    ],
+    "host_crates": 1,
+    "library": 8.97,
+    "binary": 0.739
+  },
+  {
+    "round": 3,
+    "profile": "release",
+    "route": "struo-stack",
+    "scenario": "revert",
+    "seconds": 0.6338144099972851,
+    "steal": 0.0068560235063663075,
+    "expansions": 0,
+    "partial": 1,
+    "actions": 0,
+    "validation_ms": [
+      54
+    ],
+    "host_crates": 0,
+    "library": null,
+    "binary": null
+  }
+]

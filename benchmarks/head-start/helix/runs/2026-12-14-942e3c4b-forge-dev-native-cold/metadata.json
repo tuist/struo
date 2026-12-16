@@ -1,0 +1,76 @@
+{
+  "utc": "2026-12-14T21:17:42Z",
+  "project": "https://github.com/helix-editor/helix",
+  "revision": "1a3fdfda6dfdda4567af6093a6249bb2bb422fc6",
+  "struo_revision": "942e3c4b9debc93a74117384b9f4830422484987",
+  "struo_sha256": "0a86b11a117f55cfe7717ecd8dc2a02a99c7f027554a2a68c54ec45d1f4eb3c3",
+  "forge_sha256": "50ee01987371db76168d65e2c16782c7d10f523dda2146f6a1c5494b52cc85b8",
+  "plugin_sha256": "48a6dac65f18d77f1f8fc48ebb79bf9cc2a757e6ae16a179a77d98233bcfde3a",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: x86_64-unknown-linux-gnu\nrelease: 1.100.1\nLLVM version: 23.1.5\n",
+  "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)\n",
+  "forge": "forge v0.2.0 (3d67651fed3d, stable channel)\ntoolchain 1.100.1, 1.99.1 (stable), nightly-2026-11-13\nhost x86_64-unknown-linux-gnu\n",
+  "host": {
+    "system": "Linux",
+    "node": "sbx-6a35b623",
+    "release": "6.1.155+",
+    "version": "#1 SMP PREEMPT_DYNAMIC Thu Dec 18 15:17:16 UTC 2025",
+    "machine": "x86_64",
+    "processor": "x86_64"
+  },
+  "cpus": 16,
+  "meminfo": "MemTotal:       16399960 kB\nMemFree:          710924 kB\nMemAvailable:    1552040 kB\nBuffers:           36212 kB\nCached:          7851840 kB\nSwapCached:            0 kB\nActive:          4739872 kB\nInactive:        3358380 kB\nActive(anon):    4157872 kB\nInactive(anon):  2909596 kB\nActive(file):     582000 kB\nInactive(file):   448784 kB\nUnevictable:           4 kB\nMlocked:               0 kB\nSwapTotal:             0 kB\nSwapFree:              0 kB\nZswap:                 0 kB\nZswapped:              0 kB\nDirty:                88 kB\nWriteback:             0 kB\nAnonPages:        210608 kB\nMapped:            96344 kB\nShmem:           6856876 kB\nKReclaimable:     127068 kB\nSlab:             214736 kB\nSReclaimable:     127068 kB\nSUnreclaim:        87668 kB\nKernelStack:        4096 kB\nPageTables:         3196 kB\nSecPageTables:         0 kB\nNFS_Unstable:          0 kB\nBounce:                0 kB\nWritebackTmp:          0 kB\nCommitLimit:     8199980 kB\nCommitted_AS:    7314208 kB\nVmallocTotal:   34359738367 kB\nVmallocUsed:        9244 kB\nVmallocChunk:          0 kB\nPercpu:             3200 kB\nAnonHugePages:         0 kB\nShmemHugePages:        0 kB\nShmemPmdMapped:        0 kB\nFileHugePages:         0 kB\nFilePmdMapped:         0 kB\nHugePages_Total:       0\nHugePages_Free:        0\nHugePages_Rsvd:        0\nHugePages_Surp:        0\nHugepagesize:       2048 kB\nHugetlb:               0 kB\nDirectMap4k:       22528 kB\nDirectMap2M:     3123200 kB\nDirectMap1G:    15728640 kB\n",
+  "commands": {
+    "cargo-llvm": [
+      "cargo",
+      "build",
+      "--locked",
+      "--offline",
+      "-j",
+      "8",
+      "-p",
+      "helix-term",
+      "--bin",
+      "hx"
+    ],
+    "forge": [
+      "/tmp/forge-large/home/bin/forge",
+      "build",
+      "--locked",
+      "--offline",
+      "-j",
+      "8",
+      "-p",
+      "helix-term",
+      "--bin",
+      "hx"
+    ],
+    "struo-llvm": [
+      "/workspace/amp/repo/target/release/struo",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_helix_term_bin_hx"
+    ],
+    "struo-forge": [
+      "/workspace/amp/repo/target/release/struo",
+      "--memory-limit",
+      "4GiB",
+      "--format=json",
+      "build",
+      "cargo_helix_term_bin_hx",
+      "--config",
+      "token=forge"
+    ]
+  },
+  "overrides": {
+    "FORGE_MAX_MEMORY": "4G",
+    "STRUO_CACHE_PROVIDER": "local",
+    "STRUO_CARGO_CACHE": "1",
+    "STRUO_CHANGE_TRACKER": "1",
+    "CARGO_TARGET_DIR": "/tmp/forge-large/helix/target"
+  },
+  "setup": "Grammar downloading disabled in Cargo config; dev debug=0 for all tools. Native project cfg flags retained. LLVM Struo local execution state enabled (2GiB); external backends stateless. 4GiB Struo memory reservations; native -j8, Forge -j8 and 4G memory budget. Default per-tool frontend settings.",
+  "method": "Unpublished standalone Forge correction, three cold-to-edit sequences without tool-order interleaving. Reset Rust store, Forge home/native-cache, target, Struo outputs and CAS before each cold timer. Same live-run profile and semantic edits. Dependencies and compiler installations retained; no page-cache flushing.",
+  "tracking": "Live filesystem tracking enabled and stable XDG_STATE_HOME; session logs copied after the timer."
+}

@@ -1,0 +1,1 @@
+{"target":"cargo_helix_term_bin_hx","kind":"rust_binary","capability":"build","status":"completed","action_digest":"13cad890adea12dd7a52d232da4dc597f11aad7b2c968c660ace81f80f3abaaf","cache":"miss","output_groups":["binary"],"required_outputs":[],"outputs":[".struo/out/cargo_helix_term_bin_hx/hx"]}

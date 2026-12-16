@@ -1,0 +1,20 @@
+{
+  "purpose": "Untimed post-measurement Cargo release edit probe; excluded from benchmark statistics",
+  "rustc_crates": [
+    "helix_term",
+    "hx"
+  ],
+  "dirty_messages": [
+    "Dirty helix-term v25.7.1 (/tmp/forge-matched-021/helix/helix-term): the precalculated components changed"
+  ],
+  "validations": {
+    "app-edit.validation": {
+      "expected": "helix-matched 25.07.1 (1a3fdfda)\n",
+      "actual": "helix-matched 25.07.1 (1a3fdfda)\n"
+    },
+    "cold.validation": {
+      "expected": "helix 25.07.1 (1a3fdfda)\n",
+      "actual": "helix 25.07.1 (1a3fdfda)\n"
+    }
+  }
+}
