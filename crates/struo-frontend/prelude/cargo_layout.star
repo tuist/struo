@@ -7,7 +7,7 @@ def _cargo_layout_target(package, value, kind, path, name):
         "crate_types": ["proc-macro"] if macro else value.get("crate-type", ["lib" if kind == "lib" else "bin"]),
         "edition": value.get("edition", package["edition"]),
         "test": value.get("test", kind in ["lib", "bin", "test"]),
-        "doctest": value.get("doctest", kind == "lib" and not macro),
+        "doctest": value.get("doctest", kind == "lib"),
         "harness": value.get("harness", True),
         "required-features": value.get("required-features", []),
     }

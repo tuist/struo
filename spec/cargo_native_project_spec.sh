@@ -58,8 +58,10 @@ Describe 'cargo native project'
     copy_fixture cargo_ripgrep
 
     When call struo test --quiet
-    The stdout should include 'struo: ran 5 test batches'
+    The stdout should include 'struo: ran 7 test batches'
     The status should be success
+    The path "$WORKSPACE/.struo/out/cargo_grep_doc_tests/test/test_results.json" should be file
+    The path "$WORKSPACE/.struo/out/cargo_ignore_doc_tests/test/test_results.json" should be file
     The path "$WORKSPACE/.struo/out/cargo_ripgrep_test_integration/test/test_results.json" should be file
     The path "$WORKSPACE/.struo/out/cargo_ignore_test_gitignore/test/test_results.json" should be file
     The path "$WORKSPACE/.struo/out/cargo_ripgrep_bin_rg_unit_tests/test/test_results.json" should be file

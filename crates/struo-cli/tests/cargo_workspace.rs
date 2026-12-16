@@ -799,7 +799,13 @@ fn root_package_ignores_cargo_output_and_member_sources() {
         .iter()
         .map(|test| test["id"].as_str().unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(ids, ["cargo_derive_demo_unit_tests"]);
+    assert_eq!(
+        ids,
+        [
+            "cargo_derive_demo_unit_tests",
+            "cargo_derive_demo_doc_tests"
+        ]
+    );
 
     // Control: a root source change still rebuilds the root crate.
     let source = root.path().join("src/lib.rs");
@@ -996,7 +1002,11 @@ fn root_package_files_its_crates_never_name_select_no_tests() {
     // A compile-fail fixture need not be UTF-8.
     std::fs::create_dir_all(root.path().join("tests/ui")).unwrap();
     std::fs::write(root.path().join("tests/ui/invalid.rs"), b"\xff\n").unwrap();
-    let root_tests: &[&str] = &["cargo_app_test_cli", "cargo_app_unit_tests"];
+    let root_tests: &[&str] = &[
+        "cargo_app_doc_tests",
+        "cargo_app_test_cli",
+        "cargo_app_unit_tests",
+    ];
     let cases: &[(&str, &[&str])] = &[
         // Nothing in the root package compiles, includes, or names these.
         ("README.md", &[]),
@@ -1008,8 +1018,10 @@ fn root_package_files_its_crates_never_name_select_no_tests() {
         (
             "Cargo.toml",
             &[
+                "cargo_app_doc_tests",
                 "cargo_app_test_cli",
                 "cargo_app_unit_tests",
+                "cargo_core_doc_tests",
                 "cargo_core_unit_tests",
             ],
         ),
@@ -1027,8 +1039,14 @@ fn root_package_files_its_crates_never_name_select_no_tests() {
         ("data/y.json", root_tests),
         // A file in the root package's tree that only a member includes
         // selects that member's tests, not the root package's.
-        ("dev/shared.toml", &["cargo_core_unit_tests"]),
-        ("crates/testdata/z.json", &["cargo_core_unit_tests"]),
+        (
+            "dev/shared.toml",
+            &["cargo_core_doc_tests", "cargo_core_unit_tests"],
+        ),
+        (
+            "crates/testdata/z.json",
+            &["cargo_core_doc_tests", "cargo_core_unit_tests"],
+        ),
     ];
     let paths = cases.iter().map(|(path, _)| *path).collect::<Vec<_>>();
     let expected = cases
@@ -1095,8 +1113,11 @@ fn shared_files_a_build_script_joins_select_its_dependents_tests() {
     assert_eq!(
         selected("proto/api/ref.proto"),
         [
+            "cargo_api_doc_tests",
             "cargo_api_unit_tests",
+            "cargo_app_doc_tests",
             "cargo_app_unit_tests",
+            "cargo_consumer_doc_tests",
             "cargo_consumer_unit_tests"
         ]
     );
@@ -1382,4 +1403,68 @@ fn runs() {
             .output()
             .unwrap(),
     );
+}
+
+#[test]
+fn cargo_test_runs_library_doctests_like_cargo() {
+    let root = tempfile::tempdir().unwrap();
+    let doc = "/// ```\n/// assert_eq!(docs::answer(), 42);\n/// ```\n///\n/// ```ignore\n/// not rust\n/// ```\n///\n/// ```compile_fail\n/// let x: u8 = \"no\";\n/// ```\n///\n/// ```no_run\n/// loop {}\n/// ```\n";
+    let source = format!(
+        "include!(concat!(env!(\"OUT_DIR\"), \"/generated.rs\"));\n/// ```\n/// assert_eq!(docs::NAME, \"docs\");\n/// assert_eq!(macros::answer!(), 42);\n/// ```\npub const NAME: &str = env!(\"GENERATED_NAME\");\n{doc}#[cfg(generated)]\npub fn answer() -> u8 {{ helper::value() + GENERATED }}\n"
+    );
+    write_files(root.path(), &[
+        ("Cargo.toml", "[package]\nname = \"docs\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[dependencies]\nhelper = { path = \"helper\" }\n[dev-dependencies]\nmacros = { path = \"macros\" }\n[workspace]\nmembers = [\"helper\", \"macros\", \"plugin\"]\n"),
+        ("build.rs", "fn main() {\n    let out = std::env::var(\"OUT_DIR\").unwrap();\n    std::fs::write(format!(\"{out}/generated.rs\"), \"pub const GENERATED: u8 = 2;\").unwrap();\n    println!(\"cargo::rustc-check-cfg=cfg(generated)\");\n    println!(\"cargo::rustc-cfg=generated\");\n    println!(\"cargo::rustc-env=GENERATED_NAME=docs\");\n}\n"),
+        ("src/lib.rs", &source),
+        ("helper/Cargo.toml", "[package]\nname = \"helper\"\nversion = \"0.1.0\"\nedition = \"2021\"\n"),
+        ("helper/src/lib.rs", "pub fn value() -> u8 { 40 }\n"),
+        ("macros/Cargo.toml", "[package]\nname = \"macros\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[lib]\nproc-macro = true\n"),
+        ("macros/fixture.txt", "fixture"),
+        ("macros/src/lib.rs", "/// ```\n/// assert_eq!(macros::answer!(), 42);\n/// assert_eq!(std::fs::read_to_string(\"fixture.txt\").unwrap(), \"fixture\");\n/// ```\n#[proc_macro]\npub fn answer(_: proc_macro::TokenStream) -> proc_macro::TokenStream { \"42\".parse().unwrap() }\n"),
+        ("plugin/Cargo.toml", "[package]\nname = \"plugin\"\nversion = \"0.1.0\"\nedition = \"2021\"\n[lib]\ncrate-type = [\"cdylib\"]\n"),
+        ("plugin/src/lib.rs", "/// ```\n/// panic!(\"cargo skips cdylib doctests\");\n/// ```\npub fn exported() {}\n"),
+    ]);
+
+    let targets = struo(root.path(), "never", &["query", "targets"]);
+    success(&targets);
+    let targets = String::from_utf8(targets.stdout).unwrap();
+    assert!(targets.contains("cargo_docs_doc_tests"), "{targets}");
+    assert!(targets.contains("cargo_macros_doc_tests"), "{targets}");
+    assert!(!targets.contains("cargo_plugin_doc_tests"), "{targets}");
+
+    let summary = |target: &str| {
+        let output = struo(root.path(), "never", &["query", "test-results", target]);
+        success(&output);
+        let results: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+        results["summary"].clone()
+    };
+    success(&struo(root.path(), "never", &["test"]));
+    let docs = summary("cargo_docs_doc_tests");
+    assert_eq!(
+        (&docs["passed"], &docs["skipped"]),
+        (&4.into(), &1.into()),
+        "{docs}"
+    );
+    assert_eq!(summary("cargo_macros_doc_tests")["passed"], 1);
+    let replay = struo(root.path(), "never", &["test", "cargo_docs_doc_tests"]);
+    success(&replay);
+    assert!(
+        String::from_utf8_lossy(&replay.stdout).contains("\"cache\":\"hit\""),
+        "{}",
+        String::from_utf8_lossy(&replay.stdout)
+    );
+
+    write_files(
+        root.path(),
+        &[(
+            "src/lib.rs",
+            &source.replace("docs::answer(), 42)", "docs::answer(), 41)"),
+        )],
+    );
+    assert!(
+        !struo(root.path(), "never", &["test", "cargo_docs_doc_tests"])
+            .status
+            .success()
+    );
+    assert_eq!(summary("cargo_docs_doc_tests")["failed"], 1);
 }

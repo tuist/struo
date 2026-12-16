@@ -368,10 +368,10 @@ TOML
 
     When call cargo_nonmember_manifest_selection
     The status should be success
-    The line 1 of stdout should equal '["cargo_app_unit_tests","cargo_member_unit_tests"]'
-    The line 2 of stdout should equal '["cargo_app_unit_tests","cargo_member_unit_tests"]'
-    The line 3 of stdout should equal '["cargo_member_unit_tests"]'
-    The line 4 of stdout should equal '["cargo_app_unit_tests","cargo_member_unit_tests"]'
+    The line 1 of stdout should equal '["cargo_app_doc_tests","cargo_app_unit_tests","cargo_member_doc_tests","cargo_member_unit_tests"]'
+    The line 2 of stdout should equal '["cargo_app_doc_tests","cargo_app_unit_tests","cargo_member_doc_tests","cargo_member_unit_tests"]'
+    The line 3 of stdout should equal '["cargo_member_doc_tests","cargo_member_unit_tests"]'
+    The line 4 of stdout should equal '["cargo_app_doc_tests","cargo_app_unit_tests","cargo_member_doc_tests","cargo_member_unit_tests"]'
   End
 
   It 'selects all Cargo members for workspace inputs but not for a member manifest'
@@ -379,17 +379,17 @@ TOML
 
     When call cargo_manifest_selection
     The status should be success
-    The line 1 of stdout should equal '["cargo_member_unit_tests","cargo_root_unit_tests"]'
-    The line 2 of stdout should equal '["cargo_member_unit_tests","cargo_root_unit_tests"]'
-    The line 3 of stdout should equal '["cargo_member_unit_tests","cargo_root_unit_tests"]'
-    The line 4 of stdout should equal '["cargo_member_unit_tests"]'
-    The line 5 of stdout should equal '["cargo_root_unit_tests"]'
-    The line 6 of stdout should equal '["cargo_member_unit_tests","cargo_root_unit_tests"]'
-    The line 7 of stdout should equal '["app/cargo_member_unit_tests","app/cargo_root_unit_tests"]'
-    The line 8 of stdout should equal '["app/cargo_root_unit_tests"]'
-    The line 9 of stdout should equal '["app/cargo_root_unit_tests"]'
-    The line 10 of stdout should equal '["app/cargo_member_unit_tests","app/cargo_root_unit_tests"]'
-    The line 11 of stdout should equal '["app/cargo_member_unit_tests","app/cargo_root_unit_tests"]'
-    The line 12 of stdout should equal '["app/cargo_member_unit_tests","app/cargo_root_unit_tests"]'
+    The line 1 of stdout should equal '["cargo_member_doc_tests","cargo_member_unit_tests","cargo_root_doc_tests","cargo_root_unit_tests"]'
+    The line 2 of stdout should equal '["cargo_member_doc_tests","cargo_member_unit_tests","cargo_root_doc_tests","cargo_root_unit_tests"]'
+    The line 3 of stdout should equal '["cargo_member_doc_tests","cargo_member_unit_tests","cargo_root_doc_tests","cargo_root_unit_tests"]'
+    The line 4 of stdout should equal '["cargo_member_doc_tests","cargo_member_unit_tests"]'
+    The line 5 of stdout should equal '["cargo_root_doc_tests","cargo_root_unit_tests"]'
+    The line 6 of stdout should equal '["cargo_member_doc_tests","cargo_member_unit_tests","cargo_root_doc_tests","cargo_root_unit_tests"]'
+    The line 7 of stdout should equal '["app/cargo_member_doc_tests","app/cargo_member_unit_tests","app/cargo_root_doc_tests","app/cargo_root_unit_tests"]'
+    The line 8 of stdout should equal '["app/cargo_root_doc_tests","app/cargo_root_unit_tests"]'
+    The line 9 of stdout should equal '["app/cargo_root_doc_tests","app/cargo_root_unit_tests"]'
+    The line 10 of stdout should equal '["app/cargo_member_doc_tests","app/cargo_member_unit_tests","app/cargo_root_doc_tests","app/cargo_root_unit_tests"]'
+    The line 11 of stdout should equal '["app/cargo_member_doc_tests","app/cargo_member_unit_tests","app/cargo_root_doc_tests","app/cargo_root_unit_tests"]'
+    The line 12 of stdout should equal '["app/cargo_member_doc_tests","app/cargo_member_unit_tests","app/cargo_root_doc_tests","app/cargo_root_unit_tests"]'
   End
 End

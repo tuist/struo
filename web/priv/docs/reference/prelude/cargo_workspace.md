@@ -32,8 +32,14 @@ do not change the imported feature set or action keys.
 Targets whose `required-features` are not selected are omitted, matching
 Cargo's target selection. Generated tests, benchmarks, and examples include
 development dependencies. Procedural-macro unit tests retain access to the
-compiler-provided `proc_macro` crate. Cargo doctests are not imported; run them
-with Cargo separately. Each generated test runs from its own package root
+compiler-provided `proc_macro` crate. Each library and procedural macro that
+Cargo would doctest gets a `<library>_doc_tests` target that runs its
+documentation examples, as `cargo test --doc` does, and the default test set
+includes it. As in Cargo, libraries that only build a `cdylib` or `staticlib`
+get none. Struo runs doctests only when the workspace builds for the host,
+while Cargo also runs them when cross-compiling. `RUSTDOCFLAGS` and
+`build.rustdocflags` do not apply to them.
+Each generated test runs from its own package root
 and receives a `CARGO_BIN_EXE_<name>` entry for every binary in its package,
 matching what Cargo gives an integration test. Entries in the `[env]` table of
 Cargo configuration reach the compiler, the build scripts, the test processes,

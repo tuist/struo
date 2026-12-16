@@ -2680,16 +2680,75 @@ fn test_command(binary: &str, cwd: &str, report_time: bool, leading_args: &[&str
         if !leading_args.is_empty() { command.env("LLVM_PROFILE_FILE", "/dev/null"); }
         command
     } else { Command::new(binary) };
-    if report_time {
-        command.args(REPORT_TIME_ARGS);
-        if env::var_os("RUSTC_BOOTSTRAP").is_none() {
-            command.env("RUSTC_BOOTSTRAP", "1");
-        }
+    // rustdoc runs doctests itself and hands libtest only the arguments
+    // that follow `--test-args`.
+    let rustdoc = env::var_os("STRUO_RUSTDOC_ARGFILE");
+    if let Some(argfile) = &rustdoc {
+        let mut arg = std::ffi::OsString::from("@");
+        arg.push(argfile);
+        command.arg(arg);
+        command.env_remove("STRUO_RUSTDOC_ARGFILE");
+        add_build_script_directives(&mut command);
     }
-    command.args(leading_args);
-    command.args(runner_args);
+    if report_time && env::var_os("RUSTC_BOOTSTRAP").is_none() {
+        command.env("RUSTC_BOOTSTRAP", "1");
+    }
+    let report_args: &[&str] = if report_time { &REPORT_TIME_ARGS } else { &[] };
+    let libtest_args = report_args.iter().copied().chain(leading_args.iter().copied()).chain(runner_args.iter().map(String::as_str));
+    for arg in libtest_args {
+        if rustdoc.is_some() { command.arg("--test-args"); }
+        command.arg(arg);
+    }
     command.current_dir(cwd);
     command
+}
+
+// As Cargo does for doctests, rustdoc gets the cfgs, environment, link
+// arguments, and native search paths the library's build script printed, and
+// the native search paths its dependencies' build scripts printed.
+fn add_build_script_directives(command: &mut Command) {
+    let root = env::var("STRUO_RUSTDOC_EXECUTION_ROOT").unwrap_or_default();
+    let out_root = env::var("STRUO_RUSTDOC_OUT_ROOT").unwrap_or_default();
+    let directives = |path: &str| -> Vec<(String, String)> {
+        fs::read_to_string(path).expect("read build script output").lines()
+            .map(|line| line.replace("STRUO_BUILD_SCRIPT_ROOT_MARKER", &root))
+            .filter_map(|line| {
+                let rest = line.strip_prefix("cargo::").or_else(|| line.strip_prefix("cargo:"))?;
+                let (key, value) = rest.split_once('=')?;
+                Some((key.to_owned(), value.to_owned()))
+            })
+            .collect()
+    };
+    let search_path = |value: &str| {
+        let (kind, path) = match value.split_once('=') {
+            Some((kind, path)) if !kind.contains('/') => (&value[..kind.len() + 1], path),
+            _ => ("", value),
+        };
+        match path.find("/.struo/out/") {
+            Some(index) => format!("{kind}{out_root}/{}", &path[index + "/.struo/out/".len()..]),
+            None => value.to_owned(),
+        }
+    };
+    if let Ok(own) = env::var("STRUO_RUSTDOC_BUILD_SCRIPT_OUTPUT") {
+        for (key, value) in directives(&own) {
+            match key.as_str() {
+                "rustc-cfg" => { command.arg("--cfg").arg(value); }
+                "rustc-check-cfg" => { command.arg("--check-cfg").arg(value); }
+                "rustc-link-arg" => { command.arg("-C").arg(format!("link-arg={value}")); }
+                "rustc-link-search" => { command.arg("-L").arg(search_path(&value)); }
+                "rustc-env" => if let Some((name, value)) = value.split_once('=') { command.env(name, value); },
+                _ => {}
+            }
+        }
+    }
+    for path in env::var("STRUO_RUSTDOC_DEPENDENCY_BUILD_SCRIPT_OUTPUTS").unwrap_or_default().lines() {
+        for (key, value) in directives(path) {
+            if key == "rustc-link-search" { command.arg("-L").arg(search_path(&value)); }
+        }
+    }
+    for name in ["STRUO_RUSTDOC_EXECUTION_ROOT", "STRUO_RUSTDOC_OUT_ROOT", "STRUO_RUSTDOC_BUILD_SCRIPT_OUTPUT", "STRUO_RUSTDOC_DEPENDENCY_BUILD_SCRIPT_OUTPUTS"] {
+        command.env_remove(name);
+    }
 }
 
 fn report_time_supported(binary: &str, cwd: &str, runner_args: &[String], cases: &[String]) -> bool {
@@ -2988,9 +3047,149 @@ fn report_json(
         json_string(native_results),
     )
 }
-"""
+""".replace("STRUO_BUILD_SCRIPT_ROOT_MARKER", _RUST_BUILD_SCRIPT_ROOT)
+
+# rustdoc compiles a library's documentation examples and runs them in one
+# step, so a doctest target builds nothing ahead of its run. The examples link
+# against the library's rlib and the dependencies its tests see, as with
+# `cargo test --doc`.
+def _rust_doctest_impl(ctx):
+    _rust_reject_unsupported_attrs(ctx, ["crate"])
+    if _rust_attr(ctx, "coverage_per_test", False):
+        fail(ctx["label"]["id"] + ": coverage_per_test does not support doctests; remove it from this rust_test")
+    rustc, identity, host_triple = _rustc_toolchain("")
+    target = _rust_target(ctx)
+    if target and target != host_triple:
+        fail(ctx["label"]["id"] + ": doctests run on the host target only; remove `target`")
+    crate_name = _rust_crate_name(ctx)
+    aliases = _rust_aliases(ctx)
+    deps = _rust_resolved_deps(ctx, include_dev = True)
+    search_args, search_inputs = _rust_search_path_args(deps)
+    linker_args, linker_identity = _rust_linker(ctx, "bin", "", host_triple)
+    cwd = _rust_test_cwd(ctx)
+    library = [dep for dep in deps if (dep.get("rlib") or dep.get("proc_macro")) and _rust_dep_crate_name(dep, aliases) == crate_name]
+    if not library:
+        fail(ctx["label"]["id"] + ": doctests link against the library they document; add the rust_library or rust_proc_macro named `" + crate_name + "` to `deps`")
+    library = library[0]
+    crate_type = "proc-macro" if library.get("proc_macro") else "lib"
+    args = [
+        "--test",
+        _rust_crate_root(ctx, "src/lib.rs"),
+        "--crate-name", crate_name,
+        "--crate-type", crate_type,
+        "--edition", _rust_attr(ctx, "edition", "2021"),
+    ] + (["--test-run-directory", cwd] if cwd else []) + _rust_feature_flags(ctx) + _rust_builtin_extern_args(crate_type) + _rust_dep_args(deps, aliases) + _rust_inline_proc_macro_extern_args(deps, aliases) + search_args + linker_args + _rust_native_dep_link_args(deps)
+    test_dir = _test_output_dir(ctx)
+    argfile = declare_output("test/rustdoc.args")
+    write_path(argfile, "\n".join(args) + "\n")
+    rustdoc = _rust_execution_tool(rustc, "rustdoc")
+    results = test_dir + "/test_results.json"
+    log = test_dir + "/rust-libtest.log"
+    native_results = test_dir + "/native_results.txt"
+    env = _rust_compile_action_env(ctx, host_triple, host_triple)
+    _rust_add_rustc_runtime_env(env, rustc, host_triple)
+    _rust_add_windows_proc_macro_path(env, deps)
+    env.update(_rust_test_env(ctx, test_dir))
+    out_dir = library.get("out_dir")
+    if out_dir:
+        env["OUT_DIR"] = execution_path(out_dir)
+    info = _rust_test_info(ctx, rustdoc, results, log, native_results, test_dir)
+    info["command"]["argv"] = [rustdoc, "@" + argfile] + [value for arg in info["command"]["argv"][1:] for value in ["--test-args", arg]]
+    info["command"]["env"] = dict(env)
+    info["command"]["cwd"] = "."
+    info["filtering"] = {"case_filtering": "unsupported"}
+    provider = {
+        "label_id": ctx["label"]["id"],
+        "target_kind": "rust_test",
+        "crate_name": crate_name,
+        "test_info": info,
+        "test_inventory": test_dir + "/inventory.json",
+    }
+    discovery = ctx["capability"] == "test-discovery"
+    if ctx["capability"] != "test" and not discovery:
+        return provider
+    if (ctx.get("test") or {}).get("filters"):
+        fail(ctx["label"]["id"] + ": doctests run as one unit and cannot select individual examples")
+
+    runner_source = declare_output("test/StruoRustTestRunner.rs")
+    runner = declare_output("test/struo-rust-test-runner" + _rust_output_extension("bin", ""))
+    runner_rustc, runner_identity, runner_host_triple = _rustc_toolchain("")
+    write_path(runner_source, _rust_test_runner_source())
+    runner_env = _rust_compile_action_env(ctx, runner_host_triple, runner_host_triple)
+    _rust_add_rustc_runtime_env(runner_env, runner_rustc, runner_host_triple)
+    run_action(
+        display_name = "Compile Rust test runner · " + ctx["label"]["name"],
+        resources = _rust_action_resources(),
+        history = _rust_action_history(ctx, "test-runner.compile", runner_host_triple),
+        presentation = _action_metadata(platforms = [_action_platform("rust", runner_host_triple, usage = "build-tool")]),
+        source_files = _action_source_files([runner_source]),
+        argv = [_rust_execution_tool(runner_rustc), "--edition", "2021", runner_source, "-o", runner],
+        inputs = [runner_source],
+        outputs = [runner],
+        env = runner_env,
+        toolchain_identity = runner_identity + "\x00struo.rust_test.runner.v1",
+        identifier = _rust_action_identifier(ctx, "test-runner-rustc"),
+    )
+    env["STRUO_RUSTDOC_ARGFILE"] = argfile
+    build_stdout = library.get("build_script_stdout")
+    dependency_stdouts = [path for path in _rust_dep_build_script_outputs(deps) if path != build_stdout]
+    if build_stdout or dependency_stdouts:
+        env["STRUO_RUSTDOC_EXECUTION_ROOT"] = execution_path(".")
+        env["STRUO_RUSTDOC_OUT_ROOT"] = execution_path(".struo/out")
+    if build_stdout:
+        env["STRUO_RUSTDOC_BUILD_SCRIPT_OUTPUT"] = execution_path(build_stdout)
+    if dependency_stdouts:
+        env["STRUO_RUSTDOC_DEPENDENCY_BUILD_SCRIPT_OUTPUTS"] = "\n".join([execution_path(path) for path in dependency_stdouts])
+    if discovery:
+        env["STRUO_TEST_INVENTORY"] = execution_path(provider["test_inventory"])
+    srcs = _rust_sources(ctx, _rust_crate_root(ctx, "src/lib.rs"))
+    inputs = _unique(
+        [runner, argfile] +
+        srcs +
+        _rust_source_inputs(ctx) +
+        _rust_dep_inputs(deps) +
+        search_inputs +
+        _rust_native_dep_link_inputs(deps) +
+        ([out_dir] if out_dir else []) +
+        ([build_stdout] if build_stdout else []) +
+        dependency_stdouts +
+        _rust_dep_build_script_native_inputs(deps) +
+        _rust_bin_exe_inputs(ctx) +
+        _rust_extra_inputs(ctx) +
+        _rust_data_inputs(ctx) +
+        _collect_transitive(deps, "transitive_data", [])
+    )
+    run_action(
+        display_name = "Run Rust doctests · " + ctx["label"]["name"],
+        resources = _rust_action_resources(),
+        history = _rust_action_history(ctx, "doctest.run", host_triple),
+        source_files = _action_source_files(srcs),
+        argv = [
+            execution_path(runner),
+            rustdoc,
+            execution_path(results),
+            execution_path(log),
+            execution_path(native_results),
+            ctx["label"]["id"],
+            ".",
+            # `RUSTC_BOOTSTRAP` for the timing report would let examples use
+            # unstable features that `cargo test` rejects.
+            "no-report-time",
+        ] + _rust_attr(ctx, "args", []),
+        inputs = inputs,
+        outputs = [provider["test_inventory"]] if discovery else [test_dir],
+        clean_paths = [_rust_scratch_dir(ctx) + "/test-home"] + ([provider["test_inventory"]] if discovery else []),
+        create_dirs = [test_dir, _rust_scratch_dir(ctx) + "/test-home"],
+        env = env,
+        cacheable = not discovery and _rust_attr(ctx, "cacheable", True),
+        toolchain_identity = identity + linker_identity + "\x00struo.rust_test.doctest.v1",
+        identifier = _rust_action_identifier(ctx, "doctest"),
+    )
+    return provider
 
 def _rust_test_impl(ctx):
+    if _rust_attr(ctx, "doctest", False):
+        return _rust_doctest_impl(ctx)
     _rust_reject_unsupported_attrs(ctx, ["crate"])
     # Cargo places a test binary at `target/<profile>/deps/<name>` with its
     # sibling package binaries at `target/<profile>/<name>`. Integration tests
@@ -5181,6 +5380,22 @@ def _cargo_workspace_emit(ctx, resolved):
                 _cargo_apply_package_attrs(test_spec["attrs"], package_attrs, test_profile, package, False)
                 targets.append(test_spec)
                 test_roots.append(test_spec["name"])
+
+            # `cargo test` also runs the examples in a library's documentation,
+            # which only an rlib or a procedural macro can link. Struo runs
+            # them for host builds only.
+            documented = [spec for spec in specs if spec["attrs"].get("crate_type", "rlib") == "rlib"] if kind in ["library", "proc_macro"] and target.get("doctest") and (not _rust_target(ctx) or _rust_target(ctx) == _rustc_toolchain("")[2]) else []
+            if documented:
+                doc_spec = _cargo_workspace_target_spec(package, target, node, "test", source_root, target_names, host_target_names, "", _rust_target(ctx))
+                doc_spec["name"] = documented[0]["name"] + "_doc_tests"
+                doc_spec["deps"] = _unique(doc_spec["deps"] + ["./" + documented[0]["name"]])
+                doc_spec["attrs"]["doctest"] = True
+                # The examples see the output of the library's build script.
+                doc_spec["attrs"].pop("build_script", None)
+                _cargo_apply_shared_attrs(doc_spec["attrs"], shared_attrs)
+                _cargo_apply_package_attrs(doc_spec["attrs"], package_attrs, test_profile, package, False)
+                targets.append(doc_spec)
+                test_roots.append(doc_spec["name"])
         if affected_srcs != None:
             _cargo_apply_affected_mentions(targets[first_spec:], source_root)
 
@@ -5189,7 +5404,7 @@ def _cargo_workspace_emit(ctx, resolved):
             spec["attrs"]["test_env"] = _rust_attr(ctx, "test_env", {})
             spec["attrs"]["env_inherit"] = _rust_attr(ctx, "test_env_inherit", [])
             spec["attrs"]["cacheable"] = _rust_attr(ctx, "test_cacheable", True)
-            if _rust_attr(ctx, "coverage_per_test", False):
+            if _rust_attr(ctx, "coverage_per_test", False) and not spec["attrs"].get("doctest"):
                 sources = _rust_attr(ctx, "coverage_sources", [])
                 if sources:
                     spec["attrs"]["coverage_per_test"] = True
@@ -5576,6 +5791,7 @@ rust_test = target_kind(
         attr("env_inherit", "list<string>", default = "[]", docs = "Host environment variable names inherited by the test runner before `test_env` overrides.", configurable = False),
         attr("crate", "target", docs = "Reserved Bazel-compatible reference to an already-built crate under test.", configurable = False),
         attr("use_libtest_harness", "bool", default = "true", docs = "Use rustc --test, or compile the crate's own main with cfg(test). A custom harness must support libtest-compatible listing, filtering and result output.", configurable = False),
+        attr("doctest", "bool", default = "false", docs = "Run the documentation examples of the library in `crate_root` with `rustdoc --test`, linked against the library and the other `deps`, instead of compiling a test binary. Doctests run on the host target as one unit, without selecting individual examples. Generated Cargo targets add one for each library Cargo would doctest.", configurable = False),
         attr("report_time", "bool", default = "true", docs = "Whether to record per-test durations. The runner asks libtest for `-Z unstable-options --report-time` and sets `RUSTC_BOOTSTRAP=1` for the test process when the environment does not already set it, which test processes and anything they spawn inherit. Binaries that reject the flags run without them and report no durations. Set it to `false` for tests whose behavior depends on `RUSTC_BOOTSTRAP`.", configurable = False),
         attr("labels", "list<string>", default = "[]", docs = "Labels exposed through struo_test_info for test discovery.", configurable = True),
         attr("timeout_ms", "int", docs = "Optional test timeout in milliseconds.", configurable = False),

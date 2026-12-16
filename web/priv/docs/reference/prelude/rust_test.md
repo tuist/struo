@@ -18,6 +18,16 @@ Struo compiles the crate's own `main` with `cfg(test)` instead of generating a
 libtest harness. The custom harness must support libtest-compatible `--list`,
 case filters, `--exact`, `--skip`, and result output for discovery and reporting.
 
+Set `doctest = true` to run the documentation examples of the library at
+`crate_root` instead, the way `cargo test --doc` does. `rustdoc --test`
+compiles and runs the examples in one step against the library and the other
+`deps`, and each example reports as a case without a duration. As with Cargo,
+the cfgs, environment variables, and link arguments the library's build script
+prints, and the native search paths its dependencies' build scripts print,
+apply to the examples. Doctests run on the host target as one unit: a doctest
+target does not select individual examples and does not support
+`coverage_per_test`.
+
 ## Test results
 
 Each case reports its status. A failed case carries the output the test
@@ -100,6 +110,7 @@ isolated coverage.
 | `env_inherit` | list&lt;string&gt; | no | `[]` | Host environment variable names inherited by the test runner before `test_env` overrides |
 | `crate` | target | no | empty | Reserved Bazel-compatible reference to an already-built crate under test |
 | `use_libtest_harness` | bool | no | `true` | Use the Rust libtest harness, or compile a libtest-compatible custom `main` with `cfg(test)` when `false` |
+| `doctest` | bool | no | `false` | Run the documentation examples of the library at `crate_root` with `rustdoc --test` instead of compiling a test binary |
 | `report_time` | bool | no | `true` | Whether to record per-test durations through the test harness timing report. See [Test results](#test-results) |
 | `labels` | list&lt;string&gt; | no | `[]` | Labels exposed through `struo_test_info` for test discovery |
 | `timeout_ms` | int | no |  | Optional test timeout in milliseconds |
