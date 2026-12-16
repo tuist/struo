@@ -1,0 +1,26 @@
+[1m[92m    Blocking[0m waiting for file lock on build directory
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 10m 40s
+[1m[33mwarning[0m: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+[1m[92mnote[0m: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+[1m[92m     Running[0m unittests src/main.rs (.struo/benchmarks/struo-build/release/build/struo-cli/b098b08dbd2cf638/out/struo-b098b08dbd2cf638)
+
+running 16 tests
+test commands::graph::analysis::source_digest_cache::tests::changes_match_ignores_disappeared_unobserved_temporary_files ... ok
+test commands::graph::analysis::source_digest_cache::tests::changes_match_requires_observed_inputs_to_retain_their_digest ... ok
+test commands::graph::analysis::source_digest_cache::tests::cache_position_round_trips_without_republishing_a_stale_position ... ok
+test commands::graph::analysis::source_digest_cache::tests::malformed_cache_files_are_ignored ... ok
+test commands::graph::analysis::source_digest_cache::tests::freshly_recorded_directory_outputs_are_verified_before_restoring ... ok
+test commands::graph::analysis::source_digest_cache::tests::receipt_observations_include_only_reported_changes ... ok
+test commands::graph::analysis::source_digest_cache::tests::reconciling_outputs_preserves_the_source_history_window ... ok
+test commands::graph::analysis::source_digest_cache::tests::removed_outputs_do_not_reuse_watcher_trusted_digests ... ok
+test commands::graph::analysis::source_digest_cache::tests::changed_directory_outputs_do_not_hash_external_symlink_targets ... ok
+test commands::graph::analysis::source_digest_cache::tests::same_length_content_changes_invalidate_the_digest ... ok
+test commands::graph::analysis::source_digest_cache::tests::unchanged_files_reuse_the_persisted_digest ... ok
+test commands::graph::analysis::source_digest_cache::tests::restoring_a_tree_preserves_a_matching_newer_child ... ok
+test commands::graph::analysis::source_digest_cache::tests::watcher_cannot_vouch_for_sources_behind_linked_directories ... ok
+test commands::graph::analysis::source_digest_cache::tests::verifies_directory_outputs_with_separately_declared_children ... ok
+test commands::graph::analysis::source_digest_cache::tests::position_reads_validate_entries_and_the_complete_document ... ok
+test commands::graph::analysis::source_digest_cache::tests::changed_outputs_do_not_reuse_the_recorded_digest ... ok
+
+test result: ok. 16 passed; 0 failed; 0 ignored; 0 measured; 882 filtered out; finished in 0.21s
+

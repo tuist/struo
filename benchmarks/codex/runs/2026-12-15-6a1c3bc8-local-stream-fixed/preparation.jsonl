@@ -1,0 +1,12 @@
+{"round": 1, "variant": "baseline", "cleared_receipts": {"5a424baa8971e10b0d28610a7bb67e54a3e0c37325689dbc88e0a28c576f3f47.json": "beadbfff662e8e11128f937704fd577c510154886c52b2a9ac1fdca9f6ec1ac9"}}
+{"round": 1, "variant": "patched", "cleared_receipts": {"5a424baa8971e10b0d28610a7bb67e54a3e0c37325689dbc88e0a28c576f3f47.json": "43b4c0baf0c84e4ae1fd831dbd957eafc557e38d83b1a5620016f789ab6e7a04"}}
+{"round": 2, "variant": "patched", "cleared_receipts": {"5a424baa8971e10b0d28610a7bb67e54a3e0c37325689dbc88e0a28c576f3f47.json": "ce4ca8086eccae189e79d7eea07bfa90bace86f1ea037cff2c690bfdb8f131aa"}}
+{"round": 2, "variant": "baseline", "cleared_receipts": {"5a424baa8971e10b0d28610a7bb67e54a3e0c37325689dbc88e0a28c576f3f47.json": "8929b9e4d454e87d9c3382bb263e1e2c7b5d194a4990941a38681a1b76ce6a6f"}}
+{"round": 3, "variant": "baseline", "cleared_receipts": {"5a424baa8971e10b0d28610a7bb67e54a3e0c37325689dbc88e0a28c576f3f47.json": "636cad8c6cbde79afb25a767df60437d6041355c35931b29b1b618bc557a4bbf"}}
+{"round": 3, "variant": "patched", "cleared_receipts": {"5a424baa8971e10b0d28610a7bb67e54a3e0c37325689dbc88e0a28c576f3f47.json": "27e80c7bde09e8ddb08df81043d8a33776c09cd5cd06687be46881760b86169f"}}
+{"round": 4, "variant": "patched", "cleared_receipts": {"5a424baa8971e10b0d28610a7bb67e54a3e0c37325689dbc88e0a28c576f3f47.json": "1d975f78428f7a55a983773d8cad1106825e72e43318c07420da65235b6baf06"}}
+{"round": 4, "variant": "baseline", "cleared_receipts": {"5a424baa8971e10b0d28610a7bb67e54a3e0c37325689dbc88e0a28c576f3f47.json": "2e1da7ad5844a73d14fa3bcfaddd6b7e182fb624b617cd871a97e6a50d41fa8e"}}
+{"round": 5, "variant": "baseline", "cleared_receipts": {"5a424baa8971e10b0d28610a7bb67e54a3e0c37325689dbc88e0a28c576f3f47.json": "e53e167c70ce35bac3f1a406768fd15ce1cef812a82e7a9b55e68be997ceccce"}}
+{"round": 5, "variant": "patched", "cleared_receipts": {"5a424baa8971e10b0d28610a7bb67e54a3e0c37325689dbc88e0a28c576f3f47.json": "c5857541bea10150ca4f1744235f49b7c38c854886c322525d3d2a60a634ec0e"}}
+{"round": 6, "variant": "patched", "cleared_receipts": {"5a424baa8971e10b0d28610a7bb67e54a3e0c37325689dbc88e0a28c576f3f47.json": "8ead9c819eb8e6239416b149a3ecd161a3ce771bfa2b2b12d596bf2fcaa8a268"}}
+{"round": 6, "variant": "baseline", "cleared_receipts": {"5a424baa8971e10b0d28610a7bb67e54a3e0c37325689dbc88e0a28c576f3f47.json": "b2d7c0789f780c1ce8db7ebe054d5b946d5e8e9b7b26a390e1b37b136544d0b6"}}

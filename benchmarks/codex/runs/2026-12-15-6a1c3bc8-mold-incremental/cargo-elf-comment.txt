@@ -1,0 +1,6 @@
+
+String dump of section '.comment':
+  [     0]  mold 2.37.1 (compatible with GNU ld)
+  [    25]  rustc version 1.99.1 (58cf8f9c3 2026-10-13)
+  [    51]  GCC: (Debian 14.2.0-19) 14.2.0
+

@@ -1,0 +1,85 @@
+[1m[92m    Blocking[0m waiting for file lock on build directory
+[1m[92m   Compiling[0m futures-io v0.3.34
+[1m[92m   Compiling[0m zeroize v1.8.2
+[1m[92m   Compiling[0m either v1.16.0
+[1m[92m   Compiling[0m tracing v0.1.44
+[1m[92m   Compiling[0m subtle v2.6.1
+[1m[92m   Compiling[0m hybrid-array v0.4.15
+[1m[92m   Compiling[0m ctutils v0.4.8
+[1m[92m   Compiling[0m num-traits v0.2.19
+[1m[92m   Compiling[0m rustix v1.1.4
+[1m[92m   Compiling[0m tokio-stream v0.1.19
+[1m[92m   Compiling[0m linux-raw-sys v0.12.1
+[1m[92m   Compiling[0m futures-util v0.3.34
+[1m[92m   Compiling[0m rustls-pki-types v1.14.1
+[1m[92m   Compiling[0m aws-lc-rs v1.18.2
+[1m[92m   Compiling[0m h2 v0.4.14
+[1m[92m   Compiling[0m bytes-utils v0.1.4
+[1m[92m   Compiling[0m itertools v0.15.0
+[1m[92m   Compiling[0m aws-smithy-types v1.9.4
+[1m[92m   Compiling[0m rustls-native-certs v0.8.3
+[1m[92m   Compiling[0m webpki-roots v1.0.10
+[1m[92m   Compiling[0m block-buffer v0.12.0
+[1m[92m   Compiling[0m crypto-common v0.2.2
+[1m[92m   Compiling[0m chrono v0.4.44
+[1m[92m   Compiling[0m digest v0.11.3
+[1m[92m   Compiling[0m sha2 v0.11.0
+[1m[92m   Compiling[0m hmac v0.13.0
+[1m[92m   Compiling[0m md-5 v0.11.0
+[1m[92m   Compiling[0m rustls-webpki v0.103.16
+[1m[92m   Compiling[0m tempfile v3.27.0
+[1m[92m   Compiling[0m rustls v0.23.46
+[1m[92m   Compiling[0m aws-smithy-async v1.3.1
+[1m[92m   Compiling[0m tower v0.5.3
+[1m[92m   Compiling[0m futures-executor v0.3.34
+[1m[92m   Compiling[0m futures v0.3.34
+[1m[92m   Compiling[0m hyper v1.9.0
+[1m[92m   Compiling[0m aws-smithy-runtime-api v1.22.0
+[1m[92m   Compiling[0m tower-http v0.6.11
+[1m[92m   Compiling[0m aws-smithy-schema v1.2.0
+[1m[92m   Compiling[0m aws-credential-types v1.3.1
+[1m[92m   Compiling[0m aws-smithy-http v0.64.3
+[1m[92m   Compiling[0m aws-smithy-observability v0.3.1
+[1m[92m   Compiling[0m aws-sigv4 v1.6.6
+[1m[92m   Compiling[0m hyper-util v0.1.20
+[1m[92m   Compiling[0m aws-types v1.7.0
+[1m[92m   Compiling[0m aws-smithy-json v0.65.1
+[1m[92m   Compiling[0m aws-smithy-xml v0.64.1
+[1m[92m   Compiling[0m aws-smithy-query v0.64.0
+[1m[92m   Compiling[0m hyper-timeout v0.5.2
+[1m[92m   Compiling[0m axum v0.8.9
+[1m[92m   Compiling[0m tokio-rustls v0.26.4
+[1m[92m   Compiling[0m rustls-platform-verifier v0.6.2
+[1m[92m   Compiling[0m hyper-rustls v0.27.9
+[1m[92m   Compiling[0m aws-smithy-http-client v1.5.3
+[1m[92m   Compiling[0m reqwest v0.12.28
+[1m[92m   Compiling[0m reqwest v0.13.5
+[1m[92m   Compiling[0m schlussel v0.17.1 (https://github.com/tuist/schlussel.git?rev=80a7bc1fc0b68bdc2cd2379b16240ddbfbe0267b#80a7bc1f)
+[1m[92m   Compiling[0m object_store v0.14.2
+[1m[92m   Compiling[0m tonic v0.14.6
+[1m[92m   Compiling[0m aws-smithy-runtime v1.16.4
+[1m[92m   Compiling[0m tonic-prost v0.14.6
+[1m[92m   Compiling[0m bazel-remote-apis v0.29.0
+[1m[92m   Compiling[0m aws-runtime v1.10.4
+[1m[92m   Compiling[0m aws-sdk-ssooidc v1.124.0
+[1m[92m   Compiling[0m aws-sdk-sts v1.128.0
+[1m[92m   Compiling[0m aws-sdk-sso v1.122.0
+[1m[92m   Compiling[0m aws-config v1.13.3
+[1m[92m   Compiling[0m struo-cas v0.0.0 (/home/user/workspace/repo/crates/struo-cas)
+[1m[91merror[E0599][0m[1m: no method named `blob_path` found for enum `provider::CacheProvider` in the current scope[0m
+   [1m[94m--> [0mcrates/struo-cas/src/provider.rs:806:50
+    [1m[94m|[0m
+[1m[94m 22[0m [1m[94m|[0m pub enum CacheProvider {
+    [1m[94m|[0m [1m[94m----------------------[0m [1m[94mmethod `blob_path` not found for this enum[0m
+[1m[94m...[0m
+[1m[94m806[0m [1m[94m|[0m                 let path = provider.local_tier().blob_path(&digest);
+    [1m[94m|[0m                                                  [1m[91m^^^^^^^^^[0m [1m[91mmethod not found in `provider::CacheProvider`[0m
+    [1m[94m|[0m
+[1m[92mnote[0m: the method `blob_path` exists on the type `store::Cas`
+   [1m[94m--> [0mcrates/struo-cas/src/store.rs:77:5
+    [1m[94m|[0m
+[1m[94m 77[0m [1m[94m|[0m     pub(crate) fn blob_path(&self, digest: &Digest) -> PathBuf {
+    [1m[94m|[0m     [1m[92m^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^[0m
+
+[1mFor more information about this error, try `rustc --explain E0599`.[0m
+[1m[91merror[0m: could not compile `struo-cas` (lib test) due to 1 previous error

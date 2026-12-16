@@ -1,0 +1,643 @@
+diff --git a/crates/struo-cas/src/provider.rs b/crates/struo-cas/src/provider.rs
+index 440ca61b..2d5f34fa 100644
+--- a/crates/struo-cas/src/provider.rs
++++ b/crates/struo-cas/src/provider.rs
+@@ -789,6 +789,44 @@ mod tests {
+         assert_eq!(provider.get_blob(&digest).await.unwrap(), b"payload");
+     }
+ 
++    #[tokio::test]
++    async fn streamed_local_blobs_verify_content_and_quarantine_corruption() {
++        for payload in [b"raw".to_vec(), vec![b'x'; 1024 * 1024 + 7]] {
++            let tmp = TempDir::new().unwrap();
++            let provider = CacheProvider::open_local(tmp.path());
++            for truncated in [false, true] {
++                let digest = provider.put_blob(&payload).await.unwrap();
++                let error = provider
++                    .restore_blob_to_sink_guarded(&digest, std::io::Cursor::new([0_u8; 0]), ())
++                    .await
++                    .unwrap_err();
++                assert!(!error.is_corrupt(), "{error}");
++                assert!(provider.has_blob(&digest).await.unwrap());
++                assert_eq!(
++                    provider
++                        .restore_blob_to_sink_guarded(&digest, Vec::new(), ())
++                        .await
++                        .unwrap(),
++                    payload
++                );
++                let path = provider.local().blob_path(&digest);
++                let mut stored = std::fs::read(&path).unwrap();
++                if truncated {
++                    stored.pop();
++                } else {
++                    *stored.last_mut().unwrap() ^= 0xff;
++                }
++                std::fs::write(&path, stored).unwrap();
++                let error = provider
++                    .restore_blob_to_sink_guarded(&digest, Vec::new(), ())
++                    .await
++                    .unwrap_err();
++                assert!(error.is_corrupt(), "{error}");
++                assert!(!provider.has_blob(&digest).await.unwrap());
++            }
++        }
++    }
++
+     #[tokio::test]
+     async fn local_has_blob_is_false_for_unknown_digest() {
+         let tmp = TempDir::new().unwrap();
+diff --git a/crates/struo-cas/src/store.rs b/crates/struo-cas/src/store.rs
+index b11ca681..6758fe42 100644
+--- a/crates/struo-cas/src/store.rs
++++ b/crates/struo-cas/src/store.rs
+@@ -321,7 +321,15 @@ impl Cas {
+                 let mut reader = decoder.take(raw_size.saturating_add(1));
+                 let mut total = 0_u64;
+                 loop {
+-                    let n = reader.read(&mut buf)?;
++                    let n = reader.read(&mut buf).map_err(|error| {
++                        if error.raw_os_error().is_none()
++                            && error.kind() != io::ErrorKind::Interrupted
++                        {
++                            CorruptBlob::io_error(expected, &error.to_string())
++                        } else {
++                            error
++                        }
++                    })?;
+                     if n == 0 {
+                         break;
+                     }
+diff --git a/crates/struo-cli/src/commands/change_tracker/client.rs b/crates/struo-cli/src/commands/change_tracker/client.rs
+index d27d135c..2dd8f327 100644
+--- a/crates/struo-cli/src/commands/change_tracker/client.rs
++++ b/crates/struo-cli/src/commands/change_tracker/client.rs
+@@ -6,7 +6,6 @@ use std::time::Duration;
+ 
+ use struo_cas::Digest;
+ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+-use tokio::net::UnixStream;
+ use tokio::time::{sleep, Instant};
+ 
+ use super::protocol::{Request, Response};
+@@ -296,7 +295,7 @@ async fn request(
+     since: Option<&ChangePosition>,
+     command: &str,
+ ) -> std::result::Result<ChangeSnapshot, SnapshotError> {
+-    let stream = UnixStream::connect(socket)
++    let stream = super::socket::connect(socket)
+         .await
+         .map_err(|source| SnapshotError::Connect {
+             socket: socket.to_path_buf(),
+diff --git a/crates/struo-cli/src/commands/change_tracker/mod.rs b/crates/struo-cli/src/commands/change_tracker/mod.rs
+index fb1d2f9f..ed23958b 100644
+--- a/crates/struo-cli/src/commands/change_tracker/mod.rs
++++ b/crates/struo-cli/src/commands/change_tracker/mod.rs
+@@ -5,6 +5,8 @@ mod journal;
+ mod protocol;
+ #[cfg(unix)]
+ mod server;
++#[cfg(unix)]
++mod socket;
+ 
+ use std::path::{Path, PathBuf};
+ use std::process::ExitCode;
+diff --git a/crates/struo-cli/src/commands/change_tracker/server.rs b/crates/struo-cli/src/commands/change_tracker/server.rs
+index d4084a07..f69357ce 100644
+--- a/crates/struo-cli/src/commands/change_tracker/server.rs
++++ b/crates/struo-cli/src/commands/change_tracker/server.rs
+@@ -254,7 +254,7 @@ impl<'a> SocketOwner<'a> {
+                 })
+             }
+         }
+-        let listener = UnixListener::bind(socket)
++        let listener = super::socket::bind(socket)
+             .with_context(|| format!("binding change tracker socket {}", socket.display()))?;
+         self.bound = true;
+         Ok(listener)
+diff --git a/crates/struo-cli/src/commands/change_tracker/socket.rs b/crates/struo-cli/src/commands/change_tracker/socket.rs
+new file mode 100644
+index 00000000..1f9139db
+--- /dev/null
++++ b/crates/struo-cli/src/commands/change_tracker/socket.rs
+@@ -0,0 +1,54 @@
++use std::io;
++use std::path::{Path, PathBuf};
++
++use tokio::net::{UnixListener, UnixStream};
++
++pub(super) fn bind(path: &Path) -> io::Result<UnixListener> {
++    let (address, _directory) = address(path)?;
++    UnixListener::bind(address)
++}
++
++pub(super) async fn connect(path: &Path) -> io::Result<UnixStream> {
++    let (address, _directory) = address(path)?;
++    UnixStream::connect(address).await
++}
++
++fn address(path: &Path) -> io::Result<(PathBuf, Option<std::fs::File>)> {
++    #[cfg(target_os = "linux")]
++    if path.as_os_str().len() >= 100 {
++        use std::os::fd::AsRawFd;
++
++        // Keep the socket in its private directory while fitting sun_path.
++        let directory = std::fs::File::open(path.parent().expect("tracker socket directory"))?;
++        let address = Path::new("/proc/self/fd")
++            .join(directory.as_raw_fd().to_string())
++            .join(path.file_name().expect("tracker socket filename"));
++        return Ok((address, Some(directory)));
++    }
++    Ok((path.to_path_buf(), None))
++}
++
++#[cfg(all(test, target_os = "linux"))]
++mod tests {
++    use tokio::io::{AsyncReadExt, AsyncWriteExt};
++
++    use super::*;
++
++    #[tokio::test]
++    async fn exchanges_data_with_short_and_long_socket_directories() {
++        let temporary = tempfile::tempdir().unwrap();
++        for length in [1, 180] {
++            let directory = temporary.path().join("d".repeat(length));
++            std::fs::create_dir(&directory).unwrap();
++            let socket = directory.join("tracker.sock");
++            let listener = bind(&socket).unwrap();
++            let (mut client, (mut server, _)) =
++                tokio::try_join!(connect(&socket), listener.accept()).unwrap();
++            client.write_all(b"snapshot").await.unwrap();
++            let mut received = [0; 8];
++            server.read_exact(&mut received).await.unwrap();
++            assert_eq!(&received, b"snapshot");
++            assert!(socket.exists());
++        }
++    }
++}
+diff --git a/crates/struo-cli/src/commands/graph/analysis/input_layers.rs b/crates/struo-cli/src/commands/graph/analysis/input_layers.rs
+index ffc8c066..dd52bc1f 100644
+--- a/crates/struo-cli/src/commands/graph/analysis/input_layers.rs
++++ b/crates/struo-cli/src/commands/graph/analysis/input_layers.rs
+@@ -23,6 +23,29 @@ pub(super) struct InputLayer {
+ pub(super) struct InputLayers(Vec<Arc<InputLayer>>);
+ 
+ impl InputLayer {
++    /// Share a dependency group when its members are unchanged. Keeping the
++    /// group itself shared lets traversal skip all its edges after one visit.
++    pub fn group(layers: Vec<Arc<Self>>, previous: Option<&Arc<Self>>) -> Arc<Self> {
++        let below = InputLayers::new(layers);
++        if let Some(previous) = previous {
++            if previous.entries.is_empty()
++                && previous.below.0.len() == below.0.len()
++                && previous
++                    .below
++                    .0
++                    .iter()
++                    .zip(&below.0)
++                    .all(|(left, right)| Arc::ptr_eq(left, right))
++            {
++                return Arc::clone(previous);
++            }
++        }
++        Arc::new(Self {
++            entries: Vec::new(),
++            below,
++        })
++    }
++
+     /// A layer that holds all of `inputs` and stands on nothing.
+     pub fn whole(inputs: &BTreeMap<String, AvailableInput>) -> Arc<Self> {
+         Self::above(
+@@ -265,12 +288,15 @@ mod tests {
+             for target in 0..24_usize {
+                 let dependencies: Vec<usize> =
+                     (0..next(5).min(target)).map(|_| next(target)).collect();
+-                let below = InputLayers::new(
++                let mut below = InputLayers::new(
+                     dependencies
+                         .iter()
+                         .map(|dependency| Arc::clone(&layers[*dependency]))
+                         .collect(),
+                 );
++                if next(2) == 0 {
++                    below = InputLayers::new(vec![InputLayer::group(below.0, None)]);
++                }
+                 let before = below.flatten();
+                 assert_eq!(
+                     comparable(&before),
+@@ -354,6 +380,42 @@ mod tests {
+         assert!(!flat["path"].materialized);
+     }
+ 
++    #[test]
++    fn shared_groups_follow_member_order_and_updated_inputs() {
++        let first = InputLayer::whole(&BTreeMap::from([("path".to_string(), input(1, false))]));
++        let second = InputLayer::whole(&BTreeMap::from([("path".to_string(), input(2, true))]));
++        let updated = InputLayer::whole(&BTreeMap::from([("path".to_string(), input(2, false))]));
++        let mut previous = None;
++        for (members, expected) in [
++            (
++                vec![Arc::clone(&first), Arc::clone(&second)],
++                Some((2, true)),
++            ),
++            (
++                vec![Arc::clone(&first), Arc::clone(&second)],
++                Some((2, true)),
++            ),
++            (vec![second, Arc::clone(&first)], Some((1, false))),
++            (vec![first, updated], Some((2, false))),
++            (Vec::new(), None),
++        ] {
++            let group = InputLayer::group(members, previous.as_ref());
++            let flat = InputLayers::new(vec![Arc::clone(&group)]).flatten();
++            if let Some((value, materialized)) = expected {
++                assert_eq!(flat.len(), 1);
++                assert_eq!(
++                    flat["path"].blob_digest,
++                    input(value, materialized).blob_digest
++                );
++                assert_eq!(flat["path"].materialized, materialized);
++                assert!(!flat["path"].same_target);
++            } else {
++                assert!(flat.is_empty());
++            }
++            previous = Some(group);
++        }
++    }
++
+     #[test]
+     fn a_chain_as_deep_as_a_large_graph_flattens_and_drops() {
+         let mut layers = InputLayers::default();
+diff --git a/crates/struo-cli/src/commands/graph/analysis/scheduler/state.rs b/crates/struo-cli/src/commands/graph/analysis/scheduler/state.rs
+index fc41ad46..103d26d2 100644
+--- a/crates/struo-cli/src/commands/graph/analysis/scheduler/state.rs
++++ b/crates/struo-cli/src/commands/graph/analysis/scheduler/state.rs
+@@ -82,6 +82,8 @@ pub(super) struct BuildState {
+     /// The layers each unfinished target was scheduled with, which its early
+     /// output is placed on.
+     scheduled: FxHashMap<String, InputLayers>,
++    /// Retain each shared definition list so its pointer cannot be recycled.
++    definition_inputs: FxHashMap<usize, (Arc<Vec<String>>, Arc<InputLayer>)>,
+     incomplete_dependencies: FxHashSet<String>,
+     released: FxHashMap<String, FxHashSet<Arc<str>>>,
+     completed_dep_meta: FxHashMap<String, (SharedProvider, Digest, Arc<InputLayer>)>,
+@@ -114,15 +116,12 @@ impl BuildState {
+                 .with_context(|| format!("target `{target_id}` vanished from graph"))?;
+             let label: Arc<str> = Arc::from(target_id.as_str());
+             let mut dep_count = 0;
+-            for dep_id in waits
+-                .dependency_ids(target)
+-                .filter(|dep_id| reachable.contains(*dep_id))
+-            {
++            for dep_id in waits.dependency_ids(target) {
++                let Some(dependents) = dependents.get_mut(dep_id) else {
++                    continue;
++                };
+                 dep_count += usize::from(!outcomes.contains_key(dep_id));
+-                dependents
+-                    .get_mut(dep_id)
+-                    .expect("dependency is reachable")
+-                    .push(Arc::clone(&label));
++                dependents.push(Arc::clone(&label));
+             }
+             remaining_deps.insert(target_id.clone(), dep_count);
+         }
+@@ -179,6 +178,7 @@ impl BuildState {
+             remaining_readers,
+             early: FxHashMap::default(),
+             scheduled: FxHashMap::default(),
++            definition_inputs: FxHashMap::default(),
+             incomplete_dependencies: FxHashSet::default(),
+             released: FxHashMap::default(),
+             completed_dep_meta,
+diff --git a/crates/struo-cli/src/commands/graph/analysis/scheduler/state/inputs.rs b/crates/struo-cli/src/commands/graph/analysis/scheduler/state/inputs.rs
+index 95460fc0..55ed16af 100644
+--- a/crates/struo-cli/src/commands/graph/analysis/scheduler/state/inputs.rs
++++ b/crates/struo-cli/src/commands/graph/analysis/scheduler/state/inputs.rs
+@@ -51,14 +51,29 @@ impl BuildState {
+             }
+             providers_by_role.insert(role.clone(), role_providers);
+         }
++        let mut definition_layers = Vec::new();
+         for dep_id in target
+             .definition_deps
+             .iter()
+             .filter(|dep_id| reachable.contains(*dep_id))
+         {
+-            let (_, digest) = self.read_dependency(dep_id, &mut layers, early_dependencies)?;
++            let (_, digest) =
++                self.read_dependency(dep_id, &mut definition_layers, early_dependencies)?;
+             action_digests.push((dep_id.clone(), digest));
+         }
++        if !definition_layers.is_empty() {
++            let identity = Arc::as_ptr(&target.definition_deps) as usize;
++            let previous = self
++                .definition_inputs
++                .get(&identity)
++                .map(|(_, layer)| layer);
++            let group = InputLayer::group(definition_layers, previous);
++            self.definition_inputs.insert(
++                identity,
++                (Arc::clone(&target.definition_deps), Arc::clone(&group)),
++            );
++            layers.push(group);
++        }
+         let input_layers = InputLayers::new(layers);
+         self.scheduled
+             .insert(target.label.id.clone(), input_layers.clone());
+diff --git a/crates/struo-cli/src/commands/graph/analysis/scheduler/state/tests.rs b/crates/struo-cli/src/commands/graph/analysis/scheduler/state/tests.rs
+index 5d1829f7..ee7be625 100644
+--- a/crates/struo-cli/src/commands/graph/analysis/scheduler/state/tests.rs
++++ b/crates/struo-cli/src/commands/graph/analysis/scheduler/state/tests.rs
+@@ -340,6 +340,8 @@ fn repeated_input_sets_preserve_order_and_subsets() {
+             }
+             targets.insert(name.into(), root);
+         }
++        let shared_definitions = Arc::clone(&targets["first"].definition_deps);
++        Arc::make_mut(targets.get_mut("repeat").unwrap()).definition_deps = shared_definitions;
+         let reachable = targets.keys().cloned().collect();
+         let mut state = BuildState::new(
+             &targets,
+@@ -434,12 +436,13 @@ fn repeated_input_sets_preserve_order_and_subsets() {
+ fn partial_definition_inputs_do_not_replace_completed_outputs() {
+     for ordinary in [false, true] {
+         let mut targets = HashMap::from([("producer".into(), target("producer", &[], &[]))]);
++        let definitions = Arc::new(vec!["producer".into()]);
+         for name in ["partial", "complete", "repeated"] {
+             let mut root = target(name, &[], &[]);
+             if ordinary {
+                 Arc::make_mut(&mut root).deps = vec!["producer".into()];
+             } else {
+-                Arc::make_mut(&mut root).definition_deps = Arc::new(vec!["producer".into()]);
++                Arc::make_mut(&mut root).definition_deps = Arc::clone(&definitions);
+             }
+             targets.insert(name.into(), root);
+         }
+diff --git a/crates/struo-cli/src/commands/graph/analysis/source_digest_cache.rs b/crates/struo-cli/src/commands/graph/analysis/source_digest_cache.rs
+index 5eb6b1da..c8844e1f 100644
+--- a/crates/struo-cli/src/commands/graph/analysis/source_digest_cache.rs
++++ b/crates/struo-cli/src/commands/graph/analysis/source_digest_cache.rs
+@@ -222,7 +222,15 @@ fn reached_through_link(workspace: &Path, relative: &str) -> bool {
+ 
+ impl SourceDigestCache {
+     pub(crate) fn open(workspace: &Path) -> Self {
+-        Self::open_with_position(workspace).0
++        let (cache, position) = Self::open_with_position(workspace);
++        // Output reconciliation refreshes stamps, not the source history window.
++        // Analysis uses open_with_position and publishes its own validated position.
++        *cache
++            .inner
++            .position
++            .write()
++            .expect("position lock poisoned") = position;
++        cache
+     }
+ 
+     pub(super) fn open_with_position(workspace: &Path) -> (Self, Option<ChangePosition>) {
+diff --git a/crates/struo-cli/src/commands/graph/analysis/source_digest_cache/tests.rs b/crates/struo-cli/src/commands/graph/analysis/source_digest_cache/tests.rs
+index 77bb8dce..f1dd3192 100644
+--- a/crates/struo-cli/src/commands/graph/analysis/source_digest_cache/tests.rs
++++ b/crates/struo-cli/src/commands/graph/analysis/source_digest_cache/tests.rs
+@@ -3,6 +3,58 @@ use std::sync::atomic::Ordering;
+ 
+ use super::{KnownChanges, SourceDigestCache};
+ 
++#[tokio::test]
++async fn reconciling_outputs_preserves_the_source_history_window() {
++    let workspace = tempfile::tempdir().unwrap();
++    let relative = ".struo/out/library.rlib";
++    let path = workspace.path().join(relative);
++    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
++    std::fs::write(&path, "original").unwrap();
++    std::fs::File::options()
++        .write(true)
++        .open(&path)
++        .unwrap()
++        .set_times(
++            std::fs::FileTimes::new()
++                .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(60)),
++        )
++        .unwrap();
++    let provider = struo_cas::CacheProvider::open_local(workspace.path().join("cache"));
++    let outputs = struo_core::capture_outputs_admitted(
++        &[struo_core::WorkspacePath::try_from(relative).unwrap()],
++        workspace.path(),
++        &provider,
++        struo_core::OutputSymlinkMode::default(),
++        None,
++    )
++    .await
++    .unwrap();
++    let expected = outputs[relative];
++    for position in [
++        Some(super::ChangePosition {
++            instance_id: "watcher".into(),
++            source_generation: 7,
++            output_generation: 19,
++        }),
++        None,
++    ] {
++        let cache = SourceDigestCache::open(workspace.path());
++        cache.record_output(workspace.path(), relative, expected);
++        cache.set_position(position.clone());
++        drop(cache);
++
++        let recorded = SourceDigestCache::open(workspace.path());
++        assert!(recorded.output_matches(workspace.path(), relative, expected));
++        drop(recorded);
++        assert_eq!(super::stored_position(workspace.path(), 0), position);
++    }
++    std::fs::write(&path, "modified").unwrap();
++    let recorded = SourceDigestCache::open(workspace.path());
++    assert!(!recorded.output_matches(workspace.path(), relative, expected));
++    std::fs::remove_file(&path).unwrap();
++    assert!(!recorded.output_matches(workspace.path(), relative, expected));
++}
++
+ #[test]
+ fn cache_position_round_trips_without_republishing_a_stale_position() {
+     let workspace = tempfile::tempdir().unwrap();
+diff --git a/crates/struo-core/src/outputs/prefetch.rs b/crates/struo-core/src/outputs/prefetch.rs
+index 66ae354f..693c50c1 100644
+--- a/crates/struo-core/src/outputs/prefetch.rs
++++ b/crates/struo-core/src/outputs/prefetch.rs
+@@ -139,62 +139,38 @@ pub(super) async fn restore(
+     cache: &CacheProvider,
+     staging: &Arc<StagingDir>,
+ ) -> Result<Vec<PrefetchedOutput>> {
+-    if cache.has_remote() {
+-        return run(result, |_, rel, digest, owner| {
+-            let cache = cache.clone();
+-            let staging = Arc::clone(staging);
+-            struo_cas::transfer::propagate(async move {
+-                if let Some(prefetched) = cache.take_prefetched_file(&digest).await {
+-                    let blob = if prefetched.header.len() == FILE_BLOB_HEADER_LEN
+-                        && prefetched.header.starts_with(FILE_BLOB_MAGIC)
+-                    {
+-                        let mut mode_bytes = [0_u8; 4];
+-                        mode_bytes.copy_from_slice(&prefetched.header[FILE_BLOB_MAGIC.len()..]);
+-                        let mode = u32::from_le_bytes(mode_bytes) & 0o777;
+-                        RestoredBlob::ReadyFile {
+-                            file: prefetched.file,
+-                            mode,
+-                        }
+-                    } else {
+-                        RestoredBlob::Staged(StagedBlob::from_verified_temp(
+-                            prefetched.file.into_temp_path(),
+-                        ))
+-                    };
+-                    return Ok(PrefetchedOutput { rel, digest, blob });
+-                }
+-                let parent = staging.path().to_path_buf();
+-                let sink = OutputRestoreSink::new(parent);
+-                let sink = cache
+-                    .restore_blob_to_sink_guarded(&digest, sink, (staging, owner))
+-                    .await?;
+-                let blob = sink.finish().map_err(|source| Error::RestoreOutput {
+-                    path: rel.clone(),
+-                    source,
+-                })?;
+-                Ok(PrefetchedOutput { rel, digest, blob })
+-            })
+-        })
+-        .await;
+-    }
+-    cache
+-        .prefetch_blobs_guarded(
+-            &result.outputs.values().copied().collect::<Vec<_>>(),
+-            (Arc::clone(staging), crate::resource_scope::current()),
+-        )
+-        .await?;
+     run(result, |_, rel, digest, owner| {
+         let cache = cache.clone();
+         let staging = Arc::clone(staging);
+         struo_cas::transfer::propagate(async move {
++            if let Some(prefetched) = cache.take_prefetched_file(&digest).await {
++                let blob = if prefetched.header.len() == FILE_BLOB_HEADER_LEN
++                    && prefetched.header.starts_with(FILE_BLOB_MAGIC)
++                {
++                    let mut mode_bytes = [0_u8; 4];
++                    mode_bytes.copy_from_slice(&prefetched.header[FILE_BLOB_MAGIC.len()..]);
++                    let mode = u32::from_le_bytes(mode_bytes) & 0o777;
++                    RestoredBlob::ReadyFile {
++                        file: prefetched.file,
++                        mode,
++                    }
++                } else {
++                    RestoredBlob::Staged(StagedBlob::from_verified_temp(
++                        prefetched.file.into_temp_path(),
++                    ))
++                };
++                return Ok(PrefetchedOutput { rel, digest, blob });
++            }
+             let parent = staging.path().to_path_buf();
+-            let blob = cache
+-                .stage_blob_guarded(&digest, &parent, (staging, owner))
++            let sink = OutputRestoreSink::new(parent);
++            let sink = cache
++                .restore_blob_to_sink_guarded(&digest, sink, (staging, owner))
+                 .await?;
+-            Ok(PrefetchedOutput {
+-                rel,
+-                digest,
+-                blob: RestoredBlob::Staged(blob),
+-            })
++            let blob = sink.finish().map_err(|source| Error::RestoreOutput {
++                path: rel.clone(),
++                source,
++            })?;
++            Ok(PrefetchedOutput { rel, digest, blob })
+         })
+     })
+     .await
+diff --git a/crates/struo-core/src/outputs/single.rs b/crates/struo-core/src/outputs/single.rs
+index cf641293..3e31d211 100644
+--- a/crates/struo-core/src/outputs/single.rs
++++ b/crates/struo-core/src/outputs/single.rs
+@@ -272,16 +272,27 @@ mod tests {
+             super::super::restore(&legacy_result, &ws2, &c2).await
+         }));
+ 
++        let encoded_staged = || {
++            std::fs::read_dir(workspace.join(".struo/tmp"))
++                .into_iter()
++                .flatten()
++                .flatten()
++                .filter_map(|dir| std::fs::read_dir(dir.path()).ok())
++                .flatten()
++                .flatten()
++                .any(|file| {
++                    file.metadata()
++                        .is_ok_and(|metadata| metadata.len() == 256 * 1024)
++                })
++        };
+         let deadline = Instant::now() + Duration::from_secs(5);
+         while Instant::now() < deadline {
+-            if std::fs::read_dir(&encoded_dir).unwrap().count() > 0
+-                && std::fs::read_dir(&legacy_dir).unwrap().count() > 0
+-            {
++            if encoded_staged() && std::fs::read_dir(&legacy_dir).unwrap().count() > 0 {
+                 break;
+             }
+             tokio::time::sleep(Duration::from_millis(10)).await;
+         }
+-        assert!(std::fs::read_dir(&encoded_dir).unwrap().count() > 0);
++        assert!(encoded_staged());
+         assert!(std::fs::read_dir(&legacy_dir).unwrap().count() > 0);
+         assert!(!workspace.join("out/tool").exists());
+         assert!(!workspace.join("legacy/raw").exists());
+diff --git a/crates/struo-frontend/prelude/rust.star b/crates/struo-frontend/prelude/rust.star
+index 0d1e90fa..f8f3a72b 100644
+--- a/crates/struo-frontend/prelude/rust.star
++++ b/crates/struo-frontend/prelude/rust.star
+@@ -2082,7 +2082,7 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
+     return local_execution_state(
+         namespace = "rust.incremental.v1",
+         key = [ctx["label"]["id"], crate_type, target or host_triple, _rust_attr(ctx, "_cargo_host_tool", False), "compile"],
+-        compatibility = {
++        compatibility = content_sha256(_json_encode({
+             "compiler": compiler,
+             "host": host_triple,
+             "target": target,
+@@ -2091,7 +2091,7 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
+             "env": env,
+             "dependencies": [[dep.get("label_id"), dep.get("crate_name"), dep.get("package_name"), dep.get("version"), dep.get("source"), dep.get("target"), dep.get("crate_type")] for dep in deps],
+             "dependency_paths": dependency_paths,
+-        },
++        })),
+         estimated_growth_bytes = 64 * 1024 * 1024,
+         compatibility_inputs = compatibility_inputs,
+     )
+diff --git a/crates/struo-frontend/tests/prelude/rust_local_state.rs b/crates/struo-frontend/tests/prelude/rust_local_state.rs
+index f8124b3b..4d5d7941 100644
+--- a/crates/struo-frontend/tests/prelude/rust_local_state.rs
++++ b/crates/struo-frontend/tests/prelude/rust_local_state.rs
+@@ -167,6 +167,27 @@ fn rust_local_state_survives_source_and_dependency_content_edits_but_not_configu
+     }
+ }
+ 
++#[test]
++fn rust_local_state_supports_large_compiler_configurations_without_truncation() {
++    let workspace = TempDir::new().unwrap();
++    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
++    let flags = (0..2048)
++        .map(|index| format!("--cfg=long_feature_gate_{index:04}_enabled"))
++        .collect::<Vec<_>>();
++    let mut attrs = serde_json::json!({"crate_root": "lib.rs", "rustc_flags": flags});
++    let before = compile(workspace.path(), true, attrs.clone(), "rlib")
++        .unwrap()
++        .local_state
++        .unwrap();
++    attrs["rustc_flags"][2047] = serde_json::json!("--cfg=last_feature_changed");
++    let after = compile(workspace.path(), true, attrs, "rlib")
++        .unwrap()
++        .local_state
++        .unwrap();
++    assert_eq!(before.path, after.path);
++    assert_ne!(before.compatibility, after.compatibility);
++}
++
+ #[test]
+ fn rust_local_state_covers_optimized_development_profiles() {
+     // Cargo keeps incremental state for a dev profile at any opt-level, as

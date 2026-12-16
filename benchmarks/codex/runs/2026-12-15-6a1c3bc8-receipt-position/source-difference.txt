@@ -1,0 +1,93 @@
+--- .struo/benchmarks/bin/struo-local-stream.source.patch	2026-12-15 19:16:04.695957361 +0000
++++ .amp/in/orb-backup/receipt-position-build-source.patch	2026-12-15 19:51:06.881175854 +0000
+@@ -374,6 +374,90 @@
+              }
+              targets.insert(name.into(), root);
+          }
++diff --git a/crates/struo-cli/src/commands/graph/analysis/source_digest_cache.rs b/crates/struo-cli/src/commands/graph/analysis/source_digest_cache.rs
++index 5eb6b1da..c8844e1f 100644
++--- a/crates/struo-cli/src/commands/graph/analysis/source_digest_cache.rs
+++++ b/crates/struo-cli/src/commands/graph/analysis/source_digest_cache.rs
++@@ -222,7 +222,15 @@ fn reached_through_link(workspace: &Path, relative: &str) -> bool {
++ 
++ impl SourceDigestCache {
++     pub(crate) fn open(workspace: &Path) -> Self {
++-        Self::open_with_position(workspace).0
+++        let (cache, position) = Self::open_with_position(workspace);
+++        // Output reconciliation refreshes stamps, not the source history window.
+++        // Analysis uses open_with_position and publishes its own validated position.
+++        *cache
+++            .inner
+++            .position
+++            .write()
+++            .expect("position lock poisoned") = position;
+++        cache
++     }
++ 
++     pub(super) fn open_with_position(workspace: &Path) -> (Self, Option<ChangePosition>) {
++diff --git a/crates/struo-cli/src/commands/graph/analysis/source_digest_cache/tests.rs b/crates/struo-cli/src/commands/graph/analysis/source_digest_cache/tests.rs
++index 77bb8dce..f1dd3192 100644
++--- a/crates/struo-cli/src/commands/graph/analysis/source_digest_cache/tests.rs
+++++ b/crates/struo-cli/src/commands/graph/analysis/source_digest_cache/tests.rs
++@@ -3,6 +3,58 @@ use std::sync::atomic::Ordering;
++ 
++ use super::{KnownChanges, SourceDigestCache};
++ 
+++#[tokio::test]
+++async fn reconciling_outputs_preserves_the_source_history_window() {
+++    let workspace = tempfile::tempdir().unwrap();
+++    let relative = ".struo/out/library.rlib";
+++    let path = workspace.path().join(relative);
+++    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+++    std::fs::write(&path, "original").unwrap();
+++    std::fs::File::options()
+++        .write(true)
+++        .open(&path)
+++        .unwrap()
+++        .set_times(
+++            std::fs::FileTimes::new()
+++                .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(60)),
+++        )
+++        .unwrap();
+++    let provider = struo_cas::CacheProvider::open_local(workspace.path().join("cache"));
+++    let outputs = struo_core::capture_outputs_admitted(
+++        &[struo_core::WorkspacePath::try_from(relative).unwrap()],
+++        workspace.path(),
+++        &provider,
+++        struo_core::OutputSymlinkMode::default(),
+++        None,
+++    )
+++    .await
+++    .unwrap();
+++    let expected = outputs[relative];
+++    for position in [
+++        Some(super::ChangePosition {
+++            instance_id: "watcher".into(),
+++            source_generation: 7,
+++            output_generation: 19,
+++        }),
+++        None,
+++    ] {
+++        let cache = SourceDigestCache::open(workspace.path());
+++        cache.record_output(workspace.path(), relative, expected);
+++        cache.set_position(position.clone());
+++        drop(cache);
+++
+++        let recorded = SourceDigestCache::open(workspace.path());
+++        assert!(recorded.output_matches(workspace.path(), relative, expected));
+++        drop(recorded);
+++        assert_eq!(super::stored_position(workspace.path(), 0), position);
+++    }
+++    std::fs::write(&path, "modified").unwrap();
+++    let recorded = SourceDigestCache::open(workspace.path());
+++    assert!(!recorded.output_matches(workspace.path(), relative, expected));
+++    std::fs::remove_file(&path).unwrap();
+++    assert!(!recorded.output_matches(workspace.path(), relative, expected));
+++}
+++
++ #[test]
++ fn cache_position_round_trips_without_republishing_a_stale_position() {
++     let workspace = tempfile::tempdir().unwrap();
+ diff --git a/crates/struo-core/src/outputs/prefetch.rs b/crates/struo-core/src/outputs/prefetch.rs
+ index 66ae354f..693c50c1 100644
+ --- a/crates/struo-core/src/outputs/prefetch.rs

@@ -1,0 +1,34 @@
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 0.50s
+[1m[33mwarning[0m: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+[1m[92mnote[0m: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+[1m[92m     Running[0m unittests src/main.rs (.struo/benchmarks/struo-build/release/build/struo-cli/b098b08dbd2cf638/out/struo-b098b08dbd2cf638)
+
+running 25 tests
+test commands::graph::analysis::target_outcomes::tests::a_different_name_is_a_different_build ... ok
+test commands::graph::analysis::target_outcomes::tests::a_changed_output_visits_it_again ... ok
+test commands::graph::analysis::target_outcomes::tests::a_missing_intermediate_output_does_not_visit_it_again ... ok
+test commands::graph::analysis::target_outcomes::tests::a_reused_outcome_carries_every_cache_key_and_marks_use_once_per_interval ... ok
+test commands::graph::analysis::target_outcomes::tests::a_missing_recorded_action_output_visits_it_again ... ok
+test commands::graph::analysis::target_outcomes::tests::a_file_appearing_under_a_walked_directory_visits_it_again ... ok
+test commands::graph::analysis::target_outcomes::tests::a_reused_outcome_does_not_claim_its_outputs_are_on_disk ... ok
+test commands::graph::analysis::target_outcomes::tests::a_reused_outcome_reports_a_hit_however_it_was_produced ... ok
+test commands::graph::analysis::target_outcomes::tests::a_file_appearing_under_an_expanded_pattern_visits_it_again ... ok
+test commands::graph::analysis::target_outcomes::tests::an_uncacheable_outcome_is_never_recorded ... ok
+test commands::graph::analysis::target_outcomes::tests::a_target_nothing_touched_is_reused ... ok
+test commands::graph::analysis::target_outcomes::tests::an_unknown_window_reuses_nothing ... ok
+test commands::graph::analysis::target_outcomes::tests::content_keys::local_outcome_key_canonicalizes_dependency_order_and_component_boundaries ... ok
+test commands::graph::analysis::target_outcomes::tests::content_keys::local_outcome_key_tracks_contents_even_when_producer_actions_are_unchanged ... ok
+test commands::graph::analysis::target_outcomes::tests::content_keys::borrowed_reuse_without_removals_skips_populating_available_inputs ... ok
+test commands::graph::analysis::target_outcomes::tests::content_keys::intermediate_replacement_cannot_hide_changed_contents_from_historical_target_reuse ... ok
+test commands::graph::analysis::target_outcomes::tests::each_target_keeps_its_own_record ... ok
+test commands::graph::analysis::target_outcomes::tests::content_keys::a_record_stores_only_what_the_target_changed_on_top_of_its_dependencies ... ok
+test commands::graph::analysis::target_outcomes::tests::editing_a_file_the_target_declared_visits_it_again ... ok
+test commands::graph::analysis::target_outcomes::tests::fingerprint_inputs::historical_target_outcome_cannot_bypass_fingerprint_dependency_checks ... ok
+test commands::graph::analysis::target_outcomes::tests::host_observations::incomplete_observations_are_not_saved_as_reusable_outcomes ... ok
+test commands::graph::analysis::target_outcomes::tests::mandatory_uncached_actions_cannot_be_recorded_or_replayed_as_hits ... ok
+test commands::graph::analysis::target_outcomes::tests::records_from_another_moment_are_not_used ... ok
+test commands::graph::analysis::target_outcomes::tests::fingerprint_references_round_trip_and_missing_nodes_prevent_reuse ... ok
+test commands::graph::analysis::target_outcomes::tests::host_observations::persisted_host_content_observations_invalidate_without_workspace_changes ... ok
+
+test result: ok. 25 passed; 0 failed; 0 ignored; 0 measured; 873 filtered out; finished in 5.29s
+

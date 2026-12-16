@@ -1,0 +1,2 @@
+{"variant": "baseline", "label": "prepare", "command": ["/home/user/workspace/repo/.struo/benchmarks/bin/struo-socket-fixed", "--format", "json", "build", "cargo_codex_cli_bin_codex"], "exit": 0, "elapsed_seconds": 4.014005846998771}
+{"variant": "patched", "label": "prepare", "command": ["/home/user/workspace/repo/.struo/benchmarks/bin/struo-layers-fixed", "--format", "json", "build", "cargo_codex_cli_bin_codex"], "exit": 0, "elapsed_seconds": 437.6662785039989}

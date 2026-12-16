@@ -1,0 +1,47 @@
+{
+  "utc": "2026-12-16T07:18:13.212708+00:00",
+  "scope": "Unpublished Struo before/after diagnostic: six graph-validation pairs followed by six semantic-entry-point-edit pairs. These are separate populations, not a Cargo comparison.",
+  "prior_experiment": "benchmarks/codex/runs/2026-12-15-6a1c3bc8-mold-receipt-20",
+  "source_revision": "6a1c3bc8be65c7d6c7465612281adfdc74c0e3cd",
+  "workspace": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/incremental/checkout/codex-rs",
+  "environment": {
+    "PATH": "/home/user/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin:/usr/local/bin:/usr/bin:/bin",
+    "USER": "user",
+    "LANG": "C.UTF-8",
+    "TERM": "dumb",
+    "HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/incremental/home",
+    "CARGO_HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/incremental/cargo-home",
+    "XDG_CACHE_HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/incremental/cache",
+    "XDG_CONFIG_HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/incremental/config",
+    "XDG_STATE_HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/incremental/logs",
+    "TMPDIR": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/incremental/tmp",
+    "STRUO_CACHE_MAX_SIZE": "4GiB",
+    "RUSTFLAGS": "-C linker=/usr/bin/cc -C link-arg=-fuse-ld=mold -C link-arg=-Wl,--threads=16"
+  },
+  "affinity": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "binary_sha256": {
+    "baseline": "85f5fc422a2a6d08f54399b307684c1c3a5f9e275cc6b0bd5a79256a28bb03b3",
+    "patched": "1a817ce82231937b9fb109e35bc9756e8c638b8309db3a603235f3693d2ff71f"
+  },
+  "starting_artifact_sha256": "049c7e321c542d8d6f7fead3de711020d606c35f52762d371ceddb7883686a06",
+  "expected_source_sha256": "8faed8a7b85bfab4d305f6afe2a9bd045cadd5a2d1401e473d220b51087bce83",
+  "snapshot_policy": "Keep each executable own graph and position snapshots. Archive initial workspace snapshots, seed both routes without them, and restore own snapshots outside timers when switching executable. Action/output caches stay shared.",
+  "edit_policy": "Shared checkout and compiler/action caches, alternating executable order. Prime original source with each executable outside timers before applying a unique, equal-length black_box marker per invocation to prevent cross-route action-cache hits. Revert source after each edit. Explicit 4GiB collection after each edit pair is outside timers. This is not independent-state Cargo benchmarking."
+}

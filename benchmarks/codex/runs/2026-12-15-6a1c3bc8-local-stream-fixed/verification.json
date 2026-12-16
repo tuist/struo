@@ -1,0 +1,127 @@
+{
+  "invocations": 26,
+  "validated_invocations": 26,
+  "measured_invocations": 12,
+  "statistics": {
+    "baseline": {
+      "elapsed_seconds": {
+        "median": 9.672904220002238,
+        "minimum": 9.095795506000286,
+        "maximum": 12.48245081999994
+      },
+      "input_blocks": {
+        "median": 132.0,
+        "minimum": 0,
+        "maximum": 1032
+      },
+      "output_blocks": {
+        "median": 7677448.0,
+        "minimum": 7677424,
+        "maximum": 7677496
+      },
+      "max_rss_kib": {
+        "median": 583958.0,
+        "minimum": 581784,
+        "maximum": 590376
+      }
+    },
+    "patched": {
+      "elapsed_seconds": {
+        "median": 7.084795828501228,
+        "minimum": 6.9057788840000285,
+        "maximum": 7.639521925000736
+      },
+      "input_blocks": {
+        "median": 0.0,
+        "minimum": 0,
+        "maximum": 8
+      },
+      "output_blocks": {
+        "median": 3888392.0,
+        "minimum": 3888360,
+        "maximum": 3889528
+      },
+      "max_rss_kib": {
+        "median": 587780.0,
+        "minimum": 584248,
+        "maximum": 618284
+      }
+    }
+  },
+  "elapsed_reduction_percent": 26.756270222847412,
+  "filesystem_output_reduction_percent": 49.353066279315726,
+  "graph_checks": [
+    {
+      "variant": "baseline",
+      "round": "1",
+      "declared_actions": 1,
+      "graph_validation_ms": 92
+    },
+    {
+      "variant": "patched",
+      "round": "1",
+      "declared_actions": 1,
+      "graph_validation_ms": 87
+    },
+    {
+      "variant": "patched",
+      "round": "2",
+      "declared_actions": 1,
+      "graph_validation_ms": 87
+    },
+    {
+      "variant": "baseline",
+      "round": "2",
+      "declared_actions": 1,
+      "graph_validation_ms": 88
+    },
+    {
+      "variant": "baseline",
+      "round": "3",
+      "declared_actions": 1,
+      "graph_validation_ms": 95
+    },
+    {
+      "variant": "patched",
+      "round": "3",
+      "declared_actions": 1,
+      "graph_validation_ms": 91
+    },
+    {
+      "variant": "patched",
+      "round": "4",
+      "declared_actions": 1,
+      "graph_validation_ms": 92
+    },
+    {
+      "variant": "baseline",
+      "round": "4",
+      "declared_actions": 1,
+      "graph_validation_ms": 91
+    },
+    {
+      "variant": "baseline",
+      "round": "5",
+      "declared_actions": 1,
+      "graph_validation_ms": 88
+    },
+    {
+      "variant": "patched",
+      "round": "5",
+      "declared_actions": 1,
+      "graph_validation_ms": 86
+    },
+    {
+      "variant": "patched",
+      "round": "6",
+      "declared_actions": 1,
+      "graph_validation_ms": 85
+    },
+    {
+      "variant": "baseline",
+      "round": "6",
+      "declared_actions": 1,
+      "graph_validation_ms": 91
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "source_revision": "6a1c3bc8be65c7d6c7465612281adfdc74c0e3cd",
+  "source_patch": "source.patch",
+  "source_patch_sha256": "ea706b0ee68b2536f290253ad74ca25c576d07b3eb73f8fdd32c5350d61001e7",
+  "struo_sha256": "092987b8738976dd180a32a1c36e4db3e5efa91f28d417cec06d2a34c08a1a77",
+  "build_command": "CARGO_TARGET_DIR=\"$PWD/.struo/benchmarks/struo-build\" MISE_AUTO_INSTALL=0 \"$HOME/.local/bin/mise\" exec rust@1.100.1 -- cargo build --locked --release -p struo-cli --bin struo",
+  "build_toolchain": "Rust 1.100.1",
+  "source_build_storage": "Compiler and target directory in RAM, idle during measurement. Codex workloads and Rust 1.99.1 remain on physical ext4.",
+  "preparation": "Archived inactive stateless state and verified its regular files with tar --compare before removing the disposable directory. Restored the earlier incremental archive and verified it with tar --compare before deleting that superseded archive. Preserved and removed the incremental partial graph snapshot and its position file before reseeding with the new executable. The 533.302348-second Struo seed includes dependency rebuilds and recovered download stalls; it is not a cold benchmark.",
+  "timing_policy": "Sequential seeds, then six alternating warm pairs on an idle host. No source build, tests, archiving or profiling overlap timed samples. Cache collection and output validation run outside build timers.",
+  "cache_policy": "Opt-in managed compiler state capped at 2GiB, with explicit between-round CAS collection targeting 4GiB. Cargo retains native defaults.",
+  "delivery": "Unpublished local development build"
+}

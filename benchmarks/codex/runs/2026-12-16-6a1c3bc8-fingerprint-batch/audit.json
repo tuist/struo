@@ -1,0 +1,221 @@
+{
+  "semantic_edits": {
+    "edit-1-patched": {
+      "variant": "patched",
+      "round": 1,
+      "command": [
+        "/home/user/workspace/repo/.struo/benchmarks/bin/struo-fingerprint-batch",
+        "--format",
+        "json",
+        "build",
+        "cargo_codex_cli_bin_codex"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 11.966678691002016,
+      "session_log": "edit-1-patched-01a27dc2-49a8-72f7-9857-080ebcf7bae4.log",
+      "rustc_miss_targets": [
+        "cargo_codex_cli_bin_codex"
+      ]
+    },
+    "edit-2-patched": {
+      "variant": "patched",
+      "round": 2,
+      "command": [
+        "/home/user/workspace/repo/.struo/benchmarks/bin/struo-fingerprint-batch",
+        "--format",
+        "json",
+        "build",
+        "cargo_codex_cli_bin_codex"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 12.24924261000342,
+      "session_log": "edit-2-patched-01a27dc2-bb8b-74f9-9bcf-25635ebe65bd.log",
+      "rustc_miss_targets": [
+        "cargo_codex_cli_bin_codex"
+      ]
+    },
+    "edit-3-patched": {
+      "variant": "patched",
+      "round": 3,
+      "command": [
+        "/home/user/workspace/repo/.struo/benchmarks/bin/struo-fingerprint-batch",
+        "--format",
+        "json",
+        "build",
+        "cargo_codex_cli_bin_codex"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 12.7902219839998,
+      "session_log": "edit-3-patched-01a27dc4-1c45-707b-9ee3-cb76159f8be2.log",
+      "rustc_miss_targets": [
+        "cargo_codex_cli_bin_codex"
+      ]
+    },
+    "edit-6-baseline": {
+      "variant": "baseline",
+      "round": 6,
+      "command": [
+        "/home/user/workspace/repo/.struo/benchmarks/bin/struo-receipt-position",
+        "--format",
+        "json",
+        "build",
+        "cargo_codex_cli_bin_codex"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 11.919241470997804,
+      "session_log": "edit-6-baseline-01a27dcd-699f-76fe-bec8-d03d7c6c2c7d.log",
+      "rustc_miss_targets": [
+        "cargo_codex_cli_bin_codex"
+      ]
+    },
+    "edit-5-patched": {
+      "variant": "patched",
+      "round": 5,
+      "command": [
+        "/home/user/workspace/repo/.struo/benchmarks/bin/struo-fingerprint-batch",
+        "--format",
+        "json",
+        "build",
+        "cargo_codex_cli_bin_codex"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 13.48237339699699,
+      "session_log": "edit-5-patched-01a27dcc-6c22-746c-a212-1ab394d77c2f.log",
+      "rustc_miss_targets": [
+        "cargo_codex_cli_bin_codex"
+      ]
+    },
+    "edit-2-baseline": {
+      "variant": "baseline",
+      "round": 2,
+      "command": [
+        "/home/user/workspace/repo/.struo/benchmarks/bin/struo-receipt-position",
+        "--format",
+        "json",
+        "build",
+        "cargo_codex_cli_bin_codex"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 12.139546413000062,
+      "session_log": "edit-2-baseline-01a27dc3-3354-70ee-a850-cc6e9753cb5b.log",
+      "rustc_miss_targets": [
+        "cargo_codex_cli_bin_codex"
+      ]
+    },
+    "edit-6-patched": {
+      "variant": "patched",
+      "round": 6,
+      "command": [
+        "/home/user/workspace/repo/.struo/benchmarks/bin/struo-fingerprint-batch",
+        "--format",
+        "json",
+        "build",
+        "cargo_codex_cli_bin_codex"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 11.9452982790026,
+      "session_log": "edit-6-patched-01a27dcc-e03f-7421-9497-76f786736a29.log",
+      "rustc_miss_targets": [
+        "cargo_codex_cli_bin_codex"
+      ]
+    },
+    "edit-3-baseline": {
+      "variant": "baseline",
+      "round": 3,
+      "command": [
+        "/home/user/workspace/repo/.struo/benchmarks/bin/struo-receipt-position",
+        "--format",
+        "json",
+        "build",
+        "cargo_codex_cli_bin_codex"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 11.996714905999397,
+      "session_log": "edit-3-baseline-01a27dc3-9e0b-7547-873b-dd8852372bee.log",
+      "rustc_miss_targets": [
+        "cargo_codex_cli_bin_codex"
+      ]
+    },
+    "edit-4-baseline": {
+      "variant": "baseline",
+      "round": 4,
+      "command": [
+        "/home/user/workspace/repo/.struo/benchmarks/bin/struo-receipt-position",
+        "--format",
+        "json",
+        "build",
+        "cargo_codex_cli_bin_codex"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 13.479793719001464,
+      "session_log": "edit-4-baseline-01a27dcb-72c0-7268-ba3a-bba147d2c15a.log",
+      "rustc_miss_targets": [
+        "cargo_codex_cli_bin_codex"
+      ]
+    },
+    "edit-5-baseline": {
+      "variant": "baseline",
+      "round": 5,
+      "command": [
+        "/home/user/workspace/repo/.struo/benchmarks/bin/struo-receipt-position",
+        "--format",
+        "json",
+        "build",
+        "cargo_codex_cli_bin_codex"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 12.403137836998212,
+      "session_log": "edit-5-baseline-01a27dcb-ed72-7345-b803-5199f793162c.log",
+      "rustc_miss_targets": [
+        "cargo_codex_cli_bin_codex"
+      ]
+    },
+    "edit-4-patched": {
+      "variant": "patched",
+      "round": 4,
+      "command": [
+        "/home/user/workspace/repo/.struo/benchmarks/bin/struo-fingerprint-batch",
+        "--format",
+        "json",
+        "build",
+        "cargo_codex_cli_bin_codex"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 12.72103795899966,
+      "session_log": "edit-4-patched-01a27dc4-8de3-76c5-9480-9efdfaf26fa0.log",
+      "rustc_miss_targets": [
+        "cargo_codex_cli_bin_codex"
+      ]
+    },
+    "edit-1-baseline": {
+      "variant": "baseline",
+      "round": 1,
+      "command": [
+        "/home/user/workspace/repo/.struo/benchmarks/bin/struo-receipt-position",
+        "--format",
+        "json",
+        "build",
+        "cargo_codex_cli_bin_codex"
+      ],
+      "exit": 0,
+      "elapsed_seconds": 14.407586624998657,
+      "session_log": "edit-1-baseline-01a27dc1-c48e-7355-bd56-d105bcca71c7.log",
+      "rustc_miss_targets": [
+        "cargo_codex_cli_bin_codex"
+      ]
+    }
+  },
+  "all_semantic_builds_compiled_only_root": true,
+  "original_source_restored": true,
+  "final_artifact_matches_prepared_original": true,
+  "patched_edit_wins": 2,
+  "patched_to_baseline_paired_ratios": [
+    0.8305817624055502,
+    1.0090362681826306,
+    1.0661436971886011,
+    0.9437116193453137,
+    1.087013107020342,
+    1.0021861129391663
+  ],
+  "median_paired_ratio": 1.0056111905608984
+}

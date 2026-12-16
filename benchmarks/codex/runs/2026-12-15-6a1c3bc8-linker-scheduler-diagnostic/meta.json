@@ -1,0 +1,44 @@
+{
+  "utc": "2026-12-15T17:58:02.305788+00:00",
+  "scope": "Unpublished unchanged-source graph-validation diagnostic. Removes the root build receipt, retains graph/action caches. Not a semantic-edit or Cargo comparison.",
+  "prior_experiment": "benchmarks/codex/runs/2026-12-15-6a1c3bc8-cargo-source-diagnostic",
+  "workspace": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/incremental/checkout/codex-rs",
+  "environment": {
+    "PATH": "/home/user/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin:/usr/local/bin:/usr/bin:/bin",
+    "USER": "user",
+    "LANG": "C.UTF-8",
+    "TERM": "dumb",
+    "HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/incremental/home",
+    "CARGO_HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/incremental/cargo-home",
+    "XDG_CACHE_HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/incremental/cache",
+    "XDG_CONFIG_HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/incremental/config",
+    "XDG_STATE_HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/incremental/logs",
+    "TMPDIR": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/incremental/tmp",
+    "STRUO_CACHE_MAX_SIZE": "4GiB"
+  },
+  "affinity": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "binary_sha256": {
+    "baseline": "092987b8738976dd180a32a1c36e4db3e5efa91f28d417cec06d2a34c08a1a77",
+    "patched": "cd4983a72b8919b452051b3a6a0f936d029044b8f41a49ed858ce4ca6d53cf29"
+  },
+  "starting_artifact_sha256": "05f10537fa9a0e035211726be5260a9a0a0eb55387fff1b8480ab71b2878449c",
+  "expected_source_sha256": "8faed8a7b85bfab4d305f6afe2a9bd045cadd5a2d1401e473d220b51087bce83",
+  "snapshot_policy": "Keep each executable own graph and position snapshots. Archive initial workspace snapshots, seed both routes without them, and restore own snapshots outside timers when switching executable. Action/output caches stay shared."
+}

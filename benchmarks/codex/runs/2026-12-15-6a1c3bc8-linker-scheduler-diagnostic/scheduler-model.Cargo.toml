@@ -1,0 +1,21 @@
+[package]
+name = "input-layer-validation"
+version = "0.0.0"
+edition = "2024"
+
+[workspace]
+
+[dependencies]
+struo-cas = { package = "struo-cache-core", path = "/home/user/workspace/repo/crates/struo-cache-core" }
+rustc-hash = "=2.1.2"
+
+[lib]
+path = "lib.rs"
+
+[[bin]]
+name = "layers-model"
+path = "bench.rs"
+
+[[bin]]
+name = "scheduler-lookup-model"
+path = "scheduler.rs"

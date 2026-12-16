@@ -1,0 +1,133 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 691  of event 'cpu-clock:u'
+# Event count (approx.): 6979797910
+#
+# Overhead  Symbol                                                                                                                                                                                                                                                                                                                                                                                                                                               IPC   [IPC Coverage]
+# ........  ...................................................................................................................................................................................................................................................................................................................................................................................................................................................  ....................
+#
+    13.75%  [.] _blake3_compress_in_place_avx512                                                                                                                                                                                                                                                                                                                                                                                                                 -      -            
+    13.17%  [.] _RNvMs1_NtCsgIrrxA641RM_9hashbrown3mapINtB5_7HashMapPNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis12input_layers10InputLayeruNtCs3y24oMhiFlO_10rustc_hash13FxBuildHasherE6insertBY_                                                                                                                                                                                                                                                     -      -            
+            |
+            ---_RNvMs_NtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis12input_layersNtB4_11InputLayers16flatten_borrowed
+               _RNCNvNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9build_one0B9_
+               _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxNCNCNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB1B_14BuildScheduler11spawn_readys_00EENtB4_6Future4pollB1J_
+               _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxINtNtNtCs3QSyip5Ktnt_5tokio4task10task_local15TaskLocalFutureINtNtB10_4sync3ArcNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis6window5PlaceENCINvMB2N_NtB2N_6Window4holdNCINvNtCsne7CpTJiIv_10struo_core14resource_scope24with_scheduling_priorityNCNvMNtB2P_9schedulerNtB5A_14BuildScheduler11spawn_readys_0E0E0EEENtB4_6Future4pollB2V_
+
+     7.38%  [.] _RNvMs_NtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler5stateNtB4_10BuildState3new                                                                                                                                                                                                                                                                                                                                               -      -            
+            |
+            ---_RNCNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB4_14BuildScheduler3run0Bc_
+
+     5.93%  [.] _RNvMNtNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler5state6inputsNtB4_10BuildState15read_dependency                                                                                                                                                                                                                                                                                                                           -      -            
+            |
+            ---_RNvMNtNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler5state6inputsNtB4_10BuildState17dependency_inputs
+               _RNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB2_14BuildScheduler11spawn_ready
+
+     5.50%  [.] _RNvMs_NtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis12input_layersNtB4_11InputLayers16flatten_borrowed                                                                                                                                                                                                                                                                                                                                    -      -            
+            |
+            ---_RNCNvNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9build_one0B9_
+               _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxNCNCNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB1B_14BuildScheduler11spawn_readys_00EENtB4_6Future4pollB1J_
+               _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxINtNtNtCs3QSyip5Ktnt_5tokio4task10task_local15TaskLocalFutureINtNtB10_4sync3ArcNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis6window5PlaceENCINvMB2N_NtB2N_6Window4holdNCINvNtCsne7CpTJiIv_10struo_core14resource_scope24with_scheduling_priorityNCNvMNtB2P_9schedulerNtB5A_14BuildScheduler11spawn_readys_0E0E0EEENtB4_6Future4pollB2V_
+
+     3.18%  [.] 0x0000000000172206                                                                                                                                                                                                                                                                                                                                                                                                                               -      -            
+            |          
+            |--0.72%--_RNvMs_NtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler5stateNtB4_10BuildState3new
+            |          _RNCNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB4_14BuildScheduler3run0Bc_
+            |          
+            |--0.72%--_RNvMNtNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler5state6inputsNtB4_10BuildState15read_dependency
+            |          _RNvMNtNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler5state6inputsNtB4_10BuildState17dependency_inputs
+            |          _RNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB2_14BuildScheduler11spawn_ready
+            |          
+             --0.72%--_RINvMs1_NtCsgIrrxA641RM_9hashbrown3mapINtB6_7HashMapNtNtCs5SeityxpVkl_5alloc6string6StringjNtCs3y24oMhiFlO_10rustc_hash13FxBuildHasherE7get_muteECsaeqpvod23lL_5struo
+
+     2.60%  [.] _RNvXs3_NtNtCsiNekjdl96nZ_4core4hash3sipINtB5_6HasherNtB5_11Sip13RoundsENtB7_6Hasher5writeCsaeqpvod23lL_5struo                                                                                                                                                                                                                                                                                                                                   -      -            
+            |          
+             --2.03%--_RINvYNtNtNtCs6dJFaLZZr4u_3std4hash6random11RandomStateNtNtCsiNekjdl96nZ_4core4hash11BuildHasher8hash_oneRNtNtCs5SeityxpVkl_5alloc6string6StringECsaeqpvod23lL_5struo
+                       |          
+                        --1.01%--_RNvMNtNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler5state6inputsNtB4_10BuildState17dependency_inputs
+                                  _RNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB2_14BuildScheduler11spawn_ready
+
+     2.46%  [.] 0x000000000017220d                                                                                                                                                                                                                                                                                                                                                                                                                               -      -            
+            |          
+             --1.16%--_RNvMs_NtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler5stateNtB4_10BuildState3new
+                       _RNCNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB4_14BuildScheduler3run0Bc_
+
+     2.32%  [.] _RNvNtNtCsei4gVTPxZcm_4sha26sha2567x86_sha8compress                                                                                                                                                                                                                                                                                                                                                                                              -      -            
+            |          
+             --2.03%--_RNvMs3_NtNtCs1YMSqb6G0LG_14struo_frontend8analysis6engineNtB5_14AnalysisEngine12analysis_key
+                       _RNCNvNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9build_one0B9_
+                       _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxNCNCNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB1B_14BuildScheduler11spawn_readys_00EENtB4_6Future4pollB1J_
+                       _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxINtNtNtCs3QSyip5Ktnt_5tokio4task10task_local15TaskLocalFutureINtNtB10_4sync3ArcNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis6window5PlaceENCINvMB2N_NtB2N_6Window4holdNCINvNtCsne7CpTJiIv_10struo_core14resource_scope24with_scheduling_priorityNCNvMNtB2P_9schedulerNtB5A_14BuildScheduler11spawn_readys_0E0E0EEENtB4_6Future4pollB2V_
+
+     2.17%  [.] _RINvNtCs5daOgo9yIGi_10serde_json3ser18format_escaped_strQINtNtCs5SeityxpVkl_5alloc3vec3VechENtB2_16CompactFormatterECs1YMSqb6G0LG_14struo_frontend                                                                                                                                                                                                                                                                                              -      -            
+            |          
+             --2.03%--_RINvXs1q_NtNtCs2GRO8fWPvvV_10serde_core3ser5implsINtNtCs5SeityxpVkl_5alloc3vec3VecNtNtBQ_6string6StringENtB9_9Serialize9serializeQINtNtCs5daOgo9yIGi_10serde_json3ser10SerializerQIBM_hEEECs1YMSqb6G0LG_14struo_frontend
+                       _RNvMs3_NtNtCs1YMSqb6G0LG_14struo_frontend8analysis6engineNtB5_14AnalysisEngine12analysis_key
+                       _RNCNvNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9build_one0B9_
+                       _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxNCNCNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB1B_14BuildScheduler11spawn_readys_00EENtB4_6Future4pollB1J_
+                       _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxINtNtNtCs3QSyip5Ktnt_5tokio4task10task_local15TaskLocalFutureINtNtB10_4sync3ArcNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis6window5PlaceENCINvMB2N_NtB2N_6Window4holdNCINvNtCsne7CpTJiIv_10struo_core14resource_scope24with_scheduling_priorityNCNvMNtB2P_9schedulerNtB5A_14BuildScheduler11spawn_readys_0E0E0EEENtB4_6Future4pollB2V_
+
+     2.03%  [.] _RNvMs_NtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler5stateNtB4_10BuildState18release_dependents                                                                                                                                                                                                                                                                                                                               -      -            
+            |
+            ---_RNCNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB4_14BuildScheduler3run0Bc_
+               _RNCNvMs_NtNtNtCsaeqpvod23lL_5struo8commands5graph8analysisNtB6_12BuildSession25build_reachable_retaining0Bc_
+
+     1.74%  [.] _RNvMNtNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler5state6inputsNtB4_10BuildState17dependency_inputs                                                                                                                                                                                                                                                                                                                         -      -            
+            |
+            ---_RNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB2_14BuildScheduler11spawn_ready
+
+     1.74%  [.] _RNvMsa_CsfRZyltqXuoj_6blake3NtB5_10ChunkState6update                                                                                                                                                                                                                                                                                                                                                                                            -      -            
+            |
+            ---_RNvMsd_CsfRZyltqXuoj_6blake3NtB5_6Hasher6update
+               _RNCNvNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9build_one0B9_
+               _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxNCNCNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB1B_14BuildScheduler11spawn_readys_00EENtB4_6Future4pollB1J_
+               _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxINtNtNtCs3QSyip5Ktnt_5tokio4task10task_local15TaskLocalFutureINtNtB10_4sync3ArcNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis6window5PlaceENCINvMB2N_NtB2N_6Window4holdNCINvNtCsne7CpTJiIv_10struo_core14resource_scope24with_scheduling_priorityNCNvMNtB2P_9schedulerNtB5A_14BuildScheduler11spawn_readys_0E0E0EEENtB4_6Future4pollB2V_
+
+     1.74%  [.] 0x0000000000172ac9                                                                                                                                                                                                                                                                                                                                                                                                                               -      -            
+            |          
+             --1.16%--_rjem_je_large_ralloc
+                       do_rallocx
+                       |          
+                        --0.72%--_RNvMs8_NtCs5SeityxpVkl_5alloc7raw_vecNtB5_11RawVecInner11finish_growCsne7CpTJiIv_10struo_core.llvm.6954441645365712952
+
+     1.59%  [.] _RNvMs0_NtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis7actions8recoveryNtB5_9Producers15has_fingerprint                                                                                                                                                                                                                                                                                                                                  -      -            
+            |
+            ---_RNCINvMs0_NtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis15target_outcomesNtB8_14TargetOutcomes26reuse_with_borrowed_inputsNCNCNvBa_9build_one0s3_0E0Bg_
+               _RNCNvNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9build_one0B9_
+
+     1.30%  [.] _RINvMs1_NtCsgIrrxA641RM_9hashbrown3mapINtB6_7HashMapNtNtCs5SeityxpVkl_5alloc6string6StringjNtCs3y24oMhiFlO_10rustc_hash13FxBuildHasherE7get_muteECsaeqpvod23lL_5struo                                                                                                                                                                                                                                                                           -      -            
+            |          
+             --0.72%--_RNvMNtNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler5state6inputsNtB4_10BuildState15read_dependency
+                       _RNvMNtNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler5state6inputsNtB4_10BuildState17dependency_inputs
+                       _RNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB2_14BuildScheduler11spawn_ready
+
+     1.30%  [.] _RNvMsd_CsfRZyltqXuoj_6blake3NtB5_6Hasher6update                                                                                                                                                                                                                                                                                                                                                                                                 -      -            
+            |
+            ---_RNCNvNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9build_one0B9_
+               _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxNCNCNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB1B_14BuildScheduler11spawn_readys_00EENtB4_6Future4pollB1J_
+               _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxINtNtNtCs3QSyip5Ktnt_5tokio4task10task_local15TaskLocalFutureINtNtB10_4sync3ArcNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis6window5PlaceENCINvMB2N_NtB2N_6Window4holdNCINvNtCsne7CpTJiIv_10struo_core14resource_scope24with_scheduling_priorityNCNvMNtB2P_9schedulerNtB5A_14BuildScheduler11spawn_readys_0E0E0EEENtB4_6Future4pollB2V_
+
+     1.16%  [.] 0x0000000000172488                                                                                                                                                                                                                                                                                                                                                                                                                               -      -            
+     0.87%  [.] 0x00000000001721c0                                                                                                                                                                                                                                                                                                                                                                                                                               -      -            
+     0.72%  [.] _RINvMs6_NtCsgIrrxA641RM_9hashbrown3rawINtB6_8RawTableTPINtNtCs5SeityxpVkl_5alloc3vec3VecNtNtBW_6string6StringEuEE14reserve_rehashNCINvNtB8_3map11make_hasherBQ_uNtCs3y24oMhiFlO_10rustc_hash13FxBuildHasherE0ECsaeqpvod23lL_5struo                                                                                                                                                                                                              -      -            
+            |
+            ---_RNvMs1_NtCsgIrrxA641RM_9hashbrown3mapINtB5_7HashMapPNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis12input_layers10InputLayeruNtCs3y24oMhiFlO_10rustc_hash13FxBuildHasherE6insertBY_
+               _RNvMs_NtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis12input_layersNtB4_11InputLayers16flatten_borrowed
+               _RNCNvNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9build_one0B9_
+               _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxNCNCNvMNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9schedulerNtB1B_14BuildScheduler11spawn_readys_00EENtB4_6Future4pollB1J_
+               _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxINtNtNtCs3QSyip5Ktnt_5tokio4task10task_local15TaskLocalFutureINtNtB10_4sync3ArcNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis6window5PlaceENCINvMB2N_NtB2N_6Window4holdNCINvNtCsne7CpTJiIv_10struo_core14resource_scope24with_scheduling_priorityNCNvMNtB2P_9schedulerNtB5A_14BuildScheduler11spawn_readys_0E0E0EEENtB4_6Future4pollB2V_
+
+     0.72%  [.] _RINvNtNtNtNtCsiNekjdl96nZ_4core5slice4sort6stable5drift4sortRTNtNtCs5SeityxpVkl_5alloc6string6StringNtNtCsdq215yf8XwA_16struo_cache_core6digest6DigestENCINvMNtB12_5sliceSBW_7sort_byNCINvNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis15target_outcomes15key_with_inputsINtNtNtNtBa_4iter8adapters3map3MapINtNtB8_4iter4IterTReNtB30_14AvailableInputEENCNvB2Y_12key_borrowed0EE0E0EB36_                                                -      -            
+            |
+            ---_RINvNtNtNtCsiNekjdl96nZ_4core5slice4sort6stable14driftsort_mainRTNtNtCs5SeityxpVkl_5alloc6string6StringNtNtCsdq215yf8XwA_16struo_cache_core6digest6DigestENCINvMNtB15_5sliceSBZ_7sort_byNCINvNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis15target_outcomes15key_with_inputsINtNtNtNtB8_4iter8adapters3map3MapINtNtB6_4iter4IterTReNtB33_14AvailableInputEENCNvB31_12key_borrowed0EE0E0INtNtB15_3vec3VecBZ_EEB39_
+               _RNCNvNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9build_one0B9_
+
+     0.72%  [.] 0x000000000017278f                                                                                                                                                                                                                                                                                                                                                                                                                               -      -            
+
+
+#
+# (Tip: List events using substring match: perf list <keyword>)
+#

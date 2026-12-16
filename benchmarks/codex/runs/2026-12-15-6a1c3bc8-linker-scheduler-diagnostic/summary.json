@@ -1,0 +1,166 @@
+{
+  "scope": "Unpublished diagnostics; standalone linker, synthetic scheduling and unchanged-source graph validation are separate experiments.",
+  "linker": {
+    "lld-1": {
+      "n": 3,
+      "median_seconds": 12.475973413998872,
+      "range_seconds": [
+        11.459415836001426,
+        12.505022099001508
+      ]
+    },
+    "lld-4": {
+      "n": 3,
+      "median_seconds": 7.368833724998694,
+      "range_seconds": [
+        7.033789748002164,
+        7.789386663000187
+      ]
+    },
+    "lld-default": {
+      "n": 3,
+      "median_seconds": 8.588928920999024,
+      "range_seconds": [
+        8.37285436199818,
+        9.250268989999313
+      ]
+    },
+    "mold-16": {
+      "n": 3,
+      "median_seconds": 3.593013511999743,
+      "range_seconds": [
+        3.495990505998634,
+        3.707854848998977
+      ]
+    }
+  },
+  "linker_ratio_of_medians_lld_over_mold": 2.390452719510852,
+  "scheduler_model": {
+    "baseline": {
+      "n": 12,
+      "median_seconds": 0.239233215,
+      "range_seconds": [
+        0.237454029,
+        0.248646777
+      ]
+    },
+    "patched": {
+      "n": 12,
+      "median_seconds": 0.1530597645,
+      "range_seconds": [
+        0.14431591,
+        0.161145603
+      ]
+    }
+  },
+  "graph_validation": {
+    "baseline": {
+      "n": 6,
+      "median_seconds": 3.5927842335004243,
+      "range_seconds": [
+        3.555557150997629,
+        4.074915504999808
+      ]
+    },
+    "patched": {
+      "n": 6,
+      "median_seconds": 3.555510037500426,
+      "range_seconds": [
+        3.374191030001384,
+        3.742122591000225
+      ]
+    }
+  },
+  "graph_validation_patched_over_baseline_median_paired_ratio": 0.9822640200498628,
+  "graph_validation_patched_over_baseline_pair_ratios": [
+    0.8714763453730663,
+    0.9633269760131171,
+    0.8601564962771568,
+    1.0448198125757477,
+    1.0048134867159983,
+    1.0012010640866085
+  ],
+  "lld_preparation_trace_longest_spans_overlapping": [
+    {
+      "name": "ExecuteLinker",
+      "seconds": 8.84845
+    },
+    {
+      "name": "Link",
+      "seconds": 8.620199
+    },
+    {
+      "name": "Parse input files",
+      "seconds": 1.77876
+    },
+    {
+      "name": "Write output file",
+      "seconds": 1.558475
+    },
+    {
+      "name": "Write sections",
+      "seconds": 1.402909
+    },
+    {
+      "name": "Scan relocations",
+      "seconds": 1.310127
+    },
+    {
+      "name": "Split sections",
+      "seconds": 0.671446
+    },
+    {
+      "name": "markLive",
+      "seconds": 0.369569
+    },
+    {
+      "name": "Finalize address dependent content",
+      "seconds": 0.305996
+    },
+    {
+      "name": "Load input files",
+      "seconds": 0.227472
+    },
+    {
+      "name": "Parallel load",
+      "seconds": 0.21161
+    },
+    {
+      "name": "Assign sections",
+      "seconds": 0.198963
+    },
+    {
+      "name": "Merge/finalize input sections",
+      "seconds": 0.161798
+    },
+    {
+      "name": "Commit buffer to disk",
+      "seconds": 0.110464
+    },
+    {
+      "name": "Add symbols to symtabs",
+      "seconds": 0.106791
+    },
+    {
+      "name": "Finalize .eh_frame",
+      "seconds": 0.099967
+    },
+    {
+      "name": "Finalize synthetic sections",
+      "seconds": 0.09996
+    },
+    {
+      "name": "Aggregate sections",
+      "seconds": 0.077747
+    },
+    {
+      "name": "Finalize synthetic sections",
+      "seconds": 0.059723
+    },
+    {
+      "name": "Finalize synthetic sections",
+      "seconds": 0.059716
+    }
+  ],
+  "checks_passed": true
+}

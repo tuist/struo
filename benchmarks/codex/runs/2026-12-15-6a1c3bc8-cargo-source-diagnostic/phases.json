@@ -1,0 +1,83 @@
+[
+  {
+    "variant": "cargo",
+    "scenario": "edit-1",
+    "total_seconds": 19.393036658999335,
+    "before_root_rustc_seconds": 2.7225244600012957,
+    "root_rustc_including_linker_seconds": 16.344512836998547,
+    "after_root_rustc_seconds": 0.325999361999493,
+    "linker_subset_seconds": 10.89060278100078,
+    "compiled_crates": [
+      "codex_cli",
+      "codex"
+    ],
+    "scope": "100ms sampled diagnostic; linker is nested in rustc; not additive with root rustc duration"
+  },
+  {
+    "variant": "cargo",
+    "scenario": "edit-2",
+    "total_seconds": 19.15925318200061,
+    "before_root_rustc_seconds": 3.5349315680014115,
+    "root_rustc_including_linker_seconds": 15.34901599099976,
+    "after_root_rustc_seconds": 0.27530562299943995,
+    "linker_subset_seconds": 9.78774234299999,
+    "compiled_crates": [
+      "codex_cli",
+      "codex"
+    ],
+    "scope": "100ms sampled diagnostic; linker is nested in rustc; not additive with root rustc duration"
+  },
+  {
+    "variant": "cargo",
+    "scenario": "edit-3",
+    "total_seconds": 17.170933536999655,
+    "before_root_rustc_seconds": 3.02814606299944,
+    "root_rustc_including_linker_seconds": 13.868776479999724,
+    "after_root_rustc_seconds": 0.27401099400049134,
+    "linker_subset_seconds": 9.322313636999752,
+    "compiled_crates": [
+      "codex_cli",
+      "codex"
+    ],
+    "scope": "100ms sampled diagnostic; linker is nested in rustc; not additive with root rustc duration"
+  },
+  {
+    "variant": "incremental",
+    "scenario": "edit-1",
+    "total_seconds": 19.289973340999495,
+    "before_root_rustc_seconds": 4.052216171001419,
+    "root_rustc_including_linker_seconds": 14.218668431998594,
+    "after_root_rustc_seconds": 1.019088737999482,
+    "linker_subset_seconds": 9.640341588999945,
+    "compiled_crates": [
+      "codex"
+    ],
+    "scope": "100ms sampled diagnostic; linker is nested in rustc; not additive with root rustc duration"
+  },
+  {
+    "variant": "incremental",
+    "scenario": "edit-2",
+    "total_seconds": 18.685040432999813,
+    "before_root_rustc_seconds": 3.6327110019992688,
+    "root_rustc_including_linker_seconds": 14.0797315230011,
+    "after_root_rustc_seconds": 0.9725979079994431,
+    "linker_subset_seconds": 9.710058138998647,
+    "compiled_crates": [
+      "codex"
+    ],
+    "scope": "100ms sampled diagnostic; linker is nested in rustc; not additive with root rustc duration"
+  },
+  {
+    "variant": "incremental",
+    "scenario": "edit-3",
+    "total_seconds": 18.388269281000248,
+    "before_root_rustc_seconds": 3.5390628750010364,
+    "root_rustc_including_linker_seconds": 13.852506814000662,
+    "after_root_rustc_seconds": 0.9966995919985493,
+    "linker_subset_seconds": 9.176343388000532,
+    "compiled_crates": [
+      "codex"
+    ],
+    "scope": "100ms sampled diagnostic; linker is nested in rustc; not additive with root rustc duration"
+  }
+]

@@ -1,0 +1,38 @@
+{
+  "utc": "2026-12-15T20:10:40.440440+00:00",
+  "scope": "Unpublished controlled receipt-reconciliation -> missing-root-output diagnostic. No source edit, Cargo comparison or general warm-build claim.",
+  "binary_sha256": {
+    "baseline": "36136455b126acf7faf22061ba5de321b74c7fe22ff7b644457d06e211f2ac6c",
+    "patched": "85f5fc422a2a6d08f54399b307684c1c3a5f9e275cc6b0bd5a79256a28bb03b3"
+  },
+  "struo_revision": "6a1c3bc8be65c7d6c7465612281adfdc74c0e3cd",
+  "codex_revision": "6837a0f91427b6e31a8b360befacdab0552bbc36",
+  "affinity": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "os": "Linux e2b.local 6.1.190+ #1 SMP PREEMPT_DYNAMIC Mon Nov 16 07:57:19 UTC 2026 x86_64 GNU/Linux",
+  "memory": "MemTotal:       32880764 kB",
+  "cgroup_limits": {
+    "/sys/fs/cgroup/amp.slice/amp-workload.slice/amp-run-703635-15383.scope/memory.max": "max",
+    "/sys/fs/cgroup/amp.slice/amp-workload.slice/memory.max": "31675383808",
+    "/sys/fs/cgroup/amp.slice/amp-workload.slice/cpu.max": "max 100000",
+    "/sys/fs/cgroup/amp.slice/memory.max": "max",
+    "/sys/fs/cgroup/amp.slice/cpu.max": "max 100000"
+  },
+  "policy": "Six alternating pairs; executable-specific deferred-graph snapshots. Each trial moves old receipts aside and primes outside timing, refreshes output stamps through its new receipt, then restores only the removed root. No builds/profiling in parallel."
+}

@@ -1,0 +1,177 @@
+diff --git a/crates/struo-cli/src/commands/change_tracker/client.rs b/crates/struo-cli/src/commands/change_tracker/client.rs
+index d27d135c..2dd8f327 100644
+--- a/crates/struo-cli/src/commands/change_tracker/client.rs
++++ b/crates/struo-cli/src/commands/change_tracker/client.rs
+@@ -6,7 +6,6 @@ use std::time::Duration;
+ 
+ use struo_cas::Digest;
+ use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
+-use tokio::net::UnixStream;
+ use tokio::time::{sleep, Instant};
+ 
+ use super::protocol::{Request, Response};
+@@ -296,7 +295,7 @@ async fn request(
+     since: Option<&ChangePosition>,
+     command: &str,
+ ) -> std::result::Result<ChangeSnapshot, SnapshotError> {
+-    let stream = UnixStream::connect(socket)
++    let stream = super::socket::connect(socket)
+         .await
+         .map_err(|source| SnapshotError::Connect {
+             socket: socket.to_path_buf(),
+diff --git a/crates/struo-cli/src/commands/change_tracker/mod.rs b/crates/struo-cli/src/commands/change_tracker/mod.rs
+index fb1d2f9f..ed23958b 100644
+--- a/crates/struo-cli/src/commands/change_tracker/mod.rs
++++ b/crates/struo-cli/src/commands/change_tracker/mod.rs
+@@ -5,6 +5,8 @@ mod journal;
+ mod protocol;
+ #[cfg(unix)]
+ mod server;
++#[cfg(unix)]
++mod socket;
+ 
+ use std::path::{Path, PathBuf};
+ use std::process::ExitCode;
+diff --git a/crates/struo-cli/src/commands/change_tracker/server.rs b/crates/struo-cli/src/commands/change_tracker/server.rs
+index d4084a07..f69357ce 100644
+--- a/crates/struo-cli/src/commands/change_tracker/server.rs
++++ b/crates/struo-cli/src/commands/change_tracker/server.rs
+@@ -254,7 +254,7 @@ impl<'a> SocketOwner<'a> {
+                 })
+             }
+         }
+-        let listener = UnixListener::bind(socket)
++        let listener = super::socket::bind(socket)
+             .with_context(|| format!("binding change tracker socket {}", socket.display()))?;
+         self.bound = true;
+         Ok(listener)
+diff --git a/crates/struo-cli/src/commands/change_tracker/socket.rs b/crates/struo-cli/src/commands/change_tracker/socket.rs
+new file mode 100644
+index 00000000..1f9139db
+--- /dev/null
++++ b/crates/struo-cli/src/commands/change_tracker/socket.rs
+@@ -0,0 +1,54 @@
++use std::io;
++use std::path::{Path, PathBuf};
++
++use tokio::net::{UnixListener, UnixStream};
++
++pub(super) fn bind(path: &Path) -> io::Result<UnixListener> {
++    let (address, _directory) = address(path)?;
++    UnixListener::bind(address)
++}
++
++pub(super) async fn connect(path: &Path) -> io::Result<UnixStream> {
++    let (address, _directory) = address(path)?;
++    UnixStream::connect(address).await
++}
++
++fn address(path: &Path) -> io::Result<(PathBuf, Option<std::fs::File>)> {
++    #[cfg(target_os = "linux")]
++    if path.as_os_str().len() >= 100 {
++        use std::os::fd::AsRawFd;
++
++        // Keep the socket in its private directory while fitting sun_path.
++        let directory = std::fs::File::open(path.parent().expect("tracker socket directory"))?;
++        let address = Path::new("/proc/self/fd")
++            .join(directory.as_raw_fd().to_string())
++            .join(path.file_name().expect("tracker socket filename"));
++        return Ok((address, Some(directory)));
++    }
++    Ok((path.to_path_buf(), None))
++}
++
++#[cfg(all(test, target_os = "linux"))]
++mod tests {
++    use tokio::io::{AsyncReadExt, AsyncWriteExt};
++
++    use super::*;
++
++    #[tokio::test]
++    async fn exchanges_data_with_short_and_long_socket_directories() {
++        let temporary = tempfile::tempdir().unwrap();
++        for length in [1, 180] {
++            let directory = temporary.path().join("d".repeat(length));
++            std::fs::create_dir(&directory).unwrap();
++            let socket = directory.join("tracker.sock");
++            let listener = bind(&socket).unwrap();
++            let (mut client, (mut server, _)) =
++                tokio::try_join!(connect(&socket), listener.accept()).unwrap();
++            client.write_all(b"snapshot").await.unwrap();
++            let mut received = [0; 8];
++            server.read_exact(&mut received).await.unwrap();
++            assert_eq!(&received, b"snapshot");
++            assert!(socket.exists());
++        }
++    }
++}
+diff --git a/crates/struo-cli/src/commands/graph/analysis/input_layers.rs b/crates/struo-cli/src/commands/graph/analysis/input_layers.rs
+index ffc8c066..1ad593d5 100644
+--- a/crates/struo-cli/src/commands/graph/analysis/input_layers.rs
++++ b/crates/struo-cli/src/commands/graph/analysis/input_layers.rs
+@@ -81,6 +81,11 @@ impl InputLayer {
+             }
+             repeated
+         });
++        if entries.is_empty() {
++            if let [only] = below.0.as_slice() {
++                return Arc::clone(only);
++            }
++        }
+         Arc::new(Self {
+             entries,
+             below: below.clone(),
+diff --git a/crates/struo-frontend/prelude/rust.star b/crates/struo-frontend/prelude/rust.star
+index 0d1e90fa..f8f3a72b 100644
+--- a/crates/struo-frontend/prelude/rust.star
++++ b/crates/struo-frontend/prelude/rust.star
+@@ -2082,7 +2082,7 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
+     return local_execution_state(
+         namespace = "rust.incremental.v1",
+         key = [ctx["label"]["id"], crate_type, target or host_triple, _rust_attr(ctx, "_cargo_host_tool", False), "compile"],
+-        compatibility = {
++        compatibility = content_sha256(_json_encode({
+             "compiler": compiler,
+             "host": host_triple,
+             "target": target,
+@@ -2091,7 +2091,7 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
+             "env": env,
+             "dependencies": [[dep.get("label_id"), dep.get("crate_name"), dep.get("package_name"), dep.get("version"), dep.get("source"), dep.get("target"), dep.get("crate_type")] for dep in deps],
+             "dependency_paths": dependency_paths,
+-        },
++        })),
+         estimated_growth_bytes = 64 * 1024 * 1024,
+         compatibility_inputs = compatibility_inputs,
+     )
+diff --git a/crates/struo-frontend/tests/prelude/rust_local_state.rs b/crates/struo-frontend/tests/prelude/rust_local_state.rs
+index f8124b3b..4d5d7941 100644
+--- a/crates/struo-frontend/tests/prelude/rust_local_state.rs
++++ b/crates/struo-frontend/tests/prelude/rust_local_state.rs
+@@ -167,6 +167,27 @@ fn rust_local_state_survives_source_and_dependency_content_edits_but_not_configu
+     }
+ }
+ 
++#[test]
++fn rust_local_state_supports_large_compiler_configurations_without_truncation() {
++    let workspace = TempDir::new().unwrap();
++    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
++    let flags = (0..2048)
++        .map(|index| format!("--cfg=long_feature_gate_{index:04}_enabled"))
++        .collect::<Vec<_>>();
++    let mut attrs = serde_json::json!({"crate_root": "lib.rs", "rustc_flags": flags});
++    let before = compile(workspace.path(), true, attrs.clone(), "rlib")
++        .unwrap()
++        .local_state
++        .unwrap();
++    attrs["rustc_flags"][2047] = serde_json::json!("--cfg=last_feature_changed");
++    let after = compile(workspace.path(), true, attrs, "rlib")
++        .unwrap()
++        .local_state
++        .unwrap();
++    assert_eq!(before.path, after.path);
++    assert_ne!(before.compatibility, after.compatibility);
++}
++
+ #[test]
+ fn rust_local_state_covers_optimized_development_profiles() {
+     // Cargo keeps incremental state for a dev profile at any opt-level, as

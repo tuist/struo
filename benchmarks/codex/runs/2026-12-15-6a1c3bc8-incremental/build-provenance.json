@@ -1,0 +1,11 @@
+{
+  "command": "CARGO_TARGET_DIR=\"$PWD/.struo/benchmarks/struo-build\" \"$HOME/.local/bin/mise\" exec rust@1.100.1 -- cargo build --locked --release -p struo-cli --bin struo",
+  "source_revision": "6a1c3bc8be65c7d6c7465612281adfdc74c0e3cd",
+  "binary_sha256": "f518b51a38c814adb475f9f98f044f30d216bb800b816232d46b47ad6e0fec4d",
+  "build_compiler": "Rust 1.100.1",
+  "workload_compiler": "Rust 1.99.1",
+  "machine": "Amp a1.xxlarge, 16 CPUs, 32 GB RAM, no swap",
+  "workload_affinity": "0-15",
+  "storage_policy": "Every variant home, checkout, build directory, cache and incremental state on the same physical ext4 filesystem; no memory-backed benchmark storage. Toolchains/reference prepared before seeding.",
+  "scope": "Unpublished local-edit diagnostic, no cold-build or remote-cache claim."
+}

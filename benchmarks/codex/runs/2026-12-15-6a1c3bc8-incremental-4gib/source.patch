@@ -1,0 +1,54 @@
+diff --git a/crates/struo-frontend/prelude/rust.star b/crates/struo-frontend/prelude/rust.star
+index 0d1e90fa..f8f3a72b 100644
+--- a/crates/struo-frontend/prelude/rust.star
++++ b/crates/struo-frontend/prelude/rust.star
+@@ -2082,7 +2082,7 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
+     return local_execution_state(
+         namespace = "rust.incremental.v1",
+         key = [ctx["label"]["id"], crate_type, target or host_triple, _rust_attr(ctx, "_cargo_host_tool", False), "compile"],
+-        compatibility = {
++        compatibility = content_sha256(_json_encode({
+             "compiler": compiler,
+             "host": host_triple,
+             "target": target,
+@@ -2091,7 +2091,7 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
+             "env": env,
+             "dependencies": [[dep.get("label_id"), dep.get("crate_name"), dep.get("package_name"), dep.get("version"), dep.get("source"), dep.get("target"), dep.get("crate_type")] for dep in deps],
+             "dependency_paths": dependency_paths,
+-        },
++        })),
+         estimated_growth_bytes = 64 * 1024 * 1024,
+         compatibility_inputs = compatibility_inputs,
+     )
+diff --git a/crates/struo-frontend/tests/prelude/rust_local_state.rs b/crates/struo-frontend/tests/prelude/rust_local_state.rs
+index f8124b3b..4d5d7941 100644
+--- a/crates/struo-frontend/tests/prelude/rust_local_state.rs
++++ b/crates/struo-frontend/tests/prelude/rust_local_state.rs
+@@ -167,6 +167,27 @@ fn rust_local_state_survives_source_and_dependency_content_edits_but_not_configu
+     }
+ }
+ 
++#[test]
++fn rust_local_state_supports_large_compiler_configurations_without_truncation() {
++    let workspace = TempDir::new().unwrap();
++    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
++    let flags = (0..2048)
++        .map(|index| format!("--cfg=long_feature_gate_{index:04}_enabled"))
++        .collect::<Vec<_>>();
++    let mut attrs = serde_json::json!({"crate_root": "lib.rs", "rustc_flags": flags});
++    let before = compile(workspace.path(), true, attrs.clone(), "rlib")
++        .unwrap()
++        .local_state
++        .unwrap();
++    attrs["rustc_flags"][2047] = serde_json::json!("--cfg=last_feature_changed");
++    let after = compile(workspace.path(), true, attrs, "rlib")
++        .unwrap()
++        .local_state
++        .unwrap();
++    assert_eq!(before.path, after.path);
++    assert_ne!(before.compatibility, after.compatibility);
++}
++
+ #[test]
+ fn rust_local_state_covers_optimized_development_profiles() {
+     // Cargo keeps incremental state for a dev profile at any opt-level, as

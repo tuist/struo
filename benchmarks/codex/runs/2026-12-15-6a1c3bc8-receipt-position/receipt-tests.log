@@ -1,0 +1,16 @@
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 0.89s
+[1m[33mwarning[0m: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+[1m[92mnote[0m: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+[1m[92m     Running[0m unittests src/main.rs (.struo/benchmarks/struo-build/release/build/struo-cli/b098b08dbd2cf638/out/struo-b098b08dbd2cf638)
+
+running 7 tests
+test commands::graph::build_receipt::tests::receipt_of_an_aggregate_requires_its_selected_dependency_outputs ... ok
+test commands::graph::build_receipt::tests::a_receipt_hit_counts_its_actions_as_used_once_per_interval ... ok
+test commands::graph::build_receipt::tests::receipt_reconciles_an_identical_observed_source_rewrite ... ok
+test commands::graph::build_receipt::tests::receipt_without_declared_outputs_requires_validation ... ok
+test commands::graph::build_receipt::tests::receipt_asks_cached_commands_again_under_another_environment ... ok
+test commands::graph::build_receipt::tests::receipt_does_not_require_deferred_intermediate_outputs_on_disk ... ok
+test commands::graph::build_receipt::tests::receipt_requires_the_same_tracker_snapshot_and_outputs ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 891 filtered out; finished in 0.23s
+

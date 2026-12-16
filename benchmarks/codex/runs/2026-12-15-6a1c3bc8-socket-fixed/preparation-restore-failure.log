@@ -1,0 +1,2 @@
+[2m2026-12-15T09:37:32.580304Z[0m [31mERROR[0m [2mstruo[0m[2m:[0m session failed [3msession_id[0m[2m=[0m01a2790f-8fad-76e0-9e87-9ea622183a36 [3merror[0m[2m=[0mmaterializing outputs for cargo_codex_cli_bin_codex
+{"schema":"struo.error.v1","error":{"code":"operation_failed","message":"materializing outputs for cargo_codex_cli_bin_codex: failed to restore cached output `.struo/out/cargo_codex_cli_bin_codex/codex`: No space left on device (os error 28): No space left on device (os error 28)","diagnostics":[]}}

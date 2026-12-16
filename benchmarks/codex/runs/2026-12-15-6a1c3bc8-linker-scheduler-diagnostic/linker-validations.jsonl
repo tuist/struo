@@ -1,0 +1,16 @@
+{"round": 0, "configuration": "lld-default", "sha256": "ba1e3f94fe143b523d5f742c56ebfb450a0a17be8d41a9196f6f5454cc3acb78", "size": 1513955896, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 0, "configuration": "mold-16", "sha256": "8faa8f5df0e7fb9beec8b74bbbcbcd086f610e6f550c64bdeeb976d7056bda2f", "size": 1939408232, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 0, "configuration": "lld-1", "sha256": "ba1e3f94fe143b523d5f742c56ebfb450a0a17be8d41a9196f6f5454cc3acb78", "size": 1513955896, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 0, "configuration": "lld-4", "sha256": "ba1e3f94fe143b523d5f742c56ebfb450a0a17be8d41a9196f6f5454cc3acb78", "size": 1513955896, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 1, "configuration": "mold-16", "sha256": "8faa8f5df0e7fb9beec8b74bbbcbcd086f610e6f550c64bdeeb976d7056bda2f", "size": 1939408232, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 1, "configuration": "lld-1", "sha256": "ba1e3f94fe143b523d5f742c56ebfb450a0a17be8d41a9196f6f5454cc3acb78", "size": 1513955896, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 1, "configuration": "lld-4", "sha256": "ba1e3f94fe143b523d5f742c56ebfb450a0a17be8d41a9196f6f5454cc3acb78", "size": 1513955896, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 1, "configuration": "lld-default", "sha256": "ba1e3f94fe143b523d5f742c56ebfb450a0a17be8d41a9196f6f5454cc3acb78", "size": 1513955896, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 2, "configuration": "lld-1", "sha256": "ba1e3f94fe143b523d5f742c56ebfb450a0a17be8d41a9196f6f5454cc3acb78", "size": 1513955896, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 2, "configuration": "lld-4", "sha256": "ba1e3f94fe143b523d5f742c56ebfb450a0a17be8d41a9196f6f5454cc3acb78", "size": 1513955896, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 2, "configuration": "lld-default", "sha256": "ba1e3f94fe143b523d5f742c56ebfb450a0a17be8d41a9196f6f5454cc3acb78", "size": 1513955896, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 2, "configuration": "mold-16", "sha256": "8faa8f5df0e7fb9beec8b74bbbcbcd086f610e6f550c64bdeeb976d7056bda2f", "size": 1939408232, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 3, "configuration": "lld-4", "sha256": "ba1e3f94fe143b523d5f742c56ebfb450a0a17be8d41a9196f6f5454cc3acb78", "size": 1513955896, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 3, "configuration": "lld-default", "sha256": "ba1e3f94fe143b523d5f742c56ebfb450a0a17be8d41a9196f6f5454cc3acb78", "size": 1513955896, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 3, "configuration": "mold-16", "sha256": "8faa8f5df0e7fb9beec8b74bbbcbcd086f610e6f550c64bdeeb976d7056bda2f", "size": 1939408232, "marker_present": true, "version": "codex-cli 0.0.0"}
+{"round": 3, "configuration": "lld-1", "sha256": "ba1e3f94fe143b523d5f742c56ebfb450a0a17be8d41a9196f6f5454cc3acb78", "size": 1513955896, "marker_present": true, "version": "codex-cli 0.0.0"}

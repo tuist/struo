@@ -1,0 +1,17 @@
+[1m[92m   Compiling[0m struo-frontend v0.0.0 (/home/user/workspace/repo/crates/struo-frontend)
+[1m[92m    Finished[0m `test` profile [unoptimized + debuginfo] target(s) in 30.57s
+[1m[33mwarning[0m: the following packages contain code that will be rejected by a future version of Rust: proc-macro-error2 v2.0.1
+[1m[92mnote[0m: to see what the problems were, use the option `--future-incompat-report`, or run `cargo report future-incompatibilities --id 1`
+[1m[92m     Running[0m tests/prelude.rs (/dev/shm/struo-frontend-test-target/debug/build/struo-frontend/d4ba24dad874fa26/out/prelude-d4ba24dad874fa26)
+
+running 7 tests
+test rust_local_state::rust_local_state_tracks_dynamic_configuration_without_excluding_consumers ... ok
+test rust_local_state::rust_local_state_covers_optimized_development_profiles ... ok
+test rust_local_state::rust_local_state_supports_large_compiler_configurations_without_truncation ... ok
+test rust_local_state::rust_local_state_defaults_unchanged_and_response_file_contains_incremental ... ok
+test rust_local_state::rust_local_state_survives_source_and_dependency_content_edits_but_not_configuration ... ok
+test rust_local_state::rust_local_state_excludes_unsupported_variants ... ok
+test rust_local_state::rust_local_state_rejects_all_unmanaged_incremental_spellings ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 1314 filtered out; finished in 58.37s
+

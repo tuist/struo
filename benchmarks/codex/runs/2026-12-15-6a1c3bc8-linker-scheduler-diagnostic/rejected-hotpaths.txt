@@ -1,0 +1,66 @@
+# To display the perf.data header info, please use --header/--header-only options.
+#
+#
+# Total Lost Samples: 0
+#
+# Samples: 10K of event 'cpu-clock:u'
+# Event count (approx.): 109242423150
+#
+# Overhead  Symbol                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            IPC   [IPC Coverage]
+# ........  ................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................................  ....................
+#
+    20.64%  [.] _RNvNtCs6dJFaLZZr4u_3std4path18compare_components                                                                                                                                                                                                                                                                                                                                                                                                                                                             -      -            
+            |          
+             --7.66%--_RNvNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis15materialization5paths12has_ancestor
+                       _RNvNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis15materialization5paths8overlaps
+                       _RNCNvNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis15materialization18restore_recovering0Bb_
+                       _RNCNvNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis26materialize_cached_outputs0B9_
+                       _RNCNvNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler21materialize_completed0Bb_
+                       _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxINtNtNtCs3QSyip5Ktnt_5tokio4task10task_local15TaskLocalFutureINtNtB10_4sync3ArcNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis6window5PlaceENCINvMB2N_NtB2N_6Window4holdNCINvNtCsne7CpTJiIv_10struo_core14resource_scope24with_scheduling_priorityNCNvMs2_NtNtB2P_9scheduler8deferredNtB5D_13DeferredState14schedule_ready0E0E0EEENtB4_6Future4pollB2V_
+                       _RINvNtNtNtCs3QSyip5Ktnt_5tokio7runtime4task3raw4pollINtNtCsiNekjdl96nZ_4core3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxINtNtNtB8_4task10task_local15TaskLocalFutureINtNtB1p_4sync3ArcNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis6window5PlaceENCINvMB2V_NtB2V_6Window4holdNCINvNtCsne7CpTJiIv_10struo_core14resource_scope24with_scheduling_priorityNCNvMs2_NtNtB2X_9scheduler8deferredNtB5L_13DeferredState14schedule_ready0E0E0EEEIB2C_NtNtNtNtB6_9scheduler12multi_thread6handle6HandleEEB33_
+                       _RNvMs_NtNtNtNtCs3QSyip5Ktnt_5tokio7runtime9scheduler12multi_thread6workerNtB4_7Context8run_task
+                       _RNvNtNtNtNtCs3QSyip5Ktnt_5tokio7runtime9scheduler12multi_thread6worker3run
+                       _RINvNtNtNtCs3QSyip5Ktnt_5tokio7runtime4task3raw4pollINtNtNtB6_8blocking4task12BlockingTaskNCNvMNtNtNtB6_9scheduler12multi_thread6workerNtB1v_6Launch6launch0ENtNtBT_8schedule16BlockingScheduleEB8_
+                       _RINvNtNtCs6dJFaLZZr4u_3std3sys9backtrace28___rust_begin_short_backtraceNCNvMs4_NtNtNtCs3QSyip5Ktnt_5tokio7runtime8blocking4poolNtB1f_7Spawner12spawn_thread0uEB1l_
+                       _RNSNvYNCINvNtNtCs6dJFaLZZr4u_3std6thread9lifecycle15spawn_uncheckedNCNvMs4_NtNtNtCs3QSyip5Ktnt_5tokio7runtime8blocking4poolNtB1b_7Spawner12spawn_thread0uEs_0INtNtNtCsiNekjdl96nZ_4core3ops8function6FnOnceuE9call_once6vtableB1h_
+                       _RNvNvMs0_NtNtNtCs6dJFaLZZr4u_3std3sys6thread4unixNtB7_6Thread3new12thread_start
+                       0x7fd479a1f73a
+                       0x7fd479a9d4f7
+
+    13.81%  [.] _RNvXsi_NtCs6dJFaLZZr4u_3std4pathNtB5_10ComponentsNtNtNtNtCsiNekjdl96nZ_4core4iter6traits8iterator8Iterator4next                                                                                                                                                                                                                                                                                                                                                                                              -      -            
+            |          
+             --5.52%--_RNvNtCs6dJFaLZZr4u_3std4path18compare_components
+                       |          
+                        --4.92%--_RNvNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis15materialization5paths12has_ancestor
+                                  _RNvNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis15materialization5paths8overlaps
+                                  _RNCNvNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis15materialization18restore_recovering0Bb_
+                                  _RNCNvNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis26materialize_cached_outputs0B9_
+                                  _RNCNvNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler21materialize_completed0Bb_
+                                  _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxINtNtNtCs3QSyip5Ktnt_5tokio4task10task_local15TaskLocalFutureINtNtB10_4sync3ArcNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis6window5PlaceENCINvMB2N_NtB2N_6Window4holdNCINvNtCsne7CpTJiIv_10struo_core14resource_scope24with_scheduling_priorityNCNvMs2_NtNtB2P_9scheduler8deferredNtB5D_13DeferredState14schedule_ready0E0E0EEENtB4_6Future4pollB2V_
+                                  _RINvNtNtNtCs3QSyip5Ktnt_5tokio7runtime4task3raw4pollINtNtCsiNekjdl96nZ_4core3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxINtNtNtB8_4task10task_local15TaskLocalFutureINtNtB1p_4sync3ArcNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis6window5PlaceENCINvMB2V_NtB2V_6Window4holdNCINvNtCsne7CpTJiIv_10struo_core14resource_scope24with_scheduling_priorityNCNvMs2_NtNtB2X_9scheduler8deferredNtB5L_13DeferredState14schedule_ready0E0E0EEEIB2C_NtNtNtNtB6_9scheduler12multi_thread6handle6HandleEEB33_
+                                  _RNvMs_NtNtNtNtCs3QSyip5Ktnt_5tokio7runtime9scheduler12multi_thread6workerNtB4_7Context8run_task
+                                  _RNvNtNtNtNtCs3QSyip5Ktnt_5tokio7runtime9scheduler12multi_thread6worker3run
+                                  _RINvNtNtNtCs3QSyip5Ktnt_5tokio7runtime4task3raw4pollINtNtNtB6_8blocking4task12BlockingTaskNCNvMNtNtNtB6_9scheduler12multi_thread6workerNtB1v_6Launch6launch0ENtNtBT_8schedule16BlockingScheduleEB8_
+                                  _RINvNtNtCs6dJFaLZZr4u_3std3sys9backtrace28___rust_begin_short_backtraceNCNvMs4_NtNtNtCs3QSyip5Ktnt_5tokio7runtime8blocking4poolNtB1f_7Spawner12spawn_thread0uEB1l_
+                                  _RNSNvYNCINvNtNtCs6dJFaLZZr4u_3std6thread9lifecycle15spawn_uncheckedNCNvMs4_NtNtNtCs3QSyip5Ktnt_5tokio7runtime8blocking4poolNtB1b_7Spawner12spawn_thread0uEs_0INtNtNtCsiNekjdl96nZ_4core3ops8function6FnOnceuE9call_once6vtableB1h_
+                                  _RNvNvMs0_NtNtNtCs6dJFaLZZr4u_3std3sys6thread4unixNtB7_6Thread3new12thread_start
+                                  0x7fd479a1f73a
+                                  0x7fd479a9d4f7
+
+     9.23%  [.] readlink                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                      -      -            
+            |
+            ---realpath
+               _RNvNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis15materialization5paths21path_footprint_cached
+               _RNvNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis15materialization5paths9footprint
+               _RNCNvNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis15materialization18restore_recovering0Bb_
+               _RNCNvNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis26materialize_cached_outputs0B9_
+               _RNCNvNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis9scheduler21materialize_completed0Bb_
+               _RNvXs_NtNtCsiNekjdl96nZ_4core6future6futureINtNtB8_3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxINtNtNtCs3QSyip5Ktnt_5tokio4task10task_local15TaskLocalFutureINtNtB10_4sync3ArcNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis6window5PlaceENCINvMB2N_NtB2N_6Window4holdNCINvNtCsne7CpTJiIv_10struo_core14resource_scope24with_scheduling_priorityNCNvMs2_NtNtB2P_9scheduler8deferredNtB5D_13DeferredState14schedule_ready0E0E0EEENtB4_6Future4pollB2V_
+               _RINvNtNtNtCs3QSyip5Ktnt_5tokio7runtime4task3raw4pollINtNtCsiNekjdl96nZ_4core3pin3PinINtNtCs5SeityxpVkl_5alloc5boxed3BoxINtNtNtB8_4task10task_local15TaskLocalFutureINtNtB1p_4sync3ArcNtNtNtNtNtCsaeqpvod23lL_5struo8commands5graph8analysis6window5PlaceENCINvMB2V_NtB2V_6Window4holdNCINvNtCsne7CpTJiIv_10struo_core14resource_scope24with_scheduling_priorityNCNvMs2_NtNtB2X_9scheduler8deferredNtB5L_13DeferredState14schedule_ready0E0E0EEEIB2C_NtNtNtNtB6_9scheduler12multi_thread6handle6HandleEEB33_
+               _RNvMs_NtNtNtNtCs3QSyip5Ktnt_5tokio7runtime9scheduler12multi_thread6workerNtB4_7Context8run_task
+
+
+
+#
+# (Tip: To adjust path to source files to local file system use perf report --prefix=... --prefix-strip=...)
+#

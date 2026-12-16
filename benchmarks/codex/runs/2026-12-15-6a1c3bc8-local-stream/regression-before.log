@@ -1,0 +1,28 @@
+[1m[92m   Compiling[0m struo-cas v0.0.0 (/home/user/workspace/repo/crates/struo-cas)
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 2m 56s
+[1m[92m     Running[0m unittests src/lib.rs (.struo/benchmarks/struo-build/release/build/struo-cas/c4d60c6d5ee8863a/out/struo_cas-c4d60c6d5ee8863a)
+
+running 1 test
+test provider::tests::streamed_local_blobs_verify_content_and_quarantine_corruption ... FAILED
+
+failures:
+
+---- provider::tests::streamed_local_blobs_verify_content_and_quarantine_corruption stdout ----
+
+thread 'provider::tests::streamed_local_blobs_verify_content_and_quarantine_corruption' (650545) panicked at crates/struo-cas/src/provider.rs:818:17:
+io error at /tmp/.tmp0J9sOp/cas/9a/bc2ebd85a963f2cea540926c84cc27420f55c73b0630835fe2985aea329b5c: incomplete frame
+stack backtrace:
+   0: __rustc::rust_begin_unwind
+   1: core::panicking::panic_fmt
+   2: struo_cas::provider::tests::streamed_local_blobs_verify_content_and_quarantine_corruption::{closure#0}
+   3: <tokio::runtime::runtime::Runtime>::block_on::<core::pin::Pin<&mut dyn core::future::future::Future<Output = ()>>>
+   4: <struo_cas::provider::tests::streamed_local_blobs_verify_content_and_quarantine_corruption::{closure#0} as core::ops::function::FnOnce<()>>::call_once
+note: Some details are omitted, run with `RUST_BACKTRACE=full` for a verbose backtrace.
+
+
+failures:
+    provider::tests::streamed_local_blobs_verify_content_and_quarantine_corruption
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 397 filtered out; finished in 0.02s
+
+[1m[91merror[0m: test failed, to rerun pass `-p struo-cas --lib`

@@ -1,0 +1,1 @@
+{"target":"cargo_codex_cli_bin_codex","kind":"rust_binary","capability":"build","status":"completed","action_digest":"d60f08cd414f9e85517f07ae74c4231db2e54a6236549b1af275bc5f39d6d83d","cache":"miss","output_groups":["binary"],"required_outputs":[],"outputs":[".struo/out/cargo_codex_cli_bin_codex/codex"]}

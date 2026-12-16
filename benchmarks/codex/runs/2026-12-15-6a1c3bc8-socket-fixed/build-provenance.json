@@ -1,0 +1,11 @@
+{
+  "source_revision": "6a1c3bc8be65c7d6c7465612281adfdc74c0e3cd",
+  "source_changes": "source.patch includes complete compiler-compatibility hashing, long-path tracker transport and regression tests",
+  "build_command": "CARGO_TARGET_DIR=\"$PWD/.struo/benchmarks/struo-build\" \"$HOME/.local/bin/mise\" exec rust@1.100.1 -- cargo build --locked --release -p struo-cli --bin struo",
+  "struo_sha256": "fce6f4cd157261ea71162ac08e7bcb8e2bb7b732aad5a8dedc80012c3d6994ea",
+  "build_toolchain": "Rust 1.100.1",
+  "build_storage": "Source-build target restored into RAM and symlinked at its original path; source-build compiler also in RAM. These stay idle during warm timing. All Codex workload storage and Rust 1.99.1 stay on physical ext4.",
+  "preparation": "Reuse independent workload states from preceding attempts. Cap managed state at 2GiB through normal configuration. A preparation-time cached restore failed for lack of staging space; removing the previous incremental CLI output allowed the retry to succeed. Removed unused helper executable copies from prior failed tracker startups. All this preceded the new seeds.",
+  "cache_policy": "Both Struo caches capped at 4GiB with explicit collection between warm rounds; managed state separately capped at 2GiB. Cargo retains native defaults.",
+  "timing_policy": "No source builds, tests, renders or profiling overlap warm samples. Seeds are preparation, not cold-build comparisons. Final restore controls remove each CLI artifact outside warm timings."
+}

@@ -1,0 +1,14 @@
+{
+  "source_revision": "6a1c3bc8be65c7d6c7465612281adfdc74c0e3cd",
+  "source_patch": "source.patch",
+  "source_patch_sha256": "ea706b0ee68b2536f290253ad74ca25c576d07b3eb73f8fdd32c5350d61001e7",
+  "struo_sha256": "092987b8738976dd180a32a1c36e4db3e5efa91f28d417cec06d2a34c08a1a77",
+  "build_command": "CARGO_TARGET_DIR=\"$PWD/.struo/benchmarks/struo-build\" MISE_AUTO_INSTALL=0 \"$HOME/.local/bin/mise\" exec rust@1.100.1 -- cargo build --locked --release -p struo-cli --bin struo",
+  "build_toolchain": "Rust 1.100.1",
+  "source_build_storage": "Compiler and target directory in RAM, idle during measurement. Codex workloads and Rust 1.99.1 remain on physical ext4.",
+  "preparation": "Preserved and removed the previous disposable partial graph snapshot and its position file before the new executable's untimed seed. Retained their resolution metadata alongside the backup in local scratch.",
+  "timing_policy": "Sequential seeds, then six alternating warm pairs on an idle host. No source build, tests, archiving or profiling overlap timed samples. Cache collection and output validation run outside build timers.",
+  "cache_policy": "Stateless Struo, with explicit between-round cache collection targeting 4GiB. Cargo retains native defaults.",
+  "profile_policy": "One separate unchanged-source CPU profile after the comparison, with the root receipt removed. Its root action was a cache hit. Not part of the warm sample population.",
+  "delivery": "Unpublished local development build"
+}

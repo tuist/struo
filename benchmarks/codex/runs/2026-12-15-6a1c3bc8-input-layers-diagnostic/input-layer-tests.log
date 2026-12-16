@@ -1,0 +1,110 @@
+[1m[92m    Blocking[0m waiting for file lock on package cache
+[1m[92m    Updating[0m crates.io index
+[1m[92m    Blocking[0m waiting for file lock on package cache
+[1m[92m     Locking[0m 20 packages to highest Rust 1.100.1 compatible versions
+[1m[92m      Adding[0m rustc-hash v2.1.2 [1m[33m(available: v2.1.4)[0m
+[1m[92m Downloading[0m crates ...
+[1m[92m  Downloaded[0m cfg-if v1.0.5
+[1m[92m  Downloaded[0m quote v1.0.47
+[1m[92m  Downloaded[0m rustversion v1.0.23
+[1m[92m  Downloaded[0m constant_time_eq v0.6.2
+[1m[92m  Downloaded[0m cpufeatures v0.3.2
+[1m[92m  Downloaded[0m arrayvec v0.7.9
+[1m[92m  Downloaded[0m find-msvc-tools v0.1.18
+[1m[92m  Downloaded[0m proc-macro2 v1.0.107
+[1m[92m  Downloaded[0m cc v1.14.0
+[1m[92m  Downloaded[0m serde_core v1.0.230
+[1m[92m  Downloaded[0m serde_derive v1.0.230
+[1m[92m  Downloaded[0m unicode-ident v1.0.27
+[1m[92m  Downloaded[0m serde v1.0.230
+[1m[92m  Downloaded[0m blake3 v1.8.9
+[1m[92m  Downloaded[0m syn v3.0.10
+[1m[92m    Blocking[0m waiting for file lock on package cache
+[1m[92m   Compiling[0m rustversion v1.0.23
+[1m[92m   Compiling[0m proc-macro2 v1.0.107
+[1m[92m   Compiling[0m unicode-ident v1.0.27
+[1m[92m   Compiling[0m quote v1.0.47
+[1m[92m   Compiling[0m find-msvc-tools v0.1.18
+[1m[92m   Compiling[0m shlex v2.0.1
+[1m[92m   Compiling[0m cpufeatures v0.3.2
+[1m[92m   Compiling[0m serde_core v1.0.230
+[1m[92m   Compiling[0m serde v1.0.230
+[1m[92m   Compiling[0m cfg-if v1.0.5
+[1m[92m   Compiling[0m arrayvec v0.7.9
+[1m[92m   Compiling[0m hex v0.4.3
+[1m[92m   Compiling[0m rustc-hash v2.1.2
+[1m[92m   Compiling[0m cc v1.14.0
+[1m[92m   Compiling[0m constant_time_eq v0.6.2
+[1m[92m   Compiling[0m syn v3.0.10
+[1m[92m   Compiling[0m blake3 v1.8.9
+[1m[92m   Compiling[0m serde_derive v1.0.230
+[1m[92m   Compiling[0m struo-cache-core v0.0.0 (/home/user/workspace/repo/crates/struo-cache-core)
+[1m[92m   Compiling[0m input-layer-validation v0.0.0 (/home/user/workspace/repo/.amp/in/orb-backup/input-layer-validation)
+[1m[33mwarning[0m[1m: struct `InputLayer` is never constructed[0m
+  [1m[94m--> [0m/home/user/workspace/repo/crates/struo-cli/src/commands/graph/analysis/input_layers.rs:14:19
+   [1m[94m|[0m
+[1m[94m14[0m [1m[94m|[0m pub(super) struct InputLayer {
+   [1m[94m|[0m                   [1m[33m^^^^^^^^^^[0m
+   [1m[94m|[0m
+   [1m[94m= [0m[1mnote[0m: `#[warn(dead_code)]` (part of `#[warn(unused)]`) on by default
+
+[1m[33mwarning[0m[1m: struct `InputLayers` is never constructed[0m
+  [1m[94m--> [0m/home/user/workspace/repo/crates/struo-cli/src/commands/graph/analysis/input_layers.rs:23:19
+   [1m[94m|[0m
+[1m[94m23[0m [1m[94m|[0m pub(super) struct InputLayers(Vec<Arc<InputLayer>>);
+   [1m[94m|[0m                   [1m[33m^^^^^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: associated items `whole`, `lookup`, `is_empty`, `above`, and `between` are never used[0m
+  [1m[94m--> [0m/home/user/workspace/repo/crates/struo-cli/src/commands/graph/analysis/input_layers.rs:27:12
+   [1m[94m|[0m
+[1m[94m25[0m [1m[94m|[0m impl InputLayer {
+   [1m[94m|[0m [1m[94m---------------[0m [1m[94massociated items in this implementation[0m
+[1m[94m26[0m [1m[94m|[0m     /// A layer that holds all of `inputs` and stands on nothing.
+[1m[94m27[0m [1m[94m|[0m     pub fn whole(inputs: &BTreeMap<String, AvailableInput>) -> Arc<Self> {
+   [1m[94m|[0m            [1m[33m^^^^^[0m
+[1m[94m...[0m
+[1m[94m36[0m [1m[94m|[0m     pub fn lookup(&self, path: &str) -> Option<AvailableInput> {
+   [1m[94m|[0m            [1m[33m^^^^^^[0m
+[1m[94m...[0m
+[1m[94m54[0m [1m[94m|[0m     fn is_empty(&self) -> bool {
+   [1m[94m|[0m        [1m[33m^^^^^^^^[0m
+[1m[94m...[0m
+[1m[94m60[0m [1m[94m|[0m     pub fn above(
+   [1m[94m|[0m            [1m[33m^^^^^[0m
+[1m[94m...[0m
+[1m[94m98[0m [1m[94m|[0m     pub fn between(
+   [1m[94m|[0m            [1m[33m^^^^^^^[0m
+
+[1m[33mwarning[0m[1m: associated items `new`, `flatten_borrowed`, and `flatten` are never used[0m
+   [1m[94m--> [0m/home/user/workspace/repo/crates/struo-cli/src/commands/graph/analysis/input_layers.rs:127:12
+    [1m[94m|[0m
+[1m[94m126[0m [1m[94m|[0m impl InputLayers {
+    [1m[94m|[0m [1m[94m----------------[0m [1m[94massociated items in this implementation[0m
+[1m[94m127[0m [1m[94m|[0m     pub fn new(mut layers: Vec<Arc<InputLayer>>) -> Self {
+    [1m[94m|[0m            [1m[33m^^^[0m
+[1m[94m...[0m
+[1m[94m140[0m [1m[94m|[0m     pub fn flatten_borrowed(&self) -> Vec<(&str, AvailableInput)> {
+    [1m[94m|[0m            [1m[33m^^^^^^^^^^^^^^^^[0m
+[1m[94m...[0m
+[1m[94m171[0m [1m[94m|[0m     pub fn flatten(&self) -> BTreeMap<String, AvailableInput> {
+    [1m[94m|[0m            [1m[33m^^^^^^^[0m
+
+[1m[33mwarning[0m: `input-layer-validation` (lib) generated 4 warnings
+[1m[92m    Finished[0m `release` profile [optimized] target(s) in 9.30s
+[1m[92m     Running[0m unittests lib.rs (/dev/shm/input-layer-validation/release/build/input-layer-validation/91c1ac2d1704ea09/out/input_layer_validation-91c1ac2d1704ea09)
+
+running 5 tests
+test input_layers::tests::lookup_and_flatten_borrowed_match_flatten_across_empty_and_overridden_layers ... ok
+test input_layers::tests::a_layer_keeps_only_what_changed_above_the_layers_below ... ok
+test input_layers::tests::repeated_changes_keep_the_last_value ... ok
+test input_layers::tests::flattening_matches_merging_complete_inputs_in_dependency_order ... ok
+test input_layers::tests::a_chain_as_deep_as_a_large_graph_flattens_and_drops ... ok
+
+test result: ok. 5 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.30s
+
+[1m[92m   Doc-tests[0m input_layer_validation
+
+running 0 tests
+
+test result: ok. 0 passed; 0 failed; 0 ignored; 0 measured; 0 filtered out; finished in 0.00s
+

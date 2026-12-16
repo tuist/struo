@@ -1,0 +1,7 @@
+{
+  "scope": "Separate process-lifetime diagnostic, not a replacement benchmark population",
+  "sampler_version": 2,
+  "sampling_seconds": 0.1,
+  "limitations": "First/last observations bracket process lifetimes to sampling precision; may miss short-lived processes and final CPU ticks. Compiler lifetime includes its linker child. Do not add nested lifetimes together.",
+  "cargo_source_revision": "5f94df4789f005f9a352888e8355ffc645b7ed0e"
+}

@@ -1,0 +1,47 @@
+{
+  "invocations": 36,
+  "matching_artifact_sha256": "049c7e321c542d8d6f7fead3de711020d606c35f52762d371ceddb7883686a06",
+  "matching_source_sha256": "8faed8a7b85bfab4d305f6afe2a9bd045cadd5a2d1401e473d220b51087bce83",
+  "baseline": {
+    "restore_declared_action_counts": [
+      3555,
+      3555,
+      3555,
+      3555,
+      3555,
+      3555
+    ],
+    "declared_cache_misses": 0,
+    "graph_validation_ms": [
+      1423,
+      1433,
+      1364,
+      1375,
+      1386,
+      1377
+    ],
+    "graph_validation_median_ms": 1381.5,
+    "reconciliation_median_seconds": 0.8735196984998765
+  },
+  "patched": {
+    "restore_declared_action_counts": [
+      1,
+      1,
+      1,
+      1,
+      1,
+      1
+    ],
+    "declared_cache_misses": 0,
+    "graph_validation_ms": [
+      87,
+      87,
+      89,
+      87,
+      101,
+      88
+    ],
+    "graph_validation_median_ms": 87.5,
+    "reconciliation_median_seconds": 0.8664958240005944
+  }
+}

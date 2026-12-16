@@ -1,0 +1,62 @@
+{
+  "graph_validation": {
+    "baseline": {
+      "n": 6,
+      "median_seconds": 3.3218338000006042,
+      "min_seconds": 3.2396492090010724,
+      "max_seconds": 3.545568601002742
+    },
+    "patched": {
+      "n": 6,
+      "median_seconds": 3.4661003395012813,
+      "min_seconds": 3.2231585330009693,
+      "max_seconds": 3.6063572549974197
+    },
+    "patched_to_baseline_ratio_of_medians": 1.0434297885404895,
+    "median_paired_ratio": 1.034183693774948,
+    "patched_wins": 2
+  },
+  "semantic_edits": {
+    "baseline": {
+      "n": 6,
+      "median_seconds": 12.271342124999137,
+      "min_seconds": 11.919241470997804,
+      "max_seconds": 14.407586624998657
+    },
+    "patched": {
+      "n": 6,
+      "median_seconds": 12.48514028450154,
+      "min_seconds": 11.9452982790026,
+      "max_seconds": 13.48237339699699
+    },
+    "patched_to_baseline_ratio_of_medians": 1.0174225571518256,
+    "median_paired_ratio": 1.0056111905608984,
+    "patched_wins": 2
+  },
+  "isolated_codec": {
+    "-1": {
+      "n": 4,
+      "median_seconds": 0.8111499374990672,
+      "compressed_bytes": 353320159,
+      "first_round_bytes_verified": true
+    },
+    "-3": {
+      "n": 4,
+      "median_seconds": 0.8079620970001997,
+      "compressed_bytes": 426735235,
+      "first_round_bytes_verified": true
+    },
+    "-5": {
+      "n": 4,
+      "median_seconds": 0.8411550665005052,
+      "compressed_bytes": 499280281,
+      "first_round_bytes_verified": true
+    },
+    "-10": {
+      "n": 4,
+      "median_seconds": 0.9049632735004707,
+      "compressed_bytes": 589292796,
+      "first_round_bytes_verified": true
+    }
+  }
+}

@@ -1,0 +1,43 @@
+{
+  "utc": "2026-12-15T10:41:56.784211+00:00",
+  "scope": "Unpublished unchanged-source graph-validation diagnostic. Removes the root build receipt, retains graph/action caches. Not a semantic-edit or Cargo comparison.",
+  "prior_experiment": "benchmarks/codex/runs/2026-12-15-6a1c3bc8-paired-stateless",
+  "workspace": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/stateless/checkout/codex-rs",
+  "environment": {
+    "PATH": "/home/user/.rustup/toolchains/1.99.1-x86_64-unknown-linux-gnu/bin:/usr/local/bin:/usr/bin:/bin",
+    "USER": "user",
+    "LANG": "C.UTF-8",
+    "TERM": "dumb",
+    "HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/stateless/home",
+    "CARGO_HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/stateless/cargo-home",
+    "XDG_CACHE_HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/stateless/cache",
+    "XDG_CONFIG_HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/stateless/config",
+    "XDG_STATE_HOME": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/stateless/logs",
+    "TMPDIR": "/home/user/workspace/repo/.struo/benchmarks/codex-warm-state/stateless/tmp",
+    "STRUO_CACHE_MAX_SIZE": "4GiB"
+  },
+  "affinity": [
+    0,
+    1,
+    2,
+    3,
+    4,
+    5,
+    6,
+    7,
+    8,
+    9,
+    10,
+    11,
+    12,
+    13,
+    14,
+    15
+  ],
+  "binary_sha256": {
+    "baseline": "fce6f4cd157261ea71162ac08e7bcb8e2bb7b732aad5a8dedc80012c3d6994ea",
+    "patched": "777970408a94379ef4686c3646be47c9478a9a7f0670c1a39b47aa3d7e981dc0"
+  },
+  "expected_artifact_sha256": "fce2286c016115e908a154424d333e66c2fe27667fbc3c26217c0f79e45b1f2a",
+  "expected_source_sha256": "8faed8a7b85bfab4d305f6afe2a9bd045cadd5a2d1401e473d220b51087bce83"
+}

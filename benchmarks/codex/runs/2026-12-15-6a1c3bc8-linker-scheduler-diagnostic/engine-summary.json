@@ -1,0 +1,14 @@
+{
+  "baseline": {
+    "n": 6,
+    "median_seconds": 3.5927842335004243,
+    "min_seconds": 3.555557150997629,
+    "max_seconds": 4.074915504999808
+  },
+  "patched": {
+    "n": 6,
+    "median_seconds": 3.555510037500426,
+    "min_seconds": 3.374191030001384,
+    "max_seconds": 3.742122591000225
+  }
+}

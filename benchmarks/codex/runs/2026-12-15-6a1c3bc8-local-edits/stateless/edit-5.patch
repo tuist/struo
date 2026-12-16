@@ -1,0 +1,12 @@
+diff --git a/codex-rs/cli/src/main.rs b/codex-rs/cli/src/main.rs
+index a95ea5d1f7..5d73126773 100644
+--- a/codex-rs/cli/src/main.rs
++++ b/codex-rs/cli/src/main.rs
+@@ -1032,6 +1032,7 @@ fn stage_str(stage: Stage) -> &'static str {
+ 
+ fn main() -> anyhow::Result<()> {
+     codex_build_info::initialize!();
++    let _ = std::hint::black_box("codex_incremental_leaf_005");
+     // arg0_dispatch strips the credential before any helpers or threads start.
+     let resume_token = std::env::var(codex_arg0::TERMINAL_RESUME_TOKEN_ENV).ok();
+     let remote_control_disabled = codex_app_server::take_remote_control_disabled_env();

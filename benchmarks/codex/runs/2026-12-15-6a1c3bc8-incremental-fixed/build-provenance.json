@@ -1,0 +1,10 @@
+{
+  "source_revision": "6a1c3bc8be65c7d6c7465612281adfdc74c0e3cd",
+  "source_changes": "source.patch contains the complete production and regression-test patch",
+  "build_command": "CARGO_TARGET_DIR=\"$PWD/.struo/benchmarks/struo-build\" \"$HOME/.local/bin/mise\" exec rust@1.100.1 -- cargo build --locked --release -p struo-cli --bin struo",
+  "struo_sha256": "7143c13d19376c3bbd74e546060e96aa2b5db81ce7148d7d32d9f5b2e553e2b3",
+  "build_toolchain": "Rust 1.100.1, moved to memory-backed storage for source-build capacity only",
+  "workload_toolchain": "Rust 1.99.1 on physical ext4 storage for every route",
+  "preparation": "Removed this experiment's source-build target and debug-test target after exporting and checking the executable, before reseeding; workload checkouts, downloads, caches and state retained",
+  "timing_policy": "No source compilation, tests or profiling during warm measurements. Both Struo caches capped at 6GiB, with explicit collection recorded outside build timers. Managed compiler-state budget remains 16GiB."
+}

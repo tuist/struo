@@ -1,0 +1,30 @@
+#!/usr/bin/env bash
+set -euo pipefail
+root="$PWD"
+scratch="$root/.amp/in/orb-backup"
+run="$root/benchmarks/codex/runs/2026-12-15-6a1c3bc8-mold-incremental"
+test ! -e "$run/raw.tar.gz"
+mkdir -p "$run"
+for file in meta.json summary.json samples.jsonl validations.jsonl maintenance.jsonl source.patch run.py completed.json; do
+  cp "$scratch/codex-mold-incremental/$file" "$run/$file"
+done
+cp "$scratch/audit-mold.py" "$run/audit.py"
+python3 "$run/audit.py" "$scratch/codex-mold-incremental" > "$run/compiler-audit.json"
+cp "$scratch/summarize-mold.py" "$run/summarize.py"
+python3 "$run/summarize.py" "$run" > "$run/regenerated-summary.json"
+cmp "$run/summary.json" "$run/regenerated-summary.json"
+rm "$run/regenerated-summary.json"
+cp /tmp/codex-mold-incremental.log "$run/driver.log"
+cp /tmp/mold-restoration-flat.txt "$run/edit-profile-flat.txt"
+cp /tmp/mold-restoration-inclusive.txt "$run/edit-profile-inclusive.txt"
+cp /tmp/mold-missing-flat.txt "$run/missing-profile-flat.txt"
+cp /tmp/mold-missing-inclusive.txt "$run/missing-profile-inclusive.txt"
+cp "$scratch/path-ancestor-model.rs" "$run/rejected-path-model.rs"
+cp /tmp/path-ancestor-model.jsonl "$run/rejected-path-model.jsonl"
+cp "$scratch/retain-mold.sh" "$run/retain.sh"
+readelf -p .comment "$root/.struo/benchmarks/codex-warm-state/cargo/checkout/codex-rs/target/debug/codex" > "$run/cargo-elf-comment.txt"
+readelf -p .comment "$root/.struo/benchmarks/codex-warm-state/incremental/checkout/codex-rs/.struo/out/cargo_codex_cli_bin_codex/codex" > "$run/struo-elf-comment.txt"
+tar -czf "$run/raw.tar.gz" -C "$scratch" codex-mold-incremental codex-mold-restoration-profile codex-mold-missing-profile
+tar -dzf "$run/raw.tar.gz" -C "$scratch"
+sha256sum "$run/raw.tar.gz" > "$run/archives.sha256"
+printf '%s\n' "$run"

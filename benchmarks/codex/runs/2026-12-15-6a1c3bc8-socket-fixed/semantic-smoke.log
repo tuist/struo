@@ -1,0 +1,6 @@
+{"expected": "baseline", "actual": "baseline", "success": true}
+{"expected": "changed", "actual": "changed", "success": true}
+{"expected": "baseline", "actual": "baseline", "success": true}
+{"incremental_dependency_graphs": [".struo/local-execution-state/data/0884c04d3489bbc89bdb2aa24c75d5a131be87176ca3b1b282e37dbf46dc11d1/smoke-10kzjd9msdhel/s-hp3l1sx4u2-1oe4x0r-by1f2aabmb5kqaydioc8e6fzb/dep-graph.bin", ".struo/local-execution-state/data/0884c04d3489bbc89bdb2aa24c75d5a131be87176ca3b1b282e37dbf46dc11d1/smoke-10kzjd9msdhel/s-hp3l1ssf4b-052miqn-21ppqjf90sp732v6mhubkgs4e/dep-graph.bin"]}
+{"tracker_socket_bytes": 121, "tracker_bound": true}
+Real Struo managed-incremental semantic edit and revert passed.

@@ -1,0 +1,2 @@
+{"variant": "cargo", "scenario": "seed", "sha256": "9854eb15cc8effd037afd94d763ca8f4b95b5a6ef54d9bd9344a137fc58e3bcb", "size_bytes": 1515575600, "version_exit": 0, "version_stdout": "codex-cli 0.0.0\n", "marker": null, "marker_present": null, "any_edit_marker_present": false}
+{"variant": "stateless", "scenario": "seed", "sha256": "fce2286c016115e908a154424d333e66c2fe27667fbc3c26217c0f79e45b1f2a", "size_bytes": 1505492784, "version_exit": 0, "version_stdout": "codex-cli 0.0.0\n", "marker": null, "marker_present": null, "any_edit_marker_present": false}
