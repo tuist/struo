@@ -3853,7 +3853,7 @@ and includes its identity in the action's cache key.
   limits allow; other actions run in the default VM.
 - `sandbox`: local filesystem sandbox policy. `off` uses the current
   workspace view. `inputs` runs in an action-private workspace view
-  populated from declared inputs and copies declared outputs back after
+  populated from declared inputs and moves declared outputs back after
   a successful command. `copied-inputs` provides the same isolation but
   materializes private input copies for tools that cannot consume symbolic
   links. Both isolated modes create parent directories for declared outputs

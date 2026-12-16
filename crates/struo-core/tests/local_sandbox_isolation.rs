@@ -122,7 +122,7 @@ async fn a_cancelled_run_removes_its_sandbox() {
 }
 
 #[tokio::test]
-async fn a_successful_run_copies_outputs_then_removes_its_sandbox() {
+async fn a_successful_run_returns_outputs_then_removes_its_sandbox() {
     let (workspace, cache) = setup();
     let action = sandboxed("cat in.txt > out.txt", None);
     let result = run_uncached(&action, workspace.path(), &cache, false)
@@ -134,6 +134,69 @@ async fn a_successful_run_copies_outputs_then_removes_its_sandbox() {
         "input"
     );
     assert!(sandboxes(workspace.path()).is_empty());
+}
+
+#[tokio::test]
+async fn nested_declared_outputs_reach_the_workspace() {
+    for mode in [SandboxMode::Inputs, SandboxMode::CopiedInputs] {
+        let (workspace, cache) = setup();
+        std::fs::create_dir_all(workspace.path().join("out/stale")).unwrap();
+        let mut action = sandboxed(
+            "mkdir -p out/sub && cat in.txt > out/sub/inner.txt && ln -s sub/inner.txt out/link",
+            None,
+        );
+        if let Action::RunCommand {
+            sandbox, outputs, ..
+        } = &mut action
+        {
+            *sandbox = mode;
+            *outputs = ["out/sub/inner.txt", "out", "out/link"]
+                .map(|path| WorkspacePath::try_from(path).unwrap())
+                .to_vec();
+        }
+
+        let result = run_uncached(&action, workspace.path(), &cache, false)
+            .await
+            .unwrap();
+
+        assert_eq!(result.exit_code, 0, "{mode:?}");
+        let out = workspace.path().join("out");
+        assert_eq!(
+            std::fs::read_to_string(out.join("sub/inner.txt")).unwrap(),
+            "input"
+        );
+        assert_eq!(
+            std::fs::read_link(out.join("link")).unwrap(),
+            Path::new("sub/inner.txt")
+        );
+        assert!(!out.join("stale").exists(), "{mode:?}");
+        wait_for_no_sandboxes(workspace.path()).await;
+    }
+}
+
+#[tokio::test]
+async fn an_output_hard_linked_to_an_input_does_not_alias_the_workspace_input() {
+    use std::os::unix::fs::MetadataExt as _;
+
+    let (workspace, cache) = setup();
+    // Staged inputs are symlinks into the workspace, so following one links
+    // the output to the workspace's own input file.
+    let action = sandboxed("ln -L in.txt out.txt", None);
+
+    let result = run_uncached(&action, workspace.path(), &cache, false)
+        .await
+        .unwrap();
+
+    assert_eq!(result.exit_code, 0);
+    let input = workspace.path().join("in.txt");
+    let output = workspace.path().join("out.txt");
+    assert_ne!(
+        std::fs::metadata(&input).unwrap().ino(),
+        std::fs::metadata(&output).unwrap().ino()
+    );
+    std::fs::write(&output, "changed").unwrap();
+    assert_eq!(std::fs::read_to_string(input).unwrap(), "input");
+    wait_for_no_sandboxes(workspace.path()).await;
 }
 
 #[tokio::test]

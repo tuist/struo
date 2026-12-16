@@ -681,9 +681,10 @@ fn link_sandbox_input_blocking(source: &Path, destination: &Path) -> std::io::Re
     create_symlink_blocking(source, destination, source)
 }
 
-/// Copy declared outputs back into the workspace. Takes ownership of the
-/// sandbox so it is removed only after the copy finishes, even if the caller
-/// stops waiting for it.
+/// Move declared outputs back into the workspace. Takes ownership of the
+/// sandbox so it is removed only after the move finishes, even if the caller
+/// stops waiting for it. A sandbox kept for inspection keeps its outputs, so
+/// they are copied instead.
 async fn copy_sandbox_outputs(
     outputs: &[WorkspacePath],
     sandbox: SandboxDir,
@@ -695,8 +696,10 @@ async fn copy_sandbox_outputs(
     let label = execroot.display().to_string();
     let workspace = workspace_root.to_path_buf();
     let failure = label.clone();
+    let move_outputs = !sandbox.keep;
     spawn_admitted(lease, move || {
-        let copied = copy_outputs_blocking(&output_paths, &execroot, &workspace, &label);
+        let copied =
+            copy_outputs_blocking(&output_paths, &execroot, &workspace, &label, move_outputs);
         sandbox.remove_now();
         copied
     })
@@ -708,14 +711,15 @@ async fn copy_sandbox_outputs(
     })?
 }
 
-/// Copy every declared output out of the execroot, after checking that the
-/// command produced all of them, so a missing output names itself and leaves
-/// the workspace untouched.
+/// Move or copy every declared output out of the execroot, after checking
+/// that the command produced all of them, so a missing output names itself
+/// and leaves the workspace untouched.
 fn copy_outputs_blocking(
     outputs: &[WorkspacePath],
     execroot: &Path,
     workspace: &Path,
     label: &str,
+    move_outputs: bool,
 ) -> Result<()> {
     for output in outputs {
         match std::fs::symlink_metadata(output.resolve(execroot)) {
@@ -733,16 +737,68 @@ fn copy_outputs_blocking(
             }
         }
     }
-    outputs
-        .iter()
-        .try_for_each(|output| {
+    let result = if move_outputs {
+        // An output nested in another declared output moves with it.
+        crate::remote::output_roots(outputs)
+            .iter()
+            .try_for_each(|output| {
+                move_sandbox_output_blocking(&output.resolve(execroot), &output.resolve(workspace))
+            })
+    } else {
+        outputs.iter().try_for_each(|output| {
             copy_sandbox_output_blocking(&output.resolve(execroot), &output.resolve(workspace))
         })
-        .map_err(|source| Error::FileAction {
-            action: "copy_sandbox_outputs",
-            path: label.to_string(),
-            source,
-        })
+    };
+    result.map_err(|source| Error::FileAction {
+        action: "copy_sandbox_outputs",
+        path: label.to_string(),
+        source,
+    })
+}
+
+/// Rename an output out of a sandbox that is about to be removed, so its
+/// bytes are not written a second time. Falls back to a copy when the rename
+/// fails, such as across filesystems or for a directory without owner write
+/// access, and when the output holds a file with another hard link: staged
+/// inputs are symlinks into the workspace, so that link may be a workspace
+/// file the output must not share an inode with.
+fn move_sandbox_output_blocking(source: &Path, destination: &Path) -> std::io::Result<()> {
+    if solely_linked(source)? {
+        if let Some(parent) = destination.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        remove_path_blocking(destination)?;
+        if std::fs::rename(source, destination).is_ok() {
+            return Ok(());
+        }
+    }
+    copy_sandbox_output_blocking(source, destination)
+}
+
+/// Whether every entry under `path` is a directory, a symlink, or a regular
+/// file with no other hard link. Special files take the copy path, which
+/// skips them.
+fn solely_linked(path: &Path) -> std::io::Result<bool> {
+    let metadata = std::fs::symlink_metadata(path)?;
+    let kind = metadata.file_type();
+    if kind.is_symlink() {
+        return Ok(true);
+    }
+    if kind.is_file() {
+        #[cfg(unix)]
+        return Ok(std::os::unix::fs::MetadataExt::nlink(&metadata) == 1);
+        #[cfg(not(unix))]
+        return Ok(false);
+    }
+    if !kind.is_dir() {
+        return Ok(false);
+    }
+    for child in std::fs::read_dir(path)? {
+        if !solely_linked(&child?.path())? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
 }
 
 /// Give the directories above each staged input the permissions they have in
