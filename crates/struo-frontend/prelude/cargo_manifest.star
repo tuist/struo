@@ -132,7 +132,7 @@ def _cargo_manifest_features(document, dependencies, budget, allow_invalid = Fal
             if cache != None:
                 cache["names"][name] = True
         for value in values:
-            _cargo_manifest_spend(budget, len(name) + len(value) if cache == None else 1)
+            _cargo_manifest_spend(budget, len(value) if cache == None else 1)
             if value.startswith("dep:"):
                 alias = value.removeprefix("dep:")
                 if "/" in alias or alias not in optional:
@@ -227,8 +227,11 @@ def _cargo_manifest_inherited_path(root, workspace_root, path, windows = False):
         shared += 1
     return sep.join([".."] * (len(member) - shared) + target[shared:])
 
-def _cargo_manifest_package(document, root, workspace = {}, workspace_root = "", registries = {}, max_work = 100000, files = [], workspace_files = []):
-    budget = [max_work]
+# Normalization work grows linearly with the manifest, so the default budget
+# does too: crates such as objc2-app-kit declare hundreds of features in 69 KB
+# of TOML.
+def _cargo_manifest_package(document, root, workspace = {}, workspace_root = "", registries = {}, max_work = None, files = [], workspace_files = []):
+    budget = [100000 + 8 * len(repr(document)) if max_work == None else max_work]
     _cargo_manifest_spend(budget, len(root) + len(workspace_root))
     shared = workspace.get("workspace") or {}
     raw = document.get("package") or {}

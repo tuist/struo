@@ -476,3 +476,28 @@ fn cargo_manifest_legacy_dependency_spellings_follow_native_edition_and_preceden
         }
     }
 }
+
+#[test]
+fn cargo_manifest_normalizes_feature_tables_as_large_as_objc2_app_kit() {
+    // objc2-app-kit 0.3.2 declares 315 features over 1772 values in 69 KB,
+    // each forwarding framework features to a few optional dependencies.
+    // Package metadata may hold any TOML value, floats included.
+    let answer = eval_prelude_source_to_repr(format!(
+        r#"{}
+frameworks = ["objc2-foundation", "objc2-core-foundation", "objc2-quartz-core", "objc2-core-graphics"]
+dependencies = {{name: {{"version": "0.3.2", "optional": True, "default-features": False}} for name in frameworks}}
+features = {{"NSAccessibilityElementProtocolConformance" + str(index): [framework + "?/NSAttributedStringDocumentFormats" + str(index % 50) for framework in frameworks] + ["dep:" + frameworks[index % 4]] for index in range(315)}}
+features["default"] = ["std"]
+features["std"] = []
+document = {{"package": {{"name": "objc2-app-kit", "version": "0.3.2", "edition": "2021", "metadata": {{"docs": {{"rs": {{"ratio": 0.5}}}}}}}}, "dependencies": dependencies, "features": features}}
+package = _cargo_manifest_package(document, "objc2-app-kit")
+result = repr((len(package["features"]), package["features"]["NSAccessibilityElementProtocolConformance7"]))
+"#,
+        all_prelude_source()
+    ))
+    .unwrap();
+    assert_eq!(
+        answer,
+        r#"(317, ["objc2-foundation?/NSAttributedStringDocumentFormats7", "objc2-core-foundation?/NSAttributedStringDocumentFormats7", "objc2-quartz-core?/NSAttributedStringDocumentFormats7", "objc2-core-graphics?/NSAttributedStringDocumentFormats7", "dep:objc2-core-graphics"])"#
+    );
+}
