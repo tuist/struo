@@ -7,6 +7,10 @@
 
 :root {
   color-scheme: dark;
+  /* iOS Safari otherwise enlarges text in blocks wider than the screen, such
+     as scrolling reference tables, so they outgrow the prose around them. */
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
 
   --struo-font-mono: "Geist Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
 
