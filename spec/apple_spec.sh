@@ -135,6 +135,18 @@ mkdir -p "$app/_CodeSignature"
 : > "$app/_CodeSignature/CodeResources"
 SH
     chmod +x "$WORKSPACE/bin/codesign"
+    cat > "$WORKSPACE/bin/derq" <<'SH'
+#!/bin/sh
+while [ "$#" -gt 0 ]; do
+  if [ "$1" = "-o" ]; then
+    : > "$2"
+    exit 0
+  fi
+  shift
+done
+exit 2
+SH
+    chmod +x "$WORKSPACE/bin/derq"
     cat > "$WORKSPACE/bin/swiftc" <<'SH'
 #!/bin/sh
 case "${1:-}" in
@@ -172,6 +184,7 @@ case "\${1:-}" in
     case "\${2:-}" in
       swiftc) printf '%s\\n' '$WORKSPACE/bin/swiftc' ;;
       codesign) printf '%s\\n' '$WORKSPACE/bin/codesign' ;;
+      derq) printf '%s\\n' '$WORKSPACE/bin/derq' ;;
       *) printf '%s\\n' "\$0" ;;
     esac
     ;;
