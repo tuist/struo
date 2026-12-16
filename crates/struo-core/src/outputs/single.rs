@@ -302,30 +302,17 @@ mod tests {
         t1.await.unwrap().unwrap();
         t2.await.unwrap().unwrap();
 
-        assert_eq!(
-            std::fs::read(workspace.join("out/tool")).unwrap(),
-            vec![0x5a_u8; 256 * 1024]
-        );
-        assert_eq!(
-            std::fs::metadata(workspace.join("out/tool"))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o750
-        );
-        assert_eq!(
-            std::fs::read(workspace.join("legacy/raw")).unwrap(),
-            b"legacy raw payload"
-        );
-        assert_eq!(
-            std::fs::metadata(workspace.join("legacy/raw"))
-                .unwrap()
-                .permissions()
-                .mode()
-                & 0o777,
-            0o755
-        );
+        for (path, payload, mode) in [
+            ("out/tool", vec![0x5a_u8; 256 * 1024], 0o750),
+            ("legacy/raw", b"legacy raw payload".to_vec(), 0o755),
+        ] {
+            let path = workspace.join(path);
+            assert_eq!(std::fs::read(&path).unwrap(), payload);
+            assert_eq!(
+                std::fs::metadata(path).unwrap().permissions().mode() & 0o777,
+                mode
+            );
+        }
         // No leftover staging files remain after publish.
         assert_eq!(std::fs::read_dir(&encoded_dir).unwrap().count(), 1);
         assert_eq!(std::fs::read_dir(&legacy_dir).unwrap().count(), 1);
