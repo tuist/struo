@@ -15,7 +15,7 @@ def host_os():
 def _rustc_toolchain(target):
     return ("/toolchain/bin/rustc", "rustc verbose identity", "x86_64-unknown-linux-gnu")
 def _rust_forge_plugin(ctx, rustc):
-    return {plugin:?}
+    return {plugin}
 def host_env(name, default = ""):
     return {threads:?} if name == "FORGE_CODEGEN_THREADS" else default
 def host_file_sha256(path):
@@ -50,7 +50,7 @@ result = "ok"
         } else {
             "compiler-v1"
         },
-        plugin = root.join("forge.so"),
+        plugin = serde_json::to_string(&root.join("forge.so")).unwrap(),
         threads = match variant {
             "parallel" => "4",
             "invalid-threads" => "0",
