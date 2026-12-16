@@ -63,7 +63,7 @@ defmodule StruoSiteWeb.Docs.OgImageRendererTest do
                    }) && header.bottom < title.top &&
                      (!description || title.bottom < description.top) &&
                      (!meta || brand.right < meta.left) &&
-                     document.fonts.check('500 128px "Geist Pixel Line"') &&
+                     document.fonts.check('500 120px "Geist Mono"') &&
                      document.fonts.check('400 52px "Geist Mono"') &&
                      Array.from(document.images).every(image => image.complete && image.naturalWidth > 0);
                  })()

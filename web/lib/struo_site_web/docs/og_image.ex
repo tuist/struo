@@ -50,12 +50,6 @@ defmodule StruoSiteWeb.Docs.OgImage do
             src: url(<%= @fonts.mono %>) format('woff2');
             unicode-range: U+0000-00FF, U+0131, U+0152-0153, U+02BB-02BC, U+02C6, U+02DA, U+02DC, U+0304, U+0308, U+0329, U+2000-206F, U+20AC, U+2122, U+2191, U+2193, U+2212, U+2215, U+FEFF, U+FFFD;
           }
-          @font-face {
-            font-family: 'Geist Pixel Line';
-            font-style: normal;
-            font-weight: 500;
-            src: url(<%= @fonts.display %>) format('woff2');
-          }
           /* The card loads no stylesheet, so it restates the Noora colors it uses. */
           :root {
             --noora-neutral-dark-50: oklch(97.2% 0 0);
@@ -146,7 +140,6 @@ defmodule StruoSiteWeb.Docs.OgImage do
           }
           [data-part="title"] {
             -webkit-line-clamp: 3;
-            font-family: 'Geist Pixel Line', 'Geist Mono', monospace;
             font-size: 120px;
             font-weight: 500;
             letter-spacing: -1.5px;
@@ -205,8 +198,7 @@ defmodule StruoSiteWeb.Docs.OgImage do
       avatars: Keyword.get(opts, :avatars, []),
       fonts: %{
         mono: font_data_uri(fonts_dir, "GeistMono-latin.woff2"),
-        mono_ext: font_data_uri(fonts_dir, "GeistMono-latin-ext.woff2"),
-        display: font_data_uri(fonts_dir, "GeistPixel-Line.woff2")
+        mono_ext: font_data_uri(fonts_dir, "GeistMono-latin-ext.woff2")
       },
       logo_data_uri: data_uri(MIME.from_path(logo_path), logo_path),
       image_width: @width,
