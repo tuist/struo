@@ -2,6 +2,16 @@
 
 The workload is the root `codex` CLI binary from [openai/codex](https://github.com/openai/codex) at `6837a0f91427b6e31a8b360befacdab0552bbc36`, built from its existing Cargo manifests. It includes the TUI, app server, and core crates, rather than the smaller `codex-execpolicy` tool.
 
+## Published Struo 3.5.1 comparison
+
+The [December 16 release comparison](runs/2026-12-16-3.5.1/README.md) uses the published Struo 3.5.1 executable and Cargo 1.99.1 with the same Rust compiler, development profile, mold flags, 16-CPU affinity and 29.5 GiB workload memory limit. It keeps separate populations for default stateless compilation and opt-in managed compiler state, and for CLI entry-point and shared-library edits. The report retains all samples, compiler audits, collection-inclusive medians and reproduction instructions.
+
+Struo finished its single cold observation sooner and had lower unchanged-build medians. Cargo won all four source-edit comparisons, including the twenty-pair managed-state CLI confirmation. The earlier unpublished edit win below did not hold in this release comparison. These measurements use nondefault Struo cache/state budgets and Cargo's native retention; the report describes those differences and the cold dependency-fetching differences. It also preserves an aborted disk-capacity attempt separately from the completed rerun.
+
+The older release measurements and optimization diagnostics below remain historical evidence. Do not substitute their samples for the 3.5.1 results.
+
+## Earlier Struo 3.3.0 comparison
+
 The [Struo 3.3.0 comparison](runs/2026-12-14-3.3.0/README.md) uses the published Linux release, with its identity and the executed harnesses attested before timing. The record retains every observation, including a failed Struo cold attempt and Cargo runs that exhausted the output filesystem before a successful capacity-safe rerun.
 
 | Root Codex CLI | Struo 3.3.0 | Cargo 1.99.1 |

@@ -1,0 +1,2 @@
+Filesystem     Type   1B-blocks        Used  Available Use% Mounted on
+/dev/root      ext4 68653072384 62920810496 5444964352  93% /

@@ -29,9 +29,9 @@ Cargo resolves dependencies before compiling. That preparation can include fetch
 
 ### How Struo resolves dependencies inside the build graph
 
-We wanted to schedule and cache dependency preparation alongside compilation. Struo resolves dependencies inside the graph itself, using deferred targets and actions. Subgraphs that depend on resolution start as placeholders, and each placeholder expands into concrete targets when its registry metadata and archives arrive.
+We wanted to schedule and cache dependency preparation alongside compilation. Struo represents that preparation with deferred targets and actions. A deferred target starts as a placeholder and expands into concrete targets when its required inputs arrive.
 
-To do that without invoking Cargo, Struo reads Cargo's sparse registry index over HTTP, honors the versions pinned in `Cargo.lock`, and picks versions with its own solver where the lockfile has none. It verifies downloaded registry archives against their lockfile or registry checksums. A checksum mismatch fails the build. Struo does not rewrite your lockfile during a build; updating it is a separate command.
+To do that without invoking Cargo, Struo reads Cargo's sparse registry index over HTTP and resolves versions with its own solver, preferring compatible versions from `Cargo.lock`. With registry versions pinned, it can start downloading locked sources while version selection runs. Compilation uses the settled selection: Struo then expands ready parts of the graph, without waiting for unrelated archives. It verifies downloaded registry archives against their lockfile or registry checksums. A checksum mismatch fails the build. Struo does not rewrite your lockfile during a build; updating it is a separate command.
 
 The graph below illustrates resolution, downloads, and compilation inside Struo's graph. Crates on an unrelated branch stay out of the build. It is a schematic, not a measured execution trace; the Codex timings follow below.
 
@@ -42,45 +42,49 @@ The graph below illustrates resolution, downloads, and compilation inside Struo'
 <figcaption>Each box represents a crate. The bottom row is an unused branch. Timings and edges are illustrative. On a phone, swipe the graph sideways.</figcaption>
 </figure>
 
-Resolving inside the graph changes three things about a build:
+Putting dependency preparation in the graph lets us:
 
-- **Skip unused archives.** Struo downloads registry archives for the requested build graph. Git patches can still require a repository fetch to read their manifests: on Codex, Struo shallow-fetched the patched V8 repository without its submodules, while Cargo fetched those too.
-- **Compiling starts before resolution finishes.** Resolution splits into independent pieces, and each piece opens up as soon as its archives arrive. A crate whose dependencies are ready compiles while unrelated archives are still in flight.
-- **Resolution lives in the remote cache.** Struo caches the settled graph and resolution steps under keys independent of the checkout path. With a populated remote cache, a fresh CI runner or a new clone can restore those entries instead of fetching registry metadata again. A manifest edit invalidates the resolution work that depends on it, while unaffected pieces remain reusable.
+- **Skip unused archives.** Struo selects registry archives for the requested graph, although locked-source prefetching can fetch extra sources if the final selection differs. Git patches can still require a repository fetch to read their manifests: on Codex, Struo shallow-fetched the patched V8 repository without its submodules, while Cargo fetched those too.
+- **Compile while unrelated sources download.** After version selection settles, Struo expands graph parts as their required manifests arrive. A crate whose definitions and compiler dependencies are ready can compile while unrelated archives are still in flight. Some configurations, including explicit build-script source mappings, keep a broader manifest barrier.
+- **Reuse dependency preparation through the remote cache.** Struo caches complete and partial settled graphs and individual expansion steps under portable keys. A fresh CI runner or a new clone can restore and validate those entries. A manifest edit invalidates the preparation that depends on it, while unchanged steps can remain reusable.
 
-Because resolution lives in the graph, the graph records where each crate came from, its version, checksum, and enabled features, and which targets link it. That gives us a foundation to answer "what ships in this binary" for license audits, or "which targets are affected" when a crate gets a security advisory, from the same graph that builds the code.
+During resolution, Struo records selected versions and features, source origins and registry checksums, along with the edges connecting crates to their consumers. That gives us a foundation to answer "what ships in this binary" for license audits, or "which targets are affected" when a crate gets a security advisory, from the same graph that builds the code.
 
 ## Remote caching, prefetching, and parallel execution
 
-Once dependency preparation shares the build graph, the scheduler can reuse its cached results and overlap independent work. Build speed then comes down to skipping actions and overlapping the work that remains.
+The scheduler applies the same rules to dependency preparation and compilation: reuse work when its inputs match, then overlap the actions that remain.
 
-An action's cache key hashes its command line, environment, toolchain, and input digests. For a workspace crate, Struo uses the files `rustc` reports reading, including files pulled in with `include_str!`, so editing an unread README next to a crate leaves its key unchanged. Each crate hashes the outputs it consumes from dependencies rather than their inputs: if an edit rebuilds a dependency into identical bytes, its dependents stay cached. Keys normalize the checkout path so clones at different paths can share cache entries. Outputs that embed a checkout path can still require a rebuild; the [Rust caching guide](/docs/guide/graph/rust#confirm-caching) explains those cases.
+An action's cache key hashes its command line, environment, toolchain, and input digests. For workspace compilation, Struo tracks the files `rustc` reports reading, including `include_str!` inputs, rather than treating every file beside the crate as a compiler input. Each crate hashes the outputs it consumes from dependencies rather than their inputs: if an edit rebuilds a dependency into identical bytes, its dependents stay cached. Keys normalize the checkout path so clones at different paths can share cache entries. Outputs that embed a checkout path can still require a rebuild; the [Rust caching guide](/docs/guide/graph/rust#confirm-caching) explains those cases.
 
-On a build whose graph the cache has seen before, Struo batches action lookups and prefetches outputs ahead of the actions that need them. It also skips downloading outputs whose downstream consumers are cache hits, avoiding transfers for intermediate crates the build won't touch. Deferred placeholders stay unresolved until a build asks for them, so `struo build` settles the targets that libraries and binaries need and skips `dev-dependencies` archives used only by tests and examples.
+On a build whose graph the cache has seen before, Struo batches action lookups and prefetches outputs ahead of the actions that need them. It also skips downloading outputs whose downstream consumers are cache hits, avoiding transfers for intermediate crates the build won't touch. Deferred placeholders expand when a requested target needs them, so `struo build` does not have to finish loading test and example targets before building libraries and binaries.
 
 For actions that miss the cache, downloads draw from Struo's memory budget instead of CPU slots so network fetches don't queue behind compilers. For eligible library actions, Struo can start consumers once their dependencies emit `.rmeta` metadata, using the same pipelining principle as Cargo. Build scripts compile and run once their own build dependencies finish, without waiting on the crate's normal dependencies. The scheduler admits concurrent work against a memory budget that defaults to two thirds of the memory visible to the host or container.
 
 ## Benchmarks: Struo vs. Cargo on OpenAI's Codex
 
-To see how those choices hold up on a large workspace, we benchmarked [Codex](https://github.com/openai/codex) at commit `6837a0f9` on a 16-CPU x86_64 Linux machine with 43 GiB of RAM. We used the published Struo 3.3.0 release and Cargo 1.99.1 to build the root `codex` CLI, a roughly 1.5 GB debug binary linking the TUI, app server, and core crates.
+We tested those choices on the root [Codex](https://github.com/openai/codex) CLI at commit `6837a0f9`, including its TUI, app server, and core crates. The published [Struo 3.5.1 release](https://github.com/tuist/struo/releases/tag/3.5.1) and Cargo 1.99.1 ran on the same Linux host with 16 logical CPUs, a 29.5 GiB workload memory limit, and physical ext4 storage. Both used Rust 1.99.1, the project's development profile, and mold 2.37.1 with 16 linker threads.
 
-Both tools ran sequentially on the same host, from clean copies of the same source, with the same `rustc 1.99.1` compiler and bundled linker. Both used the development profile with no optimization and line-table debug information. Cargo kept its default incremental compiler state; Struo kept its default local cache and resident filesystem watcher. Warm numbers are medians of three successive runs, retaining each tool's own state.
+Cargo kept its native incremental compilation and retention policy. We measured Struo with its default stateless compiler policy and with [managed incremental state](/docs/guide/graph/rust#local-incremental-compilation) enabled; both kept Struo's local cache and resident filesystem watcher. To fit the experiment on disk, we set Struo's cache collection target to 4 GiB and its managed-state limit to 2 GiB. We did not set a size cap on Cargo's state.
 
-| `codex` (root CLI binary) | Struo 3.3.0 | Cargo 1.99.1 |
+Warm values are medians of successive runs, alternating tool order and retaining each route's state. Cold values are single observations. Edit rows exclude Struo's between-round cache collection; the retained report includes its costs and collection-inclusive medians.
+
+| Root `codex` CLI | Struo 3.5.1 | Cargo 1.99.1 |
 | --- | ---: | ---: |
-| Cold, empty downloads and build caches | Failed after 35.8 s | 9 min 29 s |
-| Warm, nothing changed | **44.8 ms** | 426.2 ms |
-| Warm, CLI entry point edited | 9.412 s | **6.434 s** |
+| Cold, stateless, one observation | **437.8 s** | 1,057.5 s |
+| Unchanged, stateless, 6 pairs | **0.116 s** | 1.314 s |
+| Unchanged, managed state, 20 pairs | **0.100 s** | 1.039 s |
+| CLI entry-point edit, stateless, 6 pairs | 17.721 s | **12.522 s** |
+| CLI entry-point edit, managed state, 20 pairs | 13.813 s | **12.636 s** |
+| Shared-library edit, stateless, 6 pairs | 265.164 s | **78.223 s** |
+| Shared-library edit, managed state, 6 pairs | 325.086 s | **89.991 s** |
 
-Struo's unchanged-build check was about 9.5 times faster in these samples. Cargo rebuilt the edited CLI sooner. Struo's median edit spent about 6.1 s in the compiler and linker command, plus graph checks, build-script work, dispatch, and caching the output. The edits inserted a distinct `black_box` string each time; we checked that each rebuilt binary contained its marker and that every binary ran `--version` successfully. Those checks do not establish full behavioral equivalence with Cargo.
+Struo finished the empty-cache build sooner in this run and returned unchanged builds in about a tenth of a second. Cargo won the source-edit comparisons, including with managed state enabled. Each mode and edit scope has its own Cargo baseline; differences between populations do not isolate a mode's effect.
 
-The cold run also exposed a reliability problem: Struo stopped after a 30-second download stall. A single resume completed in another 224.9 s, but that is not a successful single-shot cold build, so we make no cold-build speedup claim. Cargo completed its cold build in one invocation, including fetching V8's submodules.
+The cold observations include dependency downloads. Cargo fetched the patched V8 repository and its submodules; Struo shallow-fetched it without the submodules. Neither compiled V8 for this binary. Cargo ran first, and we did not control network conditions or OS page caches. These local-cache experiments do not measure remote-cache performance or establish a speedup across Rust projects.
 
-In a separate cache-reuse check, Struo built a second checkout in 20.0 s, with 3,538 action-cache hits and 17 misses. This used a shared local cache on the same host, not a remote service over a network, and was not a zero-rebuild restore. We did not measure Cargo in a second checkout.
+We validated each edit's `black_box` marker, binary hash, and `--version`, then checked reverts and missing-output recovery. We did not run Codex's test suite.
 
-Both tools used memory-backed storage. Cargo's first attempt filled the output filesystem, so we reran it from empty caches with its downloads on a separate memory-backed mount; those capacity failures are retained but excluded from performance results. The runs share a host and compiler, but storage placement differed, order was not alternated, and network conditions were uncontrolled. One cold observation and three warm samples describe this workload, not Rust builds in general.
-
-The [Codex benchmark directory](https://github.com/tuist/struo/tree/main/benchmarks/codex) contains the executed harnesses, release checksums, raw timings, logs, edit patches, validation results, and reproduction instructions. These measurements give us concrete work to do on local-edit overhead and download reliability as we expand Cargo support.
+The [retained benchmark](https://github.com/tuist/struo/tree/main/benchmarks/codex/runs/2026-12-16-3.5.1) includes reproduction instructions, release checksums, every sample, and validation logs, including an aborted disk-capacity attempt kept separate from the rerun. No slower sample was removed from a completed population.
 
 ## Try Struo on your Cargo workspace
 

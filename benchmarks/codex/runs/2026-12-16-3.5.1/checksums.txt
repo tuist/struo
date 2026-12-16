@@ -1,0 +1,4 @@
+0b6caf483051acf157df53f2863b4eaf796c172f51dfecda19c751b089625f12  struo-3.5.1-x86_64-unknown-linux-gnu.tar.gz
+8118542c35fafc02ab071fb817fc22bd39a5e95793f3284e0bc96c8786743be9  struo
+59dc48d95917d429995cd2d4f6da018d6bb11a0f767af5dc17aad79a5646d98f  struo-toolchain-guard
+aaa27f8340d5b7b69f4314538417170d0d7bbf0cc78d5132a526e2cb8a6755b7  struo-toolchain-guard-aarch64-apple-darwin

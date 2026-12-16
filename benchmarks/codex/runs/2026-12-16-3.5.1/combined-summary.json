@@ -1,0 +1,182 @@
+[
+  {
+    "experiment": "default-cli",
+    "variant": "cargo",
+    "scenario": "noop",
+    "n": 6,
+    "median_seconds": 1.3137961114989594,
+    "min_seconds": 1.0691583160005393,
+    "max_seconds": 2.705891232006252
+  },
+  {
+    "experiment": "default-cli",
+    "variant": "cargo",
+    "scenario": "edit",
+    "n": 6,
+    "median_seconds": 12.522353207499691,
+    "min_seconds": 10.835029367997777,
+    "max_seconds": 19.701726494000468
+  },
+  {
+    "experiment": "default-cli",
+    "variant": "stateless",
+    "scenario": "noop",
+    "n": 6,
+    "median_seconds": 0.11560362049931427,
+    "min_seconds": 0.10525258199777454,
+    "max_seconds": 0.21272447599767474
+  },
+  {
+    "experiment": "default-cli",
+    "variant": "stateless",
+    "scenario": "edit",
+    "n": 6,
+    "median_seconds": 17.72072620149993,
+    "min_seconds": 16.990067141996406,
+    "max_seconds": 21.942584368000098
+  },
+  {
+    "experiment": "default-cli",
+    "scenario": "edit-plus-collection",
+    "variant": "stateless",
+    "n": 6,
+    "median_seconds": 18.84125348449379,
+    "min_seconds": 17.734910769002454,
+    "max_seconds": 24.786201422000886
+  },
+  {
+    "experiment": "default-shared",
+    "variant": "cargo",
+    "scenario": "noop",
+    "n": 6,
+    "median_seconds": 2.348388187998353,
+    "min_seconds": 1.048644587994204,
+    "max_seconds": 6.047040461999131
+  },
+  {
+    "experiment": "default-shared",
+    "variant": "cargo",
+    "scenario": "edit",
+    "n": 6,
+    "median_seconds": 78.22290751500259,
+    "min_seconds": 72.82225423699856,
+    "max_seconds": 88.04050518199801
+  },
+  {
+    "experiment": "default-shared",
+    "variant": "stateless",
+    "scenario": "noop",
+    "n": 6,
+    "median_seconds": 0.11939863799852901,
+    "min_seconds": 0.10974377100501442,
+    "max_seconds": 0.15882604500075104
+  },
+  {
+    "experiment": "default-shared",
+    "variant": "stateless",
+    "scenario": "edit",
+    "n": 6,
+    "median_seconds": 265.16413542149894,
+    "min_seconds": 256.4687975850029,
+    "max_seconds": 282.94935248899856
+  },
+  {
+    "experiment": "default-shared",
+    "scenario": "edit-plus-collection",
+    "variant": "stateless",
+    "n": 6,
+    "median_seconds": 265.53749764299937,
+    "min_seconds": 257.2112948300055,
+    "max_seconds": 283.317676491999
+  },
+  {
+    "experiment": "incremental-cli",
+    "variant": "cargo",
+    "scenario": "noop",
+    "n": 20,
+    "median_seconds": 1.039072739000403,
+    "min_seconds": 0.955589051998686,
+    "max_seconds": 1.1227770499972394
+  },
+  {
+    "experiment": "incremental-cli",
+    "variant": "cargo",
+    "scenario": "edit",
+    "n": 20,
+    "median_seconds": 12.636456185999123,
+    "min_seconds": 11.690737690994865,
+    "max_seconds": 14.11747104999813
+  },
+  {
+    "experiment": "incremental-cli",
+    "variant": "incremental",
+    "scenario": "noop",
+    "n": 20,
+    "median_seconds": 0.09967570950175286,
+    "min_seconds": 0.09137015099986456,
+    "max_seconds": 0.1194583140022587
+  },
+  {
+    "experiment": "incremental-cli",
+    "variant": "incremental",
+    "scenario": "edit",
+    "n": 20,
+    "median_seconds": 13.81269782849995,
+    "min_seconds": 13.08859701899928,
+    "max_seconds": 18.19715274900227
+  },
+  {
+    "experiment": "incremental-cli",
+    "scenario": "edit-plus-collection",
+    "variant": "incremental",
+    "n": 20,
+    "median_seconds": 13.89149014549912,
+    "min_seconds": 13.186487615996157,
+    "max_seconds": 18.606713018998562
+  },
+  {
+    "experiment": "incremental-shared",
+    "variant": "cargo",
+    "scenario": "noop",
+    "n": 6,
+    "median_seconds": 2.1242759635024413,
+    "min_seconds": 0.9348992489976808,
+    "max_seconds": 3.6139190570029314
+  },
+  {
+    "experiment": "incremental-shared",
+    "variant": "cargo",
+    "scenario": "edit",
+    "n": 6,
+    "median_seconds": 89.99060773450037,
+    "min_seconds": 75.73406376299681,
+    "max_seconds": 97.29187618399737
+  },
+  {
+    "experiment": "incremental-shared",
+    "variant": "incremental",
+    "scenario": "noop",
+    "n": 6,
+    "median_seconds": 0.10674631549773039,
+    "min_seconds": 0.09437477099709213,
+    "max_seconds": 0.15299637599673588
+  },
+  {
+    "experiment": "incremental-shared",
+    "variant": "incremental",
+    "scenario": "edit",
+    "n": 6,
+    "median_seconds": 325.08612662200176,
+    "min_seconds": 310.2643430889948,
+    "max_seconds": 343.828414110998
+  },
+  {
+    "experiment": "incremental-shared",
+    "scenario": "edit-plus-collection",
+    "variant": "incremental",
+    "n": 6,
+    "median_seconds": 325.3271234490021,
+    "min_seconds": 310.4684078659993,
+    "max_seconds": 343.9110291649995
+  }
+]

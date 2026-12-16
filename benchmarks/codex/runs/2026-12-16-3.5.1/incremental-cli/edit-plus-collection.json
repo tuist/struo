@@ -1,0 +1,9 @@
+[
+  {
+    "variant": "incremental",
+    "n": 20,
+    "median_seconds": 13.89149014549912,
+    "min_seconds": 13.186487615996157,
+    "max_seconds": 18.606713018998562
+  }
+]

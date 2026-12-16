@@ -51,7 +51,7 @@ const SCHEDULES = {
   struo: {
     duration: 4.5,
     spans: {
-      base:    [{ p: "resolve", a: 0.02, b: 0.08 }, { p: "fetch", a: 0.08, b: 0.15 }, { p: "compile", a: 0.15, b: 0.28 }],
+      base:    [{ p: "resolve", a: 0.02, b: 0.08 }, { p: "fetch", a: 0.08, b: 0.15 }, { p: "compile", a: 0.17, b: 0.30 }],
       codec:   [{ p: "resolve", a: 0.02, b: 0.09 }, { p: "fetch", a: 0.09, b: 0.19 }, { p: "compile", a: 0.19, b: 0.34 }],
       syntax:  [{ p: "resolve", a: 0.04, b: 0.12 }, { p: "fetch", a: 0.12, b: 0.25 }, { p: "compile", a: 0.25, b: 0.56 }],
       derive:  [{ p: "resolve", a: 0.08, b: 0.14 }, { p: "fetch", a: 0.14, b: 0.22 }, { p: "compile", a: 0.35, b: 0.44 }],

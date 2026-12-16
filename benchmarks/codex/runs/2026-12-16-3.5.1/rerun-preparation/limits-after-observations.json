@@ -1,0 +1,6 @@
+{
+  "driver_pid": 1212070,
+  "driver_cgroup": "0::/amp.slice/amp-workload.slice/amp-run-1188172-14713.scope\n",
+  "memory.max": "31675383808",
+  "cpu.max": "max 100000"
+}

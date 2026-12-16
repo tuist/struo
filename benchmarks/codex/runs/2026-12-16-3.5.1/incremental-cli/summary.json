@@ -1,0 +1,34 @@
+[
+  {
+    "variant": "cargo",
+    "scenario": "noop",
+    "n": 20,
+    "median_seconds": 1.039072739000403,
+    "min_seconds": 0.955589051998686,
+    "max_seconds": 1.1227770499972394
+  },
+  {
+    "variant": "cargo",
+    "scenario": "edit",
+    "n": 20,
+    "median_seconds": 12.636456185999123,
+    "min_seconds": 11.690737690994865,
+    "max_seconds": 14.11747104999813
+  },
+  {
+    "variant": "incremental",
+    "scenario": "noop",
+    "n": 20,
+    "median_seconds": 0.09967570950175286,
+    "min_seconds": 0.09137015099986456,
+    "max_seconds": 0.1194583140022587
+  },
+  {
+    "variant": "incremental",
+    "scenario": "edit",
+    "n": 20,
+    "median_seconds": 13.81269782849995,
+    "min_seconds": 13.08859701899928,
+    "max_seconds": 18.19715274900227
+  }
+]
