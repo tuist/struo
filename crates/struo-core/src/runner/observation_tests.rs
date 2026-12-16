@@ -326,3 +326,65 @@ async fn shared_workspace_observations_do_not_publish_speculative_losers() {
         b"first"
     );
 }
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn many_simultaneous_observations_fit_the_default_descriptor_limit() {
+    use rustix::process::{getrlimit, setrlimit, Resource};
+    const CHILD: &str = "STRUO_TEST_OBSERVATION_DESCRIPTOR_CHILD";
+    if std::env::var_os(CHILD).is_none() {
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args([
+                "--exact",
+                "runner::observation_tests::many_simultaneous_observations_fit_the_default_descriptor_limit",
+                "--nocapture",
+            ])
+            .env(CHILD, "1")
+            .output()
+            .unwrap();
+        assert!(
+            output.status.success() && String::from_utf8_lossy(&output.stdout).contains("1 passed"),
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        return;
+    }
+    // macOS starts shells with a soft limit of 256 descriptors.
+    let mut limit = getrlimit(Resource::Nofile);
+    limit.current = Some(limit.maximum.unwrap_or(u64::MAX).min(256));
+    setrlimit(Resource::Nofile, limit).unwrap();
+
+    let sources = tempfile::tempdir().unwrap();
+    let workspace = tempfile::tempdir().unwrap();
+    let storage = tempfile::tempdir().unwrap();
+    let runner = Runner::new(
+        Cas::open(storage.path()),
+        workspace.path(),
+        RunOpts::default(),
+    );
+    let actions: Vec<Action> = (0..600)
+        .map(|index| {
+            let path = sources.path().join(index.to_string());
+            std::fs::write(&path, index.to_string()).unwrap();
+            let mut action = observation(reqwest::Url::from_file_path(&path).unwrap().to_string());
+            if let Action::FetchResponse { destination, .. } = &mut action {
+                *destination = format!("observations/{index}/response").try_into().unwrap();
+            }
+            action
+        })
+        .collect();
+    let outcomes = futures::future::join_all(actions.iter().map(|action| runner.run(action))).await;
+    for (index, outcome) in outcomes.into_iter().enumerate() {
+        outcome.unwrap_or_else(|error| panic!("observation {index}: {error}"));
+        assert_eq!(
+            std::fs::read_to_string(
+                workspace
+                    .path()
+                    .join(format!("observations/{index}/response/body"))
+            )
+            .unwrap(),
+            index.to_string()
+        );
+    }
+}

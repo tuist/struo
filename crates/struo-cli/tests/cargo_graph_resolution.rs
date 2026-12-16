@@ -216,6 +216,69 @@ fn cargo_resolution_helpers_ship_schema_valid_starters() {
     }
 }
 
+// macOS starts shells with a soft limit of 256 open files, which a lockfile
+// of a few hundred registry crates used to exhaust while their indexes and
+// archives were fetched at once.
+#[test]
+fn registered_cargo_registry_builds_hundreds_of_locked_crates_within_default_file_limits() {
+    use std::fmt::Write as _;
+    let root = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let source = "registry+https://github.com/rust-lang/crates.io-index";
+    let mut files = BTreeMap::new();
+    let mut lock = "version=4\n[[package]]\nname='app'\nversion='1.0.0'\ndependencies=[".to_owned();
+    let mut packages = String::new();
+    let mut dependencies = String::new();
+    for index in 0..200 {
+        let name = format!("leaf{index:03}");
+        let (archive, checksum) = package_archive(
+            &name,
+            &format!("[package]\nname='{name}'\nversion='1.0.0'\nedition='2021'\n"),
+            &format!("pub fn value() -> u32 {{ {index} }}\n"),
+        );
+        let entry = serde_json::json!({"name": name, "vers": "1.0.0", "deps": [], "cksum": checksum, "features": {}, "yanked": false});
+        files.insert(
+            format!("/index/le/af/{name}"),
+            format!("{entry}\n").into_bytes(),
+        );
+        files.insert(format!("/crates/{name}/1.0.0/download"), archive);
+        write!(lock, "'{name}',").unwrap();
+        write!(packages, "[[package]]\nname='{name}'\nversion='1.0.0'\nsource='{source}'\nchecksum='{checksum}'\n").unwrap();
+        writeln!(dependencies, "{name}='1'").unwrap();
+    }
+    lock.push_str("]\n");
+    let registry = Registry::new(files);
+    write_file(root.path(), "Cargo.toml", &format!("[package]\nname='app'\nversion='1.0.0'\nedition='2021'\n[dependencies]\n{dependencies}"));
+    write_file(root.path(), "Cargo.lock", &format!("{lock}{packages}"));
+    write_file(
+        root.path(),
+        "src/main.rs",
+        "fn main() { println!(\"{}\", leaf000::value() + leaf199::value()); }\n",
+    );
+    write_file(
+        root.path(),
+        ".cargo/config.toml",
+        &format!("[source.crates-io]\nreplace-with='fixture'\n[source.fixture]\nregistry='sparse+{}/index/'\n", registry.url),
+    );
+    let output = Command::new("/bin/sh")
+        .current_dir(root.path())
+        .args(["-c", "ulimit -Sn 256 && exec \"$0\" \"$@\""])
+        .arg(env!("CARGO_BIN_EXE_struo"))
+        .args(["--format", "json", "--cpu-limit", "2", "build"])
+        .env("CARGO_HOME", home.path())
+        .env("XDG_CACHE_HOME", home.path().join("cache"))
+        .env("XDG_STATE_HOME", home.path().join("state"))
+        .env("STRUO_CACHE_PROVIDER", "local")
+        .env("STRUO_CHANGE_TRACKER", "0")
+        .output()
+        .unwrap();
+    success(&output);
+    let binary = root.path().join(".struo/out/cargo_app_bin_app/app");
+    let run = Command::new(&binary).output().unwrap();
+    success(&run);
+    assert_eq!(run.stdout, b"199\n");
+}
+
 #[test]
 fn registered_cargo_registry_compiles_without_native_selection() {
     registry_scenario("default");

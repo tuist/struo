@@ -114,3 +114,48 @@ fn cargo_locked_units_follow_the_lockfile_as_selection_does() {
         })
     );
 }
+
+#[test]
+fn cargo_registry_discovery_bound_grows_with_the_lockfile() {
+    let round = |locked: usize| {
+        eval_prelude_source_to_repr(format!(
+            r#"{}
+source = "registry+https://github.com/rust-lang/crates.io-index"
+platform = {{"triple": "aarch64-apple-darwin", "cfg": {{"unix": [], "target_os": ["macos"]}}}}
+app = {{"name": "app", "version": "1.0.0", "source": "path+app", "workspace_member": True, "features": {{}}, "dependencies": [
+    {{"name": "gui", "rename": None, "source": source, "req": "^1", "kind": None, "target": None, "optional": False, "uses_default_features": True, "features": []}},
+]}}
+args = {{
+    "ctx": {{"label": {{"name": "w"}}, "attr": {{}}, "files": {{}}}},
+    "packages": [app],
+    "roots": [{{"name": "app", "source": "path+app"}}],
+    "resolver": "2",
+    "host": platform,
+    "target": platform,
+    "rust_policy": None,
+    "rustc_version": "1.100.1",
+    "locked": [{{"name": "crate" + str(index), "version": "1.0.0", "source": source, "checksum": None, "dependencies": []}} for index in range({locked})],
+    "seen": {{_json_encode([source, "crate" + str(index)]): True for index in range(4096)}},
+    "registries": {{}},
+    "registry_packages": [],
+    "round": 1,
+    "promises": {{}},
+    "consumers": [],
+}}
+result = repr(sorted([target["attrs"]["url"] for target in _cargo_graph_round(args)["targets"]]))
+"#,
+            all_prelude_source()
+        ))
+    };
+    // Discovery has already observed 4096 indexes when the selection asks
+    // for one more: only a lockfile that large may take it past the base bound.
+    assert_eq!(
+        round(5000).unwrap(),
+        r#"["https://index.crates.io/3/g/gui", "https://index.crates.io/config.json"]"#
+    );
+    let unlocked = round(0).unwrap_err();
+    assert!(
+        unlocked.contains("Cargo registry discovery exceeds 4096 metadata observations"),
+        "{unlocked}"
+    );
+}

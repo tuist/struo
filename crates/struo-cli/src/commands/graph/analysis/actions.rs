@@ -1482,6 +1482,9 @@ fn resolve_fetch_response_action<'a>(
         context
             .producers
             .ensure_memory_admission(context.resources, action.resource_request())?;
+        // Downloads take their transfer slot before a permit and a worker
+        // lane, so a fetch must not hold a lane while it waits for one.
+        let slot = struo_core::transfer_slot().await;
         context.claim_worker().await;
         let outcome = struo_core::Runner::with_cache(
             context.cache.clone(),
@@ -1489,6 +1492,7 @@ fn resolve_fetch_response_action<'a>(
             struo_core::RunOpts::default(),
         )
         .with_executor_resources(resources.clone())
+        .with_transfer_slot(slot)
         .run(action)
         .await?;
         if let Some(cache) = context.source_digest_cache {
@@ -1566,7 +1570,22 @@ async fn resolve_cacheable_declared_action(
             .chain(&declared.clean_paths)
             .map(String::as_str),
         action.resource_request(),
-        || resources.acquire(executor, action.resource_request()),
+        || async {
+            let transfer = matches!(
+                action,
+                Action::Download { .. } | Action::DownloadFile { .. }
+            );
+            let slot = if transfer {
+                Some(struo_core::transfer_slot().await)
+            } else {
+                None
+            };
+            let permit = resources.acquire(executor, action.resource_request()).await;
+            match slot {
+                Some(slot) => permit.with_lifetime_owner(slot),
+                None => permit,
+            }
+        },
         |lease| async move {
             // Another task or process may have produced the result since the
             // probe above, and may have released the lock before this one

@@ -58,6 +58,7 @@ pub struct Runner {
     workspace_root: PathBuf,
     opts: RunOpts,
     pub(crate) resources: ExecutorResources,
+    transfer_slot: Option<Arc<crate::TransferSlot>>,
 }
 
 impl Runner {
@@ -180,6 +181,7 @@ impl Runner {
             workspace_root: workspace_root.into(),
             opts,
             resources: ExecutorResources::new(Arc::new(ResourcePool::new(DEFAULT_LIMITS.clone()))),
+            transfer_slot: None,
         }
     }
 
@@ -210,6 +212,21 @@ impl Runner {
     pub fn with_executor_resources(mut self, resources: ExecutorResources) -> Self {
         self.resources = resources;
         self
+    }
+
+    /// Run fetches and downloads in a transfer slot the caller already holds,
+    /// so a caller that takes other resources after the slot keeps that order.
+    #[must_use]
+    pub fn with_transfer_slot(mut self, slot: crate::TransferSlot) -> Self {
+        self.transfer_slot = Some(Arc::new(slot));
+        self
+    }
+
+    async fn transfer_slot(&self) -> Arc<crate::TransferSlot> {
+        match &self.transfer_slot {
+            Some(slot) => Arc::clone(slot),
+            None => Arc::new(crate::transfer_slot().await),
+        }
     }
 
     pub(super) fn max_parallel_plan_tasks(&self) -> usize {
@@ -266,9 +283,18 @@ impl Runner {
     async fn run_placed(&self, action: &Action, stream_to_parent: bool) -> Result<Outcome> {
         let executor = Executor::resolve(action)?;
         let key = action.digest();
+        let _download_slot = if matches!(
+            action,
+            Action::Download { .. } | Action::DownloadFile { .. }
+        ) {
+            Some(self.transfer_slot().await)
+        } else {
+            None
+        };
         let observation_lock = if let Action::FetchResponse { destination, .. } = action {
             action.validate_workspace_paths(&self.workspace_root)?;
-            Some(observation_lock::acquire(&self.workspace_root, destination).await?)
+            let slot = self.transfer_slot().await;
+            Some(observation_lock::acquire(&self.workspace_root, destination, slot).await?)
         } else {
             None
         };
@@ -533,7 +559,7 @@ async fn lookup_cached(
     workspace_root: &Path,
     key: &Digest,
     resources: Option<&ExecutorResources>,
-    observation_lock: Option<Arc<Vec<std::fs::File>>>,
+    observation_lock: Option<Arc<observation_lock::ObservationLock>>,
 ) -> Result<Option<Outcome>> {
     if !action_uses_cache(action) {
         return Ok(None);

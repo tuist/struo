@@ -251,6 +251,11 @@ def _cargo_graph_round(args):
         return _cargo_graph_acquire(dict(args, packages = packages, registry_packages = []), answer)
     request = answer["request"]
     source = request["source"]
+
+    # Every locked package may need its index observed, so a lockfile raises
+    # the bound by its size, even when an update ignores its pins; the base
+    # bounds what unlocked selection explores.
+    limit = 4096 + len(args.get("publication_locked", args["locked"]))
     if source.startswith("git+"):
         requests = {}
         for item in answer["requests"]:
@@ -276,10 +281,10 @@ def _cargo_graph_round(args):
                 pinned_source, pinned_name = json_decode(key)
                 if pinned_source == source:
                     ahead[key] = {"source": source, "name": pinned_name}
-        if len(seen) + len(requests) + len(ahead) <= 4096:
+        if len(seen) + len(requests) + len(ahead) <= limit:
             requests.update(ahead)
-    if len(seen) + len(requests) > 4096:
-        fail("Cargo registry discovery exceeds 4096 metadata observations")
+    if len(seen) + len(requests) > limit:
+        fail("Cargo registry discovery exceeds " + str(limit) + " metadata observations")
     if requests and all([requests[key].get("git", False) for key in requests]):
         return _cargo_git_batch_round(args, [(requests[key], requests[key]["source"]) for key in sorted(requests)])
     for key in sorted(requests):

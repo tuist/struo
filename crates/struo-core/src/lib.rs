@@ -139,7 +139,8 @@ pub use reproducibility::{
 };
 pub use resource_scope::{with_execution_permit, with_resource_permit, with_scheduling_priority};
 pub use resources::{
-    EvictableCache, ResourceLimits, ResourcePermit, ResourcePool, ResourceRequest,
+    transfer_slot, EvictableCache, ResourceLimits, ResourcePermit, ResourcePool, ResourceRequest,
+    TransferSlot,
 };
 pub use runner::{
     materialize_outputs, materialize_outputs_admitted, run, run_uncached, run_uncached_admitted,
