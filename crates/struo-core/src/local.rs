@@ -213,20 +213,24 @@ fn spawn(
     };
     #[cfg(target_os = "macos")]
     {
-        let _ = (network, jobserver);
+        let _ = network;
         // Avoid running libSystem fork handlers in a multithreaded process.
-        GroupChild::spawn_native_with_leases(command.as_std(), stdout, stderr, &leases, None)?
-            .ok_or_else(|| {
-                std::io::Error::new(
-                    std::io::ErrorKind::Unsupported,
-                    "local execution requires posix_spawn working-directory support",
-                )
-            })
+        GroupChild::spawn_native_with_leases(
+            command.as_std(),
+            stdout,
+            stderr,
+            &leases,
+            jobserver.map(crate::resources::JobserverClient::raw_fd),
+        )?
+        .ok_or_else(|| {
+            std::io::Error::new(
+                std::io::ErrorKind::Unsupported,
+                "local execution requires posix_spawn working-directory support",
+            )
+        })
     }
     #[cfg(not(target_os = "macos"))]
     {
-        #[cfg(not(target_os = "linux"))]
-        let _ = jobserver;
         #[cfg(all(feature = "linux-posix-spawn", target_os = "linux", target_env = "gnu"))]
         if !network.is_denied() {
             if let Some(child) = GroupChild::spawn_native_with_leases(
@@ -241,10 +245,12 @@ fn spawn(
         }
         let _ = network;
         crate::local_state::attach(command, leases);
-        #[cfg(target_os = "linux")]
+        #[cfg(unix)]
         if let Some(client) = jobserver {
             client.inherit_on_exec(command);
         }
+        #[cfg(not(unix))]
+        let _ = jobserver;
         let stdio = |file: Option<&std::fs::File>| {
             file.map_or_else(
                 || Ok(Stdio::piped()),

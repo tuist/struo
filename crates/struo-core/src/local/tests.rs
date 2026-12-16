@@ -572,9 +572,10 @@ async fn deny_fails_closed_without_an_enforcement_mechanism() {
     );
 }
 
-/// GNU Make before 4.4 stops on a `fifo:` jobserver auth, so children must get
-/// the jobserver as descriptors that are open in the child and hold tokens.
-#[cfg(target_os = "linux")]
+/// GNU Make before 4.4 stops on a `fifo:` jobserver auth, and Apple's Make
+/// 3.81 stops on the `--jobserver-fds=fifo:` Cargo forwards, so children must
+/// get the jobserver as descriptors that are open in the child and hold tokens.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[tokio::test]
 async fn children_join_the_jobserver_through_inherited_descriptors() {
     use std::sync::Arc;
@@ -586,9 +587,9 @@ case " $MAKEFLAGS " in
 esac
 auth=${MAKEFLAGS##*--jobserver-auth=}
 auth=${auth%% *}
-token=$(dd if="/proc/self/fd/${auth%,*}" bs=1 count=1 2>/dev/null) || exit 4
+token=$(dd if="/dev/fd/${auth%,*}" bs=1 count=1 2>/dev/null) || exit 4
 [ -n "$token" ] || exit 5
-printf %s "$token" > "/proc/self/fd/${auth#*,}"
+printf %s "$token" > "/dev/fd/${auth#*,}" || exit 6
 "#;
     for network in [NetworkPolicy::Unrestricted, NetworkPolicy::Deny] {
         let (workspace, cache) = setup();

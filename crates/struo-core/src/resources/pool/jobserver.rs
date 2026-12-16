@@ -34,11 +34,11 @@ impl fmt::Debug for JobserverSlot {
 /// here and must stay open until the child is spawned.
 pub(crate) struct JobserverClient {
     pub(crate) makeflags: String,
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     pub(crate) descriptor: std::fs::File,
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 impl JobserverClient {
     pub(crate) fn raw_fd(&self) -> std::os::fd::RawFd {
         use std::os::fd::AsRawFd;
@@ -46,6 +46,8 @@ impl JobserverClient {
     }
 
     /// Keep the descriptor open across `exec` in the forked child only.
+    /// macOS always spawns through `posix_spawn`, which inherits it instead.
+    #[cfg(not(target_os = "macos"))]
     pub(crate) fn inherit_on_exec(&self, command: &mut tokio::process::Command) {
         let fd = self.raw_fd();
         // SAFETY: fcntl is async-signal-safe, and the caller keeps `self`
@@ -98,9 +100,11 @@ impl JobserverSlot {
 /// saturates the machine.
 ///
 /// GNU Make before 4.4 rejects the `fifo:` auth form and stops with
-/// "invalid --jobserver-auth string", so on Linux, where Struo can hand
-/// children inherited descriptors, they get the FIFO as a descriptor pair,
-/// which every GNU Make and the Rust `jobserver` client accept.
+/// "invalid --jobserver-auth string". Apple's GNU Make 3.81 ignores
+/// `--jobserver-auth` but stops on the `--jobserver-fds=fifo:PATH` that
+/// Cargo's jobserver client forwards to build scripts. Children therefore
+/// inherit the FIFO as a descriptor pair, which every GNU Make and the Rust
+/// `jobserver` client accept.
 #[cfg(unix)]
 pub(super) struct Jobserver {
     _dir: tempfile::TempDir,
@@ -108,7 +112,6 @@ pub(super) struct Jobserver {
     file: std::fs::File,
     /// Blocking descriptor shared with children, separate from `file` so a
     /// child changing its flags cannot affect the pool's own reads.
-    #[cfg(target_os = "linux")]
     client: std::fs::File,
     capacity: usize,
     drained: usize,
@@ -145,7 +148,6 @@ impl Jobserver {
             .custom_flags(libc::O_NONBLOCK | libc::O_CLOEXEC)
             .open(&fifo_path)
             .ok()?;
-        #[cfg(target_os = "linux")]
         let client = std::fs::OpenOptions::new()
             .read(true)
             .write(true)
@@ -161,7 +163,6 @@ impl Jobserver {
             _dir: dir,
             fifo_path: path_str.to_owned(),
             file,
-            #[cfg(target_os = "linux")]
             client,
             capacity,
             drained: initial_drained,
@@ -172,7 +173,6 @@ impl Jobserver {
         &self.fifo_path
     }
 
-    #[cfg(target_os = "linux")]
     fn client(&self) -> Option<JobserverClient> {
         use std::os::fd::AsRawFd;
 
@@ -181,15 +181,6 @@ impl Jobserver {
         Some(JobserverClient {
             makeflags: format!("--jobserver-fds={fd},{fd} --jobserver-auth={fd},{fd}"),
             descriptor,
-        })
-    }
-
-    /// Apple's GNU Make 3.81 ignores the unknown `--jobserver-auth` option and
-    /// builds serially, while GNU Make 4.4 and later share the FIFO.
-    #[cfg(not(target_os = "linux"))]
-    fn client(&self) -> Option<JobserverClient> {
-        Some(JobserverClient {
-            makeflags: format!("--jobserver-auth=fifo:{}", self.fifo_path),
         })
     }
 

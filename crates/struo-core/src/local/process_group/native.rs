@@ -133,8 +133,16 @@ impl GroupChild {
         for fd in leases.iter().map(|lease| lease.fd()).chain(inherited) {
             actions.inherit(fd)?;
         }
+        #[cfg(target_os = "macos")]
+        let mut actions = actions;
+        #[cfg(target_os = "macos")]
+        if let Some(fd) = inherited {
+            actions.inherit(fd)?;
+        }
         #[cfg(not(target_os = "linux"))]
-        let _ = (leases, inherited);
+        let _ = leases;
+        #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+        let _ = inherited;
         let stdout = stdout
             .map(|fd| ChildStdout::from_std(fd.into()))
             .transpose()?;

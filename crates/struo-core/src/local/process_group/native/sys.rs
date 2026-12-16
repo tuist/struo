@@ -69,6 +69,20 @@ impl Actions {
         }
     }
 
+    #[cfg(target_os = "macos")]
+    pub(super) fn inherit(&mut self, fd: std::os::fd::RawFd) -> io::Result<()> {
+        unsafe extern "C" {
+            fn posix_spawn_file_actions_addinherit_np(
+                actions: *mut libc::posix_spawn_file_actions_t,
+                fd: libc::c_int,
+            ) -> libc::c_int;
+        }
+        // SAFETY: fd is kept alive by the spawn caller. Under
+        // POSIX_SPAWN_CLOEXEC_DEFAULT only descriptors named here stay open,
+        // and Darwin keeps them open in the child only.
+        unsafe { check(posix_spawn_file_actions_addinherit_np(&raw mut self.0, fd)) }
+    }
+
     #[cfg(target_os = "linux")]
     pub(super) fn inherit(&mut self, fd: std::os::fd::RawFd) -> io::Result<()> {
         // SAFETY: fd is kept alive by the spawn caller. POSIX spawn dup2 with
