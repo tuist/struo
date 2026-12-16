@@ -4347,6 +4347,19 @@ combinations fail closed. See the
 [Rust guide](/guide/graph/rust#local-incremental-compilation) for configuration
 and the built-in compiler subset.
 
+Built-in Rust targets admit eligible workspace libraries and binaries using
+LLVM or the named `forge` backend. Arbitrary codegen plugin paths remain
+stateless. Backend identity, including plugin contents, partitions state
+compatibility; selecting a backend never enables managed state by itself.
+The named `forge` backend reads `FORGE_CODEGEN_THREADS` for workspace
+compilations (positive integer, default one). The compile action reserves
+one CPU slot and 512 MiB per worker. External package compilations use one
+worker. Above one worker, Struo also sets `-Zthreads` to the worker count for
+optimized non-test `rlib` actions unless rustc flags already control threads
+or jobs. LLVM compiles build scripts
+and procedural macros. They can share compatible native Forge dependencies
+on x86-64 and Arm64 hosts running macOS or glibc Linux.
+
 The Rust resolver's `_cargo_local_state_supported` boolean marks LTO profile
 variants ineligible even when the profile emits no LTO argument. It defaults
 to `True`; target-kind authors should preserve a resolver's `False` value.

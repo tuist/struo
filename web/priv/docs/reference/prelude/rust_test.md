@@ -69,6 +69,7 @@ isolated coverage.
 | `rustc_env` | map&lt;string, string&gt; | no | `{}` | Rust compiler environment variables |
 | `rustc_env_files` | list&lt;string&gt; | no | `[]` | Files with `NAME=value` entries merged into the rustc environment before `env` and `rustc_env` |
 | `rustc_flags` | list&lt;string&gt; | no | `[]` | Additional `rustc` flags appended after Struo-managed flags |
+| `codegen_backend` | string | no | `llvm` | `llvm`, installed `forge`, or an absolute or package-relative plugin path; see [backend selection](/guide/graph/rust/#choose-a-codegen-backend) |
 | `coverage` | bool | no | `false` | Compile with LLVM source coverage and retain unused instrumented functions |
 | `coverage_per_test` | bool | no | `false` | Measure each exact libtest case for approximate coverage selection |
 | `coverage_sources` | list&lt;string&gt; | no | `[]` | Product source globs required in the instrumented binary |

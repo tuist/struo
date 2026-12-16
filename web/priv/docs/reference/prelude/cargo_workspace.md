@@ -62,8 +62,12 @@ compiler flags. Build scripts see the matching `OPT_LEVEL`, `DEBUG`, and
 Packages are compiled once for the execution host. A second, host-only build
 of a package appears only when it would differ: when `target` names something
 other than the host, or when `dep_rustc_flags` carries a panic strategy that
-compiler plugins and build scripts must not inherit. Cargo target names are normalized to valid Rust crate
-identifiers while binary names retain their manifest spelling. Multi-output
+compiler plugins and build scripts must not inherit, or when an external
+codegen backend requires separate host libraries. Native Forge builds can
+share compatible libraries on x86-64 and Arm64 macOS and glibc Linux.
+Cargo target names are
+normalized to valid Rust crate identifiers while binary names retain their
+manifest spelling. Multi-output
 libraries emit one target per declared Rust library crate type. Cargo's
 workspace member list determines which packages are first-party, so local path
 dependencies outside that list remain ordinary dependency targets.
@@ -85,6 +89,8 @@ dependencies outside that list remain ordinary dependency targets.
 | `no_default_features` | bool | no | `false` | Disable default Cargo features |
 | `target` | string | no | host | Destination Rust target triple |
 | `dep_rustc_flags` | list&lt;string&gt; | no | `[]` | Additional flags for external packages |
+| `codegen_backend` | string | no | `llvm` | Backend for generated product crates: `llvm`, installed `forge`, or a plugin path relative to this seed or absolute; host tools keep LLVM; see [backend selection](/guide/graph/rust/#choose-a-codegen-backend) |
+| `codegen_backend_overrides` | map&lt;string, string&gt; | no | `{}` | Package name or `name@version` to backend overrides; version-specific entries take precedence |
 | `build_script_jobs` | int | no | `4` | `NUM_JOBS` for package build scripts that depend on `cc`, `cmake`, or `autotools`, reserved as CPU slots for their runs; other build scripts get one |
 | `build_script_tools` | list&lt;string&gt; | no | `cmake`, `nasm`, `perl`, `pkg-config`, `protoc`, `python3` | Host tool names package build scripts may invoke; each is resolved on the search path during graph loading |
 | `test_env` | map&lt;string, string&gt; | no | `{}` | Environment variables applied to generated tests after inherited variables |

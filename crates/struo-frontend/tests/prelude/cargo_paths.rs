@@ -538,6 +538,34 @@ fn cargo_build_script_data_reaches_only_the_named_build_script_package() {
 }
 
 #[test]
+fn cargo_shares_native_forge_dependencies_only_on_supported_hosts() {
+    let source = format!(
+        r#"{}
+ctx = {{"label": {{"id": "cargo"}}, "attr": {{"codegen_backend": "forge"}}}}
+host = "x86_64-unknown-linux-gnu"
+result = _json_encode([
+    _cargo_requires_host_variants(ctx, "", host),
+    _cargo_requires_host_variants(ctx, "", "aarch64-apple-darwin"),
+    _cargo_requires_host_variants(ctx, "", "x86_64-unknown-linux-musl"),
+    _cargo_requires_host_variants(ctx, "wasm32-unknown-unknown", host),
+    _cargo_requires_host_variants(dict(ctx, attr = {{"codegen_backend_overrides": {{"lib": "/other.so"}}}}), "", host),
+    _cargo_requires_host_variants(dict(ctx, attr = {{"codegen_backend": "forge", "dep_rustc_flags": ["-Cpanic=abort"]}}), "", host),
+])
+"#,
+        all_prelude_source()
+    );
+    let value = with_active_store(store_for(Path::new("/workspace"), ""), || {
+        eval_prelude_source_to_repr(source)
+    })
+    .1
+    .unwrap();
+    assert_eq!(
+        serde_json::from_str::<Vec<bool>>(&value).unwrap(),
+        [false, false, true, true, true, true]
+    );
+}
+
+#[test]
 #[allow(clippy::too_many_lines)]
 fn cargo_native_rustflags_precedence_and_host_roles() {
     let source = format!(

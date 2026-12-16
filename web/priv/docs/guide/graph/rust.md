@@ -164,6 +164,58 @@ This support does not merge ancestor or Cargo-home configuration files, process
 Cargo `--config` overrides, or implement unstable `[host]` and
 `target-applies-to-host` settings.
 
+### Choose a codegen backend
+
+LLVM remains the default. To try [Forge](https://forge.prismsdk.dev/) for local
+development builds, install it separately with a backend matching your exact
+Rust compiler, then select it on a Cargo seed:
+
+```toml
+[[target]]
+name = "cargo"
+kind = "cargo_workspace"
+srcs = ["Cargo.toml", "Cargo.lock", "src/**"]
+
+[target.attrs]
+codegen_backend = "forge"
+codegen_backend_overrides = { unsupported_package = "llvm" }
+```
+
+Struo uses the installed code generator directly. Struo still resolves the
+graph, schedules compiler actions, and caches their outputs. It does not run
+the Forge CLI or use Forge's store. Plugin contents participate in compiler
+identity, keeping cached LLVM and Forge outputs separate. LLVM still compiles
+build scripts and procedural macros. On native x86-64 and Arm64 builds for
+macOS and glibc Linux, they can link the same Forge libraries as the app
+when their features and compiler settings agree.
+
+For a large workspace crate, try `FORGE_CODEGEN_THREADS=4 struo build <target>`.
+Each workspace Forge action reserves four CPU slots and 2 GiB in this example.
+For optimized workspace libraries (`rlib`), Struo also requests four rustc
+frontend threads unless you specify your own thread or job flags.
+The default is one worker. External packages keep one worker so independent
+dependencies can compile in parallel. Higher values can delay other work or
+exceed your build budget, so compare cold builds and edits separately.
+
+`codegen_backend` also accepts a plugin path, absolute or relative to the
+declaring package. Forge discovery uses `FORGE_BACKEND` when set; otherwise it
+checks the plugins and version markers under `$FORGE_HOME/backend` (default
+`~/.forge/backend`). Struo never changes the selected Rust compiler to match a
+plugin. External plugins use rustc's unstable backend interface, with
+`RUSTC_BOOTSTRAP=1` scoped to those compiler actions.
+
+This is experimental. External backends currently require local execution and
+reject LLVM coverage and LTO. Forge's own whole-program LTO is disabled. Named
+Forge builds support the same opt-in [local incremental state](#local-incremental-compilation)
+as LLVM; arbitrary plugin paths remain stateless. Managed state keeps stateful
+results workspace-local, while pure prerequisites remain shareable. With state
+disabled, Forge outputs use the normal shared action cache. Unlike the Forge
+CLI, Struo does not retry failed crates with LLVM:
+set an override by package name or `name@version` when needed. Forge's target
+support, generated-code correctness, and limited debugging information remain
+upstream constraints. Keep LLVM for release and debugging workflows until you
+have validated your project.
+
 ### Confirm caching
 
 Run the same build twice without changing an input:
@@ -789,7 +841,11 @@ generation.
 
 The initial subset includes workspace `rlib` and binary compilation at any
 optimization level, as Cargo's development profile does, without LTO or a
-`release` configuration token.
+`release` configuration token. Both LLVM and the named `forge` backend support
+this mode; arbitrary plugin paths remain stateless. Backend identity and plugin
+contents participate in compatibility, so LLVM and Forge never reuse each
+other's compiler state. Incremental state can reduce repeated compilation but
+also adds cold-build and disk costs; measure your project's edit cycle.
 Downloaded or materialized dependency sources, test compilation, proc macros,
 other crate types, coverage and unstable `-Z` options stay stateless. Eligible
 crates can consume proc-macro dependencies and build-script directives. Struo

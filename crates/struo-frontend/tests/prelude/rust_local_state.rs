@@ -14,6 +14,10 @@ def host_os():
     return {os:?}
 def _rustc_toolchain(target):
     return ("/toolchain/bin/rustc", "rustc verbose identity", "x86_64-unknown-linux-gnu")
+def _rust_forge_plugin(ctx, rustc):
+    return {plugin:?}
+def host_env(name, default = ""):
+    return {threads:?} if name == "FORGE_CODEGEN_THREADS" else default
 def host_file_sha256(path):
     return {compiler:?}
 def host_tree_sha256(path):
@@ -45,6 +49,12 @@ result = "ok"
             "compiler-v2"
         } else {
             "compiler-v1"
+        },
+        plugin = root.join("forge.so"),
+        threads = match variant {
+            "parallel" => "4",
+            "invalid-threads" => "0",
+            _ => "",
         },
         crate_type = if variant == "bin" {
             "bin"
@@ -217,6 +227,55 @@ fn rust_local_state_covers_optimized_development_profiles() {
             "{flags:?}"
         );
     }
+}
+
+#[test]
+fn rust_local_state_supports_forge_without_reusing_llvm_configuration() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
+    std::fs::write(workspace.path().join("forge.so"), "test backend").unwrap();
+    let attrs = serde_json::json!({"crate_root": "lib.rs", "codegen_backend": "forge"});
+    let disabled = compile(workspace.path(), false, attrs.clone(), "rlib").unwrap();
+    assert!(disabled.local_state.is_none());
+    assert_eq!(disabled.env["FORGE_CODEGEN_THREADS"], "1");
+    let parallel = compile(workspace.path(), true, attrs.clone(), "parallel").unwrap();
+    assert_eq!(parallel.env["FORGE_CODEGEN_THREADS"], "4");
+    assert!(!parallel.argv.iter().any(|arg| arg == "-Zthreads=4"));
+    let mut explicit = attrs.clone();
+    explicit["rustc_flags"] = serde_json::json!(["-Copt-level=3"]);
+    let optimized = compile(workspace.path(), true, explicit.clone(), "parallel").unwrap();
+    assert!(optimized.argv.iter().any(|arg| arg == "-Zthreads=4"));
+    explicit["rustc_flags"] = serde_json::json!(["-Copt-level=3", "-Zthreads=2"]);
+    let explicit = compile(workspace.path(), true, explicit, "parallel").unwrap();
+    assert!(explicit.argv.iter().any(|arg| arg == "-Zthreads=2"));
+    assert!(!explicit.argv.iter().any(|arg| arg == "-Zthreads=4"));
+    assert_eq!(parallel.resources.cpu_slots, 4);
+    assert_eq!(parallel.resources.memory_bytes, 2 * 1024 * 1024 * 1024);
+    assert!(
+        compile(workspace.path(), true, attrs.clone(), "invalid-threads")
+            .unwrap_err()
+            .contains("FORGE_CODEGEN_THREADS")
+    );
+    let mut dependency = attrs.clone();
+    dependency["source"] = "registry+https://example.org/index".into();
+    let dependency = compile(workspace.path(), true, dependency, "parallel").unwrap();
+    assert_eq!(dependency.env["FORGE_CODEGEN_THREADS"], "1");
+    assert_eq!(dependency.resources.cpu_slots, 1);
+    let managed = compile(workspace.path(), true, attrs, "rlib").unwrap();
+    let state = managed.local_state.as_ref().unwrap();
+    assert!(managed
+        .argv
+        .iter()
+        .any(|arg| arg == &format!("incremental={}", state.path)));
+
+    let llvm = compile(
+        workspace.path(),
+        true,
+        serde_json::json!({"crate_root": "lib.rs"}),
+        "rlib",
+    )
+    .unwrap();
+    assert_ne!(state.compatibility, llvm.local_state.unwrap().compatibility);
 }
 
 #[test]

@@ -439,9 +439,29 @@ fn validate_dependencies(
     targets: &impl TargetIndex,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
+    // Expanded targets share immutable definition lists. Only missing or
+    // restricted dependencies need a diagnostic check for each consumer.
+    let mut definitions = HashMap::new();
     for target in graph {
-        for dependency in target.definition_deps.iter() {
-            if !targets.contains_target(dependency.as_str()) {
+        let checks = definitions
+            .entry(Arc::as_ptr(&target.definition_deps))
+            .or_insert_with(|| {
+                target
+                    .definition_deps
+                    .iter()
+                    .filter_map(|id| {
+                        let dependency = targets.get_target(id);
+                        if dependency.is_some_and(|dep| dep.visibility.is_empty()) {
+                            return None;
+                        }
+                        Some((id, dependency))
+                    })
+                    .collect::<Vec<_>>()
+            });
+        for &(dependency, resolved) in checks.iter() {
+            if let Some(resolved) = resolved {
+                validate_visibility_edge(target, "definition_deps", resolved, diagnostics);
+            } else {
                 diagnostics.push(missing_dependency_diagnostic(
                     target,
                     "definition_deps",
@@ -686,13 +706,6 @@ fn validate_visibility(
 
     for consumer in graph {
         validate_visibility_edges(consumer, "deps", &consumer.deps, targets, diagnostics);
-        validate_visibility_edges(
-            consumer,
-            "definition_deps",
-            &consumer.definition_deps,
-            targets,
-            diagnostics,
-        );
         for (role, dependencies) in &consumer.dependency_edges {
             validate_visibility_edges(
                 consumer,
@@ -716,26 +729,35 @@ fn validate_visibility_edges(
         let Some(dependency) = targets.get_target(dependency_id.as_str()) else {
             continue;
         };
-        if dependency_is_visible_to(dependency, consumer) {
-            continue;
-        }
-        diagnostics.push(
-            Diagnostic::new(
-                "dependency_not_visible",
-                format!(
-                    "target `{}` cannot depend on `{}` because the dependency is not visible to it",
-                    consumer.label.id, dependency.label.id
-                ),
-            )
-            .with_target(&consumer.label.id)
-            .with_attribute(attribute)
-            .with_repair(format!(
-                "Add `{}` to target `{}` visibility, or remove the dependency",
-                visibility_repair_for(consumer),
-                dependency.label.id
-            )),
-        );
+        validate_visibility_edge(consumer, attribute, dependency, diagnostics);
     }
+}
+
+fn validate_visibility_edge(
+    consumer: &GraphTarget,
+    attribute: &str,
+    dependency: &GraphTarget,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if dependency_is_visible_to(dependency, consumer) {
+        return;
+    }
+    diagnostics.push(
+        Diagnostic::new(
+            "dependency_not_visible",
+            format!(
+                "target `{}` cannot depend on `{}` because the dependency is not visible to it",
+                consumer.label.id, dependency.label.id
+            ),
+        )
+        .with_target(&consumer.label.id)
+        .with_attribute(attribute)
+        .with_repair(format!(
+            "Add `{}` to target `{}` visibility, or remove the dependency",
+            visibility_repair_for(consumer),
+            dependency.label.id
+        )),
+    );
 }
 
 pub(crate) fn visibility_entry_is_valid(package: &str, entry: &str) -> bool {
@@ -923,6 +945,35 @@ deps = ["packages/lib/Library"]
 "#,
         )
         .unwrap();
+    }
+
+    #[test]
+    fn shared_definition_dependencies_still_check_each_consumer() {
+        let tmp = TempDir::new().unwrap();
+        write_visibility_workspace(tmp.path(), "\"apps/client/Client\"");
+        let mut graph = load_graph_workspace(tmp.path()).unwrap();
+        let client = graph.iter_mut().find(|t| t.label.name == "Client").unwrap();
+        client.definition_deps =
+            std::sync::Arc::new(vec!["packages/lib/Library".into(), "missing".into()]);
+        client.deps.clear();
+        let mut other = client.clone();
+        other.label.name = "Other".into();
+        other.label.id = "apps/client/Other".into();
+        graph.push(other);
+        let diagnostics = validate_workspace_graph(tmp.path(), &graph).unwrap();
+        let hidden = diagnostics
+            .iter()
+            .filter(|d| d.code == "dependency_not_visible")
+            .map(|d| d.target.as_deref())
+            .collect::<Vec<_>>();
+        assert_eq!(hidden, [Some("apps/client/Other")]);
+        assert_eq!(
+            diagnostics
+                .iter()
+                .filter(|d| d.code == "missing_dependency")
+                .count(),
+            2
+        );
     }
 
     #[test]

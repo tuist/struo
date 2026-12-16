@@ -648,23 +648,25 @@ fn validate(
         UnchangedWorkspace::Unknown => None,
     };
     let (obs_err, graph_invalid) = std::thread::scope(|scope| {
-        let validate_handle = scope.spawn(|| match (graph_previously_validated, changed_paths) {
-            (true, Some(changed)) => !engine
-                .validate_graph_sources_awaiting_changes(
+        let validate_handle = scope.spawn(|| {
+            let diagnostics = match (graph_previously_validated, changed_paths) {
+                (true, Some(changed)) => engine.validate_graph_sources_awaiting_changes(
                     workspace,
                     &graph,
                     &|source| awaited.produces(source),
                     changed,
-                )
-                .is_empty(),
-            _ => !engine
-                .validate_graph_awaiting_changes(
+                ),
+                _ => engine.validate_graph_awaiting_changes(
                     workspace,
                     &graph,
                     &|source| awaited.produces(source),
                     changed_paths,
-                )
-                .is_empty(),
+                ),
+            };
+            if let Some(first) = diagnostics.first() {
+                tracing::debug!(code = %first.code, target = first.target.as_deref(), count = diagnostics.len(), "stored graph validation failed");
+            }
+            !diagnostics.is_empty()
         });
         let worker_count = struo_frontend::analysis::analysis_resource_pool()
             .limits()

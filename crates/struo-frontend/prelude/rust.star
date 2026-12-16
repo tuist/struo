@@ -2066,6 +2066,8 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
         return None
     if _rust_attr(ctx, "coverage", False) or not _rust_attr(ctx, "_cargo_local_state_supported", True):
         return None
+    if _rust_codegen_backend(ctx) not in ("llvm", "forge") and not _rust_attr(ctx, "_cargo_host_tool", False):
+        return None
     if "release" in _configuration_tokens(ctx, []):
         return None
     # Cargo keeps incremental state for a development profile at any
@@ -2197,6 +2199,9 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
     rustc_args.extend(feature_flags)
     rustc_args.extend(_cargo_implicit_strip_flags(ctx, deps))
     rustc_args.extend(_rust_codegen_flags(ctx))
+    backend_args, backend_identity, jobs = _rust_codegen_configuration(ctx, rustc, crate_type, test, compile_env)
+    rustc_args.extend(backend_args)
+    identity += backend_identity
     rustc_args.extend(_rust_cap_lints(ctx))
     rustc_args.extend(_rust_builtin_extern_args(crate_type))
     rustc_args.extend(dep_args)
@@ -2227,7 +2232,7 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
         compile_cwd = _rust_manifest_dir(ctx, crate_manifest_dir)
     run_action(
         display_name = "Compile Rust crate · " + ctx["label"]["name"],
-        resources = _rust_action_resources(),
+        resources = _rust_action_resources(jobs),
         history = _rust_action_history(ctx, "test.compile" if test else "crate.compile." + crate_type, target or host_triple),
         presentation = _rust_action_metadata(ctx, target or host_triple, _rust_platform_usage(ctx, target, host_triple, crate_type), crate_type),
         source_files = _action_source_files(srcs),
@@ -3234,6 +3239,9 @@ def _cargo_resolved_metadata(ctx, default_vendor_dir = "third_party/rust/vendor"
 # identities, so a build script that mixes a workspace member with a host twin
 # of a shared dependency stops type-checking.
 def _cargo_requires_host_variants(ctx, target, host_triple):
+    shared = ("llvm", "forge") if host_triple in ("x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu", "x86_64-apple-darwin", "aarch64-apple-darwin") else ("llvm",)
+    if _rust_codegen_backend(ctx) not in shared or any([value not in shared for value in _rust_attr(ctx, "codegen_backend_overrides", {}).values()]):
+        return True
     if target and target != host_triple:
         return True
     if target and _cargo_config_rustflags(ctx)["target"]:
@@ -3515,9 +3523,12 @@ def _cargo_shared_attrs(ctx):
         "build_script_jobs": _rust_attr(ctx, "build_script_jobs", 4),
         "cargo_config_env": _cargo_config_env(ctx),
         "rustflags": _cargo_config_rustflags(ctx),
+        "codegen_backend": _rust_codegen_backend(ctx),
+        "codegen_backend_overrides": {name: _rust_codegen_backend_path(ctx, backend) for name, backend in _rust_attr(ctx, "codegen_backend_overrides", {}).items()},
     }
 
 def _cargo_apply_shared_attrs(attrs, shared):
+    _cargo_codegen_attrs(attrs, shared)
     if shared["build_script_tools"] and attrs.get("build_script"):
         attrs["build_script_tools"] = shared["build_script_tools"]
     if attrs.get("build_script"):
@@ -5215,6 +5226,7 @@ _RUST_COMMON_ATTRS = [
     attr("rustc_env", "map<string, string>", default = "{}", docs = "Bazel-compatible rustc environment variables.", configurable = False),
     attr("rustc_env_files", "list<string>", default = "[]", docs = "Package-relative files containing `NAME=value` entries merged into the rustc environment before `env` and `rustc_env`.", configurable = False),
     attr("rustc_flags", "list<string>", default = "[]", docs = "Additional rustc flags appended after Struo-managed flags.", configurable = False),
+    _RUST_CODEGEN_ATTR,
     attr("coverage", "bool", default = "false", docs = "Compile this crate with LLVM source coverage and retain unused instrumented functions.", configurable = False),
     attr("cap_lints", "string", docs = "Optional rustc lint cap passed as `--cap-lints`; generated Cargo dependencies use `allow` to match Cargo dependency builds.", configurable = False),
     attr("linker", "string", docs = "Optional linker path passed as `-C linker=...`. Defaults to `cc` for host Unix binary-like targets and to the Android Native Development Kit clang wrapper for Android targets when ANDROID_NDK_HOME or android_ndk is set.", configurable = False),
@@ -5366,6 +5378,8 @@ def _cargo_split_build_scripts(targets, linked = None):
 cargo_workspace = target_kind(
     docs = "Cargo project seed. Its graph-owned resolver reads manifests and native locks and emits first-party libraries, binaries, tests, procedural macros, build scripts, and external packages as ordinary Struo targets.",
     attrs = [
+        _RUST_CODEGEN_ATTR,
+        _CARGO_CODEGEN_OVERRIDES_ATTR,
         attr("manifest", "string", default = "Cargo.toml", docs = "Package-relative Cargo manifest path read by dependency resolution.", configurable = False),
         attr("lockfile", "string", default = "Cargo.lock", docs = "Package-relative Cargo lockfile path read as a declared resolver input.", configurable = False),
         attr("resolver_inputs", "list<string>", default = "[]", docs = "Package-relative text globs supplied to dependency resolution. Defaults to srcs when empty.", configurable = False),
@@ -5434,6 +5448,8 @@ cargo = native_project(
 cargo_dependencies = target_kind(
     docs = "Cargo dependency graph consumed by Rust targets. Local path dependencies resolve in Starlark; external packages require an explicitly bound metadata_file snapshot. Native Cargo selection is never invoked.",
     attrs = [
+        _RUST_CODEGEN_ATTR,
+        _CARGO_CODEGEN_OVERRIDES_ATTR,
         attr("manifest", "string", default = "Cargo.toml", docs = "Package-relative Cargo manifest path read by dependency resolution.", configurable = False),
         attr("lockfile", "string", default = "Cargo.lock", docs = "Package-relative Cargo lockfile path read as a declared resolver input.", configurable = False),
         attr("resolver_inputs", "list<string>", default = "[]", docs = "Package-relative text globs supplied to the resolver. Defaults to srcs when empty or omitted; set this when build sources include binary or large files.", configurable = False),
