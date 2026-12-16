@@ -23,6 +23,29 @@ pub(super) struct InputLayer {
 pub(super) struct InputLayers(Vec<Arc<InputLayer>>);
 
 impl InputLayer {
+    /// Share a dependency group when its members are unchanged. Keeping the
+    /// group itself shared lets traversal skip all its edges after one visit.
+    pub fn group(layers: Vec<Arc<Self>>, previous: Option<&Arc<Self>>) -> Arc<Self> {
+        let below = InputLayers::new(layers);
+        if let Some(previous) = previous {
+            if previous.entries.is_empty()
+                && previous.below.0.len() == below.0.len()
+                && previous
+                    .below
+                    .0
+                    .iter()
+                    .zip(&below.0)
+                    .all(|(left, right)| Arc::ptr_eq(left, right))
+            {
+                return Arc::clone(previous);
+            }
+        }
+        Arc::new(Self {
+            entries: Vec::new(),
+            below,
+        })
+    }
+
     /// A layer that holds all of `inputs` and stands on nothing.
     pub fn whole(inputs: &BTreeMap<String, AvailableInput>) -> Arc<Self> {
         Self::above(
@@ -265,12 +288,15 @@ mod tests {
             for target in 0..24_usize {
                 let dependencies: Vec<usize> =
                     (0..next(5).min(target)).map(|_| next(target)).collect();
-                let below = InputLayers::new(
+                let mut below = InputLayers::new(
                     dependencies
                         .iter()
                         .map(|dependency| Arc::clone(&layers[*dependency]))
                         .collect(),
                 );
+                if next(2) == 0 {
+                    below = InputLayers::new(vec![InputLayer::group(below.0, None)]);
+                }
                 let before = below.flatten();
                 assert_eq!(
                     comparable(&before),
@@ -352,6 +378,42 @@ mod tests {
         assert_eq!(flat.len(), 2);
         assert_eq!(flat["path"].blob_digest, input(3, false).blob_digest);
         assert!(!flat["path"].materialized);
+    }
+
+    #[test]
+    fn shared_groups_follow_member_order_and_updated_inputs() {
+        let first = InputLayer::whole(&BTreeMap::from([("path".to_string(), input(1, false))]));
+        let second = InputLayer::whole(&BTreeMap::from([("path".to_string(), input(2, true))]));
+        let updated = InputLayer::whole(&BTreeMap::from([("path".to_string(), input(2, false))]));
+        let mut previous = None;
+        for (members, expected) in [
+            (
+                vec![Arc::clone(&first), Arc::clone(&second)],
+                Some((2, true)),
+            ),
+            (
+                vec![Arc::clone(&first), Arc::clone(&second)],
+                Some((2, true)),
+            ),
+            (vec![second, Arc::clone(&first)], Some((1, false))),
+            (vec![first, updated], Some((2, false))),
+            (Vec::new(), None),
+        ] {
+            let group = InputLayer::group(members, previous.as_ref());
+            let flat = InputLayers::new(vec![Arc::clone(&group)]).flatten();
+            if let Some((value, materialized)) = expected {
+                assert_eq!(flat.len(), 1);
+                assert_eq!(
+                    flat["path"].blob_digest,
+                    input(value, materialized).blob_digest
+                );
+                assert_eq!(flat["path"].materialized, materialized);
+                assert!(!flat["path"].same_target);
+            } else {
+                assert!(flat.is_empty());
+            }
+            previous = Some(group);
+        }
     }
 
     #[test]

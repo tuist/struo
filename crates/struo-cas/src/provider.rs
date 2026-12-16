@@ -793,6 +793,44 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn streamed_local_blobs_verify_content_and_quarantine_corruption() {
+        for payload in [b"raw".to_vec(), vec![b'x'; 1024 * 1024 + 7]] {
+            let tmp = TempDir::new().unwrap();
+            let provider = CacheProvider::open_local(tmp.path());
+            for truncated in [false, true] {
+                let digest = provider.put_blob(&payload).await.unwrap();
+                let error = provider
+                    .restore_blob_to_sink_guarded(&digest, std::io::Cursor::new([0_u8; 0]), ())
+                    .await
+                    .unwrap_err();
+                assert!(!error.is_corrupt(), "{error}");
+                assert!(provider.has_blob(&digest).await.unwrap());
+                assert_eq!(
+                    provider
+                        .restore_blob_to_sink_guarded(&digest, Vec::new(), ())
+                        .await
+                        .unwrap(),
+                    payload
+                );
+                let path = provider.local().blob_path(&digest);
+                let mut stored = std::fs::read(&path).unwrap();
+                if truncated {
+                    stored.pop();
+                } else {
+                    *stored.last_mut().unwrap() ^= 0xff;
+                }
+                std::fs::write(&path, stored).unwrap();
+                let error = provider
+                    .restore_blob_to_sink_guarded(&digest, Vec::new(), ())
+                    .await
+                    .unwrap_err();
+                assert!(error.is_corrupt(), "{error}");
+                assert!(!provider.has_blob(&digest).await.unwrap());
+            }
+        }
+    }
+
+    #[tokio::test]
     async fn local_has_blob_is_false_for_unknown_digest() {
         let tmp = TempDir::new().unwrap();
         let provider = CacheProvider::open_local(tmp.path());

@@ -222,7 +222,15 @@ fn reached_through_link(workspace: &Path, relative: &str) -> bool {
 
 impl SourceDigestCache {
     pub(crate) fn open(workspace: &Path) -> Self {
-        Self::open_with_position(workspace).0
+        let (cache, position) = Self::open_with_position(workspace);
+        // Output reconciliation refreshes stamps, not the source history window.
+        // Analysis uses open_with_position and publishes its own validated position.
+        *cache
+            .inner
+            .position
+            .write()
+            .expect("position lock poisoned") = position;
+        cache
     }
 
     pub(super) fn open_with_position(workspace: &Path) -> (Self, Option<ChangePosition>) {

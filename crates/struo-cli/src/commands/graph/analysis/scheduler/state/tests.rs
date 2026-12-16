@@ -340,6 +340,8 @@ fn repeated_input_sets_preserve_order_and_subsets() {
             }
             targets.insert(name.into(), root);
         }
+        let shared_definitions = Arc::clone(&targets["first"].definition_deps);
+        Arc::make_mut(targets.get_mut("repeat").unwrap()).definition_deps = shared_definitions;
         let reachable = targets.keys().cloned().collect();
         let mut state = BuildState::new(
             &targets,
@@ -434,12 +436,13 @@ fn repeated_input_sets_preserve_order_and_subsets() {
 fn partial_definition_inputs_do_not_replace_completed_outputs() {
     for ordinary in [false, true] {
         let mut targets = HashMap::from([("producer".into(), target("producer", &[], &[]))]);
+        let definitions = Arc::new(vec!["producer".into()]);
         for name in ["partial", "complete", "repeated"] {
             let mut root = target(name, &[], &[]);
             if ordinary {
                 Arc::make_mut(&mut root).deps = vec!["producer".into()];
             } else {
-                Arc::make_mut(&mut root).definition_deps = Arc::new(vec!["producer".into()]);
+                Arc::make_mut(&mut root).definition_deps = Arc::clone(&definitions);
             }
             targets.insert(name.into(), root);
         }

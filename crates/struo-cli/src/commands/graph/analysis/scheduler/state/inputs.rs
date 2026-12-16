@@ -51,13 +51,28 @@ impl BuildState {
             }
             providers_by_role.insert(role.clone(), role_providers);
         }
+        let mut definition_layers = Vec::new();
         for dep_id in target
             .definition_deps
             .iter()
             .filter(|dep_id| reachable.contains(*dep_id))
         {
-            let (_, digest) = self.read_dependency(dep_id, &mut layers, early_dependencies)?;
+            let (_, digest) =
+                self.read_dependency(dep_id, &mut definition_layers, early_dependencies)?;
             action_digests.push((dep_id.clone(), digest));
+        }
+        if !definition_layers.is_empty() {
+            let identity = Arc::as_ptr(&target.definition_deps) as usize;
+            let previous = self
+                .definition_inputs
+                .get(&identity)
+                .map(|(_, layer)| layer);
+            let group = InputLayer::group(definition_layers, previous);
+            self.definition_inputs.insert(
+                identity,
+                (Arc::clone(&target.definition_deps), Arc::clone(&group)),
+            );
+            layers.push(group);
         }
         let input_layers = InputLayers::new(layers);
         self.scheduled

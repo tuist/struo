@@ -6,7 +6,6 @@ use std::time::Duration;
 
 use struo_cas::Digest;
 use tokio::io::{AsyncBufReadExt, AsyncWriteExt, BufReader};
-use tokio::net::UnixStream;
 use tokio::time::{sleep, Instant};
 
 use super::protocol::{Request, Response};
@@ -296,7 +295,7 @@ async fn request(
     since: Option<&ChangePosition>,
     command: &str,
 ) -> std::result::Result<ChangeSnapshot, SnapshotError> {
-    let stream = UnixStream::connect(socket)
+    let stream = super::socket::connect(socket)
         .await
         .map_err(|source| SnapshotError::Connect {
             socket: socket.to_path_buf(),

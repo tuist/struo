@@ -82,6 +82,8 @@ pub(super) struct BuildState {
     /// The layers each unfinished target was scheduled with, which its early
     /// output is placed on.
     scheduled: FxHashMap<String, InputLayers>,
+    /// Retain each shared definition list so its pointer cannot be recycled.
+    definition_inputs: FxHashMap<usize, (Arc<Vec<String>>, Arc<InputLayer>)>,
     incomplete_dependencies: FxHashSet<String>,
     released: FxHashMap<String, FxHashSet<Arc<str>>>,
     completed_dep_meta: FxHashMap<String, (SharedProvider, Digest, Arc<InputLayer>)>,
@@ -114,15 +116,12 @@ impl BuildState {
                 .with_context(|| format!("target `{target_id}` vanished from graph"))?;
             let label: Arc<str> = Arc::from(target_id.as_str());
             let mut dep_count = 0;
-            for dep_id in waits
-                .dependency_ids(target)
-                .filter(|dep_id| reachable.contains(*dep_id))
-            {
+            for dep_id in waits.dependency_ids(target) {
+                let Some(dependents) = dependents.get_mut(dep_id) else {
+                    continue;
+                };
                 dep_count += usize::from(!outcomes.contains_key(dep_id));
-                dependents
-                    .get_mut(dep_id)
-                    .expect("dependency is reachable")
-                    .push(Arc::clone(&label));
+                dependents.push(Arc::clone(&label));
             }
             remaining_deps.insert(target_id.clone(), dep_count);
         }
@@ -179,6 +178,7 @@ impl BuildState {
             remaining_readers,
             early: FxHashMap::default(),
             scheduled: FxHashMap::default(),
+            definition_inputs: FxHashMap::default(),
             incomplete_dependencies: FxHashSet::default(),
             released: FxHashMap::default(),
             completed_dep_meta,

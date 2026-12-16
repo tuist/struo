@@ -168,6 +168,27 @@ fn rust_local_state_survives_source_and_dependency_content_edits_but_not_configu
 }
 
 #[test]
+fn rust_local_state_supports_large_compiler_configurations_without_truncation() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
+    let flags = (0..2048)
+        .map(|index| format!("--cfg=long_feature_gate_{index:04}_enabled"))
+        .collect::<Vec<_>>();
+    let mut attrs = serde_json::json!({"crate_root": "lib.rs", "rustc_flags": flags});
+    let before = compile(workspace.path(), true, attrs.clone(), "rlib")
+        .unwrap()
+        .local_state
+        .unwrap();
+    attrs["rustc_flags"][2047] = serde_json::json!("--cfg=last_feature_changed");
+    let after = compile(workspace.path(), true, attrs, "rlib")
+        .unwrap()
+        .local_state
+        .unwrap();
+    assert_eq!(before.path, after.path);
+    assert_ne!(before.compatibility, after.compatibility);
+}
+
+#[test]
 fn rust_local_state_covers_optimized_development_profiles() {
     // Cargo keeps incremental state for a dev profile at any opt-level, as
     // in workspaces that set `[profile.dev] opt-level = 3`.

@@ -2082,7 +2082,7 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
     return local_execution_state(
         namespace = "rust.incremental.v1",
         key = [ctx["label"]["id"], crate_type, target or host_triple, _rust_attr(ctx, "_cargo_host_tool", False), "compile"],
-        compatibility = {
+        compatibility = content_sha256(_json_encode({
             "compiler": compiler,
             "host": host_triple,
             "target": target,
@@ -2091,7 +2091,7 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
             "env": env,
             "dependencies": [[dep.get("label_id"), dep.get("crate_name"), dep.get("package_name"), dep.get("version"), dep.get("source"), dep.get("target"), dep.get("crate_type")] for dep in deps],
             "dependency_paths": dependency_paths,
-        },
+        })),
         estimated_growth_bytes = 64 * 1024 * 1024,
         compatibility_inputs = compatibility_inputs,
     )

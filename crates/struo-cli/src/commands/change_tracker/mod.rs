@@ -5,6 +5,8 @@ mod journal;
 mod protocol;
 #[cfg(unix)]
 mod server;
+#[cfg(unix)]
+mod socket;
 
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;

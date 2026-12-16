@@ -272,16 +272,27 @@ mod tests {
             super::super::restore(&legacy_result, &ws2, &c2).await
         }));
 
+        let encoded_staged = || {
+            std::fs::read_dir(workspace.join(".struo/tmp"))
+                .into_iter()
+                .flatten()
+                .flatten()
+                .filter_map(|dir| std::fs::read_dir(dir.path()).ok())
+                .flatten()
+                .flatten()
+                .any(|file| {
+                    file.metadata()
+                        .is_ok_and(|metadata| metadata.len() == 256 * 1024)
+                })
+        };
         let deadline = Instant::now() + Duration::from_secs(5);
         while Instant::now() < deadline {
-            if std::fs::read_dir(&encoded_dir).unwrap().count() > 0
-                && std::fs::read_dir(&legacy_dir).unwrap().count() > 0
-            {
+            if encoded_staged() && std::fs::read_dir(&legacy_dir).unwrap().count() > 0 {
                 break;
             }
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
-        assert!(std::fs::read_dir(&encoded_dir).unwrap().count() > 0);
+        assert!(encoded_staged());
         assert!(std::fs::read_dir(&legacy_dir).unwrap().count() > 0);
         assert!(!workspace.join("out/tool").exists());
         assert!(!workspace.join("legacy/raw").exists());

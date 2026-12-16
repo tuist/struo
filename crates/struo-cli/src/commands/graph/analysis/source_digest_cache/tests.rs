@@ -3,6 +3,58 @@ use std::sync::atomic::Ordering;
 
 use super::{KnownChanges, SourceDigestCache};
 
+#[tokio::test]
+async fn reconciling_outputs_preserves_the_source_history_window() {
+    let workspace = tempfile::tempdir().unwrap();
+    let relative = ".struo/out/library.rlib";
+    let path = workspace.path().join(relative);
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(&path, "original").unwrap();
+    std::fs::File::options()
+        .write(true)
+        .open(&path)
+        .unwrap()
+        .set_times(
+            std::fs::FileTimes::new()
+                .set_modified(std::time::SystemTime::now() + std::time::Duration::from_secs(60)),
+        )
+        .unwrap();
+    let provider = struo_cas::CacheProvider::open_local(workspace.path().join("cache"));
+    let outputs = struo_core::capture_outputs_admitted(
+        &[struo_core::WorkspacePath::try_from(relative).unwrap()],
+        workspace.path(),
+        &provider,
+        struo_core::OutputSymlinkMode::default(),
+        None,
+    )
+    .await
+    .unwrap();
+    let expected = outputs[relative];
+    for position in [
+        Some(super::ChangePosition {
+            instance_id: "watcher".into(),
+            source_generation: 7,
+            output_generation: 19,
+        }),
+        None,
+    ] {
+        let cache = SourceDigestCache::open(workspace.path());
+        cache.record_output(workspace.path(), relative, expected);
+        cache.set_position(position.clone());
+        drop(cache);
+
+        let recorded = SourceDigestCache::open(workspace.path());
+        assert!(recorded.output_matches(workspace.path(), relative, expected));
+        drop(recorded);
+        assert_eq!(super::stored_position(workspace.path(), 0), position);
+    }
+    std::fs::write(&path, "modified").unwrap();
+    let recorded = SourceDigestCache::open(workspace.path());
+    assert!(!recorded.output_matches(workspace.path(), relative, expected));
+    std::fs::remove_file(&path).unwrap();
+    assert!(!recorded.output_matches(workspace.path(), relative, expected));
+}
+
 #[test]
 fn cache_position_round_trips_without_republishing_a_stale_position() {
     let workspace = tempfile::tempdir().unwrap();

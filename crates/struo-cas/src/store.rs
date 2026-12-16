@@ -321,7 +321,15 @@ impl Cas {
                 let mut reader = decoder.take(raw_size.saturating_add(1));
                 let mut total = 0_u64;
                 loop {
-                    let n = reader.read(&mut buf)?;
+                    let n = reader.read(&mut buf).map_err(|error| {
+                        if error.raw_os_error().is_none()
+                            && error.kind() != io::ErrorKind::Interrupted
+                        {
+                            CorruptBlob::io_error(expected, &error.to_string())
+                        } else {
+                            error
+                        }
+                    })?;
                     if n == 0 {
                         break;
                     }

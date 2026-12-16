@@ -139,62 +139,38 @@ pub(super) async fn restore(
     cache: &CacheProvider,
     staging: &Arc<StagingDir>,
 ) -> Result<Vec<PrefetchedOutput>> {
-    if cache.has_remote() {
-        return run(result, |_, rel, digest, owner| {
-            let cache = cache.clone();
-            let staging = Arc::clone(staging);
-            struo_cas::transfer::propagate(async move {
-                if let Some(prefetched) = cache.take_prefetched_file(&digest).await {
-                    let blob = if prefetched.header.len() == FILE_BLOB_HEADER_LEN
-                        && prefetched.header.starts_with(FILE_BLOB_MAGIC)
-                    {
-                        let mut mode_bytes = [0_u8; 4];
-                        mode_bytes.copy_from_slice(&prefetched.header[FILE_BLOB_MAGIC.len()..]);
-                        let mode = u32::from_le_bytes(mode_bytes) & 0o777;
-                        RestoredBlob::ReadyFile {
-                            file: prefetched.file,
-                            mode,
-                        }
-                    } else {
-                        RestoredBlob::Staged(StagedBlob::from_verified_temp(
-                            prefetched.file.into_temp_path(),
-                        ))
-                    };
-                    return Ok(PrefetchedOutput { rel, digest, blob });
-                }
-                let parent = staging.path().to_path_buf();
-                let sink = OutputRestoreSink::new(parent);
-                let sink = cache
-                    .restore_blob_to_sink_guarded(&digest, sink, (staging, owner))
-                    .await?;
-                let blob = sink.finish().map_err(|source| Error::RestoreOutput {
-                    path: rel.clone(),
-                    source,
-                })?;
-                Ok(PrefetchedOutput { rel, digest, blob })
-            })
-        })
-        .await;
-    }
-    cache
-        .prefetch_blobs_guarded(
-            &result.outputs.values().copied().collect::<Vec<_>>(),
-            (Arc::clone(staging), crate::resource_scope::current()),
-        )
-        .await?;
     run(result, |_, rel, digest, owner| {
         let cache = cache.clone();
         let staging = Arc::clone(staging);
         struo_cas::transfer::propagate(async move {
+            if let Some(prefetched) = cache.take_prefetched_file(&digest).await {
+                let blob = if prefetched.header.len() == FILE_BLOB_HEADER_LEN
+                    && prefetched.header.starts_with(FILE_BLOB_MAGIC)
+                {
+                    let mut mode_bytes = [0_u8; 4];
+                    mode_bytes.copy_from_slice(&prefetched.header[FILE_BLOB_MAGIC.len()..]);
+                    let mode = u32::from_le_bytes(mode_bytes) & 0o777;
+                    RestoredBlob::ReadyFile {
+                        file: prefetched.file,
+                        mode,
+                    }
+                } else {
+                    RestoredBlob::Staged(StagedBlob::from_verified_temp(
+                        prefetched.file.into_temp_path(),
+                    ))
+                };
+                return Ok(PrefetchedOutput { rel, digest, blob });
+            }
             let parent = staging.path().to_path_buf();
-            let blob = cache
-                .stage_blob_guarded(&digest, &parent, (staging, owner))
+            let sink = OutputRestoreSink::new(parent);
+            let sink = cache
+                .restore_blob_to_sink_guarded(&digest, sink, (staging, owner))
                 .await?;
-            Ok(PrefetchedOutput {
-                rel,
-                digest,
-                blob: RestoredBlob::Staged(blob),
-            })
+            let blob = sink.finish().map_err(|source| Error::RestoreOutput {
+                path: rel.clone(),
+                source,
+            })?;
+            Ok(PrefetchedOutput { rel, digest, blob })
         })
     })
     .await

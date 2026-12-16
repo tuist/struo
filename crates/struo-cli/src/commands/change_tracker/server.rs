@@ -254,7 +254,7 @@ impl<'a> SocketOwner<'a> {
                 })
             }
         }
-        let listener = UnixListener::bind(socket)
+        let listener = super::socket::bind(socket)
             .with_context(|| format!("binding change tracker socket {}", socket.display()))?;
         self.bound = true;
         Ok(listener)
