@@ -4,6 +4,7 @@ use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::OnceLock;
 
+use super::TargetIndex;
 use crate::{Diagnostic, GraphTarget};
 
 /// Report every source pattern of `graph` that matches no file, except the
@@ -14,6 +15,7 @@ use crate::{Diagnostic, GraphTarget};
 /// side by side within the command's CPU limit.
 pub(super) fn validate_sources(
     workspace: &Path,
+    targets: &dyn TargetIndex,
     graph: &[&GraphTarget],
     awaited: &dyn Fn(&str) -> bool,
     changed_paths: Option<&BTreeSet<String>>,
@@ -49,16 +51,110 @@ pub(super) fn validate_sources(
     }
     let answers = answer(workspace, &questions);
     for (target, source, question) in uses {
+        let named = crate::target_references::entry_target_id(&target.label.package, source)
+            .filter(|id| *id != target.label.id && targets.contains_target(id));
         match &answers[question] {
-            Ok(true) => {}
-            Ok(false) => diagnostics.push(source_diagnostic(
+            Ok(true) => {
+                if let Some(id) = named {
+                    diagnostics.push(ambiguous_source_diagnostic(target, source, &id));
+                }
+            }
+            Ok(false) => diagnostics.push(nearby_target_repair(
+                source_diagnostic(target, source, "source pattern matches no files"),
                 target,
                 source,
-                "source pattern matches no files",
+                targets,
             )),
             Err(error) => diagnostics.push(source_diagnostic(target, source, error)),
         }
     }
+}
+
+fn ambiguous_source_diagnostic(target: &GraphTarget, source: &str, id: &str) -> Diagnostic {
+    let file = if target.label.package.is_empty() {
+        source.trim_start_matches("./").to_string()
+    } else {
+        format!(
+            "{}/{}",
+            target.label.package,
+            source.trim_start_matches("./")
+        )
+    };
+    let (first, rest) = source.trim_start_matches("./").split_at(
+        source
+            .trim_start_matches("./")
+            .chars()
+            .next()
+            .map_or(0, char::len_utf8),
+    );
+    Diagnostic::new(
+        "ambiguous_source",
+        format!(
+            "source `{source}` for target `{}` names both the file `{file}` and the target `{id}`",
+            target.label.id
+        ),
+    )
+    .with_target(&target.label.id)
+    .with_attribute("srcs")
+    .with_repair(format!(
+        "To use the file, write `[{first}]{rest}`, a pattern only that file matches, or rename target `{id}`"
+    ))
+    .with_repair(format!(
+        "To use the target's files, rename or move the file `{file}`"
+    ))
+}
+
+/// Add the targets a missing literal source may have meant to name.
+fn nearby_target_repair(
+    diagnostic: Diagnostic,
+    target: &GraphTarget,
+    source: &str,
+    targets: &dyn TargetIndex,
+) -> Diagnostic {
+    if crate::target_references::has_glob_syntax(source) {
+        return diagnostic;
+    }
+    let name = source.rsplit('/').next().unwrap_or(source);
+    let package_prefix = if target.label.package.is_empty() {
+        String::new()
+    } else {
+        format!("{}/", target.label.package)
+    };
+    let relative = source.starts_with("./") || source.starts_with("../");
+    let mut nearby = targets
+        .target_ids()
+        .into_iter()
+        .filter(|id| *id != target.label.id)
+        .filter_map(|id| {
+            if id.rsplit('/').next() == Some(name) {
+                return Some(id.to_string());
+            }
+            let rest = id.strip_prefix(&package_prefix)?;
+            (relative && !rest.contains('/')).then(|| format!("./{rest}"))
+        })
+        .collect::<Vec<_>>();
+    if nearby.is_empty() {
+        return diagnostic;
+    }
+    nearby.sort_by_key(|candidate| {
+        let candidate_name = candidate.rsplit('/').next().unwrap_or(candidate);
+        (edit_distance(candidate_name, name), candidate.clone())
+    });
+    let shown = nearby
+        .iter()
+        .take(5)
+        .cloned()
+        .collect::<Vec<_>>()
+        .join(", ");
+    let more = nearby.len().saturating_sub(5);
+    let suffix = if more > 0 {
+        format!(", and {more} more")
+    } else {
+        String::new()
+    };
+    diagnostic.with_repair(format!(
+        "If `{source}` names a target, nearby targets are: {shown}{suffix}"
+    ))
 }
 
 fn pattern_affected_by(package: &str, source: &str, changed: &BTreeSet<String>) -> bool {
@@ -156,4 +252,18 @@ fn source_diagnostic(target: &GraphTarget, source: &str, message: &str) -> Diagn
     .with_repair(format!(
         "Create a matching source file or remove `{source}` from `srcs`"
     ))
+}
+
+fn edit_distance(left: &str, right: &str) -> usize {
+    let right = right.chars().collect::<Vec<_>>();
+    let mut previous = (0..=right.len()).collect::<Vec<_>>();
+    for (i, l) in left.chars().enumerate() {
+        let mut current = vec![i + 1];
+        for (j, r) in right.iter().enumerate() {
+            let substitution = previous[j] + usize::from(l != *r);
+            current.push(substitution.min(previous[j + 1] + 1).min(current[j] + 1));
+        }
+        previous = current;
+    }
+    previous[right.len()]
 }

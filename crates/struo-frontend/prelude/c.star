@@ -63,8 +63,15 @@ def _c_library_name(ctx):
         return name + _c_output_extension("static")
     return "lib" + name + _c_output_extension("static")
 
+_C_SOURCE_EXTENSIONS = [".c", ".cc", ".cpp", ".cxx"]
+_C_HEADER_EXTENSIONS = [".h", ".hh", ".hpp", ".hxx", ".inc"]
+
+# Headers listed in `srcs`, including ones another target generates, are
+# private: this target's compile actions read them and search their
+# directories, and dependents do not see them.
 def _c_sources(ctx):
-    return _filter_by_extensions(glob(ctx["srcs"]), [".c", ".cc", ".cpp", ".cxx"])
+    files = glob(ctx["srcs"])
+    return (_filter_by_extensions(files, _C_SOURCE_EXTENSIONS), _filter_by_extensions(files, _C_HEADER_EXTENSIONS))
 
 def _c_headers(ctx):
     headers = []
@@ -72,13 +79,14 @@ def _c_headers(ctx):
     headers.extend(_c_globs(_c_attr(ctx, "header_globs", [])))
     return _unique(headers)
 
-def _c_compile_args(src, obj, attrs, compile_context):
+def _c_compile_args(src, obj, attrs, compile_context, private_include_dirs):
     args = [
         "-c",
         src,
         "-o",
         obj,
         cmd_args(compile_context["defines"], format = "-D{}"),
+        cmd_args(private_include_dirs, before_each = "-I"),
         cmd_args(compile_context["include_dirs"], before_each = "-I"),
         cmd_args(compile_context["quote_include_dirs"], before_each = "-I"),
         cmd_args(compile_context["system_include_dirs"], before_each = "-isystem"),
@@ -150,7 +158,8 @@ def _c_object_output(src):
 
 def _c_library_impl(ctx):
     attrs = _configured_attrs(ctx)
-    sources = _c_sources(ctx)
+    sources, private_headers = _c_sources(ctx)
+    private_include_dirs = _c_parent_dirs(private_headers)
     headers = _c_headers(ctx)
     compile_context = _c_compile_context(ctx, headers)
     objects = []
@@ -165,8 +174,8 @@ def _c_library_impl(ctx):
                 resources = {"memory_bytes": 1024 * 1024 * 1024},
                 presentation = _action_metadata(context = [_action_context("c.language", "C++" if _c_source_uses_cxx(src) else "C")]),
                 source_files = _action_source_files([src]),
-                argv = [compiler] + _c_compile_args(src, obj, attrs, compile_context),
-                inputs = transitive_set(direct = [src], transitive = [compile_context["headers"]]),
+                argv = [compiler] + _c_compile_args(src, obj, attrs, compile_context, private_include_dirs),
+                inputs = transitive_set(direct = [src] + private_headers, transitive = [compile_context["headers"]]),
                 outputs = [obj],
                 depends_on_prior_actions = False,
                 env = _c_attr(ctx, "env", {}),
@@ -224,7 +233,7 @@ def _c_library_impl(ctx):
         "transitive_linkopts": link_context["linkopts"],
         "transitive_linkopt_groups": link_context["linkopt_groups"],
         "transitive_data": transitive_data,
-        "affected_inputs": _unique(sources + headers + transitive_data.to_list()),
+        "affected_inputs": _unique(sources + private_headers + headers + transitive_data.to_list()),
         "default_output": archive,
         "transitive_archives": link_context["static_libraries"],
         "transitive_android_native_libraries": transitive_android_native_libraries,
@@ -256,7 +265,10 @@ _C_LIBRARY_ATTRS = [
 c_library = target_kind(
     docs = "C and C++ static library provider consumed by native target kinds such as Rust and Zig.",
     attrs = _C_LIBRARY_ATTRS,
-    deps = [dep("deps", ["c_provider"], "C provider dependencies whose headers and link inputs are propagated.")],
+    deps = [
+        dep("deps", ["c_provider"], "C provider dependencies whose headers and link inputs are propagated."),
+        dep("srcs", ["files"], "Targets named in `srcs`, such as a `genrule`, whose files are compiled as sources or read as private headers."),
+    ],
     providers = ["c_provider", "native_linkable", "apple_linkable", "android_native_library"],
     capabilities = [capability("build", ["library"])],
     examples = [
@@ -264,6 +276,11 @@ c_library = target_kind(
             "c-library-minimal",
             name = "Minimal C library",
             use_when = "Use this when Zig or another native target needs first-party C headers and a static library.",
+        ),
+        example(
+            "c-library-generated-header",
+            name = "C library with a generated header",
+            use_when = "Use this when a C library compiles against a header or source file that another target generates.",
         ),
     ],
     impl = _c_library_impl,

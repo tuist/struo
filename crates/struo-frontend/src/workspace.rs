@@ -158,6 +158,12 @@ pub fn load_workspace_with_native_seeds(
             all.push(target.clone());
         }
     }
+    crate::target_references::link_target_references(
+        root,
+        &mut all,
+        &target_kind_schemas,
+        loading,
+    )?;
     loading.validate_current()?;
     Ok((all, native_seeds))
 }

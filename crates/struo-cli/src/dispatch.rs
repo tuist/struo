@@ -779,6 +779,12 @@ async fn dispatch_test(
         && args.test_batch.is_none()
         && !args.coverage_report
         && !args.coverage_selection
+        && args
+            .target
+            .as_deref()
+            .map(|target| resolve_selected_targets(workspace, target))
+            .transpose()?
+            .is_some_and(|targets| targets.len() == 1)
     {
         let target = resolve_required_target(workspace, args.target)?;
         let cache = crate::cache_provider::resolve(workspace, xdg)?;
@@ -839,7 +845,8 @@ async fn dispatch_test(
                     workspace, &graph, &target, &test_unit,
                 )?
             } else {
-                commands::query::explicit_test_plan_with_graph(workspace, &graph, &[target])?
+                let targets = struo_frontend::forwarded_selection(workspace, &target)?;
+                commands::query::explicit_test_plan_with_graph(workspace, &graph, &targets)?
             }
         }
         None if args.all || !args.changed_paths.is_empty() => {
@@ -1569,7 +1576,27 @@ fn resolve_remote_execution(
 
 fn resolve_required_target(workspace: &Path, target: Option<String>) -> Result<String> {
     let raw = target.context("missing target")?;
-    resolve_target_arg(workspace, &raw)
+    let id = resolve_target_arg(workspace, &raw)?;
+    match resolve_selected_targets(workspace, &raw)?.as_slice() {
+        [single] => Ok(single.clone()),
+        [] => Ok(id),
+        several => anyhow::bail!(
+            "`{raw}` stands for several targets ({}); name one of them",
+            several.join(", ")
+        ),
+    }
+}
+
+/// The targets a command-line target stands for: itself, or the targets an
+/// `alias` or `test_suite` forwards to.
+fn resolve_selected_targets(workspace: &Path, raw: &str) -> Result<Vec<String>> {
+    let id = resolve_target_arg(workspace, raw)?;
+    let targets =
+        struo_frontend::forwarded_selection(workspace, &id).context("resolving target argument")?;
+    if targets.is_empty() {
+        anyhow::bail!("`{raw}` names no targets; add targets to its `tests` or `actual`");
+    }
+    Ok(targets)
 }
 
 /// Building a resolver root builds every target it materialized, so building
@@ -1618,7 +1645,7 @@ fn resolve_capability_targets(
     resolved: &commands::graph::ResolvedConfiguration,
 ) -> Result<Vec<String>> {
     if let Some(target) = target {
-        return Ok(vec![resolve_target_arg(workspace, &target)?]);
+        return resolve_selected_targets(workspace, &target);
     }
     if all {
         let targets = all_targets_with_capability(workspace, capability, resolved)?;

@@ -1604,7 +1604,6 @@ fn build_ctx<'v, P: ProviderValue>(
         .iter()
         .map(|(key, value)| (key, attr_value_to_starlark(eval, value)));
     let attr = heap.alloc(AllocDict(attr_pairs));
-    let srcs_value = heap.alloc(AllocList(&analysis.target.srcs));
     let dep_values = analysis
         .dep_providers
         .iter()
@@ -1613,13 +1612,24 @@ fn build_ctx<'v, P: ProviderValue>(
     let deps = heap.alloc(dep_values);
     let mut providers_by_role = Vec::with_capacity(analysis.dependency_providers.len() + 1);
     providers_by_role.push(("deps", deps));
+    let mut srcs = analysis.target.srcs.clone();
     for (role, providers) in analysis.dependency_providers {
         let values = providers
             .iter()
             .map(|provider| provider.materialize(eval))
             .collect::<Result<Vec<_>>>()?;
+        if role == crate::SOURCES_ROLE {
+            let generated = provided_files(&values)?;
+            super::store::with_store_mut(|store| {
+                if let Some(store) = store {
+                    store.generated_sources.extend(generated.iter().cloned());
+                }
+            });
+            srcs.extend(generated);
+        }
         providers_by_role.push((role.as_str(), heap.alloc(values)));
     }
+    let srcs_value = heap.alloc(AllocList(&srcs));
     let deps_by_role = heap.alloc(AllocDict(providers_by_role));
     let is_run = analysis.capability == "run";
     let run = heap.alloc(AllocDict([
@@ -1668,6 +1678,38 @@ fn build_ctx<'v, P: ProviderValue>(
             super::globals::selected_execution_context(eval),
         ),
     ])))
+}
+
+/// The `files` of each provider, in order, as `ctx["srcs"]` receives them.
+fn provided_files(providers: &[Value<'_>]) -> Result<Vec<String>> {
+    let mut files = Vec::new();
+    for provider in providers {
+        let dict = DictRef::from_value(*provider);
+        let label = dict
+            .as_ref()
+            .and_then(|dict| dict.get_str("label_id"))
+            .and_then(|value| value.unpack_str().map(str::to_owned))
+            .unwrap_or_default();
+        let value = dict
+            .and_then(|dict| dict.get_str(crate::FILES_PROVIDER))
+            .ok_or_else(|| {
+                anyhow!(
+                    "`srcs` dependency `{label}` returns no `files`; name a target whose kind provides `files`, such as a `genrule` or `filegroup`"
+                )
+            })?;
+        let list = starlark::values::list::ListRef::from_value(value).ok_or_else(|| {
+            anyhow!("`srcs` dependency `{label}` returns `files` that is not a list of paths")
+        })?;
+        for path in list.iter() {
+            let path = path.unpack_str().ok_or_else(|| {
+                anyhow!("`srcs` dependency `{label}` returns `files` that is not a list of paths")
+            })?;
+            if !files.iter().any(|seen| seen == path) {
+                files.push(path.to_string());
+            }
+        }
+    }
+    Ok(files)
 }
 
 fn configuration_value<'v>(

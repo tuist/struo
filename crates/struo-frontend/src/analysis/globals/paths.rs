@@ -86,7 +86,11 @@ pub(super) fn path_globals(builder: &mut GlobalsBuilder) {
         if !analysis_active() {
             return Ok(heap.alloc(Vec::<String>::new()));
         }
-        let patterns = unpack_string_list(patterns, "patterns")?;
+        let mut patterns = unpack_string_list(patterns, "patterns")?;
+        let generated = take_generated_sources(&mut patterns);
+        if patterns.is_empty() && !generated.is_empty() {
+            return Ok(heap.alloc(generated));
+        }
         let excludes = exclude
             .map(|value| unpack_string_list(value, "exclude"))
             .transpose()?
@@ -107,7 +111,7 @@ pub(super) fn path_globals(builder: &mut GlobalsBuilder) {
                 kind
             };
             let resolved = observed_paths_anchored(kind, anchor, &patterns, &excludes)?;
-            return Ok(heap.alloc(resolved.as_ref().clone()));
+            return Ok(heap.alloc(with_generated(resolved.as_ref(), generated)));
         }
         if let Some(name) = ignore_files
             .iter()
@@ -129,7 +133,7 @@ pub(super) fn path_globals(builder: &mut GlobalsBuilder) {
             "glob_ignoring"
         };
         let resolved = observed_paths_anchored(kind, anchor, &tagged, &excludes)?;
-        Ok(heap.alloc(resolved.as_ref().clone()))
+        Ok(heap.alloc(with_generated(resolved.as_ref(), generated)))
     }
 
     /// Walk a package-relative directory and return sorted,
@@ -249,4 +253,41 @@ pub(super) fn path_globals(builder: &mut GlobalsBuilder) {
         )?;
         Ok(heap.alloc(resolved.as_ref().clone()))
     }
+}
+
+/// Remove from `patterns` the files `srcs` dependencies provide, which do not
+/// exist until those dependencies build, and return them sorted.
+fn take_generated_sources(patterns: &mut Vec<String>) -> Vec<String> {
+    crate::analysis::store::with_store(|store| {
+        let Some(store) = store else {
+            return Vec::new();
+        };
+        if store.generated_sources.is_empty() {
+            return Vec::new();
+        }
+        let mut generated = Vec::new();
+        patterns.retain(|pattern| {
+            if store.generated_sources.contains(pattern) {
+                generated.push(pattern.clone());
+                false
+            } else {
+                true
+            }
+        });
+        generated.sort();
+        generated.dedup();
+        generated
+    })
+}
+
+/// `matches` and `generated` as one sorted, deduplicated list.
+fn with_generated(matches: &[String], generated: Vec<String>) -> Vec<String> {
+    if generated.is_empty() {
+        return matches.to_vec();
+    }
+    let mut paths = matches.to_vec();
+    paths.extend(generated);
+    paths.sort();
+    paths.dedup();
+    paths
 }

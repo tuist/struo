@@ -1,0 +1,88 @@
+# `genrule`
+
+Generate files with a shell command.
+
+## Description
+
+Runs `cmd` with a shell from the workspace root. The command reads the files in
+`srcs` and must write every file in `outs`. Targets that accept targets in
+`srcs`, such as `c_library` and `filegroup`, receive the `outs` when they name
+the genrule there.
+
+The shell is `bash` found on PATH, then `sh`, or the path in `shell`. PATH for
+the command holds the shell's directory and the system directories; add more
+with `env`. Changing `cmd`, a source, or a tool rebuilds the outputs and the
+targets that use them.
+
+## Attributes
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `outs` | list&lt;string&gt; | yes | | Files the command writes, relative to the target's output directory |
+| `cmd` | string | yes | | Command to run, with the substitutions below |
+| `tools` | list&lt;string&gt; | no | `[]` | Targets the command runs, such as a binary built in the workspace |
+| `shell` | string | no | `bash`, then `sh`, on PATH | Shell that runs `cmd` |
+| `env` | map&lt;string, string&gt; | no | `{}` | Environment variables for the command |
+
+`outs`, `tools`, and `shell` are not configurable; `cmd` and `env` accept
+`select()`.
+
+## Substitutions
+
+| Form | Expands to |
+| --- | --- |
+| `$(location x)`, `$(execpath x)`, `$(rootpath x)` | The path of `x`: a file in `srcs` or `outs`, or a target in `srcs` or `tools` with exactly one file |
+| `$(locations x)`, `$(execpaths x)`, `$(rootpaths x)` | Every file of `x`, separated by spaces |
+| `$<` | The only source; fails when `srcs` has more than one file |
+| `$@` | The only output; fails when `outs` has more than one file |
+| `$(SRCS)`, `$(OUTS)` | Every source, every output |
+| `$(RULEDIR)` | The target's output directory |
+| `$(@D)` | The output's directory with one output, otherwise the target's output directory |
+| `$$` | A literal `$`, as in `$$HOME` or `$$(date)` |
+
+`x` is written as in `srcs`: `./name` or `name` for a file or target in the
+package, `../other/name` or a workspace path for another package. Any other
+`$` form fails analysis and names the supported ones. For a tool, `x` expands
+to the path of its executable.
+
+## Dependency Edges
+
+| Edge | Accepts | Description |
+| --- | --- | --- |
+| `srcs` | `files` | Targets named in `srcs` whose files the command reads |
+| `tools` | any target | Targets named in `tools`, built before the command runs |
+
+## Providers and capabilities
+
+The target emits `files`, the paths of its `outs` in order, and exposes
+`build` with the `default` output group.
+
+## Example
+
+```toml
+[[target]]
+name = "config_header"
+kind = "genrule"
+srcs = ["config.h.in"]
+
+[target.attrs]
+outs = ["config.h"]
+cmd = "sed 's/@ANSWER@/42/' $< > $@"
+```
+
+The same target in `struo.star`:
+
+```python
+genrule(
+    name = "config_header",
+    srcs = ["config.h.in"],
+    outs = ["config.h"],
+    cmd = "sed 's/@ANSWER@/42/' $< > $@",
+)
+```
+
+## Differences from Bazel
+
+Tools are built for the target configuration rather than a separate host
+configuration. `cmd_bash`, `cmd_ps`, `executable`, `stamp`, and Make variables
+other than those above are not supported.

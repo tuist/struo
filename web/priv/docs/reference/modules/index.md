@@ -1270,6 +1270,54 @@ completion gate. The target then starts as soon as its other dependencies are
 ready, and its analysis receives no providers, outputs or action digests from
 that role. The build still schedules those dependencies and reports success
 only after they complete.
+Set `attribute = True` on `dep(...)` when the role is written as the attribute
+of the same name, as `genrule` does with `tools`. Each entry of that attribute
+names a target and becomes a dependency in the role; the attribute keeps its
+value. Set `forwards = True` on a role whose targets this target stands for,
+as `alias` does with `actual` and `test_suite` with `tests`. Selecting the
+target on the command line selects those targets, and depending on it depends
+on them. Forwarding cycles fail graph loading.
+
+## Generated Sources
+
+A target kind that produces files for its dependents lists `files` in
+`providers` and returns a `files` key: the workspace-relative paths of those
+files, in order. `genrule` returns its `outs`, and `filegroup` returns the
+files its `srcs` match plus the files of the targets it names.
+
+A kind accepts targets in `srcs` by declaring a `srcs` dependency role that
+requires `files`:
+
+```python
+deps = [dep("srcs", ["files"], "Targets whose files are compiled as sources.")]
+```
+
+When the graph loads, an entry of `srcs` without glob syntax (`*`, `?`, `[`)
+that names a target in the graph, such as `./gen`, `../tools/gen`, or
+`tools/gen`, becomes a dependency in the `srcs` role and leaves `srcs`.
+Selects and concats resolve first, so a branch can name a target. Visibility,
+`struo query target`, query expressions, and affected-test selection follow
+the edge like any other role, and `struo edit` keeps the entry as written.
+
+During analysis the `files` of every `srcs` dependency are appended to
+`ctx["srcs"]`, and `glob()` returns each of them unchanged even though it does
+not exist until the dependency builds. A kind that expands `ctx["srcs"]` with
+`glob()` and passes the results to actions as declared inputs therefore
+receives generated sources with no other change. Scheduling builds the
+dependency first, and a change to its inputs changes the consumer's action
+inputs. `glob()` does not match generated files by pattern. The `srcs`
+dependency providers are also in `ctx["deps_by_role"]["srcs"]`.
+
+Validation reports:
+
+- `ambiguous_source` when an entry names both a target and an existing file,
+  with repairs that spell each choice.
+- `unsupported_source_target` on the target, failing its build, when its kind
+  declares no `srcs` role, with the kinds that do.
+- `incompatible_dependency_provider` when a named target does not provide
+  `files`, with the kinds that do.
+- `missing_source` for a literal entry that matches neither a file nor a
+  target, with nearby target names.
 
 ## Native Project Discovery Contract
 
@@ -2672,7 +2720,8 @@ An implementation receives `ctx` with generic graph data:
 
 - `ctx["label"]`: `package`, `name`, and stable `id`.
 - `ctx["attr"]`: typed attributes after manifest parsing.
-- `ctx["srcs"]`: raw source patterns from the target.
+- `ctx["srcs"]`: source patterns from the target, followed by the `files` of
+  its `srcs` dependencies (see [Generated Sources](#generated-sources)).
 - `ctx["deps"]`: provider records returned by analyzed dependencies.
 - `ctx["deps_by_role"]`: provider records grouped by the dependency roles
   declared in the target kind schema. The `deps` entry contains the same
@@ -3162,7 +3211,8 @@ separate update workflow.
   `srcs` patterns; pass the original literal paths to compiler arguments.
 - `glob(patterns, exclude = [], *, symlinks = None, ignore_files = [], ignore_symlinks = False, workspace_relative = False)` expands patterns under the active package,
   omits matches selected by package-relative exclude patterns, and returns
-  sorted workspace-relative file paths. With `workspace_relative = True`, both
+  sorted workspace-relative file paths. A pattern equal to a file a `srcs`
+  dependency provides is returned as written, even before that file exists. With `workspace_relative = True`, both
   patterns and exclusions are relative to the workspace root instead. Runtime
   directories named `.struo` are omitted unless a root-package pattern explicitly starts with `.struo/`;
   adding that pattern does not widen other patterns. The optional keyword-only

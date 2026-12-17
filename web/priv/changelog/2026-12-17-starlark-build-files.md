@@ -26,3 +26,9 @@ Triggers that a root `struo.star` declares can be activated like those in
 
 Rust binaries and tests that Struo builds from unchanged Bazel files now link
 the C libraries their Rust dependencies use.
+
+A target named in `srcs`, such as `srcs = ["./gen"]`, now passes the files it
+generates to `c_library`, `genrule`, `filegroup`, and project target kinds
+with a `srcs` dependency role, and the built-in `genrule`, `filegroup`,
+`alias`, and `test_suite` kinds work as they do in Bazel, from both
+`struo.star` and `struo.toml`.

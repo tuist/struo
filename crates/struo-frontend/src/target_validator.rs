@@ -112,6 +112,11 @@ fn validate_dependency_roles(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for role in target.dependencies.keys() {
+        // Workspace validation explains a `srcs` role the kind does not
+        // declare, with the kinds that do.
+        if role == crate::SOURCES_ROLE && !schema.deps.iter().any(|edge| &edge.name == role) {
+            continue;
+        }
         if role == "deps" || !schema.deps.iter().any(|edge| &edge.name == role) {
             diagnostics.push(
                 Diagnostic::new(

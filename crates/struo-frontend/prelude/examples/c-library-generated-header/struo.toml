@@ -1,0 +1,13 @@
+[[target]]
+name = "config_header"
+kind = "genrule"
+srcs = ["config.h.in"]
+
+[target.attrs]
+outs = ["config.h"]
+cmd = "sed 's/@ANSWER@/42/' $< > $@"
+
+[[target]]
+name = "answer"
+kind = "c_library"
+srcs = ["src/*.c", "./config_header"]

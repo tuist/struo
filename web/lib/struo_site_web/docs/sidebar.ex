@@ -364,7 +364,10 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         label: "Target Kinds",
         slug: "/docs/reference/prelude",
         items: [
-          target_group("Core", ~w(archive_download archive_extract artifact script)),
+          target_group(
+            "Core",
+            ~w(alias archive_download archive_extract artifact filegroup genrule script test_suite)
+          ),
           target_group("Android", ~w(android_resource android_library android_local_test
                 android_instrumentation_test android_binary)),
           target_group(

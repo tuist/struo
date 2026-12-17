@@ -35,9 +35,13 @@ def attr(name, ty, required = False, default = None, docs = "", configurable = T
         "disallowed_values": disallowed_values,
     }
 
-def dep(name, expected_providers, docs = "", min_count = 0, max_count = None, waits = True):
+def dep(name, expected_providers, docs = "", min_count = 0, max_count = None, waits = True, attribute = False, forwards = False):
     if type(waits) != "bool":
         fail("dep waits must be a bool")
+    if type(attribute) != "bool":
+        fail("dep attribute must be a bool")
+    if type(forwards) != "bool":
+        fail("dep forwards must be a bool")
     return {
         "name": name,
         "expected_providers": expected_providers,
@@ -45,6 +49,8 @@ def dep(name, expected_providers, docs = "", min_count = 0, max_count = None, wa
         "min_count": min_count,
         "max_count": max_count,
         "waits": waits,
+        "attribute": attribute,
+        "forwards": forwards,
     }
 
 def capability(name, output_groups, requires_outputs = []):

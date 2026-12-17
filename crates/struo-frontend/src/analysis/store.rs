@@ -790,6 +790,9 @@ pub struct AnalysisStore {
     pub local_execution_state: bool,
     pub declared_outputs: Vec<String>,
     pub actions: Vec<DeclaredAction>,
+    /// Files that `srcs` dependencies provide. `glob()` returns them as
+    /// written, since they may not exist until those dependencies build.
+    pub generated_sources: std::collections::BTreeSet<String>,
     /// This target's own observations. The host cache below is shared with
     /// every sibling target so one expensive lookup serves all of them; the
     /// ledger is not, because "what did this target read" has to be answerable
@@ -826,6 +829,7 @@ impl AnalysisStore {
             local_execution_state: false,
             declared_outputs: Vec::new(),
             actions: Vec::new(),
+            generated_sources: std::collections::BTreeSet::new(),
             observations: AnalysisObservations::default(),
             host_cache,
             graph_expansion: false,

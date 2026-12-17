@@ -1,0 +1,8 @@
+[[target]]
+name = "shout"
+kind = "genrule"
+srcs = ["greeting.txt"]
+
+[target.attrs]
+outs = ["greeting.upper.txt"]
+cmd = "tr a-z A-Z < $< > $@"

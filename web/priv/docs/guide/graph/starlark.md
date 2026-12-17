@@ -103,6 +103,50 @@ compiler and linker flags, and the Rust kinds' `rustc_flags` and
 `linker_flags`. [Configurations](/guide/graph/configuration) covers tokens,
 platforms, and workspace defaults.
 
+## Generate files
+
+A `genrule` runs a shell command that reads `srcs` and writes `outs`. Name it
+in another target's `srcs` to compile what it writes. Here a header is filled
+in from a template, and a C library includes it:
+
+```python
+# native/config/struo.star
+genrule(
+    name = "config_header",
+    srcs = ["config.h.in"],
+    outs = ["config.h"],
+    cmd = "sed 's/@ANSWER@/42/' $< > $@",
+)
+
+c_library(
+    name = "answer",
+    srcs = glob(["src/*.c"]) + ["./config_header"],
+)
+```
+
+```sh
+struo build native/config/answer
+```
+
+The command uses Bazel's substitutions: `$<` is the only source, `$@` the
+only output, `$(location ./tool)` the path of a file or target, and `$$` a
+literal dollar sign. A program built in the workspace goes in `tools`, so
+`cmd = "$(location ./count) $< > $@"` with `tools = ["./count"]` runs it.
+Changing a file the command reads rebuilds the targets that use its output.
+
+Three more kinds name other targets. `filegroup(name, srcs)` groups files,
+including another target's outputs, so several targets can list them once.
+`alias(name, actual)` is a second name for a target: building, running, or
+testing it, and depending on it, use `actual`. `test_suite(name, tests)` names
+a set of tests, and `struo test` on the suite runs them all.
+
+`c_library`, `genrule`, `filegroup`, and target kinds you write with a
+`srcs` dependency role (see the [Modules reference](/reference/modules/#generated-sources))
+can take targets in `srcs`. The Rust kinds read their sources while the graph loads,
+so they reject a target in `srcs` and say which kinds accept one. When an
+entry such as `"./gen"` names both a file and a target, validation reports
+`ambiguous_source` and shows how to write each.
+
 ## Reuse declarations with macros
 
 A macro is a function that declares targets. Put it in a `.star` file and

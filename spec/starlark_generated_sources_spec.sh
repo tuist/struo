@@ -1,0 +1,182 @@
+#shellcheck shell=bash
+# End-to-end specs for targets named in `srcs` and the genrule, filegroup,
+# alias and test_suite kinds, declared in struo.star files.
+
+Describe 'generated sources in struo.star'
+  BeforeEach 'setup_workspace'
+  AfterEach 'cleanup_workspace'
+
+  c_toolchain_unavailable() {
+    command -v cc >/dev/null 2>&1 || return 0
+    command -v ar >/dev/null 2>&1 || return 0
+    return 1
+  }
+
+  rust_toolchain_unavailable() {
+    command -v rustc >/dev/null 2>&1 || return 0
+    command -v cc >/dev/null 2>&1 || return 0
+    return 1
+  }
+
+  seed_generated_header() {
+    mkdir -p "$WORKSPACE/tools" "$WORKSPACE/app/src"
+    echo 'workspace()' > "$WORKSPACE/struo.star"
+    cat > "$WORKSPACE/tools/struo.star" <<'EOF'
+genrule(
+    name = "stage1",
+    srcs = ["template.txt"],
+    outs = ["stage1.txt"],
+    cmd = select({"release": "sed s/MODE/1/ $< > $@", "default": "sed s/MODE/0/ $< > $@"}),
+)
+
+genrule(
+    name = "gen",
+    srcs = ["./stage1"],
+    outs = ["mode.h"],
+    cmd = "printf '#define MODE %s\\n' \"$$(cat $(location ./stage1))\" > $@",
+    visibility = ["public"],
+)
+
+filegroup(
+    name = "headers",
+    srcs = ["./gen"],
+    visibility = ["public"],
+)
+EOF
+    echo MODE > "$WORKSPACE/tools/template.txt"
+    cat > "$WORKSPACE/app/struo.star" <<'EOF'
+c_library(
+    name = "lib",
+    srcs = glob(["src/*.c"]) + ["../tools/headers"],
+)
+EOF
+    printf '#include "mode.h"\nint mode(void) { return MODE; }\n' > "$WORKSPACE/app/src/lib.c"
+  }
+
+  # The immediate the compiled `mode()` returns.
+  compiled_mode() {
+    objdump -d "$1" | sed -n 's/.*mov *\$0x\([0-9a-f]*\),%eax.*/\1/p' | head -n 1
+  }
+
+  It 'compiles a header a genrule chain generates, in two configurations'
+    Skip if 'C toolchain is unavailable' c_toolchain_unavailable
+    command -v objdump >/dev/null 2>&1 || Skip 'objdump is unavailable'
+    seed_generated_header
+    build_both() {
+      export STRUO_CACHE_PROVIDER=local
+      "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace || return 1
+      "$STRUO_BIN" -C "$WORKSPACE" build --quiet app/lib >/dev/null || return 1
+      "$STRUO_BIN" -C "$WORKSPACE" build --quiet app/lib --config token=release >/dev/null || return 1
+      echo "default $(compiled_mode "$WORKSPACE/.struo/out/app/lib/objects/app/src/lib.c.o")"
+      echo "release $(compiled_mode "$(find "$WORKSPACE/.struo/out/app/lib" -path '*cfg-*' -name lib.c.o)")"
+    }
+    When call build_both
+    The status should be success
+    The stdout should include 'workspace valid: 4 targets'
+    The stdout should include 'default 0'
+    The stdout should include 'release 1'
+  End
+
+  It 'rebuilds the consumer when a generator input changes'
+    Skip if 'C toolchain is unavailable' c_toolchain_unavailable
+    command -v objdump >/dev/null 2>&1 || Skip 'objdump is unavailable'
+    seed_generated_header
+    rebuild() {
+      export STRUO_CACHE_PROVIDER=local
+      "$STRUO_BIN" -C "$WORKSPACE" build --quiet app/lib >/dev/null || return 1
+      echo "before $(compiled_mode "$WORKSPACE/.struo/out/app/lib/objects/app/src/lib.c.o")"
+      echo 'MODE+2' > "$WORKSPACE/tools/template.txt"
+      "$STRUO_BIN" -C "$WORKSPACE" build app/lib 2>&1 | grep 'cache'
+      echo "after $(compiled_mode "$WORKSPACE/.struo/out/app/lib/objects/app/src/lib.c.o")"
+      "$STRUO_BIN" -C "$WORKSPACE" query affected-tests --changed-path tools/template.txt >/dev/null || return 1
+    }
+    When call rebuild
+    The status should be success
+    The stdout should include 'before 0'
+    The stdout should include 'cache miss'
+    The stdout should include 'after 2'
+  End
+
+  It 'keeps a target in srcs as written when struo edit changes the package'
+    seed_generated_header
+    edit_package() {
+      printf '{"package":"app","operations":[{"op":"create","target":{"name":"lib2","kind":"c_library","srcs":["src/lib.c","../tools/gen"]}},{"op":"update","target_name":"lib","set":{"visibility":["public"]}}]}' |
+        "$STRUO_BIN" -C "$WORKSPACE" edit apply >/dev/null || return 1
+      cat "$WORKSPACE/app/struo.star"
+      "$STRUO_BIN" -C "$WORKSPACE" query target app/lib2
+      "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace
+    }
+    When call edit_package
+    The status should be success
+    The stdout should include 'srcs = glob(["src/*.c"]) + ["../tools/headers"],'
+    The stdout should include 'srcs = ["src/lib.c", "../tools/gen"],'
+    The stdout should include 'dependencies.srcs: tools/gen'
+    The stdout should include 'workspace valid: 5 targets'
+  End
+
+  It 'reports a name that is both a file and a target as ambiguous'
+    mkdir -p "$WORKSPACE/app"
+    echo 'workspace()' > "$WORKSPACE/struo.star"
+    cat > "$WORKSPACE/app/struo.star" <<'EOF'
+genrule(name = "gen", outs = ["gen.c"], cmd = "echo > $@")
+c_library(name = "lib", srcs = ["./gen"])
+EOF
+    : > "$WORKSPACE/app/gen"
+    When run "$STRUO_BIN" -C "$WORKSPACE" --format json query validate-workspace
+    The status should be success
+    The stdout should include '"code":"ambiguous_source"'
+    The stdout should include 'To use the file, write `[g]en`'
+  End
+
+  It 'rejects a target in the srcs of a Rust target'
+    mkdir -p "$WORKSPACE/app/src"
+    echo 'workspace()' > "$WORKSPACE/struo.star"
+    cat > "$WORKSPACE/app/struo.star" <<'EOF'
+genrule(name = "gen", outs = ["gen.rs"], cmd = "echo > $@")
+rust_library(name = "r", srcs = ["src/lib.rs", "./gen"], crate_name = "r", edition = "2021")
+EOF
+    : > "$WORKSPACE/app/src/lib.rs"
+    When run "$STRUO_BIN" -C "$WORKSPACE" build app/r
+    The status should be failure
+    The stderr should include 'target kind `rust_library` does not accept targets in `srcs`'
+    The stderr should include 'Target kinds that accept targets in `srcs`: `c_library`'
+  End
+
+  It 'runs a tool target from a genrule, and builds and tests through alias and test_suite'
+    Skip if 'rust toolchain is unavailable' rust_toolchain_unavailable
+    mkdir -p "$WORKSPACE/app/src" "$WORKSPACE/app/tests"
+    echo 'workspace()' > "$WORKSPACE/struo.star"
+    cat > "$WORKSPACE/app/struo.star" <<'EOF'
+rust_binary(name = "count", srcs = ["src/main.rs"], crate_name = "count", edition = "2021")
+
+genrule(
+    name = "report",
+    srcs = ["input.txt"],
+    outs = ["report.txt"],
+    cmd = "$(location ./count) $< > $@",
+    tools = ["./count"],
+)
+
+alias(name = "latest_report", actual = "./report")
+
+rust_test(name = "a_test", srcs = ["tests/a.rs"], crate_name = "a_test", crate_root = "tests/a.rs", edition = "2021")
+rust_test(name = "b_test", srcs = ["tests/b.rs"], crate_name = "b_test", crate_root = "tests/b.rs", edition = "2021")
+test_suite(name = "all", tests = ["./a_test", "./b_test"])
+EOF
+    printf 'fn main() {\n    let path = std::env::args().nth(1).unwrap();\n    println!("{} lines", std::fs::read_to_string(path).unwrap().lines().count());\n}\n' > "$WORKSPACE/app/src/main.rs"
+    printf 'one\ntwo\nthree\n' > "$WORKSPACE/app/input.txt"
+    printf '#[test]\nfn a() {}\n' > "$WORKSPACE/app/tests/a.rs"
+    printf '#[test]\nfn b() {}\n' > "$WORKSPACE/app/tests/b.rs"
+    tool_alias_suite() {
+      export STRUO_CACHE_PROVIDER=local
+      "$STRUO_BIN" -C "$WORKSPACE" build --quiet app/latest_report >/dev/null || return 1
+      cat "$WORKSPACE/.struo/out/app/report/report.txt"
+      "$STRUO_BIN" -C "$WORKSPACE" test app/all 2>&1
+    }
+    When call tool_alias_suite
+    The status should be success
+    The stdout should include '3 lines'
+    The stdout should include 'app/a_test: 1 passed'
+    The stdout should include 'app/b_test: 1 passed'
+  End
+End

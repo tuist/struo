@@ -1,0 +1,273 @@
+# Target kinds that are not tied to a toolchain: generating files with a
+# command, grouping files, and naming other targets.
+
+def _general_label_id(package, entry):
+    if entry.startswith("./") or entry.startswith("../"):
+        parts = package.split("/") if package else []
+        for part in entry.split("/"):
+            if part == "..":
+                if parts:
+                    parts.pop()
+            elif part and part != ".":
+                parts.append(part)
+        return "/".join(parts)
+    return entry
+
+def _general_package_path(ctx, entry):
+    path = entry[2:] if entry.startswith("./") else entry
+    package = ctx["label"]["package"]
+    return package + "/" + path if package else path
+
+def _general_files_provider(ctx, files):
+    return {
+        "label_id": ctx["label"]["id"],
+        "files": files,
+        "affected_inputs": [path for path in files if not path.startswith(".struo/")],
+    }
+
+def _filegroup_impl(ctx):
+    provider = _general_files_provider(ctx, glob(ctx["srcs"]))
+    provider["target_kind"] = "filegroup"
+    return provider
+
+filegroup = target_kind(
+    docs = "Names a group of files: the files `srcs` matches and the files of the targets it names. Targets that accept targets in `srcs` receive them all.",
+    attrs = [],
+    deps = [dep("srcs", ["files"], "Targets named in `srcs` whose files join the group.")],
+    providers = ["files"],
+    capabilities = [capability("build", ["default"])],
+    source_references = [
+        source_reference(
+            "Bazel",
+            "filegroup",
+            "https://bazel.build/reference/be/general#filegroup",
+            "Use when a Bazel package names a set of source or generated files for other targets.",
+        ),
+    ],
+    examples = [
+        example(
+            "filegroup-minimal",
+            name = "Group generated and checked-in files",
+            use_when = "Use this when several targets read the same set of files, some of which another target generates.",
+        ),
+    ],
+    impl = _filegroup_impl,
+)
+
+def _genrule_shell(ctx):
+    requested = _configured_attr(ctx, "shell", "")
+    if requested:
+        return _resolve_host_executable(requested) or fail(ctx["label"]["id"] + ": genrule shell `" + requested + "` was not found")
+    if host_os() == "windows":
+        fail(ctx["label"]["id"] + ": genrule needs a POSIX shell; set `shell` to the path of `bash` or `sh`")
+    return host_which_optional("bash") or host_which("sh")
+
+def _genrule_single(ctx, name, values):
+    if len(values) != 1:
+        fail(ctx["label"]["id"] + ": `" + name + "` needs exactly one file, but there are " + str(len(values)) + ": " + " ".join(values))
+    return values[0]
+
+def _genrule_label_files(ctx, label, sources, outs, by_label):
+    path = _general_package_path(ctx, label)
+    if path in sources or path in outs:
+        return [path]
+    label_id = _general_label_id(ctx["label"]["package"], label)
+    if label_id in by_label:
+        return by_label[label_id]
+    known = sorted([entry for entry in by_label.keys()])
+    fail(ctx["label"]["id"] + ": `" + label + "` in `cmd` is not a file in `srcs` or `outs` or a target in `srcs` or `tools`" + (" (targets: " + ", ".join(known) + ")" if known else ""))
+
+def _genrule_expand(ctx, cmd, sources, outs, by_label):
+    out = []
+    i = 0
+    n = len(cmd)
+    for _ in range(n + 1):
+        if i >= n:
+            break
+        c = cmd[i]
+        if c != "$":
+            out.append(c)
+            i += 1
+            continue
+        if i + 1 >= n:
+            fail(ctx["label"]["id"] + ": `cmd` ends with `$`; write `$$` for a literal dollar sign")
+        nxt = cmd[i + 1]
+        if nxt == "$":
+            out.append("$")
+            i += 2
+        elif nxt == "<":
+            out.append(_genrule_single(ctx, "$<", sources))
+            i += 2
+        elif nxt == "@":
+            out.append(_genrule_single(ctx, "$@", outs))
+            i += 2
+        elif nxt == "(":
+            close = cmd.find(")", i + 2)
+            if close < 0:
+                fail(ctx["label"]["id"] + ": `cmd` has an unclosed `$(`")
+            expression = cmd[i + 2:close].strip()
+            parts = expression.split(" ", 1)
+            function = parts[0]
+            argument = parts[1].strip() if len(parts) > 1 else ""
+            if function in ["location", "execpath", "rootpath"] and argument:
+                out.append(_genrule_single(ctx, "$(" + expression + ")", _genrule_label_files(ctx, argument, sources, outs, by_label)))
+            elif function in ["locations", "execpaths", "rootpaths"] and argument:
+                out.append(" ".join(_genrule_label_files(ctx, argument, sources, outs, by_label)))
+            elif expression == "SRCS":
+                out.append(" ".join(sources))
+            elif expression == "OUTS":
+                out.append(" ".join(outs))
+            elif expression == "RULEDIR":
+                out.append(ctx["build_dir"])
+            elif expression == "@D":
+                out.append(_parent_dir(outs[0]) if len(outs) == 1 else ctx["build_dir"])
+            else:
+                fail(ctx["label"]["id"] + ": `cmd` uses `$(" + expression + ")`, which genrule does not define; supported are $(location x), $(locations x), $(execpath x), $(execpaths x), $(SRCS), $(OUTS), $(RULEDIR) and $(@D). Write `$$` for a literal dollar sign")
+            i = close + 1
+        else:
+            fail(ctx["label"]["id"] + ": `cmd` uses `$" + nxt + "`; write `$$" + nxt + "` for a shell variable, or use $<, $@, or $(...)")
+    return "".join(out)
+
+def _genrule_tool_files(dep):
+    executable = dep.get("executable") or {}
+    if executable.get("path"):
+        return [executable["path"]], _unique([executable["path"]] + (executable.get("runtime_files") or []))
+    files = dep.get("files") or []
+    if dep.get("binary"):
+        files = [dep["binary"]]
+    if not files:
+        fail("genrule tool `" + (dep.get("label_id") or "?") + "` provides no executable or files")
+    return files, files
+
+def _genrule_impl(ctx):
+    outs_attr = _configured_attr(ctx, "outs", [])
+    if not outs_attr:
+        fail(ctx["label"]["id"] + ": genrule needs at least one entry in `outs`")
+    outs = [declare_output(name) for name in outs_attr]
+    sources = glob(ctx["srcs"])
+    by_label = {}
+    for dep in ctx["deps_by_role"].get("srcs") or []:
+        if dep.get("label_id"):
+            by_label[dep["label_id"]] = dep.get("files") or []
+    tool_inputs = []
+    for dep in ctx["deps_by_role"].get("tools") or []:
+        paths, inputs = _genrule_tool_files(dep)
+        if dep.get("label_id"):
+            by_label[dep["label_id"]] = paths
+        tool_inputs.extend(inputs)
+    command = _genrule_expand(ctx, _configured_attr(ctx, "cmd", ""), sources, outs, by_label)
+    shell = _genrule_shell(ctx)
+    path = ":".join(_unique([_parent_dir(shell), "/usr/local/bin", "/usr/bin", "/bin"]))
+    env = {"PATH": path}
+    env.update(_configured_attr(ctx, "env", {}))
+    run_action(
+        display_name = "Generate " + ", ".join(outs_attr) + " · " + ctx["label"]["name"],
+        argv = [shell, "-c", command],
+        inputs = _unique(sources + tool_inputs),
+        outputs = outs,
+        clean_paths = outs,
+        create_dirs = _unique([_parent_dir(out) for out in outs]),
+        env = env,
+        toolchain_identity = "struo.genrule.v1\x00" + shell,
+        identifier = ctx["label"]["id"] + ":genrule",
+        source_files = _action_source_files(sources),
+    )
+    provider = _general_files_provider(ctx, outs)
+    provider["target_kind"] = "genrule"
+    provider["default_output"] = outs[0]
+    provider["affected_inputs"] = [path for path in sources if not path.startswith(".struo/")]
+    return provider
+
+genrule = target_kind(
+    docs = "Runs a shell command that reads `srcs` and writes `outs`, with Bazel's `$(location)`, `$<`, `$@`, `$(SRCS)`, `$(OUTS)` and `$(RULEDIR)` substitutions. Targets that accept targets in `srcs` receive its `outs`.",
+    attrs = [
+        attr("outs", "list<string>", required = True, docs = "Files the command writes, relative to the target's output directory. `$@` is the only one when there is one; `$(OUTS)` lists them all.", configurable = False),
+        attr("cmd", "string", required = True, docs = "Command run by the shell from the workspace root. `$(location x)` and `$(execpath x)` give the path of one file or target `x` in `srcs`, `outs` or `tools`; `$(locations x)` gives all of a target's files; `$<` is the only source and `$@` the only output; `$(SRCS)`, `$(OUTS)`, `$(RULEDIR)` and `$(@D)` as in Bazel. Write `$$` for a literal dollar sign."),
+        attr("tools", "list<string>", default = "[]", docs = "Targets the command runs, such as a binary built in this workspace. `$(location x)` gives the path of its executable.", configurable = False),
+        attr("shell", "string", docs = "Shell that runs `cmd`. Defaults to `bash`, then `sh`, found on PATH.", configurable = False),
+        attr("env", "map<string, string>", default = "{}", docs = "Environment variables for the command. PATH defaults to the shell's directory and the system directories."),
+    ],
+    deps = [
+        dep("srcs", ["files"], "Targets named in `srcs` whose files the command reads."),
+        dep("tools", [], "Targets named in `tools`, built before the command runs.", attribute = True),
+    ],
+    providers = ["files"],
+    capabilities = [capability("build", ["default"])],
+    source_references = [
+        source_reference(
+            "Bazel",
+            "genrule",
+            "https://bazel.build/reference/be/general#genrule",
+            "Use when a Bazel package generates files with a shell command.",
+        ),
+    ],
+    examples = [
+        example(
+            "genrule-minimal",
+            name = "Generate a file with a command",
+            use_when = "Use this when a command generates a file that another target compiles or reads.",
+        ),
+    ],
+    impl = _genrule_impl,
+)
+
+def _alias_impl(ctx):
+    actual = ctx["deps_by_role"].get("actual") or []
+    provider = dict(actual[0]) if actual else {}
+    provider["alias_of"] = provider.get("label_id") or ""
+    return provider
+
+alias = target_kind(
+    docs = "Another name for one target. Building, running or testing the alias does that to `actual`, and depending on the alias depends on `actual`.",
+    attrs = [
+        attr("actual", "string", required = True, docs = "The target this name stands for, such as `./app` or `tools/gen`.", configurable = False),
+    ],
+    deps = [dep("actual", [], "The target named in `actual`.", max_count = 1, attribute = True, forwards = True)],
+    providers = [],
+    capabilities = [capability("build", ["default"])],
+    source_references = [
+        source_reference(
+            "Bazel",
+            "alias",
+            "https://bazel.build/reference/be/general#alias",
+            "Use when a Bazel package gives another target a second name.",
+        ),
+    ],
+    examples = [
+        example(
+            "alias-minimal",
+            name = "Second name for a target",
+            use_when = "Use this when a target should also be reachable under another name, such as a stable name for a moved target.",
+        ),
+    ],
+    impl = _alias_impl,
+)
+
+def _test_suite_impl(ctx):
+    return {"label_id": ctx["label"]["id"], "target_kind": "test_suite"}
+
+test_suite = target_kind(
+    docs = "Names a set of tests. `struo test` on the suite runs every test in `tests`, including the tests of suites it lists.",
+    attrs = [
+        attr("tests", "list<string>", required = True, docs = "Test targets or other suites, such as `./unit_test`.", configurable = False),
+    ],
+    deps = [dep("tests", [], "The targets named in `tests`.", attribute = True, forwards = True)],
+    providers = [],
+    capabilities = [capability("build", ["default"])],
+    source_references = [
+        source_reference(
+            "Bazel",
+            "test_suite",
+            "https://bazel.build/reference/be/general#test_suite",
+            "Use when a Bazel package groups tests to run together.",
+        ),
+    ],
+    examples = [
+        example(
+            "test-suite-minimal",
+            name = "Run several tests together",
+            use_when = "Use this when one name should run a fixed set of tests.",
+        ),
+    ],
+    impl = _test_suite_impl,
+)

@@ -1,0 +1,15 @@
+[[target]]
+name = "version_file"
+kind = "genrule"
+srcs = ["VERSION"]
+
+[target.attrs]
+outs = ["version.txt"]
+cmd = "cp $< $@"
+
+[[target]]
+name = "version"
+kind = "alias"
+
+[target.attrs]
+actual = "./version_file"

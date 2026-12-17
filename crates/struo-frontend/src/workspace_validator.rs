@@ -144,9 +144,14 @@ pub(crate) fn validate_graph_sources_awaiting_changes(
     changed_paths: &BTreeSet<String>,
 ) -> Vec<Diagnostic> {
     let checked = graph.iter().collect::<Vec<_>>();
+    let targets = graph
+        .iter()
+        .map(|target| (target.label.id.as_str(), target))
+        .collect::<BTreeMap<_, _>>();
     let mut diagnostics = Vec::new();
     validate_sources(
         workspace,
+        &targets,
         &checked,
         awaited,
         Some(changed_paths),
@@ -236,13 +241,20 @@ fn validate_targets_awaiting(
     validate_target_schemas(direct, schemas, &mut diagnostics);
     validate_target_attributes(direct, &schema_index, targets, &mut diagnostics);
     validate_dependencies(direct, &schema_index, targets, &mut diagnostics);
-    validate_visibility(direct, targets, &mut diagnostics);
+    validate_visibility(direct, &schema_index, targets, &mut diagnostics);
     if !dependents.is_empty() {
         validate_target_attributes(dependents, &schema_index, targets, &mut diagnostics);
         validate_dependencies(dependents, &schema_index, targets, &mut diagnostics);
-        validate_visibility(dependents, targets, &mut diagnostics);
+        validate_visibility(dependents, &schema_index, targets, &mut diagnostics);
     }
-    validate_sources(workspace, direct, awaited, changed_paths, &mut diagnostics);
+    validate_sources(
+        workspace,
+        targets,
+        direct,
+        awaited,
+        changed_paths,
+        &mut diagnostics,
+    );
     validate_cycles(direct, targets, known_acyclic, &mut diagnostics);
     diagnostics.sort_by(|left, right| {
         (&left.target, &left.attribute, &left.code, &left.message).cmp(&(
@@ -508,12 +520,18 @@ fn validate_dependencies(
             &target.deps,
             &deps_accepted,
             schema.is_some_and(|schema| schema.deps.iter().any(|edge| edge.name == "deps")),
+            false,
             targets,
+            schemas,
             diagnostics,
         );
         for (role, dependencies) in &target.dependency_edges {
             let role_schema =
                 schema.and_then(|schema| schema.deps.iter().find(|edge| edge.name == *role));
+            // Graph loading attaches `unsupported_source_target` to the target.
+            if role == crate::SOURCES_ROLE && role_schema.is_none() && schema.is_some() {
+                continue;
+            }
             let accepted = role_schema
                 .into_iter()
                 .flat_map(|edge| &edge.expected_providers)
@@ -524,10 +542,41 @@ fn validate_dependencies(
                 dependencies,
                 &accepted,
                 role_schema.is_some(),
+                role_schema.is_some_and(|role| role.attribute),
                 targets,
+                schemas,
                 diagnostics,
             );
         }
+    }
+}
+
+/// Names the target kinds whose targets emit one of the `accepted` providers.
+fn providing_kinds_repair(
+    accepted: &BTreeSet<&String>,
+    schemas: &HashMap<&str, &TargetKindSchema>,
+) -> String {
+    let mut kinds = schemas
+        .values()
+        .filter(|schema| {
+            schema
+                .providers
+                .iter()
+                .any(|provider| accepted.contains(provider))
+        })
+        .map(|schema| format!("`{}`", schema.kind))
+        .collect::<Vec<_>>();
+    kinds.sort();
+    let shown = kinds.iter().take(8).cloned().collect::<Vec<_>>().join(", ");
+    if kinds.is_empty() {
+        "No loaded target kind emits an accepted provider".to_string()
+    } else if kinds.len() > 8 {
+        format!(
+            "Target kinds that emit an accepted provider: {shown}, and {} more",
+            kinds.len() - 8
+        )
+    } else {
+        format!("Target kinds that emit an accepted provider: {shown}")
     }
 }
 
@@ -540,11 +589,30 @@ pub fn missing_dependency_diagnostic<'a>(
     dependency_id: &str,
     known_ids: impl IntoIterator<Item = &'a str>,
 ) -> Diagnostic {
-    let attribute = if role == "deps" {
-        "deps".to_string()
+    missing_dependency_diagnostic_at(
+        target,
+        &role_attribute(role, false),
+        dependency_id,
+        known_ids,
+    )
+}
+
+/// Where a manifest writes the dependencies of `role`.
+fn role_attribute(role: &str, attribute_role: bool) -> String {
+    if role == "deps" || role == crate::SOURCES_ROLE || attribute_role {
+        role.to_string()
     } else {
         format!("dependencies.{role}")
-    };
+    }
+}
+
+fn missing_dependency_diagnostic_at<'a>(
+    target: &GraphTarget,
+    attribute: &str,
+    dependency_id: &str,
+    known_ids: impl IntoIterator<Item = &'a str>,
+) -> Diagnostic {
+    let attribute = attribute.to_string();
     let name = dependency_id.rsplit('/').next().unwrap_or(dependency_id);
     let in_package = crate::target_id(&target.label.package, dependency_id);
     let package_prefix = format!("{}/", target.label.package);
@@ -606,25 +674,24 @@ fn shortlist(ids: &[String]) -> String {
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn validate_dependency_role(
     target: &GraphTarget,
     role: &str,
     dependencies: &[String],
     accepted: &BTreeSet<&String>,
     role_declared: bool,
+    attribute_role: bool,
     targets: &impl TargetIndex,
+    schemas: &HashMap<&str, &TargetKindSchema>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
-    let attribute = if role == "deps" {
-        "deps".to_string()
-    } else {
-        format!("dependencies.{role}")
-    };
+    let attribute = role_attribute(role, attribute_role);
     for dependency_id in dependencies {
         let Some(dependency) = targets.get_target(dependency_id.as_str()) else {
-            diagnostics.push(missing_dependency_diagnostic(
+            diagnostics.push(missing_dependency_diagnostic_at(
                 target,
-                role,
+                &attribute,
                 dependency_id,
                 targets.target_ids(),
             ));
@@ -671,7 +738,8 @@ fn validate_dependency_role(
                 .with_attribute(&attribute)
                 .with_repair(format!(
                     "Replace `{dependency_id}` with a target that emits an accepted provider"
-                )),
+                ))
+                .with_repair(providing_kinds_repair(accepted, schemas)),
             );
         }
     }
@@ -679,6 +747,7 @@ fn validate_dependency_role(
 
 fn validate_visibility(
     graph: &[&GraphTarget],
+    schemas: &HashMap<&str, &TargetKindSchema>,
     targets: &impl TargetIndex,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
@@ -707,9 +776,15 @@ fn validate_visibility(
     for consumer in graph {
         validate_visibility_edges(consumer, "deps", &consumer.deps, targets, diagnostics);
         for (role, dependencies) in &consumer.dependency_edges {
+            let attribute_role = schemas.get(consumer.kind.as_str()).is_some_and(|schema| {
+                schema
+                    .deps
+                    .iter()
+                    .any(|edge| edge.name == *role && edge.attribute)
+            });
             validate_visibility_edges(
                 consumer,
-                &format!("dependencies.{role}"),
+                &role_attribute(role, attribute_role),
                 dependencies,
                 targets,
                 diagnostics,
@@ -1461,6 +1536,8 @@ consumer = target_kind(
                     min_count: 0,
                     max_count: None,
                     waits: true,
+                    attribute: false,
+                    forwards: false,
                 }],
                 providers: vec!["good".into()],
                 capabilities: Vec::new(),

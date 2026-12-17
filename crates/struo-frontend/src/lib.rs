@@ -33,6 +33,7 @@ mod script;
 mod starlark_manifest;
 mod target;
 mod target_ref;
+mod target_references;
 mod target_validator;
 mod toolchains;
 mod triggers;
@@ -117,6 +118,7 @@ pub use target_ref::{
     absolutize, normalize_cli_target, normalize_cli_target_from, normalize_manifest_target,
     target_id, validate_target_name, TargetIdError,
 };
+pub use target_references::{forwarded_selection, FILES_PROVIDER, SOURCES_ROLE};
 pub use target_validator::validate_target;
 pub use toolchain_editor::{apply_toolchain_edit, ToolchainEdit};
 pub use toolchain_family::{

@@ -80,7 +80,9 @@ started, so it did not use the Bazel binary.
 | Visibility | `//visibility:public`, package groups | `public`, `private`, `package:`, `subtree:`, exact targets. Not compared | Not compared |
 | External dependencies | `bazel_dep`, module extensions, repository rules | The native ecosystem's lockfile, such as `Cargo.lock`. No Bazel module registry | `MODULE.bazel` with built-in rule sets. Fetching third-party modules was not compared |
 | Platforms and constraints | `platform()`, `--platforms`, `target_compatible_with` | `os` and `arch` tokens, `--config os=... arch=...`. Not compared | Not compared |
-| `genrule` | Built in | No kind; write a target kind that calls `run_action` | Supported, not compared here |
+| `genrule` | Built in | `genrule` with `$(location)`, `$(locations)`, `$(execpath)`, `$<`, `$@`, `$(SRCS)`, `$(OUTS)`, `$(RULEDIR)`, `$(@D)` and `$$`; `tools` built for the target configuration. Checked in Struo, not compared with Bazel | Supported, not compared here |
+| Target outputs as sources | `srcs = [":gen"]` | `srcs = ["./gen"]` on `c_library`, `genrule`, `filegroup` and kinds with a `srcs` role; the Rust kinds reject it. Checked in Struo, not compared with Bazel | Not compared |
+| `filegroup`, `alias`, `test_suite` | Built in | Built-in kinds of the same names. Checked in Struo, not compared with Bazel | Not compared |
 | Aspects, transitions, user-defined build settings | Built in | No equivalent | Not compared here |
 | Query | `bazel query`, `cquery` | `struo query`, different syntax | `struo query` on generated `bz_` targets |
 | Remote cache and execution | Remote Execution API | Struo providers, including a Remote Execution API service. Not compared | Not compared |
@@ -91,9 +93,19 @@ These show up when a Bazel build moves to `struo.star`:
 
 - **`rust_test(crate = ...)`** is reserved. List the library's sources and
   dependencies in the test instead, which compiles them twice.
-- **C headers.** `c_library` has no private headers, and dependents cannot
-  include a header by its workspace path the way Bazel allows.
-- **`genrule`** has no built-in kind.
+- **C headers.** Headers in `c_library` `srcs`, including generated ones,
+  are private to the library, but dependents cannot include a header by its
+  workspace path the way Bazel allows.
+- **Generated sources in Rust.** The Rust kinds read crate sources while the
+  graph loads, so `srcs = ["./gen"]` on a Rust target fails validation with
+  `unsupported_source_target`. Generate Rust code with a `rust_build_script`
+  instead.
+- **`genrule` differences.** `tools` are built for the target configuration,
+  not a separate host configuration; there is no `cmd_bash`, `cmd_ps`,
+  `executable`, `stamp`, or Make variables beyond the ones listed above; and
+  `glob()` does not match generated files by pattern, which Bazel's `glob()`
+  does not either. `test_suite` lists its tests explicitly and does not
+  select tests by `tags`.
 - **Editing generated targets.** `struo edit apply` and the MCP edit tool
   rewrite targets declared directly in a `struo.star`, but not targets a
   macro declares; change the macro call instead.

@@ -385,6 +385,15 @@ pub struct DepSchema {
     /// receives neither their providers nor their outputs.
     #[serde(default = "default_true", skip_serializing_if = "is_true")]
     pub waits: bool,
+    /// Whether the role is written as the attribute of the same name. Each
+    /// entry of that attribute names a target and becomes a dependency in
+    /// this role; the attribute keeps its value.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub attribute: bool,
+    /// Whether the target stands for the targets in this role: selecting it
+    /// on the command line selects them, and depending on it depends on them.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub forwards: bool,
 }
 
 fn default_true() -> bool {
@@ -725,6 +734,13 @@ pub(crate) fn graph_target_from_schema(
             }
         }
     }
+    diagnostics.extend(unsupported_source_target(
+        &target_id,
+        &target.kind,
+        &target.dependency_edges,
+        schema,
+        schemas,
+    ));
     let tools = graph_tools_from_parts(&target.kind, &attrs, schema);
     GraphTarget {
         deferred: None,
@@ -799,6 +815,13 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
             }
         }
     }
+    diagnostics.extend(unsupported_source_target(
+        &target_id,
+        &kind,
+        &dependency_edges,
+        schema,
+        schemas,
+    ));
     let tools = graph_tools_from_parts(&kind, &attrs, schema);
     GraphTarget {
         deferred: None,
@@ -821,6 +844,66 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
         tools,
         diagnostics,
     }
+}
+
+/// A target that names targets in `srcs` when its kind declares no `srcs`
+/// dependency role, so it cannot receive the files they generate.
+fn unsupported_source_target(
+    target_id: &str,
+    kind: &str,
+    dependency_edges: &BTreeMap<String, Vec<String>>,
+    schema: Option<&TargetKindSchema>,
+    schemas: &[TargetKindSchema],
+) -> Option<Diagnostic> {
+    let schema = schema?;
+    let referenced = dependency_edges.get(crate::SOURCES_ROLE)?;
+    if referenced.is_empty()
+        || schema
+            .deps
+            .iter()
+            .any(|role| role.name == crate::SOURCES_ROLE)
+    {
+        return None;
+    }
+    let listed = referenced
+        .iter()
+        .map(|id| format!("`{id}`"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    // Graph loading for one command may hold only the kinds it needs, so the
+    // built-in kinds are listed too.
+    let built_in = built_in_target_kind_schemas();
+    let mut kinds = schemas
+        .iter()
+        .chain(&built_in)
+        .filter(|schema| {
+            schema
+                .deps
+                .iter()
+                .any(|role| role.name == crate::SOURCES_ROLE)
+        })
+        .map(|schema| format!("`{}`", schema.kind))
+        .collect::<Vec<_>>();
+    kinds.sort();
+    kinds.dedup();
+    let mut diagnostic = Diagnostic::new(
+        "unsupported_source_target",
+        format!(
+            "target `{target_id}` names {listed} in `srcs`, but target kind `{kind}` does not accept targets in `srcs`, so it cannot receive the files they generate"
+        ),
+    )
+    .with_target(target_id)
+    .with_attribute(crate::SOURCES_ROLE)
+    .with_repair(format!(
+        "Remove {listed} from `srcs` and list source files instead"
+    ));
+    if !kinds.is_empty() {
+        diagnostic = diagnostic.with_repair(format!(
+            "Target kinds that accept targets in `srcs`: {}",
+            kinds.join(", ")
+        ));
+    }
+    Some(diagnostic)
 }
 
 fn graph_tools_from_parts(

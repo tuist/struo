@@ -366,6 +366,8 @@ pub(super) fn dep_schema_from_value(
         waits: DictRef::from_value(value)
             .and_then(|dict| dict.get_str("waits"))
             .map_or(Ok(true), |_| field_bool(value, path, "waits"))?,
+        attribute: optional_field_bool(value, path, "attribute")?,
+        forwards: optional_field_bool(value, path, "forwards")?,
     };
     if schema
         .max_count
@@ -503,6 +505,16 @@ pub(super) fn optional_non_empty_field_string(
         return Err(format!("{path}.{field} should be non-empty when set"));
     }
     Ok(value)
+}
+
+fn optional_field_bool(
+    value: Value<'_>,
+    path: &str,
+    field: &str,
+) -> std::result::Result<bool, String> {
+    DictRef::from_value(value)
+        .and_then(|dict| dict.get_str(field))
+        .map_or(Ok(false), |_| field_bool(value, path, field))
 }
 
 pub(super) fn field_bool(

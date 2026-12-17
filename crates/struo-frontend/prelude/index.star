@@ -5,6 +5,7 @@ PRELUDE_SOURCES = [
     "archive.star",
     "artifact.star",
     "lint.star",
+    "general.star",
     "apple_incremental.star",
     "apple_modules.star",
     "apple_execution.star",
@@ -307,6 +308,7 @@ PRELUDE_TARGET_KINDS = {
         "xcode_workspace",
     ],
     "c.star": ["c_library"],
+    "general.star": ["genrule", "filegroup", "alias", "test_suite"],
     "cmake.star": [
         "cmake_project",
         "cmake_test",

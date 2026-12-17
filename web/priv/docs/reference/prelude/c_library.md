@@ -54,6 +54,11 @@ and the action cache should distinguish different archiver builds.
 | Edge | Accepts | Description |
 | --- | --- | --- |
 | `deps` | `c_provider` | C provider dependencies whose headers and link inputs are propagated |
+| `srcs` | `files` | Targets named in `srcs`, such as a `genrule`, whose files are compiled as sources or read as private headers |
+
+Headers that `srcs` names, directly or through a target, are private: this
+target's compile actions read them and search their directories, and
+dependents do not see them.
 
 ## Providers
 

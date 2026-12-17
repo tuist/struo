@@ -1,0 +1,12 @@
+[[target]]
+name = "stamp"
+kind = "genrule"
+
+[target.attrs]
+outs = ["stamp.txt"]
+cmd = "echo generated > $@"
+
+[[target]]
+name = "data"
+kind = "filegroup"
+srcs = ["data/*.txt", "./stamp"]
