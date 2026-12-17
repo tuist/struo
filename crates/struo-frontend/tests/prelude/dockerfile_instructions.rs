@@ -62,6 +62,8 @@ def host_which(name):
     return "/tools/python3"
 def host_env(name):
     return ""
+def host_cached_command(argv, inputs, env = None, cwd = None, check = True, identity = None, files = None, merge_stderr = False):
+    return host_command(argv, merge_stderr = merge_stderr, check = check)
 def host_command(argv, merge_stderr = False, check = True):
     if argv[1:3] == ["buildx", "version"]:
         return "buildx 1.0"
@@ -116,6 +118,8 @@ def host_which_optional(name):
     return "/tools/" + name
 def host_which(name):
     return "/tools/" + name
+def host_cached_command(argv, inputs, env = None, cwd = None, check = True, identity = None, files = None, merge_stderr = False):
+    return host_command(argv, merge_stderr = merge_stderr, check = check)
 def host_command(argv, merge_stderr = False, check = True):
     if {capability:?} == "metadata":
         fail("metadata must not execute native commands")
@@ -664,6 +668,8 @@ def _dockerfile_toolchain(ctx, auto_builder = False):
     return ("/tools/docker", "docker-test", "remote", "remote-builder")
 def host_which(name):
     return "/tools/" + name
+def host_cached_command(argv, inputs, env = None, cwd = None, check = True, identity = None, files = None, merge_stderr = False):
+    return host_command(argv, merge_stderr = merge_stderr, check = check)
 def host_command(argv, merge_stderr = False, check = True):
     return ""
 ctx = {{
@@ -789,6 +795,8 @@ def _dockerfile_toolchain(ctx, auto_builder = False):
     return ("/tools/docker", "docker-test", "remote", "remote-builder")
 def host_which(name):
     return "/tools/" + name
+def host_cached_command(argv, inputs, env = None, cwd = None, check = True, identity = None, files = None, merge_stderr = False):
+    return host_command(argv, merge_stderr = merge_stderr, check = check)
 def host_command(argv, merge_stderr = False, check = True):
     return ""
 ctx = {{
@@ -853,6 +861,8 @@ fn dockerfile_auto_mode_selects_whole_file_execution_for_bases_with_onbuild_trig
             r#"{}
 def _dockerfile_toolchain(ctx, auto_builder = False):
     return ("/tools/docker", "docker-test", "remote", "remote-builder")
+def host_cached_command(argv, inputs, env = None, cwd = None, check = True, identity = None, files = None, merge_stderr = False):
+    return host_command(argv, merge_stderr = merge_stderr, check = check)
 def host_command(argv, merge_stderr = False, check = True):
     if argv[1:2] == ["manifest"]:
         return '{{"mediaType":"application/vnd.oci.image.manifest.v1+json"}}'
@@ -937,6 +947,8 @@ def _dockerfile_toolchain(ctx, auto_builder = False):
     return ("/tools/docker", "docker-test", "remote", "remote-builder")
 def _resolve_host_executable(name):
     return "/tools/" + name
+def host_cached_command(argv, inputs, env = None, cwd = None, check = True, identity = None, files = None, merge_stderr = False):
+    return host_command(argv, merge_stderr = merge_stderr, check = check)
 def host_command(argv, merge_stderr = False, check = True):
     if argv[1:3] == ["image", "inspect"]:
         return "[]"
@@ -1035,6 +1047,8 @@ def _dockerfile_toolchain(ctx, auto_builder = False):
     return ("/tools/docker", "docker-test", "remote", "remote-builder")
 def _resolve_host_executable(name):
     return "/tools/" + name
+def host_cached_command(argv, inputs, env = None, cwd = None, check = True, identity = None, files = None, merge_stderr = False):
+    return host_command(argv, merge_stderr = merge_stderr, check = check)
 def host_command(argv, merge_stderr = False, check = True):
     if argv[1:2] == ["manifest"]:
         return '{{"mediaType":"application/vnd.oci.image.manifest.v1+json"}}'
@@ -1116,6 +1130,8 @@ fn dockerfile_named_image_dependencies_that_declare_onbuild_select_whole_file_ex
         r#"{}
 def _dockerfile_toolchain(ctx, auto_builder = False):
     return ("/tools/docker", "docker-test", "remote", "remote-builder")
+def host_cached_command(argv, inputs, env = None, cwd = None, check = True, identity = None, files = None, merge_stderr = False):
+    return host_command(argv, merge_stderr = merge_stderr, check = check)
 def host_command(argv, merge_stderr = False, check = True):
     return ""
 ctx = {{
@@ -1158,6 +1174,8 @@ fn dockerfile_named_images_select_the_layout_entry_by_their_first_tag() {
         r#"{}
 def _dockerfile_toolchain(ctx, auto_builder = False):
     return ("/tools/docker", "docker-test", "remote", "remote-builder")
+def host_cached_command(argv, inputs, env = None, cwd = None, check = True, identity = None, files = None, merge_stderr = False):
+    return host_command(argv, merge_stderr = merge_stderr, check = check)
 def host_command(argv, merge_stderr = False, check = True):
     return ""
 ctx = {{
@@ -1202,6 +1220,8 @@ fn dockerfile_instruction_steps_select_the_tagged_entry_of_a_named_image_base() 
         r#"{}
 def _dockerfile_toolchain(ctx, auto_builder = False):
     return ("/tools/docker", "docker-test", "remote", "remote-builder")
+def host_cached_command(argv, inputs, env = None, cwd = None, check = True, identity = None, files = None, merge_stderr = False):
+    return host_command(argv, merge_stderr = merge_stderr, check = check)
 def host_command(argv, merge_stderr = False, check = True):
     return ""
 ctx = {{
@@ -1333,4 +1353,63 @@ fn dockerfile_auto_exports_trailing_labels_without_rebuilding_the_copy() {
         .any(|path| path.ends_with("instructions/2/image")));
     assert!(written(&before, "export/Dockerfile").contains("LABEL example=one"));
     assert!(written(&after, "export/Dockerfile").contains("LABEL example=two"));
+}
+
+#[cfg(unix)]
+#[test]
+fn dockerfile_pinned_base_lookups_are_reused_across_analyses_but_failures_are_not() {
+    let workspace = TempDir::new().unwrap();
+    let root = workspace.path();
+    std::fs::write(
+        root.join("Dockerfile"),
+        format!("FROM parent@sha256:{}\nRUN true\n", "a".repeat(64)),
+    )
+    .unwrap();
+    let crane = root.join("crane");
+    write_executable(
+        &crane,
+        r#"#!/bin/sh
+cd "$(dirname "$0")"
+echo "$1" >> calls
+[ -e fail ] && exit 1
+case "$1" in
+  manifest) printf '{"mediaType":"application/vnd.oci.image.manifest.v1+json"}' ;;
+  config) printf '{"os":"linux","architecture":"amd64","config":{}}' ;;
+esac
+"#,
+    );
+    let source = format!(
+        r#"{}
+def _dockerfile_toolchain(ctx, auto_builder = False):
+    return ("/tools/docker", "docker-test", "remote", "remote-builder")
+def _resolve_host_executable(name):
+    return {crane:?} if name == "crane" else "/tools/" + name
+ctx = {{"label": {{"package": "", "name": "image", "id": "image"}},
+    "attr": {{"execution_mode": "instructions", "platform": "linux/amd64"}},
+    "srcs": [], "build_dir": ".struo/out/image", "scratch_dir": ".struo/tmp/image", "capability": "build"}}
+result = repr(_dockerfile_image_impl(ctx))
+"#,
+        dockerfile_prelude_source(),
+        crane = crane.to_str().unwrap(),
+    );
+    let analyse = || {
+        let store =
+            AnalysisStore::new(root.to_path_buf(), String::new(), ".struo/out/image".into());
+        with_active_store(store, || eval_prelude_source_to_repr(source.clone())).1
+    };
+    let calls = || std::fs::read_to_string(root.join("calls")).unwrap_or_default();
+
+    std::fs::write(root.join("fail"), "").unwrap();
+    let error = analyse().unwrap_err();
+    assert!(error.contains("dockerfile_base_config_unknown"), "{error}");
+    assert_eq!(calls(), "manifest\n");
+
+    // The registry is back: the failed answer was not remembered.
+    std::fs::remove_file(root.join("fail")).unwrap();
+    analyse().unwrap();
+    assert_eq!(calls(), "manifest\nmanifest\nconfig\n");
+
+    // A digest-pinned base cannot change, so a later analysis asks nothing.
+    analyse().unwrap();
+    assert_eq!(calls(), "manifest\nmanifest\nconfig\n");
 }

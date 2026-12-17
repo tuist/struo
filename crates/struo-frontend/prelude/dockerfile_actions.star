@@ -62,10 +62,12 @@ def _dockerfile_declares_onbuild(ctx, entry):
     crane = _resolve_host_executable("crane")
     if not crane:
         return None
-    manifest = json_decode(host_command([crane, "manifest", base], check = False), capture_errors = True)["value"]
+    # The base is pinned by digest, so its manifest and the configuration it
+    # selects never change; failed lookups are not remembered.
+    manifest = json_decode(host_cached_command([crane, "manifest", base], inputs = [], check = False), capture_errors = True)["value"]
     if type(manifest) != "dict" or manifest.get("mediaType") not in ["application/vnd.oci.image.manifest.v1+json", "application/vnd.docker.distribution.manifest.v2+json"]:
         return None
-    source = host_command([crane, "config", "--platform", platform, base], check = False)
+    source = host_cached_command([crane, "config", "--platform", platform, base], inputs = [], check = False)
     image = json_decode(source, capture_errors = True)["value"]
     if type(image) != "dict" or image.get("os") != expected["os"] or image.get("architecture") != expected["architecture"]:
         return None
