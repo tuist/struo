@@ -12,7 +12,10 @@ makes them available without a `[modules]` table.
 Agents can start a Starlark workspace from any built-in starter:
 `struo edit materialize-example` and `struo query example` take `--starlark`,
 and the matching MCP tools take `starlark: true`, to write the starter's
-manifests as `struo.star`.
+manifests as `struo.star`. `struo edit apply`, `struo edit toolchain`,
+`struo edit triggers`, `struo connect`, and the MCP edit tools now edit
+`struo.star` too, rewriting only the arguments that change. `glob()` accepts
+`exclude`.
 
 Rust binaries and tests that Struo builds from unchanged Bazel files now link
 the C libraries their Rust dependencies use.

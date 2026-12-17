@@ -168,9 +168,9 @@ Rust command-line tool with Struo”:
 Use `struo_validate_target` before creating a proposed target table from
 scratch. After `struo_apply_edit`, always use `struo_validate_workspace` because
 table validation cannot detect missing dependencies, incompatible providers,
-unmatched source patterns, or dependency cycles. `struo_apply_edit` writes only
-`struo.toml`; for a package declared in `struo.star`, edit the Starlark file
-directly and then call `struo_validate_workspace`.
+unmatched source patterns, or dependency cycles. `struo_apply_edit` edits
+`struo.toml` and `struo.star` alike. In `struo.star` it refuses targets that a
+macro or loop declares with `declared_indirectly`; edit those calls directly.
 
 ## Adopt existing test runners
 

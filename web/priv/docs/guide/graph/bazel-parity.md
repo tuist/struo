@@ -92,11 +92,9 @@ These show up when a Bazel build moves to `struo.star`:
 - **C headers.** `c_library` has no private headers, and dependents cannot
   include a header by its workspace path the way Bazel allows.
 - **`genrule`** has no built-in kind.
-- **`glob(exclude = ...)`** is rejected.
-- **Editing.** `struo edit apply` and the MCP edit tools write `struo.toml`
-  only and refuse a `struo.star` package. Agents change Starlark files
-  directly and validate the workspace; starters are available as
-  `struo.star`.
+- **Editing generated targets.** `struo edit apply` and the MCP edit tool
+  rewrite targets declared directly in a `struo.star`, but not targets a
+  macro declares; change the macro call instead.
 
 The Bazel-files route selects a `.bazelrc` configuration on the workspace
 seed instead of per invocation, and its parity with the steps above was

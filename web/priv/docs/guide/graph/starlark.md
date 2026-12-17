@@ -59,7 +59,10 @@ rust_library(
 A dependency is a [target id](/reference/manifest#target-identifiers):
 `native/answer/answer` from the workspace root, or `./answer` and
 `../answer/answer` relative to the package. `glob()` takes the same patterns
-as `srcs` already accepts, so `srcs = ["src/**/*.rs"]` is equivalent.
+as `srcs` already accepts, so `srcs = ["src/**/*.rs"]` is equivalent. To leave
+files out, pass `exclude`, as in
+`glob(["src/**/*.rs"], exclude = ["src/**/*_test.rs"])`. Struo notices when a
+file starts or stops matching.
 
 `visibility` limits which packages may depend on a target, for example
 `visibility = ["subtree:apps"]`. See
@@ -222,7 +225,11 @@ Agents author and maintain a Starlark graph through the
    `starlark: true` (`struo edit materialize-example <kind> <slug> --starlark`).
    To read a starter before adapting it, call `struo_query_example` with
    `starlark: true` (`struo query example <kind> <slug> --starlark`).
-3. Edit `struo.star` and the `.star` files it loads directly. Check a new
+3. Add, change, or remove targets with `struo_apply_edit` (`struo edit apply`).
+   In a `struo.star` it rewrites only the arguments that change, so `glob()`,
+   `select()`, and comments elsewhere stay as written. Targets that a macro or
+   loop declares are refused with `declared_indirectly`; change those calls,
+   and the macros in `.star` files, by editing the files directly. Check a new
    target kind with `struo_validate_module` (`struo query validate-module <path>`).
 4. Check the whole graph with `struo_validate_workspace`
    (`struo query validate-workspace`) and repair each diagnostic.
@@ -230,14 +237,15 @@ Agents author and maintain a Starlark graph through the
    then build, run, or test.
 
 Every built-in starter can be written as `struo.star`, and it declares the
-same targets as its `struo.toml` form. `struo_apply_edit` writes only
-`struo.toml`, so it refuses a package declared in `struo.star`.
+same targets as its `struo.toml` form. A new package in a workspace whose root
+uses `struo.star` gets a `struo.star` too. `struo edit toolchain`,
+`struo edit triggers`, and `struo connect` edit the root `struo.star` the same
+way.
 
 ## Limits
 
-- `struo edit apply`, `struo edit toolchain`, `struo connect`, and the MCP edit
-  tools write `struo.toml`, so they refuse a package declared in `struo.star`.
-- `glob()` has no `exclude`, because source patterns have no exclusion form.
+- Structural edits change only calls written directly in a `struo.star`. A
+  target that a macro, a loop, or `**kwargs` declares is edited by hand.
 - Attributes named `name`, `srcs`, `deps`, `dependencies`, or `visibility`
   mean the target fields of those names. A target kind attribute with one of
   those names goes in `attrs = {...}` instead.
