@@ -310,7 +310,7 @@ def _test_suite_impl(ctx):
     return {"label_id": ctx["label"]["id"], "target_kind": "test_suite"}
 
 test_suite = target_kind(
-    docs = "Names a set of tests. `struo test` on the suite runs every test in `tests`, including the tests of suites it lists. Without `tests`, the suite holds every test of its package whose `labels` do not include `manual`. `tags` keeps only the tests whose `labels` match it.",
+    docs = "Names a set of tests. `struo test` on the suite runs every test in `tests`, including the tests of suites it lists. Without `tests`, the suite holds every test of its package whose `labels` do not include `manual`. `tags` matches labels and the test's size when its kind declares one.",
     attrs = [
         attr("tests", "list<string>", default = "[]", docs = "Test targets or other suites, such as `./unit_test`. Empty takes every test of the package not labeled `manual`.", configurable = False),
         attr("tags", "list<string>", default = "[]", docs = "Label filters for the tests the suite holds directly, such as `[\"small\", \"-flaky\"]`: a test needs every plain or `+` label and none of the `-` ones. Tests inside listed suites are not filtered again.", configurable = False),

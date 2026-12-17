@@ -18,7 +18,7 @@ Run it from this directory, or put this directory on `PYTHONPATH`. It refuses to
 | `cc_library` | `c_library` |
 | `genrule` | Keeps `cmd`, `cmd_bash` and `executable = True`. Rewrites labels in both commands. An executable must have one output |
 | `filegroup`, `alias` | Built-in kinds of the same names |
-| `test_suite` | Keeps `tags` and explicit test references. Empty or omitted `tests` selects package tests except those labeled `manual`. When suites filter by size, test labels include the size, defaulting to `medium` |
+| `test_suite` | Keeps `tags` and explicit test references. Empty or omitted `tests` selects package tests except those labeled `manual`. Filters match test labels and size |
 | `srcs = [":gen"]`, `srcs = ["//pkg:gen.h"]` on Rust targets, `cc_library`, `genrule`, `filegroup` | `srcs = ["./gen"]`, `srcs = ["pkg/gen"]`: the target, or the genrule that writes the named file |
 | `//pkg:name`, `:name` | `pkg/name`, `./name` |
 | `visibility`, `package(default_visibility)`, `package_group` | `visibility`, with each group expanded into `package:` and `subtree:` entries; Bazel's private default is written out, because Struo targets are public by default |
@@ -35,7 +35,7 @@ Run it from this directory, or put this directory on `PYTHONPATH`. It refuses to
 | `MODULE.bazel` at the root | A root `struo.star` that marks the workspace and excludes `MODULE.bazel` |
 | `rust_test(crate = ":lib")` | The same `crate`, with only the test's own `srcs` and `deps`; a test of a `rust_binary`, or one that sets `crate_root`, compiles the crate's sources and deps itself |
 | `cc_library` private headers in `srcs`, `textual_hdrs`, `include_prefix`, `strip_include_prefix` | The same attributes; headers in `srcs` stay private |
-| `size`, `timeout`, test `tags` | `timeout_ms`, `labels` |
+| `size`, `timeout`, test `tags` | `size`, `timeout_ms`, `labels`. Without an explicit timeout, the converter uses Bazel's timeout for the size |
 | `rust.toolchain(edition = ...)` in `MODULE.bazel` | Each Rust target's `edition` |
 
 Read **Not migrated** first. Examples include macros loaded from `.bzl` files, external repositories, `crate_universe`, platform parents outside the workspace, and unsupported `select()` expressions. **Behaves differently** covers differences such as building tools in the target configuration. **Dropped** lists settings the converter removed, including `stamp`.

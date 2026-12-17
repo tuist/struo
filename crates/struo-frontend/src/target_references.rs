@@ -311,8 +311,25 @@ fn select_entries(
     let mut kept = Vec::with_capacity(entries.len());
     for id in entries {
         let keep = lookup(&id)?.is_none_or(|listed| {
-            forwarding_role(schemas, &listed.kind).is_some()
-                || labels_match(&labels(&listed), &filters)
+            if forwarding_role(schemas, &listed.kind).is_some() {
+                return true;
+            }
+            let mut tags = labels(&listed);
+            let size = schemas.get(listed.kind.as_str()).and_then(|schema| {
+                let attr = schema
+                    .attrs
+                    .iter()
+                    .find(|attr| attr.name == "size" && attr.ty == "string")?;
+                listed
+                    .typed_attrs
+                    .get("size")
+                    .and_then(AttrValue::as_str)
+                    .or(attr.default.as_deref())
+            });
+            if let Some(size) = size {
+                tags.push(size.to_owned());
+            }
+            labels_match(&tags, &filters)
         });
         if keep {
             kept.push(id);
@@ -777,11 +794,12 @@ cmd = "echo > $@"
             )
         };
         let manifest = [
-            test("small", r#"["small"]"#),
+            test("small", "[]\nsize = \"small\""),
             test("flaky", r#"["small", "flaky"]"#),
             test("large", r#"["large"]"#),
             test("manual", r#"["manual", "small"]"#),
             suite("all", ""),
+            suite("default_size", r#"tags = ["medium"]"#),
             suite("stable", r#"tags = ["small", "-flaky"]"#),
             suite(
                 "listed",
@@ -802,13 +820,14 @@ cmd = "echo > $@"
         // An empty `tests` takes every test of the package except `manual`.
         assert_eq!(tests("app/all"), ["app/small", "app/flaky", "app/large"]);
         assert_eq!(tests("app/stable"), ["app/small"]);
+        assert_eq!(tests("app/default_size"), ["app/flaky", "app/large"]);
         // The filter skips `large` but keeps the explicitly listed `manual`
         // test, and leaves the tests of the nested suite unfiltered.
         assert_eq!(
             tests("app/listed"),
             ["app/manual", "app/small", "app/flaky", "app/large"]
         );
-        for suite in ["app/all", "app/stable", "app/listed"] {
+        for suite in ["app/all", "app/stable", "app/listed", "app/default_size"] {
             assert_eq!(
                 forwarded_selection(tmp.path(), suite).unwrap(),
                 tests(suite),

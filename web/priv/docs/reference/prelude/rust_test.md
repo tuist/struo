@@ -156,6 +156,7 @@ isolated coverage.
 | `doctest` | bool | no | `false` | Run the documentation examples of the library at `crate_root` with `rustdoc --test` instead of compiling a test binary |
 | `report_time` | bool | no | `true` | Whether to record per-test durations through the test harness timing report. See [Test results](#test-results) |
 | `labels` | list&lt;string&gt; | no | `[]` | Labels exposed through `struo_test_info` for test discovery |
+| `size` | string | no | `medium` | `small`, `medium`, `large` or `enormous`. Counts as a tag for `test_suite` filters. Set `timeout_ms` separately |
 | `timeout_ms` | int | no |  | Optional test timeout in milliseconds |
 | `cacheable` | bool | no | `true` | Whether successful test results may be restored from the action cache. Disable it for tests whose outcome depends on host tools or configuration that are not declared inputs, such as tests that inherit `PATH` or `HOME` through `env_inherit`. Compilation stays cacheable |
 

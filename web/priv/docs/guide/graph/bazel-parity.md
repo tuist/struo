@@ -148,7 +148,7 @@ aspects and configuration transitions.
 | Condition sets | `config_setting(flag_values, constraint_values, values)` | `config_setting(name, match_all = [...])` over tokens; a match wins over the tokens it combines. Same result | Same result |
 | `genrule` | Built in | Same result for `cmd_bash`, `executable`, `$(location)` on a tool, `$@`, `$<`, `$(SRCS)` and `$$`. Struo also supports `$(locations)`, `$(execpath)`, `$(OUTS)`, `$(RULEDIR)` and `$(@D)`, checked in Struo only | Same result for the compared cases |
 | Target outputs as sources | `srcs = [":gen"]` | `srcs = ["./gen"]` on `c_library`, `genrule`, `filegroup`, the Rust kinds and kinds with a `srcs` role, in `srcs` order. A Rust crate compiles its sources copied to their source tree paths, so `crate_root` can name a generated file and a checked-in root can declare a generated module. Same result | Same result |
-| `filegroup`, `alias`, `test_suite` | Built in | Built-in kinds of the same names. A `test_suite` without `tests` takes the package's tests except `manual` ones, and `tags` filters them by their `labels`. Same result | Same result, with a test's `size` counted as a tag |
+| `filegroup`, `alias`, `test_suite` | Built in | Built-in kinds of the same names. A `test_suite` without `tests` takes the package's tests except `manual` ones. `tags` matches labels and `rust_test` size. Same result | Same result, with a test's `size` counted as a tag |
 | User-defined build settings | Skylib `bool_flag`, `string_flag`, `int_flag`, `--//pkg:flag=value` | The same functions in the root `struo.star`, set with `--config <flag>=<value>` and checked against type and `values`; each adds the token `<flag>=<value>`. Same result for `string_flag` and `bool_flag` | Same result, with the flags set on the workspace seed |
 | Aspects, transitions | Built in | No equivalent | Supported by the engine, not compared here |
 | Query | `bazel query`, `cquery` | `struo query`, different syntax | `struo query` on generated `bz_` targets |
@@ -167,8 +167,8 @@ These show up when a Bazel build moves to `struo.star`:
 - **`genrule` differences.** `tools` are built for the target configuration,
   not a separate host configuration. Struo does not support `cmd_ps`,
   `stamp`, or Make variables beyond those listed above.
-- **Test sizes.** A test's `size` is not a label, so a `test_suite` that
-  filters by size needs the size listed in the tests' `labels`.
+- **Test timeouts.** A `rust_test` size affects suite selection only. Set
+  `timeout_ms` separately. The converter writes the timeout for you.
 - **Editing generated targets.** `struo edit apply` and the MCP edit tool
   rewrite targets declared directly in a `struo.star`, but not targets a
   macro declares; change the macro call instead.

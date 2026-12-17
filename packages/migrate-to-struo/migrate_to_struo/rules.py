@@ -18,7 +18,6 @@ RULES_CC = "@rules_cc//"
 # Bazel test sizes and timeouts, in seconds.
 TEST_TIMEOUTS = {"short": 60, "moderate": 300, "long": 900, "eternal": 3600}
 SIZE_TIMEOUTS = {"small": "short", "medium": "moderate", "large": "long", "enormous": "eternal"}
-SIZES = set(SIZE_TIMEOUTS)
 # Tags that change how Bazel schedules a test. Struo keeps them only as labels.
 BEHAVIOR_TAGS = {"manual", "exclusive", "local", "no-sandbox", "no-cache", "no-remote", "requires-network", "external", "flaky"}
 
@@ -116,7 +115,7 @@ class Converter:
         if "tags" in kwargs:
             tags = kwargs.pop("tags")
             if target.kind == "rust_test":
-                target.kwargs["labels"] = tags + [label for label in target.kwargs.get("labels", []) if label not in tags]
+                target.kwargs["labels"] = tags
             else:
                 self.note("dropped", call, f"Tags {tags} were dropped; only test targets keep tags, as labels.")
             behavior = sorted(BEHAVIOR_TAGS.intersection(tags))
@@ -411,10 +410,8 @@ class Converter:
         size = kwargs.pop("size", None) or "medium"
         timeout = kwargs.pop("timeout", None) or SIZE_TIMEOUTS[size]
         target.kwargs["timeout_ms"] = TEST_TIMEOUTS[timeout] * 1000
-        if self.suites_filter_by_size():
-            # Bazel counts a test's size as a tag when a test_suite filters by
-            # tags; Struo suites match labels.
-            target.kwargs["labels"] = [size]
+        if size != "medium":
+            target.kwargs["size"] = size
         if "env" in kwargs:
             target.kwargs["test_env"] = kwargs.pop("env")
         if "args" in kwargs:
@@ -585,13 +582,6 @@ class Converter:
         if tags:
             target.kwargs["tags"] = tags
         return target
-
-    def suites_filter_by_size(self):
-        """Whether a test_suite in the workspace filters its tests by size."""
-        return any(
-            rule == "test_suite" and SIZES.intersection(tag.lstrip("+-") for tag in suite.kwargs.get("tags") or [])
-            for rule, suite in self.targets.values()
-        )
 
 
 # `$(location x)` and the other functions that take a label.

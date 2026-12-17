@@ -254,9 +254,9 @@ class MigrateTest(unittest.TestCase):
         # and filters them by labels, as Bazel does with tags.
         self.assertIn('test_suite(\n    name = "all",\n    visibility', text)
         self.assertIn('test_suite(\n    name = "small",\n    tags = [\n        "small",\n        "-flaky",\n    ],', text)
-        # A suite filters by size, so each test carries its size as a label.
-        self.assertIn('labels = [\n        "fast",\n        "small",\n    ],', text)
-        self.assertIn('labels = ["medium"],', text)
+        self.assertIn('size = "small",', text)
+        self.assertIn('labels = ["fast"],', text)
+        self.assertNotIn('labels = ["medium"],', text)
         self.assertIn('alias(\n    name = "first",\n    actual = "./one",', text)
         self.assertEqual(messages(migration, "unsupported"), [])
 

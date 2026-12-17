@@ -46,7 +46,8 @@ rule. Both forms work in `struo.star` and when Struo reads Bazel files.
 
 A `test_suite` without `tests` runs every test
 of its package that is not labeled `manual`, and its `tags` filter tests by
-their labels, such as `tags = ["unit", "-slow"]`.
+their labels, such as `tags = ["unit", "-slow"]`. A `rust_test` also matches
+its `size`, which defaults to `medium`. Set `timeout_ms` separately.
 
 `rust_test(crate = "./lib")` runs the unit tests inside a Rust library
 without repeating its sources and dependencies, compiling with the output of

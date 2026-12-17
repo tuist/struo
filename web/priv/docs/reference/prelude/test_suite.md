@@ -16,6 +16,10 @@ with tags. The filter applies to the tests the suite holds directly: a suite
 listed in `tests` keeps all of its own tests, and an explicitly listed
 `manual` test stays when it matches.
 
+For `rust_test`, the suite also matches `size`. For example, `tags = ["small",
+"-flaky"]` selects small tests without the `flaky` label. An omitted size
+counts as `medium`. You don't need to repeat it in `labels`.
+
 ## Attributes
 
 | Attribute | Type | Required | Description |
@@ -34,8 +38,7 @@ listed in `tests` keeps all of its own tests, and an explicitly listed
 ## Providers and capabilities
 
 The suite emits no providers and exposes `build` with the `default` output
-group. Bazel also counts a test's `size` as a tag; Struo tests have no size,
-so list it in the tests' `labels` when a suite filters by it.
+group.
 
 ## Example
 

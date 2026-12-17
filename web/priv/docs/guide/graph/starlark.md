@@ -157,7 +157,9 @@ Three more kinds name other targets. `filegroup(name, srcs)` groups files,
 including another target's outputs, so several targets can list them once.
 `alias(name, actual)` is a second name for a target: building, running, or
 testing it, and depending on it, use `actual`. `test_suite(name, tests)` names
-a set of tests, and `struo test` on the suite runs them all.
+a set of tests. Omit `tests` to run the package's tests except those labeled
+`manual`. For example, `test_suite(name = "quick", tags = ["small", "-slow"])`
+selects `rust_test` targets with `size = "small"` and no `slow` label.
 
 `c_library`, `genrule`, `filegroup`, the Rust kinds, and target kinds you write with a
 `srcs` dependency role (see the [Modules reference](/reference/modules/#generated-sources))

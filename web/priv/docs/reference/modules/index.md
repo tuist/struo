@@ -1301,7 +1301,9 @@ when the attribute is empty, with every other target of the same package
 whose kind has that capability, except targets whose `labels` include
 `manual`. Set `label_filter = "<attribute>"` to filter the role by an
 attribute of the same kind that lists labels: a target stays when its
-`labels` hold every plain or `+` entry and none of the `-` entries. Targets
+`labels` hold every plain or `+` entry and none of the `-` entries. If the
+target kind declares a string attribute named `size`, its value or the
+declared default counts as an extra label for this filter. Targets
 whose kind forwards, such as a nested `test_suite`, stay as they are.
 `test_suite` declares both on `tests`, with `test` and `tags`. Graph loading
 applies them before forwarding, so command-line selection and dependents see
