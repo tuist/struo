@@ -42,29 +42,22 @@ pub async fn apply(workspace: &Path, output: Output, file: Option<PathBuf>) -> R
         "apply input is not valid JSON matching `{ \"package\": \"...\", \"operations\": [...] }`",
     )?;
     let package_dir = resolve_package_dir(workspace, &input.package)?;
-    let manifest_path = struo_frontend::editable_manifest_path(&package_dir)?;
-    let existing = match std::fs::read_to_string(&manifest_path) {
-        Ok(src) => src,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(err) => {
-            return Err(anyhow::anyhow!(
-                "reading `{}`: {err}",
-                manifest_path.display()
-            ));
-        }
-    };
+    let manifest = struo_frontend::EditableManifest::open(workspace, &input.package)?;
+    let manifest_path = &manifest.path;
+    let existing = manifest.as_toml()?;
     let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)
         .context("loading target kind schemas")?;
     let result =
         match struo_frontend::apply_operations_with_schemas(&existing, &input.operations, &schemas)
+            .and_then(|updated| manifest.update(&updated))
         {
             Ok(new_src) => {
-                let changed = new_src != existing;
+                let changed = new_src != manifest.source;
                 if changed {
                     std::fs::create_dir_all(&package_dir).with_context(|| {
                         format!("creating package directory `{}`", package_dir.display())
                     })?;
-                    std::fs::write(&manifest_path, &new_src)
+                    std::fs::write(manifest_path, &new_src)
                         .with_context(|| format!("writing `{}`", manifest_path.display()))?;
                 }
                 ApplyResult::Applied {

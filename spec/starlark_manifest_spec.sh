@@ -62,17 +62,23 @@ Describe 'struo.star workspaces'
     The stdout should not include 'crates/greeting/greeting_test (rust_test)'
   End
 
-  It 'refuses an edit that would add struo.toml beside struo.star'
-    mkdir -p "$WORKSPACE/pkg"
-    printf 'c_library(name = "lib", srcs = ["lib.c"])\n' > "$WORKSPACE/pkg/struo.star"
+  It 'edits a struo.star package in place'
+    mkdir -p "$WORKSPACE/pkg/src"
+    : > "$WORKSPACE/pkg/src/a.c"
+    : > "$WORKSPACE/pkg/src/a_test.c"
+    printf 'c_library(\n    name = "lib",\n    srcs = glob(["src/*.c"], exclude = ["src/*_test.c"]),\n)\n' > "$WORKSPACE/pkg/struo.star"
     edit_starlark_package() {
-      printf '{"package":"pkg","operations":[{"op":"delete","target_name":"lib"}]}' |
-        "$STRUO_BIN" -C "$WORKSPACE" edit apply && return 1
-      [ ! -e "$WORKSPACE/pkg/struo.toml" ]
+      printf '{"package":"pkg","operations":[{"op":"update","target_name":"lib","set":{"visibility":["private"]}}]}' |
+        "$STRUO_BIN" -C "$WORKSPACE" edit apply >/dev/null || return 1
+      [ ! -e "$WORKSPACE/pkg/struo.toml" ] || return 1
+      cat "$WORKSPACE/pkg/struo.star"
+      "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace
     }
     When call edit_starlark_package
     The status should be success
-    The stderr should include 'change struo.star directly'
+    The stdout should include 'srcs = glob(["src/*.c"], exclude = ["src/*_test.c"]),'
+    The stdout should include 'visibility = ["private"],'
+    The stdout should include 'workspace valid'
   End
 
   It 'materializes a starter as struo.star through MCP'

@@ -16,9 +16,11 @@ use starlark::syntax::{AstModule, Dialect};
 use crate::error::{Error, Result};
 use crate::{LoadingInputs, STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
 
+mod edit;
 mod environment;
 mod render;
 
+pub use edit::EditableManifest;
 pub use render::convert_example_manifests_to_starlark;
 
 use environment::{declarers, freeze, Record, Recorder, BUILT_INS, GLOBALS};
@@ -40,6 +42,13 @@ pub(crate) fn read_manifest(
 /// [`read_manifest`] for a caller that does not keep loading provenance.
 pub(crate) fn read_manifest_unrecorded(root: &Path, package: &str) -> Result<Option<String>> {
     read_manifest_with(root, package, &mut Reader::Plain)
+}
+
+/// What the package's manifest evaluates to when its `struo.star` holds
+/// `source`, without writing it.
+fn read_manifest_overlay(root: &Path, package: &str, source: &str) -> Result<Option<String>> {
+    let path = root.join(package).join(STARLARK_BUILD_FILE_NAME);
+    read_manifest_with(root, package, &mut Reader::Overlay(&path, source))
 }
 
 fn read_manifest_with(root: &Path, package: &str, reader: &mut Reader) -> Result<Option<String>> {
@@ -64,12 +73,24 @@ fn read_manifest_with(root: &Path, package: &str, reader: &mut Reader) -> Result
         evaluated: BTreeMap::new(),
         stack: Vec::new(),
         recorder: Recorder(RefCell::new(Record {
+            root: root.to_path_buf(),
             package: package.to_owned(),
             ..Record::default()
         })),
     };
     session.evaluate(&display, true)?;
     let record = session.recorder.0.into_inner();
+    if let Reader::Recorded(loading) = &mut *reader {
+        for glob in record.globs {
+            loading.record_resolver_files(
+                root,
+                package,
+                &glob.include,
+                &glob.exclude,
+                glob.matches,
+            )?;
+        }
+    }
     toml::to_string(&record.manifest)
         .map(Some)
         .map_err(|error| Error::Eval {
@@ -119,20 +140,24 @@ pub(crate) fn loaded_rule_modules(
 enum Reader<'a> {
     Recorded(&'a mut LoadingInputs),
     Plain,
+    /// Reads one file from memory instead of from disk.
+    Overlay(&'a Path, &'a str),
 }
 
 impl Reader<'_> {
     fn read(&mut self, path: &Path) -> Result<Option<String>> {
         match self {
             Self::Recorded(loading) => loading.read_configuration(path),
-            Self::Plain => crate::loading::read_bounded(path),
+            Self::Overlay(overlaid, source) if *overlaid == path => Ok(Some((*source).to_owned())),
+            Self::Plain | Self::Overlay(..) => crate::loading::read_bounded(path),
         }
     }
 
     fn exists(&mut self, path: &Path) -> Result<bool> {
         match self {
             Self::Recorded(loading) => loading.path_exists(path),
-            Self::Plain => path.try_exists().map_err(|source| Error::Read {
+            Self::Overlay(overlaid, _) if *overlaid == path => Ok(true),
+            Self::Plain | Self::Overlay(..) => path.try_exists().map_err(|source| Error::Read {
                 path: path.display().to_string(),
                 source,
             }),
@@ -495,6 +520,36 @@ provider = "remote"
     }
 
     #[test]
+    fn glob_exclude_lists_the_remaining_files_and_loading_notices_new_ones() {
+        let temp = tempfile::tempdir().unwrap();
+        write(temp.path(), "struo.star", "");
+        for file in ["src/a.rs", "src/b.rs", "src/b_test.rs", "src/[x].rs"] {
+            write(temp.path(), &format!("pkg/{file}"), "");
+        }
+        write(
+            temp.path(),
+            "pkg/struo.star",
+            "c_library(name = \"lib\", srcs = glob([\"src/*.rs\"], exclude = [\"src/*_test.rs\"]))\n",
+        );
+        let mut loading = LoadingInputs::default();
+        let source = read_manifest(temp.path(), "pkg", &mut loading)
+            .unwrap()
+            .unwrap();
+        let manifest: toml::Table = toml::from_str(&source).unwrap();
+        assert_eq!(
+            manifest["target"][0]["srcs"],
+            toml::Value::Array(vec![
+                "src/[[]x[]].rs".into(),
+                "src/a.rs".into(),
+                "src/b.rs".into(),
+            ])
+        );
+        loading.validate_current().unwrap();
+        write(temp.path(), "pkg/src/c.rs", "");
+        assert!(loading.validate_current().is_err());
+    }
+
+    #[test]
     fn invalid_files_name_the_problem() {
         let temp = tempfile::tempdir().unwrap();
         let cases = [
@@ -510,7 +565,6 @@ provider = "remote"
             ("rust_library(\"positional\")\n", "positional"),
             ("load(\"pkg/loop.star\", \"x\")\n", "load cycle"),
             ("load(\"pkg/top.star\", \"x\")\n", "not at the top level"),
-            ("srcs = glob([\"*.rs\"], exclude = [\"a.rs\"])\n", "exclude"),
         ];
         write(
             temp.path(),

@@ -64,13 +64,14 @@ pub async fn connect(workspace: &Path, xdg: &Xdg, output: Output, args: ConnectA
     let provisioner = provision::resolve(workspace, xdg, &args.provider)?;
     let provider_name = provisioner.provider_name().to_string();
     let server = provisioner.server_url().to_string();
-    let manifest_path = struo_frontend::editable_manifest_path(workspace)?;
-    let existing = read_manifest(&manifest_path)?;
+    let manifest = struo_frontend::EditableManifest::open(workspace, "")?;
+    let manifest_path = manifest.path.clone();
+    let existing = manifest.source.clone();
 
     if args.dry_run {
         let planned = plan_binding(&provisioner, workspace, &args).await?;
         let binding = binding_for(&provisioner, &planned);
-        let updated = plan_write(&manifest_path, &existing, &binding)?;
+        let updated = plan_write(&manifest, &binding)?;
         let full_handle = planned.full_handle();
         let result = ConnectResult::Planned {
             provider: provider_name,
@@ -90,8 +91,8 @@ pub async fn connect(workspace: &Path, xdg: &Xdg, output: Output, args: ConnectA
     if let Some(existing_binding) = existing_workspace_binding(workspace, xdg) {
         if binding_matches(&existing_binding, workspace, &args)? {
             let canonical = binding_for(&provisioner, &existing_binding);
-            let unchanged = plan_write(&manifest_path, &existing, &canonical)
-                .is_ok_and(|updated| updated == existing);
+            let unchanged =
+                plan_write(&manifest, &canonical).is_ok_and(|updated| updated == existing);
             if unchanged {
                 return finish(output, &provisioner, existing_binding, manifest_path, false).await;
             }
@@ -107,7 +108,7 @@ pub async fn connect(workspace: &Path, xdg: &Xdg, output: Output, args: ConnectA
     // Structural manifest failures are cheap to detect and expensive to
     // discover after a remote project exists, so prove the write first.
     let preflight = binding_for(&provisioner, &placeholder_ref(workspace, &args)?);
-    plan_write(&manifest_path, &existing, &preflight)?;
+    plan_write(&manifest, &preflight)?;
 
     let selected = select_project(&provisioner, workspace, &args).await?;
     let binding = binding_for(&provisioner, &selected);
@@ -121,7 +122,7 @@ pub async fn connect(workspace: &Path, xdg: &Xdg, output: Output, args: ConnectA
             manifest_path.display()
         );
     }
-    let updated = plan_write(&manifest_path, &existing, &binding)?;
+    let updated = plan_write(&manifest, &binding)?;
     let changed = updated != existing;
     if changed {
         write_atomic(&manifest_path, &updated).with_context(|| {
@@ -355,12 +356,19 @@ fn default_project_name(workspace: &Path) -> Result<String> {
 }
 
 /// Apply and parse the binding without writing, returning the new body.
-fn plan_write(path: &Path, existing: &str, binding: &InfrastructureBinding) -> Result<String> {
-    let updated = apply_infrastructure_binding(existing, binding)
+/// The root manifest's contents after adding `binding`, in its own format.
+fn plan_write(
+    manifest: &struo_frontend::EditableManifest,
+    binding: &InfrastructureBinding,
+) -> Result<String> {
+    let path = &manifest.path;
+    let updated = apply_infrastructure_binding(&manifest.as_toml()?, binding)
         .map_err(|diagnostics| diagnostics_error(&diagnostics))?;
     struo_frontend::load_infrastructure_toml_str(&path.to_string_lossy(), &updated)
         .with_context(|| format!("validating the updated `{}`", path.display()))?;
-    Ok(updated)
+    manifest
+        .update(&updated)
+        .map_err(|diagnostics| diagnostics_error(&diagnostics))
 }
 
 fn read_manifest(path: &Path) -> Result<String> {

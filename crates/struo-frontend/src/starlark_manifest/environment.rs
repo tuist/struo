@@ -9,6 +9,7 @@ use starlark::eval::Evaluator;
 use starlark::starlark_module;
 use starlark::syntax::{AstModule, Dialect};
 use starlark::values::dict::DictRef;
+use starlark::values::list_or_tuple::UnpackListOrTuple;
 use starlark::values::none::NoneType;
 use starlark::values::Value;
 
@@ -36,10 +37,10 @@ def select(branches):
         fail("select() takes a dict from configuration token to value")
     return {"select": branches}
 
-def glob(include, exclude = None, allow_empty = None):
-    if exclude:
-        fail("glob(exclude = ...) is not supported: srcs take glob patterns, and Struo has no exclusion form")
-    return list(include)
+def glob(include, exclude = [], allow_empty = None):
+    if not exclude:
+        return list(include)
+    return _struo_glob(list(include), list(exclude))
 
 def package_name():
     return _struo_package()
@@ -51,10 +52,21 @@ def trigger(**fields):
 /// What evaluating one `struo.star` declared.
 #[derive(Default)]
 pub(super) struct Record {
+    pub(super) root: std::path::PathBuf,
     pub(super) package: String,
+    /// Each `glob(exclude = ...)` expansion, so loading notices files that
+    /// start or stop matching.
+    pub(super) globs: Vec<Glob>,
     /// Nonzero while a loaded file's top level runs.
     pub(super) loading: usize,
     pub(super) manifest: toml::Table,
+}
+
+pub(super) struct Glob {
+    pub(super) include: Vec<String>,
+    pub(super) exclude: Vec<String>,
+    /// Workspace-relative matches, sorted.
+    pub(super) matches: Vec<String>,
 }
 
 pub(super) use recorder_type::Recorder;
@@ -153,6 +165,41 @@ fn manifest_globals(builder: &mut GlobalsBuilder) {
             .context("`trigger` is reserved for trigger(...)")?
             .push(fields);
         Ok(NoneType)
+    }
+
+    /// The files in the package that match `include` and no `exclude`
+    /// pattern, as patterns that each match one file.
+    fn _struo_glob<'v>(
+        include: UnpackListOrTuple<String>,
+        exclude: UnpackListOrTuple<String>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<Vec<String>> {
+        let (include, exclude) = (include.items, exclude.items);
+        let recorder = recorder(eval)?;
+        let mut record = recorder.0.borrow_mut();
+        let mut matches = crate::analysis::expand_globs_with_excludes(
+            &record.root,
+            &record.package,
+            &include,
+            &exclude,
+        )?;
+        matches.sort();
+        matches.dedup();
+        let prefix = if record.package.is_empty() {
+            String::new()
+        } else {
+            format!("{}/", record.package)
+        };
+        let files = matches
+            .iter()
+            .map(|path| glob::Pattern::escape(path.strip_prefix(prefix.as_str()).unwrap_or(path)))
+            .collect();
+        record.globs.push(Glob {
+            include,
+            exclude,
+            matches,
+        });
+        Ok(files)
     }
 
     fn _struo_package<'v>(eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<String> {

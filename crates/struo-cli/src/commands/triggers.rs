@@ -70,14 +70,17 @@ pub(crate) fn edit(workspace: &Path, value: Value) -> Result<Value> {
     let _guard = lock
         .try_write()
         .context("another trigger operation owns this workspace")?;
-    let source = storage::manifest(workspace)?;
-    let path = workspace.join("struo.toml");
-    match struo_frontend::apply_trigger_operations(&source, &input.operations) {
+    let manifest = struo_frontend::EditableManifest::open(workspace, "")?;
+    let path = &manifest.path;
+    match struo_frontend::apply_trigger_operations(&manifest.as_toml()?, &input.operations)
+        .and_then(|updated| manifest.update(&updated))
+    {
         Ok(updated) => {
-            if updated != source {
-                storage::atomic_write(&path, updated.as_bytes())?;
+            let changed = updated != manifest.source;
+            if changed {
+                storage::atomic_write(path, updated.as_bytes())?;
             }
-            Ok(json!({"applied": true, "changed": updated != source, "path": path}))
+            Ok(json!({"applied": true, "changed": changed, "path": path}))
         }
         Err(diagnostics) => Ok(json!({"applied": false, "diagnostics": diagnostics})),
     }

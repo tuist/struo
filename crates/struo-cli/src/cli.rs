@@ -803,7 +803,7 @@ pub enum Cmd {
     /// Mutate workspace manifests.
     ///
     /// `edit apply` runs a batch of `create` / `update` / `delete`
-    /// operations against a single `struo.toml` atomically. The CLI
+    /// operations against a single `struo.toml` or `struo.star` atomically. The CLI
     /// reads its input JSON from `--file` or stdin and emits
     /// structured diagnostics for failed edits. `edit
     /// materialize-example` copies a target kind starter without

@@ -187,18 +187,17 @@ pub(crate) fn status_value(workspace: &Path, instance: Option<&str>) -> Result<V
 
 /// `struo edit toolchain`: add, change or remove one `[toolchains.<name>]`.
 pub(crate) fn edit_value(workspace: &Path, edit: &ToolchainEdit) -> Result<Value> {
-    let path = struo_frontend::editable_manifest_path(workspace)?;
-    let existing = match std::fs::read_to_string(&path) {
-        Ok(source) => source,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error).with_context(|| format!("reading `{}`", path.display())),
-    };
+    let manifest = struo_frontend::EditableManifest::open(workspace, "")?;
+    let path = &manifest.path;
+    let existing = &manifest.source;
     Ok(
-        match struo_frontend::apply_toolchain_edit(&existing, edit) {
+        match struo_frontend::apply_toolchain_edit(&manifest.as_toml()?, edit)
+            .and_then(|updated| manifest.update(&updated))
+        {
             Ok(updated) => {
-                let changed = updated != existing;
+                let changed = &updated != existing;
                 if changed {
-                    commit::write_atomically(&path, updated.as_bytes())?;
+                    commit::write_atomically(path, updated.as_bytes())?;
                 }
                 json!({"ok": true, "applied": true, "changed": changed, "path": path})
             }

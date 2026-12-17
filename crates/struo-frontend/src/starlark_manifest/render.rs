@@ -147,31 +147,35 @@ fn render(
 /// A target's keyword arguments: its fields first, then each attribute,
 /// with attributes that cannot be keywords collected into `attrs`.
 fn target_arguments(target: &toml::Table) -> std::result::Result<Vec<(String, String)>, String> {
+    Ok(target_values(target)?
+        .into_iter()
+        .map(|(key, value)| (key, literal(&value, 1)))
+        .collect())
+}
+
+/// [`target_arguments`] before rendering each value.
+pub(super) fn target_values(
+    target: &toml::Table,
+) -> std::result::Result<Vec<(String, toml::Value)>, String> {
     let mut arguments = Vec::new();
     for field in ["name", "srcs", "deps", "dependencies", "visibility"] {
         if let Some(value) = target.get(field) {
-            arguments.push((field.to_owned(), literal(value, 1)));
+            arguments.push((field.to_owned(), value.clone()));
         }
     }
     let mut explicit = toml::Table::new();
     if let Some(attrs) = target.get("attrs") {
         let attrs = attrs.as_table().ok_or("`attrs` must be a table")?;
         for (key, value) in attrs {
-            if is_identifier(key)
-                && !matches!(key.as_str(), "name" | "kind" | "attrs")
-                && !TARGET_FIELDS.contains(&key.as_str())
-            {
-                arguments.push((key.clone(), literal(value, 1)));
+            if is_keyword(key) {
+                arguments.push((key.clone(), value.clone()));
             } else {
                 explicit.insert(key.clone(), value.clone());
             }
         }
     }
     if !explicit.is_empty() {
-        arguments.push((
-            "attrs".to_owned(),
-            literal(&toml::Value::Table(explicit), 1),
-        ));
+        arguments.push(("attrs".to_owned(), toml::Value::Table(explicit)));
     }
     if let Some(key) = target.keys().find(|key| {
         !matches!(key.as_str(), "name" | "kind" | "attrs") && !TARGET_FIELDS.contains(&key.as_str())
@@ -181,7 +185,14 @@ fn target_arguments(target: &toml::Table) -> std::result::Result<Vec<(String, St
     Ok(arguments)
 }
 
-fn keyword_arguments(fields: &toml::Table) -> std::result::Result<Vec<(String, String)>, String> {
+/// Whether an attribute can be passed as its own keyword argument.
+fn is_keyword(key: &str) -> bool {
+    is_identifier(key) && !matches!(key, "name" | "kind" | "attrs") && !TARGET_FIELDS.contains(&key)
+}
+
+pub(super) fn keyword_arguments(
+    fields: &toml::Table,
+) -> std::result::Result<Vec<(String, String)>, String> {
     fields
         .iter()
         .map(|(key, value)| {
@@ -194,7 +205,7 @@ fn keyword_arguments(fields: &toml::Table) -> std::result::Result<Vec<(String, S
         .collect()
 }
 
-fn call(function: &str, arguments: &[(String, String)]) -> String {
+pub(super) fn call(function: &str, arguments: &[(String, String)]) -> String {
     let mut text = format!("{function}(\n");
     for (key, value) in arguments {
         let _ = writeln!(text, "    {key} = {value},");
@@ -203,7 +214,7 @@ fn call(function: &str, arguments: &[(String, String)]) -> String {
     text
 }
 
-fn literal(value: &toml::Value, depth: usize) -> String {
+pub(super) fn literal(value: &toml::Value, depth: usize) -> String {
     let inline = inline_literal(value);
     if inline.len() + depth * 4 <= 88 {
         return inline;
@@ -301,7 +312,7 @@ fn string(text: &str) -> String {
     quoted
 }
 
-fn is_identifier(name: &str) -> bool {
+pub(super) fn is_identifier(name: &str) -> bool {
     let mut characters = name.chars();
     characters
         .next()

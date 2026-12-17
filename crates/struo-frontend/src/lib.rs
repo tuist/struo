@@ -55,23 +55,6 @@ pub fn read_root_manifest(root: &std::path::Path) -> Result<Option<String>> {
     starlark_manifest::read_manifest_unrecorded(root, "")
 }
 
-/// The `struo.toml` that an edit of the package in `directory` writes.
-/// Edits write TOML only, so a package declared in `struo.star` is refused
-/// rather than given a second manifest.
-pub fn editable_manifest_path(directory: &std::path::Path) -> Result<std::path::PathBuf> {
-    let starlark = directory.join(STARLARK_BUILD_FILE_NAME);
-    if starlark.exists() {
-        return Err(Error::Eval {
-            path: starlark.display().to_string(),
-            message: format!(
-                "this package is declared in {STARLARK_BUILD_FILE_NAME}, and edits only write \
-                 {TOML_BUILD_FILE_NAME}; change {STARLARK_BUILD_FILE_NAME} directly"
-            ),
-        });
-    }
-    Ok(directory.join(TOML_BUILD_FILE_NAME))
-}
-
 /// The manifest file at the root: `struo.star` when it exists, otherwise
 /// `struo.toml`, which may not exist.
 #[must_use]
@@ -127,7 +110,7 @@ pub use manifest_editor::{
 };
 pub use module_contract::{module_authoring_contract, ContractEntry, ModuleAuthoringContract};
 pub use script::{parse_script_annotations, script_has_struo_directives, ScriptAnnotations};
-pub use starlark_manifest::convert_example_manifests_to_starlark;
+pub use starlark_manifest::{convert_example_manifests_to_starlark, EditableManifest};
 pub use target::{AttrValue, Target};
 pub use target_ref::{
     absolutize, normalize_cli_target, normalize_cli_target_from, normalize_manifest_target,

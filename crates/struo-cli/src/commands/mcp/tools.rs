@@ -172,7 +172,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_edit_triggers",
             description: "Atomically create, replace, or delete root trigger declarations without activating them.",
-            long_description: "Requires `struo mcp --allow-run`. Applies an ordered operation batch to the root struo.toml only. An update replaces the complete declaration identified by id. A rejected batch leaves the manifest unchanged; no edit changes the activated snapshot. Matches `struo edit triggers --file <path>`; the CLI also accepts stdin.",
+            long_description: "Requires `struo mcp --allow-run`. Applies an ordered operation batch to the triggers in the root struo.toml or struo.star. An update replaces the complete declaration identified by id. A rejected batch leaves the manifest unchanged; no edit changes the activated snapshot. Matches `struo edit triggers --file <path>`; the CLI also accepts stdin.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -697,7 +697,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "struo_edit_toolchain",
-            description: "Add, change or remove one toolchain instance in the root struo.toml.",
+            description: "Add, change or remove one toolchain instance in the root struo.toml or struo.star.",
             long_description: "Requires `struo mcp --allow-run`. Matches `struo edit toolchain <instance>`. Fields left out keep their value; `select`, `platforms` and `components` replace the whole value. `clear_components` removes `components` so the family's defaults apply, and `remove` deletes the instance. The result is validated with the rules that load the manifest; on failure the file is untouched and `diagnostics` explain the repair.",
             input_schema: json!({"type": "object", "properties": {
                 "instance": {"type": "string"},
@@ -934,8 +934,8 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "struo_apply_edit",
-            description: "Apply a batch of `create` / `update` / `delete` operations to one `struo.toml` atomically.",
-            long_description: "Reads the manifest at `<workspace>/<package>/struo.toml` and applies the operations only if every operation succeeds. Returns `{ applied: true, changed: <bool>, path: <manifest path> }` on success. `changed` is false when the requested state already exists, in which case no manifest is written. Returns `{ applied: false, diagnostics: [...] }` with the structured diagnostic shape used by `struo_validate_target` when the edit is invalid. A failed batch leaves the original file unchanged.",
+            description: "Apply a batch of `create` / `update` / `delete` operations to one package manifest atomically.",
+            long_description: "Edits the package's `struo.toml` or `struo.star` and applies the operations only if every operation succeeds. A package without a manifest gets a `struo.star` when the workspace root has one, otherwise a `struo.toml`. In `struo.star`, only the arguments that change are rewritten, so `glob()`, `select()`, and other expressions in untouched arguments stay; a target declared by a macro or loop is refused with `declared_indirectly`, and the caller edits the file directly. Returns `{ applied: true, changed: <bool>, path: <manifest path> }` on success. `changed` is false when the requested state already exists, in which case no manifest is written. Returns `{ applied: false, diagnostics: [...] }` with the structured diagnostic shape used by `struo_validate_target` when the edit is invalid. A failed batch leaves the original file unchanged.",
             input_schema: json!({
                 "type": "object",
                 "properties": {

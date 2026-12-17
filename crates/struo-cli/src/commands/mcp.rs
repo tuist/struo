@@ -64,9 +64,10 @@ const SERVER_INSTRUCTIONS: &str = concat!(
     "context and returns canonical targets, workspace validation, and suggested next calls. ",
     "Use struo_query_example only when you need to inspect or adapt the starter contents yourself. ",
     "A package is declared in struo.toml or in struo.star, never both. When the workspace uses ",
-    "struo.star, pass starlark: true to both starter tools, and change struo.star files and the ",
-    ".star files they load by editing them directly, because struo_apply_edit writes only ",
-    "struo.toml; call struo_validate_workspace after each change. ",
+    "struo.star, pass starlark: true to both starter tools. struo_apply_edit edits either format; ",
+    "in struo.star it rewrites only the arguments that change. It refuses targets a macro or loop ",
+    "declares, so change those calls, macros, and .star files by editing them directly. Call ",
+    "struo_validate_workspace after each change. ",
     "When the request already points to a specific external rule or plugin, skip the target-kind ",
     "catalog: call struo_query_module_contract, fetch its authoritative source with ",
     "struo_fetch_external_source, write a project-local module, and call struo_validate_module. ",
@@ -792,27 +793,21 @@ fn apply_edit_to_package(
     operations: &[struo_frontend::EditOperation],
 ) -> Result<Value> {
     let package_dir = crate::commands::edit::resolve_package_dir(workspace, package)?;
-    let manifest_path = struo_frontend::editable_manifest_path(&package_dir)?;
-    let existing = match std::fs::read_to_string(&manifest_path) {
-        Ok(src) => src,
-        Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(err) => {
-            return Err(anyhow::anyhow!(
-                "reading `{}`: {err}",
-                manifest_path.display()
-            ));
-        }
-    };
+    let manifest = struo_frontend::EditableManifest::open(workspace, package)?;
+    let manifest_path = &manifest.path;
+    let existing = manifest.as_toml()?;
     let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)
         .context("loading target kind schemas")?;
-    match struo_frontend::apply_operations_with_schemas(&existing, operations, &schemas) {
+    match struo_frontend::apply_operations_with_schemas(&existing, operations, &schemas)
+        .and_then(|updated| manifest.update(&updated))
+    {
         Ok(new_src) => {
-            let changed = new_src != existing;
+            let changed = new_src != manifest.source;
             if changed {
                 std::fs::create_dir_all(&package_dir).with_context(|| {
                     format!("creating package directory `{}`", package_dir.display())
                 })?;
-                std::fs::write(&manifest_path, &new_src)
+                std::fs::write(manifest_path, &new_src)
                     .with_context(|| format!("writing `{}`", manifest_path.display()))?;
             }
             Ok(json!({

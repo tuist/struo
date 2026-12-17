@@ -46,7 +46,7 @@ pub enum EditCmd {
         revision: String,
     },
 
-    /// Apply a batch of operations to one `struo.toml` atomically.
+    /// Apply a batch of operations to one `struo.toml` or `struo.star` atomically.
     ///
     /// Reads `{ "package": "...", "operations": [...] }` from `--file`
     /// or, if omitted, from stdin. On success, the manifest is
@@ -88,7 +88,7 @@ pub enum EditCmd {
         prune_sets: bool,
     },
 
-    /// Add, change or remove one `[toolchains.<name>]` instance in the root `struo.toml`.
+    /// Add, change or remove one toolchain instance in the root `struo.toml` or `struo.star`.
     ///
     /// Fields left out keep their value. The result is validated with the
     /// same rules that load the manifest, and the file is left untouched when
