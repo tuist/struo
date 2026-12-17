@@ -3,12 +3,13 @@ use std::collections::{BTreeMap, BTreeSet};
 use anyhow::{ensure, Context, Result};
 use serde_json::{json, Value};
 
-use crate::commands::query::test_plan::portable::PortableTestPlan;
+use struo_core::TestPlan;
 
 #[allow(clippy::too_many_lines)]
 pub(crate) fn project(
     value: &Value,
-    plan: &PortableTestPlan,
+    plan_id: &str,
+    plan: &TestPlan,
     assigned: &[String],
 ) -> Result<(Vec<Value>, bool)> {
     let selected = assigned.iter().collect::<BTreeSet<_>>();
@@ -18,7 +19,7 @@ pub(crate) fn project(
         .context("missing batch executions")?;
     ensure!(
         value["schema"] == "struo.portable_test_execution.v1"
-            && value["plan_id"] == plan.id
+            && value["plan_id"] == plan_id
             && value["complete"] == true
             && selected.len() == assigned.len()
             && reported.len() == assigned.len()
@@ -37,7 +38,6 @@ pub(crate) fn project(
             "unexpected or duplicate test batch"
         );
         let batch = plan
-            .plan
             .batches
             .iter()
             .find(|batch| batch.id == id)
@@ -95,8 +95,13 @@ pub(crate) fn project(
                 status(native_status)
             };
             success &= final_status != "failure";
+            let (suite, name) = struo_core::test_identity(
+                results["runner"]["metadata"]["suite_separator"].as_str(),
+                &batch.target,
+                id,
+            );
             by_target.entry(batch.target.clone()).or_default().push(json!({
-                "name": case["id"], "test_suite_name": "", "status": final_status,
+                "name": name, "test_suite_name": suite, "status": final_status,
                 "duration": duration(&repetitions), "repetitions": repetitions, "failures": failures,
             }));
         }

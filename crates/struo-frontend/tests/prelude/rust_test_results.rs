@@ -246,7 +246,7 @@ mod first; mod second; mod unused;
         dir.path().join("config.json"),
         serde_json::to_vec(&json!({
             "binary":binary,"reporter":runner,"target":"tests","cwd":null,"args":[],
-            "sources":["first.rs","second.rs","unused.rs"], "version":"fixture",
+            "sources":["first.rs","second.rs","unused.rs"], "functions":"out/functions.json", "version":"fixture",
             "cov":tools.join("llvm-cov"),"profdata":tools.join("llvm-profdata"),"trace":"strace"
         }))
         .unwrap(),
@@ -322,7 +322,23 @@ mod first; mod second; mod unused;
             assert_eq!(read()["coverage"]["partial"], true);
         }
     }
-    let merged = struo_core::merge_test_coverage("tests", &inventory, observations, false).unwrap();
+    let mut measured_inventory = inventory.clone();
+    measured_inventory["functions"] =
+        serde_json::from_slice(&std::fs::read(dir.path().join("out/functions.json")).unwrap())
+            .unwrap();
+    let merged =
+        struo_core::merge_test_coverage("tests", &measured_inventory, observations, false).unwrap();
+    // Discovery lists every function and each test adds the calls it made,
+    // so the function no test ran is still reported, at zero.
+    let functions = |index: usize| merged["coverage"]["files"][index]["functions"].clone();
+    assert_eq!(
+        functions(0),
+        json!([{"name":"tests::first::value","line_number":1,"execution_count":1,"covered_lines":1,"executable_lines":1}])
+    );
+    assert_eq!(
+        functions(2),
+        json!([{"name":"tests::unused::value","line_number":1,"execution_count":0,"covered_lines":0,"executable_lines":1}])
+    );
     assert_eq!(merged["coverage"]["partial"], false, "{merged}");
     assert_eq!(merged["coverage"]["files"][2]["path"], "unused.rs");
     assert_eq!(merged["coverage"]["files"][2]["covered_lines"], 0);

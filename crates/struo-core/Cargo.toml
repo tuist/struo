@@ -25,6 +25,7 @@ fd-lock.workspace = true
 futures.workspace = true
 hex.workspace = true
 httparse = "1"
+rustc-demangle = "0.1"
 serde.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true

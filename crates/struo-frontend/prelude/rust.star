@@ -3034,9 +3034,12 @@ fn report_json(
         failed = 1;
     }
     let run_status = if passed_run { "passed" } else { "failed" };
+    // Doctest names hold source paths, so doctests keep their whole name.
+    let metadata = if env::var_os("STRUO_RUSTDOC_ARGFILE").is_some() { "{}" } else { "{\\"suite_separator\\":\\"::\\"}" };
     format!(
-        "{{\\"schema\\":\\"struo.test_results.v1\\",\\"target\\":{},\\"runner\\":{{\\"type\\":\\"rust_libtest\\",\\"metadata\\":{{}}}},\\"status\\":{},\\"summary\\":{{\\"total\\":{},\\"passed\\":{},\\"failed\\":{},\\"skipped\\":{},\\"flaky\\":0}},\\"cases\\":[{}],\\"artifacts\\":{{\\"logs\\":[{}],\\"native_results\\":[{}]}}}}\\n",
+        "{{\\"schema\\":\\"struo.test_results.v1\\",\\"target\\":{},\\"runner\\":{{\\"type\\":\\"rust_libtest\\",\\"metadata\\":{}}},\\"status\\":{},\\"summary\\":{{\\"total\\":{},\\"passed\\":{},\\"failed\\":{},\\"skipped\\":{},\\"flaky\\":0}},\\"cases\\":[{}],\\"artifacts\\":{{\\"logs\\":[{}],\\"native_results\\":[{}]}}}}\\n",
         json_string(target),
+        metadata,
         json_string(run_status),
         total,
         passed,
@@ -4130,6 +4133,42 @@ def _cargo_source_rel(package, target):
 
 def _cargo_package_source_globs(source_root):
     return [source_root + "/**/*"]
+
+# The coverage sources one generated test can account for. The isolated LLVM
+# collector requires every listed source in the test binary, and a workspace
+# forwards one list to every package's tests, so a pattern inside a workspace
+# package the binary doesn't link (its own package, its normal and dev
+# dependencies, and theirs) is dropped. Patterns outside every package root
+# are kept. The walk reads Cargo's resolve graph, not the emitted specs, and
+# package roots come from the workspace's manifests (`directories`), since a
+# graph resolution emits one package at a time with only its dependencies.
+def _cargo_compiled_coverage_sources(package_id, roots, directories, nodes, sources):
+    linked = {}
+    stack = [package_id]
+    first = True
+    for _ in range(len(roots) + 1):
+        if not stack:
+            break
+        current = stack
+        stack = []
+        for member in current:
+            if linked.get(member) or member not in roots:
+                continue
+            linked[member] = True
+            for dep in (nodes.get(member) or {}).get("deps") or []:
+                if _cargo_dep_is_runtime(dep) or (first and _cargo_dep_is_dev(dep)):
+                    stack.append(dep.get("pkg"))
+        first = False
+    linked_roots = {roots[member]: True for member in linked}
+    kept = []
+    for pattern in sources:
+        owner = ""
+        for root in directories + roots.values():
+            if pattern.startswith(root + "/") and len(root) > len(owner):
+                owner = root
+        if not owner or linked_roots.get(owner):
+            kept.append(pattern)
+    return kept
 
 def _cargo_library_target(package):
     for target in package.get("targets") or []:
@@ -5303,6 +5342,17 @@ def _cargo_workspace_emit(ctx, resolved):
     roots = []
     test_roots = []
 
+    # Only coverage needs each test's package and the members' roots.
+    measured = _rust_attr(ctx, "coverage_per_test", False)
+    spec_packages = {}
+    member_roots = {}
+    member_directories = []
+    if measured:
+        for package in workspace_packages:
+            root = _cargo_workspace_source_root(ctx, package)
+            if root not in ["", "."]:
+                member_roots[package["id"]] = root
+        member_directories = [path[:-len("/Cargo.toml")] for path in metadata.get("_struo_workspace_inputs") or [] if path.endswith("/Cargo.toml")]
     for package in workspace_packages:
         if resolved.get("emit_package_ids") != None and package.get("id") not in resolved["emit_package_ids"]:
             continue
@@ -5398,6 +5448,9 @@ def _cargo_workspace_emit(ctx, resolved):
                 test_roots.append(doc_spec["name"])
         if affected_srcs != None:
             _cargo_apply_affected_mentions(targets[first_spec:], source_root)
+        if measured:
+            for spec in targets[first_spec:]:
+                spec_packages[spec["name"]] = package["id"]
 
     for spec in targets:
         if spec["kind"] == "rust_test":
@@ -5405,7 +5458,7 @@ def _cargo_workspace_emit(ctx, resolved):
             spec["attrs"]["env_inherit"] = _rust_attr(ctx, "test_env_inherit", [])
             spec["attrs"]["cacheable"] = _rust_attr(ctx, "test_cacheable", True)
             if _rust_attr(ctx, "coverage_per_test", False) and not spec["attrs"].get("doctest"):
-                sources = _rust_attr(ctx, "coverage_sources", [])
+                sources = _cargo_compiled_coverage_sources(spec_packages.get(spec["name"]), member_roots, member_directories, nodes, _rust_attr(ctx, "coverage_sources", []))
                 if sources:
                     spec["attrs"]["coverage_per_test"] = True
                     spec["attrs"]["coverage_sources"] = sources

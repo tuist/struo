@@ -164,7 +164,7 @@ pub use test_plan::{
     TEST_SELECTION_SCHEMA,
 };
 pub use test_results::{
-    merge_test_coverage, validate_test_results, validate_test_results_for_units,
+    merge_test_coverage, test_identity, validate_test_results, validate_test_results_for_units,
     TEST_RESULTS_SCHEMA,
 };
 pub use test_schedule::{

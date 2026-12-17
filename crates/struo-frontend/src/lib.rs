@@ -76,10 +76,10 @@ pub use graph::{
 pub use infrastructure_editor::{apply_infrastructure_binding, InfrastructureBinding};
 pub use infrastructure_snapshot::InfrastructureSnapshot;
 pub use manifest::{
-    load_cache_provider_toml_str, load_infrastructure_toml_str, load_local_execution_state,
-    load_toml_str, load_toolchains_toml_str, load_workspace_configuration,
-    load_workspace_configuration_recorded, parse_size, BuildConfiguration, ConfigurationOverrides,
-    LocalExecutionStateConfig,
+    load_cache_provider_toml_str, load_coverage_selection, load_infrastructure_toml_str,
+    load_local_execution_state, load_toml_str, load_toolchains_toml_str,
+    load_workspace_configuration, load_workspace_configuration_recorded, parse_size,
+    BuildConfiguration, ConfigurationOverrides, CoverageSelectionConfig, LocalExecutionStateConfig,
 };
 pub use manifest_editor::{
     apply_operations, apply_operations_with_schemas, EditOperation, TargetSpec, TargetUpdate,

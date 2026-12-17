@@ -34,6 +34,7 @@ pub fn merge_test_coverage(
     );
     let mut cases = BTreeMap::new();
     let mut counters = counters::Counters::default();
+    counters.declare_functions(&inventory["functions"])?;
     let mut artifacts = BTreeMap::<String, BTreeSet<String>>::new();
     let mut runner = json!({"type":"isolated", "metadata":{}});
     let mut complete = !partial && !units.is_empty();
@@ -71,7 +72,12 @@ pub fn merge_test_coverage(
                 }
             }
         }
-        complete &= counters.observe(target, unit, &observation["coverage"])?;
+        complete &= counters.observe(
+            target,
+            unit,
+            observation["runner"]["metadata"]["suite_separator"].as_str(),
+            &observation["coverage"],
+        )?;
     }
     complete &= units.iter().all(|unit| cases.contains_key(*unit));
     passed &= units.iter().all(|unit| cases.contains_key(*unit));
@@ -129,6 +135,45 @@ mod tests {
         assert_eq!(result["coverage_evidence"]["paths"], json!(["product.txt"]));
         assert_eq!(result["coverage_evidence"]["scopes"][0]["files"], json!([]));
         assert_eq!(result["coverage_evidence"]["scopes"][1]["name"], "a");
+    }
+
+    #[test]
+    fn test_files_join_the_evidence_of_the_tests_that_ran_them_without_lines() {
+        let inventory =
+            json!({"schema":"struo.test_inventory.v1","target":"suite","units":["a","b"]});
+        // A test reports only the test-file lines it hit.
+        let with_test_file = |unit: &str, counts: [u64; 2], test_lines: Option<u64>| {
+            let mut value = observation(unit, counts);
+            if let Some(line) = test_lines {
+                value["coverage"]["files"].as_array_mut().unwrap().push(json!(
+                    {"path":"src/tests.rs","is_test":true,"executable_lines":2,"line_numbers":[line],"execution_counts":[3]}
+                ));
+            }
+            value
+        };
+        let result = merge_test_coverage(
+            "suite",
+            &inventory,
+            [
+                Ok(with_test_file("a", [2, 0], None)),
+                Ok(with_test_file("b", [0, 0], Some(4))),
+            ],
+            false,
+        )
+        .unwrap();
+        let evidence = &result["coverage_evidence"];
+        assert_eq!(evidence["status"], "collected");
+        assert_eq!(evidence["paths"], json!(["product.txt", "src/tests.rs"]));
+        assert_eq!(evidence["scopes"][0]["files"], json!([0]));
+        assert_eq!(evidence["scopes"][1]["files"], json!([1]));
+        let files = result["coverage"]["files"].as_array().unwrap();
+        assert_eq!(files.len(), 3);
+        assert_eq!(files[2]["path"], "src/tests.rs");
+        assert_eq!(files[2]["is_test"], true);
+        assert_eq!(files[2]["covered_lines"], 1);
+        assert_eq!(files[2]["executable_lines"], 2);
+        assert_eq!(files[2]["line_numbers"], json!([]));
+        assert!(files[..2].iter().all(|file| file.get("is_test").is_none()));
     }
 
     #[test]

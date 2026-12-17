@@ -1,5 +1,4 @@
 use std::collections::{BTreeMap, BTreeSet};
-use std::io::Read;
 use std::path::Path;
 
 use anyhow::{ensure, Context, Result};
@@ -15,19 +14,29 @@ pub(super) struct Configuration {
     pub platform: String,
     tool: String,
     version: String,
+    /// The target's inputs coverage doesn't see (manifests, runtime data,
+    /// sources outside `coverage_sources` other than test files): a change to
+    /// one runs the target whole.
+    pub tracked: Vec<String>,
+    /// The separator the runner declares between a unit's suite and name
+    /// on Tuist (`struo_core::test_identity`).
+    pub suite_separator: Option<String>,
 }
 
+/// A target's baseline scope, as a scheme is for the other clients: stable
+/// across source edits and added or removed tests, since Tuist matches each
+/// test's evidence to the files' blobs and never skips a test the baseline
+/// lacks. Only the collector and how the target runs change it.
 pub(super) fn scope(
     target: &str,
     configuration: &Configuration,
     units: &BTreeSet<String>,
 ) -> Result<String> {
     ensure!(!units.is_empty(), "coverage inventory is empty");
-    let mut digest = InputDigestBuilder::new(b"struo.coverage-scope.v1");
+    let mut digest = InputDigestBuilder::new(b"struo.coverage-scope.v2");
     digest.push_bytes(target.as_bytes());
     digest.push_bytes(configuration.digest.as_bytes());
-    digest.push_bytes(&serde_json::to_vec(units)?);
-    Ok(format!("struo.coverage.v1.{}", digest.finish()))
+    Ok(format!("struo.coverage.v2.{}", digest.finish()))
 }
 
 pub(super) fn configuration(
@@ -48,11 +57,29 @@ pub(super) fn configuration(
         let Some(contract) = provider.get("coverage_selection") else {
             continue;
         };
-        let mut digest = InputDigestBuilder::new(b"struo.coverage-configuration.v1");
+        let configuration = &contract["configuration"];
+        let mut digest = InputDigestBuilder::new(b"struo.coverage-configuration.v2");
         digest.push_bytes(engine.implementation_fingerprint().as_bytes());
-        digest.push_bytes(&serde_json::to_vec(
-            &json!({"graph": graph, "contract": contract}),
-        )?);
+        digest.push_bytes(&serde_json::to_vec(&json!({
+            "tool": contract["tool"], "tool_version": contract["tool_version"],
+            "platform": contract["platform"],
+            "target": configuration["target"], "runtime": runtime(&configuration["runtime"]),
+        }))?);
+        let instrumented = configuration["instrumentation"]
+            .as_array()
+            .context("coverage_selection instrumentation must be an array")?
+            .iter()
+            .filter_map(Value::as_str)
+            .collect::<BTreeSet<_>>();
+        // Test files a test's evidence names when it runs them, so a change
+        // to one selects those tests rather than the whole target.
+        let tests = contract["test_sources"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(Value::as_str)
+            .collect::<BTreeSet<_>>();
+        let mut tracked = Vec::new();
         for input in contract["inputs"]
             .as_array()
             .context("coverage_selection inputs must be an array")?
@@ -62,15 +89,8 @@ pub(super) fn configuration(
                     .as_str()
                     .context("coverage selection input must be a path")?,
             )?;
-            digest.push_bytes(input.as_str().as_bytes());
-            let mut file = std::fs::File::open(workspace.join(input.as_str()))?;
-            let mut buffer = [0; 16 * 1024];
-            loop {
-                let count = file.read(&mut buffer)?;
-                if count == 0 {
-                    break;
-                }
-                digest.push_bytes(&buffer[..count]);
+            if !instrumented.contains(input.as_str()) && !tests.contains(input.as_str()) {
+                tracked.push(input.as_str().to_string());
             }
         }
         configurations.insert(
@@ -80,10 +100,27 @@ pub(super) fn configuration(
                 platform: required(contract, "platform")?,
                 tool: required(contract, "tool")?,
                 version: required(contract, "tool_version")?,
+                tracked,
+                suite_separator: contract["suite_separator"].as_str().map(str::to_owned),
             },
         );
     }
     Ok(configurations)
+}
+
+/// How the target runs, without the files it lists: adding a source or a
+/// test changes them but not the scope, and selection sees those edits in
+/// the diff.
+fn runtime(runtime: &Value) -> Value {
+    let mut runtime = runtime.clone();
+    if let Some(runtime) = runtime.as_object_mut() {
+        runtime.remove("sources");
+        if let Some(attributes) = runtime.get_mut("attributes").and_then(Value::as_object_mut) {
+            attributes.remove("srcs");
+            attributes.remove("coverage_sources");
+        }
+    }
+    runtime
 }
 
 fn required(value: &Value, field: &str) -> Result<String> {
@@ -132,15 +169,30 @@ pub(super) fn observation_scope(
     let scopes = results["coverage_evidence"]["scopes"]
         .as_array()
         .context("missing evidence scopes")?;
+    let suite_separator = results["runner"]["metadata"]["suite_separator"].as_str();
+    let identities = units
+        .iter()
+        .map(|unit| {
+            (
+                struo_core::test_identity(suite_separator, target, unit),
+                unit.clone(),
+            )
+        })
+        .collect::<BTreeMap<_, _>>();
     let mut attributed = BTreeSet::new();
     for scope in scopes {
         ensure!(
-            scope["kind"] == "test" && scope["module"] == target && scope["suite"] == "",
+            scope["kind"] == "test" && scope["module"] == target,
             "coverage must be isolated per-test evidence"
         );
-        let name = required(scope, "name")?;
+        let identity = (
+            scope["suite"].as_str().unwrap_or_default().to_owned(),
+            required(scope, "name")?,
+        );
         ensure!(
-            units.contains(&name) && attributed.insert(name),
+            identities
+                .get(&identity)
+                .is_some_and(|unit| attributed.insert(unit.clone())),
             "coverage identity does not match inventory"
         );
         for file in scope["files"].as_array().context("missing scope files")? {
@@ -185,4 +237,23 @@ pub(super) async fn clean_commit(workspace: &Path) -> Option<String> {
         return None;
     }
     metadata::git(workspace, &["rev-parse", "HEAD"]).await
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::runtime;
+
+    #[test]
+    fn scope_runtime_ignores_listed_files_but_not_how_the_target_runs() {
+        let before = json!({"attributes": {"srcs": ["a.rs"], "coverage_sources": ["src/a.rs"], "features": ["x"]},
+            "sources": ["a.rs"], "tools": ["1.0"], "environment": {"A": "1"}});
+        let added = json!({"attributes": {"srcs": ["a.rs", "b.rs"], "coverage_sources": ["src/a.rs", "src/b.rs"], "features": ["x"]},
+            "sources": ["a.rs", "b.rs"], "tools": ["1.0"], "environment": {"A": "1"}});
+        let rerun = json!({"attributes": {"srcs": ["a.rs"], "coverage_sources": ["src/a.rs"], "features": ["x"]},
+            "sources": ["a.rs"], "tools": ["1.0"], "environment": {"A": "2"}});
+        assert_eq!(runtime(&before), runtime(&added));
+        assert_ne!(runtime(&before), runtime(&rerun));
+    }
 }

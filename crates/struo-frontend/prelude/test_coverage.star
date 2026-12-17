@@ -34,7 +34,10 @@ def isolated_test_coverage_plan(ctx):
         )
         observations.append(result)
     measured_inventory = args["directory"] + "/measured_inventory.json"
-    write_path(measured_inventory, _json_encode({"schema": "struo.test_inventory.v1", "target": args["target"], "units": selected}))
+    measured = {"schema": "struo.test_inventory.v1", "target": args["target"], "units": selected}
+    if args.get("functions"):
+        measured["functions"] = json_decode(host_file_read(workspace_root() + "/" + args["functions"]))
+    write_path(measured_inventory, _json_encode(measured))
     merge_test_coverage(args["target"], measured_inventory, observations, args["output"], partial = bool(args.get("filters")))
 
 def _native_coverage_process_support():

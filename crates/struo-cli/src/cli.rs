@@ -548,6 +548,12 @@ pub enum Cmd {
         #[usage(long = "changed-path", value_name = "PATH", conflicts = "target")]
         changed_paths: Vec<String>,
 
+        /// Skip the selected tests that Tuist coverage history shows the
+        /// baseline diff cannot affect. With `--all`, the diff is the whole
+        /// change since the nearest baseline. Approximate and opt-in.
+        #[usage(long, conflicts("target", "coverage_report", "plan", "shard_plan"))]
+        coverage_selection: bool,
+
         /// Run one current, filterable unit from `struo query test-manifest`.
         /// The request is rejected before scheduling when the target does not
         /// support exact filtering or the unit is absent from the manifest.

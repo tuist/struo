@@ -4982,8 +4982,19 @@ The optional `coverage_selection` provider opts a target into coverage history:
     "tool_version": collector_version,
     "platform": platform,
     "configuration": collector_configuration,
+    "test_sources": test_file_paths,  # optional
+    "suite_separator": "::",           # optional
 }
 ```
+
+`test_sources` lists the target's test files. They are excluded from the
+tracked files, and an observation reports a test file it ran as an `is_test`
+file carrying only its hit lines and its `executable_lines` count, so a change
+to it selects only the units that ran it. `suite_separator` names how the
+runner nests units: after the target prefix, a unit splits at the last
+separator into a suite and a name on Tuist. Declare the same value in the
+normalized results' `runner.metadata.suite_separator`. Without it, the whole
+unit is the name and no suite is reported.
 
 Struo hashes the graph, module implementation, contract, contents of `inputs`,
 canonical target and current inventory into a versioned history scope. Include

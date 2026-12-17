@@ -17,6 +17,8 @@ binary = str(pathlib.Path(options['binary']).resolve())
 native = str(pathlib.Path(args.struo_native_results).resolve())
 cwd = options.get('cwd') or '.'
 if args.struo_inventory:
+    for stale in output.resolve().parent.glob('discovery-*.profraw'):
+        stale.unlink()
     execution = subprocess.run([binary, '--list', *options['args']], cwd=cwd, text=True, stdout=subprocess.PIPE,
         env={**os.environ, 'LLVM_PROFILE_FILE':str(output.resolve().parent / 'discovery-%p.profraw')})
     pathlib.Path(native).write_text(execution.stdout)
@@ -26,6 +28,8 @@ if args.struo_inventory:
     if len(names) != len(set(names)):
         raise SystemExit(2)
     output.write_text(json.dumps({'schema':'struo.test_inventory.v1', 'target':options['target'], 'units':[options['target'] + '::' + name for name in sorted(names)]}))
+    if options.get('functions'):
+        llvm_function_universe(options, sorted(str(path) for path in output.resolve().parent.glob('discovery-*.profraw')), options['functions'])
     raise SystemExit(0)
 prefix = options['target'] + '::'
 if not args.struo_test_unit or not args.struo_test_unit.startswith(prefix):
@@ -59,6 +63,20 @@ def _rust_coverage_tools(ctx, rustc, triple):
     version = host_command([cov, "--version"]).strip() + " " + host_command([rustc, "--version"]).strip()
     return {"cov": cov, "profdata": profdata, "python": python, "trace": trace, "version": version}
 
+def _rust_is_test_source(path):
+    # Rust test code by Cargo's layout: integration tests, benchmarks and
+    # examples, and unit test modules kept in `tests.rs` or a `tests/`
+    # directory under `src/`.
+    if not path.endswith(".rs"):
+        return False
+    parts = path.split("/")
+    if parts[-1] == "tests.rs":
+        return True
+    for index, part in enumerate(parts[:-1]):
+        if part in ["tests", "benches", "examples"] and (index == 0 or parts[index - 1] != "src" or part == "tests"):
+            return True
+    return False
+
 def _rust_coverage_configuration(ctx, provider, rustc, triple):
     tools = _rust_coverage_tools(ctx, rustc, triple)
     thread_count = False
@@ -81,10 +99,11 @@ def _rust_coverage_configuration(ctx, provider, rustc, triple):
     if not sources:
         fail(ctx["label"]["id"] + ": coverage_per_test requires coverage_sources")
     inputs = _unique(_rust_source_inputs(ctx) + [_rust_crate_root(ctx, "src/lib.rs")] + _rust_runtime_data(ctx) + _rust_extra_inputs(ctx) + _rust_build_script_inputs(ctx))
+    tools["test_sources"] = [path for path in inputs if path not in sources and _rust_is_test_source(path)]
     provider["affected_inputs"] = _unique((provider.get("affected_inputs") or []) + sources)
     provider["test_discovery_inputs"] = inputs
     provider["coverage_selection"] = {
-        "inputs": inputs, "tool": "llvm", "tool_version": tools["version"],
+        "inputs": inputs, "test_sources": tools["test_sources"], "suite_separator": "::", "tool": "llvm", "tool_version": tools["version"],
         "platform": "linux/" + host_command([tools["python"], "-c", "import platform;print(platform.machine())"]).strip(),
         "configuration": {"instrumentation": sources, "target": triple, "runtime": _portable_test_configuration(ctx, [], [tools["version"]], _rust_test_env(ctx, _test_output_dir(ctx)))},
     }
@@ -95,22 +114,23 @@ def _rust_coverage_actions(ctx, provider, tools, sources, binary, reporter, inpu
     adapter = directory + "/coverage_adapter.py"
     config = directory + "/coverage_config.json"
     inventory = directory + "/inventory.json"
+    functions = directory + "/functions.json"
     write_path(adapter, _rust_coverage_adapter())
-    write_path(config, _json_encode({"binary": binary, "reporter": reporter, "target": ctx["label"]["id"], "args": _rust_attr(ctx, "args", []), "cwd": _rust_test_cwd(ctx), "sources": sources, "cov": tools["cov"], "profdata": tools["profdata"], "trace": tools["trace"], "version": tools["version"]}))
+    write_path(config, _json_encode({"binary": binary, "reporter": reporter, "target": ctx["label"]["id"], "args": _rust_attr(ctx, "args", []), "cwd": _rust_test_cwd(ctx), "sources": sources, "test_sources": tools["test_sources"], "functions": functions, "cov": tools["cov"], "profdata": tools["profdata"], "trace": tools["trace"], "version": tools["version"]}))
     base = [tools["python"], adapter, "--struo-config", config]
     inputs = _unique(inputs + sources + [adapter, config])
     run_action(
         argv = base + ["--struo-results", inventory, "--struo-native-results", directory + "/listing.txt", "--struo-inventory"],
-        inputs = inputs, outputs = [inventory, directory + "/listing.txt"],
-        clean_paths = [inventory], create_dirs = [directory, _rust_scratch_dir(ctx) + "/test-home"],
+        inputs = inputs, outputs = [inventory, functions, directory + "/listing.txt"],
+        clean_paths = [inventory, functions], create_dirs = [directory, _rust_scratch_dir(ctx) + "/test-home"],
         env = _rust_test_env(ctx, directory), cacheable = False,
         toolchain_identity = "struo.rust.coverage.discovery.v1\x00" + tools["version"], identifier = ctx["label"]["id"] + ":coverage-discovery",
     )
     if ctx["capability"] == "test-discovery":
         return
     expand_actions(
-        implementation = "isolated_test_coverage_plan", inputs = [inventory], outputs = [directory + "/test_results.json"],
-        args = {"target": ctx["label"]["id"], "inventory": inventory, "directory": directory, "argv": base, "inputs": inputs,
+        implementation = "isolated_test_coverage_plan", inputs = [inventory, functions], outputs = [directory + "/test_results.json"],
+        args = {"target": ctx["label"]["id"], "inventory": inventory, "functions": functions, "directory": directory, "argv": base, "inputs": inputs,
                 "env": _rust_test_env(ctx, directory), "runner_args": [], "filters": (ctx.get("test") or {}).get("filters") or [],
                 "output": directory + "/test_results.json", "success_exit_codes": [0, 1, 2, 101], "identity": "struo.rust.coverage.v1\x00" + tools["version"]},
     )

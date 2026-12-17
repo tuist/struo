@@ -220,9 +220,8 @@ identity, or batch identity.
 ## Coverage-assisted selection
 
 With a [Tuist project](/guide/infrastructure/tuist) configured, you can opt
-into approximate selection that excludes whole test targets whose recorded
-coverage does not touch the changed paths. Graph-based selection stays the
-default.
+into approximate selection that skips the selected tests whose recorded
+coverage does not touch the change. Graph-based selection stays the default.
 
 Set `coverage_per_test = true` on a supported test target: Go, pytest, RSpec,
 Minitest, Jest, Vitest, Rust libtest, JVM or Android host tests, ExUnit,
@@ -230,25 +229,76 @@ CTest, Zig, Bazel, ShellSpec, or Apple host bundles. Cargo, SwiftPM, Xcode, Nx,
 and Turborepo workspaces forward the opt-in to their generated test targets.
 Each target kind reference documents its collector and prerequisites.
 
-Record a full run, then export and run a plan for a clean, committed change:
+Record a full run on your default branch, then select on later commits:
 
 ```sh
 struo test --all --coverage-report --format json
+struo test --all --coverage-selection --format json
+```
+
+A full `--coverage-report` run publishes each target's coverage and per-test
+evidence to Tuist and, with `--all`, marks the commit's coverage complete, so it
+shows on the Code Coverage page. `--coverage-selection` asks Tuist, for each
+graph-selected target, which of its current tests the change since the
+nearest baseline can affect. Struo then runs only those tests, skipping a
+target whose every test is unaffected, and reports each target's run with
+its decision so the Test Selection page shows what was skipped. With `--all`
+the change is the whole diff since the baseline; with `--changed-path`, the
+paths you pass must be that whole diff.
+
+Struo prints a summary on standard error:
+
+```text
+Struo: coverage-based test selection: 2 of 4 tests selected, 2 skipped
+```
+
+To run the selection elsewhere, export a plan instead. A portable plan only
+removes whole targets, since its scopes must cover each target's complete
+discovery:
+
+```sh
 struo query test-plan --changed-path lib/source.go --coverage-selection --format json > plan.json
 struo test --plan plan.json --format json
 ```
 
-Keep plan files outside tracked inputs or in a gitignored directory. Struo
-removes a target only when Tuist proves the change misses its whole current
-inventory; it never excludes individual cases. Missing or incompatible
-history, coverage hits, changed test inputs, added, deleted, or renamed paths,
-dirty checkouts, and provider failures keep the graph-selected work.
+Keep plan files outside tracked inputs or in a gitignored directory. Added,
+deleted, and renamed paths go to Tuist with the rest of the diff: a target that
+gained a file is never skipped whole, and a deleted file selects the tests that
+executed it. Missing or incompatible history, changed test inputs, dirty
+checkouts, and provider failures keep the graph-selected work, and Struo says
+why on standard error.
 
-Run from the repository root with a consistent `origin` URL, and fetch enough
-Git history on CI to contain the baseline; Struo does not deepen shallow
-clones. Running a selected plan does not refresh the baseline, so publish a
-new full run with `--coverage-report` when you want to update history, and
-keep regular full test runs to catch dependencies coverage did not observe.
+Run from the repository root with a consistent `origin` URL. Before it
+selects, Struo uploads the commit's files to Tuist as a diff from a commit
+Tuist already knows, and Tuist finds the baseline and diffs the two commits
+itself, so a shallow clone works as long as Tuist has seen the history. A
+`--changed-path` list keeps the diff on the client, which needs the baseline
+in the clone: Struo deepens a shallow clone once by 100 commits when Tuist
+can't place the commit. A selective run never refreshes the baseline, so keep running full
+`--coverage-report` runs on your default branch to update history and to catch
+dependencies coverage did not observe.
+
+A change to a target input outside its `coverage_sources`, or to a workspace
+file such as `struo.toml`, `*.star` or `mise.toml`, runs the whole target.
+Rust test files are the exception: each test's evidence names the test files it
+ran (`tests.rs`, `src/**/tests/`, `tests/`, `benches/`, `examples/`), so a
+changed one runs only the suites whose tests ran it. Tuist names a Rust test by
+its module path as the suite and its function as the name, as `tuist cargo test`
+does. The
+root manifest can add or exclude such files, and limit coverage and selection
+to this workspace's files in a repository shared with other products:
+
+```toml
+[coverage]
+paths = ["crates/**", "Cargo.toml", "Cargo.lock"]
+
+[test_selection]
+tracked_files = ["crates/core/migrations/**", "!mise.toml"]
+```
+
+Patterns are workspace-relative globs, and a leading `!` excludes. Tuist takes
+at most 1,000 patterns per list; Struo warns when a list reaches that and keeps
+the configured patterns first.
 
 ## Tune batching
 

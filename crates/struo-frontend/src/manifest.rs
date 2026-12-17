@@ -24,6 +24,8 @@ struct ManifestData<Targets> {
     local_cache: Option<LocalCacheToml>,
     local_execution_state: Option<LocalExecutionStateToml>,
     toolchains: BTreeMap<String, crate::toolchains::ToolchainToml>,
+    coverage: Option<CoverageToml>,
+    test_selection: Option<TestSelectionToml>,
     modules: Option<ModulesToml>,
     rules: Option<ModulesToml>,
     trigger: Option<toml::Value>,
@@ -56,6 +58,33 @@ impl<Targets: Default + serde::de::DeserializeOwned> ManifestData<Targets> {
                 });
             }
             crate::toolchains::validate(path, &manifest.toolchains)?;
+        }
+        if (manifest.coverage.is_some() || manifest.test_selection.is_some()) && !package.is_empty()
+        {
+            return Err(Error::ManifestSchema {
+                path: path.to_string(),
+                kind: ManifestSchemaError::CoverageSelectionInPackage,
+            });
+        }
+        let coverage_paths = manifest.coverage.iter().flat_map(|c| &c.paths);
+        let tracked_files = manifest
+            .test_selection
+            .iter()
+            .flat_map(|t| &t.tracked_files);
+        for (field, pattern) in coverage_paths
+            .map(|p| ("[coverage] paths", p))
+            .chain(tracked_files.map(|p| ("[test_selection] tracked_files", p)))
+        {
+            if let Err(message) = validate_selection_pattern(pattern) {
+                return Err(Error::ManifestSchema {
+                    path: path.to_string(),
+                    kind: ManifestSchemaError::CoverageSelectionPattern {
+                        field: field.to_string(),
+                        pattern: pattern.clone(),
+                        message,
+                    },
+                });
+            }
         }
         if let Some(config) = &manifest.local_execution_state {
             if !package.is_empty() {
@@ -120,6 +149,72 @@ pub fn load_local_execution_state(root: &Path) -> Result<Option<LocalExecutionSt
         .expect("enabled configuration was validated")
         .0;
     Ok(Some(LocalExecutionStateConfig { max_size }))
+}
+
+/// The root manifest's `[coverage]` table.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct CoverageToml {
+    paths: Vec<String>,
+}
+
+/// The root manifest's `[test_selection]` table.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct TestSelectionToml {
+    tracked_files: Vec<String>,
+}
+
+/// The coverage paths and tracked-file patterns the root manifest
+/// configures, as written: workspace-relative globs where a leading `!`
+/// excludes.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CoverageSelectionConfig {
+    pub coverage_paths: Vec<String>,
+    pub tracked_files: Vec<String>,
+}
+
+/// A pattern Tuist can match: non-empty, workspace-relative, without `..`
+/// segments, and at most 256 bytes once a monorepo prefix is added later.
+fn validate_selection_pattern(pattern: &str) -> std::result::Result<(), &'static str> {
+    let glob = pattern.strip_prefix('!').unwrap_or(pattern);
+    if glob.trim().is_empty() {
+        return Err("must name files");
+    }
+    if glob.starts_with('/') {
+        return Err("must be relative to the workspace root");
+    }
+    if glob.split('/').any(|segment| segment == "..") {
+        return Err("must stay inside the workspace");
+    }
+    if pattern.len() > 256 {
+        return Err("is longer than 256 bytes");
+    }
+    Ok(())
+}
+
+pub fn load_coverage_selection(root: &Path) -> Result<CoverageSelectionConfig> {
+    let path = root.join(TOML_BUILD_FILE_NAME);
+    let source = match std::fs::read_to_string(&path) {
+        Ok(source) => source,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            return Ok(CoverageSelectionConfig::default())
+        }
+        Err(source) => {
+            return Err(Error::Read {
+                path: path.display().to_string(),
+                source,
+            })
+        }
+    };
+    let path = path.display().to_string();
+    let manifest = ManifestData::<serde::de::IgnoredAny>::parse(&path, &source, "")?;
+    Ok(CoverageSelectionConfig {
+        coverage_paths: manifest.coverage.map_or_else(Vec::new, |c| c.paths),
+        tracked_files: manifest
+            .test_selection
+            .map_or_else(Vec::new, |t| t.tracked_files),
+    })
 }
 
 /// Root `[toolchains.<name>]` instances, in name order.
@@ -747,6 +842,43 @@ fn toml_value_to_attr_value(value: toml::Value) -> AttrValue {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn coverage_selection_is_root_only_and_validated() {
+        let workspace = tempfile::TempDir::new().unwrap();
+        assert_eq!(
+            load_coverage_selection(workspace.path()).unwrap(),
+            CoverageSelectionConfig::default()
+        );
+        let source = "[coverage]\npaths = [\"crates/**\", \"!crates/*/fixtures/**\"]\n\
+                      [test_selection]\ntracked_files = [\"migrations/**\", \"!.tool-versions\"]\n";
+        std::fs::write(workspace.path().join("struo.toml"), source).unwrap();
+        assert_eq!(
+            load_coverage_selection(workspace.path()).unwrap(),
+            CoverageSelectionConfig {
+                coverage_paths: vec!["crates/**".into(), "!crates/*/fixtures/**".into()],
+                tracked_files: vec!["migrations/**".into(), "!.tool-versions".into()],
+            }
+        );
+        assert!(
+            load_toml_with("pkg/struo.toml", source, Path::new("."), "pkg")
+                .unwrap_err()
+                .to_string()
+                .contains("only loaded from the root")
+        );
+        for pattern in [
+            "",
+            "!",
+            "/abs/**",
+            "../up/**",
+            "a/../../b",
+            &"x".repeat(257),
+        ] {
+            let source = format!("[test_selection]\ntracked_files = [{pattern:?}]\n");
+            assert!(load_toml_str("struo.toml", &source).is_err(), "{pattern}");
+        }
+        assert!(load_toml_str("struo.toml", "[coverage]\nunknown = 1\n").is_err());
+    }
 
     #[test]
     fn infrastructure_lookup_leaves_target_schema_validation_to_graph_loading() {

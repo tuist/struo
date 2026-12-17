@@ -122,6 +122,14 @@ pub enum ManifestSchemaError {
     LocalExecutionStateBudget,
     #[error("toolchain instances are only loaded from the root struo.toml")]
     ToolchainsInPackage,
+    #[error("coverage and test selection settings are only loaded from the root struo.toml")]
+    CoverageSelectionInPackage,
+    #[error("{field} pattern `{pattern}` {message}")]
+    CoverageSelectionPattern {
+        field: String,
+        pattern: String,
+        message: &'static str,
+    },
     #[error("[toolchains.{instance}] {message}")]
     ToolchainInvalid { instance: String, message: String },
     #[error("use either [modules] or [rules], not both")]

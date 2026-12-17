@@ -10,6 +10,26 @@ pub(crate) use coverage_io::merge_files;
 
 pub const TEST_RESULTS_SCHEMA: &str = "struo.test_results.v1";
 
+/// A unit's suite and name on Tuist. A runner whose metadata declares a
+/// `suite_separator` splits each unit, after its target, at the last
+/// separator, so a changed test file selects only the suites that ran it.
+/// Every other runner keeps its whole unit as the name, without a suite.
+#[must_use]
+pub fn test_identity(suite_separator: Option<&str>, target: &str, unit: &str) -> (String, String) {
+    if let Some(separator) = suite_separator.filter(|separator| !separator.is_empty()) {
+        if let Some(name) = unit
+            .strip_prefix(target)
+            .and_then(|rest| rest.strip_prefix("::"))
+        {
+            return match name.rsplit_once(separator) {
+                Some((suite, name)) => (suite.to_owned(), name.to_owned()),
+                None => (String::new(), name.to_owned()),
+            };
+        }
+    }
+    (String::new(), unit.to_owned())
+}
+
 pub fn validate_test_results(value: &Value, expected_target: &str) -> Result<()> {
     let root = object(value, "normalized test results")?;
     exact_string(

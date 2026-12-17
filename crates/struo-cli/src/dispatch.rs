@@ -409,6 +409,7 @@ async fn run_command(
             internal_test_batch,
             all,
             changed_paths,
+            coverage_selection,
             test_unit,
             test_batch,
             batch_test_units,
@@ -476,6 +477,7 @@ async fn run_command(
                     internal_test_batch,
                     all,
                     changed_paths,
+                    coverage_selection,
                     test_unit,
                     test_batch,
                     batch_test_units,
@@ -676,6 +678,7 @@ async fn dispatch_lint(
     })
 }
 
+#[allow(clippy::struct_excessive_bools)]
 struct TestDispatchArgs {
     output: Output,
     target: Option<String>,
@@ -687,6 +690,7 @@ struct TestDispatchArgs {
     internal_test_batch: bool,
     all: bool,
     changed_paths: Vec<String>,
+    coverage_selection: bool,
     test_unit: Option<String>,
     test_batch: Option<String>,
     batch_test_units: Vec<String>,
@@ -774,6 +778,7 @@ async fn dispatch_test(
         && args.test_unit.is_none()
         && args.test_batch.is_none()
         && !args.coverage_report
+        && !args.coverage_selection
     {
         let target = resolve_required_target(workspace, args.target)?;
         let cache = crate::cache_provider::resolve(workspace, xdg)?;
@@ -866,6 +871,34 @@ async fn dispatch_test(
             plan
         }
     };
+    let plan = if args.coverage_selection {
+        anyhow::ensure!(
+            args.all || !args.changed_paths.is_empty(),
+            "--coverage-selection narrows `--all` or `--changed-path` selections"
+        );
+        let (plan, impact_runs) = commands::test_coverage::narrow(
+            workspace,
+            &graph,
+            plan,
+            args.resource_limits.clone(),
+            true,
+        )
+        .await?;
+        return Box::pin(commands::test_coverage::run_selected(
+            workspace,
+            graph,
+            args.output,
+            plan,
+            impact_runs,
+            args.jobs,
+            args.sandbox,
+            args.resource_limits,
+            args.configuration,
+        ))
+        .await;
+    } else {
+        plan
+    };
     if args.coverage_report {
         return Box::pin(commands::test_coverage::run(
             workspace,
@@ -876,6 +909,7 @@ async fn dispatch_test(
             args.sandbox,
             args.resource_limits,
             args.configuration,
+            args.all,
         ))
         .await;
     }

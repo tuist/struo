@@ -82,6 +82,51 @@ result = repr(configurations())
 }
 
 #[test]
+fn cargo_coverage_sources_reach_only_the_tests_whose_binary_compiles_them() {
+    let source = format!(
+        r#"{}
+def package(name, deps):
+    return {{
+        "id": name, "name": name, "version": "0.1.0", "edition": "2024",
+        "manifest_path": "/workspace/crates/" + name + "/Cargo.toml",
+        "dependencies": [{{"name": dep, "req": "*", "kind": None, "path": "/workspace/crates/" + dep}} for dep in deps],
+        "targets": [{{"name": name, "kind": ["lib"], "src_path": "/workspace/crates/" + name + "/src/lib.rs", "test": True}}],
+    }}
+DEPS = {{"a": [], "b": ["a"], "c": []}}
+def node(name):
+    return {{"id": name, "features": [], "deps": [{{"name": dep, "pkg": dep, "dep_kinds": [{{"kind": None, "target": None}}]}} for dep in DEPS[name]]}}
+# A graph resolution emits one package at a time, from a slice holding only it
+# and its dependencies; the workspace's manifests stay whole.
+def resolved_metadata(names = ["a", "b", "c"]):
+    return {{"metadata": {{
+        "packages": [package(name, DEPS[name]) for name in names],
+        "workspace_members": names,
+        "_struo_workspace_inputs": ["Cargo.toml", "crates/a/Cargo.toml", "crates/b/Cargo.toml", "crates/c/Cargo.toml"],
+        "resolve": {{"nodes": [node(name) for name in names]}},
+    }}, "specs": [], "split_host": False}}
+ctx = {{"label": {{"package": "", "name": "cargo", "id": "cargo"}},
+    "attr": {{"coverage_per_test": True, "coverage_sources": ["crates/a/src/a.rs", "crates/b/src/b.rs", "crates/c/src/c.rs", "generated/shared.rs"]}},
+    "files": {{"Cargo.toml": "[workspace]"}}}}
+def tests(targets):
+    return sorted([[target["srcs"], target["attrs"].get("coverage_sources")] for target in targets if target["kind"] == "rust_test"])
+together = tests(_cargo_workspace_emit(ctx, resolved_metadata())["targets"])
+alone = tests([target for name in ["a", "b", "c"] for target in _cargo_workspace_emit(ctx, dict(resolved_metadata([name] + DEPS[name]), emit_package_ids = {{name: True}}))["targets"]])
+result = repr(together) if together == alone else repr([together, alone])
+"#,
+        all_prelude_source()
+    );
+    let result = with_active_store(store_for(Path::new("/workspace"), ""), || {
+        eval_prelude_source_to_repr(source)
+    })
+    .1
+    .unwrap();
+    assert_eq!(
+        result,
+        r#"[[["crates/a/**/*"], ["crates/a/src/a.rs", "generated/shared.rs"]], [["crates/b/**/*"], ["crates/a/src/a.rs", "crates/b/src/b.rs", "generated/shared.rs"]], [["crates/c/**/*"], ["crates/c/src/c.rs", "generated/shared.rs"]]]"#
+    );
+}
+
+#[test]
 fn cargo_workspace_accepts_windows_verbatim_and_metadata_path_spellings() {
     let drive = r"D:\a\_temp\desktop-package\source";
     let verbatim_drive = r"\\?\D:\a\_temp\desktop-package\source";

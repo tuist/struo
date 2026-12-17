@@ -76,6 +76,68 @@ impl Host {
         read_json(response).await
     }
 
+    /// Posts `body` and returns the response, or `None` when the server
+    /// doesn't serve `path` (HTTP 404), as an older one doesn't. With
+    /// `deflate`, the JSON goes raw-DEFLATE compressed (`Content-Encoding:
+    /// deflate`), which the server inflates.
+    pub async fn post_optional(
+        &self,
+        path: &str,
+        body: &Value,
+        deflate: bool,
+    ) -> Result<Option<Value>> {
+        let request = self
+            .client
+            .post(self.base.join(path)?)
+            .bearer_auth(self.token().await?);
+        let request = if deflate {
+            request
+                .header(reqwest::header::CONTENT_TYPE, "application/json")
+                .header(reqwest::header::CONTENT_ENCODING, "deflate")
+                .body(deflate_bytes(&serde_json::to_vec(body)?)?)
+        } else {
+            request.json(body)
+        };
+        let response = request.send().await.map_err(reqwest::Error::without_url)?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        read_json(response).await.map(Some)
+    }
+
+    /// GETs `path`, or `None` when the server doesn't serve it (HTTP 404).
+    pub async fn get_optional(&self, path: &str) -> Result<Option<Value>> {
+        let response = self
+            .client
+            .get(self.base.join(path)?)
+            .bearer_auth(self.token().await?)
+            .send()
+            .await
+            .map_err(reqwest::Error::without_url)?;
+        if response.status() == reqwest::StatusCode::NOT_FOUND {
+            return Ok(None);
+        }
+        read_json(response).await.map(Some)
+    }
+
+    /// PUTs `bytes` to a URL the server signed for object storage.
+    pub async fn put_storage(&self, url: &str, bytes: Vec<u8>) -> Result<()> {
+        let response = self
+            .storage
+            .put(storage_url(url)?)
+            .header(reqwest::header::CONTENT_LENGTH, bytes.len())
+            .body(bytes)
+            .send()
+            .await
+            .map_err(reqwest::Error::without_url)?;
+        ensure!(
+            response.status().is_success(),
+            "storage upload failed (HTTP {})",
+            response.status().as_u16()
+        );
+        Ok(())
+    }
+
     pub async fn get(&self, path: &str) -> Result<Value> {
         let response = self
             .client
@@ -156,6 +218,15 @@ impl Host {
             .map_err(reqwest::Error::without_url)?;
         stage(response, path, super::artifact::MAX_ARTIFACT_BYTES).await
     }
+}
+
+/// Raw DEFLATE, no zlib header, what the server inflates.
+pub(crate) fn deflate_bytes(data: &[u8]) -> Result<Vec<u8>> {
+    use std::io::Write;
+    let mut encoder =
+        flate2::write::DeflateEncoder::new(Vec::new(), flate2::Compression::default());
+    encoder.write_all(data)?;
+    Ok(encoder.finish()?)
 }
 
 fn storage_url(value: &str) -> Result<Url> {

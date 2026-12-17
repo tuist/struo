@@ -41,8 +41,19 @@ pub(super) fn validate_plan_targets(
         plan.selection.policy.evidence.as_str(),
         "requested_test_unit" | "requested_test_batch"
     );
+    // Coverage selection takes its units from a test discovery run against the
+    // current inputs and leaves out the units it skipped, so neither the stored
+    // manifest's freshness nor its completeness applies.
+    let coverage_narrowed = plan.selection.policy.evidence == "declared_graph_and_opt_in_coverage";
     for (target, units) in scopes {
         let manifest = query::test_manifest_record_with_graph(workspace, target, graph)?;
+        if coverage_narrowed {
+            ensure!(
+                manifest.case_filtering == "runner_args",
+                "target `{target}` does not support explicit test-unit filtering"
+            );
+            continue;
+        }
         ensure!(query::test_manifest_is_current_with_graph(workspace, target, &manifest, graph),
             "the test manifest for `{target}` is stale; run `struo test {target}` to refresh discovery");
         validate_scope(&manifest, target, &units, complete_scope)?;

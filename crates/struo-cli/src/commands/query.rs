@@ -840,7 +840,7 @@ pub(crate) async fn test_plan_record_with_coverage(
         crate::native_invocation::query_graph(workspace).context("loading graph")?;
     let workspace = workspace.as_path();
     let plan = test_plan::plan(workspace, &graph, changed_paths)?;
-    let plan = super::test_coverage::narrow(workspace, &graph, plan, limits).await?;
+    let (plan, _) = super::test_coverage::narrow(workspace, &graph, plan, limits, false).await?;
     test_plan::portable::PortableTestPlan::export(workspace, &graph, plan)
 }
 

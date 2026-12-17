@@ -47,9 +47,11 @@ These tables are read only from the root manifest:
 | `[local_cache]` | Caps the local cache on this machine with `max_size`. See below. |
 | `[local_execution_state]` | Opts into managed workspace-local compiler state with an explicit disk budget. |
 | `[toolchains.<name>]` | Selects one installation of a toolchain family and names its committed facts file. See below. |
+| `[coverage]` | Limits Tuist coverage and coverage-based test selection to the files matching `paths`. |
+| `[test_selection]` | Adds or excludes (`!`) files whose change runs every test, with `tracked_files`. |
 
 Package manifests that declare `[modules]`, `[reporting]`, `[local_cache]`, `[local_execution_state]`,
-or `[toolchains.<name>]` are rejected. Keep shared module
+`[coverage]`, `[test_selection]` or `[toolchains.<name>]` are rejected. Keep shared module
 and infrastructure configuration at the workspace root so every package sees
 the same definitions.
 

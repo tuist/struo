@@ -172,7 +172,7 @@ async fn execute(
         configuration,
     )
     .await?;
-    report::project(&value, &portable, modules)
+    report::project(&value, &portable.id, &portable.plan, modules)
 }
 
 fn assignment_modules(value: &Value, id: &str) -> Result<Vec<String>> {
