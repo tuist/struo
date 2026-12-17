@@ -8,3 +8,16 @@ rust_crate(
     }),
     deps = ["native/answer/answer"],
 )
+
+rust_test(
+    name = "greeting_unit_test",
+    crate = "./greeting",
+)
+
+test_suite(
+    name = "all_tests",
+    tests = [
+        "./greeting_test",
+        "./greeting_unit_test",
+    ],
+)

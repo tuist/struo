@@ -1,0 +1,45 @@
+load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag")
+
+string_flag(
+    name = "mode",
+    build_setting_default = "fast",
+    values = ["fast", "opt"],
+)
+
+bool_flag(
+    name = "lto",
+    build_setting_default = False,
+)
+
+# `opt_linux` specializes `opt`, so it wins when both match.
+config_setting(
+    name = "opt_linux",
+    constraint_values = ["@platforms//os:linux"],
+    flag_values = {":mode": "opt"},
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "opt",
+    flag_values = {":mode": "opt"},
+    visibility = ["//visibility:public"],
+)
+
+config_setting(
+    name = "lto_on",
+    flag_values = {":lto": "true"},
+    visibility = ["//visibility:public"],
+)
+
+genrule(
+    name = "mode_file",
+    outs = ["mode.txt"],
+    cmd = select({
+        ":opt_linux": "echo opt-linux > $@",
+        ":opt": "echo opt > $@",
+        "//conditions:default": "echo fast > $@",
+    }) + select({
+        ":lto_on": " && echo lto >> $@",
+        "//conditions:default": "",
+    }),
+)

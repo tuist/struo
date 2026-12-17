@@ -1,0 +1,12 @@
+rust_library(
+    name = "lib",
+    srcs = ["src/lib.rs"],
+    crate_name = "lib",
+    edition = "2021",
+    build_script = "build.rs",
+)
+
+rust_test(
+    name = "lib_test",
+    crate = "./lib",
+)

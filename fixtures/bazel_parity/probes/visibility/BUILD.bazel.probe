@@ -1,0 +1,6 @@
+genrule(
+    name = "copy",
+    srcs = ["//features/macros:data_files"],
+    outs = ["copy.txt"],
+    cmd = "cat $(SRCS) > $@",
+)

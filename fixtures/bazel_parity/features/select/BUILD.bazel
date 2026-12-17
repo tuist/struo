@@ -1,0 +1,22 @@
+filegroup(
+    name = "extras",
+    srcs = ["opt.txt"],
+)
+
+genrule(
+    name = "parts",
+    srcs = ["base.txt"] + select({
+        "//features/flags:opt": [":extras"],
+        "//conditions:default": [],
+    }) + select({
+        "//features/flags:lto_on": ["lto.txt"],
+        "//conditions:default": [],
+    }),
+    outs = ["parts.txt"],
+    cmd = "cat $(SRCS) | tr '\\n' ' ' > $@",
+)
+
+alias(
+    name = "latest",
+    actual = ":parts",
+)

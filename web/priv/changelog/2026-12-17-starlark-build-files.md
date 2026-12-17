@@ -53,3 +53,12 @@ names a combination of tokens that wins in `select()`, `platform(...)` names a
 configuration that `--config platform=<name>` applies, and any target can set
 `target_compatible_with`. Incompatible targets are skipped when Struo picks
 targets and fail with the missing tokens when named directly.
+
+As in Bazel, building, running, or testing a target that depends on a target
+it cannot see now fails, with the visibility entry that would allow it as the
+repair. `+` also adds strings to a `select()`, so a `genrule` command can be
+`"echo " + select({...}) + " > $@"`.
+Files that targets named in `srcs` produce now reach `genrule` and
+`filegroup` in the order `srcs` lists them, as in Bazel. Struo running
+unchanged Bazel files now honors Skylib flags such as `string_flag` and
+`bool_flag` in `config_setting(flag_values = ...)`.

@@ -1,0 +1,13 @@
+genrule(
+    name = "gen_rs",
+    outs = ["gen.rs"],
+    cmd = "echo 'pub fn generated() -> i32 { 5 }' > $@",
+)
+
+rust_library(
+    name = "gen",
+    srcs = ["./gen_rs"],
+    crate_name = "gen",
+    crate_root = "gen.rs",
+    edition = "2021",
+)

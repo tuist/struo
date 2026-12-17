@@ -1,3 +1,4 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
 load("//rules:macros.bzl", "rust_crate")
 
 rust_crate(
@@ -8,4 +9,17 @@ rust_crate(
     }),
     visibility = ["//visibility:public"],
     deps = ["//native/answer"],
+)
+
+rust_test(
+    name = "greeting_unit_test",
+    crate = ":greeting",
+)
+
+test_suite(
+    name = "all_tests",
+    tests = [
+        ":greeting_test",
+        ":greeting_unit_test",
+    ],
 )

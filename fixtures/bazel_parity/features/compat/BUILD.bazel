@@ -1,0 +1,40 @@
+constraint_setting(name = "libc")
+
+constraint_value(
+    name = "musl",
+    constraint_setting = ":libc",
+)
+
+platform(
+    name = "linux_musl",
+    constraint_values = [
+        "@platforms//os:linux",
+        "@platforms//cpu:x86_64",
+        ":musl",
+    ],
+)
+
+genrule(
+    name = "linux_only",
+    outs = ["linux.txt"],
+    cmd = "echo linux > $@",
+    target_compatible_with = select({
+        "@platforms//os:linux": [],
+        "//conditions:default": ["@platforms//:incompatible"],
+    }),
+)
+
+genrule(
+    name = "musl_only",
+    outs = ["musl.txt"],
+    cmd = "echo musl > $@",
+    target_compatible_with = [":musl"],
+)
+
+# Incompatible through its source, without a constraint of its own.
+genrule(
+    name = "uses_musl",
+    srcs = [":musl_only"],
+    outs = ["uses.txt"],
+    cmd = "cat $< > $@",
+)

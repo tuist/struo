@@ -1,0 +1,6 @@
+genrule(
+    name = "copy",
+    srcs = glob(["missing/*"], allow_empty = False),
+    outs = ["copy.txt"],
+    cmd = "touch $@",
+)

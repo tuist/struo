@@ -1,0 +1,5 @@
+c_library(
+    name = "lib",
+    srcs = ["lib.c", "secret.h"],
+    hdrs = ["lib.h"],
+)
