@@ -169,7 +169,7 @@ fn workspace_summary(workspace: &Path) -> WorkspaceSummary {
     let workspace = loaded
         .as_ref()
         .map_or(workspace, |(root, _)| root.as_path());
-    let root_manifest_path = workspace.join(struo_frontend::TOML_BUILD_FILE_NAME);
+    let root_manifest_path = struo_frontend::root_manifest_path(workspace);
     let configuration = struo_frontend::load_workspace_configuration(workspace).unwrap_or_default();
     match &loaded {
         Ok((_, graph)) => {

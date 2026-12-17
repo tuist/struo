@@ -304,7 +304,10 @@ impl LoadingInputs {
             .iter()
             .filter_map(|(path, digest)| {
                 let path = Path::new(path);
-                if path.file_name() != Some(std::ffi::OsStr::new(crate::TOML_BUILD_FILE_NAME)) {
+                if path.file_name() != Some(std::ffi::OsStr::new(crate::TOML_BUILD_FILE_NAME))
+                    && path.file_name()
+                        != Some(std::ffi::OsStr::new(crate::STARLARK_BUILD_FILE_NAME))
+                {
                     return None;
                 }
                 let relative = path.strip_prefix(&root).ok()?;

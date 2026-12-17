@@ -514,12 +514,9 @@ fn produce(
 }
 
 fn selected_instances(workspace: &Path, names: &[String]) -> Result<Vec<ToolchainInstance>> {
-    let path = workspace.join(struo_frontend::TOML_BUILD_FILE_NAME);
-    let source = match std::fs::read_to_string(&path) {
-        Ok(source) => source,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error).with_context(|| format!("reading `{}`", path.display())),
-    };
+    let source = struo_frontend::read_root_manifest(workspace)
+        .context("reading the root manifest")?
+        .unwrap_or_default();
     let instances =
         struo_frontend::load_toolchains_toml_str(struo_frontend::TOML_BUILD_FILE_NAME, &source)?;
     if names.is_empty() {

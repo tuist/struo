@@ -125,18 +125,10 @@ pub struct LocalExecutionStateConfig {
 }
 
 pub fn load_local_execution_state(root: &Path) -> Result<Option<LocalExecutionStateConfig>> {
-    let path = root.join(TOML_BUILD_FILE_NAME);
-    let source = match std::fs::read_to_string(&path) {
-        Ok(source) => source,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
-        Err(source) => {
-            return Err(Error::Read {
-                path: path.display().to_string(),
-                source,
-            })
-        }
+    let Some(source) = crate::starlark_manifest::read_manifest_unrecorded(root, "")? else {
+        return Ok(None);
     };
-    let path = path.display().to_string();
+    let path = root.join(TOML_BUILD_FILE_NAME).display().to_string();
     let manifest = ManifestData::<serde::de::IgnoredAny>::parse(&path, &source, "")?;
     let Some(config) = manifest
         .local_execution_state
@@ -194,20 +186,10 @@ fn validate_selection_pattern(pattern: &str) -> std::result::Result<(), &'static
 }
 
 pub fn load_coverage_selection(root: &Path) -> Result<CoverageSelectionConfig> {
-    let path = root.join(TOML_BUILD_FILE_NAME);
-    let source = match std::fs::read_to_string(&path) {
-        Ok(source) => source,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(CoverageSelectionConfig::default())
-        }
-        Err(source) => {
-            return Err(Error::Read {
-                path: path.display().to_string(),
-                source,
-            })
-        }
+    let Some(source) = crate::starlark_manifest::read_manifest_unrecorded(root, "")? else {
+        return Ok(CoverageSelectionConfig::default());
     };
-    let path = path.display().to_string();
+    let path = root.join(TOML_BUILD_FILE_NAME).display().to_string();
     let manifest = ManifestData::<serde::de::IgnoredAny>::parse(&path, &source, "")?;
     Ok(CoverageSelectionConfig {
         coverage_paths: manifest.coverage.map_or_else(Vec::new, |c| c.paths),
@@ -599,8 +581,7 @@ pub fn load_workspace_configuration_recorded(
     root: &Path,
     loading: &mut crate::LoadingInputs,
 ) -> Result<BuildConfiguration> {
-    let path = root.join(TOML_BUILD_FILE_NAME);
-    let Some(source) = loading.read_configuration(&path)? else {
+    let Some(source) = crate::starlark_manifest::read_manifest(root, "", loading)? else {
         return Ok(BuildConfiguration::host());
     };
     let workspace = load_workspace_toml_str(TOML_BUILD_FILE_NAME, &source)?;

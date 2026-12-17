@@ -1,0 +1,13 @@
+load("@rules_rust//rust:defs.bzl", "rust_binary")
+load("//rules:defs.bzl", "stamp")
+
+rust_binary(
+    name = "hello",
+    srcs = ["src/main.rs"],
+    deps = ["//crates/greeting"],
+)
+
+stamp(
+    name = "version",
+    text = "hello 0.1.0",
+)

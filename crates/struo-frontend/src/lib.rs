@@ -30,6 +30,7 @@ pub use native_project::{
 pub use resolution::{BareBuild, BareBuildVariant, ResolutionRecord, ResolverInputs};
 mod resolution;
 mod script;
+mod starlark_manifest;
 mod target;
 mod target_ref;
 mod target_validator;
@@ -41,7 +42,30 @@ mod workspace_validator;
 /// The declarative per-package manifest file.
 pub const TOML_BUILD_FILE_NAME: &str = "struo.toml";
 
+/// The Starlark per-package manifest file. It declares what a
+/// `struo.toml` in the same directory would, and a package has one or the
+/// other.
+pub const STARLARK_BUILD_FILE_NAME: &str = "struo.star";
+
 pub const BUILD_FILE_NAME: &str = TOML_BUILD_FILE_NAME;
+
+/// The root manifest as `struo.toml` source: the file itself, or what the
+/// root `struo.star` evaluates to. `None` when the root has neither.
+pub fn read_root_manifest(root: &std::path::Path) -> Result<Option<String>> {
+    starlark_manifest::read_manifest_unrecorded(root, "")
+}
+
+/// The manifest file at the root: `struo.star` when it exists, otherwise
+/// `struo.toml`, which may not exist.
+#[must_use]
+pub fn root_manifest_path(root: &std::path::Path) -> std::path::PathBuf {
+    let starlark = root.join(STARLARK_BUILD_FILE_NAME);
+    if starlark.is_file() {
+        starlark
+    } else {
+        root.join(TOML_BUILD_FILE_NAME)
+    }
+}
 
 pub use analysis::flush_host_tree_digest_caches;
 pub use cache_provider::{

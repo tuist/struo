@@ -21,14 +21,17 @@ inside each module file. Cross-module integration tests go under
 
 ## Manifest Files
 
-Struo has one configuration family: workspace and package `struo.toml`
-files plus in-source script `# struo` headers. Do not add a new
-Struo-owned dotfile, a parallel config format, or a second layer that
-overrides `struo.toml`. Ecosystem manifests that Struo reads
+Struo has one configuration family: workspace and package manifests,
+written as `struo.toml` or as Starlark `struo.star`, plus in-source
+script `# struo` headers. A `struo.star` evaluates to the document a
+`struo.toml` in its place would hold, so both share one schema and a
+package has one or the other. Add new manifest settings to that schema
+rather than to one format. Do not add a new Struo-owned dotfile, another
+config format, or a second layer that overrides the manifest. Ecosystem manifests that Struo reads
 cooperatively (such as `Cargo.toml` and `Package.swift`) are not Struo
 configuration and are unaffected by this rule.
 
-- Per-package manifests are named `struo.toml`.
+- Per-package manifests are named `struo.toml` or `struo.star`.
 - The `.struo/` directory at the workspace root is cache and runtime
   state, not a manifest. It is gitignored.
 - Root `struo.toml` configures workspace-level settings such as cache

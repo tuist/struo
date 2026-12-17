@@ -428,8 +428,7 @@ fn build_safe_context(workspace: &Path) -> SafeContext {
 }
 
 fn workspace_disclosure_enabled(workspace: &Path) -> bool {
-    let manifest_path = workspace.join("struo.toml");
-    let Ok(source) = std::fs::read_to_string(&manifest_path) else {
+    let Ok(Some(source)) = struo_frontend::read_root_manifest(workspace) else {
         return false;
     };
     let Ok(value) = toml::from_str::<toml::Value>(&source) else {

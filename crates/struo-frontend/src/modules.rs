@@ -232,6 +232,13 @@ pub(crate) fn combined_analysis_module_source_for_workspace_recorded(
     Ok((source, module_files.is_empty().then_some(selected)))
 }
 
+pub(crate) fn built_in_target_kind_names() -> impl Iterator<Item = &'static str> {
+    PRELUDE_INDEX
+        .source_by_target_kind
+        .keys()
+        .map(String::as_str)
+}
+
 pub(crate) fn target_kind_in_built_in_files(kind: &str, files: &BTreeSet<&'static str>) -> bool {
     PRELUDE_INDEX
         .source_by_target_kind
@@ -346,10 +353,17 @@ pub(crate) fn load_module_files_recorded(
 }
 
 pub(crate) fn module_file_paths(root: &Path) -> Result<Vec<String>> {
-    let patterns = crate::loading::read_bounded(&root.join(TOML_BUILD_FILE_NAME))?
+    let mut patterns = crate::starlark_manifest::read_manifest_unrecorded(root, "")?
         .map(|source| load_module_paths_toml_str(TOML_BUILD_FILE_NAME, &source))
         .transpose()?
         .unwrap_or_default();
+    if root.join(crate::STARLARK_BUILD_FILE_NAME).is_file() {
+        let scan = crate::workspace::load_workspace_scan(root)?;
+        let manifests = crate::workspace::manifest_entries(root, &scan)?;
+        patterns.extend(crate::starlark_manifest::loaded_rule_modules(
+            root, &manifests, None,
+        )?);
+    }
     Ok(discover_module_files(root, patterns)?.into_keys().collect())
 }
 
@@ -433,11 +447,20 @@ fn load_module_path_patterns_recorded(
     root: &Path,
     loading: &mut crate::LoadingInputs,
 ) -> Result<Vec<String>> {
-    let path = root.join(TOML_BUILD_FILE_NAME);
-    let Some(src) = loading.read_configuration(&path)? else {
+    let Some(src) = crate::starlark_manifest::read_manifest(root, "", loading)? else {
         return Ok(Vec::new());
     };
-    load_module_paths_toml_str(TOML_BUILD_FILE_NAME, &src)
+    let mut patterns = load_module_paths_toml_str(TOML_BUILD_FILE_NAME, &src)?;
+    if loading.path_exists(&root.join(crate::STARLARK_BUILD_FILE_NAME))? {
+        let scan = crate::workspace::load_workspace_scan_recorded(root, loading)?;
+        let manifests = crate::workspace::manifest_entries(root, &scan)?;
+        patterns.extend(crate::starlark_manifest::loaded_rule_modules(
+            root,
+            &manifests,
+            Some(loading),
+        )?);
+    }
+    Ok(patterns)
 }
 
 fn validate_module_path_pattern(pattern: &str) -> Result<()> {

@@ -30,6 +30,7 @@ impl LoadingInputs {
             .take_while(|directory| directory.starts_with(root))
         {
             self.path_exists(&directory.join(crate::TOML_BUILD_FILE_NAME))?;
+            self.path_exists(&directory.join(crate::STARLARK_BUILD_FILE_NAME))?;
         }
         Ok(())
     }

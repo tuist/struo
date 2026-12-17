@@ -1,6 +1,6 @@
 use std::path::{Path, PathBuf};
 
-use crate::{error::Result, Target, TOML_BUILD_FILE_NAME};
+use crate::{error::Result, Target, STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
 
 use super::{
     native_project_schemas_for_workspace_with_target_kinds_recorded,
@@ -24,7 +24,9 @@ pub struct NativeInvocation {
 pub fn native_invocation(directory: &Path) -> Result<Option<NativeInvocation>> {
     let directory = std::fs::canonicalize(directory).unwrap_or_else(|_| directory.to_path_buf());
     let mut loading = crate::LoadingInputs::default();
-    if loading.path_exists(&directory.join(TOML_BUILD_FILE_NAME))? {
+    if loading.path_exists(&directory.join(TOML_BUILD_FILE_NAME))?
+        || loading.path_exists(&directory.join(STARLARK_BUILD_FILE_NAME))?
+    {
         return Ok(None);
     }
     let kinds = crate::graph::target_kind_schemas_for_workspace_recorded(&directory, &mut loading)?;
@@ -62,7 +64,9 @@ pub fn native_invocation(directory: &Path) -> Result<Option<NativeInvocation>> {
         .ancestors()
         .take_while(|ancestor| ancestor.starts_with(&workspace))
     {
-        if loading.path_exists(&ancestor.join(TOML_BUILD_FILE_NAME))? {
+        if loading.path_exists(&ancestor.join(TOML_BUILD_FILE_NAME))?
+            || loading.path_exists(&ancestor.join(STARLARK_BUILD_FILE_NAME))?
+        {
             return Ok(None);
         }
     }

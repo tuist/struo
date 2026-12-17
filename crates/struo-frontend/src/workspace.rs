@@ -15,7 +15,7 @@ use crate::manifest::{
     load_toml_with_configuration, load_workspace_toml_str, BuildConfiguration,
 };
 use crate::target::Target;
-use crate::TOML_BUILD_FILE_NAME;
+use crate::{STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
 
 /// Load a single manifest from disk and return its targets.
 pub fn load_file(path: &Path) -> Result<Vec<Target>> {
@@ -76,14 +76,15 @@ pub fn load_workspace_with_native_seeds(
     let mut all = Vec::new();
     for (pkg, path) in entries {
         loading.record_configuration_ancestors(root, &pkg)?;
-        let src = loading
-            .read_configuration(&path)?
-            .ok_or_else(|| Error::Read {
-                path: path.display().to_string(),
-                source: std::io::Error::new(
-                    std::io::ErrorKind::NotFound,
-                    "manifest vanished during loading",
-                ),
+        let src =
+            crate::starlark_manifest::read_manifest(root, &pkg, loading)?.ok_or_else(|| {
+                Error::Read {
+                    path: path.display().to_string(),
+                    source: std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        "manifest vanished during loading",
+                    ),
+                }
             })?;
         let filename = path.file_name().unwrap().to_string_lossy();
         let display = if pkg.is_empty() {
@@ -360,8 +361,7 @@ pub(crate) fn load_workspace_scan_recorded(
     root: &Path,
     loading: &mut crate::LoadingInputs,
 ) -> Result<WorkspaceScan> {
-    let path = root.join(TOML_BUILD_FILE_NAME);
-    let Some(src) = loading.read_configuration(&path)? else {
+    let Some(src) = crate::starlark_manifest::read_manifest(root, "", loading)? else {
         return Ok(WorkspaceScan::default());
     };
     let raw = load_workspace_toml_str(TOML_BUILD_FILE_NAME, &src)?;
@@ -430,33 +430,18 @@ pub fn load_infrastructure_config(root: &Path) -> Result<Arc<InfrastructureConfi
 }
 
 pub(crate) fn read_infrastructure_config(root: &Path) -> Result<InfrastructureConfig> {
-    let path = root.join(TOML_BUILD_FILE_NAME);
-    let src = match std::fs::read_to_string(&path) {
-        Ok(src) => src,
-        Err(source) if source.kind() == std::io::ErrorKind::NotFound => {
-            return Ok(InfrastructureConfig::default());
-        }
-        Err(source) => {
-            return Err(Error::Read {
-                path: path.display().to_string(),
-                source,
-            });
-        }
-    };
-    load_infrastructure_toml_str(TOML_BUILD_FILE_NAME, &src)
+    match crate::starlark_manifest::read_manifest_unrecorded(root, "")? {
+        Some(src) => load_infrastructure_toml_str(TOML_BUILD_FILE_NAME, &src),
+        None => Ok(InfrastructureConfig::default()),
+    }
 }
 
 /// `[local_cache] max_size` from the root `struo.toml` in bytes, or `None`
 /// when the file or setting is absent.
 pub fn load_local_cache_max_size(root: &Path) -> Result<Option<u64>> {
-    let path = root.join(TOML_BUILD_FILE_NAME);
-    match std::fs::read_to_string(&path) {
-        Ok(src) => load_local_cache_max_size_toml_str(TOML_BUILD_FILE_NAME, &src),
-        Err(source) if source.kind() == std::io::ErrorKind::NotFound => Ok(None),
-        Err(source) => Err(Error::Read {
-            path: path.display().to_string(),
-            source,
-        }),
+    match crate::starlark_manifest::read_manifest_unrecorded(root, "")? {
+        Some(src) => load_local_cache_max_size_toml_str(TOML_BUILD_FILE_NAME, &src),
+        None => Ok(None),
     }
 }
 
@@ -524,7 +509,7 @@ pub(crate) fn manifest_entries(
 }
 
 fn is_manifest_file(name: Option<&str>) -> bool {
-    matches!(name, Some(TOML_BUILD_FILE_NAME))
+    matches!(name, Some(TOML_BUILD_FILE_NAME | STARLARK_BUILD_FILE_NAME))
 }
 
 #[cfg(test)]

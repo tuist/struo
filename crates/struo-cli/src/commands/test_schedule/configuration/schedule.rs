@@ -45,11 +45,7 @@ impl ScheduleAdmission {
             .context("test plan contains no batches")?
             .target;
         let mut targets = std::collections::BTreeMap::new();
-        if !portable
-            && !workspace
-                .join(struo_frontend::TOML_BUILD_FILE_NAME)
-                .exists()
-        {
+        if !portable && !struo_frontend::root_manifest_path(workspace).exists() {
             for batch in &plan.batches {
                 let directory = Path::new(&batch.target)
                     .parent()

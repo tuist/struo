@@ -1,0 +1,531 @@
+//! `struo.star` package files: Starlark that declares the same targets and
+//! workspace settings as `struo.toml`.
+//!
+//! A `struo.star` evaluates to the `struo.toml` document it stands for, so
+//! every reader of a manifest, from discovery to validation, sees one shape.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Component, Path};
+
+use starlark::environment::{FrozenModule, Module};
+use starlark::eval::{Evaluator, ReturnFileLoader};
+use starlark::syntax::ast::{ArgumentP, AssignTarget, AstLiteral, Expr, Stmt};
+use starlark::syntax::{AstModule, Dialect};
+
+use crate::error::{Error, Result};
+use crate::{LoadingInputs, STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
+
+mod environment;
+
+use environment::{declarers, freeze, Record, Recorder, BUILT_INS, GLOBALS};
+
+const MAX_CALL_DEPTH: usize = 64;
+const MAX_TICKS: u64 = 100_000_000;
+const MAX_HEAP_BYTES: usize = 256 * 1024 * 1024;
+
+/// The `struo.toml` source for `package`: the TOML file itself, or the
+/// document its `struo.star` evaluates to. Every file read is recorded.
+pub(crate) fn read_manifest(
+    root: &Path,
+    package: &str,
+    loading: &mut LoadingInputs,
+) -> Result<Option<String>> {
+    read_manifest_with(root, package, &mut Reader::Recorded(loading))
+}
+
+/// [`read_manifest`] for a caller that does not keep loading provenance.
+pub(crate) fn read_manifest_unrecorded(root: &Path, package: &str) -> Result<Option<String>> {
+    read_manifest_with(root, package, &mut Reader::Plain)
+}
+
+fn read_manifest_with(root: &Path, package: &str, reader: &mut Reader) -> Result<Option<String>> {
+    let directory = root.join(package);
+    let toml = reader.read(&directory.join(TOML_BUILD_FILE_NAME))?;
+    if !reader.exists(&directory.join(STARLARK_BUILD_FILE_NAME))? {
+        return Ok(toml);
+    }
+    let display = package_path(package, STARLARK_BUILD_FILE_NAME);
+    if toml.is_some() {
+        return Err(Error::Eval {
+            message: format!(
+                "`{}` and `{display}` both declare this package; keep one of them",
+                package_path(package, TOML_BUILD_FILE_NAME)
+            ),
+            path: display,
+        });
+    }
+    let mut session = Session {
+        root,
+        reader,
+        evaluated: BTreeMap::new(),
+        stack: Vec::new(),
+        recorder: Recorder(RefCell::new(Record {
+            package: package.to_owned(),
+            ..Record::default()
+        })),
+    };
+    session.evaluate(&display, true)?;
+    let record = session.recorder.0.into_inner();
+    toml::to_string(&record.manifest)
+        .map(Some)
+        .map_err(|error| Error::Eval {
+            path: display,
+            message: error.to_string(),
+        })
+}
+
+/// Rule modules that the root `struo.star` and the package `struo.star`
+/// files in `manifests` load, directly or through other loaded files. They
+/// join the workspace's project modules, so a loaded target kind needs no
+/// `[modules]` entry.
+pub(crate) fn loaded_rule_modules(
+    root: &Path,
+    manifests: &[(String, std::path::PathBuf)],
+    loading: Option<&mut LoadingInputs>,
+) -> Result<BTreeSet<String>> {
+    let mut reader = loading.map_or(Reader::Plain, Reader::Recorded);
+    let mut rule_modules = BTreeSet::new();
+    let mut visited = BTreeSet::new();
+    let mut pending = manifests
+        .iter()
+        .filter(|(_, path)| {
+            path.file_name() == Some(std::ffi::OsStr::new(STARLARK_BUILD_FILE_NAME))
+        })
+        .map(|(package, _)| package_path(package, STARLARK_BUILD_FILE_NAME))
+        .collect::<Vec<_>>();
+    while let Some(file) = pending.pop() {
+        if !visited.insert(file.clone()) {
+            continue;
+        }
+        let ast = parse(&file, read(root, &file, &mut reader)?)?;
+        let is_manifest = file == STARLARK_BUILD_FILE_NAME
+            || file.ends_with(&format!("/{STARLARK_BUILD_FILE_NAME}"));
+        if !is_manifest && !exported_kinds(&ast).is_empty() {
+            rule_modules.insert(file);
+            continue;
+        }
+        for load in ast.loads() {
+            pending.push(resolve_load(&file, load.module_id)?);
+        }
+    }
+    Ok(rule_modules)
+}
+
+/// Reads files, recording them in loading provenance when there is one.
+enum Reader<'a> {
+    Recorded(&'a mut LoadingInputs),
+    Plain,
+}
+
+impl Reader<'_> {
+    fn read(&mut self, path: &Path) -> Result<Option<String>> {
+        match self {
+            Self::Recorded(loading) => loading.read_configuration(path),
+            Self::Plain => crate::loading::read_bounded(path),
+        }
+    }
+
+    fn exists(&mut self, path: &Path) -> Result<bool> {
+        match self {
+            Self::Recorded(loading) => loading.path_exists(path),
+            Self::Plain => path.try_exists().map_err(|source| Error::Read {
+                path: path.display().to_string(),
+                source,
+            }),
+        }
+    }
+}
+
+struct Session<'a, 'r> {
+    root: &'a Path,
+    reader: &'a mut Reader<'r>,
+    evaluated: BTreeMap<String, FrozenModule>,
+    stack: Vec<String>,
+    recorder: Recorder,
+}
+
+impl Session<'_, '_> {
+    fn evaluate(&mut self, file: &str, is_manifest: bool) -> Result<FrozenModule> {
+        if let Some(module) = self.evaluated.get(file) {
+            return Ok(module.clone());
+        }
+        if self.stack.iter().any(|entry| entry == file) {
+            return Err(Error::Eval {
+                path: file.to_owned(),
+                message: format!("load cycle: {} -> {file}", self.stack.join(" -> ")),
+            });
+        }
+        let ast = parse(file, read(self.root, file, self.reader)?)?;
+        let kinds = exported_kinds(&ast);
+        if !is_manifest && !kinds.is_empty() {
+            let module = freeze(
+                file,
+                declarers(
+                    kinds
+                        .iter()
+                        .map(|(symbol, kind)| (symbol.as_str(), kind.as_str())),
+                ),
+            )
+            .map_err(|message| Error::Eval {
+                path: file.to_owned(),
+                message,
+            })?;
+            self.evaluated.insert(file.to_owned(), module.clone());
+            return Ok(module);
+        }
+        self.stack.push(file.to_owned());
+        let mut dependencies = Vec::new();
+        for load in ast.loads() {
+            let resolved = resolve_load(file, load.module_id)?;
+            dependencies.push((load.module_id.to_owned(), self.evaluate(&resolved, false)?));
+        }
+        self.stack.pop();
+        let built_ins = BUILT_INS.as_ref().map_err(|message| Error::Eval {
+            path: file.to_owned(),
+            message: message.clone(),
+        })?;
+        let modules = dependencies
+            .iter()
+            .map(|(literal, module)| (literal.as_str(), module))
+            .collect::<HashMap<_, _>>();
+        let loader = ReturnFileLoader { modules: &modules };
+        let recorder = &self.recorder;
+        if !is_manifest {
+            recorder.0.borrow_mut().loading += 1;
+        }
+        let module = Module::with_temp_heap(|module| {
+            module.import_public_symbols(built_ins);
+            {
+                let mut eval = Evaluator::new(&module);
+                eval.set_loader(&loader);
+                eval.extra = Some(recorder);
+                eval.set_max_callstack_size(MAX_CALL_DEPTH)
+                    .and_then(|()| eval.set_max_tick_count(MAX_TICKS))
+                    .and_then(|()| eval.set_max_heap_size(MAX_HEAP_BYTES))
+                    .map_err(|error| error.to_string())?;
+                eval.eval_module(ast, &GLOBALS)
+                    .map_err(|error| error.to_string())?;
+            }
+            module.freeze().map_err(|error| format!("{error:?}"))
+        });
+        if !is_manifest {
+            recorder.0.borrow_mut().loading -= 1;
+        }
+        let module = module.map_err(|message| Error::Eval {
+            path: file.to_owned(),
+            message,
+        })?;
+        self.evaluated.insert(file.to_owned(), module.clone());
+        Ok(module)
+    }
+}
+
+fn read(root: &Path, file: &str, reader: &mut Reader) -> Result<String> {
+    reader.read(&root.join(file))?.ok_or_else(|| Error::Eval {
+        path: file.to_owned(),
+        message: format!("`{file}` does not exist"),
+    })
+}
+
+fn parse(file: &str, source: String) -> Result<AstModule> {
+    AstModule::parse(file, source, &Dialect::Standard).map_err(|error| Error::Parse {
+        path: file.to_owned(),
+        message: error.to_string(),
+    })
+}
+
+/// Public top-level `symbol = target_kind(...)` or `rule(...)` bindings, with
+/// the kind each one declares.
+fn exported_kinds(ast: &AstModule) -> BTreeMap<String, String> {
+    let mut kinds = BTreeMap::new();
+    let statements = match &ast.statement().node {
+        Stmt::Statements(statements) => statements.iter().collect::<Vec<_>>(),
+        _ => vec![ast.statement()],
+    };
+    for statement in statements {
+        let Stmt::Assign(assignment) = &statement.node else {
+            continue;
+        };
+        let AssignTarget::Identifier(symbol) = &assignment.lhs.node else {
+            continue;
+        };
+        let Expr::Call(function, arguments) = &assignment.rhs.node else {
+            continue;
+        };
+        let Expr::Identifier(function) = &function.node else {
+            continue;
+        };
+        let symbol = &symbol.node.ident;
+        if !matches!(function.node.ident.as_str(), "target_kind" | "rule")
+            || symbol.starts_with('_')
+        {
+            continue;
+        }
+        let kind = arguments
+            .args
+            .iter()
+            .find_map(|argument| match &argument.node {
+                ArgumentP::Named(name, value) if name.node == "kind" => match &value.node {
+                    Expr::Literal(AstLiteral::String(kind)) => Some(kind.node.clone()),
+                    _ => None,
+                },
+                _ => None,
+            })
+            .unwrap_or_else(|| symbol.clone());
+        kinds.insert(symbol.clone(), kind);
+    }
+    kinds
+}
+
+/// The workspace-relative path a `load` in `from` names. Paths are
+/// workspace-relative, or start with `./` or `../` to resolve from the
+/// loading file's directory.
+fn resolve_load(from: &str, literal: &str) -> Result<String> {
+    let invalid = |reason: &str| Error::Eval {
+        path: from.to_owned(),
+        message: format!("load(\"{literal}\") {reason}"),
+    };
+    if literal.starts_with("//") || literal.starts_with('@') || literal.contains(':') {
+        let suggestion = literal
+            .trim_start_matches('@')
+            .trim_start_matches("//")
+            .replacen(':', "/", 1);
+        return Err(invalid(&format!(
+            "uses a Bazel label; write a workspace-relative path such as load(\"{suggestion}\", ...)"
+        )));
+    }
+    if Path::new(literal)
+        .extension()
+        .is_none_or(|extension| extension != "star")
+    {
+        return Err(invalid("must name a `.star` file"));
+    }
+    let base = if literal.starts_with("./") || literal.starts_with("../") {
+        from.rsplit_once('/').map_or("", |(directory, _)| directory)
+    } else {
+        ""
+    };
+    let mut parts = base
+        .split('/')
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>();
+    for component in Path::new(literal).components() {
+        match component {
+            Component::CurDir => {}
+            Component::ParentDir => {
+                parts
+                    .pop()
+                    .ok_or_else(|| invalid("leaves the workspace root"))?;
+            }
+            Component::Normal(part) => {
+                let part = part.to_str().ok_or_else(|| invalid("is not UTF-8"))?;
+                if part == ".struo" {
+                    return Err(invalid("points into `.struo`, which holds Struo state"));
+                }
+                parts.push(part);
+            }
+            Component::RootDir | Component::Prefix(_) => {
+                return Err(invalid("must be relative to the workspace root"));
+            }
+        }
+    }
+    Ok(parts.join("/"))
+}
+
+fn package_path(package: &str, file: &str) -> String {
+    if package.is_empty() {
+        file.to_owned()
+    } else {
+        format!("{package}/{file}")
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write(root: &Path, path: &str, contents: &str) {
+        let path = root.join(path);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, contents).unwrap();
+    }
+
+    fn manifest(root: &Path, package: &str) -> toml::Table {
+        toml::from_str(&read_manifest_unrecorded(root, package).unwrap().unwrap()).unwrap()
+    }
+
+    fn error(root: &Path, package: &str) -> String {
+        read_manifest_unrecorded(root, package)
+            .unwrap_err()
+            .to_string()
+    }
+
+    #[test]
+    fn kind_calls_become_targets_with_their_fields_and_attrs() {
+        let temp = tempfile::tempdir().unwrap();
+        write(
+            temp.path(),
+            "app/struo.star",
+            r#"
+rust_binary(
+    name = "app",
+    srcs = glob(["src/**/*.rs"]),
+    deps = select({"linux": ["../linux/support"], "default": ["./portable"]}),
+    visibility = ["private"],
+    crate_root = "src/main.rs",
+    edition = "2024",
+    rustc_flags = None,
+)
+"#,
+        );
+        let expected: toml::Table = toml::from_str(
+            r#"
+[[target]]
+name = "app"
+kind = "rust_binary"
+srcs = ["src/**/*.rs"]
+visibility = ["private"]
+deps = { select = { linux = ["../linux/support"], default = ["./portable"] } }
+attrs = { crate_root = "src/main.rs", edition = "2024" }
+"#,
+        )
+        .unwrap();
+        assert_eq!(manifest(temp.path(), "app"), expected);
+    }
+
+    #[test]
+    fn loaded_macros_declare_targets_in_the_calling_package() {
+        let temp = tempfile::tempdir().unwrap();
+        write(
+            temp.path(),
+            "tools/macros.star",
+            "load(\"./names.star\", \"lib_name\")\ndef crate(name):\n    rust_library(name = lib_name(name), srcs = [package_name() + \"/*.rs\"])\n",
+        );
+        write(
+            temp.path(),
+            "tools/names.star",
+            "def lib_name(name):\n    return name + \"_lib\"\n",
+        );
+        write(
+            temp.path(),
+            "a/b/struo.star",
+            "load(\"tools/macros.star\", \"crate\")\ncrate(\"core\")\n",
+        );
+        let manifest = manifest(temp.path(), "a/b");
+        let target = &manifest["target"][0];
+        assert_eq!(target["name"].as_str(), Some("core_lib"));
+        assert_eq!(target["kind"].as_str(), Some("rust_library"));
+        assert_eq!(target["srcs"][0].as_str(), Some("a/b/*.rs"));
+    }
+
+    #[test]
+    fn rule_modules_are_loaded_as_their_kinds() {
+        let temp = tempfile::tempdir().unwrap();
+        write(
+            temp.path(),
+            "rules/defs.star",
+            "def _impl(ctx):\n    return {}\ncopy_file = target_kind(impl = _impl)\nrenamed = target_kind(kind = \"stamped_file\", impl = _impl)\ndef helper():\n    pass\n",
+        );
+        write(
+            temp.path(),
+            "pkg/struo.star",
+            "load(\"../rules/defs.star\", \"copy_file\", stamp = \"renamed\")\ncopy_file(name = \"a\")\nstamp(name = \"b\")\n",
+        );
+        let manifest = manifest(temp.path(), "pkg");
+        let kinds = manifest["target"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|target| target["kind"].as_str().unwrap())
+            .collect::<Vec<_>>();
+        assert_eq!(kinds, ["copy_file", "stamped_file"]);
+        let entries = vec![("pkg".to_owned(), temp.path().join("pkg/struo.star"))];
+        assert_eq!(
+            loaded_rule_modules(temp.path(), &entries, None).unwrap(),
+            BTreeSet::from(["rules/defs.star".to_owned()])
+        );
+        write(
+            temp.path(),
+            "pkg/struo.star",
+            "load(\"rules/defs.star\", \"helper\")\n",
+        );
+        assert!(error(temp.path(), "pkg").contains("helper"));
+    }
+
+    #[test]
+    fn root_settings_write_their_tables_and_packages_cannot_set_them() {
+        let temp = tempfile::tempdir().unwrap();
+        write(
+            temp.path(),
+            "struo.star",
+            r#"
+workspace(include = ["apps/*/struo.star"], configuration = {"tokens": ["release"]})
+modules(paths = ["rules/*.star"])
+toolchain(name = "cc", family = "example", facts = "toolchains/cc.json", default = True)
+infrastructure(name = "remote", kind = "reapi", url = "grpcs://cache.example.com")
+use_infrastructure(cache = {"provider": "remote"})
+"#,
+        );
+        let expected: toml::Table = toml::from_str(
+            r#"
+[workspace]
+include = ["apps/*/struo.star"]
+configuration = { tokens = ["release"] }
+[modules]
+paths = ["rules/*.star"]
+[toolchains.cc]
+family = "example"
+facts = "toolchains/cc.json"
+default = true
+[infrastructures.remote]
+kind = "reapi"
+url = "grpcs://cache.example.com"
+[infrastructure.cache]
+provider = "remote"
+"#,
+        )
+        .unwrap();
+        assert_eq!(manifest(temp.path(), ""), expected);
+        write(temp.path(), "pkg/struo.star", "toolchain(name = \"cc\")\n");
+        assert!(error(temp.path(), "pkg").contains("workspace root"));
+    }
+
+    #[test]
+    fn invalid_files_name_the_problem() {
+        let temp = tempfile::tempdir().unwrap();
+        let cases = [
+            (
+                "load(\"//tools:defs.bzl\", \"x\")\n",
+                "load(\"tools/defs.bzl\"",
+            ),
+            (
+                "load(\"../../x.star\", \"x\")\n",
+                "leaves the workspace root",
+            ),
+            ("rust_library(srcs = [])\n", "needs a `name`"),
+            ("rust_library(\"positional\")\n", "positional"),
+            ("load(\"pkg/loop.star\", \"x\")\n", "load cycle"),
+            ("load(\"pkg/top.star\", \"x\")\n", "not at the top level"),
+            ("srcs = glob([\"*.rs\"], exclude = [\"a.rs\"])\n", "exclude"),
+        ];
+        write(
+            temp.path(),
+            "pkg/loop.star",
+            "load(\"./loop.star\", \"x\")\nx = 1\n",
+        );
+        write(
+            temp.path(),
+            "pkg/top.star",
+            "rust_library(name = \"x\")\nx = 1\n",
+        );
+        for (source, expected) in cases {
+            write(temp.path(), "pkg/struo.star", source);
+            let message = error(temp.path(), "pkg");
+            assert!(message.contains(expected), "{source}: {message}");
+        }
+        write(temp.path(), "pkg/struo.toml", "");
+        write(temp.path(), "pkg/struo.star", "");
+        assert!(error(temp.path(), "pkg").contains("keep one"));
+    }
+}

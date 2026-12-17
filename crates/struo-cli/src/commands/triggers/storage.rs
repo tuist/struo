@@ -22,17 +22,9 @@ pub(super) fn read(path: &Path) -> Result<Vec<u8>> {
 }
 
 pub(super) fn manifest(workspace: &Path) -> Result<String> {
-    match read(&workspace.join("struo.toml")) {
-        Ok(raw) => String::from_utf8(raw).context("root manifest is not UTF-8"),
-        Err(error)
-            if error
-                .downcast_ref::<std::io::Error>()
-                .is_some_and(|error| error.kind() == std::io::ErrorKind::NotFound) =>
-        {
-            Ok(String::new())
-        }
-        Err(error) => Err(error),
-    }
+    Ok(struo_frontend::read_root_manifest(workspace)
+        .context("reading the root manifest")?
+        .unwrap_or_default())
 }
 
 pub(super) fn atomic_write(path: &Path, bytes: &[u8]) -> Result<()> {
