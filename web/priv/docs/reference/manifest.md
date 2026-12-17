@@ -11,6 +11,10 @@ keep their contract in `# struo` headers described by
 
 ## Discovery
 
+A package can declare the same content in Starlark as `struo.star` instead,
+including the root. See [Starlark Build Files](/guide/graph/starlark). A
+directory with both files fails to load.
+
 By default, Struo discovers every `struo.toml` below the workspace root while
 skipping hidden directories. The root manifest can limit that scan:
 

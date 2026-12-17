@@ -3,8 +3,10 @@
 Struo is an open-source, MIT-licensed Bazel alternative with remote caching and
 remote execution. Unlike Bazel, it can derive build targets from the project
 definitions and scripts you already have instead of requiring `BUILD` files.
-When you want to define the graph yourself, declare targets in `struo.toml` and
-write your own target kinds in [Starlark](/guide/graph/#extend-the-graph-with-local-modules).
+When you want to define the graph yourself, declare targets in `struo.toml` or
+in Starlark [`struo.star` build files](/guide/graph/starlark), and write your own
+target kinds in Starlark. [Bazel Parity](/guide/graph/bazel-parity) compares a
+Starlark-only Struo build with Bazel on one workspace.
 
 This page explains where Struo fits, then lists other build systems teams
 evaluate in Bazel's place, A to Z, with what each one's own documentation says.

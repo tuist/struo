@@ -10,6 +10,10 @@ This is a development integration, not a drop-in replacement for ordinary
 Bazel or Bazelisk builds. Graph-owned test, run, and coverage execution remain
 unsupported. WORKSPACE-only projects fail before native discovery or resolution.
 
+To write a Struo build in Starlark instead of reading Bazel files, see
+[Starlark Build Files](/guide/graph/starlark). [Bazel Parity](/guide/graph/bazel-parity)
+compares both approaches with Bazel on one workspace.
+
 ## Prerequisites
 
 The build path requires:
