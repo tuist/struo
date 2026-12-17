@@ -1003,7 +1003,6 @@ def _cargo_graph_fast_lowering(args, answer, plan_targets, packages_by_id, acqui
         return sorted(_unique(refs))
 
     pkg_table = []
-    member_packages = {}
     for idx, identity in enumerate(pkg_id_list):
         pkg = packages_by_id[identity]
         is_member = identity in members_by_id
@@ -1011,7 +1010,6 @@ def _cargo_graph_fast_lowering(args, answer, plan_targets, packages_by_id, acqui
         if is_member:
             lib_target = _cargo_workspace_library_target(pkg)
             entry.append([lib_target.get("name", pkg["name"]) if lib_target != None else None, pkg["manifest_path"]])
-            member_packages[str(idx)] = {key: value for key, value in pkg.items() if key not in ("dependencies", "features")}
         pkg_table.append(entry)
     plan_data = {
         "ctx": lowering_ctx,
@@ -1020,7 +1018,6 @@ def _cargo_graph_fast_lowering(args, answer, plan_targets, packages_by_id, acqui
         "definitions": args["definitions"],
         "build_definitions": build_definitions,
         "pkgs": pkg_table,
-        "members": member_packages,
         "boundaries": boundary_names,
     }
     plan_targets.append({"name": plan_name, "kind": "cargo_graph_definitions", "attrs": {"plan": _cargo_encode_plan(plan_data)}})
@@ -1156,6 +1153,10 @@ def _cargo_graph_fast_lowering(args, answer, plan_targets, packages_by_id, acqui
             "k": strip_package(identity, package, needs_archive and (acq.get("git_subdir") == None)),
             "tn": target_node,
         }
+        # A member's metadata travels with its own lowering rather than the
+        # shared plan, so editing one member leaves the others' steps cached.
+        if identity in members_by_id:
+            payload["mp"] = {key: value for key, value in package.items() if key not in ("dependencies", "features")}
         if dep_stubs:
             payload["ds"] = dep_stubs
         if needs_archive:
@@ -1407,7 +1408,7 @@ def _cargo_lower_single_unit(ctx, plan, original, pkg_table, registries, args, g
     pkg_idx = None
     if type(raw_pkg) == "int":
         pkg_idx = raw_pkg
-        package = plan["members"][str(raw_pkg)]
+        package = args["mp"]
     elif type(raw_pkg) == "list":
         pkg_idx = raw_pkg[0]
         row = pkg_table[pkg_idx]
