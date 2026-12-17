@@ -876,9 +876,11 @@ async fn dispatch_test(
             args.all || !args.changed_paths.is_empty(),
             "--coverage-selection narrows `--all` or `--changed-path` selections"
         );
+        let graph_files = args.resolved.loading.workspace_files(workspace)?;
         let (plan, impact_runs) = commands::test_coverage::narrow(
             workspace,
             &graph,
+            &graph_files,
             plan,
             args.resource_limits.clone(),
             true,

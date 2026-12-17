@@ -281,6 +281,21 @@ impl LoadingInputs {
         self.check_entry_limit()
     }
 
+    /// The workspace-relative paths of every file graph loading read or
+    /// found missing under `root`: manifests, modules and resolver sources.
+    pub fn workspace_files(&self, root: &Path) -> Result<Vec<String>> {
+        let root = PathBuf::from(absolute(root)?);
+        Ok(self
+            .0
+            .files
+            .keys()
+            .filter_map(|path| {
+                let relative = Path::new(path).strip_prefix(&root).ok()?;
+                Some(relative.to_string_lossy().replace('\\', "/"))
+            })
+            .collect())
+    }
+
     pub fn configuration_preimages(&self, root: &Path) -> Result<BTreeMap<String, Option<String>>> {
         let root = PathBuf::from(absolute(root)?);
         Ok(self

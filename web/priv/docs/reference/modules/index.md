@@ -4991,6 +4991,7 @@ The optional `coverage_selection` provider opts a target into coverage history:
     "configuration": collector_configuration,
     "test_sources": test_file_paths,  # optional
     "suite_separator": "::",           # optional
+    "tracked_inputs": workspace_files, # optional
 }
 ```
 
@@ -5001,7 +5002,12 @@ to it selects only the units that ran it. `suite_separator` names how the
 runner nests units: after the target prefix, a unit splits at the last
 separator into a suite and a name on Tuist. Declare the same value in the
 normalized results' `runner.metadata.suite_separator`. Without it, the whole
-unit is the name and no suite is reported.
+unit is the name and no suite is reported. `tracked_inputs` lists
+workspace-relative files outside the target's inputs whose change can affect
+any of its tests, such as a lockfile or a toolchain pin; they need not exist,
+so adding one is a change too. Alongside them and the target's uninstrumented
+inputs, every file graph loading read is tracked, other than a target's
+instrumented or test files.
 
 Struo hashes the graph, module implementation, contract, contents of `inputs`,
 canonical target and current inventory into a versioned history scope. Include

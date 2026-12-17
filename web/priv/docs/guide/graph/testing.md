@@ -278,8 +278,11 @@ can't place the commit. A selective run never refreshes the baseline, so keep ru
 `--coverage-report` runs on your default branch to update history and to catch
 dependencies coverage did not observe.
 
-A change to a target input outside its `coverage_sources`, or to a workspace
-file such as `struo.toml`, `*.star` or `mise.toml`, runs the whole target.
+A change to a target input outside its `coverage_sources`, to a file Struo read
+to load the graph (`struo.toml` files, your Starlark modules, and manifests
+such as `Cargo.toml` and `Cargo.lock`), or to a workspace file the target kind
+declares (for Rust, `rust-toolchain.toml` and `.cargo/config.toml`), runs the
+whole target.
 Rust test files are the exception: each test's evidence names the test files it
 ran (`tests.rs`, `src/**/tests/`, `tests/`, `benches/`, `examples/`), so a
 changed one runs only the suites whose tests ran it. Tuist names a Rust test by
@@ -293,7 +296,7 @@ to this workspace's files in a repository shared with other products:
 paths = ["crates/**", "Cargo.toml", "Cargo.lock"]
 
 [test_selection]
-tracked_files = ["crates/core/migrations/**", "!mise.toml"]
+tracked_files = ["crates/core/migrations/**", "!docs/**"]
 ```
 
 Patterns are workspace-relative globs, and a leading `!` excludes. Tuist takes

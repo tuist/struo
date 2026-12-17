@@ -5462,6 +5462,7 @@ def _cargo_workspace_emit(ctx, resolved):
                 if sources:
                     spec["attrs"]["coverage_per_test"] = True
                     spec["attrs"]["coverage_sources"] = sources
+                    spec["attrs"]["_coverage_tracked_inputs"] = _unique(workspace_inputs)
                     for tool in ["llvm_cov", "llvm_profdata"]:
                         if _rust_attr(ctx, tool, ""):
                             spec["attrs"][tool] = _rust_attr(ctx, tool, "")
@@ -5836,6 +5837,7 @@ rust_test = target_kind(
     attrs = _RUST_COMMON_ATTRS + [
         attr("coverage_per_test", "bool", default = "false", docs = "Measure each exact libtest case with LLVM coverage and process-tree validation. Currently requires Linux strace.", configurable = False),
         attr("coverage_sources", "list<string>", default = "[]", docs = "Product Rust source globs expected in the instrumented binary. Instrument dependency crates with coverage = true.", configurable = False),
+        attr("_coverage_tracked_inputs", "list<string>", default = "[]", docs = "Resolver-owned package-relative workspace files, such as the lockfile and toolchain pins, whose change can affect any test.", configurable = False),
         attr("llvm_cov", "string", docs = "llvm-cov executable matching the compiler, defaults to the compiler llvm-tools component.", configurable = False),
         attr("llvm_profdata", "string", docs = "llvm-profdata executable matching the compiler, defaults to the compiler llvm-tools component.", configurable = False),
         attr("args", "list<string>", default = "[]", docs = "Arguments passed to the compiled libtest binary when running the test capability.", configurable = False),

@@ -21,6 +21,9 @@ pub(super) struct Configuration {
     /// The separator the runner declares between a unit's suite and name
     /// on Tuist (`struo_core::test_identity`).
     pub suite_separator: Option<String>,
+    /// Its instrumented sources and test files, which coverage evidence
+    /// covers, so no other source of tracked files names them.
+    pub measured: BTreeSet<String>,
 }
 
 /// A target's baseline scope, as a scheme is for the other clients: stable
@@ -93,6 +96,17 @@ pub(super) fn configuration(
                 tracked.push(input.as_str().to_string());
             }
         }
+        // Workspace files the target kind declares can affect any test,
+        // such as a lockfile or toolchain pin, tracked whether or not they
+        // exist yet.
+        for input in contract["tracked_inputs"].as_array().into_iter().flatten() {
+            let input = WorkspacePath::try_from(
+                input
+                    .as_str()
+                    .context("tracked coverage input must be a path")?,
+            )?;
+            tracked.push(input.as_str().to_string());
+        }
         configurations.insert(
             target.label.id.clone(),
             Configuration {
@@ -102,6 +116,10 @@ pub(super) fn configuration(
                 version: required(contract, "tool_version")?,
                 tracked,
                 suite_separator: contract["suite_separator"].as_str().map(str::to_owned),
+                measured: instrumented
+                    .union(&tests)
+                    .map(|path| (*path).to_owned())
+                    .collect(),
             },
         );
     }

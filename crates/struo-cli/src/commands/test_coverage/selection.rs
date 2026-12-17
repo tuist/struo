@@ -22,6 +22,7 @@ pub(crate) type ImpactRuns = BTreeMap<String, (String, String)>;
 pub(crate) async fn narrow(
     workspace: &Path,
     graph: &[GraphTarget],
+    graph_files: &[String],
     plan: TestPlan,
     limits: ResourceLimits,
     per_test: bool,
@@ -29,7 +30,8 @@ pub(crate) async fn narrow(
     let mut selection = plan.selection.clone();
     selection.policy.safety = "approximate".into();
     selection.policy.evidence = "declared_graph_and_opt_in_coverage".into();
-    let (skips, impact_runs) = match exclusions(workspace, graph, &plan, limits).await {
+    let (skips, impact_runs) = match exclusions(workspace, graph, graph_files, &plan, limits).await
+    {
         Ok(decided) => decided,
         Err(error) => {
             tracing::warn!(%error, "coverage selection unavailable; retaining graph-selected tests");
@@ -126,6 +128,32 @@ fn measured_targets(
         .collect()
 }
 
+/// The files graph loading read, such as `struo.toml`, Starlark modules
+/// and resolver manifests: a change to one can change what any test builds
+/// or runs without showing in coverage. Sources some target's coverage
+/// evidence covers stay out. The root manifest's configured patterns come
+/// first, so the cap keeps them.
+fn workspace_tracked(
+    configured: &[String],
+    graph_files: &[String],
+    configurations: &BTreeMap<String, context::Configuration>,
+) -> Vec<String> {
+    let measured = configurations
+        .values()
+        .flat_map(|configuration| &configuration.measured)
+        .collect::<BTreeSet<_>>();
+    configured
+        .iter()
+        .cloned()
+        .chain(
+            graph_files
+                .iter()
+                .filter(|path| !measured.contains(path))
+                .map(|path| glob_literal(path)),
+        )
+        .collect()
+}
+
 /// HEAD's parents, which let the server place a commit it hasn't synced.
 async fn parent_shas(workspace: &Path) -> Vec<String> {
     metadata::git(workspace, &["show", "-s", "--format=%P", "HEAD"])
@@ -143,13 +171,13 @@ fn runs_request(
     parents: &[String],
     scope: &str,
     configuration: &context::Configuration,
-    tracked_files: &[String],
+    workspace_tracked: &[String],
     paths: &[String],
 ) -> Value {
     let tracked = capped(
         target,
-        "[test_selection] tracked_files and uninstrumented inputs",
-        tracked_files
+        "[test_selection] tracked_files, graph files and uninstrumented inputs",
+        workspace_tracked
             .iter()
             .cloned()
             .chain(configuration.tracked.iter().map(|path| glob_literal(path))),
@@ -167,6 +195,7 @@ fn runs_request(
 async fn exclusions(
     workspace: &Path,
     graph: &[GraphTarget],
+    graph_files: &[String],
     plan: &TestPlan,
     limits: ResourceLimits,
 ) -> Result<(BTreeMap<String, Skip>, ImpactRuns)> {
@@ -179,6 +208,7 @@ async fn exclusions(
         .context("coverage selection requires a clean Git checkout")?;
     let configurations = context::configuration(workspace, graph)?;
     let settings = struo_frontend::load_coverage_selection(workspace)?;
+    let tracked = workspace_tracked(&settings.tracked_files, graph_files, &configurations);
     let paths = capped(
         "the workspace",
         "[coverage] paths",
@@ -221,7 +251,7 @@ async fn exclusions(
             &parents,
             &scope,
             configuration,
-            &settings.tracked_files,
+            &tracked,
             &paths,
         );
         if server_diff {

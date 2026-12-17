@@ -103,7 +103,8 @@ def _rust_coverage_configuration(ctx, provider, rustc, triple):
     provider["affected_inputs"] = _unique((provider.get("affected_inputs") or []) + sources)
     provider["test_discovery_inputs"] = inputs
     provider["coverage_selection"] = {
-        "inputs": inputs, "test_sources": tools["test_sources"], "suite_separator": "::", "tool": "llvm", "tool_version": tools["version"],
+        "inputs": inputs, "test_sources": tools["test_sources"], "suite_separator": "::",
+        "tracked_inputs": _unique([_package_relative(ctx, path) for path in _rust_attr(ctx, "_coverage_tracked_inputs", [])]), "tool": "llvm", "tool_version": tools["version"],
         "platform": "linux/" + host_command([tools["python"], "-c", "import platform;print(platform.machine())"]).strip(),
         "configuration": {"instrumentation": sources, "target": triple, "runtime": _portable_test_configuration(ctx, [], [tools["version"]], _rust_test_env(ctx, _test_output_dir(ctx)))},
     }

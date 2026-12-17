@@ -836,11 +836,13 @@ pub(crate) async fn test_plan_record_with_coverage(
         target.is_none(),
         "coverage selection cannot narrow an explicit target"
     );
-    let (workspace, graph) =
-        crate::native_invocation::query_graph(workspace).context("loading graph")?;
+    let (workspace, graph, loading) =
+        crate::native_invocation::query_graph_recorded(workspace).context("loading graph")?;
     let workspace = workspace.as_path();
     let plan = test_plan::plan(workspace, &graph, changed_paths)?;
-    let (plan, _) = super::test_coverage::narrow(workspace, &graph, plan, limits, false).await?;
+    let graph_files = loading.workspace_files(workspace)?;
+    let (plan, _) =
+        super::test_coverage::narrow(workspace, &graph, &graph_files, plan, limits, false).await?;
     test_plan::portable::PortableTestPlan::export(workspace, &graph, plan)
 }
 

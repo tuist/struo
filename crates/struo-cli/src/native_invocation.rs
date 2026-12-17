@@ -6,17 +6,30 @@ use struo_frontend::NativeInvocation;
 use crate::cli::Cmd;
 
 pub(crate) fn query_graph(directory: &Path) -> Result<(PathBuf, Vec<struo_frontend::GraphTarget>)> {
+    let (workspace, graph, _) = query_graph_recorded(directory)?;
+    Ok((workspace, graph))
+}
+
+/// The graph with the files its loading read.
+pub(crate) fn query_graph_recorded(
+    directory: &Path,
+) -> Result<(
+    PathBuf,
+    Vec<struo_frontend::GraphTarget>,
+    struo_frontend::LoadingInputs,
+)> {
     if let Some(invocation) = struo_frontend::native_invocation(directory)? {
         let mut resolved =
             crate::commands::graph::resolve_invocation_configuration(&invocation.workspace, &[])?;
         resolved.loading.merge(&invocation.loading)?;
         resolved.native_targets = Some(invocation.targets);
         resolved.native_deferred_targets = invocation.deferred_targets;
-        let graph = resolved.load_graph(&invocation.workspace)?;
-        Ok((invocation.workspace, graph))
+        let (graph, loading) = resolved.load_graph_recorded(&invocation.workspace)?;
+        Ok((invocation.workspace, graph, loading))
     } else {
         let resolved = crate::commands::graph::resolve_invocation_configuration(directory, &[])?;
-        Ok((directory.to_path_buf(), resolved.load_graph(directory)?))
+        let (graph, loading) = resolved.load_graph_recorded(directory)?;
+        Ok((directory.to_path_buf(), graph, loading))
     }
 }
 
