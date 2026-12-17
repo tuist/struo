@@ -58,9 +58,9 @@ rust_library(
 
 A dependency is a [target id](/reference/manifest#target-identifiers):
 `native/answer/answer` from the workspace root, or `./answer` and
-`../answer/answer` relative to the package. `glob()` takes the same patterns
-as `srcs` already accepts, so `srcs = ["src/**/*.rs"]` is equivalent. To leave
-files out, pass `exclude`, as in
+`../answer/answer` relative to the package. `glob()` returns the
+package files that match its patterns, so it works for any list of paths,
+including headers. To leave files out, pass `exclude`, as in
 `glob(["src/**/*.rs"], exclude = ["src/**/*_test.rs"])`. Struo notices when a
 file starts or stops matching.
 
@@ -178,8 +178,10 @@ load("rules/stamp.star", "stamp")
 stamp(name = "version", text = "hello 0.1.0")
 ```
 
-Loading the file is enough to register the kind, so `struo query schema
-stamp` and validation see it like any built-in kind. Keep target kinds and
+With a root `struo.star`, loading the file is enough to register the kind,
+so `struo query schema stamp` and validation see it like any built-in kind. In
+a workspace whose root is still a `struo.toml`, list the file in `[modules]
+paths` there instead. Keep target kinds and
 macros in separate files, because only target kinds can be loaded from a file
 that defines them. The [Modules reference](/reference/modules/) covers
 attributes, actions, providers, and capabilities.

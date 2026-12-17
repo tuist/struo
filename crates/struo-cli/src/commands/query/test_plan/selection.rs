@@ -33,7 +33,7 @@ pub(super) fn selection_report(
         });
     }
 
-    let graph_inputs = workspace_graph_input_patterns(workspace)?;
+    let graph_inputs = workspace_graph_input_patterns(workspace, graph)?;
     let target_patterns = target_input_patterns(workspace, graph);
     let reverse_dependencies = reverse_dependencies(graph);
     let targets = graph

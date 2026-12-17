@@ -209,6 +209,22 @@ fn prepare_example(
             });
             continue;
         }
+        let sibling = match path.file_name().and_then(|name| name.to_str()) {
+            Some(struo_frontend::TOML_BUILD_FILE_NAME) => {
+                Some(struo_frontend::STARLARK_BUILD_FILE_NAME)
+            }
+            Some(struo_frontend::STARLARK_BUILD_FILE_NAME) => {
+                Some(struo_frontend::TOML_BUILD_FILE_NAME)
+            }
+            _ => None,
+        };
+        if let Some(sibling) = sibling.filter(|sibling| path.with_file_name(sibling).exists()) {
+            conflicts.push(FileConflict {
+                path: relative_path,
+                reason: format!("the package already declares its targets in `{sibling}`"),
+            });
+            continue;
+        }
         match std::fs::read(&path) {
             Ok(existing) if existing == contents => {
                 unchanged_files.push(relative_path);

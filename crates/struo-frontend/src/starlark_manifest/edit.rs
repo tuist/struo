@@ -16,6 +16,8 @@ use super::render::{call, is_identifier, literal, target_values};
 use super::{exported_kinds, package_path, parse, read_manifest_overlay, resolve_load};
 use crate::error::{Error, Result};
 use crate::graph::Diagnostic;
+use crate::manifest_editor::{apply_operations_with_schemas, EditOperation, TargetUpdate};
+use crate::TargetKindSchema;
 use crate::{STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
 
 /// A package manifest opened for a structural edit, in either format.
@@ -37,7 +39,12 @@ impl EditableManifest {
     /// Opens the package's `struo.star` or `struo.toml`. A package without
     /// either gets a `struo.star` when the workspace root uses one.
     pub fn open(root: &Path, package: &str) -> Result<Self> {
-        let directory = root.join(package);
+        let package = package
+            .split('/')
+            .filter(|part| !part.is_empty() && *part != ".")
+            .collect::<Vec<_>>()
+            .join("/");
+        let directory = root.join(&package);
         let toml = directory.join(TOML_BUILD_FILE_NAME);
         let star = directory.join(STARLARK_BUILD_FILE_NAME);
         let starlark =
@@ -55,7 +62,7 @@ impl EditableManifest {
         };
         Ok(Self {
             root: root.to_path_buf(),
-            package: package.to_owned(),
+            package,
             starlark,
             path,
             source,
@@ -75,7 +82,42 @@ impl EditableManifest {
         if !self.starlark {
             return Ok(updated.to_owned());
         }
-        rewrite(&self.root, &self.package, &self.source, updated)
+        rewrite(&self.root, &self.package, &self.source, updated, &[])
+    }
+
+    /// The file contents after `operations`. A target the operations rename
+    /// keeps its call, so only its changed arguments are rewritten.
+    pub fn apply(
+        &self,
+        operations: &[EditOperation],
+        schemas: &[TargetKindSchema],
+    ) -> std::result::Result<String, Vec<Diagnostic>> {
+        let updated = apply_operations_with_schemas(
+            &self
+                .as_toml()
+                .map_err(|error| vec![Diagnostic::new("starlark_eval_error", error.to_string())])?,
+            operations,
+            schemas,
+        )?;
+        if !self.starlark {
+            return Ok(updated);
+        }
+        let mut renames: Vec<(String, String)> = Vec::new();
+        for operation in operations {
+            if let EditOperation::Update {
+                target_name,
+                set: TargetUpdate {
+                    name: Some(name), ..
+                },
+            } = operation
+            {
+                match renames.iter_mut().find(|(_, to)| to == target_name) {
+                    Some((_, to)) => to.clone_from(name),
+                    None => renames.push((target_name.clone(), name.clone())),
+                }
+            }
+        }
+        rewrite(&self.root, &self.package, &self.source, &updated, &renames)
     }
 }
 
@@ -111,6 +153,7 @@ fn rewrite(
     package: &str,
     source: &str,
     updated: &str,
+    renames: &[(String, String)],
 ) -> std::result::Result<String, Vec<Diagnostic>> {
     let fail = |code: &str, message: String| vec![Diagnostic::new(code, message)];
     let display = package_path(package, STARLARK_BUILD_FILE_NAME);
@@ -149,11 +192,13 @@ fn rewrite(
         ))]
     };
 
+    let moved = renamed_keys(renames, &old, &new);
+
     let mut edits: Vec<Edit> = Vec::new();
     let mut appended = Vec::new();
     for (key, _) in old
         .iter()
-        .filter(|(key, _)| !new.iter().any(|(k, _)| k == key))
+        .filter(|(key, _)| !new.iter().any(|(k, _)| k == key) && !moved.contains_key(key))
     {
         let site = sites.get(key).ok_or_else(|| indirect(key))?;
         edits.push((
@@ -163,14 +208,18 @@ fn rewrite(
         ));
     }
     for (key, entry) in &new {
-        let Some((_, previous)) = old.iter().find(|(k, _)| k == key) else {
+        let source_key = moved
+            .iter()
+            .find(|(_, to)| *to == key)
+            .map_or(key.as_str(), |(from, _)| from.as_str());
+        let Some((_, previous)) = old.iter().find(|(k, _)| k == source_key) else {
             appended.push(render_call(key, entry).map_err(invalid)?);
             continue;
         };
         if previous == entry {
             continue;
         }
-        let site = sites.get(key).ok_or_else(|| indirect(key))?;
+        let site = sites.get(source_key).ok_or_else(|| indirect(source_key))?;
         if site.starred {
             return Err(indirect(key));
         }
@@ -213,6 +262,20 @@ fn rewrite(
 
 /// The edits that turn `site` from declaring `old` into declaring `new`,
 /// or `None` when the whole call has to be written again.
+/// The entry keys of the targets `renames` renamed, from old to new.
+fn renamed_keys(
+    renames: &[(String, String)],
+    old: &[(String, Entry)],
+    new: &[(String, Entry)],
+) -> BTreeMap<String, String> {
+    let has = |entries: &[(String, Entry)], key: &str| entries.iter().any(|(k, _)| k == key);
+    renames
+        .iter()
+        .map(|(from, to)| (format!("target `{from}`"), format!("target `{to}`")))
+        .filter(|(from, to)| has(old, from) && !has(new, from) && has(new, to) && !has(old, to))
+        .collect()
+}
+
 fn change(source: &str, site: &Site, old: &Entry, new: &Entry) -> Option<Vec<Edit>> {
     if new.function.as_deref() != Some(site.function.as_str())
         || site.args.iter().any(|arg| arg.name == "attrs")
@@ -671,8 +734,34 @@ mod tests {
     fn edit(root: &Path, package: &str, operations: serde_json::Value) -> String {
         let operations: Vec<EditOperation> = serde_json::from_value(operations).unwrap();
         let manifest = EditableManifest::open(root, package).unwrap();
-        let toml = apply_operations(&manifest.as_toml().unwrap(), &operations).unwrap();
-        manifest.update(&toml).unwrap()
+        let schemas = crate::graph::built_in_target_kind_schemas_result().unwrap();
+        manifest.apply(&operations, &schemas).unwrap()
+    }
+
+    #[test]
+    fn a_renamed_target_keeps_its_call_and_expressions() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), "struo.star", "");
+        let source = r#"SRCS = ["a.c"]
+
+# Library a.
+c_library(
+    name = "a",
+    srcs = SRCS,
+    deps = select({"release": [], "default": []}),
+)
+
+c_library(name = "b", srcs = ["b.c"])
+"#;
+        write(root.path(), "lib/struo.star", source);
+        let updated = edit(
+            root.path(),
+            "lib",
+            serde_json::json!([
+                {"op": "update", "target_name": "a", "set": {"name": "core"}}
+            ]),
+        );
+        assert_eq!(updated, source.replace("name = \"a\"", "name = \"core\""));
     }
 
     #[test]
@@ -794,7 +883,7 @@ c_library(
             "struo.star",
             "workspace(exclude = [\"vendor\"])\ninfrastructure(name = \"remote\", kind = \"reapi\", url = \"grpcs://a.example.com\")\n",
         );
-        let manifest = EditableManifest::open(root.path(), "").unwrap();
+        let manifest = EditableManifest::open(root.path(), "./").unwrap();
         let mut toml: toml::Table = toml::from_str(&manifest.as_toml().unwrap()).unwrap();
         toml["infrastructures"]["remote"]["url"] = "grpcs://b.example.com".into();
         let updated = manifest.update(&toml::to_string(&toml).unwrap()).unwrap();

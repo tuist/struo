@@ -47,33 +47,29 @@ pub async fn apply(workspace: &Path, output: Output, file: Option<PathBuf>) -> R
     let package_dir = resolve_package_dir(workspace, &input.package)?;
     let manifest = struo_frontend::EditableManifest::open(workspace, &input.package)?;
     let manifest_path = &manifest.path;
-    let existing = manifest.as_toml()?;
     let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)
         .context("loading target kind schemas")?;
-    let result =
-        match struo_frontend::apply_operations_with_schemas(&existing, &input.operations, &schemas)
-            .and_then(|updated| manifest.update(&updated))
-        {
-            Ok(new_src) => {
-                let changed = new_src != manifest.source;
-                if changed {
-                    std::fs::create_dir_all(&package_dir).with_context(|| {
-                        format!("creating package directory `{}`", package_dir.display())
-                    })?;
-                    std::fs::write(manifest_path, &new_src)
-                        .with_context(|| format!("writing `{}`", manifest_path.display()))?;
-                }
-                ApplyResult::Applied {
-                    applied: true,
-                    changed,
-                    path: manifest_path.to_string_lossy().into_owned(),
-                }
+    let result = match manifest.apply(&input.operations, &schemas) {
+        Ok(new_src) => {
+            let changed = new_src != manifest.source;
+            if changed {
+                std::fs::create_dir_all(&package_dir).with_context(|| {
+                    format!("creating package directory `{}`", package_dir.display())
+                })?;
+                std::fs::write(manifest_path, &new_src)
+                    .with_context(|| format!("writing `{}`", manifest_path.display()))?;
             }
-            Err(diagnostics) => ApplyResult::Rejected {
-                applied: false,
-                diagnostics,
-            },
-        };
+            ApplyResult::Applied {
+                applied: true,
+                changed,
+                path: manifest_path.to_string_lossy().into_owned(),
+            }
+        }
+        Err(diagnostics) => ApplyResult::Rejected {
+            applied: false,
+            diagnostics,
+        },
+    };
     write_body(output, || render_apply_human(&result), &result).await
 }
 

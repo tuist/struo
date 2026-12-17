@@ -108,6 +108,16 @@ pub(crate) fn loaded_rule_modules(
     manifests: &[(String, std::path::PathBuf)],
     loading: Option<&mut LoadingInputs>,
 ) -> Result<BTreeSet<String>> {
+    Ok(loaded_files(root, manifests, loading)?.0)
+}
+
+/// The `.star` files that `struo.star` manifests load, directly or through
+/// other loaded files: the ones that export target kinds, then all of them.
+pub(crate) fn loaded_files(
+    root: &Path,
+    manifests: &[(String, std::path::PathBuf)],
+    loading: Option<&mut LoadingInputs>,
+) -> Result<(BTreeSet<String>, BTreeSet<String>)> {
     let mut reader = loading.map_or(Reader::Plain, Reader::Recorded);
     let mut rule_modules = BTreeSet::new();
     let mut visited = BTreeSet::new();
@@ -133,7 +143,7 @@ pub(crate) fn loaded_rule_modules(
             pending.push(resolve_load(&file, load.module_id)?);
         }
     }
-    Ok(rule_modules)
+    Ok((rule_modules, visited))
 }
 
 /// Reads files, recording them in loading provenance when there is one.
@@ -250,7 +260,23 @@ impl Session<'_, '_> {
 }
 
 fn read(root: &Path, file: &str, reader: &mut Reader) -> Result<String> {
-    reader.read(&root.join(file))?.ok_or_else(|| Error::Eval {
+    let path = root.join(file);
+    if path.exists() {
+        let canonical = |path: &Path| {
+            std::fs::canonicalize(path).map_err(|source| Error::Read {
+                path: path.display().to_string(),
+                source,
+            })
+        };
+        let (resolved, root) = (canonical(&path)?, canonical(root)?);
+        if !resolved.starts_with(&root) || resolved.starts_with(root.join(".struo")) {
+            return Err(Error::Eval {
+                path: file.to_owned(),
+                message: format!("`{file}` resolves outside the workspace"),
+            });
+        }
+    }
+    reader.read(&path)?.ok_or_else(|| Error::Eval {
         path: file.to_owned(),
         message: format!("`{file}` does not exist"),
     })
@@ -390,8 +416,28 @@ mod tests {
     }
 
     #[test]
+    fn load_refuses_files_that_resolve_outside_the_workspace() {
+        let temp = tempfile::tempdir().unwrap();
+        let outside = tempfile::tempdir().unwrap();
+        write(outside.path(), "evil.star", "lib = 1\n");
+        write(
+            temp.path(),
+            "pkg/struo.star",
+            "load(\"./link.star\", \"lib\")\n",
+        );
+        std::os::unix::fs::symlink(
+            outside.path().join("evil.star"),
+            temp.path().join("pkg/link.star"),
+        )
+        .unwrap();
+        assert!(error(temp.path(), "pkg").contains("resolves outside the workspace"));
+    }
+
+    #[test]
     fn kind_calls_become_targets_with_their_fields_and_attrs() {
         let temp = tempfile::tempdir().unwrap();
+        write(temp.path(), "app/src/main.rs", "");
+        write(temp.path(), "app/src/cli/args.rs", "");
         write(
             temp.path(),
             "app/struo.star",
@@ -412,7 +458,7 @@ rust_binary(
 [[target]]
 name = "app"
 kind = "rust_binary"
-srcs = ["src/**/*.rs"]
+srcs = ["src/cli/args.rs", "src/main.rs"]
 visibility = ["private"]
 deps = { select = { linux = ["../linux/support"], default = ["./portable"] } }
 attrs = { crate_root = "src/main.rs", edition = "2024" }

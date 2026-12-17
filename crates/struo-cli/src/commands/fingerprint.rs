@@ -104,10 +104,17 @@ pub fn graph_fingerprint(
     }
 
     if options.include_manifest {
-        for manifest in [TOML_BUILD_FILE_NAME, STARLARK_BUILD_FILE_NAME] {
-            if let Some(digest) = optional_digest(workspace_root, manifest)? {
-                builder.push_keyed_component("manifest", manifest, manifest.as_bytes(), &digest);
-            }
+        if let Some(digest) = optional_digest(workspace_root, TOML_BUILD_FILE_NAME)? {
+            let manifest = TOML_BUILD_FILE_NAME;
+            builder.push_keyed_component("manifest", manifest, manifest.as_bytes(), &digest);
+        }
+        // A root struo.star can take its settings from the files it loads, so
+        // digest what it evaluates to.
+        if workspace_root.join(STARLARK_BUILD_FILE_NAME).is_file() {
+            let evaluated = struo_frontend::read_root_manifest(workspace_root)?.unwrap_or_default();
+            let manifest = STARLARK_BUILD_FILE_NAME;
+            let digest = Digest::of_bytes(evaluated.as_bytes());
+            builder.push_keyed_component("manifest", manifest, manifest.as_bytes(), &digest);
         }
     }
 

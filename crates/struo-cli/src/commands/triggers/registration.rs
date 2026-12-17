@@ -47,8 +47,7 @@ pub(crate) fn activate(workspace: &Path, revision: &str) -> Result<Value> {
         .context("another trigger operation owns this workspace")?;
     let repository = storage::repository(workspace)?;
     storage::revision(workspace, revision)?;
-    let source = storage::git(workspace, &["show", &format!("{revision}:struo.toml")])?;
-    let source = storage::read_bounded(source.as_bytes())?;
+    let source = manifest_at(workspace, revision)?;
     let triggers =
         struo_frontend::load_triggers_toml_str("struo.toml", std::str::from_utf8(&source)?)
             .map_err(declarations_error)?;
@@ -66,6 +65,39 @@ pub(crate) fn activate(workspace: &Path, revision: &str) -> Result<Value> {
     )?;
     tracing::info!(definition_revision = revision, generation = %activation.generation, triggers = activation.triggers.len(), "activated local trigger registration");
     Ok(json!({"activated": true, "activation": activation}))
+}
+
+/// The root manifest as committed at `revision`. A root `struo.star` is
+/// evaluated against the `.star` files of that revision, so the triggers it
+/// loads from other files are the committed ones too.
+fn manifest_at(workspace: &Path, revision: &str) -> Result<Vec<u8>> {
+    let files = storage::git(workspace, &["ls-tree", "-r", "-z", "--name-only", revision])?;
+    let starlark = files.split('\0').filter(|path| {
+        Path::new(path)
+            .extension()
+            .is_some_and(|extension| extension == "star")
+    });
+    if !files
+        .split('\0')
+        .any(|path| path == struo_frontend::STARLARK_BUILD_FILE_NAME)
+    {
+        let source = storage::git(workspace, &["show", &format!("{revision}:struo.toml")])?;
+        return storage::read_bounded(source.as_bytes());
+    }
+    let tree = tempfile::tempdir().context("creating a directory for the committed manifest")?;
+    for path in starlark {
+        let source = storage::git(workspace, &["show", &format!("{revision}:{path}")])?;
+        let source = storage::read_bounded(source.as_bytes())?;
+        let destination = tree.path().join(path);
+        if let Some(parent) = destination.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        std::fs::write(destination, source)?;
+    }
+    let manifest = struo_frontend::read_root_manifest(tree.path())
+        .with_context(|| format!("evaluating struo.star at {revision}"))?
+        .unwrap_or_default();
+    Ok(manifest.into_bytes())
 }
 
 pub(super) fn load(workspace: &Path) -> Result<Option<Activation>> {

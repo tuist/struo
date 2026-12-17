@@ -241,7 +241,10 @@ fn mention_root(package: &str, patterns: &[String]) -> String {
     shared.join("/")
 }
 
-pub(super) fn workspace_graph_input_patterns(workspace: &Path) -> Result<Vec<InputPattern>> {
+pub(super) fn workspace_graph_input_patterns(
+    workspace: &Path,
+    graph: &[GraphTarget],
+) -> Result<Vec<InputPattern>> {
     let Some(source) =
         struo_frontend::read_root_manifest(workspace).context("reading workspace manifest")?
     else {
@@ -250,9 +253,14 @@ pub(super) fn workspace_graph_input_patterns(workspace: &Path) -> Result<Vec<Inp
     let value: toml::Value = toml::from_str(&source).context("parsing workspace manifest")?;
     // Any Starlark file can be loaded by a struo.star, so each one can
     // change the graph.
-    let starlark = workspace
-        .join(struo_frontend::STARLARK_BUILD_FILE_NAME)
-        .is_file()
+    let starlark = std::iter::once("")
+        .chain(graph.iter().map(|target| target.label.package.as_str()))
+        .any(|package| {
+            workspace
+                .join(package)
+                .join(struo_frontend::STARLARK_BUILD_FILE_NAME)
+                .is_file()
+        })
         .then(|| InputPattern::Glob(glob::Pattern::new("**/*.star").expect("valid pattern")));
     let module_patterns = value
         .get("modules")

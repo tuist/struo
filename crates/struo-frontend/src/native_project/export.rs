@@ -608,20 +608,25 @@ fn export_filtered_links(
     Ok(())
 }
 
-/// Every `struo.toml` in the workspace, workspace-relative. The root manifest
+/// Every manifest in the workspace and every `.star` file a `struo.star`
+/// loads, workspace-relative. The root manifest
 /// is included even when the workspace scan cannot load, because a broken
 /// root manifest is worth reporting.
 fn workspace_manifests(workspace: &Path) -> Vec<String> {
-    let mut paths = crate::workspace::load_workspace_scan(workspace)
+    let entries = crate::workspace::load_workspace_scan(workspace)
         .and_then(|scan| crate::workspace::manifest_entries(workspace, &scan))
-        .map_or_default(|entries| {
-            entries
-                .into_iter()
-                .map(|(_, path)| slash_path(path.strip_prefix(workspace).unwrap_or(&path)))
-                .collect::<Vec<_>>()
-        });
-    if workspace.join(crate::TOML_BUILD_FILE_NAME).is_file() {
-        paths.push(crate::TOML_BUILD_FILE_NAME.to_string());
+        .unwrap_or_default();
+    let mut paths = entries
+        .iter()
+        .map(|(_, path)| slash_path(path.strip_prefix(workspace).unwrap_or(path)))
+        .collect::<Vec<_>>();
+    if let Ok((_, loaded)) = crate::starlark_manifest::loaded_files(workspace, &entries, None) {
+        paths.extend(loaded);
+    }
+    for root_manifest in [crate::TOML_BUILD_FILE_NAME, crate::STARLARK_BUILD_FILE_NAME] {
+        if workspace.join(root_manifest).is_file() {
+            paths.push(root_manifest.to_string());
+        }
     }
     paths
 }

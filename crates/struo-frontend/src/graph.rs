@@ -683,6 +683,10 @@ impl From<&Target> for GraphTarget {
     }
 }
 
+const UNKNOWN_KIND_REPAIR: &str = "check `struo query target-kinds` for the kind's name; a \
+kind defined in a .star file is registered when a root `struo.star` loads it through a \
+package, or when the root `struo.toml` lists the file in `[modules] paths`";
+
 pub(crate) fn graph_target_from_schema(
     target: &Target,
     schemas: &[TargetKindSchema],
@@ -696,7 +700,8 @@ pub(crate) fn graph_target_from_schema(
             "unknown_target_kind",
             format!("target kind `{}` has no target kind schema", target.kind),
         )
-        .with_target(target_id.as_str())]
+        .with_target(target_id.as_str())
+        .with_repair(UNKNOWN_KIND_REPAIR)]
     };
     let attrs = graph_attrs(target);
     if let Some(schema) = schema {
@@ -769,7 +774,8 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
             "unknown_target_kind",
             format!("target kind `{kind}` has no target kind schema"),
         )
-        .with_target(target_id.as_str())]
+        .with_target(target_id.as_str())
+        .with_repair(UNKNOWN_KIND_REPAIR)]
     };
     let attrs = graph_attrs_from_parts(attrs, typed_attrs);
     if let Some(schema) = schema {

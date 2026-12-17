@@ -95,6 +95,61 @@ Describe 'struo.star workspaces'
     The stdout should include 'workspace valid'
   End
 
+  It 'points a root struo.toml at [modules] for a kind a struo.star loads'
+    mkdir -p "$WORKSPACE/rules" "$WORKSPACE/pkg"
+    : > "$WORKSPACE/struo.toml"
+    cat > "$WORKSPACE/rules/defs.star" <<'EOF'
+def _impl(ctx):
+    out = declare_output("copy.txt")
+    write_path(out, "copied")
+    return {"out": out}
+
+copy_file = target_kind(capabilities = [capability("build", ["default"])], impl = _impl)
+EOF
+    printf 'load("../rules/defs.star", "copy_file")\n\ncopy_file(name = "a")\n' > "$WORKSPACE/pkg/struo.star"
+    register_through_modules() {
+      "$STRUO_BIN" -C "$WORKSPACE" --format json query validate-workspace
+      printf '[modules]\npaths = ["rules/defs.star"]\n' > "$WORKSPACE/struo.toml"
+      "$STRUO_BIN" -C "$WORKSPACE" query targets
+    }
+    When call register_through_modules
+    The status should be success
+    The stdout should include 'lists the file in `[modules] paths`'
+    The stdout should include 'pkg/a (copy_file)'
+  End
+
+  It 'expands glob() to the files that match'
+    mkdir -p "$WORKSPACE/pkg/include"
+    : > "$WORKSPACE/struo.star"
+    : > "$WORKSPACE/pkg/include/a.h"
+    : > "$WORKSPACE/pkg/include/b.h"
+    printf 'c_library(name = "a", srcs = ["a.c"], hdrs = glob(["include/*.h"]))\n' > "$WORKSPACE/pkg/struo.star"
+    When run "$STRUO_BIN" -C "$WORKSPACE" --format json query target pkg/a
+    The status should be success
+    The stdout should include '"include/a.h","include/b.h"'
+    The stdout should not include 'include/*.h'
+  End
+
+  It 'refuses to materialize a struo.star beside a struo.toml'
+    : > "$WORKSPACE/struo.toml"
+    When run "$STRUO_BIN" -C "$WORKSPACE" --format json edit materialize-example c_library c-library-minimal --destination . --starlark
+    The status should be success
+    The stdout should include '"materialized":false'
+    The stdout should include 'already declares its targets in `struo.toml`'
+    The path "$WORKSPACE/struo.star" should not be exist
+  End
+
+  It 'exports a graph reproduction with the files struo.star loads'
+    copy_parity_fixture
+    export_and_load() {
+      "$STRUO_BIN" -C "$WORKSPACE" query graph-repro --output "$SPEC_ROOT/repro" >/dev/null || return 1
+      "$STRUO_BIN" -C "$SPEC_ROOT/repro/workspace" query targets
+    }
+    When call export_and_load
+    The status should be success
+    The stdout should include 'crates/greeting/greeting_test (rust_test)'
+  End
+
   It 'rejects a package with both manifests'
     mkdir -p "$WORKSPACE/pkg"
     : > "$WORKSPACE/pkg/struo.toml"

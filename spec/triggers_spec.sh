@@ -251,6 +251,32 @@ EOF
     The stdout should include 'verify-main'
   End
 
+  It 'activates the triggers a committed struo.star loads'
+    git -C "$WORKSPACE" init -q
+    printf '.struo/\n' > "$WORKSPACE/.gitignore"
+    mkdir -p "$WORKSPACE/ci"
+    cat > "$WORKSPACE/ci/triggers.star" <<'EOF'
+def main_trigger(id):
+    trigger(
+        id = id,
+        on = {"event": "vcs.ref_changed", "refs": ["refs/heads/main"]},
+        invoke = [{"target": "checks/core", "capability": "build", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}}],
+    )
+EOF
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+load("ci/triggers.star", "main_trigger")
+main_trigger("committed-trigger")
+EOF
+    commit_trigger_workspace starlark-triggers
+    sed -i 's/committed-trigger/uncommitted-trigger/' "$WORKSPACE/struo.star"
+
+    When call struo --format json edit activate-triggers --revision "$REVISION"
+    The status should be success
+    The stdout should include '"activated":true'
+    The stdout should include 'committed-trigger'
+    The stdout should not include 'uncommitted-trigger'
+  End
+
   It 'rejects activation by a mutable ref'
     create_trigger_workspace
 

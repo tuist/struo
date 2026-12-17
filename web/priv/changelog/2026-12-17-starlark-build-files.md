@@ -6,16 +6,19 @@ date: 2026-12-17
 A package can now declare its targets in a Starlark `struo.star` instead of
 `struo.toml`, and the root `struo.star` can hold workspace settings, so a
 workspace needs no TOML at all. Target kinds are callable functions, `load()`
-shares macros between packages, and loading a file that defines target kinds
-makes them available without a `[modules]` table.
+shares macros between packages, and in a workspace with a root `struo.star`,
+loading a file that defines target kinds makes them available without a
+`[modules]` table.
 
 Agents can start a Starlark workspace from any built-in starter:
 `struo edit materialize-example` and `struo query example` take `--starlark`,
 and the matching MCP tools take `starlark: true`, to write the starter's
 manifests as `struo.star`. `struo edit apply`, `struo edit toolchain`,
 `struo edit triggers`, `struo connect`, and the MCP edit tools now edit
-`struo.star` too, rewriting only the arguments that change. `glob()` accepts
-`exclude`.
+`struo.star` too, rewriting only the arguments that change, even when a target
+is renamed. `glob()` returns the matching files and accepts `exclude`.
+Triggers that a root `struo.star` declares can be activated like those in
+`struo.toml`.
 
 Rust binaries and tests that Struo builds from unchanged Bazel files now link
 the C libraries their Rust dependencies use.

@@ -1131,6 +1131,12 @@ Project modules are listed from the root manifest:
 paths = ["modules/*.star"]
 ```
 
+When the workspace root is a `struo.star`, a `.star` file that a package's
+`struo.star` loads, directly or through other loaded files, is also a project
+module when it exports a target kind, so it needs no `[modules]` entry. Files
+that only define macros are evaluated where they are loaded and are not
+project modules.
+
 Each matched file exports one or more public target kind symbols. Public
 symbols are module globals that do not start with `_`. The exported
 symbol name becomes the target kind unless the target kind explicitly sets

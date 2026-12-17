@@ -38,8 +38,6 @@ def select(branches):
     return {"select": branches}
 
 def glob(include, exclude = [], allow_empty = None):
-    if not exclude:
-        return list(include)
     return _struo_glob(list(include), list(exclude))
 
 def package_name():
