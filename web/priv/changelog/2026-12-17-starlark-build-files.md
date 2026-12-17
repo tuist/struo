@@ -32,9 +32,13 @@ the C libraries their Rust dependencies use.
 A target named in `srcs`, such as `srcs = ["./gen"]`, now passes the files it
 generates to `c_library`, `genrule`, `filegroup`, the Rust kinds, and project
 target kinds with a `srcs` dependency role. A Rust crate's `crate_root` can be
-a generated file, and a checked-in crate root can declare a generated module, and the built-in `genrule`, `filegroup`,
-`alias`, and `test_suite` kinds work as they do in Bazel, from both
-`struo.star` and `struo.toml`. A `test_suite` without `tests` runs every test
+a generated file, and a checked-in crate root can declare a generated module.
+
+Use `cmd_bash` for a `genrule` that needs Bash. With `executable = True`,
+you can run its single output with `struo run` or use it as a tool in another
+rule. Both forms work in `struo.star` and when Struo reads Bazel files.
+
+A `test_suite` without `tests` runs every test
 of its package that is not labeled `manual`, and its `tags` filter tests by
 their labels, such as `tags = ["unit", "-slow"]`.
 

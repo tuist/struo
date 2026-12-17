@@ -160,6 +160,53 @@ EOF
     The stdout should include 'test failed after the generator input changed'
   End
 
+  It 'runs an executable genrule directly and restores it as a tool'
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+genrule(name = "tool", outs = ["bin/tool.sh"], executable = True, cmd = "exit 1",
+        cmd_bash = "words=(hello); printf '#!/bin/sh\\necho %s $$1\\n' $${words[0]} > $(location ./bin/tool.sh)")
+genrule(name = "report", tools = ["./tool"], outs = ["report.txt"], cmd_bash = "$(location ./tool) consumer > $@")
+EOF
+    generated_tool() {
+      export STRUO_CACHE_PROVIDER=local
+      "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace || return 1
+      "$STRUO_BIN" -C "$WORKSPACE" query targets || return 1
+      "$STRUO_BIN" -C "$WORKSPACE" run tool -- direct >/dev/null || return 1
+      cat "$WORKSPACE/.struo/out/tool/run/stdout.log"
+      rm -rf "$WORKSPACE/.struo/out/tool"
+      "$STRUO_BIN" -C "$WORKSPACE" build --quiet report >/dev/null || return 1
+      cat "$WORKSPACE/.struo/out/report/report.txt"
+    }
+    When call generated_tool
+    The status should be success
+    The stdout should include 'tool (genrule) [build, run]'
+    The stdout should include 'report (genrule) [build]'
+    The stdout should include 'hello direct'
+    The stdout should include 'hello consumer'
+  End
+
+  It 'explains how to enable run on a plain genrule'
+    echo 'genrule(name = "plain", outs = ["out"], cmd = "echo hello > $@")' > "$WORKSPACE/struo.star"
+    When run "$STRUO_BIN" -C "$WORKSPACE" run plain
+    The status should be failure
+    The stderr should include 'Set `executable` to true'
+  End
+
+  It 'requires a command even when cmd and cmd_bash are alternatives'
+    echo 'genrule(name = "missing", outs = ["result"])' > "$WORKSPACE/struo.star"
+    When run "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace --format json
+    The status should be success
+    The stdout should include '"valid":false'
+    The stdout should include 'missing_required_attr'
+    The stdout should include 'Set `cmd` or `cmd_bash`'
+  End
+
+  It 'rejects an executable genrule with two outputs'
+    echo 'genrule(name = "many", outs = ["a", "b"], cmd = "touch $(OUTS)", executable = True)' > "$WORKSPACE/struo.star"
+    When run "$STRUO_BIN" -C "$WORKSPACE" build --quiet many
+    The status should be failure
+    The stderr should include 'exactly one output'
+  End
+
   It 'runs a tool target from a genrule, and builds and tests through alias and test_suite'
     Skip if 'rust toolchain is unavailable' rust_toolchain_unavailable
     mkdir -p "$WORKSPACE/app/src" "$WORKSPACE/app/tests"

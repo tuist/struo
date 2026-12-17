@@ -21,7 +21,26 @@ pub(super) async fn action_for(
     match target.kind.as_str() {
         "script" | "runtime_script" => script::script_action(workspace, target, xdg).await,
         "task" | "runtime_task" | "runner_task" => task::task_action(workspace, target),
-        other => anyhow::bail!("running `{other}` targets is not yet supported"),
+        other => {
+            if let Some(attr) = struo_frontend::target_kind_schemas_for_workspace(workspace)?
+                .into_iter()
+                .find(|schema| schema.kind == other)
+                .and_then(|schema| {
+                    schema
+                        .attrs
+                        .into_iter()
+                        .find(|attr| attr.enables_capability.as_deref() == Some("run"))
+                })
+            {
+                anyhow::bail!(
+                    "`{}` is not runnable. Set `{}` to true to enable `run`. {}",
+                    target.id(),
+                    attr.name,
+                    attr.docs
+                );
+            }
+            anyhow::bail!("running `{other}` targets is not yet supported")
+        }
     }
 }
 

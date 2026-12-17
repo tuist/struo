@@ -217,7 +217,7 @@ fn action<'a>(result: &'a serde_json::Value, output: &str) -> &'a serde_json::Va
 }
 
 #[test]
-fn genrule_actions_match_native_bazel() {
+fn genrule_actions_stage_executable_tools_in_the_exec_configuration() {
     let result = analyze(GENRULES, GENRULE_PACKAGES, "None").unwrap();
     let setup = "source external/bazel_tools/tools/genrule/genrule-setup.sh; ";
     let one = action(&result, "bazel-out/k8-fastbuild/bin/pkg/one.out");
@@ -274,11 +274,12 @@ fn genrule_actions_match_native_bazel() {
         ])
     );
     let tool = action(&result, "bazel-out/k8-opt-exec/bin/pkg/tool.sh");
+    assert_eq!(tool["mnemonic"], "ExecutableSymlink");
+    let staged = "bazel-out/k8-opt-exec/bin/pkg/.generated/tool.sh";
+    assert_eq!(tool["inputs"], serde_json::json!([staged]));
     assert_eq!(
-        tool["arguments"][2],
-        format!(
-            "{setup}printf '#!/bin/sh\\necho hi > $1\\n' > bazel-out/k8-opt-exec/bin/pkg/tool.sh"
-        )
+        action(&result, staged)["arguments"][2],
+        format!("{setup}printf '#!/bin/sh\\necho hi > $1\\n' > {staged}")
     );
     let mnemonics = result["actions"]
         .as_array()
@@ -286,11 +287,15 @@ fn genrule_actions_match_native_bazel() {
         .iter()
         .map(|action| action["mnemonic"].as_str().unwrap())
         .collect::<Vec<_>>();
-    assert_eq!(mnemonics.len(), 5, "{mnemonics:?}");
-    assert!(
-        mnemonics.iter().all(|mnemonic| *mnemonic == "Genrule"),
-        "{mnemonics:?}"
+    assert_eq!(mnemonics.iter().filter(|&&m| m == "Genrule").count(), 5);
+    assert_eq!(
+        mnemonics
+            .iter()
+            .filter(|&&m| m == "ExecutableSymlink")
+            .count(),
+        2
     );
+    assert_eq!(mnemonics.len(), 7, "{mnemonics:?}");
 }
 
 // `rules/shell_command` from bazelbuild/examples, reduced to the parts that

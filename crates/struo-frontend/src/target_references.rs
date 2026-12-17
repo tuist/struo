@@ -289,6 +289,10 @@ fn select_entries(
                                 .capabilities
                                 .iter()
                                 .any(|declared| declared.name == *capability)
+                                && schema.attrs.iter().all(|attr| {
+                                    attr.enables_capability.as_ref() != Some(capability)
+                                        || attr.enabled(&other.typed_attrs)
+                                })
                         })
                         && !labels(other).iter().any(|label| label == "manual")
                 })

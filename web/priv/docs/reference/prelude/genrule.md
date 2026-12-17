@@ -4,12 +4,13 @@ Generate files with a shell command.
 
 ## Description
 
-Runs `cmd` with a shell from the workspace root. The command reads the files in
+Set `cmd` or `cmd_bash` to a command to run from the workspace root. The command reads the files in
 `srcs` and must write every file in `outs`. Targets that accept targets in
 `srcs`, such as `c_library` and `filegroup`, receive the `outs` when they name
 the genrule there.
 
-The shell is `bash` found on PATH, then `sh`, or the path in `shell`. PATH for
+`cmd_bash` takes precedence over `cmd` and always uses Bash. For `cmd`, Struo
+uses `shell` if set, otherwise `bash` on PATH, then `sh`. PATH for
 the command holds the shell's directory and the system directories; add more
 with `env`. Changing `cmd`, a source, or a tool rebuilds the outputs and the
 targets that use them.
@@ -19,12 +20,14 @@ targets that use them.
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `outs` | list&lt;string&gt; | yes | | Files the command writes, relative to the target's output directory |
-| `cmd` | string | yes | | Command to run, with the substitutions below |
+| `cmd` | string | Unless `cmd_bash` is set | | Command to run, with the substitutions below |
+| `cmd_bash` | string | Unless `cmd` is set | | Bash command with the same substitutions |
+| `executable` | bool | no | `False` | Make the single output runnable |
 | `tools` | list&lt;string&gt; | no | `[]` | Targets the command runs, such as a binary built in the workspace |
 | `shell` | string | no | `bash`, then `sh`, on PATH | Shell that runs `cmd` |
 | `env` | map&lt;string, string&gt; | no | `{}` | Environment variables for the command |
 
-`outs`, `tools`, and `shell` are not configurable; `cmd` and `env` accept
+`outs`, `tools`, `executable`, and `shell` are not configurable; `cmd`, `cmd_bash`, and `env` accept
 `select()`.
 
 ## Substitutions
@@ -60,7 +63,8 @@ shell.
 ## Providers and capabilities
 
 The target emits `files`, the paths of its `outs` in order, and exposes
-`build` with the `default` output group.
+`build` with the `default` output group. With `executable = True`, it also
+emits `struo_executable` and exposes `run`. List exactly one file in `outs`.
 
 ## Example
 
@@ -86,8 +90,32 @@ genrule(
 )
 ```
 
+## Generate a tool
+
+This example writes a script, then runs it from a second rule. Struo sets the
+execute permission, so the command only needs to write the file.
+
+```python
+genrule(
+    name = "greet",
+    outs = ["greet.sh"],
+    cmd_bash = "printf '#!/bin/sh\\necho hello world\\n' > $@",
+    executable = True,
+)
+
+genrule(
+    name = "message",
+    tools = ["./greet"],
+    outs = ["message.txt"],
+    cmd = "$(location ./greet) > $@",
+)
+```
+
+With these targets in the root `struo.star`, `struo run greet` runs the
+script directly. `struo build message` writes `hello world` to `message.txt`.
+
 ## Differences from Bazel
 
 Tools are built for the target configuration rather than a separate host
-configuration. `cmd_bash`, `cmd_ps`, `executable`, `stamp`, and Make variables
+configuration. `cmd_ps`, `stamp`, and Make variables
 other than those above are not supported.

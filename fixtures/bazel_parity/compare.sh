@@ -96,6 +96,8 @@ bazel_route() {
     cat "$execroot/$("${b[@]}" cquery --output=files "$@" "$target" 2>/dev/null)"
   }
   record bazel stamp "$(file //apps/hello:version)"
+  record bazel "run generated tool" "$("${b[@]}" run --symlink_prefix=/ //features/generator:greet 2>/dev/null)"
+  record bazel "use generated tool" "$(file //features/generator:message)"
   record bazel debug "$("${b[@]}" run --symlink_prefix=/ //apps/hello 2>/dev/null)"
   record bazel release "$("${b[@]}" run --symlink_prefix=/ --config=release //apps/hello 2>/dev/null)"
   "${b[@]}" test --symlink_prefix=/ //crates/greeting:greeting_test >/dev/null 2>&1 && record bazel test passed
@@ -151,6 +153,9 @@ struo_star_route() {
     cat "$(find ".struo/out/$target" -name "$name")"
   }
   record struo-star stamp "$(file apps/hello/version version.txt)"
+  "$STRUO" run features/generator/greet >/dev/null
+  record struo-star "run generated tool" "$(cat .struo/out/features/generator/greet/run/stdout.log)"
+  record struo-star "use generated tool" "$(file features/generator/message message.txt)"
   "$STRUO" run apps/hello/hello >/dev/null
   record struo-star debug "$(cat .struo/out/apps/hello/hello/run/stdout.log)"
   "$STRUO" run apps/hello/hello --config token=release >/dev/null
@@ -223,6 +228,9 @@ zero_bazel_route() {
     cat "$(find ".struo/out/$1" -name "$2")"
   }
   record zero-bazel stamp "$(file bz_apps_hello_version version.txt)"
+  "$STRUO" run bz_features_generator_greet >/dev/null
+  record zero-bazel "run generated tool" "$(cat .struo/out/bz_features_generator_greet/run/stdout.log)"
+  record zero-bazel "use generated tool" "$(file bz_features_generator_message message.txt)"
   "$STRUO" run bz_apps_hello_hello >/dev/null
   record zero-bazel debug "$(cat .struo/out/bz_apps_hello_hello/run/stdout.log)"
   seed --config=release

@@ -590,6 +590,8 @@ def _bazel_engine_emit_targets(workspace_name, package_prefix, workspace_abs, at
             targets.append(_bazel_test_suite(canonical, name, target_summary, targets_by_label, graph_data))
             continue
         struo_kind = _bazel_kind_for_rule(rule_kind) if is_matched else "bazel_target"
+        if is_matched and rule_kind == "genrule" and target_summary.get("executable"):
+            struo_kind = "bazel_binary"
         if is_matched and not manual:
             builds.append("./" + name)
         if is_matched and struo_kind == "bazel_test" and ((test_matched != None and canonical in test_matched) or (test_matched == None and not manual)):

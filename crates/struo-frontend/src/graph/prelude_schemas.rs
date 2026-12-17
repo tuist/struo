@@ -333,13 +333,23 @@ pub(super) fn attr_schema_from_value(
         name: field_string(value, path, "name")?,
         ty: field_string(value, path, "ty")?,
         required: field_bool(value, path, "required")?,
+        required_unless: optional_present_string(value, path, "required_unless")?,
         default: optional_field_string(value, path, "default")?,
         docs: field_string(value, path, "docs")?,
         configurable: field_bool(value, path, "configurable")?,
         implemented: field_bool(value, path, "implemented")?,
         allowed_values: field_string_list(value, path, "allowed_values")?,
         disallowed_values: field_string_list(value, path, "disallowed_values")?,
+        enables_capability: optional_present_string(value, path, "enables_capability")?,
+        enables_provider: optional_present_string(value, path, "enables_provider")?,
     };
+    if (schema.enables_capability.is_some() || schema.enables_provider.is_some())
+        && (schema.ty != "bool" || schema.configurable)
+    {
+        return Err(format!(
+            "{path}: enabling a capability or provider requires a non-configurable bool"
+        ));
+    }
     if !schema.allowed_values.is_empty() && schema.ty != "string" && schema.ty != "target" {
         return Err(format!(
             "{path}.allowed_values is supported only for string and target attributes"
@@ -667,12 +677,15 @@ pub(super) fn attr(
         name: name.to_string(),
         ty: ty.to_string(),
         required,
+        required_unless: None,
         default: default.map(str::to_string),
         docs: docs.to_string(),
         configurable,
         implemented: true,
         allowed_values: Vec::new(),
         disallowed_values: Vec::new(),
+        enables_capability: None,
+        enables_provider: None,
     }
 }
 

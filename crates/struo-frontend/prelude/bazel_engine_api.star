@@ -3203,12 +3203,20 @@ def _genrule_impl(ctx, configured, state):
         _fail(str(ctx.label) + ": missing value for mandatory attribute 'cmd' in 'genrule' rule")
     if not outs:
         _fail(str(ctx.label) + ": Genrules without outputs don't make sense")
+    repo, package, name = _split_canonical(configured["label"])
+    ruledir = _join(config["bin"], _repo_root(repo), package)
+    locations = configured
+    if ctx.attr.executable:
+        if len(outs) != 1:
+            _fail(str(ctx.label) + ": an executable genrule needs exactly one output")
+        executable = outs[0]
+        outs = [ctx.actions.declare_file(".generated/" + executable.path[len(ruledir) + 1:])]
+        locations = dict(configured, outputs = {key: outs[0] for key in configured["outputs"]})
+        ruledir = _join(ruledir, ".generated")
     targets = {}
     for target in ctx.attr.srcs + ctx.attr.tools + ctx.attr.toolchains:
         targets[api_data(target)["label"]] = target
-    command = _expand_locations(state, configured, command, targets, "execpath")
-    repo, package, name = _split_canonical(configured["label"])
-    ruledir = _join(config["bin"], _repo_root(repo), package)
+    command = _expand_locations(state, locations, command, targets, "execpath")
     extra = {
         "SRCS": " ".join([_file_data(file)["path"] for file in srcs]),
         "OUTS": " ".join([_file_data(file)["path"] for file in outs]),
@@ -3234,7 +3242,10 @@ def _genrule_impl(ctx, configured, state):
         "env": {"PATH": _DEFAULT_PATH},
         "execution_info": requirements,
     })
-    return [DefaultInfo(files = depset(outs), executable = outs[0] if ctx.attr.executable else None)]
+    if ctx.attr.executable:
+        ctx.actions.symlink(output = executable, target_file = outs[0], is_executable = True)
+        return [DefaultInfo(files = depset([executable]), executable = executable)]
+    return [DefaultInfo(files = depset(outs))]
 
 def _filegroup_impl(ctx, configured, state):
     files = depset(transitive = [target.files for target in ctx.attr.srcs])

@@ -355,6 +355,9 @@ pub struct AttrSchema {
     pub ty: String,
     /// Whether the attribute must be present.
     pub required: bool,
+    /// Alternative attribute whose presence makes this attribute optional.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub required_unless: Option<String>,
     /// Default value rendered as target kind metadata.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub default: Option<String>,
@@ -370,6 +373,12 @@ pub struct AttrSchema {
     /// Rejected string values. Surrounding whitespace is ignored during validation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disallowed_values: Vec<String>,
+    /// Capability exposed only when this boolean attribute is true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enables_capability: Option<String>,
+    /// Provider exposed only when this boolean attribute is true.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enables_provider: Option<String>,
 }
 
 /// Dependency metadata exposed by a target kind schema.
@@ -919,6 +928,7 @@ pub(crate) fn graph_target_from_schema(
         schemas,
     ));
     let tools = graph_tools_from_parts(&target.kind, &attrs, schema);
+    let (capabilities, providers) = graph_exports(schema, &attrs);
     GraphTarget {
         deferred: None,
         definition_deps: Arc::default(),
@@ -934,10 +944,8 @@ pub(crate) fn graph_target_from_schema(
         visibility: target.visibility.clone(),
         unmet_compatibility: target.unmet_compatibility.clone(),
         attrs,
-        capabilities: schema
-            .as_ref()
-            .map_or_else(Vec::new, |schema| schema.capabilities.clone()),
-        providers: schema.map_or_else(Vec::new, |schema| schema.providers.clone()),
+        capabilities,
+        providers,
         tools,
         diagnostics,
     }
@@ -1002,6 +1010,7 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
         schemas,
     ));
     let tools = graph_tools_from_parts(&kind, &attrs, schema);
+    let (capabilities, providers) = graph_exports(schema, &attrs);
     GraphTarget {
         deferred: None,
         definition_deps: Arc::default(),
@@ -1017,13 +1026,45 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
         visibility,
         unmet_compatibility,
         attrs,
-        capabilities: schema
-            .as_ref()
-            .map_or_else(Vec::new, |schema| schema.capabilities.clone()),
-        providers: schema.map_or_else(Vec::new, |schema| schema.providers.clone()),
+        capabilities,
+        providers,
         tools,
         diagnostics,
     }
+}
+
+impl AttrSchema {
+    pub(crate) fn enabled(&self, attrs: &BTreeMap<String, AttrValue>) -> bool {
+        attrs.get(&self.name).map_or_else(
+            || self.default.as_deref() == Some("true"),
+            |value| matches!(value, AttrValue::Bool(true)),
+        )
+    }
+}
+
+fn graph_exports(
+    schema: Option<&TargetKindSchema>,
+    attrs: &BTreeMap<String, AttrValue>,
+) -> (Vec<Capability>, Vec<String>) {
+    let Some(schema) = schema else {
+        return Default::default();
+    };
+    let mut capabilities = schema.capabilities.clone();
+    let mut providers = schema.providers.clone();
+    for attr in &schema.attrs {
+        if attr.enables_capability.is_none() && attr.enables_provider.is_none() {
+            continue;
+        }
+        if !attr.enabled(attrs) {
+            if let Some(name) = &attr.enables_capability {
+                capabilities.retain(|cap| cap.name != *name);
+            }
+            if let Some(name) = &attr.enables_provider {
+                providers.retain(|provider| provider != name);
+            }
+        }
+    }
+    (capabilities, providers)
 }
 
 /// A target that names targets in `srcs` when its kind declares no `srcs`

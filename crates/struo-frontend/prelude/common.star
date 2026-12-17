@@ -22,17 +22,20 @@ def _action_context(key, value, label = ""):
 def _action_package(ecosystem, name, version = "", revision = "", digest = "", origin = ""):
     return {"ecosystem": ecosystem, "name": name, "version": version, "revision": revision, "digest": digest, "origin": origin}
 
-def attr(name, ty, required = False, default = None, docs = "", configurable = True, implemented = True, allowed_values = [], disallowed_values = []):
+def attr(name, ty, required = False, default = None, docs = "", configurable = True, implemented = True, allowed_values = [], disallowed_values = [], enables_capability = None, enables_provider = None, required_unless = None):
     return {
         "name": name,
         "ty": ty,
         "required": required,
+        "required_unless": required_unless,
         "default": default,
         "docs": docs,
         "configurable": configurable,
         "implemented": implemented,
         "allowed_values": allowed_values,
         "disallowed_values": disallowed_values,
+        "enables_capability": enables_capability,
+        "enables_provider": enables_provider,
     }
 
 def dep(name, expected_providers, docs = "", min_count = 0, max_count = None, waits = True, attribute = False, forwards = False, inherits = False, default_capability = None, label_filter = None):

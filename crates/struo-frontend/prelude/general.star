@@ -167,9 +167,44 @@ def _genrule_impl(ctx):
     outs_attr = _configured_attr(ctx, "outs", [])
     if not outs_attr:
         fail(ctx["label"]["id"] + ": genrule needs at least one entry in `outs`")
+    executable = _configured_attr(ctx, "executable", False)
+    if executable and len(outs_attr) != 1:
+        _diagnostic_fail("genrule_executable_outputs", "outs", "An executable genrule needs exactly one output", "List one file in `outs` or set `executable = False`")
+    bash = _configured_attr(ctx, "cmd_bash", "")
+    command = bash or _configured_attr(ctx, "cmd", "")
+    if not command:
+        _diagnostic_fail("genrule_missing_command", "cmd", "A genrule needs a command", "Set `cmd` or `cmd_bash` to a command that writes `outs`")
+    shell = host_which("bash") if bash else _genrule_shell(ctx)
+    path = ":".join(_unique([_parent_dir(shell), "/usr/local/bin", "/usr/bin", "/bin"]))
+    env = {"PATH": path}
+    env.update(_configured_attr(ctx, "env", {}))
+    if ctx["capability"] == "run":
+        binary = ctx["build_dir"] + "/" + outs_attr[0]
+        run_dir = ctx["build_dir"] + "/run"
+        log = run_dir + "/stdout.log"
+        prepare_path(run_dir, kind = "directory")
+        run_action(
+            display_name = "Run " + ctx["label"]["name"],
+            argv = [binary] + ((ctx.get("run") or {}).get("args") or []),
+            inputs = [binary],
+            outputs = [run_dir, log],
+            stdout = log,
+            stderr = log,
+            env = env,
+            cacheable = False,
+            toolchain_identity = "struo.genrule.run.v1\x00" + binary,
+            identifier = ctx["label"]["id"] + ":run",
+        )
+        write_path(run_dir + "/run.json", _run_result_json(ctx["label"]["id"]))
+        return _struo_executable_fields(binary)
+
     outs = [declare_output(name) for name in outs_attr]
+    ruledir = ctx["build_dir"] + "/.generated" if executable else ctx["build_dir"]
+    generated = [ruledir + "/" + outs_attr[0]] if executable else outs
     sources = _ordered_glob(ctx["srcs"])
     by_label = {}
+    for name, output in zip(outs_attr, generated):
+        by_label[_general_label_id(ctx["label"]["package"], "./" + name)] = [output]
     for dep in ctx["deps_by_role"].get("srcs") or []:
         if dep.get("label_id"):
             by_label[dep["label_id"]] = dep.get("files") or []
@@ -182,24 +217,23 @@ def _genrule_impl(ctx):
     for paths in [sources, outs] + by_label.values():
         for candidate in paths:
             _genrule_check_path(ctx, candidate)
-    command = _genrule_expand(ctx, _configured_attr(ctx, "cmd", ""), sources, outs, by_label)
-    shell = _genrule_shell(ctx)
-    path = ":".join(_unique([_parent_dir(shell), "/usr/local/bin", "/usr/bin", "/bin"]))
-    env = {"PATH": path}
-    env.update(_configured_attr(ctx, "env", {}))
+    command = _genrule_expand(dict(ctx, build_dir = ruledir), command, sources, generated, by_label)
     run_action(
         display_name = "Generate " + ", ".join(outs_attr) + " · " + ctx["label"]["name"],
         argv = [shell, "-c", command],
         inputs = _unique(sources + tool_inputs),
-        outputs = outs,
-        clean_paths = outs,
-        create_dirs = _unique([_parent_dir(out) for out in outs]),
+        outputs = generated,
+        clean_paths = generated,
+        create_dirs = _unique([_parent_dir(out) for out in generated]),
         env = env,
         toolchain_identity = "struo.genrule.v1\x00" + shell,
         identifier = ctx["label"]["id"] + ":genrule",
         source_files = _action_source_files(sources),
     )
     provider = _general_files_provider(ctx, outs, {out: _general_package_path(ctx, name) for out, name in zip(outs, outs_attr)})
+    if executable:
+        copy_path(generated[0], outs[0], kind = "executable_file")
+        provider.update(_struo_executable_fields(outs[0]))
     provider["target_kind"] = "genrule"
     provider["default_output"] = outs[0]
     provider["affected_inputs"] = [path for path in sources if not path.startswith(".struo/")]
@@ -209,7 +243,9 @@ genrule = target_kind(
     docs = "Runs a shell command that reads `srcs` and writes `outs`, with Bazel's `$(location)`, `$<`, `$@`, `$(SRCS)`, `$(OUTS)` and `$(RULEDIR)` substitutions. Targets that accept targets in `srcs` receive its `outs`.",
     attrs = [
         attr("outs", "list<string>", required = True, docs = "Files the command writes, relative to the target's output directory. `$@` is the only one when there is one; `$(OUTS)` lists them all.", configurable = False),
-        attr("cmd", "string", required = True, docs = "Command run by the shell from the workspace root. `$(location x)` and `$(execpath x)` give the path of one file or target `x` in `srcs`, `outs` or `tools`; `$(locations x)` gives all of a target's files; `$<` is the only source and `$@` the only output; `$(SRCS)`, `$(OUTS)`, `$(RULEDIR)` and `$(@D)` as in Bazel. Write `$$` for a literal dollar sign."),
+        attr("cmd", "string", required_unless = "cmd_bash", docs = "Command run by the shell from the workspace root unless `cmd_bash` is set. `$(location x)` and `$(execpath x)` give the path of one file or target `x` in `srcs`, `outs` or `tools`; `$(locations x)` gives all of a target's files; `$<` is the only source and `$@` the only output; `$(SRCS)`, `$(OUTS)`, `$(RULEDIR)` and `$(@D)` as in Bazel. Write `$$` for a literal dollar sign."),
+        attr("cmd_bash", "string", docs = "Bash command. Takes precedence over `cmd` and `shell`. Supply at least one of `cmd` and `cmd_bash`."),
+        attr("executable", "bool", default = "false", configurable = False, enables_capability = "run", enables_provider = "struo_executable", docs = "Make the sole output executable for `struo run` and `tools`."),
         attr("tools", "list<string>", default = "[]", docs = "Targets the command runs, such as a binary built in this workspace. `$(location x)` gives the path of its executable.", configurable = False),
         attr("shell", "string", docs = "Shell that runs `cmd`. Defaults to `bash`, then `sh`, found on PATH.", configurable = False),
         attr("env", "map<string, string>", default = "{}", docs = "Environment variables for the command. PATH defaults to the shell's directory and the system directories."),
@@ -218,8 +254,8 @@ genrule = target_kind(
         dep("srcs", ["files"], "Targets named in `srcs` whose files the command reads."),
         dep("tools", [], "Targets named in `tools`, built before the command runs.", attribute = True),
     ],
-    providers = ["files"],
-    capabilities = [capability("build", ["default"])],
+    providers = ["files", "struo_executable"],
+    capabilities = [capability("build", ["default"]), capability("run", ["default"], ["default"])],
     source_references = [
         source_reference(
             "Bazel",

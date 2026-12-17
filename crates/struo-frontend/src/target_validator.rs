@@ -197,7 +197,25 @@ fn validate_required_attrs(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for attr_schema in &schema.attrs {
-        if attr_schema.required && !target.attrs.contains_key(&attr_schema.name) {
+        if target.attrs.contains_key(&attr_schema.name) {
+            continue;
+        }
+        if let Some(other) = &attr_schema.required_unless {
+            if !target.attrs.contains_key(other) {
+                diagnostics.push(
+                    Diagnostic::new(
+                        "missing_required_attr",
+                        format!(
+                            "target kind `{}` requires `{}` or `{other}`",
+                            schema.kind, attr_schema.name
+                        ),
+                    )
+                    .with_target(target.name.as_str())
+                    .with_attribute(attr_schema.name.as_str())
+                    .with_repair(format!("Set `{}` or `{other}`", attr_schema.name)),
+                );
+            }
+        } else if attr_schema.required {
             diagnostics.push(
                 Diagnostic::new(
                     "missing_required_attr",

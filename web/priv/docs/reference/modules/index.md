@@ -1260,6 +1260,16 @@ Use `disallowed_values = ["", "reserved"]` when the schema accepts arbitrary
 strings except for a small reserved set. Validation ignores surrounding
 whitespace when comparing these values and reports an attribute-scoped repair
 before analysis.
+Use `required_unless = "cmd_bash"` on `cmd` to require at least one of
+the two attributes. Both may be present. The target kind chooses which to use.
+
+A non-configurable `bool` attribute can turn on a capability or provider.
+For example, `genrule` declares `run` and `struo_executable` on the kind,
+then sets `enables_capability = "run"` and `enables_provider = "struo_executable"`
+on `executable`. The schema lists both, but the graph exposes them only for
+targets where `executable` is true. An omitted attribute uses its default,
+or false if it has no default.
+
 Use `min_count` and `max_count` on `dep(...)` when a dependency role requires
 a bounded number of targets. For example,
 `dep("deps", ["application"], min_count = 1, max_count = 1)` requires exactly

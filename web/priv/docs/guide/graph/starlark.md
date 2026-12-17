@@ -148,6 +148,10 @@ only output, `$(location ./tool)` the path of a file or target, and `$$` a
 literal dollar sign. A program built in the workspace goes in `tools`, so
 `cmd = "$(location ./count) $< > $@"` with `tools = ["./count"]` runs it.
 Changing a file the command reads rebuilds the targets that use its output.
+Use `cmd_bash` when the command needs Bash. If it writes a program, set
+`executable = True` and list just one output. You can then run it with
+`struo run` or use it in another rule's `tools`. See the
+[generated tool example](/reference/prelude/genrule#generate-a-tool).
 
 Three more kinds name other targets. `filegroup(name, srcs)` groups files,
 including another target's outputs, so several targets can list them once.
@@ -155,10 +159,10 @@ including another target's outputs, so several targets can list them once.
 testing it, and depending on it, use `actual`. `test_suite(name, tests)` names
 a set of tests, and `struo test` on the suite runs them all.
 
-`c_library`, `genrule`, `filegroup`, and target kinds you write with a
+`c_library`, `genrule`, `filegroup`, the Rust kinds, and target kinds you write with a
 `srcs` dependency role (see the [Modules reference](/reference/modules/#generated-sources))
-can take targets in `srcs`. The Rust kinds read their sources while the graph loads,
-so they reject a target in `srcs` and say which kinds accept one. When an
+can take targets in `srcs`. A Rust crate can use a generated file as its
+`crate_root` or import a generated module from a checked-in root. When an
 entry such as `"./gen"` names both a file and a target, validation reports
 `ambiguous_source` and shows how to write each.
 
