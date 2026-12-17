@@ -152,9 +152,18 @@ fn analyze(
     packages: &str,
     requests: &str,
 ) -> std::result::Result<serde_json::Value, String> {
+    analyze_with_settings(files, packages, requests, "{}")
+}
+
+fn analyze_with_settings(
+    files: &str,
+    packages: &str,
+    requests: &str,
+    build_settings: &str,
+) -> std::result::Result<serde_json::Value, String> {
     let body = format!(
         r#"
-config = {{"cpu": "k8", "target_cpu": "x86_64", "compilation_mode": "fastbuild", "constraints": ["@@platforms//os:linux", "@@platforms//cpu:x86_64"]}}
+config = {{"cpu": "k8", "target_cpu": "x86_64", "compilation_mode": "fastbuild", "constraints": ["@@platforms//os:linux", "@@platforms//cpu:x86_64"], "build_settings": {build_settings}}}
 repos = {{"": {{"mapping": {{"": "", "bazel_tools": "bazel_tools", "platforms": "platforms"}}}}, "bazel_tools": {{"mapping": {{"": "bazel_tools", "bazel_tools": "bazel_tools"}}}}, "platforms": {{"mapping": {{"": "platforms", "platforms": "platforms"}}}}}}
 result = _json_encode(_bazel_engine_evaluate({files}, {packages}, repos, config, requests = {requests}))
 "#
@@ -1512,4 +1521,38 @@ result = _json_encode(sorted(pkgs.keys()))
     )
     .unwrap();
     assert_eq!(out, json!(["@@//", "@@//app"]));
+}
+
+#[test]
+fn config_setting_reads_flags_whose_rule_returns_no_build_setting_info() {
+    let files = r#"{"@@//a:BUILD": '''
+load(":defs.bzl", "string_flag")
+string_flag(name = "mode", build_setting_default = "fast")
+config_setting(name = "opt", flag_values = {":mode": "opt"})
+genrule(
+    name = "mode_file",
+    outs = ["mode.txt"],
+    cmd = "echo " + select({":opt": "opt", "//conditions:default": "fast"}) + " > $@",
+)
+''', "@@//a:defs.bzl": '''
+def _flag_impl(ctx):
+    return [DefaultInfo()]
+
+string_flag = rule(
+    implementation = _flag_impl,
+    build_setting = config.string(flag = True),
+)
+'''}"#;
+    let packages = r#"{"@@//a": {"files": ["BUILD", "defs.bzl"]}}"#;
+    let command = |settings: &str| {
+        let result =
+            analyze_with_settings(files, packages, r#"["@@//a:mode_file"]"#, settings).unwrap();
+        action(&result, "bazel-out/k8-fastbuild/bin/a/mode.txt")["arguments"][2]
+            .as_str()
+            .unwrap()
+            .to_string()
+    };
+    assert!(command("{}").contains("echo fast"), "{}", command("{}"));
+    let opt = command(r#"{"//a:mode": "opt"}"#);
+    assert!(opt.contains("echo opt"), "{opt}");
 }

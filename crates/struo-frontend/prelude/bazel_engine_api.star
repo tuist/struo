@@ -3124,6 +3124,17 @@ def _filegroup_impl(ctx, configured, state):
     runfiles = ctx.runfiles(collect_data = True, collect_default = True)
     return [DefaultInfo(files = files, runfiles = runfiles)]
 
+# Bazel reads a flag's value from the configuration, so a flag whose rule
+# returns its own BuildSettingInfo, as Skylib's flags do, still matches.
+def _flag_setting_value(state, cfg, label, target):
+    for key in [label, label[2:] if label.startswith("@@//") else label]:
+        if key in cfg["settings"]:
+            return cfg["settings"][key]
+    if BuildSettingInfo in target:
+        return target[BuildSettingInfo].value
+    record = state["records"].get(label)
+    return record["attrs"].get("build_setting_default") if record != None else None
+
 def _config_setting_impl(ctx, configured, state):
     settings = {}
     matches = True
@@ -3147,9 +3158,10 @@ def _config_setting_impl(ctx, configured, state):
         if cfg["defines"].get(key) != value:
             matches = False
     for target, value in ctx.attr.flag_values.items():
-        settings["flag:" + api_data(target)["label"]] = True
-        info = target[BuildSettingInfo] if BuildSettingInfo in target else None
-        if info == None or str(info.value).lower() != str(value).lower():
+        label = api_data(target)["label"]
+        settings["flag:" + label] = True
+        current = _flag_setting_value(state, cfg, label, target)
+        if current == None or str(current).lower() != str(value).lower():
             matches = False
     constraints = _platform_constraints(state, cfg)
     for target in ctx.attr.constraint_values:
