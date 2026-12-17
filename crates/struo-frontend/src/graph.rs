@@ -570,6 +570,7 @@ fn load_graph_workspace_recorded_with_context(
             }
         }
     }
+    crate::workspace_validator::attach_visibility_diagnostics(&mut graph, schemas);
     Ok((graph, record))
 }
 

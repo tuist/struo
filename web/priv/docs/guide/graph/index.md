@@ -203,8 +203,10 @@ visibility = ["package:apps/ios", "subtree:tests"]
 
 An empty visibility list is public. `private` allows only the same package,
 `package:` grants one package, `subtree:` grants a package hierarchy, and an
-exact target id grants one consumer. `struo query validate-workspace` reports
-a repair when a dependency crosses that boundary.
+exact target id grants one consumer. As in Bazel, building, running, or
+testing a target that depends across that boundary fails, and the error, like
+`struo query validate-workspace`, names the visibility entry that would allow
+it.
 
 ## Build, run, test, and lint
 

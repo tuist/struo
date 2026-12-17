@@ -775,21 +775,63 @@ fn validate_visibility(
     }
 
     for consumer in graph {
-        validate_visibility_edges(consumer, "deps", &consumer.deps, targets, diagnostics);
-        for (role, dependencies) in &consumer.dependency_edges {
-            let attribute_role = schemas.get(consumer.kind.as_str()).is_some_and(|schema| {
-                schema
-                    .deps
-                    .iter()
-                    .any(|edge| edge.name == *role && edge.attribute)
-            });
-            validate_visibility_edges(
-                consumer,
-                &role_attribute(role, attribute_role),
-                dependencies,
-                targets,
-                diagnostics,
-            );
+        validate_consumer_visibility(consumer, schemas, targets, diagnostics);
+    }
+}
+
+fn validate_consumer_visibility(
+    consumer: &GraphTarget,
+    schemas: &HashMap<&str, &TargetKindSchema>,
+    targets: &impl TargetIndex,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    validate_visibility_edges(consumer, "deps", &consumer.deps, targets, diagnostics);
+    for (role, dependencies) in &consumer.dependency_edges {
+        let attribute_role = schemas.get(consumer.kind.as_str()).is_some_and(|schema| {
+            schema
+                .deps
+                .iter()
+                .any(|edge| edge.name == *role && edge.attribute)
+        });
+        validate_visibility_edges(
+            consumer,
+            &role_attribute(role, attribute_role),
+            dependencies,
+            targets,
+            diagnostics,
+        );
+    }
+}
+
+/// Record each dependency a target is not allowed to see on that target, so
+/// building, running, or testing it fails as Bazel's analysis does.
+pub(crate) fn attach_visibility_diagnostics(
+    graph: &mut [GraphTarget],
+    schemas: &[TargetKindSchema],
+) {
+    let schema_index = schemas
+        .iter()
+        .map(|schema| (schema.kind.as_str(), schema))
+        .collect::<HashMap<_, _>>();
+    let found = {
+        let index = graph
+            .iter()
+            .map(|target| (target.label.id.as_str(), target))
+            .collect::<BTreeMap<_, _>>();
+        graph
+            .iter()
+            .map(|consumer| {
+                let mut diagnostics = Vec::new();
+                validate_consumer_visibility(consumer, &schema_index, &index, &mut diagnostics);
+                diagnostics
+            })
+            .collect::<Vec<_>>()
+    };
+    for (target, diagnostics) in graph.iter_mut().zip(found) {
+        for diagnostic in diagnostics {
+            if !target.diagnostics.contains(&diagnostic) {
+                target.diagnostics.push(diagnostic);
+            }
         }
     }
 }
@@ -1065,6 +1107,21 @@ deps = ["packages/lib/Library"]
 
         assert_eq!(diagnostic.target.as_deref(), Some("apps/client/Client"));
         assert!(diagnostic.repairs[0].contains("package:apps/client"));
+
+        // Building the consumer fails on the target's own diagnostics.
+        let graph = load_graph_workspace(tmp.path()).unwrap();
+        let codes = |name: &str| {
+            graph
+                .iter()
+                .find(|target| target.label.name == name)
+                .unwrap()
+                .diagnostics
+                .iter()
+                .map(|diagnostic| diagnostic.code.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(codes("Client"), ["dependency_not_visible"]);
+        assert!(codes("Library").is_empty());
     }
 
     #[test]
