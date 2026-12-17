@@ -45,9 +45,10 @@ impl Cas {
         let stop = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
         let _stop = blob::StopOnDrop(std::sync::Arc::clone(&stop));
         let source_path = stored_path.clone();
+        let blobs = self.blobs_dir();
         let decoded = tokio::task::spawn_blocking(move || {
             let _guard = guard;
-            blob::decode_file(&stored_path, &output_path, &expected, &stop, copy)
+            blob::decode_file(&blobs, &stored_path, &output_path, &expected, &stop, copy)
         })
         .await
         .map_err(|source| Error::Io {

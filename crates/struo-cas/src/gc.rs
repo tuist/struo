@@ -45,10 +45,11 @@ impl Cas {
         let cutoff = started.checked_sub(grace).unwrap_or(SystemTime::UNIX_EPOCH);
         let blobs_dir = self.blobs_dir();
         let actions_dir = self.actions_dir();
-        let (blobs, actions) = tokio::try_join!(
+        let (blobs, mut actions) = tokio::try_join!(
             collect_blob_files(&blobs_dir),
             collect_action_files(&actions_dir)
         )?;
+        actions = include_listed_chunks(&blobs, actions).await;
 
         let bytes_before: u64 =
             blobs.iter().map(|b| b.size).sum::<u64>() + actions.iter().map(|a| a.size).sum::<u64>();
@@ -340,6 +341,39 @@ async fn collect_action_files(root: &Path) -> Result<Vec<ActionFile>> {
         }
     }
     Ok(out)
+}
+
+/// Count the chunks of every chunked blob an action references as references
+/// of that action too, so they live and go with it.
+async fn include_listed_chunks(blobs: &[BlobFile], actions: Vec<ActionFile>) -> Vec<ActionFile> {
+    let paths: HashMap<Digest, PathBuf> = blobs
+        .iter()
+        .filter_map(|blob| blob.digest.map(|digest| (digest, blob.path.clone())))
+        .collect();
+    tokio::task::spawn_blocking(move || {
+        let mut listed: HashMap<Digest, Vec<Digest>> = HashMap::new();
+        actions
+            .into_iter()
+            .map(|mut action| {
+                let mut chunks = Vec::new();
+                for digest in &action.refs {
+                    if let Some(path) = paths.get(digest) {
+                        chunks.extend(
+                            listed
+                                .entry(*digest)
+                                .or_insert_with(|| crate::chunks::listed_digests(path))
+                                .iter()
+                                .copied(),
+                        );
+                    }
+                }
+                action.refs.extend(chunks);
+                action
+            })
+            .collect()
+    })
+    .await
+    .expect("chunk listing does not panic")
 }
 
 fn present<T>(path: PathBuf, result: io::Result<T>) -> Result<Option<T>> {

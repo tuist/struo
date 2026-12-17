@@ -88,6 +88,38 @@ impl Cas {
             .await
     }
 
+    /// Store produced bytes as content-defined chunks, so a large blob that
+    /// repeats most of an earlier one stores only what changed.
+    pub(crate) async fn put_produced_chunked<W, G>(
+        &self,
+        guard: G,
+        expected: Option<u64>,
+        produce: W,
+    ) -> Result<Digest>
+    where
+        W: FnOnce(&mut dyn std::io::Write) -> std::io::Result<()> + Send + 'static,
+        G: Send + 'static,
+    {
+        let blobs = self.blobs_dir();
+        let scratch = self.scratch_dir();
+        let error_path = scratch.clone();
+        tokio::task::spawn_blocking(move || {
+            let _guard = guard;
+            let mut writer = crate::chunks::ChunkWriter::new(blobs, scratch);
+            produce(&mut writer)?;
+            writer.finish(expected)
+        })
+        .await
+        .map_err(|source| crate::Error::Io {
+            path: error_path.clone(),
+            source: std::io::Error::other(source.to_string()),
+        })?
+        .map_err(|source| crate::Error::Io {
+            path: error_path,
+            source,
+        })
+    }
+
     pub(crate) async fn put_produced_parallel_sized<W, G>(
         &self,
         guard: G,

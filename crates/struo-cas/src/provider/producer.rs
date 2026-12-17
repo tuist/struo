@@ -49,6 +49,27 @@ impl CacheProvider {
         self.mirror_produced(digest).await
     }
 
+    /// Like [`put_produced_sized`](Self::put_produced_sized), storing the
+    /// bytes locally as content-defined chunks. A large blob that repeats most
+    /// of one already stored adds only its new chunks to the local cache.
+    /// Remote mirroring is unchanged: remote caches receive the whole blob.
+    pub async fn put_produced_chunked<W, G>(
+        &self,
+        guard: G,
+        expected: Option<u64>,
+        produce: W,
+    ) -> Result<Digest>
+    where
+        W: FnOnce(&mut dyn Write) -> io::Result<()> + Send + 'static,
+        G: Send + 'static,
+    {
+        let digest = self
+            .local()
+            .put_produced_chunked(guard, expected, produce)
+            .await?;
+        self.mirror_produced(digest).await
+    }
+
     /// Overlap compression with an owned synchronous blob producer.
     ///
     /// The caller supplies a guard covering two worker reservations. One worker

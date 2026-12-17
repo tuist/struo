@@ -279,6 +279,7 @@ impl Cas {
     }
 
     /// Verify and stream a local blob's decoded bytes directly into `sink`.
+    #[allow(clippy::too_many_lines)]
     pub(crate) async fn stream_blob_to_sink_guarded<
         W: io::Write + Send + 'static,
         G: Send + 'static,
@@ -292,10 +293,14 @@ impl Cas {
         let expected = *digest;
         let path = self.blob_path(digest);
         let error_path = path.clone();
+        let blobs = self.blobs_dir();
         let result = tokio::task::spawn_blocking(move || -> io::Result<W> {
             use std::io::Seek as _;
             let _guard = guard;
             let mut file = std::fs::File::open(&path)?;
+            if let Some(list) = crate::chunks::read_list(&mut file, &expected)? {
+                return crate::chunks::stream_list(&blobs, expected, list, sink);
+            }
             let mut header = [0_u8; blob::ZSTD_BLOB_HEADER_LEN];
             let mut header_len = 0;
             while header_len < header.len() {
@@ -398,7 +403,12 @@ impl Cas {
             }
             Err(source) => return Err(Error::Io { path, source }),
         };
-        let verified = blob::decode_bytes(stored)
+        let decoded = if crate::chunks::is_list(&stored) {
+            self.read_chunked(digest, &stored).await
+        } else {
+            blob::decode_bytes(stored)
+        };
+        let verified = decoded
             .map_err(|error| CorruptBlob::io_error(*digest, &error.to_string()))
             .and_then(|bytes| {
                 integrity::verify(digest, &Digest::of_bytes(&bytes))?;
@@ -411,6 +421,21 @@ impl Cas {
                 Err(Error::Io { path, source })
             }
         }
+    }
+
+    async fn read_chunked(&self, digest: &Digest, stored: &[u8]) -> io::Result<Vec<u8>> {
+        let list = crate::chunks::ChunkList::parse(stored)
+            .ok_or_else(|| CorruptBlob::io_error(*digest, "malformed chunk list"))?;
+        let blobs = self.blobs_dir();
+        let parent = *digest;
+        tokio::task::spawn_blocking(move || {
+            use std::io::Read as _;
+            let mut bytes = Vec::new();
+            crate::chunks::ChunkReader::new(&blobs, parent, list).read_to_end(&mut bytes)?;
+            Ok(bytes)
+        })
+        .await
+        .map_err(io::Error::other)?
     }
 
     pub(crate) async fn quarantine(&self, digest: &Digest, path: &Path) {
@@ -439,6 +464,7 @@ impl Cas {
         let expected = *digest;
         let stop = Arc::new(AtomicBool::new(false));
         let _stop = blob::StopOnDrop(Arc::clone(&stop));
+        let blobs = self.blobs_dir();
         let result = tokio::task::spawn_blocking(move || {
             let _guard = guard;
             let mut options = std::fs::OpenOptions::new();
@@ -464,7 +490,7 @@ impl Cas {
                 if !file.metadata()?.is_file() {
                     return Err(io::Error::other("CAS entry is not a regular file"));
                 }
-                blob::read_bounded(file, &expected, limit, &stop)
+                blob::read_bounded(&blobs, file, &expected, limit, &stop)
             };
             read().map_err(|source| Error::Io {
                 path: source_path,

@@ -83,11 +83,33 @@ pub(crate) fn raw_size_from_header(header: &[u8]) -> Option<u64> {
 }
 
 pub(crate) fn read_bounded(
+    blobs: &Path,
     mut file: File,
     expected: &Digest,
     limit: usize,
     stop: &AtomicBool,
 ) -> io::Result<Option<Vec<u8>>> {
+    if let Some(list) = crate::chunks::read_list(&mut file, expected)? {
+        if list.raw_size > limit as u64 {
+            return Ok(None);
+        }
+        let size = list.raw_size;
+        let mut bytes = Vec::new();
+        Stoppable {
+            input: crate::chunks::ChunkReader::new(blobs, *expected, list),
+            stop,
+        }
+        .take(size.saturating_add(1))
+        .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 != size {
+            return Err(CorruptBlob::io_error(
+                *expected,
+                "chunked blob decoded size mismatch",
+            ));
+        }
+        integrity::verify(expected, &Digest::of_bytes(&bytes))?;
+        return Ok(Some(bytes));
+    }
     let mut header = Vec::with_capacity(ZSTD_BLOB_HEADER_LEN);
     (Stoppable {
         input: &mut file,
@@ -135,6 +157,7 @@ pub(crate) fn read_bounded(
 }
 
 pub(crate) fn decode_file<T>(
+    blobs: &Path,
     stored_path: &Path,
     output_path: &Path,
     expected: &Digest,
@@ -142,6 +165,7 @@ pub(crate) fn decode_file<T>(
     copy: impl FnOnce(&mut dyn Read, &mut dyn io::Write) -> io::Result<T>,
 ) -> io::Result<T> {
     decode_open_file(
+        blobs,
         File::open(stored_path)?,
         output_path,
         expected,
@@ -152,6 +176,7 @@ pub(crate) fn decode_file<T>(
 }
 
 pub(crate) fn decode_open_file<T>(
+    blobs: &Path,
     mut input: File,
     output_path: &Path,
     expected: &Digest,
@@ -171,10 +196,17 @@ pub(crate) fn decode_open_file<T>(
     input.rewind()?;
     let parent = output_path.parent().unwrap_or_else(|| Path::new("."));
     let mut output = HashingWriter::new(tempfile::NamedTempFile::new_in(parent)?);
+    let list = crate::chunks::read_list(&mut input, expected)?;
     let raw_size = (header_len == ZSTD_BLOB_HEADER_LEN && header.starts_with(ZSTD_BLOB_MAGIC))
         .then(|| raw_size_from_header(&header))
         .flatten();
-    let result = if let Some(raw_size) = raw_size {
+    let result = if let Some(list) = list {
+        let mut reader = Stoppable {
+            input: crate::chunks::ChunkReader::new(blobs, *expected, list),
+            stop,
+        };
+        copy(&mut reader, &mut output)?
+    } else if let Some(raw_size) = raw_size {
         input.seek(io::SeekFrom::Start(ZSTD_BLOB_HEADER_LEN as u64))?;
         let mut decoded = zstd::stream::read::Decoder::new(input)
             .map_err(|error| CorruptBlob::io_error(*expected, &error.to_string()))?;
@@ -292,10 +324,14 @@ mod tests {
             let destination = output.clone();
             let worker = std::thread::spawn(move || {
                 started.send(()).unwrap();
-                let copied =
-                    decode_file(&source, &destination, &digest, &cancel, |input, output| {
-                        io::copy(input, output)
-                    });
+                let copied = decode_file(
+                    Path::new("."),
+                    &source,
+                    &destination,
+                    &digest,
+                    &cancel,
+                    |input, output| io::copy(input, output),
+                );
                 finished.send(copied).unwrap();
             });
             ready.recv().unwrap();

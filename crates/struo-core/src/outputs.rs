@@ -837,8 +837,12 @@ async fn capture_scoped(
         };
         let digest = if let Some(digest) = reused {
             digest
-        } else if guard.is_some() || owner.is_some() {
+        } else if guard.is_some() || owner.is_some() || metadata.is_dir() {
             let prefix = prefix.to_owned();
+            // Directory outputs are stored as content-defined chunks, so one
+            // that repeats most of an earlier output adds only what changed.
+            // Large files keep parallel compression instead.
+            let chunked = metadata.is_dir();
             let large_file = metadata.is_file() && metadata.len() >= 32 * 1024 * 1024;
             let produce = move |mut writer: &mut dyn Write| {
                 #[cfg(test)]
@@ -853,7 +857,11 @@ async fn capture_scoped(
                     write_file_blob(&abs, &metadata, &mut writer)
                 }
             };
-            if let Some(extra) = guard
+            if chunked {
+                cache
+                    .put_produced_chunked((guard, owner.clone()), expected, produce)
+                    .await?
+            } else if let Some(extra) = guard
                 .as_ref()
                 .and_then(|guard| guard.try_additional_default())
             {
@@ -1506,5 +1514,76 @@ mod tests {
             std::fs::metadata(directory_file).unwrap().len(),
             16 * 1024 * 1024
         );
+    }
+
+    #[tokio::test]
+    async fn recapturing_a_directory_with_one_changed_file_stores_only_nearby_chunks() {
+        fn noise(seed: u64, len: usize) -> Vec<u8> {
+            let mut state = seed | 1;
+            (0..len)
+                .map(|_| {
+                    state ^= state << 13;
+                    state ^= state >> 7;
+                    state ^= state << 17;
+                    state.to_le_bytes()[0]
+                })
+                .collect()
+        }
+        fn stored_bytes(path: &Path) -> u64 {
+            let metadata = std::fs::symlink_metadata(path).unwrap();
+            if !metadata.is_dir() {
+                return metadata.len();
+            }
+            std::fs::read_dir(path)
+                .unwrap()
+                .map(|entry| stored_bytes(&entry.unwrap().path()))
+                .sum()
+        }
+        let (tmp, workspace, cache) = workspace_and_cache();
+        let tree = workspace.join("out/tree");
+        std::fs::create_dir_all(&tree).unwrap();
+        let file_bytes = 4 * 1024 * 1024;
+        for index in 0..8 {
+            std::fs::write(tree.join(format!("{index}.bin")), noise(index, file_bytes)).unwrap();
+        }
+        let output = WorkspacePath::try_from("out/tree").unwrap();
+        let capture_tree = || {
+            capture(
+                std::slice::from_ref(&output),
+                &workspace,
+                &cache,
+                OutputSymlinkMode::default(),
+            )
+        };
+        capture_tree().await.unwrap();
+        let before = stored_bytes(&tmp.path().join("cas"));
+        std::fs::write(tree.join("3.bin"), noise(99, file_bytes)).unwrap();
+        let outputs = capture_tree().await.unwrap();
+        let growth = stored_bytes(&tmp.path().join("cas")) - before;
+
+        assert!(
+            growth < 3 * file_bytes as u64,
+            "one changed file of 8 grew the cache by {growth} bytes"
+        );
+        std::fs::remove_dir_all(workspace.join("out")).unwrap();
+        restore(
+            &ActionResult {
+                exit_code: 0,
+                stdout: None,
+                stderr: None,
+                outputs,
+            },
+            &workspace,
+            &cache,
+        )
+        .await
+        .unwrap();
+        for index in 0..8 {
+            let seed = if index == 3 { 99 } else { index };
+            assert!(
+                std::fs::read(tree.join(format!("{index}.bin"))).unwrap()
+                    == noise(seed, file_bytes)
+            );
+        }
     }
 }

@@ -15,6 +15,7 @@
 
 mod blob;
 mod budget;
+mod chunks;
 mod error;
 mod filesystem;
 mod gc;

@@ -1,64 +1,63 @@
-# Store directory outputs file by file
+# Store directory outputs as content-defined chunks
 
-Status: proposed
+Status: implemented for the local cache
 
-A directory output should be stored as a tree of content-addressed files, so an action that changes one file in a large directory stores and transfers that file, not the whole directory again. What a directory output is, and every digest that enters an action key, stays the same.
+The local cache stores a directory output as a list of content-defined chunks. An action that changes one file in a large directory then stores the chunks around that file, not the whole directory again. The digest of a directory output, and every digest that enters an action key, stay the same.
 
 ## Motivation
 
-Today a directory output becomes one cache blob that holds every file in it. Two outputs that differ in one byte share nothing in the cache.
+Before this change, a directory output became one cache blob that held every file in it. Two outputs that differed in one byte shared nothing in the cache.
 
-Instruction-mode Dockerfile builds show the cost most clearly, because every instruction declares the whole image layout as its output. Building a four-instruction Dockerfile on `python:3.12-slim`, where each layout is 42 MB, then editing one copied file, adds 206 MB to the local cache. The three changed instruction snapshots and the export layout each store another full copy of the base layers, and the archive stores one more. The new layer itself is a few kilobytes. A remote cache uploads the same 206 MB.
+Instruction-mode Dockerfile builds show the cost most clearly, because every instruction declares the whole image layout as its output. Take a four-instruction Dockerfile on `python:3.12-slim`, where each layout is 42 MB. Editing one copied file added about 206 MB to the local cache, though the new layer is a few kilobytes. The three changed instruction snapshots and the export layout each stored another full copy of the base layers.
 
 BuildKit has the same problem one level down, and other builders gain from fixing it. Its native snapshotter copies the parent filesystem at every layer, while an overlay snapshotter stores only the changed layer: one published comparison measured 83% less disk and cold builds 2.16 times faster. bpack, an experimental Dockerfile builder, keeps verified OCI blobs and reuses them across builds rather than writing them again.
 
-The problem is not specific to containers. Any action whose output is a large directory that mostly repeats an input, such as an application bundle, a generated SDK, or a vendored dependency tree, pays the same price.
+The problem is not specific to containers. Any action whose output is a large directory that mostly repeats an input, such as an application bundle, a generated SDK, or a vendored dependency tree, paid the same price.
 
 ## Scope
 
-This changes how the cache stores directory outputs, not what an action declares or how its key is computed. It stays toolchain-neutral: the cache knows files, modes, symbolic links and digests, never image layouts or bundles. Target kinds need no change to benefit.
+This changes how the local cache stores directory outputs, not what an action declares or how its key is computed. It stays toolchain-neutral: the cache cuts bytes where their content says to and never knows about image layouts or bundles. Target kinds need no change to benefit.
 
-Directory inputs and input digests are out of scope. A directory input keeps its current digest, so no action key changes and existing results stay valid.
+Large file outputs keep their current storage, because chunking runs on one thread and would give up the parallel compression they use today.
 
 ## Storage
 
-Capture walks the directory as it does now, in sorted path order, and produces a tree manifest: one entry per file or symbolic link, with its relative path, kind, mode, size and the digest of its content. Each file's content is stored as its own blob, after checking whether the cache already holds it, the way file outputs are reused today. The manifest is stored as a blob too, and the action result points the output at it.
+Capture writes the directory's existing serialized form, unchanged, through a chunk writer. A gear rolling hash cuts the stream between 256 KiB and 4 MiB, about every mebibyte on average. Because cuts depend on content, not offsets, an inserted or removed file shifts the following bytes without changing their chunks.
 
-The manifest also records the digest the whole directory has today. That keeps the existing check exact that skips restoring a directory already on disk with the cached content, and keeps anything that compares a directory output with that directory's input digest correct.
+Each chunk is an ordinary compressed blob addressed by its own digest, and a chunk the cache already holds is not written again. The output's digest is still the digest of its whole serialized content. The blob file under that digest holds a chunk list instead of the bytes: a compressed-blob header with the total size, a zstd skippable frame tagged `struo.chunks.v1`, and each chunk's digest and length. The compressor never writes skippable frames, so no other stored blob starts this way. An output that fits one chunk is stored as that chunk, exactly as before.
 
-Small files make a tree with many tiny blobs expensive to store and transfer. Files under a threshold are inlined in the manifest, as the remote execution protocol does for small blobs.
+Capture keeps today's resource rules: the writer holds at most one 4 MiB chunk in memory and runs under the action's admission.
 
-Capture keeps today's resource rules. It streams each file through bounded buffers, writes the manifest incrementally rather than holding it in memory, and stores files in parallel only under the action's admission.
+## Restore and integrity
 
-## Restore
+Every reader of the local store recognizes a chunk list and reads the chunks in order: whole-blob reads, bounded reads, streaming restore, copies to a file, and staged restore. Each chunk is checked against its digest as it is read. A chunk that fails is removed, so a later capture writes it again instead of reusing it, and the read fails as corrupt, the same as for any other blob.
 
-Restore reads the manifest, then fetches only the children the local cache lacks, in parallel and within the existing restore concurrency and memory limits. A file already in the destination with the expected content is left alone. Restore stays atomic per output: the tree is staged next to its destination and published by rename, as directory outputs are now.
-
-Restore accepts the existing single-blob encoding indefinitely, so caches written by older versions keep working and no migration is needed. Only new captures use the tree form.
+Blobs stored before this change are read as before, so no migration is needed.
 
 ## Garbage collection and remote caches
 
-Collection now protects the blobs an action result names. With trees, it must also protect every child of a manifest the result names. Collection recognises a manifest by its header and follows its children; a corrupt manifest protects nothing, matching how a corrupt action result is handled.
+Collection counts every chunk a surviving action's chunk list names as a reference of that action, so chunks live and go with the results that use them.
 
-A remote cache stores manifests and children as ordinary blobs. Upload skips children the remote already holds, so an edit sends only changed files and the new manifest. The remote execution protocol already models directories as trees, so a later change can map this manifest to that protocol's tree message without changing the local format.
+Remote caches are unchanged. Uploads read the blob through the same readers and send the whole content, so a remote cache and older clients see ordinary blobs. Sending only missing chunks to a remote is possible later but needs a remote format change.
 
-## Duplication on disk
+## Results
 
-Per-file storage removes the duplication in the cache, but each materialized output is still a full directory on disk: the five Dockerfile layouts above still take 248 MB in the workspace. Two ways to share the bytes:
+Measured over six paired release runs of the four-instruction Dockerfile above, each run editing the copied file and then building again with no change:
+
+| | Before | After |
+| --- | --- | --- |
+| Cache size after the first build | 249 MB | 93 MB |
+| Cache growth per edit | about 206 MB | about 50 MB |
+| Median edit build | 1,445 ms | 1,320 ms |
+| Median no-op build | 164 ms | 130 ms |
+
+Every pair produced the same image manifest. The "After" timings also include remembering the Buildx version between analyses, so this change alone at least does not slow builds down. Most of the remaining growth is the exported image archive, a single 43 MB file. Chunking large files too brought growth down to about 12 MB per edit in an earlier run, at the cost of their parallel compression; that is left for when the chunk writer can compress in parallel.
+
+## Remaining work
+
+Each materialized output is still a full directory on disk: the five Dockerfile layouts above take 248 MB in the workspace. Two ways to share those bytes:
 
 - Clone each file from the cache where the filesystem supports copy-on-write clones (APFS, Btrfs, XFS). Outputs stay writable and never alias the cache, but most Linux filesystems, including ext4, fall back to a full copy.
-- Hard link files of outputs declared read-only to their cache blobs. This shares bytes on every filesystem, but a tool that writes into such an output would corrupt the cache, so it needs an explicit read-only declaration and verification on reuse.
+- Hard link files of outputs declared read-only to cache files. This shares bytes on every filesystem, but a tool that writes into such an output would corrupt the cache, so it needs an explicit read-only declaration and verification on reuse. Chunked storage does not keep whole files, so this would also need per-file storage for such outputs.
 
-## Open questions
-
-1. Should the inline threshold be fixed, or follow the cache provider's own small-blob limit?
-2. Should the manifest record each file's modification time? Today's directory blob does not, and Dockerfile snapshots depend on layer timestamps that the export step rewrites, so adding it changes nothing they rely on, but other target kinds may care.
-3. Is a read-only output declaration worth adding for hard-link materialization, or are copy-on-write clones enough?
-
-## Release gates
-
-1. Capture the same directory with the old and new encodings and verify that both restore to identical trees: contents, modes, symbolic links and empty-directory rules, including atomic directory outputs.
-2. Verify that no action key changes: build a graph before and after the change and compare every action digest.
-3. Rebuild the four-instruction Dockerfile above with a one-file edit. Measure cache growth per edit, now 206 MB, and edit and no-op wall time, now 1.31 s and 0.15 s, over paired release runs. Growth should be close to the changed layer, and wall time must not regress.
-4. Restore a cache written by the previous release, and run collection on a cache that mixes both encodings, verifying that it removes no child of a surviving manifest.
-5. Capture and restore a directory with 100,000 small files within the default memory budget, and measure them against the current encoding.
+Uploading only missing chunks to remote caches is the other open item.

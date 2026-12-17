@@ -159,6 +159,7 @@ impl Cas {
         let original = self.blob_path(digest);
         let error_path = original.clone();
         let parent = parent.to_path_buf();
+        let blobs = self.blobs_dir();
         let staged = tokio::task::spawn_blocking(move || {
             let _guard = guard;
             let mut file = open(&original)?;
@@ -193,7 +194,7 @@ impl Cas {
             }
             let directory = builder.tempdir_in(parent)?;
             let destination = directory.path().join("decoded");
-            blob::decode_open_file(file, &destination, &expected, &stop, false, copy)?;
+            blob::decode_open_file(&blobs, file, &destination, &expected, &stop, false, copy)?;
             Ok(StagedBlob {
                 backing: Backing::Temporary(destination),
                 directory: Some(directory),
