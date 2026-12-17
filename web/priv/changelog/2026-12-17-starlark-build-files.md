@@ -16,7 +16,9 @@ and the matching MCP tools take `starlark: true`, to write the starter's
 manifests as `struo.star`. `struo edit apply`, `struo edit toolchain`,
 `struo edit triggers`, `struo connect`, and the MCP edit tools now edit
 `struo.star` too, rewriting only the arguments that change, even when a target
-is renamed. `glob()` returns the matching files and accepts `exclude`.
+is renamed. `glob()` returns the matching files and accepts `exclude`. As in
+Bazel, `+` adds lists and other selects to a `select()`; in `struo.toml` the
+same sum is written as `concat`.
 Triggers that a root `struo.star` declares can be activated like those in
 `struo.toml`.
 

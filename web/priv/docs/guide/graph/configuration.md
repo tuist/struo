@@ -79,6 +79,18 @@ An attribute can do the same inline:
 sdk_frameworks = { select = { ios = ["UIKit"], macos = ["AppKit"] } }
 ```
 
+To add values that depend on different tokens, list the parts under `concat`.
+Each part is a list or a select of lists, and Struo joins the parts it picks:
+
+```toml
+[target.attrs]
+copts = { concat = [
+    ["-Wall"],
+    { select = { release = ["-O2"], default = ["-O0"] } },
+    { select = { linux = ["-fPIC"], default = [] } },
+] }
+```
+
 When several branches match, the most specific one wins, and `default` is the
 fallback. `struo query schema <kind>` shows which attributes are configurable
 and any extra tokens the ecosystem understands. Each ecosystem guide, such as

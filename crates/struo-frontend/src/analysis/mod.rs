@@ -83,5 +83,15 @@ pub fn select_branches(value: &AttrValue) -> Option<&BTreeMap<String, AttrValue>
     None
 }
 
+/// Whether `value` depends on the configuration: a select, or a concat
+/// (`{ "concat": [...] }`) of lists and selects that `select() + ...`
+/// writes.
+#[must_use]
+pub fn is_configured_value(value: &AttrValue) -> bool {
+    select_branches(value).is_some()
+        || matches!(value, AttrValue::Map(map)
+            if map.len() == 1 && matches!(map.get("concat"), Some(AttrValue::List(_))))
+}
+
 #[cfg(test)]
 mod tests;

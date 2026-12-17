@@ -19,6 +19,7 @@ use crate::{LoadingInputs, STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
 mod edit;
 mod environment;
 mod render;
+mod select;
 
 pub use edit::EditableManifest;
 pub use render::convert_example_manifests_to_starlark;
@@ -431,6 +432,52 @@ mod tests {
         )
         .unwrap();
         assert!(error(temp.path(), "pkg").contains("resolves outside the workspace"));
+    }
+
+    #[test]
+    fn select_sums_fold_lists_into_branches_and_keep_two_selects_apart() {
+        let temp = tempfile::tempdir().unwrap();
+        write(
+            temp.path(),
+            "app/struo.star",
+            r#"
+OPT = select({"release": ["-O2"], "default": []})
+c_library(
+    name = "app",
+    srcs = ["a.c"],
+    deps = ["./base"] + select({"linux": ["./linux"], "default": []}) + ["./tail"],
+    copts = ["-Wall"] + OPT + select({"linux": ["-fPIC"], "default": []}),
+)
+"#,
+        );
+        let expected: toml::Table = toml::from_str(
+            r#"
+[[target]]
+name = "app"
+kind = "c_library"
+srcs = ["a.c"]
+deps = { select = { linux = ["./base", "./linux", "./tail"], default = ["./base", "./tail"] } }
+[target.attrs]
+copts = { concat = [
+    ["-Wall"],
+    { select = { release = ["-O2"], default = [] } },
+    { select = { linux = ["-fPIC"], default = [] } },
+] }
+"#,
+        )
+        .unwrap();
+        assert_eq!(manifest(temp.path(), "app"), expected);
+    }
+
+    #[test]
+    fn adding_a_list_to_a_select_of_strings_is_refused() {
+        let temp = tempfile::tempdir().unwrap();
+        write(
+            temp.path(),
+            "app/struo.star",
+            "c_library(name = \"app\", srcs = [\"a.c\"], copts = select({\"default\": \"-O2\"}) + [\"-g\"])\n",
+        );
+        assert!(error(temp.path(), "app").contains("only when every branch is a list"));
     }
 
     #[test]

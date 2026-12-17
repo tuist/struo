@@ -1733,6 +1733,8 @@ def _select_branch_for_tokens(branches, tokens, label_id, attr_name):
     return longest
 
 def _resolve_select(value, tokens, label_id, attr_name):
+    if _is_concat_value(value):
+        return _concat_resolved([_resolve_select(part, tokens, label_id, attr_name) for part in value["concat"]], label_id, attr_name)
     if _is_select_shape(value):
         branches = value["select"]
         key = _select_branch_for_tokens(branches, tokens, label_id, attr_name)

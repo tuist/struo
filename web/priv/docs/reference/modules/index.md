@@ -1237,8 +1237,12 @@ discovery.
   synthetic targets before graph validation and scheduling.
 
 Attributes can be configurable unless their schema sets
-`configurable = False`. Non-configurable attributes reject `select`
-during validation before the implementation runs.
+`configurable = False`. Non-configurable attributes reject `select` and
+`concat` during validation before the implementation runs. A configurable
+attribute arrives in `ctx["attr"]` unresolved, as `{"select": {...}}` or as
+`{"concat": [...]}`, whose parts are lists and selects of lists to join.
+`_configured_attr(ctx, name, default)` resolves both for the target's
+configuration.
 Set `implemented = False` on compatibility attributes that should remain
 discoverable but are not available yet. Validation returns
 `unimplemented_attr` with an attribute-scoped repair before analysis starts.

@@ -6,7 +6,6 @@ use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
 
-use crate::analysis::select_branches;
 use crate::error::Result;
 use crate::manifest::BuildConfiguration;
 use crate::target::{AttrValue, Target};
@@ -710,7 +709,7 @@ pub(crate) fn graph_target_from_schema(
                 continue;
             }
             if let Some(value) = attrs.get(&attr_schema.name) {
-                if select_branches(value).is_some() {
+                if crate::analysis::is_configured_value(value) {
                     diagnostics.push(
                         Diagnostic::new(
                             "select_on_non_configurable_attr",
@@ -784,7 +783,7 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
                 continue;
             }
             if let Some(value) = attrs.get(&attr_schema.name) {
-                if select_branches(value).is_some() {
+                if crate::analysis::is_configured_value(value) {
                     diagnostics.push(
                         Diagnostic::new(
                             "select_on_non_configurable_attr",

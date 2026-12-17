@@ -235,6 +235,13 @@ pub(super) fn literal(value: &toml::Value, depth: usize) -> String {
             if let Some(branches) = select_branches(table) {
                 return format!("select({})", literal(branches, depth));
             }
+            if let Some(parts) = concat_parts(table) {
+                return parts
+                    .iter()
+                    .map(|part| literal(part, depth))
+                    .collect::<Vec<_>>()
+                    .join(" + ");
+            }
             let mut text = "{\n".to_owned();
             for (key, item) in table {
                 let _ = writeln!(
@@ -272,6 +279,13 @@ fn inline_literal(value: &toml::Value) -> String {
             if let Some(branches) = select_branches(table) {
                 return format!("select({})", inline_literal(branches));
             }
+            if let Some(parts) = concat_parts(table) {
+                return parts
+                    .iter()
+                    .map(inline_literal)
+                    .collect::<Vec<_>>()
+                    .join(" + ");
+            }
             format!(
                 "{{{}}}",
                 table
@@ -288,6 +302,15 @@ fn inline_literal(value: &toml::Value) -> String {
 fn select_branches(table: &toml::Table) -> Option<&toml::Value> {
     match (table.len(), table.get("select")) {
         (1, Some(branches @ toml::Value::Table(_))) => Some(branches),
+        _ => None,
+    }
+}
+
+/// The parts of a `{ concat = [...] }` value, which `select() + select()`
+/// writes.
+fn concat_parts(table: &toml::Table) -> Option<&Vec<toml::Value>> {
+    match (table.len(), table.get("concat")) {
+        (1, Some(toml::Value::Array(parts))) => Some(parts),
         _ => None,
     }
 }

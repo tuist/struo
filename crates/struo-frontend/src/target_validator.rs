@@ -246,7 +246,18 @@ fn validate_attr(
         );
         return;
     }
-    if let Some(branches) = select_branches(attr_value) {
+    if let Some(parts) = concat_parts(attr_value) {
+        for part in parts {
+            match select_branches(part) {
+                Some(branches) => {
+                    validate_select_attr(target, attr_name, attr_schema, branches, diagnostics);
+                }
+                None => {
+                    validate_attr_value(target, attr_name, part, attr_schema, None, diagnostics);
+                }
+            }
+        }
+    } else if let Some(branches) = select_branches(attr_value) {
         validate_select_attr(target, attr_name, attr_schema, branches, diagnostics);
     } else {
         validate_attr_value(
@@ -399,6 +410,14 @@ fn select_branches(value: &JsonValue) -> Option<&serde_json::Map<String, JsonVal
         return None;
     };
     Some(branches)
+}
+
+/// The lists and selects of a `{ "concat": [...] }` value.
+fn concat_parts(value: &JsonValue) -> Option<&Vec<JsonValue>> {
+    match value {
+        JsonValue::Object(map) if map.len() == 1 => map.get("concat")?.as_array(),
+        _ => None,
+    }
 }
 
 fn check_type(value: &JsonValue, ty: &str) -> Result<(), String> {

@@ -9,9 +9,12 @@ use starlark::eval::Evaluator;
 use starlark::starlark_module;
 use starlark::syntax::{AstModule, Dialect};
 use starlark::values::dict::DictRef;
+use starlark::values::list::ListRef;
 use starlark::values::list_or_tuple::UnpackListOrTuple;
 use starlark::values::none::NoneType;
-use starlark::values::Value;
+use starlark::values::{Value, ValueLike};
+
+use super::select::Select;
 
 /// Target fields that `struo.toml` keeps outside `[target.attrs]`.
 pub(super) const TARGET_FIELDS: [&str; 4] = ["srcs", "deps", "dependencies", "visibility"];
@@ -31,11 +34,9 @@ pub(super) const ROOT_SETTINGS: [(&str, &str, bool); 10] = [
     ("toolchain", "toolchains", true),
 ];
 
-const HELPERS: &str = r#"
+const HELPERS: &str = r"
 def select(branches):
-    if type(branches) != "dict":
-        fail("select() takes a dict from configuration token to value")
-    return {"select": branches}
+    return _struo_select(branches)
 
 def glob(include, exclude = [], allow_empty = None):
     return _struo_glob(list(include), list(exclude))
@@ -45,7 +46,7 @@ def package_name():
 
 def trigger(**fields):
     _struo_trigger(fields)
-"#;
+";
 
 /// What evaluating one `struo.star` declared.
 #[derive(Default)]
@@ -200,6 +201,13 @@ fn manifest_globals(builder: &mut GlobalsBuilder) {
         Ok(files)
     }
 
+    fn _struo_select<'v>(branches: Value<'v>) -> anyhow::Result<Select> {
+        if DictRef::from_value(branches).is_none() {
+            bail!("select() takes a dict from configuration token to value");
+        }
+        Select::new(branches.to_json_value()?)
+    }
+
     fn _struo_package<'v>(eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<String> {
         Ok(recorder(eval)?.0.borrow().package.clone())
     }
@@ -309,6 +317,14 @@ fn target_table(kind: &str, fields: toml::Value) -> anyhow::Result<toml::Table> 
 /// The TOML value of a Starlark value. A `None` dict entry means "unset"
 /// and is dropped, as Bazel treats `None` attribute values.
 fn to_toml(value: Value<'_>) -> anyhow::Result<toml::Value> {
+    if let Some(select) = value.downcast_ref::<Select>() {
+        return json_to_toml(select.to_manifest()?);
+    }
+    if let Some(list) = ListRef::from_value(value) {
+        return Ok(toml::Value::Array(
+            list.iter().map(to_toml).collect::<anyhow::Result<_>>()?,
+        ));
+    }
     if let Some(dict) = DictRef::from_value(value) {
         let mut table = toml::Table::new();
         for (key, value) in dict.iter() {

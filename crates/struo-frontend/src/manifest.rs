@@ -693,7 +693,7 @@ fn deps_from_toml(
     };
     let selected =
         select_dep_value_for_tokens(display_name, target_name, value, &configuration.tokens)?;
-    let toml::Value::Array(deps) = selected else {
+    let toml::Value::Array(deps) = &selected else {
         return Err(Error::ManifestSchema {
             path: display_name.to_string(),
             kind: ManifestSchemaError::DepsWrongShape {
@@ -720,33 +720,48 @@ fn deps_from_toml(
         .collect()
 }
 
-fn select_dep_value_for_tokens<'a>(
+/// `value` for the configuration `tokens`: the first matching branch of a
+/// `{ select = ... }`, or the lists and selects of a `{ concat = [...] }`
+/// joined.
+fn select_dep_value_for_tokens(
     display_name: &str,
     target_name: &str,
-    value: &'a toml::Value,
+    value: &toml::Value,
     tokens: &[String],
-) -> Result<&'a toml::Value> {
-    let toml::Value::Table(table) = value else {
-        return Ok(value);
+) -> Result<toml::Value> {
+    let wrong_shape = || Error::ManifestSchema {
+        path: display_name.to_string(),
+        kind: ManifestSchemaError::DepsSelectWrongShape {
+            target: target_name.to_string(),
+        },
     };
+    let toml::Value::Table(table) = value else {
+        return Ok(value.clone());
+    };
+    if let (1, Some(parts)) = (table.len(), table.get("concat")) {
+        let mut joined = Vec::new();
+        for part in parts.as_array().ok_or_else(wrong_shape)? {
+            match select_dep_value_for_tokens(display_name, target_name, part, tokens)? {
+                toml::Value::Array(items) => joined.extend(items),
+                _ => return Err(wrong_shape()),
+            }
+        }
+        return Ok(toml::Value::Array(joined));
+    }
     if table.len() != 1 || !table.contains_key("select") {
-        return Ok(value);
+        return Ok(value.clone());
     }
     let Some(toml::Value::Table(branches)) = table.get("select") else {
-        return Err(Error::ManifestSchema {
-            path: display_name.to_string(),
-            kind: ManifestSchemaError::DepsSelectWrongShape {
-                target: target_name.to_string(),
-            },
-        });
+        return Err(wrong_shape());
     };
     for token in tokens {
         if let Some(value) = branches.get(token) {
-            return Ok(value);
+            return Ok(value.clone());
         }
     }
     branches
         .get("default")
+        .cloned()
         .ok_or_else(|| Error::ManifestSchema {
             path: display_name.to_string(),
             kind: ManifestSchemaError::DepsSelectNoMatch {
@@ -1427,6 +1442,32 @@ module_name = "core"
             "crates/core/portable"
         };
         assert_eq!(targets[0].deps, vec![expected]);
+    }
+
+    #[test]
+    fn deps_concat_joins_each_part_for_the_configuration() {
+        let value: toml::Value = toml::from_str(
+            r#"
+concat = [
+    ["./base"],
+    { select = { linux = ["./linux"], default = [] } },
+    { select = { release = ["./fast"], default = ["./debug"] } },
+]
+"#,
+        )
+        .unwrap();
+        let resolve = |tokens: &[&str]| {
+            let tokens = tokens.iter().map(ToString::to_string).collect::<Vec<_>>();
+            select_dep_value_for_tokens("app/struo.toml", "app", &value, &tokens).unwrap()
+        };
+        let linux_release: toml::Value = toml::from_str(r#"v = ["./base", "./linux", "./fast"]"#)
+            .map(|table: toml::Table| table["v"].clone())
+            .unwrap();
+        let macos_debug: toml::Value = toml::from_str(r#"v = ["./base", "./debug"]"#)
+            .map(|table: toml::Table| table["v"].clone())
+            .unwrap();
+        assert_eq!(resolve(&["release", "linux"]), linux_release);
+        assert_eq!(resolve(&["macos"]), macos_debug);
     }
 
     #[test]

@@ -32,6 +32,8 @@ def _go_is_select(value):
     return type(value) == type({}) and len(value) == 1 and type(value.get("select")) == type({})
 
 def _go_resolve_select(value, tokens, label_id, attr_name):
+    if _is_concat_value(value):
+        return _concat_resolved([_go_resolve_select(part, tokens, label_id, attr_name) for part in value["concat"]], label_id, attr_name)
     if _go_is_select(value):
         branches = value["select"]
         for token in tokens:

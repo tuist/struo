@@ -147,7 +147,10 @@ pub enum ManifestSchemaError {
     DepsWrongShape { target: String },
     #[error("target `{target}` deps entries must be strings")]
     DepsEntryNotString { target: String },
-    #[error("target `{target}` deps select must be a table")]
+    #[error(
+        "target `{target}` deps select must be a table, and every part of a deps concat a list \
+         or a select of lists"
+    )]
     DepsSelectWrongShape { target: String },
     #[error(
         "target `{target}` deps select has no matching branch and no `default`; \

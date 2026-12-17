@@ -605,7 +605,20 @@ def _configuration_tokens(ctx, extra = []):
 def _is_select_value(value):
     return type(value) == type({}) and len(value) == 1 and type(value.get("select")) == type({})
 
+def _is_concat_value(value):
+    return type(value) == type({}) and len(value) == 1 and type(value.get("concat")) == type([])
+
+def _concat_resolved(parts, label_id, attr_name):
+    joined = []
+    for part in parts:
+        if type(part) != type([]):
+            fail(label_id + ": attribute `" + attr_name + "` adds select() to a value that is not a list")
+        joined.extend(part)
+    return joined
+
 def _resolve_configured_value(value, tokens, label_id, attr_name):
+    if _is_concat_value(value):
+        return _concat_resolved([_resolve_configured_value(part, tokens, label_id, attr_name) for part in value["concat"]], label_id, attr_name)
     if _is_select_value(value):
         branches = value["select"]
         for token in tokens:

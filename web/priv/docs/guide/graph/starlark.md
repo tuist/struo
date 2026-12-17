@@ -93,6 +93,10 @@ Pass the token on the command line to build the release variant:
 struo build crates/greeting/greeting --config token=release
 ```
 
+As in Bazel, `+` adds a list or another `select()` to a select, as in
+`["-Wall"] + select({"release": ["-O2"], "default": []})`. Each select picks
+its branch on its own, and the results are joined in order.
+
 `select()` works for `deps` and for any attribute the schema marks as
 configurable. [Configurations](/guide/graph/configuration) covers tokens,
 platforms, and workspace defaults.

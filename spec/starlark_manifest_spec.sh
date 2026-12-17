@@ -118,6 +118,47 @@ EOF
     The stdout should include 'pkg/a (copy_file)'
   End
 
+  It 'resolves a list plus two selects for each configuration'
+    mkdir -p "$WORKSPACE/rules" "$WORKSPACE/pkg"
+    cat > "$WORKSPACE/rules/defs.star" <<'EOF'
+def _impl(ctx):
+    out = declare_output("words.txt")
+    write_path(out, " ".join(_configured_attr(ctx, "words", [])))
+    return {"out": out}
+
+words = target_kind(
+    attrs = [attr("words", "list<string>")],
+    capabilities = [capability("build", ["default"])],
+    impl = _impl,
+)
+EOF
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+workspace(exclude = [])
+EOF
+    cat > "$WORKSPACE/pkg/struo.star" <<'EOF'
+load("../rules/defs.star", "words")
+
+MODE = select({"release": ["fast"], "default": ["slow"]})
+
+words(
+    name = "w",
+    words = ["base"] + MODE + select({"extra": ["more"], "default": []}),
+)
+EOF
+    build_both() {
+      export STRUO_CACHE_PROVIDER=local
+      "$STRUO_BIN" -C "$WORKSPACE" build --quiet pkg/w >/dev/null || return 1
+      cat "$WORKSPACE/.struo/out/pkg/w/words.txt"
+      echo
+      "$STRUO_BIN" -C "$WORKSPACE" build --quiet pkg/w --config token=release --config token=extra >/dev/null || return 1
+      cat "$WORKSPACE"/.struo/out/pkg/w/cfg-*/words.txt
+    }
+    When call build_both
+    The status should be success
+    The line 1 of stdout should equal 'base slow'
+    The line 2 of stdout should equal 'base fast more'
+  End
+
   It 'expands glob() to the files that match'
     mkdir -p "$WORKSPACE/pkg/include"
     : > "$WORKSPACE/struo.star"

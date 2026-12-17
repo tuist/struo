@@ -73,6 +73,7 @@ started, so it did not use the Bazel binary.
 | Custom rules | `rule()`, `ctx.actions` | `target_kind()`, action globals. Same result | `rule()` evaluated by Struo. Same result |
 | Macros | `def` in a `.bzl`, `load()` | `def` in a `.star`, `load()`. Same result | Same result |
 | Configuration | `config_setting`, `select`, `.bazelrc` configs | `select` on tokens; `--config token=release` per run. Same result | `.bazelrc` configs, chosen on the workspace seed with `native_flags = ["--config=release"]`, not per run. Same result |
+| Adding selects | `[...] + select(...)`, `select(...) + select(...)` | The same expressions; each select picks its own branch. Checked in Struo, not compared with Bazel | Not compared |
 | Tests | `bazel test` | `struo test`. Same result | `struo test`. Same result |
 | Toolchain version | `rust.toolchain(versions = [...])` downloads that compiler | `mise.toml` pins the compiler; `toolchain()` instances exist only for toolchain families that target kinds define | Runs the compiler found on `PATH`; whether it honors the `MODULE.bazel` pin was not checked |
 | Visibility | `//visibility:public`, package groups | `public`, `private`, `package:`, `subtree:`, exact targets. Not compared | Not compared |

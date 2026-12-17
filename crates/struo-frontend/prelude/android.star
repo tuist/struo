@@ -36,6 +36,8 @@ def _android_select_branch(branches, tokens, label_id, attr_name):
     fail(label_id + ": select() on `" + attr_name + "` has no branch matching the Android configuration and no `default`")
 
 def _android_resolve_select(value, tokens, label_id, attr_name):
+    if _is_concat_value(value):
+        return _concat_resolved([_android_resolve_select(part, tokens, label_id, attr_name) for part in value["concat"]], label_id, attr_name)
     if _android_is_select_shape(value):
         branches = value["select"]
         key = _android_select_branch(branches, tokens, label_id, attr_name)
