@@ -45,3 +45,11 @@ Macros ported from Bazel can keep their `native.` calls, including
 = [...])`, `depset()`, and `glob(exclude_directories = 0, allow_empty =
 False)` work as in Bazel, and a `struo.toml` can set the same default with a
 `[package]` table.
+
+The root manifest can declare typed flags with `string_flag`, `bool_flag`, and
+`int_flag` (or `[flags.<name>]`), set them with `--config <flag>=<value>`, and
+select on the token `<flag>=<value>`. `config_setting(match_all = [...])`
+names a combination of tokens that wins in `select()`, `platform(...)` names a
+configuration that `--config platform=<name>` applies, and any target can set
+`target_compatible_with`. Incompatible targets are skipped when Struo picks
+targets and fail with the missing tokens when named directly.

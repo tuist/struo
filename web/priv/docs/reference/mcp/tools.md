@@ -690,7 +690,7 @@ Requires `struo mcp --allow-run`. Executes the activated exact configured invoca
 
 List every declared target in the workspace, optionally filtered by target kind.
 
-Returns the same record shape as `struo query targets --format json`: one entry per declared target with its canonical id, package, name, target kind, visibility rules, default dependencies, named dependency roles, and exposed capabilities. The optional `kind` argument narrows results to one target kind. A target whose resolver needs a tool this host lacks, such as a platform SDK, stays listed with its `diagnostics` instead of failing the listing; any other loading failure still fails it.
+Returns the same record shape as `struo query targets --format json`: one entry per declared target with its canonical id, package, name, target kind, visibility rules, default dependencies, named dependency roles, and exposed capabilities. The optional `kind` argument narrows results to one target kind. A target whose resolver needs a tool this host lacks, such as a platform SDK, stays listed with its `diagnostics` instead of failing the listing; any other loading failure still fails it. A target whose `target_compatible_with` tokens are inactive in the workspace configuration, or that depends on such a target, carries `incompatible` with the `unmet` tokens and, when inherited, the dependency chain `through` which it is incompatible.
 
 **Input schema**
 

@@ -57,6 +57,12 @@ pub struct GraphTarget {
     /// Targets and packages allowed to depend on this target.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub visibility: Vec<String>,
+    /// Tokens of `target_compatible_with` the configuration leaves
+    /// inactive. Empty when the target itself is compatible; see
+    /// [`crate::incompatible_targets`] for incompatibility inherited from
+    /// dependencies.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unmet_compatibility: Vec<String>,
     /// Typed target attributes parsed from the manifest.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub attrs: BTreeMap<String, AttrValue>,
@@ -97,6 +103,7 @@ impl GraphTarget {
             definition_deps: _,
             srcs,
             visibility,
+            unmet_compatibility,
             attrs,
             capabilities,
             providers,
@@ -110,6 +117,7 @@ impl GraphTarget {
             && *dependency_edges == other.dependency_edges
             && *srcs == other.srcs
             && *visibility == other.visibility
+            && *unmet_compatibility == other.unmet_compatibility
             && *attrs == other.attrs
             && *capabilities == other.capabilities
             && *providers == other.providers
@@ -565,6 +573,137 @@ fn load_graph_workspace_recorded_with_context(
     Ok((graph, record))
 }
 
+/// Why a target is incompatible with the configuration it was loaded in.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Incompatibility {
+    /// Inactive `target_compatible_with` tokens: the target's own, or those
+    /// of the dependency it inherits its incompatibility from.
+    pub unmet: Vec<String>,
+    /// The dependency chain to the incompatible target, nearest first. Empty
+    /// when the target's own `target_compatible_with` is unmet.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub through: Vec<String>,
+}
+
+impl Incompatibility {
+    /// A short reason for a skip report or diagnostic.
+    #[must_use]
+    pub fn reason(&self) -> String {
+        let unmet = self
+            .unmet
+            .iter()
+            .map(|token| format!("`{token}`"))
+            .collect::<Vec<_>>()
+            .join(", ");
+        if self
+            .unmet
+            .iter()
+            .all(|token| token == crate::NEVER_ACTIVE_TOKEN)
+            && self.through.is_empty()
+        {
+            return "target_compatible_with selects `incompatible`, which is never active"
+                .to_owned();
+        }
+        match self.through.last() {
+            None => format!("target_compatible_with needs inactive {unmet}"),
+            Some(dependency) => format!(
+                "depends on incompatible `{dependency}`, whose target_compatible_with needs inactive {unmet}"
+            ),
+        }
+    }
+
+    /// The `incompatible_target` diagnostic for naming target `id` directly,
+    /// with the `--config` values that satisfy it when Struo can tell.
+    #[must_use]
+    pub fn diagnostic(&self, id: &str, configuration: &BuildConfiguration) -> Diagnostic {
+        let mut diagnostic = Diagnostic::new(
+            "incompatible_target",
+            format!(
+                "target `{id}` is incompatible with this configuration: {}",
+                self.reason()
+            ),
+        )
+        .with_target(id)
+        .with_attribute("target_compatible_with");
+        let owner = self.through.last().map_or(id, String::as_str);
+        match configuration.overrides_activating(&self.unmet) {
+            Some(values) => {
+                let flags = values
+                    .iter()
+                    .map(|value| format!("--config {value}"))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                diagnostic = diagnostic
+                    .with_repair(format!("rerun with `{flags}`"))
+                    .with_repair(format!(
+                        "or change the target_compatible_with of `{owner}` if it should build here"
+                    ));
+            }
+            None => {
+                diagnostic = diagnostic.with_repair(format!(
+                    "no --config activates these tokens; change the target_compatible_with of `{owner}` if it should build here"
+                ));
+            }
+        }
+        diagnostic
+    }
+}
+
+/// Every incompatible target in `graph`, by id: those whose own
+/// `target_compatible_with` is unmet, and those that depend on one
+/// transitively. Dependencies outside `graph` are treated as compatible.
+#[must_use]
+pub fn incompatible_targets<'a>(
+    graph: impl IntoIterator<Item = &'a GraphTarget>,
+) -> BTreeMap<String, Incompatibility> {
+    let by_id = graph
+        .into_iter()
+        .map(|target| (target.label.id.as_str(), target))
+        .collect::<BTreeMap<_, _>>();
+    let mut memo: BTreeMap<String, Option<Incompatibility>> = BTreeMap::new();
+    for id in by_id.keys() {
+        visit_incompatibility(id, &by_id, &mut memo);
+    }
+    memo.into_iter()
+        .filter_map(|(id, incompatibility)| incompatibility.map(|value| (id, value)))
+        .collect()
+}
+
+fn visit_incompatibility(
+    id: &str,
+    by_id: &BTreeMap<&str, &GraphTarget>,
+    memo: &mut BTreeMap<String, Option<Incompatibility>>,
+) -> Option<Incompatibility> {
+    if let Some(known) = memo.get(id) {
+        return known.clone();
+    }
+    // Cycles are reported elsewhere; treat a target under visit as compatible.
+    memo.insert(id.to_owned(), None);
+    let target = by_id.get(id)?;
+    let result = if target.unmet_compatibility.is_empty() {
+        let mut found = None;
+        for dependency in target.dependency_ids() {
+            if let Some(inherited) = visit_incompatibility(dependency, by_id, memo) {
+                let mut through = vec![dependency.clone()];
+                through.extend(inherited.through);
+                found = Some(Incompatibility {
+                    unmet: inherited.unmet,
+                    through,
+                });
+                break;
+            }
+        }
+        found
+    } else {
+        Some(Incompatibility {
+            unmet: target.unmet_compatibility.clone(),
+            through: Vec::new(),
+        })
+    };
+    memo.insert(id.to_owned(), result.clone());
+    result
+}
+
 #[must_use]
 pub fn graph_from_targets(targets: &[Target]) -> Vec<GraphTarget> {
     let schemas = built_in_target_kind_schemas();
@@ -764,6 +903,7 @@ pub(crate) fn graph_target_from_schema(
         dependency_edges: target.dependency_edges.clone(),
         srcs: target.srcs.clone(),
         visibility: target.visibility.clone(),
+        unmet_compatibility: target.unmet_compatibility.clone(),
         attrs,
         capabilities: schema
             .as_ref()
@@ -786,6 +926,7 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
         dependency_edges,
         srcs,
         visibility,
+        unmet_compatibility,
         attrs,
         typed_attrs,
     } = target;
@@ -845,6 +986,7 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
         dependency_edges,
         srcs,
         visibility,
+        unmet_compatibility,
         attrs,
         capabilities: schema
             .as_ref()

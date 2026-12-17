@@ -16,11 +16,17 @@ use starlark::values::{Value, ValueLike};
 use super::select::Select;
 
 /// Target fields that `struo.toml` keeps outside `[target.attrs]`.
-pub(super) const TARGET_FIELDS: [&str; 4] = ["srcs", "deps", "dependencies", "visibility"];
+pub(super) const TARGET_FIELDS: [&str; 5] = [
+    "srcs",
+    "deps",
+    "dependencies",
+    "visibility",
+    "target_compatible_with",
+];
 
 /// Root settings, as `function name -> (table, keyed by name)`. Each one
 /// writes the `struo.toml` table of the same shape.
-pub(super) const ROOT_SETTINGS: [(&str, &str, bool); 10] = [
+pub(super) const ROOT_SETTINGS: [(&str, &str, bool); 12] = [
     ("workspace", "workspace", false),
     ("modules", "modules", false),
     ("reporting", "reporting", false),
@@ -31,9 +37,19 @@ pub(super) const ROOT_SETTINGS: [(&str, &str, bool); 10] = [
     ("use_infrastructure", "infrastructure", false),
     ("infrastructure", "infrastructures", true),
     ("toolchain", "toolchains", true),
+    ("config_setting", "config_settings", true),
+    ("platform", "platforms", true),
 ];
 
-const HELPERS: &str = r"
+/// Flag declarers, as `function name -> flag type`. Each one writes a
+/// `[flags.<name>]` table.
+pub(super) const FLAG_DECLARERS: [(&str, &str); 3] = [
+    ("bool_flag", "bool"),
+    ("string_flag", "string"),
+    ("int_flag", "int"),
+];
+
+const HELPERS: &str = r#"
 def select(branches):
     return _struo_select(branches)
 
@@ -48,7 +64,16 @@ def package_name():
 
 def trigger(**fields):
     _struo_trigger(fields)
-";
+
+def bool_flag(**fields):
+    _struo_flag("bool", fields)
+
+def string_flag(**fields):
+    _struo_flag("string", fields)
+
+def int_flag(**fields):
+    _struo_flag("int", fields)
+"#;
 
 /// What evaluating one `struo.star` declared.
 #[derive(Default)]
@@ -168,6 +193,50 @@ fn manifest_globals(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
+    /// `bool_flag`, `string_flag`, or `int_flag`: one `[flags.<name>]` table.
+    fn _struo_flag<'v>(
+        kind: &str,
+        fields: Value<'v>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<NoneType> {
+        let recorder = recorder(eval)?;
+        let mut record = recorder.0.borrow_mut();
+        let function = format!("{kind}_flag");
+        if !record.package.is_empty() {
+            bail!("`{function}(...)` declares a workspace flag, so only the struo.star at the workspace root can call it");
+        }
+        let toml::Value::Table(mut fields) = to_toml(fields)? else {
+            bail!("`{function}(...)` takes keyword arguments");
+        };
+        let name = match fields.remove("name") {
+            Some(toml::Value::String(name)) if !name.is_empty() => name,
+            _ => bail!("`{function}(...)` needs a non-empty `name`"),
+        };
+        let default = fields.remove("build_setting_default").with_context(|| {
+            format!("`{function}(name = \"{name}\")` needs a `build_setting_default`")
+        })?;
+        let mut flag = toml::Table::new();
+        flag.insert("type".to_owned(), toml::Value::String(kind.to_owned()));
+        flag.insert("default".to_owned(), default);
+        if let Some(values) = fields.remove("values") {
+            flag.insert("values".to_owned(), values);
+        }
+        if let Some(field) = fields.keys().next() {
+            bail!("`{function}(...)` does not take `{field}`; it takes `name`, `build_setting_default`, and for strings `values`");
+        }
+        let flags = record
+            .manifest
+            .entry("flags")
+            .or_insert_with(|| toml::Value::Table(toml::Table::new()))
+            .as_table_mut()
+            .context("`flags` is reserved for flag declarations")?;
+        if flags.contains_key(&name) {
+            bail!("flag `{name}` is declared twice");
+        }
+        flags.insert(name, toml::Value::Table(flag));
+        Ok(NoneType)
+    }
+
     fn _struo_select<'v>(branches: Value<'v>) -> anyhow::Result<Select> {
         if DictRef::from_value(branches).is_none() {
             bail!("select() takes a dict from configuration token to value");
@@ -245,6 +314,7 @@ pub(super) fn is_reserved(name: &str) -> bool {
         name,
         "select" | "glob" | "package_name" | "package" | "trigger" | "native" | "depset"
     ) || ROOT_SETTINGS.iter().any(|(function, ..)| *function == name)
+        || FLAG_DECLARERS.iter().any(|(function, _)| *function == name)
 }
 
 /// Starlark functions that declare a target of each `(symbol, kind)`.
@@ -472,6 +542,74 @@ mod tests {
             write(temp.path(), "pkg/struo.star", source);
             let message = error(temp.path(), "pkg");
             assert!(message.contains(expected), "{source}: {message}");
+        }
+    }
+
+    #[test]
+    fn flags_settings_platforms_and_compatibility_write_the_shared_schema() {
+        use crate::starlark_manifest::tests::{error, manifest, write};
+        let temp = tempfile::tempdir().unwrap();
+        let source = r#"
+string_flag(name = "mode", build_setting_default = "fastbuild", values = ["fastbuild", "opt"])
+bool_flag(name = "lto", build_setting_default = False)
+int_flag(name = "jobs", build_setting_default = 2)
+config_setting(name = "linux_opt", match_all = ["linux", "mode=opt"])
+platform(name = "arm", os = "linux", arch = "aarch64", tokens = ["musl"], flags = {"mode": "opt"})
+c_library(name = "a", target_compatible_with = select({"linux": [], "default": ["incompatible"]}))
+"#;
+        write(temp.path(), "struo.star", source);
+        let document = manifest(temp.path(), "");
+        let expected: toml::Table = toml::from_str(
+            r#"
+[flags.mode]
+type = "string"
+default = "fastbuild"
+values = ["fastbuild", "opt"]
+[flags.lto]
+type = "bool"
+default = false
+[flags.jobs]
+type = "int"
+default = 2
+[config_settings.linux_opt]
+match_all = ["linux", "mode=opt"]
+[platforms.arm]
+os = "linux"
+arch = "aarch64"
+tokens = ["musl"]
+flags = { mode = "opt" }
+[[target]]
+name = "a"
+kind = "c_library"
+target_compatible_with = { select = { linux = [], default = ["incompatible"] } }
+"#,
+        )
+        .unwrap();
+        assert_eq!(document, expected);
+        crate::manifest::configuration_from_root_source(&toml::to_string(&document).unwrap())
+            .unwrap();
+
+        let mut files = vec![crate::graph::TargetKindExampleFile {
+            path: "struo.toml".to_owned(),
+            contents: toml::to_string(&document).unwrap(),
+            contents_base64: None,
+        }];
+        crate::convert_example_manifests_to_starlark(&mut files).unwrap();
+        write(temp.path(), "struo.star", &files[0].contents);
+        assert_eq!(manifest(temp.path(), ""), expected, "{}", files[0].contents);
+
+        for (path, source, expected) in [
+            ("pkg/struo.star", "bool_flag(name = \"x\", build_setting_default = True)\n", "workspace root"),
+            ("pkg/struo.star", "config_setting(name = \"x\", match_all = [\"linux\"])\n", "workspace root"),
+            ("struo.star", "string_flag(name = \"x\")\n", "build_setting_default"),
+            ("struo.star", "bool_flag(name = \"x\", build_setting_default = True, scope = 1)\n", "does not take `scope`"),
+            ("struo.star", "bool_flag(name = \"x\", build_setting_default = True)\nint_flag(name = \"x\", build_setting_default = 1)\n", "declared twice"),
+        ] {
+            write(temp.path(), path, source);
+            let package = path.rsplit_once('/').map_or("", |(package, _)| package);
+            let message = error(temp.path(), package);
+            assert!(message.contains(expected), "{source}: {message}");
+            std::fs::remove_file(temp.path().join(path)).unwrap();
         }
     }
 

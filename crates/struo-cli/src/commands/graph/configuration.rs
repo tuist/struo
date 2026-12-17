@@ -29,6 +29,7 @@ const PATH_DIGEST_HEX_LEN: usize = 16;
 const KEY_OS: &str = "os";
 const KEY_ARCH: &str = "arch";
 const KEY_TOKEN: &str = "token";
+const KEY_PLATFORM: &str = "platform";
 
 /// The effective configuration for one invocation plus the identity
 /// derived from it.
@@ -169,7 +170,9 @@ impl ResolvedConfiguration {
 
 /// Parse repeated `KEY=VALUE` override strings into typed overrides.
 ///
-/// Recognized keys are `os`, `arch`, and `token` (repeatable).
+/// Recognized keys are `os`, `arch`, `token` (repeatable), and `platform`.
+/// Any other key names a flag; [`resolve`] checks it against the flags the
+/// workspace declares.
 pub fn parse_overrides(raw: &[String]) -> Result<ConfigurationOverrides> {
     let mut overrides = ConfigurationOverrides::default();
     for entry in raw {
@@ -185,9 +188,8 @@ pub fn parse_overrides(raw: &[String]) -> Result<ConfigurationOverrides> {
             KEY_OS => overrides.os = Some(value.to_string()),
             KEY_ARCH => overrides.arch = Some(value.to_string()),
             KEY_TOKEN => overrides.tokens.push(value.to_string()),
-            other => bail!(
-                "unknown --config key `{other}` (expected `{KEY_OS}`, `{KEY_ARCH}`, or `{KEY_TOKEN}`)"
-            ),
+            KEY_PLATFORM => overrides.platform = Some(value.to_string()),
+            flag => overrides.flags.push((flag.to_string(), value.to_string())),
         }
     }
     Ok(overrides)
@@ -200,8 +202,9 @@ pub fn resolve(
     overrides: &ConfigurationOverrides,
 ) -> Result<ResolvedConfiguration> {
     let mut loading = LoadingInputs::default();
-    let baseline = load_workspace_configuration_recorded(workspace, &mut loading)?;
-    let effective = baseline.merged_with(overrides);
+    let baseline =
+        load_workspace_configuration_recorded(workspace, &mut loading).map_err(analysis_error)?;
+    let effective = baseline.merged_with(overrides).map_err(analysis_error)?;
     let effective_digest = Digest::of_bytes(&effective.canonical_bytes());
     let baseline_digest = Digest::of_bytes(&baseline.canonical_bytes());
     let path_suffix = if effective_digest == baseline_digest {
@@ -229,6 +232,15 @@ pub fn resolve(
     })
 }
 
+/// `error` with an analysis failure as its own cause, so its message is
+/// reported once rather than again as the frame that wraps it.
+fn analysis_error(error: struo_frontend::Error) -> anyhow::Error {
+    match error {
+        struo_frontend::Error::Analysis { source } => anyhow::Error::new(*source),
+        other => other.into(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -248,9 +260,46 @@ mod tests {
     }
 
     #[test]
-    fn rejects_unknown_config_key() {
-        let error = parse_overrides(&["mode=release".to_string()]).unwrap_err();
-        assert!(error.to_string().contains("unknown --config key"));
+    fn config_keys_beyond_the_built_in_ones_are_flags_checked_against_the_workspace() {
+        let overrides =
+            parse_overrides(&["platform=arm".to_string(), "mode=opt".to_string()]).unwrap();
+        assert_eq!(overrides.platform.as_deref(), Some("arm"));
+        assert_eq!(overrides.flags, [("mode".to_string(), "opt".to_string())]);
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(
+            root.path().join("struo.toml"),
+            "[flags.mode]\ntype = \"string\"\ndefault = \"fastbuild\"\nvalues = [\"fastbuild\", \"opt\"]\n",
+        )
+        .unwrap();
+        let resolve_with = |raw: &[&str]| {
+            let raw = raw
+                .iter()
+                .map(|entry| (*entry).to_string())
+                .collect::<Vec<_>>();
+            resolve(root.path(), &parse_overrides(&raw).unwrap())
+        };
+        let unknown = resolve_with(&["modes=opt"]).unwrap_err();
+        let failure = struo_frontend::analysis::AnalysisFailure::find(&unknown).unwrap();
+        assert_eq!(failure.diagnostic.code, "unknown_configuration_key");
+        assert!(
+            failure
+                .diagnostic
+                .message
+                .contains("`os`, `arch`, `token`, `platform`, `mode`"),
+            "{unknown}"
+        );
+        let invalid = resolve_with(&["mode=fast"]).unwrap_err();
+        assert!(
+            invalid.to_string().contains("`fastbuild`, `opt`"),
+            "{invalid}"
+        );
+        let baseline = resolve_with(&[]).unwrap();
+        let default = resolve_with(&["mode=fastbuild"]).unwrap();
+        let opt = resolve_with(&["mode=opt"]).unwrap();
+        assert_eq!(default.digest, baseline.digest);
+        assert!(default.path_suffix.is_empty());
+        assert_ne!(opt.digest, baseline.digest);
+        assert!(opt.path_suffix.starts_with("/cfg-"), "{}", opt.path_suffix);
     }
 
     #[test]

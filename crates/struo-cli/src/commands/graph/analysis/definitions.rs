@@ -86,6 +86,28 @@ impl BuildSession {
         self.target(id).cloned().map(Arc::new)
     }
 
+    /// [`Self::select_target`] for a target the user named to build, lint,
+    /// run, or test: an incompatible one fails with a diagnostic that lists
+    /// its unmet tokens and the `--config` that would satisfy them.
+    pub(in crate::commands::graph) async fn select_compatible_target(
+        &self,
+        id: &str,
+    ) -> Result<Arc<GraphTarget>> {
+        let target = self.select_target(id).await?;
+        let targets = self.graph_targets();
+        if let Some(incompatibility) =
+            struo_frontend::incompatible_targets(targets.values().map(AsRef::as_ref))
+                .remove(&target.label.id)
+        {
+            return Err(struo_frontend::analysis::AnalysisFailure {
+                diagnostic: incompatibility
+                    .diagnostic(&target.label.id, self.analyzer.configuration()),
+            }
+            .into());
+        }
+        Ok(target)
+    }
+
     async fn resolve_all_definitions(&self) -> Result<Vec<GraphTarget>> {
         loop {
             let targets = self.graph_targets();

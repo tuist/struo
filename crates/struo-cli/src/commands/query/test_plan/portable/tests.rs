@@ -24,6 +24,7 @@ fn fixture() -> (tempfile::TempDir, Vec<GraphTarget>, PortableTestPlan) {
         dependency_edges: BTreeMap::default(),
         srcs: vec!["input".into()],
         visibility: vec![],
+        unmet_compatibility: Vec::new(),
         attrs: BTreeMap::default(),
         capabilities: vec![Capability {
             name: "test".into(),

@@ -281,6 +281,7 @@ mod tests {
             dependency_edges: BTreeMap::new(),
             srcs: vec!["scripts/build.sh".to_string(), "src/input.txt".to_string()],
             visibility: Vec::new(),
+            unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
             typed_attrs: BTreeMap::new(),
             resolver_input_exclude: Vec::new(),

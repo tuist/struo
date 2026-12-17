@@ -20,6 +20,10 @@ pub struct Target {
     pub srcs: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub visibility: Vec<String>,
+    /// Tokens of `target_compatible_with` the configuration the target was
+    /// loaded in leaves inactive. Empty when the target is compatible.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unmet_compatibility: Vec<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub attrs: BTreeMap<String, String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
@@ -94,6 +98,7 @@ mod tests {
             dependency_edges: BTreeMap::new(),
             srcs: vec![],
             visibility: vec![],
+            unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
             typed_attrs: BTreeMap::new(),
             resolver_input_exclude: Vec::new(),

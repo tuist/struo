@@ -189,6 +189,7 @@ mod tests {
             dependency_edges: BTreeMap::new(),
             srcs: vec![],
             visibility: vec![],
+            unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
             typed_attrs: BTreeMap::new(),
             resolver_input_exclude: vec![],

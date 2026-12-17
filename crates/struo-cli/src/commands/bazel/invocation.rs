@@ -116,6 +116,7 @@ mod tests {
             dependency_edges: BTreeMap::new(),
             srcs: Vec::new(),
             visibility: Vec::new(),
+            unmet_compatibility: Vec::new(),
             attrs: BTreeMap::from([(
                 "bazel_label".to_string(),
                 AttrValue::String(label.to_string()),

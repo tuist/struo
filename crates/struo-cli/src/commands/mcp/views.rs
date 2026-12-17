@@ -49,6 +49,9 @@ pub(super) struct TargetView {
     pub(super) capabilities: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) diagnostics: Vec<struo_frontend::Diagnostic>,
+    /// Present when the target is incompatible with the configuration.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub(super) incompatible: Option<struo_frontend::Incompatibility>,
 }
 
 impl From<struo_frontend::GraphTarget> for TargetView {
@@ -67,6 +70,7 @@ impl From<struo_frontend::GraphTarget> for TargetView {
                 .map(|capability| capability.name)
                 .collect(),
             diagnostics: target.diagnostics,
+            incompatible: None,
         }
     }
 }

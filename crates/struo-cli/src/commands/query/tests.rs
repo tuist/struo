@@ -19,6 +19,7 @@ fn target(id: &str, kind: &str, capabilities: &[&str]) -> GraphTarget {
         dependency_edges: std::collections::BTreeMap::new(),
         srcs: Vec::new(),
         visibility: Vec::new(),
+        unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
         capabilities: capabilities
             .iter()
@@ -89,6 +90,7 @@ fn render_targets_human_reports_empty_and_populated() {
         capabilities: vec!["build".to_string(), "run".to_string()],
         tools: Vec::new(),
         diagnostics: Vec::new(),
+        incompatible: None,
     }]);
     assert!(rendered.contains("apps/ios/App (apple_application) [build, run]"));
 }
@@ -153,8 +155,30 @@ fn target_records_filters_by_kind() {
             capabilities: vec!["build".to_string(), "run".to_string()],
             tools: Vec::new(),
             diagnostics: Vec::new(),
+            incompatible: None,
         }]
     );
+}
+
+#[test]
+fn target_records_report_incompatibility_with_its_unmet_tokens() {
+    let mut library = target("lib/epoll", "c_library", &["build"]);
+    library.unmet_compatibility = vec!["macos".to_string()];
+    let mut app = target("app/main", "c_binary", &["build"]);
+    app.deps = vec!["lib/epoll".to_string()];
+    let records = target_records(vec![library, app, target("ok", "c_library", &[])], None);
+    let value = serde_json::to_value(&records).unwrap();
+    assert_eq!(
+        value[0]["incompatible"],
+        serde_json::json!({"unmet": ["macos"]})
+    );
+    assert_eq!(
+        value[1]["incompatible"],
+        serde_json::json!({"unmet": ["macos"], "through": ["lib/epoll"]})
+    );
+    assert!(value[2].get("incompatible").is_none());
+    assert!(render_targets_human(&records)
+        .contains("incompatible: target_compatible_with needs inactive `macos`"));
 }
 
 #[test]

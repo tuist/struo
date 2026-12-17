@@ -5,6 +5,7 @@
 //! straightforward for humans and agents to patch.
 
 pub mod analysis;
+mod build_settings;
 mod cache_provider;
 mod cache_resolution;
 pub mod deferred_graph;
@@ -69,6 +70,7 @@ pub fn root_manifest_path(root: &std::path::Path) -> std::path::PathBuf {
 }
 
 pub use analysis::flush_host_tree_digest_caches;
+pub use build_settings::{BUILT_IN_CONFIGURATION_KEYS, NEVER_ACTIVE_TOKEN};
 pub use cache_provider::{
     BlaxelExecutionProviderConfig, BoatExecutionProviderConfig, CacheProviderConfig,
     CloudflareExecutionProviderConfig, DaytonaExecutionProviderConfig,
@@ -91,12 +93,12 @@ pub use error::{CacheProviderError, Error, ManifestSchemaError, Result, ScriptHe
 pub use examples::{load_example_bundle, load_target_kind_example};
 pub use graph::{
     built_in_target_kind_schema, built_in_target_kind_schemas, built_in_target_kind_schemas_result,
-    graph_from_targets, graph_from_targets_result, load_graph_workspace,
+    graph_from_targets, graph_from_targets_result, incompatible_targets, load_graph_workspace,
     load_graph_workspace_with_configuration, load_graph_workspace_with_native_seeds,
     target_kind_schemas_for_workspace, validate_module_source, AttrSchema, Capability, DepSchema,
-    Diagnostic, GraphTarget, SourceReference, TargetKindExample, TargetKindExampleBundle,
-    TargetKindExampleFile, TargetKindExampleRoot, TargetKindExampleSource, TargetKindSchema,
-    TargetLabel, ToolRequirement,
+    Diagnostic, GraphTarget, Incompatibility, SourceReference, TargetKindExample,
+    TargetKindExampleBundle, TargetKindExampleFile, TargetKindExampleRoot, TargetKindExampleSource,
+    TargetKindSchema, TargetLabel, ToolRequirement,
 };
 pub use infrastructure_editor::{apply_infrastructure_binding, InfrastructureBinding};
 pub use infrastructure_snapshot::InfrastructureSnapshot;

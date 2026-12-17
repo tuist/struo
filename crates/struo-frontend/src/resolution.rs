@@ -656,6 +656,7 @@ fn validate_resolver_owner(
         dependencies: target.dependency_edges.clone(),
         srcs: target.srcs.clone(),
         visibility: target.visibility.clone(),
+        target_compatible_with: Vec::new(),
         attrs,
     };
     let mut diagnostics = crate::validate_target(&spec, schemas);
@@ -707,6 +708,7 @@ pub(crate) fn deferred_output(
         dependency_edges: BTreeMap::new(),
         srcs: Vec::new(),
         visibility: Vec::new(),
+        unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
@@ -784,6 +786,7 @@ pub(crate) fn resolved_target(owner: &Target, spec: ResolvedTargetSpec) -> Resul
         dependency_edges,
         srcs: spec.srcs,
         visibility: spec.visibility,
+        unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
         typed_attrs: spec.attrs,
         // A resolver's own output is never itself resolved further, so it has
@@ -1215,10 +1218,12 @@ second_kind = target_kind(resolver = _second, attrs = [attr("marker", "string")]
             let mut engine = AnalysisEngine::for_workspace(temp.path()).unwrap();
             if override_configuration {
                 let baseline = crate::load_workspace_configuration(temp.path()).unwrap();
-                let configuration = baseline.merged_with(&crate::ConfigurationOverrides {
-                    tokens: vec!["invocation_override".into()],
-                    ..Default::default()
-                });
+                let configuration = baseline
+                    .merged_with(&crate::ConfigurationOverrides {
+                        tokens: vec!["invocation_override".into()],
+                        ..Default::default()
+                    })
+                    .unwrap();
                 engine = engine.with_configuration(configuration, String::new());
             }
             write(
@@ -1241,10 +1246,12 @@ second_kind = target_kind(resolver = _second, attrs = [attr("marker", "string")]
         let temp = tempfile::tempdir().unwrap();
         let manifest = configuration_fixture(temp.path());
         let baseline = crate::load_workspace_configuration(temp.path()).unwrap();
-        let configuration = baseline.merged_with(&crate::ConfigurationOverrides {
-            tokens: vec!["override".into()],
-            ..Default::default()
-        });
+        let configuration = baseline
+            .merged_with(&crate::ConfigurationOverrides {
+                tokens: vec!["override".into()],
+                ..Default::default()
+            })
+            .unwrap();
         let engine = AnalysisEngine::for_workspace(temp.path())
             .unwrap()
             .with_configuration(configuration.clone(), String::new());
@@ -1309,10 +1316,12 @@ second_kind = target_kind(resolver = _second, attrs = [attr("marker", "string")]
         let mut loading = crate::LoadingInputs::default();
         let baseline =
             crate::load_workspace_configuration_recorded(temp.path(), &mut loading).unwrap();
-        let configuration = baseline.merged_with(&crate::ConfigurationOverrides {
-            tokens: vec!["override".into()],
-            ..Default::default()
-        });
+        let configuration = baseline
+            .merged_with(&crate::ConfigurationOverrides {
+                tokens: vec!["override".into()],
+                ..Default::default()
+            })
+            .unwrap();
         let targets = crate::load_workspace_with_configuration_recorded(
             temp.path(),
             &configuration,
@@ -1823,6 +1832,7 @@ kind = "rust_library"
             dependency_edges: BTreeMap::new(),
             srcs: vec![source.to_string()],
             visibility: Vec::new(),
+            unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
             typed_attrs: BTreeMap::new(),
             resolver_input_exclude: Vec::new(),
@@ -1870,6 +1880,7 @@ kind = "rust_library"
             dependency_edges: BTreeMap::new(),
             srcs: Vec::new(),
             visibility: Vec::new(),
+            unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
             typed_attrs,
             resolver_input_exclude: vec!["target".to_string()],
@@ -1905,6 +1916,7 @@ kind = "rust_library"
             dependency_edges: BTreeMap::new(),
             srcs: vec!["deps.lock".to_string(), "artifact.bin".to_string()],
             visibility: Vec::new(),
+            unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
             typed_attrs,
             resolver_input_exclude: Vec::new(),
@@ -1932,6 +1944,7 @@ kind = "rust_library"
             dependency_edges: BTreeMap::new(),
             srcs: vec!["deps.lock".to_string()],
             visibility: Vec::new(),
+            unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
             typed_attrs,
             resolver_input_exclude: Vec::new(),
@@ -1958,6 +1971,7 @@ kind = "rust_library"
             dependency_edges: BTreeMap::new(),
             srcs: vec!["declared.lock".to_string()],
             visibility: Vec::new(),
+            unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
             typed_attrs: BTreeMap::new(),
             resolver_input_exclude: Vec::new(),
@@ -1990,6 +2004,7 @@ kind = "rust_library"
             dependency_edges: BTreeMap::new(),
             srcs: Vec::new(),
             visibility: Vec::new(),
+            unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
             typed_attrs,
             resolver_input_exclude: Vec::new(),
@@ -2025,6 +2040,7 @@ kind = "rust_library"
                 dependency_edges: BTreeMap::new(),
                 srcs: patterns.to_vec(),
                 visibility: Vec::new(),
+                unmet_compatibility: Vec::new(),
                 attrs: BTreeMap::new(),
                 typed_attrs: BTreeMap::new(),
                 resolver_input_exclude: vec!["ignored".to_owned()],

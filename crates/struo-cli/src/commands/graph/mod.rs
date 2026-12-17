@@ -212,6 +212,9 @@ pub(crate) async fn build_bare(
     if !session.has_bare_build(roots) {
         return Ok(false);
     }
+    for root in roots {
+        session.select_compatible_target(root).await?;
+    }
     let bus = RunEventBus::new(EVENT_BUS_CAPACITY);
     let reporters = BuildReporters::start(&bus, workspace, output, run_id, resolved).await;
     let session = session
@@ -380,7 +383,7 @@ pub async fn build(
     bus_events::target_preparing(&bus, target_id);
     session.with_known_changes(changes);
     let session = session;
-    let target = match session.select_target(target_id).await {
+    let target = match session.select_compatible_target(target_id).await {
         Ok(target) => target,
         Err(error) => {
             let duration_ms: u64 = started_at
@@ -603,7 +606,7 @@ pub async fn lint_returning_fails(
     )
     .await?
     .with_resource_limits(resource_limits);
-    let target = session.select_target(target_id).await?;
+    let target = session.select_compatible_target(target_id).await?;
     let target = target.as_ref();
     let capability = ensure_capability(target, "lint")?;
     let outcome = session
@@ -781,7 +784,7 @@ pub async fn test_with_filters(
         // The session suppresses the root's lifecycle, so its scheduler leaves
         // the root out of what it plans; this run executes and completes it.
         bus_events::targets_planned(&bus, 1);
-        let target = session.select_target(target_id).await?;
+        let target = session.select_compatible_target(target_id).await?;
         let target = target.as_ref();
         let test_capability = ensure_capability(target, "test")?;
         if !test_capability.requires_outputs.is_empty()
@@ -1078,7 +1081,7 @@ pub async fn run(
     )
     .await?
     .with_resource_limits(resource_limits);
-    let target = session.select_target(target_id).await?;
+    let target = session.select_compatible_target(target_id).await?;
     let target = target.as_ref();
     let run_capability = ensure_capability(target, "run")?;
     if !run_capability.requires_outputs.is_empty()
@@ -1296,6 +1299,7 @@ mod tests {
             dependency_edges: BTreeMap::new(),
             srcs: Vec::new(),
             visibility: Vec::new(),
+            unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
             capabilities: capabilities
                 .iter()

@@ -257,7 +257,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_query_targets",
             description: "List every declared target in the workspace, optionally filtered by target kind.",
-            long_description: "Returns the same record shape as `struo query targets --format json`: one entry per declared target with its canonical id, package, name, target kind, visibility rules, default dependencies, named dependency roles, and exposed capabilities. The optional `kind` argument narrows results to one target kind. A target whose resolver needs a tool this host lacks, such as a platform SDK, stays listed with its `diagnostics` instead of failing the listing; any other loading failure still fails it.",
+            long_description: "Returns the same record shape as `struo query targets --format json`: one entry per declared target with its canonical id, package, name, target kind, visibility rules, default dependencies, named dependency roles, and exposed capabilities. The optional `kind` argument narrows results to one target kind. A target whose resolver needs a tool this host lacks, such as a platform SDK, stays listed with its `diagnostics` instead of failing the listing; any other loading failure still fails it. A target whose `target_compatible_with` tokens are inactive in the workspace configuration, or that depends on such a target, carries `incompatible` with the `unmet` tokens and, when inherited, the dependency chain `through` which it is incompatible.",
             input_schema: json!({
                 "type": "object",
                 "properties": {

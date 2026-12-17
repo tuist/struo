@@ -265,6 +265,7 @@ mod tests {
             dependency_edges: BTreeMap::new(),
             srcs: Vec::new(),
             visibility: Vec::new(),
+            unmet_compatibility: Vec::new(),
             attrs,
             capabilities: capabilities
                 .iter()

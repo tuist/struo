@@ -24,6 +24,7 @@ fn target(package: &str, name: &str) -> struo_frontend::GraphTarget {
         dependency_edges: BTreeMap::new(),
         srcs: Vec::new(),
         visibility: Vec::new(),
+        unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),

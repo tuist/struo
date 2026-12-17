@@ -39,12 +39,48 @@ fn ensure_target_closures_resolved<'a>(
     Ok(())
 }
 
+/// `selection` without the tests that are incompatible with the
+/// configuration; Struo chose them, so they are skipped rather than failed.
+fn without_incompatible(
+    graph: &[GraphTarget],
+    mut selection: TestSelectionReport,
+) -> TestSelectionReport {
+    let kept = super::without_incompatible(
+        graph,
+        selection.tests.iter().map(|test| test.id.clone()).collect(),
+    );
+    selection.tests.retain(|test| kept.contains(&test.id));
+    selection
+}
+
+/// Fails with an `incompatible_target` diagnostic when a target the user
+/// named is incompatible with the configuration.
+pub(crate) fn ensure_compatible<'a>(
+    workspace: &Path,
+    graph: &[GraphTarget],
+    targets: impl IntoIterator<Item = &'a str>,
+) -> Result<()> {
+    let incompatible = struo_frontend::incompatible_targets(graph);
+    for id in targets {
+        if let Some(incompatibility) = incompatible.get(id) {
+            let configuration =
+                struo_frontend::load_workspace_configuration(workspace).unwrap_or_default();
+            return Err(struo_frontend::analysis::AnalysisFailure {
+                diagnostic: incompatibility.diagnostic(id, &configuration),
+            }
+            .into());
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn affected_tests(
     workspace: &Path,
     graph: &[GraphTarget],
     changed_paths: &[String],
 ) -> Result<Vec<AffectedTestRecord>> {
-    Ok(selection::selection_report(workspace, graph, changed_paths)?.tests)
+    let selection = selection::selection_report(workspace, graph, changed_paths)?;
+    Ok(without_incompatible(graph, selection).tests)
 }
 
 pub(crate) fn plan(
@@ -53,7 +89,7 @@ pub(crate) fn plan(
     changed_paths: &[String],
 ) -> Result<TestPlan> {
     let selection = selection::selection_report(workspace, graph, changed_paths)?;
-    plan_from_selection_with_graph(workspace, graph, selection)
+    plan_from_selection_with_graph(workspace, graph, without_incompatible(graph, selection))
 }
 
 pub(crate) fn default_plan(
@@ -62,7 +98,7 @@ pub(crate) fn default_plan(
     resolver_kinds: &BTreeSet<String>,
 ) -> Result<TestPlan> {
     let selection = selection::default_selection_report(graph, resolver_kinds)?;
-    plan_from_selection_with_graph(workspace, graph, selection)
+    plan_from_selection_with_graph(workspace, graph, without_incompatible(graph, selection))
 }
 
 pub(crate) fn explicit_plan(
@@ -71,6 +107,7 @@ pub(crate) fn explicit_plan(
     targets: &[String],
 ) -> Result<TestPlan> {
     ensure_target_closures_resolved(graph, targets.iter().map(String::as_str))?;
+    ensure_compatible(workspace, graph, targets.iter().map(String::as_str))?;
     let by_id = graph
         .iter()
         .map(|target| (target.label.id.as_str(), target))
@@ -276,6 +313,7 @@ mod tests {
             dependency_edges: BTreeMap::new(),
             srcs: Vec::new(),
             visibility: Vec::new(),
+            unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
             capabilities: Vec::new(),
             providers: Vec::new(),

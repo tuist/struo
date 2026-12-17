@@ -1120,6 +1120,7 @@ fn target(id: &str, kind: &str, srcs: &[&str], deps: &[&str], test: bool) -> Gra
         dependency_edges: BTreeMap::new(),
         srcs: srcs.iter().map(ToString::to_string).collect(),
         visibility: Vec::new(),
+        unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
         capabilities: test
             .then(|| Capability {

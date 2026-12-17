@@ -107,6 +107,15 @@ compiler and linker flags, and the Rust kinds' `rustc_flags` and
 `linker_flags`. [Configurations](/guide/graph/configuration) covers tokens,
 platforms, and workspace defaults.
 
+The root `struo.star` can declare typed flags and named conditions as in
+Bazel. `string_flag`, `bool_flag`, and `int_flag` add a token such as
+`mode=opt` that `--config mode=opt` sets, `config_setting(name = "linux_opt",
+match_all = ["linux", "mode=opt"])` names a combination that wins over the
+tokens it combines, and `platform(...)` names a configuration that
+`--config platform=<name>` applies. Any target can set
+`target_compatible_with`, and the Bazel idiom
+`select({"linux": [], "default": ["incompatible"]})` works.
+
 ## Generate files
 
 A `genrule` runs a shell command that reads `srcs` and writes `outs`. Name it

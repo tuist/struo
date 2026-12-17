@@ -36,15 +36,19 @@ normalization in full.
 
 Pass `--config KEY=VALUE` to `struo build`, `struo lint`, `struo run`, or
 `struo test` to change the configuration for one invocation. Recognized keys
-are `os`, `arch`, and `token`:
+are `os`, `arch`, `token`, `platform`, and the name of every
+[declared flag](#declare-typed-flags):
 
 ```sh
 struo build apps/Support --config os=ios --config arch=arm64
 struo build apps/Support --config token=simulator
+struo build apps/Support --config mode=opt
 ```
 
-`os` and `arch` replace the workspace defaults, and each `token` is appended to
-the selection tokens. When an override changes the operating system or
+A named [platform](#name-platforms) applies first. `os` and `arch` then replace
+its values or the workspace defaults, a flag key sets that flag, and each
+`token` is appended to the selection tokens. An unknown key fails with the list
+of valid keys. When an override changes the operating system or
 architecture, Struo derives the platform tokens again so stale tokens do not
 survive. Only the resulting values affect target identity, not the flags that
 produced them.
@@ -97,11 +101,112 @@ copts = { concat = [
 ] }
 ```
 
-When several branches match, the most specific one wins, and `default` is the
+The configuration's tokens are ordered: matching [config settings](#combine-tokens-with-config-settings)
+first, then the platform tokens (most specific first, such as `linux-x86_64`
+before `linux`), then one token per flag, then extra tokens. A select takes the
+first branch whose key comes earliest in that order, and `default` is the
 fallback. `struo query schema <kind>` shows which attributes are configurable
 and any extra tokens the ecosystem understands. Each ecosystem guide, such as
 [Apple](/guide/graph/apple), describes its tokens and restrictions in a
 "Choose values by configuration" section.
+
+## Declare typed flags
+
+The root manifest declares flags. Each has a type, a default, and for strings
+an optional list of allowed values:
+
+```toml
+[flags.mode]
+type = "string"
+default = "fastbuild"
+values = ["fastbuild", "dbg", "opt"]
+
+[flags.lto]
+type = "bool"
+default = false
+```
+
+A root `struo.star` declares the same flags with `string_flag`, `bool_flag`,
+and `int_flag`:
+
+```python
+string_flag(name = "mode", build_setting_default = "fastbuild", values = ["fastbuild", "dbg", "opt"])
+bool_flag(name = "lto", build_setting_default = False)
+```
+
+Every flag contributes the token `<name>=<value>`, such as `mode=fastbuild` or
+`lto=false`, so a select names it directly:
+
+```python
+copts = select({"mode=opt": ["-O2"], "default": []})
+```
+
+`--config mode=opt` sets the flag for one invocation. Struo checks the value
+against the flag's type and allowed values and lists the valid choices when it
+does not fit. Booleans accept `true`, `false`, `1`, and `0`. Passing a flag's
+default reproduces the default configuration, outputs included. Flags are
+workspace settings: a package manifest that declares one fails to load.
+
+## Combine tokens with config settings
+
+A config setting names a set of tokens that must all be active:
+
+```python
+config_setting(name = "linux_opt", match_all = ["linux", "mode=opt"])
+```
+
+which writes `[config_settings.linux_opt] match_all = ["linux", "mode=opt"]`.
+When every token matches, the setting's name becomes a token ahead of all
+others, so a `linux_opt` branch wins over `linux` and `mode=opt` branches in
+the same select. An entry that looks like `<flag>=<value>` must name a declared
+flag and one of its allowed values, or loading fails with a repair. Other
+tokens, such as `linux` or `release`, are accepted as written.
+
+## Name platforms
+
+A platform names an operating system, an architecture, flag values, and extra
+tokens:
+
+```python
+platform(name = "linux_arm", os = "linux", arch = "aarch64", tokens = ["musl"], flags = {"mode": "opt"})
+```
+
+`--config platform=linux_arm` applies all of them at once. Other `--config`
+values apply after it, so `--config platform=linux_arm --config mode=dbg`
+builds for `linux_arm` in debug mode. An unknown platform fails with the list
+of declared ones. Platforms do not inherit from each other.
+
+## Limit where targets build
+
+Any target can set `target_compatible_with`, a list of tokens that must all be
+active:
+
+```python
+c_library(name = "epoll", srcs = ["epoll.c"], target_compatible_with = ["linux"])
+```
+
+It accepts `select`, and the token `incompatible` is never active, so a target
+can also say where it does not build:
+
+```python
+target_compatible_with = select({"linux": [], "default": ["incompatible"]})
+```
+
+A target is incompatible when one of its tokens is inactive, or when it
+depends, directly or transitively, on an incompatible target. When Struo
+chooses the targets itself, it skips incompatible ones and names each with the
+tokens it is missing: `struo test` and `struo build` without a target or with
+`--all`, a `test_suite` or `alias` that stands for several targets, and
+affected-test selection. Naming an incompatible target directly fails with an
+`incompatible_target` diagnostic that lists the missing tokens and, when Struo
+can tell, the `--config` values that would satisfy them.
+
+`struo query targets` marks targets incompatible with the workspace
+configuration with `incompatible`, which
+holds the `unmet` tokens and, for an inherited incompatibility, the dependency
+chain `through` which it comes. Validation still checks the visibility and
+providers of incompatible targets, so the graph stays valid in every
+configuration.
 
 ## Workspace-local compiler state
 

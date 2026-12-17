@@ -124,6 +124,11 @@ pub enum ManifestSchemaError {
     ToolchainsInPackage,
     #[error("coverage and test selection settings are only loaded from the root struo.toml")]
     CoverageSelectionInPackage,
+    #[error(
+        "flags, config settings, and platforms are only loaded from the root manifest; \
+         move them to the workspace root struo.toml or struo.star"
+    )]
+    BuildSettingsInPackage,
     #[error("{field} pattern `{pattern}` {message}")]
     CoverageSelectionPattern {
         field: String,
@@ -150,6 +155,11 @@ pub enum ManifestSchemaError {
          concat of those; a select needs a branch for the configuration or a `default`"
     )]
     SrcsWrongShape { target: String },
+    #[error(
+        "target `{target}` target_compatible_with must be a list of tokens or a select whose \
+         branches are; a select needs a branch for the configuration or a `default`"
+    )]
+    CompatibleWithWrongShape { target: String },
     #[error("target `{target}` deps entries must be strings")]
     DepsEntryNotString { target: String },
     #[error(

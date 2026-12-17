@@ -375,7 +375,7 @@ pub(crate) fn load_workspace_scan_recorded(
         include_roots: literal_include_roots(&raw.include),
         include: compile_patterns(TOML_BUILD_FILE_NAME, "workspace.include", &raw.include)?,
         exclude: compile_patterns(TOML_BUILD_FILE_NAME, "workspace.exclude", &raw.exclude)?,
-        configuration: BuildConfiguration::from_toml(raw.configuration)?,
+        configuration: crate::manifest::configuration_from_root_source(&src)?,
     })
 }
 

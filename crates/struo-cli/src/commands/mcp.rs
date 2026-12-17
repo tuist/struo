@@ -369,10 +369,17 @@ impl Server {
         let kind = args.get("kind").and_then(Value::as_str).map(str::to_string);
         let graph = self.load_graph()?;
         crate::commands::query::ensure_graph_discoverable(&graph)?;
+        let mut incompatible = struo_frontend::incompatible_targets(&graph);
         let records: Vec<TargetView> = graph
             .into_iter()
             .filter(|target| kind.as_deref().is_none_or(|k| target.kind == k))
-            .map(TargetView::from)
+            .map(|target| {
+                let incompatibility = incompatible.remove(&target.label.id);
+                TargetView {
+                    incompatible: incompatibility,
+                    ..TargetView::from(target)
+                }
+            })
             .collect();
         Ok(serde_json::to_value(records)?)
     }

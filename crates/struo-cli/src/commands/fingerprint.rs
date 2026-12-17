@@ -281,6 +281,7 @@ mod tests {
             dependency_edges: BTreeMap::new(),
             srcs: srcs.iter().map(std::string::ToString::to_string).collect(),
             visibility: Vec::new(),
+            unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
             capabilities: vec![Capability {
                 name: "build".to_string(),

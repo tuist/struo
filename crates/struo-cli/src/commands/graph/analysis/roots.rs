@@ -16,7 +16,7 @@ impl BuildSession {
         let mut roots = Vec::with_capacity(selected.len());
         let mut retained = HashSet::new();
         for id in selected {
-            let target = self.select_target(id).await?;
+            let target = self.select_compatible_target(id).await?;
             let has_impl = self.analyzer.target_kind_has_impl(&target.kind);
             let target = if target.deferred.is_some() && has_impl {
                 target

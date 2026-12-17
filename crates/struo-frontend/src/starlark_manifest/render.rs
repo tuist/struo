@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 use std::fmt::Write;
 use std::path::Path;
 
-use super::environment::{is_reserved, ROOT_SETTINGS, TARGET_FIELDS};
+use super::environment::{is_reserved, FLAG_DECLARERS, ROOT_SETTINGS, TARGET_FIELDS};
 use super::{exported_kinds, parse};
 use crate::error::{Error, Result};
 use crate::graph::TargetKindExampleFile;
@@ -107,6 +107,10 @@ fn render(
                     body.push_str(&call("trigger", &keyword_arguments(fields)?));
                 }
             }
+            "flags" => {
+                let flags = value.as_table().ok_or("`flags` must be a table")?;
+                body.push_str(&flag_calls(flags)?);
+            }
             table => {
                 let (function, _, keyed) = ROOT_SETTINGS
                     .iter()
@@ -150,6 +154,36 @@ fn render(
     Ok(source)
 }
 
+/// One `bool_flag`, `string_flag`, or `int_flag` call per `[flags.<name>]`.
+fn flag_calls(flags: &toml::Table) -> std::result::Result<String, String> {
+    let mut body = String::new();
+    for (name, flag) in flags {
+        let flag = flag
+            .as_table()
+            .ok_or_else(|| format!("`flags.{name}` must be a table"))?;
+        let kind = flag.get("type").and_then(toml::Value::as_str);
+        let (function, _) = FLAG_DECLARERS
+            .iter()
+            .find(|(_, declared)| Some(*declared) == kind)
+            .ok_or_else(|| {
+                format!("`flags.{name}` needs a `type` of `bool`, `string`, or `int`")
+            })?;
+        let mut arguments = vec![("name".to_owned(), literal(&name.as_str().into(), 1))];
+        for (key, field) in flag {
+            match key.as_str() {
+                "type" => {}
+                "default" => {
+                    arguments.push(("build_setting_default".to_owned(), literal(field, 1)));
+                }
+                _ => arguments.push((key.clone(), literal(field, 1))),
+            }
+        }
+        body.push('\n');
+        body.push_str(&call(function, &arguments));
+    }
+    Ok(body)
+}
+
 /// A target's keyword arguments: its fields first, then each attribute,
 /// with attributes that cannot be keywords collected into `attrs`.
 fn target_arguments(target: &toml::Table) -> std::result::Result<Vec<(String, String)>, String> {
@@ -164,7 +198,7 @@ pub(super) fn target_values(
     target: &toml::Table,
 ) -> std::result::Result<Vec<(String, toml::Value)>, String> {
     let mut arguments = Vec::new();
-    for field in ["name", "srcs", "deps", "dependencies", "visibility"] {
+    for field in ["name"].into_iter().chain(TARGET_FIELDS) {
         if let Some(value) = target.get(field) {
             arguments.push((field.to_owned(), value.clone()));
         }

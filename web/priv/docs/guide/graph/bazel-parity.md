@@ -84,11 +84,14 @@ started, so it did not use the Bazel binary.
 | `native` in macros | `native.glob`, `native.existing_rules()`, `native.cc_library` | `native.glob`, `package_name`, `repository_name`, `existing_rules`, `existing_rule`, and `native.<kind>` for every kind. Checked in Struo, not compared with Bazel | Not compared |
 | `depset` and `glob` options | `depset(direct, transitive, order)`, `glob(exclude_directories, allow_empty)` | The same, with `.to_list()` before a depset reaches a target. Checked in Struo, not compared with Bazel | Not compared |
 | External dependencies | `bazel_dep`, module extensions, repository rules | The native ecosystem's lockfile, such as `Cargo.lock`. No Bazel module registry | `MODULE.bazel` with built-in rule sets. Fetching third-party modules was not compared |
-| Platforms and constraints | `platform()`, `--platforms`, `target_compatible_with` | `os` and `arch` tokens, `--config os=... arch=...`. Not compared | Not compared |
+| Platforms and constraints | `platform()`, `--platforms`, `target_compatible_with` | `platform(name, os, arch, tokens, flags)` applied with `--config platform=<name>`, refined by later `--config` values; no constraint hierarchy or platform inheritance. Checked in Struo, not compared with Bazel | Not compared |
+| Target compatibility | `target_compatible_with`, `@platforms//:incompatible` | `target_compatible_with` on every target, with `select()` and the `incompatible` token; incompatible targets and their dependents are skipped when Struo picks targets and fail when named. Checked in Struo, not compared with Bazel | Not compared |
+| Condition sets | `config_setting(flag_values, constraint_values, values)` | `config_setting(name, match_all = [...])` over tokens; a match wins over the tokens it combines. Checked in Struo, not compared with Bazel | Not compared |
 | `genrule` | Built in | `genrule` with `$(location)`, `$(locations)`, `$(execpath)`, `$<`, `$@`, `$(SRCS)`, `$(OUTS)`, `$(RULEDIR)`, `$(@D)` and `$$`; `tools` built for the target configuration. Checked in Struo, not compared with Bazel | Supported, not compared here |
 | Target outputs as sources | `srcs = [":gen"]` | `srcs = ["./gen"]` on `c_library`, `genrule`, `filegroup` and kinds with a `srcs` role; the Rust kinds reject it. Checked in Struo, not compared with Bazel | Not compared |
 | `filegroup`, `alias`, `test_suite` | Built in | Built-in kinds of the same names. Checked in Struo, not compared with Bazel | Not compared |
-| Aspects, transitions, user-defined build settings | Built in | No equivalent | Not compared here |
+| User-defined build settings | Skylib `bool_flag`, `string_flag`, `int_flag`, `--//pkg:flag=value` | The same functions in the root `struo.star`, set with `--config <flag>=<value>` and checked against type and `values`; each adds the token `<flag>=<value>`. Checked in Struo, not compared with Bazel | Not compared |
+| Aspects, transitions | Built in | No equivalent | Not compared here |
 | Query | `bazel query`, `cquery` | `struo query`, different syntax | `struo query` on generated `bz_` targets |
 | Remote cache and execution | Remote Execution API | Struo providers, including a Remote Execution API service. Not compared | Not compared |
 

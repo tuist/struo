@@ -42,6 +42,9 @@ These tables are read only from the root manifest:
 | --- | --- |
 | `[workspace]` | Limits manifest discovery with `include` and `exclude`. |
 | `[workspace.configuration]` | Selects the target operating system, architecture, and additional configuration tokens. |
+| `[flags.<name>]` | Declares a typed flag that `--config <name>=<value>` sets and that adds the token `<name>=<value>`. See below. |
+| `[config_settings.<name>]` | Names a set of tokens that must all be active; the name becomes a token when they are. See below. |
+| `[platforms.<name>]` | Names an operating system, architecture, flag values, and tokens that `--config platform=<name>` applies. See below. |
 | `[reporting]` | Controls whether workspace names may appear in live run argument telemetry. |
 | `[modules]` | Loads project target-kind modules from `paths`. |
 | `[infrastructures.<name>]` | Declares a named infrastructure provider. |
@@ -55,7 +58,8 @@ These tables are read only from the root manifest:
 | `[test_selection]` | Adds or excludes (`!`) files whose change runs every test, with `tracked_files`. |
 
 Package manifests that declare `[modules]`, `[reporting]`, `[local_cache]`, `[local_execution_state]`,
-`[coverage]`, `[test_selection]` or `[toolchains.<name>]` are rejected. Keep shared module
+`[coverage]`, `[test_selection]`, `[toolchains.<name>]`, `[flags.<name>]`,
+`[config_settings.<name>]` or `[platforms.<name>]` are rejected. Keep shared module
 and infrastructure configuration at the workspace root so every package sees
 the same definitions.
 
@@ -239,6 +243,43 @@ overrides that layer on top of these workspace defaults for a single
 invocation. See the [configurations guide](/guide/graph/configuration) for
 the override model, precedence, and how outputs stay separated.
 
+Flags, config settings, and platforms extend the configuration with more
+tokens:
+
+```toml
+[flags.mode]
+type = "string"            # "bool", "string", or "int"
+default = "fastbuild"
+values = ["fastbuild", "dbg", "opt"]   # strings only, optional
+
+[config_settings.linux_opt]
+match_all = ["linux", "mode=opt"]
+
+[platforms.linux_arm]
+os = "linux"
+arch = "aarch64"
+tokens = ["musl"]
+flags = { mode = "opt" }
+```
+
+| Table | Field | Meaning |
+| --- | --- | --- |
+| `[flags.<name>]` | `type` | `bool`, `string`, or `int`. |
+| `[flags.<name>]` | `default` | The value when no `--config <name>=...` is given, of the flag's type. |
+| `[flags.<name>]` | `values` | For string flags, the allowed values. Omit it to allow any string. |
+| `[config_settings.<name>]` | `match_all` | Tokens that must all be active. Entries shaped like `<flag>=<value>` must name a declared flag and an allowed value. |
+| `[platforms.<name>]` | `os`, `arch` | Operating system and architecture, normalized as above. Either may be omitted. |
+| `[platforms.<name>]` | `tokens` | Extra tokens the platform adds. |
+| `[platforms.<name>]` | `flags` | Flag values the platform sets, checked against each flag. |
+
+Each flag adds the token `<name>=<value>` after the platform tokens and before
+the additional `tokens`. A matching config setting adds its name ahead of every
+other token, so it wins in a `select`. Flag, config setting, and platform names
+use letters, digits, `_`, `-`, and `.`; a flag cannot be named `os`, `arch`,
+`token`, or `platform`. In `struo.star`, `string_flag`, `bool_flag`, and
+`int_flag` (with `name`, `build_setting_default`, and for strings `values`),
+`config_setting`, and `platform` write these tables.
+
 Tuist provides both execution and shared caching. Bind each capability
 independently, naming the same infrastructure for both:
 
@@ -301,6 +342,7 @@ Every target accepts these common fields:
 | `deps` | no | Target identifiers consumed by this target. |
 | `dependencies` | no | Named dependency roles declared by the target kind. Each role contains target identifiers and validates its own provider contract. |
 | `visibility` | no | Consumers allowed to depend on this target. An empty list is public. |
+| `target_compatible_with` | no | Configuration tokens that must all be active for the target to build, or a `select` of such lists. The token `incompatible` is never active. A target that is incompatible, or depends on one that is, is skipped when Struo picks targets and fails when named directly. See [Limit where targets build](/guide/graph/configuration#limit-where-targets-build). |
 | `attrs` | no | Target-kind-specific values validated against the selected schema. |
 
 Unknown manifest fields are rejected. Use

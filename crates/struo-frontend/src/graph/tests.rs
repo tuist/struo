@@ -402,6 +402,7 @@ fn unknown_kind_gets_diagnostic_and_no_capabilities() {
         dependency_edges: BTreeMap::new(),
         srcs: Vec::new(),
         visibility: Vec::new(),
+        unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
@@ -430,6 +431,7 @@ fn graph_attrs_fall_back_to_string_attrs_when_untyped() {
         dependency_edges: BTreeMap::new(),
         srcs: Vec::new(),
         visibility: Vec::new(),
+        unmet_compatibility: Vec::new(),
         attrs,
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
@@ -452,6 +454,7 @@ fn script_runtime_becomes_a_graph_tool_requirement() {
         dependency_edges: BTreeMap::new(),
         srcs: Vec::new(),
         visibility: Vec::new(),
+        unmet_compatibility: Vec::new(),
         attrs: BTreeMap::from([("script_runtime".to_string(), "python".to_string())]),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
@@ -478,6 +481,7 @@ fn graph_from_targets_attaches_built_in_schema_to_each_target() {
         dependency_edges: BTreeMap::new(),
         srcs: Vec::new(),
         visibility: Vec::new(),
+        unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
@@ -510,6 +514,7 @@ fn typed_attrs_take_precedence_over_string_attrs() {
         dependency_edges: BTreeMap::new(),
         srcs: Vec::new(),
         visibility: Vec::new(),
+        unmet_compatibility: Vec::new(),
         attrs,
         typed_attrs,
         resolver_input_exclude: Vec::new(),
@@ -538,6 +543,7 @@ fn select_on_non_configurable_attribute_emits_a_diagnostic() {
         dependency_edges: BTreeMap::new(),
         srcs: Vec::new(),
         visibility: Vec::new(),
+        unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
         typed_attrs,
         resolver_input_exclude: Vec::new(),
@@ -625,4 +631,43 @@ fn parse_target_kind_schemas_derives_kind_from_exported_symbol() {
     let schemas = parse_target_kind_schemas("test.star", &source).unwrap();
 
     assert_eq!(schemas[0].kind, "custom_library");
+}
+
+#[test]
+fn incompatibility_reaches_every_dependent_and_names_the_chain() {
+    let target = |id: &str, deps: &[&str], unmet: &[&str]| -> GraphTarget {
+        let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
+            "label": {"package": "", "name": id, "id": id},
+            "kind": "fixture",
+            "capabilities": [],
+        }))
+        .unwrap();
+        target.deps = deps.iter().map(|dep| (*dep).to_owned()).collect();
+        target.unmet_compatibility = unmet.iter().map(|token| (*token).to_owned()).collect();
+        target
+    };
+    let graph = [
+        target("app", &["lib"], &[]),
+        target("lib", &["epoll"], &[]),
+        target("epoll", &[], &["macos"]),
+        target("other", &["missing"], &[]),
+        target("cycle_a", &["cycle_b"], &[]),
+        target("cycle_b", &["cycle_a"], &[]),
+    ];
+    let incompatible = incompatible_targets(&graph);
+    assert_eq!(
+        incompatible.keys().collect::<Vec<_>>(),
+        ["app", "epoll", "lib"]
+    );
+    assert_eq!(incompatible["epoll"].unmet, ["macos"]);
+    assert_eq!(incompatible["app"].unmet, ["macos"]);
+    assert_eq!(incompatible["app"].through, ["lib", "epoll"]);
+    assert_eq!(
+        incompatible["app"].reason(),
+        "depends on incompatible `epoll`, whose target_compatible_with needs inactive `macos`"
+    );
+    assert_eq!(
+        incompatible["epoll"].reason(),
+        "target_compatible_with needs inactive `macos`"
+    );
 }

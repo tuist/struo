@@ -287,7 +287,8 @@ pub enum Cmd {
         verify_reproducible: bool,
 
         /// Override the workspace build configuration. Recognized keys are
-        /// `os`, `arch`, and `token` (repeatable), supplied as `KEY=VALUE`.
+        /// `os`, `arch`, `token` (repeatable), `platform`, and each flag the
+        /// root manifest declares, supplied as `KEY=VALUE`.
         /// Targets configured with `select` resolve against the merged
         /// configuration, and their outputs are scoped so different values
         /// never collide.

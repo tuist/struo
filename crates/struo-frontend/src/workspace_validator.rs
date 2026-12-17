@@ -417,6 +417,7 @@ fn validate_target_schema_slice(
             dependencies: target.dependency_edges.clone(),
             srcs: target.srcs.clone(),
             visibility: target.visibility.clone(),
+            target_compatible_with: Vec::new(),
             attrs,
         };
         diagnostics.extend(crate::validate_target(&spec, schemas).into_iter().map(

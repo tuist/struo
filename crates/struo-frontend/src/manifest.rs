@@ -29,6 +29,9 @@ struct ManifestData<Targets> {
     modules: Option<ModulesToml>,
     rules: Option<ModulesToml>,
     trigger: Option<toml::Value>,
+    flags: BTreeMap<String, crate::build_settings::FlagToml>,
+    config_settings: BTreeMap<String, crate::build_settings::ConfigSettingToml>,
+    platforms: BTreeMap<String, crate::build_settings::PlatformToml>,
     package: PackageToml,
     target: Targets,
 }
@@ -58,6 +61,16 @@ impl<Targets: Default + serde::de::DeserializeOwned> ManifestData<Targets> {
                 path: path.to_string(),
                 diagnostics,
             })?;
+        }
+        if !package.is_empty()
+            && (!manifest.flags.is_empty()
+                || !manifest.config_settings.is_empty()
+                || !manifest.platforms.is_empty())
+        {
+            return Err(Error::ManifestSchema {
+                path: path.to_string(),
+                kind: ManifestSchemaError::BuildSettingsInPackage,
+            });
         }
         if !manifest.toolchains.is_empty() {
             if !package.is_empty() {
@@ -319,32 +332,55 @@ pub(crate) struct ConfigurationToml {
     tokens: Vec<String>,
 }
 
+/// The configuration targets are selected and analyzed in.
+///
+/// `tokens` is ordered: the names of matching config settings, the
+/// platform tokens, one `<flag>=<value>` token per declared flag, the extra
+/// tokens, then `default`. `select()` takes the first branch whose key is
+/// in that order, so a matching config setting wins over the tokens it
+/// combines.
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 pub struct BuildConfiguration {
     pub os: String,
     pub arch: String,
     pub tokens: Vec<String>,
+    #[serde(skip)]
+    settings: std::sync::Arc<crate::build_settings::BuildSettings>,
+    /// Every declared flag's value, in canonical form.
+    #[serde(skip)]
+    flags: BTreeMap<String, String>,
+    /// Tokens from the workspace, a platform, or `--config token=...`.
+    #[serde(skip)]
+    extra: Vec<String>,
 }
 
 /// Invocation-time overrides layered on top of the workspace-default
 /// [`BuildConfiguration`].
 ///
-/// `os` and `arch` replace the workspace values; `tokens` are appended.
-/// The merged configuration drives dependency selection and Starlark
-/// analysis, and its canonical encoding participates in configured-target
-/// identity so two invocations with different overrides never share outputs
-/// or receipts.
+/// `platform` applies a declared platform first. `os` and `arch` then
+/// replace the platform values, `flags` set declared flags, and `tokens`
+/// are appended. The merged configuration drives dependency selection and
+/// Starlark analysis, and its canonical encoding participates in
+/// configured-target identity so two invocations with different overrides
+/// never share outputs or receipts.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConfigurationOverrides {
     pub os: Option<String>,
     pub arch: Option<String>,
     pub tokens: Vec<String>,
+    pub platform: Option<String>,
+    /// `(flag, value)` pairs in the order given; a later one wins.
+    pub flags: Vec<(String, String)>,
 }
 
 impl ConfigurationOverrides {
     #[must_use]
     pub fn is_empty(&self) -> bool {
-        self.os.is_none() && self.arch.is_none() && self.tokens.is_empty()
+        self.os.is_none()
+            && self.arch.is_none()
+            && self.tokens.is_empty()
+            && self.platform.is_none()
+            && self.flags.is_empty()
     }
 }
 
@@ -353,14 +389,25 @@ impl BuildConfiguration {
         Self::new(std::env::consts::OS, std::env::consts::ARCH, Vec::new())
     }
 
-    pub(crate) fn from_toml(configuration: ConfigurationToml) -> Result<Self> {
+    pub(crate) fn from_toml(
+        configuration: ConfigurationToml,
+        settings: crate::build_settings::BuildSettings,
+    ) -> Result<Self> {
         let os = configuration
             .os
             .unwrap_or_else(|| std::env::consts::OS.to_string());
         let arch = configuration
             .arch
             .unwrap_or_else(|| std::env::consts::ARCH.to_string());
-        Self::from_explicit(&os, &arch, configuration.tokens)
+        let configuration = Self::from_explicit(&os, &arch, configuration.tokens)?;
+        let flags = settings.default_flags();
+        Ok(Self::assemble(
+            &configuration.os,
+            &configuration.arch,
+            std::sync::Arc::new(settings),
+            flags,
+            configuration.extra,
+        ))
     }
 
     /// Normalize explicit platform values and selection tokens without host defaults.
@@ -381,42 +428,181 @@ impl BuildConfiguration {
     }
 
     fn new(os: &str, arch: &str, extra_tokens: Vec<String>) -> Self {
+        Self::assemble(
+            os,
+            arch,
+            std::sync::Arc::default(),
+            BTreeMap::new(),
+            extra_tokens,
+        )
+    }
+
+    fn assemble(
+        os: &str,
+        arch: &str,
+        settings: std::sync::Arc<crate::build_settings::BuildSettings>,
+        flags: BTreeMap<String, String>,
+        extra: Vec<String>,
+    ) -> Self {
         let os = normalize_os(os);
         let arch = normalize_arch(arch);
         let mut tokens = select_tokens_for(&os, &arch);
-        for token in extra_tokens {
+        let flag_tokens = flags.iter().map(|(name, value)| format!("{name}={value}"));
+        for token in flag_tokens.chain(extra.iter().cloned()) {
             if !tokens.contains(&token) {
                 tokens.push(token);
             }
         }
+        let mut matched = settings.matching(&tokens);
+        matched.retain(|name| !tokens.contains(name));
+        matched.append(&mut tokens);
+        let mut tokens = matched;
         if !tokens.iter().any(|token| token == "default") {
             tokens.push("default".to_string());
         }
-        Self { os, arch, tokens }
+        Self {
+            os,
+            arch,
+            tokens,
+            settings,
+            flags,
+            extra,
+        }
+    }
+
+    /// Whether `token` is active. [`crate::build_settings::NEVER_ACTIVE_TOKEN`]
+    /// never is.
+    #[must_use]
+    pub fn is_active(&self, token: &str) -> bool {
+        token != crate::build_settings::NEVER_ACTIVE_TOKEN
+            && self.tokens.iter().any(|active| active == token)
+    }
+
+    /// The keys `--config` accepts in this workspace.
+    #[must_use]
+    pub fn configuration_keys(&self) -> Vec<String> {
+        self.settings.configuration_keys()
+    }
+
+    /// Whether `key` names a declared flag.
+    #[must_use]
+    pub fn is_flag(&self, key: &str) -> bool {
+        self.settings.is_flag(key)
     }
 }
 
 impl BuildConfiguration {
     /// Merge invocation-time overrides over this configuration.
     ///
-    /// Platform-derived tokens (for the original operating system and
-    /// architecture) are re-derived for the resulting platform, while
-    /// any extra workspace tokens are preserved and the override tokens
-    /// are appended. This keeps the token list consistent when an override
-    /// changes the target platform.
+    /// A named platform applies first, then `os`, `arch`, flag values, and
+    /// tokens. Platform-derived tokens are re-derived for the resulting
+    /// operating system and architecture, extra tokens are preserved with
+    /// the override tokens appended, and config settings are matched again.
+    /// Fails when a flag is undeclared or its value does not fit, or when
+    /// the platform is undeclared.
+    pub fn merged_with(&self, overrides: &ConfigurationOverrides) -> Result<Self> {
+        let failure = |diagnostic| Error::Analysis {
+            source: Box::new(crate::analysis::AnalysisFailure { diagnostic }),
+        };
+        let mut os = self.os.clone();
+        let mut arch = self.arch.clone();
+        let mut flags = self.flags.clone();
+        let mut extra = self.extra.clone();
+        if let Some(name) = &overrides.platform {
+            let platform = self.settings.platform(name).map_err(failure)?;
+            if let Some(value) = &platform.os {
+                os.clone_from(value);
+            }
+            if let Some(value) = &platform.arch {
+                arch.clone_from(value);
+            }
+            flags.extend(platform.flags.clone());
+            extra.extend(platform.tokens.iter().cloned());
+        }
+        if let Some(value) = &overrides.os {
+            os.clone_from(value);
+        }
+        if let Some(value) = &overrides.arch {
+            arch.clone_from(value);
+        }
+        for (name, value) in &overrides.flags {
+            let value = self.settings.flag_value(name, value).map_err(failure)?;
+            flags.insert(name.clone(), value);
+        }
+        extra.extend(overrides.tokens.iter().cloned());
+        Ok(Self::assemble(
+            &os,
+            &arch,
+            self.settings.clone(),
+            flags,
+            extra,
+        ))
+    }
+
+    /// `--config` values under which every token in `tokens` is active,
+    /// when Struo can tell: the operating system, architecture, flag values,
+    /// and tokens they name, or one declared platform that activates them
+    /// all when that takes fewer values. `None` when no such configuration exists or Struo cannot find
+    /// one, for example for [`crate::build_settings::NEVER_ACTIVE_TOKEN`].
     #[must_use]
-    pub fn merged_with(&self, overrides: &ConfigurationOverrides) -> Self {
-        let os = overrides.os.clone().unwrap_or_else(|| self.os.clone());
-        let arch = overrides.arch.clone().unwrap_or_else(|| self.arch.clone());
-        let baseline_platform = select_tokens_for(&self.os, &self.arch);
-        let extra: Vec<String> = self
-            .tokens
-            .iter()
-            .filter(|token| *token != "default" && !baseline_platform.contains(token))
-            .cloned()
-            .chain(overrides.tokens.iter().cloned())
-            .collect();
-        Self::new(&os, &arch, extra)
+    pub fn overrides_activating(&self, tokens: &[String]) -> Option<Vec<String>> {
+        let activates = |overrides: &ConfigurationOverrides| {
+            self.merged_with(overrides)
+                .is_ok_and(|merged| tokens.iter().all(|token| merged.is_active(token)))
+        };
+        let platform = self.settings.platform_names().find(|name| {
+            activates(&ConfigurationOverrides {
+                platform: Some((*name).to_owned()),
+                ..Default::default()
+            })
+        });
+        let platform = platform.map(|name| vec![format!("platform={name}")]);
+        let mut overrides = ConfigurationOverrides::default();
+        let mut pending = tokens.to_vec();
+        let mut visited = std::collections::BTreeSet::new();
+        while let Some(token) = pending.pop() {
+            if !visited.insert(token.clone()) || self.is_active(&token) {
+                continue;
+            }
+            if let Some(tokens) = self.settings.config_setting(&token) {
+                pending.extend(tokens.iter().cloned());
+            } else if let Some((name, value)) =
+                token.split_once('=').filter(|(name, _)| self.is_flag(name))
+            {
+                overrides.flags.push((name.to_owned(), value.to_owned()));
+            } else if let Some((os, arch)) = platform_of_token(&token) {
+                if let Some(os) = os {
+                    overrides.os = Some(os);
+                }
+                if let Some(arch) = arch {
+                    overrides.arch = Some(arch);
+                }
+            } else {
+                overrides.tokens.push(token);
+            }
+        }
+        if !activates(&overrides) {
+            return platform;
+        }
+        let mut values = Vec::new();
+        values.extend(overrides.os.map(|os| format!("os={os}")));
+        values.extend(overrides.arch.map(|arch| format!("arch={arch}")));
+        values.extend(
+            overrides
+                .flags
+                .into_iter()
+                .map(|(name, value)| format!("{name}={value}")),
+        );
+        values.extend(
+            overrides
+                .tokens
+                .into_iter()
+                .map(|token| format!("token={token}")),
+        );
+        match platform {
+            Some(platform) if values.len() > 1 => Some(platform),
+            _ => Some(values),
+        }
     }
 
     /// Canonical, content-addressed encoding of this configuration.
@@ -462,6 +648,7 @@ struct TargetToml {
     dependencies: BTreeMap<String, toml::Value>,
     srcs: Option<toml::Value>,
     visibility: Vec<String>,
+    target_compatible_with: Option<toml::Value>,
     attrs: BTreeMap<String, toml::Value>,
 }
 
@@ -610,8 +797,20 @@ pub fn load_workspace_configuration_recorded(
     let Some(source) = crate::starlark_manifest::read_manifest(root, "", loading)? else {
         return Ok(BuildConfiguration::host());
     };
-    let workspace = load_workspace_toml_str(TOML_BUILD_FILE_NAME, &source)?;
-    BuildConfiguration::from_toml(workspace.configuration)
+    configuration_from_root_source(&source)
+}
+
+/// The workspace configuration a root manifest's source declares: its
+/// `[workspace.configuration]` plus its flags, config settings, and
+/// platforms.
+pub(crate) fn configuration_from_root_source(source: &str) -> Result<BuildConfiguration> {
+    let manifest = ManifestData::<serde::de::IgnoredAny>::parse(TOML_BUILD_FILE_NAME, source, "")?;
+    let settings = crate::build_settings::BuildSettings::from_toml(
+        manifest.flags,
+        manifest.config_settings,
+        manifest.platforms,
+    )?;
+    BuildConfiguration::from_toml(manifest.workspace.configuration, settings)
 }
 
 impl TargetToml {
@@ -648,6 +847,12 @@ impl TargetToml {
             configuration,
         )?;
         let srcs = srcs_from_toml(display_name, &self.name, self.srcs.as_ref(), configuration)?;
+        let unmet_compatibility = unmet_compatibility(
+            display_name,
+            &self.name,
+            self.target_compatible_with.as_ref(),
+            configuration,
+        )?;
         let dependency_edges = dependency_edges_from_toml(
             display_name,
             &self.name,
@@ -671,12 +876,48 @@ impl TargetToml {
             dependency_edges,
             srcs,
             visibility: self.visibility,
+            unmet_compatibility,
             attrs,
             typed_attrs,
             // A target written in a manifest has no native project behind it.
             resolver_input_exclude: Vec::new(),
         })
     }
+}
+
+/// The tokens of `target_compatible_with` the configuration leaves inactive.
+/// Like `srcs`, the list may be a select, picked when the graph loads.
+fn unmet_compatibility(
+    display_name: &str,
+    target_name: &str,
+    value: Option<&toml::Value>,
+    configuration: &BuildConfiguration,
+) -> Result<Vec<String>> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let wrong_shape = || Error::ManifestSchema {
+        path: display_name.to_string(),
+        kind: ManifestSchemaError::CompatibleWithWrongShape {
+            target: target_name.to_string(),
+        },
+    };
+    let selected =
+        select_dep_value_for_tokens(display_name, target_name, value, &configuration.tokens)
+            .map_err(|_| wrong_shape())?;
+    let toml::Value::Array(tokens) = selected else {
+        return Err(wrong_shape());
+    };
+    let mut unmet = Vec::new();
+    for token in tokens {
+        let toml::Value::String(token) = token else {
+            return Err(wrong_shape());
+        };
+        if !configuration.is_active(&token) && !unmet.contains(&token) {
+            unmet.push(token);
+        }
+    }
+    Ok(unmet)
 }
 
 fn dependency_edges_from_toml(
@@ -850,6 +1091,22 @@ fn select_tokens_for(os: &str, arch: &str) -> Vec<String> {
     .into_iter()
     .map(str::to_string)
     .collect()
+}
+
+/// The operating system and architecture a platform token names, when it is
+/// one of the tokens [`select_tokens_for`] derives.
+fn platform_of_token(token: &str) -> Option<(Option<String>, Option<String>)> {
+    const OPERATING_SYSTEMS: [&str; 3] = ["macos", "linux", "windows"];
+    const ARCHITECTURES: [&str; 3] = ["arm64", "aarch64", "x86_64"];
+    if OPERATING_SYSTEMS.contains(&token) {
+        return Some((Some(token.to_owned()), None));
+    }
+    if ARCHITECTURES.contains(&token) {
+        return Some((None, Some(normalize_arch(token))));
+    }
+    let (os, arch) = token.split_once('-')?;
+    (OPERATING_SYSTEMS.contains(&os) && ARCHITECTURES.contains(&arch))
+        .then(|| (Some(os.to_owned()), Some(normalize_arch(arch))))
 }
 
 fn normalize_os(value: &str) -> String {
@@ -1630,10 +1887,12 @@ srcs = { select = { release = ["fast.c"] } }
     fn configuration_merge_appends_tokens_and_preserves_extra_tokens() {
         let baseline =
             BuildConfiguration::new("macos", "aarch64", vec!["distribution".to_string()]);
-        let merged = baseline.merged_with(&ConfigurationOverrides {
-            tokens: vec!["release".to_string()],
-            ..ConfigurationOverrides::default()
-        });
+        let merged = baseline
+            .merged_with(&ConfigurationOverrides {
+                tokens: vec!["release".to_string()],
+                ..ConfigurationOverrides::default()
+            })
+            .unwrap();
         // Platform tokens are re-derived for the unchanged platform.
         assert!(merged.tokens.contains(&"macos-arm64".to_string()));
         // Workspace extra tokens survive a merge.
@@ -1645,13 +1904,259 @@ srcs = { select = { release = ["fast.c"] } }
     #[test]
     fn configuration_merge_rederives_platform_tokens_when_architecture_changes() {
         let baseline = BuildConfiguration::new("macos", "aarch64", Vec::new());
-        let merged = baseline.merged_with(&ConfigurationOverrides {
-            arch: Some("x86_64".to_string()),
-            ..ConfigurationOverrides::default()
-        });
+        let merged = baseline
+            .merged_with(&ConfigurationOverrides {
+                arch: Some("x86_64".to_string()),
+                ..ConfigurationOverrides::default()
+            })
+            .unwrap();
         assert_eq!(merged.arch, "x86_64");
         // The old platform token must not survive an architecture change.
         assert!(!merged.tokens.contains(&"macos-arm64".to_string()));
         assert!(merged.tokens.contains(&"macos-x86_64".to_string()));
+    }
+
+    const SETTINGS: &str = r#"
+[workspace.configuration]
+os = "linux"
+arch = "x86_64"
+tokens = ["ci"]
+
+[flags.mode]
+type = "string"
+default = "fastbuild"
+values = ["fastbuild", "dbg", "opt"]
+
+[flags.lto]
+type = "bool"
+default = false
+
+[config_settings.linux_opt]
+match_all = ["linux", "mode=opt"]
+
+[platforms.arm]
+os = "linux"
+arch = "aarch64"
+tokens = ["musl"]
+flags = { mode = "opt" }
+"#;
+
+    fn settings_configuration() -> BuildConfiguration {
+        configuration_from_root_source(SETTINGS).unwrap()
+    }
+
+    fn overrides(entries: &[(&str, &str)]) -> ConfigurationOverrides {
+        let mut overrides = ConfigurationOverrides::default();
+        for (key, value) in entries {
+            match *key {
+                "os" => overrides.os = Some((*value).to_owned()),
+                "arch" => overrides.arch = Some((*value).to_owned()),
+                "token" => overrides.tokens.push((*value).to_owned()),
+                "platform" => overrides.platform = Some((*value).to_owned()),
+                flag => overrides.flags.push((flag.to_owned(), (*value).to_owned())),
+            }
+        }
+        overrides
+    }
+
+    #[test]
+    fn flag_tokens_follow_platform_tokens_and_precede_extra_tokens() {
+        let configuration = settings_configuration();
+        assert_eq!(
+            configuration.tokens,
+            [
+                "linux-x86_64",
+                "linux",
+                "x86_64",
+                "lto=false",
+                "mode=fastbuild",
+                "ci",
+                "default"
+            ]
+        );
+        let opt = configuration
+            .merged_with(&overrides(&[("mode", "opt"), ("token", "release")]))
+            .unwrap();
+        assert_eq!(
+            opt.tokens,
+            [
+                "linux_opt",
+                "linux-x86_64",
+                "linux",
+                "x86_64",
+                "lto=false",
+                "mode=opt",
+                "ci",
+                "release",
+                "default"
+            ]
+        );
+        let macos_opt = configuration
+            .merged_with(&overrides(&[("os", "macos"), ("mode", "opt")]))
+            .unwrap();
+        assert!(!macos_opt.is_active("linux_opt"), "{:?}", macos_opt.tokens);
+        assert!(macos_opt.is_active("mode=opt"));
+    }
+
+    #[test]
+    fn invalid_overrides_fail_with_structured_diagnostics() {
+        let configuration = settings_configuration();
+        for (entries, code, needle) in [
+            (
+                &[("mode", "fast")][..],
+                "invalid_flag_value",
+                "`fastbuild`, `dbg`, `opt`",
+            ),
+            (&[("lto", "maybe")][..], "invalid_flag_value", "bool"),
+            (
+                &[("speed", "1")][..],
+                "unknown_configuration_key",
+                "`os`, `arch`, `token`, `platform`, `lto`, `mode`",
+            ),
+            (&[("platform", "x86")][..], "unknown_platform", "`arm`"),
+        ] {
+            let error = configuration.merged_with(&overrides(entries)).unwrap_err();
+            let Error::Analysis { source } = &error else {
+                panic!("{error}");
+            };
+            assert_eq!(source.diagnostic.code, code, "{entries:?}");
+            assert!(source.diagnostic.message.contains(needle), "{error}");
+            assert!(!source.diagnostic.repairs.is_empty(), "{error}");
+        }
+    }
+
+    #[test]
+    fn platforms_apply_before_overrides_that_refine_them() {
+        let configuration = settings_configuration();
+        let arm = configuration
+            .merged_with(&overrides(&[("platform", "arm")]))
+            .unwrap();
+        assert_eq!(arm.arch, "aarch64");
+        for token in ["linux_opt", "linux-arm64", "mode=opt", "musl", "ci"] {
+            assert!(arm.is_active(token), "{token}: {:?}", arm.tokens);
+        }
+        let refined = configuration
+            .merged_with(&overrides(&[("mode", "dbg"), ("platform", "arm")]))
+            .unwrap();
+        assert!(refined.is_active("mode=dbg"), "{:?}", refined.tokens);
+        assert!(!refined.is_active("linux_opt"));
+        assert!(refined.is_active("musl"));
+    }
+
+    #[test]
+    fn configuration_identity_tracks_flag_values_not_how_they_were_set() {
+        let configuration = settings_configuration();
+        let digest = |entries: &[(&str, &str)]| {
+            configuration
+                .merged_with(&overrides(entries))
+                .unwrap()
+                .canonical_bytes()
+        };
+        let baseline = configuration.canonical_bytes();
+        assert_eq!(digest(&[]), baseline);
+        assert_eq!(digest(&[("mode", "fastbuild")]), baseline);
+        assert_eq!(digest(&[("lto", "0")]), baseline);
+        assert_ne!(digest(&[("mode", "opt")]), baseline);
+        assert_ne!(digest(&[("mode", "opt")]), digest(&[("mode", "dbg")]));
+        assert_eq!(
+            digest(&[("platform", "arm")]),
+            digest(&[
+                ("os", "linux"),
+                ("arch", "aarch64"),
+                ("mode", "opt"),
+                ("token", "musl")
+            ])
+        );
+    }
+
+    #[test]
+    fn flags_settings_and_platforms_are_root_only() {
+        for table in [
+            "[flags.mode]\ntype = \"string\"\ndefault = \"a\"\n",
+            "[config_settings.x]\nmatch_all = [\"linux\"]\n",
+            "[platforms.x]\nos = \"linux\"\n",
+        ] {
+            let error = load_toml_with("pkg/struo.toml", table, Path::new("."), "pkg").unwrap_err();
+            assert!(
+                error.to_string().contains("only loaded from the root"),
+                "{error}"
+            );
+        }
+    }
+
+    #[test]
+    fn target_compatible_with_records_inactive_tokens() {
+        let configuration = settings_configuration();
+        let source = r#"
+[[target]]
+name = "any"
+kind = "fixture"
+
+[[target]]
+name = "linux_only"
+kind = "fixture"
+target_compatible_with = ["linux", "mode=fastbuild"]
+
+[[target]]
+name = "macos_only"
+kind = "fixture"
+target_compatible_with = ["macos", "linux"]
+
+[[target]]
+name = "selected"
+kind = "fixture"
+target_compatible_with = { select = { linux = [], default = ["incompatible"] } }
+
+[[target]]
+name = "never"
+kind = "fixture"
+target_compatible_with = ["incompatible"]
+"#;
+        let unmet = |configuration: &BuildConfiguration| {
+            load_toml_with_configuration("struo.toml", source, Path::new("."), "", configuration)
+                .unwrap()
+                .into_iter()
+                .map(|target| (target.name, target.unmet_compatibility))
+                .collect::<BTreeMap<_, _>>()
+        };
+        let linux = unmet(&configuration);
+        assert!(linux["any"].is_empty());
+        assert!(linux["linux_only"].is_empty());
+        assert_eq!(linux["macos_only"], ["macos"]);
+        assert!(linux["selected"].is_empty());
+        assert_eq!(linux["never"], ["incompatible"]);
+        let macos = unmet(
+            &configuration
+                .merged_with(&overrides(&[("os", "macos"), ("mode", "opt")]))
+                .unwrap(),
+        );
+        assert_eq!(macos["linux_only"], ["linux", "mode=fastbuild"]);
+        assert_eq!(macos["macos_only"], ["linux"]);
+        assert_eq!(macos["selected"], ["incompatible"]);
+        let wrong =
+            "[[target]]\nname = \"a\"\nkind = \"fixture\"\ntarget_compatible_with = \"linux\"\n";
+        assert!(load_toml_str("struo.toml", wrong)
+            .unwrap_err()
+            .to_string()
+            .contains("target_compatible_with"));
+    }
+
+    #[test]
+    fn suggests_the_configuration_that_satisfies_unmet_tokens() {
+        let configuration = settings_configuration();
+        let suggest = |tokens: &[&str]| {
+            configuration
+                .overrides_activating(&tokens.iter().map(|t| (*t).to_owned()).collect::<Vec<_>>())
+        };
+        assert_eq!(suggest(&["macos"]).unwrap(), ["os=macos"]);
+        assert_eq!(
+            suggest(&["mode=opt", "lto=true"]).unwrap(),
+            ["lto=true", "mode=opt"]
+        );
+        assert_eq!(suggest(&["musl", "linux-arm64"]).unwrap(), ["platform=arm"]);
+        assert_eq!(suggest(&["release"]).unwrap(), ["token=release"]);
+        assert_eq!(suggest(&["linux_opt"]).unwrap(), ["mode=opt"]);
+        assert!(suggest(&["incompatible"]).is_none());
+        assert!(suggest(&["mode=fast"]).is_none());
     }
 }

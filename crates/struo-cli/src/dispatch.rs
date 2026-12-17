@@ -845,7 +845,10 @@ async fn dispatch_test(
                     workspace, &graph, &target, &test_unit,
                 )?
             } else {
-                let targets = struo_frontend::forwarded_selection(workspace, &target)?;
+                let mut targets = struo_frontend::forwarded_selection(workspace, &target)?;
+                if targets.len() > 1 {
+                    targets = commands::query::without_incompatible(&graph, targets);
+                }
                 commands::query::explicit_test_plan_with_graph(workspace, &graph, &targets)?
             }
         }
@@ -1645,7 +1648,12 @@ fn resolve_capability_targets(
     resolved: &commands::graph::ResolvedConfiguration,
 ) -> Result<Vec<String>> {
     if let Some(target) = target {
-        return resolve_selected_targets(workspace, &target);
+        let targets = resolve_selected_targets(workspace, &target)?;
+        if targets.len() < 2 {
+            return Ok(targets);
+        }
+        let graph = resolved.load_graph(workspace).context("loading graph")?;
+        return Ok(commands::query::without_incompatible(&graph, targets));
     }
     if all {
         let targets = all_targets_with_capability(workspace, capability, resolved)?;
@@ -1788,7 +1796,10 @@ fn select_workspace_owned(
         if !selected.is_empty() {
             warn_unavailable_on_host(graph, capability);
             return Ok(WorkspaceOwnedSelection {
-                targets: selected.into_iter().collect(),
+                targets: commands::query::without_incompatible(
+                    graph,
+                    selected.into_iter().collect(),
+                ),
                 resolver_candidates: Vec::new(),
             });
         }
@@ -1928,7 +1939,7 @@ fn all_targets_with_capability(
     }
     selected.sort();
     selected.dedup();
-    Ok(selected)
+    Ok(commands::query::without_incompatible(&graph, selected))
 }
 
 fn resolve_target_arg(workspace: &Path, raw: &str) -> Result<String> {

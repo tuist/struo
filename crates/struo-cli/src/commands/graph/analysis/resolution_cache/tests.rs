@@ -33,6 +33,7 @@ fn resolution_key_distinguishes_active_and_deferred_seeds() {
         dependency_edges: BTreeMap::new(),
         srcs: Vec::new(),
         visibility: Vec::new(),
+        unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
@@ -72,6 +73,7 @@ fn a_stored_graph_round_trips_and_is_invalidated_by_manifest_changes() {
         dependency_edges: BTreeMap::new(),
         srcs: vec!["src/**".to_string()],
         visibility: Vec::new(),
+        unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::from([(
             "metadata".to_string(),

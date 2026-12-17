@@ -27,6 +27,7 @@ fn target(name: &str, deps: &[&str], roles: &[(&str, Vec<&str>)]) -> Arc<GraphTa
             .collect(),
         srcs: Vec::new(),
         visibility: Vec::new(),
+        unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
         capabilities: Vec::new(),
         providers: Vec::new(),

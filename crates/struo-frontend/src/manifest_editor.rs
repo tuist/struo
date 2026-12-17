@@ -36,7 +36,7 @@ pub enum EditOperation {
 
 /// How edit operations take target attributes, for parse errors.
 pub const EDIT_ATTRS_HINT: &str = "a target's fields are `name`, `kind`, `deps`, \
-`dependencies`, `srcs`, and `visibility`; set its attributes under `attrs`, which an \
+`dependencies`, `srcs`, `visibility`, and `target_compatible_with`; set its attributes under `attrs`, which an \
 update replaces as a whole";
 
 /// Full description of a target as the editor will write it. Attributes
@@ -54,6 +54,9 @@ pub struct TargetSpec {
     pub srcs: Vec<String>,
     #[serde(default)]
     pub visibility: Vec<String>,
+    /// Configuration tokens that must all be active for the target to build.
+    #[serde(default)]
+    pub target_compatible_with: Vec<String>,
     #[serde(default)]
     pub attrs: JsonMap<String, JsonValue>,
 }
@@ -71,6 +74,7 @@ pub struct TargetUpdate {
     pub dependencies: Option<BTreeMap<String, Vec<String>>>,
     pub srcs: Option<Vec<String>>,
     pub visibility: Option<Vec<String>>,
+    pub target_compatible_with: Option<Vec<String>>,
     pub attrs: Option<JsonMap<String, JsonValue>>,
 }
 
@@ -342,6 +346,16 @@ fn apply_update(
             Item::Value(Value::Array(string_array(visibility))),
         );
     }
+    if let Some(tokens) = &set.target_compatible_with {
+        if tokens.is_empty() {
+            table.remove("target_compatible_with");
+        } else {
+            table.insert(
+                "target_compatible_with",
+                Item::Value(Value::Array(string_array(tokens))),
+            );
+        }
+    }
     if let Some(attrs) = &set.attrs {
         let attrs_table = build_attrs_table(attrs, original_name)?;
         table.insert("attrs", Item::Table(attrs_table));
@@ -372,6 +386,12 @@ fn build_target_table(spec: &TargetSpec) -> Result<Table, Vec<Diagnostic>> {
             Item::Value(Value::Array(string_array(&spec.visibility))),
         );
     }
+    if !spec.target_compatible_with.is_empty() {
+        table.insert(
+            "target_compatible_with",
+            Item::Value(Value::Array(string_array(&spec.target_compatible_with))),
+        );
+    }
     if !spec.attrs.is_empty() {
         let attrs_table = build_attrs_table(&spec.attrs, &spec.name)?;
         table.insert("attrs", Item::Table(attrs_table));
@@ -395,6 +415,7 @@ fn target_spec_from_table(table: &Table) -> TargetSpec {
         dependencies: dependencies_from_item(table.get("dependencies")),
         srcs: string_vec_from_item(table.get("srcs")),
         visibility: string_vec_from_item(table.get("visibility")),
+        target_compatible_with: string_vec_from_item(table.get("target_compatible_with")),
         attrs: attrs_from_item(table.get("attrs")),
     }
 }

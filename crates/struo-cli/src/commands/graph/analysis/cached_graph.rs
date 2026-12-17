@@ -98,6 +98,7 @@ impl CachedGraph {
                     definition_deps: Arc::default(),
                     srcs: target.srcs.clone(),
                     visibility: target.visibility.clone(),
+                    unmet_compatibility: target.unmet_compatibility.clone(),
                     attrs: target.attrs.clone(),
                     capabilities: target.capabilities.clone(),
                     providers: target.providers.clone(),

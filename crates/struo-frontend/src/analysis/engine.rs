@@ -701,6 +701,12 @@ impl AnalysisEngine {
         self
     }
 
+    /// The effective configuration analysis runs in.
+    #[must_use]
+    pub fn configuration(&self) -> &crate::manifest::BuildConfiguration {
+        &self.configuration
+    }
+
     #[must_use]
     pub fn with_tool_cache(
         mut self,

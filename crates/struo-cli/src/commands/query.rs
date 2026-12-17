@@ -39,6 +39,9 @@ struct TargetRecord {
     tools: Vec<struo_frontend::ToolRequirement>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     diagnostics: Vec<struo_frontend::Diagnostic>,
+    /// Present when the target is incompatible with the configuration.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    incompatible: Option<struo_frontend::Incompatibility>,
 }
 
 #[derive(Debug, Serialize)]
@@ -110,6 +113,30 @@ pub(crate) fn unavailable_on_host(target: &struo_frontend::GraphTarget) -> bool 
             .diagnostics
             .iter()
             .all(|diagnostic| diagnostic.code == "required_tool_not_found")
+}
+
+/// `selected` without its targets that are incompatible with the
+/// configuration, for selections Struo made itself: targetless and `--all`
+/// fan-outs, test selection, and a name that stands for several targets.
+/// Each skipped target is named with its unmet tokens.
+pub(crate) fn without_incompatible(
+    graph: &[struo_frontend::GraphTarget],
+    selected: Vec<String>,
+) -> Vec<String> {
+    let incompatible = struo_frontend::incompatible_targets(graph);
+    selected
+        .into_iter()
+        .filter(|id| {
+            let Some(incompatibility) = incompatible.get(id) else {
+                return true;
+            };
+            eprintln!(
+                "struo: skipping `{id}`, which is incompatible with this configuration: {}",
+                incompatibility.reason()
+            );
+            false
+        })
+        .collect()
 }
 
 /// Read-only discovery over the loaded graph. Targets unavailable on this
@@ -481,10 +508,12 @@ fn target_records(
     graph: Vec<struo_frontend::GraphTarget>,
     kind: Option<&str>,
 ) -> Vec<TargetRecord> {
+    let mut incompatible = struo_frontend::incompatible_targets(&graph);
     graph
         .into_iter()
         .filter(|target| kind.is_none_or(|kind| target.kind == kind))
         .map(|target| TargetRecord {
+            incompatible: incompatible.remove(&target.label.id),
             id: target.label.id,
             package: target.label.package,
             name: target.label.name,
@@ -964,6 +993,7 @@ pub(crate) fn explicit_test_unit_plan_with_graph(
             "the test manifest for `{target}` is stale; run the whole target to refresh discovery"
         );
     }
+    test_plan::ensure_compatible(workspace, graph, [target])?;
     test_plan::explicit_unit_plan(graph, target, test_unit)
 }
 
@@ -1868,6 +1898,10 @@ fn render_targets_human(records: &[TargetRecord]) -> String {
                 tool.executables.join(", ")
             )
             .expect("writing to string cannot fail");
+        }
+        if let Some(incompatibility) = &target.incompatible {
+            writeln!(out, "    incompatible: {}", incompatibility.reason())
+                .expect("writing to string cannot fail");
         }
         for diagnostic in &target.diagnostics {
             writeln!(

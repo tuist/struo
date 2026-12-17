@@ -136,10 +136,12 @@ bundle = { select = { default = "Default.artifactbundle", release = "Release.art
     )
     .unwrap();
     for (tokens, expected) in [(vec![], "Default"), (vec!["release".into()], "Release")] {
-        let configuration = struo_frontend::BuildConfiguration {
+        let configuration = struo_frontend::BuildConfiguration::from_explicit(
+            std::env::consts::OS,
+            std::env::consts::ARCH,
             tokens,
-            ..Default::default()
-        };
+        )
+        .unwrap();
         let graph = struo_frontend::load_graph_workspace_with_configuration(
             workspace.path(),
             &configuration,
