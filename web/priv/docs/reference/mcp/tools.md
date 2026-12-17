@@ -812,7 +812,7 @@ Returns the target kind schema (the typed contract a target of that kind must ma
 
 Return the complete file bundle for one target kind starter example.
 
-Returns the same record as `struo query example <kind> <slug> --format json`: the selected example's slug, name, selection hint, and every file a caller can inspect or adapt. Text files use `contents`; binary files use `contents_base64`. Example descriptors are discovered through `struo_list_target_kinds` or `struo_query_schema`. For direct setup, prefer `struo_materialize_example`, which writes the bundle without sending large dependency payloads through model context.
+Returns the same record as `struo query example <kind> <slug> [--starlark] --format json`: the selected example's slug, name, selection hint, and every file a caller can inspect or adapt. Text files use `contents`; binary files use `contents_base64`. Example descriptors are discovered through `struo_list_target_kinds` or `struo_query_schema`. For direct setup, prefer `struo_materialize_example`, which writes the bundle without sending large dependency payloads through model context.
 
 **Input schema**
 
@@ -827,6 +827,11 @@ Returns the same record as `struo query example <kind> <slug> --format json`: th
     "slug": {
       "type": "string",
       "description": "Example slug from the target kind schema."
+    },
+    "starlark": {
+      "type": "boolean",
+      "default": false,
+      "description": "Return manifests as `struo.star` instead of `struo.toml`. Use it when the workspace declares its packages in `struo.star`."
     }
   },
   "required": [
@@ -853,7 +858,7 @@ Returns the same record as `struo query example <kind> <slug> --format json`: th
 
 Materialize a complete target kind starter directly inside the configured workspace.
 
-This collision-safe setup tool is available only when the server starts with `struo mcp --allow-run`. It copies the selected example without returning its file contents through model context. Existing files with identical contents are kept, making retries idempotent. If any path conflicts, Struo reports every conflict and writes nothing. A successful result includes created and unchanged paths, canonical targets, complete-workspace validation, and exact suggested tool calls for targets of the requested kind. The matching command-line operation is `struo edit materialize-example <kind> <slug> --destination <dir>`.
+This collision-safe setup tool is available only when the server starts with `struo mcp --allow-run`. It copies the selected example without returning its file contents through model context. Existing files with identical contents are kept, making retries idempotent. If any path conflicts, Struo reports every conflict and writes nothing. A successful result includes created and unchanged paths, canonical targets, complete-workspace validation, and exact suggested tool calls for targets of the requested kind. With `starlark`, each `struo.toml` in the starter is written as the `struo.star` that declares the same targets. The matching command-line operation is `struo edit materialize-example <kind> <slug> --destination <dir> [--starlark]`.
 
 **Input schema**
 
@@ -873,6 +878,11 @@ This collision-safe setup tool is available only when the server starts with `st
       "type": "string",
       "default": "",
       "description": "Workspace-relative destination directory. Use an empty string for the workspace root."
+    },
+    "starlark": {
+      "type": "boolean",
+      "default": false,
+      "description": "Write manifests as `struo.star` instead of `struo.toml`. Use it when the workspace declares its packages in `struo.star`."
     }
   },
   "required": [

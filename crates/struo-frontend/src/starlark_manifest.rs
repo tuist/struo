@@ -17,6 +17,9 @@ use crate::error::{Error, Result};
 use crate::{LoadingInputs, STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
 
 mod environment;
+mod render;
+
+pub use render::convert_example_manifests_to_starlark;
 
 use environment::{declarers, freeze, Record, Recorder, BUILT_INS, GLOBALS};
 

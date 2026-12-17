@@ -13,7 +13,7 @@ use starlark::values::none::NoneType;
 use starlark::values::Value;
 
 /// Target fields that `struo.toml` keeps outside `[target.attrs]`.
-const TARGET_FIELDS: [&str; 4] = ["srcs", "deps", "dependencies", "visibility"];
+pub(super) const TARGET_FIELDS: [&str; 4] = ["srcs", "deps", "dependencies", "visibility"];
 
 /// Root settings, as `function name -> (table, keyed by name)`. Each one
 /// writes the `struo.toml` table of the same shape.
@@ -188,7 +188,7 @@ pub(super) static BUILT_INS: LazyLock<Result<FrozenModule, String>> = LazyLock::
     freeze("struo//star/builtins.star", source)
 });
 
-fn is_reserved(name: &str) -> bool {
+pub(super) fn is_reserved(name: &str) -> bool {
     matches!(name, "select" | "glob" | "package_name" | "trigger")
         || ROOT_SETTINGS.iter().any(|(function, ..)| *function == name)
 }

@@ -87,8 +87,9 @@ pub async fn materialize_example(
     kind: &str,
     slug: &str,
     destination: &str,
+    starlark: bool,
 ) -> Result<()> {
-    let result = example::materialize_example_value(workspace, kind, slug, destination)?;
+    let result = example::materialize_example_value(workspace, kind, slug, destination, starlark)?;
     write_body(
         output,
         || example::render_materialize_example_human(&result),

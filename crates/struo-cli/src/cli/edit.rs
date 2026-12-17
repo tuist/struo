@@ -142,6 +142,9 @@ pub enum EditCmd {
         /// Workspace-relative directory that receives the example.
         #[usage(long, default = "", value_name = "DIR")]
         destination: String,
+        /// Write the starter's manifests as `struo.star` instead of `struo.toml`.
+        #[usage(long)]
+        starlark: bool,
     },
 }
 

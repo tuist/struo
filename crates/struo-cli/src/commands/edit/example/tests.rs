@@ -5,9 +5,14 @@ use tempfile::TempDir;
 fn materializes_a_starter_and_returns_targets_and_next_calls() {
     let temporary = TempDir::new().unwrap();
 
-    let result =
-        materialize_example_value(temporary.path(), "rust_library", "rust-library-minimal", "")
-            .unwrap();
+    let result = materialize_example_value(
+        temporary.path(),
+        "rust_library",
+        "rust-library-minimal",
+        "",
+        false,
+    )
+    .unwrap();
 
     assert!(result.materialized);
     assert!(!result.created_files.is_empty());
@@ -26,12 +31,23 @@ fn materializes_a_starter_and_returns_targets_and_next_calls() {
 #[test]
 fn an_identical_retry_is_idempotent() {
     let temporary = TempDir::new().unwrap();
-    materialize_example_value(temporary.path(), "rust_library", "rust-library-minimal", "")
-        .unwrap();
+    materialize_example_value(
+        temporary.path(),
+        "rust_library",
+        "rust-library-minimal",
+        "",
+        false,
+    )
+    .unwrap();
 
-    let retried =
-        materialize_example_value(temporary.path(), "rust_library", "rust-library-minimal", "")
-            .unwrap();
+    let retried = materialize_example_value(
+        temporary.path(),
+        "rust_library",
+        "rust-library-minimal",
+        "",
+        false,
+    )
+    .unwrap();
 
     assert!(retried.materialized);
     assert!(retried.created_files.is_empty());
@@ -48,9 +64,14 @@ fn a_conflict_rejects_every_write() {
     )
     .unwrap();
 
-    let result =
-        materialize_example_value(temporary.path(), "rust_library", "rust-library-minimal", "")
-            .unwrap();
+    let result = materialize_example_value(
+        temporary.path(),
+        "rust_library",
+        "rust-library-minimal",
+        "",
+        false,
+    )
+    .unwrap();
 
     assert!(!result.materialized);
     assert!(!result.conflicts.is_empty());
@@ -66,6 +87,7 @@ fn a_nested_starter_relocates_internal_target_references() {
         "go_binary",
         "go-comprehensive",
         "samples/go",
+        false,
     )
     .unwrap();
 
@@ -80,6 +102,43 @@ fn a_nested_starter_relocates_internal_target_references() {
 }
 
 #[test]
+fn a_starlark_starter_declares_the_same_relocated_graph_in_struo_star() {
+    let toml = TempDir::new().unwrap();
+    let star = TempDir::new().unwrap();
+
+    let expected = materialize_example_value(
+        toml.path(),
+        "go_binary",
+        "go-comprehensive",
+        "samples/go",
+        false,
+    )
+    .unwrap();
+    let result = materialize_example_value(
+        star.path(),
+        "go_binary",
+        "go-comprehensive",
+        "samples/go",
+        true,
+    )
+    .unwrap();
+
+    assert!(result.materialized);
+    assert_eq!(result.workspace_validation.as_ref().unwrap()["valid"], true);
+    let ids = |result: &MaterializeExampleResult| {
+        result
+            .targets
+            .iter()
+            .map(|target| target.id.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(ids(&result), ids(&expected));
+    assert!(!star.path().join("samples/go/struo.toml").exists());
+    let manifest = std::fs::read_to_string(star.path().join("samples/go/struo.star")).unwrap();
+    assert!(manifest.contains("\"samples/go/Greeting\""));
+}
+
+#[test]
 fn suggested_execution_calls_use_the_declared_entrypoint() {
     let temporary = TempDir::new().unwrap();
 
@@ -88,6 +147,7 @@ fn suggested_execution_calls_use_the_declared_entrypoint() {
         "rust_binary",
         "rust-binary-with-crate",
         "",
+        false,
     )
     .unwrap();
 
@@ -109,6 +169,7 @@ fn materializes_binary_files_without_corrupting_them() {
         "react_native_android_application",
         "react-native-application-minimal",
         "",
+        false,
     )
     .unwrap();
 

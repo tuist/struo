@@ -522,13 +522,33 @@ pub async fn schema(workspace: &Path, output: Output, kind: &str) -> Result<()> 
     write_body(output, || render_schema_human(&schema), &schema).await
 }
 
-pub async fn example(workspace: &Path, output: Output, kind: &str, slug: &str) -> Result<()> {
+pub async fn example(
+    workspace: &Path,
+    output: Output,
+    kind: &str,
+    slug: &str,
+    starlark: bool,
+) -> Result<()> {
+    let example = example_bundle(workspace, kind, slug, starlark)?;
+    write_body(output, || render_example_human(&example), &example).await
+}
+
+/// A starter's files, with its manifests as `struo.star` when `starlark`.
+pub(crate) fn example_bundle(
+    workspace: &Path,
+    kind: &str,
+    slug: &str,
+    starlark: bool,
+) -> Result<struo_frontend::TargetKindExampleBundle> {
     let schema = struo_frontend::target_kind_schemas_for_workspace(workspace)?
         .into_iter()
         .find(|schema| schema.kind == kind)
         .with_context(|| format!("no target kind schema matches `{kind}`"))?;
-    let example = struo_frontend::load_target_kind_example(&schema, slug)?;
-    write_body(output, || render_example_human(&example), &example).await
+    let mut example = struo_frontend::load_target_kind_example(&schema, slug)?;
+    if starlark {
+        struo_frontend::convert_example_manifests_to_starlark(&mut example.files)?;
+    }
+    Ok(example)
 }
 
 #[derive(Debug, Serialize)]

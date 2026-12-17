@@ -82,8 +82,11 @@ pub(super) fn example_manifest_packages<'a>(
     paths
         .filter_map(|path| {
             let path = Path::new(path);
-            (path.file_name()?.to_str()? == struo_frontend::TOML_BUILD_FILE_NAME)
-                .then(|| path.parent().unwrap_or_else(|| Path::new("")))
+            matches!(
+                path.file_name()?.to_str()?,
+                struo_frontend::TOML_BUILD_FILE_NAME | struo_frontend::STARLARK_BUILD_FILE_NAME
+            )
+            .then(|| path.parent().unwrap_or_else(|| Path::new("")))
         })
         .map(|path| normalize_relative_path(path.to_string_lossy().as_ref()))
         .map(|package| {

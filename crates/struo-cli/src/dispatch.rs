@@ -990,11 +990,13 @@ async fn run_query_command(
         Some(cli::QueryCmd::Schema { kind }) => commands::query::schema(workspace, output, &kind)
             .await
             .map(|()| ExitCode::SUCCESS),
-        Some(cli::QueryCmd::Example { kind, slug }) => {
-            commands::query::example(workspace, output, &kind, &slug)
-                .await
-                .map(|()| ExitCode::SUCCESS)
-        }
+        Some(cli::QueryCmd::Example {
+            kind,
+            slug,
+            starlark,
+        }) => commands::query::example(workspace, output, &kind, &slug, starlark)
+            .await
+            .map(|()| ExitCode::SUCCESS),
         Some(cli::QueryCmd::TargetKinds { query }) => {
             commands::query::target_kinds(workspace, output, query.as_deref())
                 .await
@@ -1232,9 +1234,17 @@ async fn run_edit_command(
             kind,
             slug,
             destination,
-        }) => commands::edit::materialize_example(workspace, output, &kind, &slug, &destination)
-            .await
-            .map(|()| ExitCode::SUCCESS),
+            starlark,
+        }) => commands::edit::materialize_example(
+            workspace,
+            output,
+            &kind,
+            &slug,
+            &destination,
+            starlark,
+        )
+        .await
+        .map(|()| ExitCode::SUCCESS),
         None => anyhow::bail!("edit subcommand required"),
     }
 }

@@ -63,6 +63,10 @@ const SERVER_INSTRUCTIONS: &str = concat!(
     "struo_materialize_example when it is advertised; it keeps large file bundles out of model ",
     "context and returns canonical targets, workspace validation, and suggested next calls. ",
     "Use struo_query_example only when you need to inspect or adapt the starter contents yourself. ",
+    "A package is declared in struo.toml or in struo.star, never both. When the workspace uses ",
+    "struo.star, pass starlark: true to both starter tools, and change struo.star files and the ",
+    ".star files they load by editing them directly, because struo_apply_edit writes only ",
+    "struo.toml; call struo_validate_workspace after each change. ",
     "When the request already points to a specific external rule or plugin, skip the target-kind ",
     "catalog: call struo_query_module_contract, fetch its authoritative source with ",
     "struo_fetch_external_source, write a project-local module, and call struo_validate_module. ",
@@ -437,6 +441,7 @@ impl Server {
             &args.kind,
             &args.slug,
             &args.destination,
+            args.starlark,
         )
     }
 
@@ -739,11 +744,11 @@ fn tool_query_schema(workspace: &Path, args: &Value) -> Result<Value> {
 fn tool_query_example(workspace: &Path, args: &Value) -> Result<Value> {
     let kind = required_string_arg(args, "kind")?;
     let slug = required_string_arg(args, "slug")?;
-    let schema = struo_frontend::target_kind_schemas_for_workspace(workspace)?
-        .into_iter()
-        .find(|schema| schema.kind == kind)
-        .with_context(|| format!("no target kind schema matches `{kind}`"))?;
-    let example = struo_frontend::load_target_kind_example(&schema, slug)?;
+    let starlark = match args.get("starlark") {
+        None | Some(Value::Null) => false,
+        Some(value) => value.as_bool().context("`starlark` must be a boolean")?,
+    };
+    let example = crate::commands::query::example_bundle(workspace, kind, slug, starlark)?;
     Ok(serde_json::to_value(example)?)
 }
 

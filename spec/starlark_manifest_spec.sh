@@ -75,6 +75,20 @@ Describe 'struo.star workspaces'
     The stderr should include 'change struo.star directly'
   End
 
+  It 'materializes a starter as struo.star through MCP'
+    materialize_through_mcp() {
+      request='{"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"struo_materialize_example","arguments":{"kind":"rust_library","slug":"rust-library-minimal","starlark":true}}}'
+      printf '%s\n' "$request" | "$STRUO_BIN" -C "$WORKSPACE" mcp --allow-run >/dev/null || return 1
+      [ ! -e "$WORKSPACE/crates/hello/struo.toml" ] || return 1
+      cat "$WORKSPACE/crates/hello/struo.star"
+      "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace
+    }
+    When call materialize_through_mcp
+    The status should be success
+    The stdout should include 'rust_library('
+    The stdout should include 'workspace valid'
+  End
+
   It 'rejects a package with both manifests'
     mkdir -p "$WORKSPACE/pkg"
     : > "$WORKSPACE/pkg/struo.toml"

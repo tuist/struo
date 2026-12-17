@@ -67,12 +67,14 @@ pub(crate) fn materialize_example_json(
     kind: &str,
     slug: &str,
     destination: &str,
+    starlark: bool,
 ) -> Result<Value> {
     Ok(serde_json::to_value(materialize_example_value(
         workspace,
         kind,
         slug,
         destination,
+        starlark,
     )?)?)
 }
 
@@ -81,6 +83,7 @@ pub(super) fn materialize_example_value(
     kind: &str,
     slug: &str,
     destination: &str,
+    starlark: bool,
 ) -> Result<MaterializeExampleResult> {
     let ExamplePreparation {
         destination_label,
@@ -88,7 +91,7 @@ pub(super) fn materialize_example_value(
         pending,
         conflicts,
         mut unchanged_files,
-    } = prepare_example(workspace, kind, slug, destination)?;
+    } = prepare_example(workspace, kind, slug, destination, starlark)?;
 
     if !conflicts.is_empty() {
         return Ok(MaterializeExampleResult {
@@ -169,6 +172,7 @@ fn prepare_example(
     kind: &str,
     slug: &str,
     destination: &str,
+    starlark: bool,
 ) -> Result<ExamplePreparation> {
     let schema = struo_frontend::target_kind_schemas_for_workspace(workspace)?
         .into_iter()
@@ -184,6 +188,9 @@ fn prepare_example(
     let destination_label = normalize_relative_path(destination);
     let mut files = bundle.files;
     relocate_manifest_references(&mut files, &destination_label)?;
+    if starlark {
+        struo_frontend::convert_example_manifests_to_starlark(&mut files)?;
+    }
 
     let mut pending = Vec::with_capacity(files.len());
     let mut conflicts = Vec::new();

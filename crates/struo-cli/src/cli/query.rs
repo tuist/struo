@@ -65,6 +65,9 @@ pub enum QueryCmd {
         kind: String,
         /// Example slug from `struo query schema`.
         slug: String,
+        /// Return the starter's manifests as `struo.star` instead of `struo.toml`.
+        #[usage(long)]
+        starlark: bool,
     },
 
     /// List target kinds with their one-line docs and example slugs.
