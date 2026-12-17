@@ -151,6 +151,8 @@ Rust command-line tool with Struo”:
    all writes when any destination conflicts, and returns canonical targets,
    workspace validation, and suggested next calls. Use `struo_query_example`
    only when the harness needs to inspect or adapt the starter files itself.
+   When the workspace declares packages in `struo.star`, pass
+   `starlark: true` to either tool so the starter matches.
 5. Call `struo_query_targets` to obtain canonical target identifiers from the
    loaded workspace.
 6. Call `struo_validate_workspace`. Repair every structured diagnostic and
@@ -166,7 +168,9 @@ Rust command-line tool with Struo”:
 Use `struo_validate_target` before creating a proposed target table from
 scratch. After `struo_apply_edit`, always use `struo_validate_workspace` because
 table validation cannot detect missing dependencies, incompatible providers,
-unmatched source patterns, or dependency cycles.
+unmatched source patterns, or dependency cycles. `struo_apply_edit` writes only
+`struo.toml`; for a package declared in `struo.star`, edit the Starlark file
+directly and then call `struo_validate_workspace`.
 
 ## Adopt existing test runners
 

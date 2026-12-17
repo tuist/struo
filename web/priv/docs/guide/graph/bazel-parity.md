@@ -93,8 +93,10 @@ These show up when a Bazel build moves to `struo.star`:
   include a header by its workspace path the way Bazel allows.
 - **`genrule`** has no built-in kind.
 - **`glob(exclude = ...)`** is rejected.
-- **Editing.** `struo edit` and the MCP edit tools write `struo.toml` only and
-  refuse a `struo.star` package.
+- **Editing.** `struo edit apply` and the MCP edit tools write `struo.toml`
+  only and refuse a `struo.star` package. Agents change Starlark files
+  directly and validate the workspace; starters are available as
+  `struo.star`.
 
 The Bazel-files route selects a `.bazelrc` configuration on the workspace
 seed instead of per invocation, and its parity with the steps above was

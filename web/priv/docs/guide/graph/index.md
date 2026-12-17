@@ -2,7 +2,7 @@
 
 Struo's typed build graph models a workspace as targets you can query, build,
 run, test, and lint with caching. Start from an existing native project or
-declare one target in `struo.toml`.
+declare targets yourself in `struo.toml` or in Starlark `struo.star` files.
 
 Each target has a kind that defines its attributes, dependencies, outputs, and
 capabilities. Start small, inspect what Struo sees, and add dependencies or
@@ -101,8 +101,9 @@ Continue with the guide for your build system:
 ## Start with one target
 
 Declare a target when the derived graph needs a project-specific boundary or
-when no native project exists. Targets live in package-level `struo.toml`
-files. This example declares an Apple library in `apps/ios/struo.toml`:
+when no native project exists. Targets live in a manifest in each package
+directory, written as TOML in `struo.toml` or as Starlark in `struo.star`.
+This example declares an Apple library in `apps/ios/struo.toml`:
 
 ```toml
 [[target]]
@@ -114,6 +115,22 @@ srcs = ["Sources/**/*.swift"]
 platform = "ios"
 minimum_os = "17.0"
 ```
+
+The same target in `apps/ios/struo.star` calls the kind as a function:
+
+```python
+apple_library(
+    name = "AppCore",
+    srcs = ["Sources/**/*.swift"],
+    platform = "ios",
+    minimum_os = "17.0",
+)
+```
+
+Both files declare the same target, and every command treats them alike. A
+package has one or the other. Starlark adds functions, `load()`, and custom
+target kinds; [Starlark Build Files](/guide/graph/starlark) walks through a
+workspace written only in Starlark. The rest of this guide shows TOML.
 
 The manifest location and target name form the target id `apps/ios/AppCore`.
 Query it before running any work:
@@ -148,7 +165,8 @@ struo build crates/hello/hello
 ```
 
 Use `struo query example <kind> <slug> --format json` to inspect a starter's
-files before writing them.
+files before writing them. Add `--starlark` to either command to get the
+starter's manifests as `struo.star`.
 
 ## Connect targets with dependencies
 
@@ -303,7 +321,10 @@ struo query target-kinds
 struo query schema my_target_kind
 ```
 
-See the [Modules reference](/reference/modules/) to author a target kind.
+See the [Modules reference](/reference/modules/) to author a target kind. In a
+workspace written in Starlark, a `struo.star` that loads a module registers
+it, so no `[modules]` entry is needed; see
+[Write your own target kind](/guide/graph/starlark#write-your-own-target-kind).
 
 ## Give agents read access first
 
@@ -325,7 +346,9 @@ struo mcp --allow-run
 With the opt-in, agents can call `struo_build_target`, `struo_run_target`, or
 `struo_start_target` with the same target id the command line accepts. The
 start call returns a runtime session id, which the agent follows or stops with
-`struo_runtime_status`, `struo_runtime_logs`, and `struo_stop_runtime`. See the
+`struo_runtime_status`, `struo_runtime_logs`, and `struo_stop_runtime`. For
+workspaces written in Starlark, see
+[Let agents author the graph](/guide/graph/starlark#let-agents-author-the-graph). See the
 [Model Context Protocol tools reference](/reference/mcp/tools) for every
 operation.
 
