@@ -505,7 +505,58 @@ copts = { concat = [
             "app/struo.star",
             "c_library(name = \"app\", srcs = [\"a.c\"], copts = select({\"default\": \"-O2\"}) + [\"-g\"])\n",
         );
-        assert!(error(temp.path(), "app").contains("only when every branch is a list"));
+        assert!(error(temp.path(), "app")
+            .contains("adds a list to select() only when every branch is one too"));
+    }
+
+    #[test]
+    fn select_sums_of_strings_fold_or_concat_as_in_bazel() {
+        let temp = tempfile::tempdir().unwrap();
+        write(
+            temp.path(),
+            "app/struo.star",
+            r#"
+genrule(
+    name = "one",
+    outs = ["one.txt"],
+    cmd = "echo " + select({"release": "fast", "default": "slow"}) + " > $@",
+)
+genrule(
+    name = "two",
+    outs = ["two.txt"],
+    cmd = select({"release": "a", "default": "b"}) + select({"linux": "c", "default": "d"}),
+)
+"#,
+        );
+        let expected: toml::Table = toml::from_str(
+            r#"
+[[target]]
+name = "one"
+kind = "genrule"
+[target.attrs]
+outs = ["one.txt"]
+cmd = { select = { release = "echo fast > $@", default = "echo slow > $@" } }
+
+[[target]]
+name = "two"
+kind = "genrule"
+[target.attrs]
+outs = ["two.txt"]
+cmd = { concat = [
+    { select = { release = "a", default = "b" } },
+    { select = { linux = "c", default = "d" } },
+] }
+"#,
+        )
+        .unwrap();
+        assert_eq!(manifest(temp.path(), "app"), expected);
+        write(
+            temp.path(),
+            "app/struo.star",
+            "genrule(name = \"x\", outs = [\"x\"], cmd = select({\"default\": [\"a\"]}) + \"b\")\n",
+        );
+        assert!(error(temp.path(), "app")
+            .contains("adds a string to select() only when every branch is one too"));
     }
 
     #[test]

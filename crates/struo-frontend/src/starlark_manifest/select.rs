@@ -34,31 +34,42 @@ impl Select {
         if self.parts.len() == 1 {
             return Ok(select);
         }
-        let flatten = |parts: &[Json]| {
-            parts
-                .iter()
-                .filter_map(Json::as_array)
-                .flatten()
-                .cloned()
-                .collect::<Vec<_>>()
-        };
-        let (before, after) = (
-            flatten(&self.parts[..index]),
-            flatten(&self.parts[index + 1..]),
-        );
+        let (before, after) = (&self.parts[..index], &self.parts[index + 1..]);
         let branches = select["select"]
             .as_object_mut()
             .context("select() holds a dict")?;
+        let strings = before.iter().chain(after).all(Json::is_string);
         for (token, branch) in branches.iter_mut() {
-            let Json::Array(items) = branch else {
-                bail!("`+` adds a list to select() only when every branch is a list, but branch `{token}` is not");
-            };
-            *items = before
-                .iter()
-                .chain(items.iter())
-                .chain(&after)
-                .cloned()
-                .collect();
+            match branch {
+                Json::String(text) if strings => {
+                    let joined = before
+                        .iter()
+                        .chain([&Json::String(std::mem::take(text))])
+                        .chain(after)
+                        .filter_map(Json::as_str)
+                        .collect::<String>();
+                    *text = joined;
+                }
+                Json::Array(items) if !strings => {
+                    let flatten = |parts: &[Json]| {
+                        parts
+                            .iter()
+                            .filter_map(Json::as_array)
+                            .flatten()
+                            .cloned()
+                            .collect::<Vec<_>>()
+                    };
+                    *items = flatten(before)
+                        .into_iter()
+                        .chain(std::mem::take(items))
+                        .chain(flatten(after))
+                        .collect();
+                }
+                _ => bail!(
+                    "`+` adds {} to select() only when every branch is one too, but branch `{token}` is not",
+                    if strings { "a string" } else { "a list" }
+                ),
+            }
         }
         Ok(select)
     }
@@ -102,11 +113,14 @@ mod value {
         }
     }
 
-    /// The parts `value` adds: a select's own, or one list. `None` for any
-    /// other value, so `+` reports the usual type error.
+    /// The parts `value` adds: a select's own, one list, or one string.
+    /// `None` for any other value, so `+` reports the usual type error.
     fn parts(value: Value<'_>) -> Option<starlark::Result<Vec<Json>>> {
         if let Some(select) = value.downcast_ref::<Select>() {
             return Some(Ok(select.parts.clone()));
+        }
+        if let Some(text) = value.unpack_str() {
+            return Some(Ok(vec![Json::String(text.to_owned())]));
         }
         ListRef::from_value(value)?;
         Some(

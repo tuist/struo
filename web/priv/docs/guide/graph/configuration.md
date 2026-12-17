@@ -90,7 +90,9 @@ sdk_frameworks = { select = { ios = ["UIKit"], macos = ["AppKit"] } }
 ```
 
 To add values that depend on different tokens, list the parts under `concat`.
-Each part is a list or a select of lists, and Struo joins the parts it picks:
+Each part is a list or a select of lists, and Struo joins the parts it picks.
+Strings work the same way: when every part is a string or a select of strings,
+Struo joins the picked strings into one:
 
 ```toml
 [target.attrs]

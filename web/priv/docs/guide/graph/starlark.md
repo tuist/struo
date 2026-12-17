@@ -99,7 +99,9 @@ struo build crates/greeting/greeting --config token=release
 
 As in Bazel, `+` adds a list or another `select()` to a select, as in
 `["-Wall"] + select({"release": ["-O2"], "default": []})`. Each select picks
-its branch on its own, and the results are joined in order.
+its branch on its own, and the results are joined in order. Strings add the
+same way, so a `genrule` command can be
+`"echo " + select({"release": "opt", "default": "fast"}) + " > $@"`.
 
 `select()` works for `deps`, `srcs`, and any attribute the schema marks as
 configurable, which includes `c_library` headers, include directories, and

@@ -628,11 +628,15 @@ def _is_select_value(value):
 def _is_concat_value(value):
     return type(value) == type({}) and len(value) == 1 and type(value.get("concat")) == type([])
 
+# A `select() + ...` sum: lists join into one list and strings into one
+# string, as in Bazel.
 def _concat_resolved(parts, label_id, attr_name):
+    if parts and all([type(part) == type("") for part in parts]):
+        return "".join(parts)
     joined = []
     for part in parts:
         if type(part) != type([]):
-            fail(label_id + ": attribute `" + attr_name + "` adds select() to a value that is not a list")
+            fail(label_id + ": attribute `" + attr_name + "` adds select() to values that are neither all lists nor all strings")
         joined.extend(part)
     return joined
 
