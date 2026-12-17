@@ -10,7 +10,6 @@ use starlark::starlark_module;
 use starlark::syntax::{AstModule, Dialect};
 use starlark::values::dict::DictRef;
 use starlark::values::list::ListRef;
-use starlark::values::list_or_tuple::UnpackListOrTuple;
 use starlark::values::none::NoneType;
 use starlark::values::{Value, ValueLike};
 
@@ -38,11 +37,14 @@ const HELPERS: &str = r"
 def select(branches):
     return _struo_select(branches)
 
-def glob(include, exclude = [], allow_empty = None):
-    return _struo_glob(list(include), list(exclude))
+def glob(include, exclude = [], exclude_directories = 1, allow_empty = True):
+    return _struo_glob(list(include), list(exclude), exclude_directories, allow_empty)
+
+def package(**fields):
+    _struo_package(fields)
 
 def package_name():
-    return _struo_package()
+    return _struo_package_name()
 
 def trigger(**fields):
     _struo_trigger(fields)
@@ -77,7 +79,7 @@ mod recorder_type {
     pub(in super::super) struct Recorder(pub(in super::super) std::cell::RefCell<super::Record>);
 }
 
-fn recorder<'a>(eval: &Evaluator<'_, 'a, '_>) -> anyhow::Result<&'a Recorder> {
+pub(super) fn recorder<'a>(eval: &Evaluator<'_, 'a, '_>) -> anyhow::Result<&'a Recorder> {
     eval.extra
         .and_then(|extra| extra.downcast_ref::<Recorder>())
         .context("struo.star globals are only available while loading a struo.star file")
@@ -166,41 +168,6 @@ fn manifest_globals(builder: &mut GlobalsBuilder) {
         Ok(NoneType)
     }
 
-    /// The files in the package that match `include` and no `exclude`
-    /// pattern, as patterns that each match one file.
-    fn _struo_glob<'v>(
-        include: UnpackListOrTuple<String>,
-        exclude: UnpackListOrTuple<String>,
-        eval: &mut Evaluator<'v, '_, '_>,
-    ) -> anyhow::Result<Vec<String>> {
-        let (include, exclude) = (include.items, exclude.items);
-        let recorder = recorder(eval)?;
-        let mut record = recorder.0.borrow_mut();
-        let mut matches = crate::analysis::expand_globs_with_excludes(
-            &record.root,
-            &record.package,
-            &include,
-            &exclude,
-        )?;
-        matches.sort();
-        matches.dedup();
-        let prefix = if record.package.is_empty() {
-            String::new()
-        } else {
-            format!("{}/", record.package)
-        };
-        let files = matches
-            .iter()
-            .map(|path| glob::Pattern::escape(path.strip_prefix(prefix.as_str()).unwrap_or(path)))
-            .collect();
-        record.globs.push(Glob {
-            include,
-            exclude,
-            matches,
-        });
-        Ok(files)
-    }
-
     fn _struo_select<'v>(branches: Value<'v>) -> anyhow::Result<Select> {
         if DictRef::from_value(branches).is_none() {
             bail!("select() takes a dict from configuration token to value");
@@ -208,8 +175,39 @@ fn manifest_globals(builder: &mut GlobalsBuilder) {
         Select::new(branches.to_json_value()?)
     }
 
-    fn _struo_package<'v>(eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<String> {
+    fn _struo_package_name<'v>(eval: &mut Evaluator<'v, '_, '_>) -> anyhow::Result<String> {
         Ok(recorder(eval)?.0.borrow().package.clone())
+    }
+
+    /// `package(default_visibility = [...])`: the `[package]` table.
+    fn _struo_package<'v>(
+        fields: Value<'v>,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<NoneType> {
+        let recorder = recorder(eval)?;
+        let mut record = recorder.0.borrow_mut();
+        if record.loading > 0 {
+            bail!("`package(...)` sets the defaults of the package whose struo.star calls it, so call it from that struo.star, not at the top level of a loaded file");
+        }
+        if record.manifest.contains_key("package") {
+            bail!("`package(...)` is called twice; pass every field in one call");
+        }
+        if record.manifest.contains_key("target") {
+            bail!("`package(...)` must come before the first target in struo.star; move it above every target");
+        }
+        let toml::Value::Table(mut fields) = to_toml(fields)? else {
+            bail!("`package(...)` takes keyword arguments");
+        };
+        if let Some(field) = fields.keys().find(|field| *field != "default_visibility") {
+            bail!("`package(...)` does not take `{field}`; it takes `default_visibility`");
+        }
+        if let Some(visibility) = fields.get_mut("default_visibility") {
+            normalize_visibility("package", visibility)?;
+        }
+        record
+            .manifest
+            .insert("package".to_owned(), toml::Value::Table(fields));
+        Ok(NoneType)
     }
 }
 
@@ -220,6 +218,9 @@ pub(super) static GLOBALS: LazyLock<Globals> = LazyLock::new(|| {
         LibraryExtension::Print,
     ])
     .with(manifest_globals)
+    .with(super::glob::globals)
+    .with(super::depset::globals)
+    .with(super::native::globals)
     .build()
 });
 
@@ -233,17 +234,17 @@ pub(super) static BUILT_INS: LazyLock<Result<FrozenModule, String>> = LazyLock::
             "\ndef {function}(**fields):\n    _struo_setting(\"{function}\", fields)\n"
         );
     }
-    source.push_str(&declarers(
-        crate::modules::built_in_target_kind_names()
-            .filter(|kind| !is_reserved(kind))
-            .map(|kind| (kind, kind)),
-    ));
+    let kinds = || crate::modules::built_in_target_kind_names().filter(|kind| !is_reserved(kind));
+    source.push_str(&declarers(kinds().map(|kind| (kind, kind))));
+    source.push_str(&super::native::source(kinds()));
     freeze("struo//star/builtins.star", source)
 });
 
 pub(super) fn is_reserved(name: &str) -> bool {
-    matches!(name, "select" | "glob" | "package_name" | "trigger")
-        || ROOT_SETTINGS.iter().any(|(function, ..)| *function == name)
+    matches!(
+        name,
+        "select" | "glob" | "package_name" | "package" | "trigger" | "native" | "depset"
+    ) || ROOT_SETTINGS.iter().any(|(function, ..)| *function == name)
 }
 
 /// Starlark functions that declare a target of each `(symbol, kind)`.
@@ -295,6 +296,10 @@ fn target_table(kind: &str, fields: toml::Value) -> anyhow::Result<toml::Table> 
                 }
             }
             field if TARGET_FIELDS.contains(&field) => {
+                let mut value = value;
+                if field == "visibility" {
+                    normalize_visibility(kind, &mut value)?;
+                }
                 target.insert(key, value);
             }
             _ => {
@@ -314,11 +319,33 @@ fn target_table(kind: &str, fields: toml::Value) -> anyhow::Result<toml::Table> 
     Ok(target)
 }
 
+/// Rewrites Bazel's `//visibility:public` and `//visibility:private` in a
+/// visibility list as Struo's `public` and `private`.
+fn normalize_visibility(function: &str, value: &mut toml::Value) -> anyhow::Result<()> {
+    let toml::Value::Array(entries) = value else {
+        bail!("`{function}(...)` takes a list of strings for its visibility");
+    };
+    for entry in entries {
+        let toml::Value::String(text) = entry else {
+            bail!("`{function}(...)` takes a list of strings for its visibility");
+        };
+        match text.as_str() {
+            "//visibility:public" => "public".clone_into(text),
+            "//visibility:private" => "private".clone_into(text),
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
 /// The TOML value of a Starlark value. A `None` dict entry means "unset"
 /// and is dropped, as Bazel treats `None` attribute values.
 fn to_toml(value: Value<'_>) -> anyhow::Result<toml::Value> {
     if let Some(select) = value.downcast_ref::<Select>() {
         return json_to_toml(select.to_manifest()?);
+    }
+    if value.get_type() == "depset" {
+        bail!("a depset is not a manifest value; pass `depset.to_list()` instead");
     }
     if let Some(list) = ListRef::from_value(value) {
         return Ok(toml::Value::Array(
@@ -385,6 +412,67 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(shadowed.is_empty(), "{shadowed:?}");
         BUILT_INS.as_ref().unwrap();
+    }
+
+    #[test]
+    fn package_sets_the_visibility_of_targets_that_do_not_set_their_own() {
+        use crate::starlark_manifest::tests::{error, manifest, write};
+        let temp = tempfile::tempdir().unwrap();
+        write(
+            temp.path(),
+            "pkg/struo.star",
+            "package(default_visibility = [\"//visibility:private\"])\nc_library(name = \"a\")\nc_library(name = \"b\", visibility = [\"//visibility:public\"])\n",
+        );
+        let document = manifest(temp.path(), "pkg");
+        assert_eq!(
+            document["package"]["default_visibility"],
+            toml::Value::Array(vec!["private".into()])
+        );
+        let source = toml::to_string(&document).unwrap();
+        let targets =
+            crate::manifest::load_toml_with("pkg/struo.star", &source, temp.path(), "pkg").unwrap();
+        let visibility = targets
+            .iter()
+            .map(|target| (target.name.as_str(), target.visibility.clone()))
+            .collect::<Vec<_>>();
+        assert_eq!(
+            visibility,
+            [
+                ("a", vec!["private".to_owned()]),
+                ("b", vec!["public".to_owned()])
+            ]
+        );
+        let invalid = "[package]\ndefault_visibility = [\"subtree:\"]\n";
+        assert!(
+            crate::manifest::load_toml_with("pkg/struo.toml", invalid, temp.path(), "pkg")
+                .unwrap_err()
+                .to_string()
+                .contains("default_visibility")
+        );
+        write(
+            temp.path(),
+            "tools/defs.star",
+            "package(default_visibility = [\"public\"])\n",
+        );
+        for (source, expected) in [
+            (
+                "c_library(name = \"a\")\npackage(default_visibility = [\"public\"])\n",
+                "before the first target",
+            ),
+            ("package()\npackage()\n", "called twice"),
+            (
+                "package(default_testonly = True)\n",
+                "does not take `default_testonly`",
+            ),
+            (
+                "load(\"../tools/defs.star\", \"x\")\n",
+                "not at the top level of a loaded file",
+            ),
+        ] {
+            write(temp.path(), "pkg/struo.star", source);
+            let message = error(temp.path(), "pkg");
+            assert!(message.contains(expected), "{source}: {message}");
+        }
     }
 
     #[test]

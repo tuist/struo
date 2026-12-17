@@ -366,6 +366,10 @@ pub struct AttrSchema {
 
 /// Dependency metadata exposed by a target kind schema.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+#[allow(
+    clippy::struct_excessive_bools,
+    reason = "each flag describes an independent dependency role option"
+)]
 pub struct DepSchema {
     /// Dependency attribute name.
     pub name: String,
@@ -394,6 +398,11 @@ pub struct DepSchema {
     /// on the command line selects them, and depending on it depends on them.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub forwards: bool,
+    /// Whether the target also depends on the dependencies of the targets in
+    /// this role, in every role its own kind declares. Graph loading adds
+    /// those edges one level deep, before the target's own.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub inherits: bool,
 }
 
 fn default_true() -> bool {

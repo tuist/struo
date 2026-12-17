@@ -63,8 +63,14 @@ fn render(
 ) -> std::result::Result<String, String> {
     let mut loads: BTreeMap<String, Vec<String>> = BTreeMap::new();
     let mut body = String::new();
+    if let Some(package) = document.get("package") {
+        let fields = package.as_table().ok_or("`package` must be a table")?;
+        body.push('\n');
+        body.push_str(&call("package", &keyword_arguments(fields)?));
+    }
     for (key, value) in document {
         match key.as_str() {
+            "package" => {}
             "target" => {
                 for target in value.as_array().into_iter().flatten() {
                     let target = target
@@ -427,6 +433,20 @@ mod tests {
             }
         }
         assert!(converted > 100, "converted only {converted} manifests");
+    }
+
+    #[test]
+    fn package_defaults_render_before_every_target() {
+        let mut files = vec![TargetKindExampleFile {
+            path: "lib/struo.toml".to_owned(),
+            contents: "[[target]]\nname = \"a\"\nkind = \"c_library\"\n\n[package]\ndefault_visibility = [\"private\"]\n".to_owned(),
+            contents_base64: None,
+        }];
+        convert_example_manifests_to_starlark(&mut files).unwrap();
+        assert_eq!(
+            files[0].contents,
+            "package(\n    default_visibility = [\"private\"],\n)\n\nc_library(\n    name = \"a\",\n)\n"
+        );
     }
 
     #[test]

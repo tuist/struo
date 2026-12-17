@@ -1,0 +1,10 @@
+[[target]]
+name = "answer"
+kind = "c_library"
+srcs = ["src/answer.c", "src/answer_internal.h"]
+visibility = ["public"]
+
+[target.attrs]
+hdrs = ["public/answer.h"]
+strip_include_prefix = "public"
+include_prefix = "answer"

@@ -1,0 +1,8 @@
+[[target]]
+name = "doubled"
+kind = "c_library"
+srcs = ["doubled.c"]
+deps = ["../native/answer/answer"]
+
+[target.attrs]
+hdrs = ["doubled.h"]

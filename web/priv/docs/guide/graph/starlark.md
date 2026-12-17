@@ -64,6 +64,10 @@ including headers. To leave files out, pass `exclude`, as in
 `glob(["src/**/*.rs"], exclude = ["src/**/*_test.rs"])`. Struo notices when a
 file starts or stops matching.
 
+C sources can include a dependency's public headers by workspace path, such
+as `#include "native/answer/answer.h"`, as in Bazel. `include_prefix` and
+`strip_include_prefix` on a `c_library` change the path dependents use.
+
 `visibility` limits which packages may depend on a target, for example
 `visibility = ["subtree:apps"]`. See
 [Connect targets with dependencies](/guide/graph/#connect-targets-with-dependencies).
@@ -191,12 +195,45 @@ rust_crate(
 struo test crates/greeting/greeting_test
 ```
 
+To run the `#[cfg(test)]` unit tests inside the library as well, the macro
+can add `rust_test(name = name + "_unit_test", crate = "./" + name)`, which
+compiles the library's sources, flags, and dependencies as a test without
+repeating them.
+
 A `load()` path starts from the workspace root, or from the loading file's
 directory when it begins with `./` or `../`. The targets a macro declares
 belong to the package that calls it. Files follow the standard Starlark
 dialect: `def` is allowed, while `if` and `for` work only inside functions.
 `package_name()` returns the package being declared, such as
 `crates/greeting`.
+
+### Keep Bazel macro idioms
+
+Macros written for Bazel can keep their `native.` calls. `native.glob`,
+`native.package_name()`, and `native.repository_name()`, which returns `"@"`,
+work as in Bazel, and `native.<kind>(...)` declares a target of any built-in
+kind or of a kind the file loads. `native.existing_rules()` returns the
+targets declared so far in the package, by name, and
+`native.existing_rule(name)` returns one of them or `None`. A macro can use it
+to declare a shared target only once:
+
+```python
+def c_lib_once(name, srcs):
+    if native.existing_rule(name) == None:
+        native.c_library(name = name, srcs = srcs)
+```
+
+`package(default_visibility = ["private"])` sets the visibility of every
+target in the package that does not set its own. Call it once, before the
+first target. `//visibility:public` and `//visibility:private` mean `public`
+and `private`.
+
+`depset(direct, transitive = [...], order = "default")` collects items across
+macros, and `.to_list()` returns each item once, in `default`, `postorder`,
+`preorder`, or `topological` order. Pass the list, not the depset, to a
+target. `glob()` also takes `exclude_directories = 0`, which returns matching
+directories as well as files, and `allow_empty = False`, which stops loading
+when a pattern matches nothing.
 
 ## Write your own target kind
 
@@ -301,6 +338,9 @@ way.
 - Attributes named `name`, `srcs`, `deps`, `dependencies`, or `visibility`
   mean the target fields of those names. A target kind attribute with one of
   those names goes in `attrs = {...}` instead.
+- `package()` takes only `default_visibility`. `native.existing_rules()`
+  shows a `select()` as `{"select": {...}}`, and a directory that
+  `glob(exclude_directories = 0)` returns cannot be a source.
 - A `struo.star` does not read Bazel files. To build an unchanged Bazel
   workspace, see [Bazel Workspaces](/guide/graph/bazel). To compare both
   approaches with Bazel feature by feature, see

@@ -32,3 +32,16 @@ generates to `c_library`, `genrule`, `filegroup`, and project target kinds
 with a `srcs` dependency role, and the built-in `genrule`, `filegroup`,
 `alias`, and `test_suite` kinds work as they do in Bazel, from both
 `struo.star` and `struo.toml`.
+
+`rust_test(crate = "./lib")` runs the unit tests inside a Rust library
+without repeating its sources and dependencies. `c_library` dependents can
+include public headers by workspace path, and `include_prefix`,
+`strip_include_prefix`, and `textual_hdrs` work as in Bazel. Project target
+kinds can declare a dependency role with `inherits = True` to take on the
+dependencies of the targets in that role.
+
+Macros ported from Bazel can keep their `native.` calls, including
+`native.existing_rules()` and `native.<kind>(...)`. `package(default_visibility
+= [...])`, `depset()`, and `glob(exclude_directories = 0, allow_empty =
+False)` work as in Bazel, and a `struo.toml` can set the same default with a
+`[package]` table.

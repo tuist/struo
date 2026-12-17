@@ -1538,6 +1538,7 @@ consumer = target_kind(
                     waits: true,
                     attribute: false,
                     forwards: false,
+                    inherits: false,
                 }],
                 providers: vec!["good".into()],
                 capabilities: Vec::new(),

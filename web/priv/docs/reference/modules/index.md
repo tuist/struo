@@ -1277,6 +1277,15 @@ value. Set `forwards = True` on a role whose targets this target stands for,
 as `alias` does with `actual` and `test_suite` with `tests`. Selecting the
 target on the command line selects those targets, and depending on it depends
 on them. Forwarding cycles fail graph loading.
+Set `inherits = True` on a role whose targets' dependencies this target also
+needs, as `rust_test` does with `crate`. When the graph loads, the target gains
+the dependencies of each target in that role, in every role its own kind
+declares, placed before its own entries and without duplicates. Roles the
+target's kind does not declare are skipped, as are the target itself and the
+targets in the inheriting role. Inheritance goes one level deep. The inherited
+edges are ordinary dependencies: graph queries list them, affected-test
+selection follows them, and visibility is checked from the inheriting target's
+package.
 
 ## Generated Sources
 

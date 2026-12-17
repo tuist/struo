@@ -16,8 +16,11 @@ use starlark::syntax::{AstModule, Dialect};
 use crate::error::{Error, Result};
 use crate::{LoadingInputs, STARLARK_BUILD_FILE_NAME, TOML_BUILD_FILE_NAME};
 
+mod depset;
 mod edit;
 mod environment;
+mod glob;
+mod native;
 mod render;
 mod select;
 
@@ -72,6 +75,7 @@ fn read_manifest_with(root: &Path, package: &str, reader: &mut Reader) -> Result
         root,
         reader,
         evaluated: BTreeMap::new(),
+        rule_kinds: BTreeMap::new(),
         stack: Vec::new(),
         recorder: Recorder(RefCell::new(Record {
             root: root.to_path_buf(),
@@ -180,6 +184,8 @@ struct Session<'a, 'r> {
     root: &'a Path,
     reader: &'a mut Reader<'r>,
     evaluated: BTreeMap<String, FrozenModule>,
+    /// The `symbol -> kind` pairs each loaded rule module exports.
+    rule_kinds: BTreeMap<String, BTreeMap<String, String>>,
     stack: Vec<String>,
     recorder: Recorder,
 }
@@ -211,19 +217,38 @@ impl Session<'_, '_> {
                 message,
             })?;
             self.evaluated.insert(file.to_owned(), module.clone());
+            self.rule_kinds.insert(file.to_owned(), kinds);
             return Ok(module);
         }
         self.stack.push(file.to_owned());
         let mut dependencies = Vec::new();
+        let mut loaded_kinds = Vec::new();
         for load in ast.loads() {
             let resolved = resolve_load(file, load.module_id)?;
-            dependencies.push((load.module_id.to_owned(), self.evaluate(&resolved, false)?));
+            let module = self.evaluate(&resolved, false)?;
+            for (_, symbol) in &load.symbols {
+                if let Some(kind) = self.rule_kinds.get(&resolved).and_then(|k| k.get(*symbol)) {
+                    let declarer = module.get(symbol).map_err(|error| Error::Eval {
+                        path: resolved.clone(),
+                        message: error.to_string(),
+                    })?;
+                    loaded_kinds.push((kind.clone(), declarer));
+                }
+            }
+            dependencies.push((load.module_id.to_owned(), module));
         }
         self.stack.pop();
         let built_ins = BUILT_INS.as_ref().map_err(|message| Error::Eval {
             path: file.to_owned(),
             message: message.clone(),
         })?;
+        let native = (!loaded_kinds.is_empty())
+            .then(|| native::extended(built_ins, &loaded_kinds))
+            .transpose()
+            .map_err(|message| Error::Eval {
+                path: file.to_owned(),
+                message,
+            })?;
         let modules = dependencies
             .iter()
             .map(|(literal, module)| (literal.as_str(), module))
@@ -235,6 +260,9 @@ impl Session<'_, '_> {
         }
         let module = Module::with_temp_heap(|module| {
             module.import_public_symbols(built_ins);
+            if let Some(native) = &native {
+                module.import_public_symbols(native);
+            }
             {
                 let mut eval = Evaluator::new(&module);
                 eval.set_loader(&loader);
@@ -400,17 +428,17 @@ fn package_path(package: &str, file: &str) -> String {
 mod tests {
     use super::*;
 
-    fn write(root: &Path, path: &str, contents: &str) {
+    pub(super) fn write(root: &Path, path: &str, contents: &str) {
         let path = root.join(path);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         std::fs::write(path, contents).unwrap();
     }
 
-    fn manifest(root: &Path, package: &str) -> toml::Table {
+    pub(super) fn manifest(root: &Path, package: &str) -> toml::Table {
         toml::from_str(&read_manifest_unrecorded(root, package).unwrap().unwrap()).unwrap()
     }
 
-    fn error(root: &Path, package: &str) -> String {
+    pub(super) fn error(root: &Path, package: &str) -> String {
         read_manifest_unrecorded(root, package)
             .unwrap_err()
             .to_string()

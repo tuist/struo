@@ -370,6 +370,13 @@ Each entry grants access to one class of consumer:
 - `subtree:tools` grants access to targets in `tools` and its child packages.
 - `tests/CoreTests` grants access to one exact target.
 
+A package can set the visibility of every target that does not set its own:
+
+```toml
+[package]
+default_visibility = ["private"]
+```
+
 Exact targets use the same workspace-relative and package-relative
 normalization as dependencies. Complete-workspace validation returns
 `invalid_visibility` for malformed entries and `dependency_not_visible` when a

@@ -29,7 +29,16 @@ struct ManifestData<Targets> {
     modules: Option<ModulesToml>,
     rules: Option<ModulesToml>,
     trigger: Option<toml::Value>,
+    package: PackageToml,
     target: Targets,
+}
+
+/// Defaults for every target in the package.
+#[derive(Debug, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct PackageToml {
+    /// The visibility of targets that do not set their own.
+    default_visibility: Vec<String>,
 }
 
 impl<Targets: Default + serde::de::DeserializeOwned> ManifestData<Targets> {
@@ -501,10 +510,27 @@ pub(crate) fn load_toml_with_configuration(
             kind: ManifestSchemaError::LocalCacheInPackage,
         });
     }
+    let default_visibility = manifest.package.default_visibility;
+    if let Some(entry) = default_visibility
+        .iter()
+        .find(|entry| !crate::workspace_validator::visibility_entry_is_valid(package, entry))
+    {
+        return Err(Error::Parse {
+            path: display_name.to_string(),
+            message: format!(
+                "`[package] default_visibility` has invalid entry `{entry}`; use `public`, `private`, an exact target such as `tools/Generator`, `package:apps`, or `subtree:apps`"
+            ),
+        });
+    }
     manifest
         .target
         .into_iter()
-        .map(|target| target.into_target(display_name, package, configuration))
+        .map(|mut target| {
+            if target.visibility.is_empty() {
+                target.visibility.clone_from(&default_visibility);
+            }
+            target.into_target(display_name, package, configuration)
+        })
         .collect()
 }
 

@@ -77,7 +77,12 @@ started, so it did not use the Bazel binary.
 | Adding selects | `[...] + select(...)`, `select(...) + select(...)` | The same expressions; each select picks its own branch. Checked in Struo, not compared with Bazel | Not compared |
 | Tests | `bazel test` | `struo test`. Same result | `struo test`. Same result |
 | Toolchain version | `rust.toolchain(versions = [...])` downloads that compiler | `mise.toml` pins the compiler; `toolchain()` instances exist only for toolchain families that target kinds define | Runs the compiler found on `PATH`; whether it honors the `MODULE.bazel` pin was not checked |
-| Visibility | `//visibility:public`, package groups | `public`, `private`, `package:`, `subtree:`, exact targets. Not compared | Not compared |
+| Visibility | `//visibility:public`, package groups | `public`, `private`, `package:`, `subtree:`, exact targets; `//visibility:public` and `//visibility:private` are accepted. Not compared | Not compared |
+| Testing a library's crate | `rust_test(crate = ":lib")` | `rust_test(crate = "./lib")` compiles the library's sources, flags and dependencies as a test. Checked in Struo, not compared with Bazel | Not compared |
+| C header paths | Includes by workspace path, `include_prefix`, `strip_include_prefix`, `textual_hdrs` | The same attributes on `c_library`. Checked in Struo, not compared with Bazel | Not compared |
+| Package defaults | `package(default_visibility = ...)` | The same call, before the first target; other `package()` arguments are not supported. Checked in Struo, not compared with Bazel | Not compared |
+| `native` in macros | `native.glob`, `native.existing_rules()`, `native.cc_library` | `native.glob`, `package_name`, `repository_name`, `existing_rules`, `existing_rule`, and `native.<kind>` for every kind. Checked in Struo, not compared with Bazel | Not compared |
+| `depset` and `glob` options | `depset(direct, transitive, order)`, `glob(exclude_directories, allow_empty)` | The same, with `.to_list()` before a depset reaches a target. Checked in Struo, not compared with Bazel | Not compared |
 | External dependencies | `bazel_dep`, module extensions, repository rules | The native ecosystem's lockfile, such as `Cargo.lock`. No Bazel module registry | `MODULE.bazel` with built-in rule sets. Fetching third-party modules was not compared |
 | Platforms and constraints | `platform()`, `--platforms`, `target_compatible_with` | `os` and `arch` tokens, `--config os=... arch=...`. Not compared | Not compared |
 | `genrule` | Built in | `genrule` with `$(location)`, `$(locations)`, `$(execpath)`, `$<`, `$@`, `$(SRCS)`, `$(OUTS)`, `$(RULEDIR)`, `$(@D)` and `$$`; `tools` built for the target configuration. Checked in Struo, not compared with Bazel | Supported, not compared here |
@@ -91,11 +96,14 @@ started, so it did not use the Bazel binary.
 
 These show up when a Bazel build moves to `struo.star`:
 
-- **`rust_test(crate = ...)`** is reserved. List the library's sources and
-  dependencies in the test instead, which compiles them twice.
-- **C headers.** Headers in `c_library` `srcs`, including generated ones,
-  are private to the library, but dependents cannot include a header by its
-  workspace path the way Bazel allows.
+- **`rust_test(crate = ...)`** does not support libraries with a build script
+  or Cargo-materialized sources, and the dependencies the test inherits from
+  the library must be visible to the test's package, which rules_rust does not
+  check.
+- **C header layering.** Headers in `c_library` `srcs` are private, so a
+  dependent cannot include them by file name, but any header stays reachable
+  by its full workspace path. Bazel's layering check rejects that; Struo has
+  no equivalent.
 - **Generated sources in Rust.** The Rust kinds read crate sources while the
   graph loads, so `srcs = ["./gen"]` on a Rust target fails validation with
   `unsupported_source_target`. Generate Rust code with a `rust_build_script`

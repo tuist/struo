@@ -36,6 +36,9 @@ and the action cache should distinguish different archiver builds.
 | `deterministic_archive` | bool | no | `false` | Allow a deterministic, object-only archiver to reuse results across recompilation |
 | `hdrs` | list&lt;string&gt; | no | `[]` | Public header files exposed to dependents |
 | `header_globs` | list&lt;string&gt; | no | `[]` | Public header glob patterns exposed to dependents |
+| `textual_hdrs` | list&lt;string&gt; | no | `[]` | Public headers that sources include textually, such as `.inc` fragments; treated like `hdrs` |
+| `include_prefix` | string | no | empty | Prefix added to the path dependents include public headers under. See [Header paths](#header-paths) |
+| `strip_include_prefix` | string | no | empty | Prefix removed from public header paths before `include_prefix` is added; package-relative, or workspace-relative when it starts with `/` |
 | `includes` | list&lt;string&gt; | no | `[]` | Public include directories propagated to dependents |
 | `quote_includes` | list&lt;string&gt; | no | `[]` | Public quote include directories propagated as regular include directories |
 | `system_includes` | list&lt;string&gt; | no | `[]` | Public system include directories propagated to dependents |
@@ -60,6 +63,40 @@ Headers that `srcs` names, directly or through a target, are private: this
 target's compile actions read them and search their directories, and
 dependents do not see them.
 
+## Header paths
+
+Every compile action searches the workspace root for quoted includes, so this
+target and its dependents can include a public header by its workspace path,
+as with Bazel: `#include "native/answer/answer.h"`. Angle-bracket includes do
+not search the workspace root. Without `include_prefix` and
+`strip_include_prefix`, the directory of each public header is also an include
+directory, so dependents can include `answer.h` by name.
+
+Set `strip_include_prefix` and `include_prefix` to expose the public headers
+under another path, with Bazel's semantics. Struo removes
+`strip_include_prefix` from each header's workspace path, adds
+`include_prefix`, and copies the header to that path in a generated include
+directory that dependents search instead of the headers' own directories:
+
+```toml
+[[target]]
+name = "answer"
+kind = "c_library"
+srcs = ["src/answer.c"]
+
+[target.attrs]
+hdrs = ["public/answer.h"]
+strip_include_prefix = "public"
+include_prefix = "answer"
+```
+
+Dependents then write `#include "answer/answer.h"`. A relative
+`strip_include_prefix` is relative to the package, and one starting with `/` to
+the workspace root. Without `strip_include_prefix`, the header keeps its full
+workspace path under `include_prefix`. Every public header must lie under
+`strip_include_prefix`, and neither attribute may contain `..`; analysis
+fails otherwise with a diagnostic that names the attribute and a repair.
+
 ## Providers
 
 The target emits `c_provider`, `native_linkable`, `apple_linkable`, and
@@ -74,8 +111,8 @@ The target emits `c_provider`, `native_linkable`, `apple_linkable`, and
 | `static_libraries` | list&lt;string&gt; | Direct static libraries exposed by this target |
 | `dynamic_libraries` | list&lt;string&gt; | Direct dynamic libraries exposed by this target |
 | `objects` | list&lt;string&gt; | Object files compiled from this target's sources |
-| `headers` | list&lt;string&gt; | Direct public headers |
-| `include_dirs` | list&lt;string&gt; | Direct public include directories |
+| `headers` | list&lt;string&gt; | Direct public headers, including their copies under `include_prefix` |
+| `include_dirs` | list&lt;string&gt; | Direct public include directories, including the generated include directory when `include_prefix` or `strip_include_prefix` is set |
 | `quote_include_dirs` | list&lt;string&gt; | Direct quote include directories passed as regular include dirs |
 | `system_include_dirs` | list&lt;string&gt; | Direct system include directories |
 | `framework_include_dirs` | list&lt;string&gt; | Direct framework search directories |

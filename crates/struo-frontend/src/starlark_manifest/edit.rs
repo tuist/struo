@@ -811,6 +811,37 @@ c_library(
     }
 
     #[test]
+    fn packages_with_package_defaults_keep_them_through_edits() {
+        let root = tempfile::tempdir().unwrap();
+        write(root.path(), "struo.star", "");
+        let source = r#"package(default_visibility = ["private"])
+
+c_library(name = "a", srcs = ["a.c"], visibility = ["public"])
+"#;
+        write(root.path(), "lib/struo.star", source);
+        let updated = edit(
+            root.path(),
+            "lib",
+            serde_json::json!([
+                {"op": "update", "target_name": "a", "set": {"srcs": ["a.c", "b.c"]}},
+                {"op": "create", "target": {"name": "more", "kind": "c_library", "srcs": ["more.c"]}}
+            ]),
+        );
+        assert_eq!(
+            updated,
+            r#"package(default_visibility = ["private"])
+
+c_library(name = "a", srcs = ["a.c", "b.c"], visibility = ["public"])
+
+c_library(
+    name = "more",
+    srcs = ["more.c"],
+)
+"#
+        );
+    }
+
+    #[test]
     fn targets_declared_by_macros_are_refused_with_a_repair() {
         let root = tempfile::tempdir().unwrap();
         write(root.path(), "struo.star", "");

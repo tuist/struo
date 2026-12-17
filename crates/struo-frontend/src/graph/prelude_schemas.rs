@@ -368,6 +368,7 @@ pub(super) fn dep_schema_from_value(
             .map_or(Ok(true), |_| field_bool(value, path, "waits"))?,
         attribute: optional_field_bool(value, path, "attribute")?,
         forwards: optional_field_bool(value, path, "forwards")?,
+        inherits: optional_field_bool(value, path, "inherits")?,
     };
     if schema
         .max_count

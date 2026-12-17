@@ -2313,7 +2313,110 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
 
 def _rust_library_impl(ctx):
     crate_type = _rust_attr(ctx, "crate_type", "rlib")
-    return _rust_compile(ctx, crate_type, "src/lib.rs", _rust_output_name(ctx, crate_type))
+    provider = _rust_compile(ctx, crate_type, "src/lib.rs", _rust_output_name(ctx, crate_type))
+    provider["test_crate"] = _rust_test_crate_record(ctx)
+    return provider
+
+# Library attributes a `rust_test` naming the library in `crate` compiles
+# with, resolved in the library's configuration.
+_RUST_TEST_CRATE_ATTRS = ["edition", "features", "crate_features", "rustc_flags", "env", "rustc_env", "crate_aliases", "aliases", "named_deps", "cargo_package", "cap_lints", "cargo_config_env"]
+_RUST_TEST_CRATE_LIST_ATTRS = ["features", "crate_features", "rustc_flags"]
+_RUST_TEST_CRATE_MAP_ATTRS = ["env", "rustc_env", "crate_aliases", "aliases", "named_deps", "cargo_config_env"]
+
+def _rust_test_crate_record(ctx):
+    if _rust_attr(ctx, "build_script", "") or _rust_dependency_role(ctx, "build_script_deps"):
+        return {"unsupported": "runs a build script"}
+    if _rust_attr(ctx, "_cargo_materialized_source_root", "") or _rust_source_dep_roots(ctx):
+        return {"unsupported": "compiles materialized Cargo package sources"}
+    attrs = {"crate_name": _rust_crate_name(ctx)}
+    for key in _RUST_TEST_CRATE_ATTRS:
+        value = _rust_attr(ctx, key, None)
+        if value != None:
+            attrs[key] = value
+    for key in ["env", "rustc_env"]:
+        manifest_dir = (attrs.get(key) or {}).get("CARGO_MANIFEST_DIR")
+        if manifest_dir:
+            env = dict(attrs[key])
+            env["CARGO_MANIFEST_DIR"] = _rust_manifest_dir(ctx, manifest_dir)
+            attrs[key] = env
+    crate_root = _rust_crate_root(ctx, "src/lib.rs")
+    return {
+        "attrs": attrs,
+        "crate_root": crate_root,
+        "sources": _rust_sources(ctx, crate_root),
+        "source_inputs": _rust_source_inputs(ctx),
+        "compile_data_inputs": _rust_compile_data_inputs(ctx),
+        "env_file_inputs": _rust_env_file_inputs(ctx),
+        "data_inputs": _rust_data_inputs(ctx),
+    }
+
+# A workspace path written so `_package_relative` in `ctx`'s package resolves
+# it back to the same workspace path.
+def _rust_path_from_package(ctx, path):
+    package = ctx["label"]["package"]
+    if not path or not package or _is_absolute_path(path):
+        return path
+    if path.startswith(package + "/"):
+        return path[len(package) + 1:]
+    return "../" * len(package.split("/")) + path
+
+# The context a `rust_test` with `crate` compiles in: the library's sources,
+# crate root, crate name, edition, flags and environment, plus the test's own
+# `srcs` and settings, following Bazel's rules_rust. The `crate` role inherits
+# the library's dependency edges at graph loading, so `deps` and the other
+# roles already hold the library's dependencies.
+def _rust_test_crate_ctx(ctx):
+    crates = _rust_dependency_role(ctx, "crate")
+    if not crates:
+        return ctx
+    label_id = ctx["label"]["id"]
+    library = crates[0]
+    library_id = library.get("label_id") or ""
+    record = library.get("test_crate")
+    if not record:
+        _diagnostic_fail(
+            "rust_test_crate_not_library",
+            "crate",
+            label_id + ": `crate` names `" + library_id + "`, which is not a `rust_library`, so its sources cannot be compiled as a test",
+            "Set `crate` to a `rust_library` target, or remove `crate` and list the crate's sources in `srcs` and its dependencies in `deps`",
+        )
+    if record.get("unsupported"):
+        _diagnostic_fail(
+            "rust_test_crate_unsupported",
+            "crate",
+            label_id + ": `crate` names `" + library_id + "`, which " + record["unsupported"] + "; `rust_test` cannot compile such a crate as a test yet",
+            "Remove `crate` and declare the crate's `srcs`, `crate_root`, `build_script` and `deps` on `" + label_id + "`",
+        )
+    own = ctx["attr"]
+    if own.get("crate_root") != None:
+        _diagnostic_fail(
+            "rust_test_crate_root_conflict",
+            "crate_root",
+            label_id + ": `crate_root` cannot be set together with `crate`; the test compiles the crate root of `" + library_id + "`",
+            "Remove `crate_root` from `" + label_id + "`. Declare extra test modules from the crate root of `" + library_id + "`, for example `#[cfg(test)] mod extra_tests;`, and list their files in `srcs`",
+        )
+    attrs = dict(own)
+    for key, value in (record.get("attrs") or {}).items():
+        if key in _RUST_TEST_CRATE_LIST_ATTRS:
+            attrs[key] = value + _rust_attr(ctx, key, [])
+        elif key in _RUST_TEST_CRATE_MAP_ATTRS:
+            merged = dict(value)
+            if key in ["env", "rustc_env"] and merged.get("CARGO_MANIFEST_DIR"):
+                merged["CARGO_MANIFEST_DIR"] = _rust_path_from_package(ctx, merged["CARGO_MANIFEST_DIR"])
+            merged.update(_rust_attr(ctx, key, {}))
+            attrs[key] = merged
+        elif own.get(key) == None:
+            attrs[key] = value
+    attrs["crate_root"] = _rust_path_from_package(ctx, record["crate_root"])
+    own_sources = _filter_by_extensions(_rust_package_glob(ctx, ctx["srcs"]), [".rs"])
+    attrs["_resolved_sources"] = _unique(record["sources"] + own_sources)
+    attrs["_resolved_source_inputs"] = _unique(record["source_inputs"] + _rust_source_inputs(ctx))
+    attrs["_resolved_compile_data_inputs"] = _unique(record["compile_data_inputs"] + _rust_compile_data_inputs(ctx))
+    attrs["_resolved_env_file_inputs"] = _unique(record["env_file_inputs"] + _rust_env_file_inputs(ctx))
+    attrs["_resolved_data_inputs"] = _unique(record["data_inputs"] + _rust_data_inputs(ctx))
+    merged = dict(ctx)
+    merged["attr"] = attrs
+    return merged
 
 def _rust_mobile_output_prefix(provider, variant):
     return "rust-mobile/" + (provider.get("label_id") or "dependency") + "/" + variant + "/"
@@ -3197,7 +3300,7 @@ def _rust_doctest_impl(ctx):
 def _rust_test_impl(ctx):
     if _rust_attr(ctx, "doctest", False):
         return _rust_doctest_impl(ctx)
-    _rust_reject_unsupported_attrs(ctx, ["crate"])
+    ctx = _rust_test_crate_ctx(ctx)
     # Cargo places a test binary at `target/<profile>/deps/<name>` with its
     # sibling package binaries at `target/<profile>/<name>`. Integration tests
     # commonly walk up from `env::current_exe()` to find the binary they
@@ -5848,7 +5951,7 @@ rust_test = target_kind(
         attr("test_env", "map<string, string>", default = "{}", docs = "Environment variables passed to the test runner.", configurable = False),
         attr("test_cwd", "string", docs = "Package-relative working directory for the test process. Targets derived from Cargo metadata set it to the package root, matching where Cargo runs a test binary; leave it unset to run from the workspace root.", configurable = False),
         attr("env_inherit", "list<string>", default = "[]", docs = "Host environment variable names inherited by the test runner before `test_env` overrides.", configurable = False),
-        attr("crate", "target", docs = "Reserved Bazel-compatible reference to an already-built crate under test.", configurable = False),
+        attr("crate", "target", docs = "A `rust_library` whose crate this test compiles with `--test`: its sources, crate root, crate name, edition, features, rustc flags, environment and dependencies, plus this target's own `srcs`, `deps` and flags, like Bazel's rules_rust `crate`. Unit tests in the library's sources run. Cannot be combined with `crate_root`.", configurable = False),
         attr("use_libtest_harness", "bool", default = "true", docs = "Use rustc --test, or compile the crate's own main with cfg(test). A custom harness must support libtest-compatible listing, filtering and result output.", configurable = False),
         attr("doctest", "bool", default = "false", docs = "Run the documentation examples of the library in `crate_root` with `rustdoc --test`, linked against the library and the other `deps`, instead of compiling a test binary. Doctests run on the host target as one unit, without selecting individual examples. Generated Cargo targets add one for each library Cargo would doctest.", configurable = False),
         attr("report_time", "bool", default = "true", docs = "Whether to record per-test durations. The runner asks libtest for `-Z unstable-options --report-time` and sets `RUSTC_BOOTSTRAP=1` for the test process when the environment does not already set it, which test processes and anything they spawn inherit. Binaries that reject the flags run without them and report no durations. Set it to `false` for tests whose behavior depends on `RUSTC_BOOTSTRAP`.", configurable = False),
@@ -5859,6 +5962,7 @@ rust_test = target_kind(
     deps = [
         dep("deps", _RUST_DEP_PROVIDERS, "Rust crate dependencies consumed through --extern and C providers linked into the test executable."),
         dep("bin_deps", ["rust_binary"], "Executables the test spawns. Each one is exposed to the compiler and to the test process as `CARGO_BIN_EXE_<binary name>` holding its absolute path, matching what Cargo gives an integration test."),
+        dep("crate", ["rust_crate"], "The `rust_library` named in `crate`, whose crate this test compiles as a test harness. The test also depends on the library's dependencies, in every role this kind declares.", max_count = 1, attribute = True, inherits = True),
     ] + _RUST_CARGO_DEP_ROLES,
     providers = ["rust_test", "struo_test_info"],
     capabilities = [
@@ -5872,6 +5976,11 @@ rust_test = target_kind(
             "rust-test-minimal",
             name = "Minimal Rust test",
             use_when = "Use this when a Rust crate should run unit or integration tests through Struo's generic test capability.",
+        ),
+        example(
+            "rust-test-crate-minimal",
+            name = "Unit tests of a Rust library through `crate`",
+            use_when = "Use this when the `#[cfg(test)]` unit tests inside a rust_library should run without repeating its sources and dependencies on the test.",
         ),
     ],
     impl = _rust_test_impl,

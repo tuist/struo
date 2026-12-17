@@ -5,7 +5,9 @@
 //! kind declares a same-named dependency role with `attribute = True` names a
 //! target and becomes a dependency in that role. A target whose kind
 //! declares a role with `forwards = True` stands for the targets in it, so
-//! dependents and the command line reach those targets instead.
+//! dependents and the command line reach those targets instead. A target whose
+//! kind declares a role with `inherits = True` also depends on the
+//! dependencies of the targets in it.
 
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::path::Path;
@@ -58,7 +60,85 @@ pub(crate) fn link_target_references(
             link_attribute_roles(target, schema);
         }
     }
+    inherit_dependencies(targets, &schemas);
     forward_dependencies(targets, &schemas)
+}
+
+/// The edges of `target` in `role`, where the `deps` role is `target.deps`.
+fn role_edges<'a>(target: &'a Target, role: &str) -> Option<&'a Vec<String>> {
+    if role == "deps" {
+        Some(&target.deps)
+    } else {
+        target.dependency_edges.get(role)
+    }
+}
+
+/// Give each target whose kind declares an `inherits` role the dependencies
+/// of the targets in that role, one level deep, in the roles its own kind
+/// declares. Inherited edges come before the target's own.
+fn inherit_dependencies(targets: &mut [Target], schemas: &HashMap<&str, &TargetKindSchema>) {
+    let plans = targets
+        .iter()
+        .enumerate()
+        .filter_map(|(index, target)| {
+            let schema = schemas.get(target.kind.as_str())?;
+            let named = schema
+                .deps
+                .iter()
+                .filter(|role| role.inherits)
+                .filter_map(|role| role_edges(target, &role.name))
+                .flatten()
+                .cloned()
+                .collect::<Vec<_>>();
+            (!named.is_empty()).then_some((index, named))
+        })
+        .collect::<Vec<_>>();
+    if plans.is_empty() {
+        return;
+    }
+    let index_by_id = targets
+        .iter()
+        .enumerate()
+        .map(|(index, target)| (target.id(), index))
+        .collect::<HashMap<_, _>>();
+    for (index, named) in plans {
+        let dependent = &targets[index];
+        let id = dependent.id();
+        let Some(schema) = schemas.get(dependent.kind.as_str()) else {
+            continue;
+        };
+        let mut inherited: Vec<(String, Vec<String>)> = Vec::new();
+        for role in &schema.deps {
+            let mut edges = Vec::new();
+            for source in named.iter().filter_map(|named| index_by_id.get(named)) {
+                for edge in role_edges(&targets[*source], &role.name)
+                    .into_iter()
+                    .flatten()
+                {
+                    if *edge != id && !named.contains(edge) && !edges.contains(edge) {
+                        edges.push(edge.clone());
+                    }
+                }
+            }
+            if !edges.is_empty() {
+                inherited.push((role.name.clone(), edges));
+            }
+        }
+        let dependent = &mut targets[index];
+        for (role, mut edges) in inherited {
+            let own = if role == "deps" {
+                &mut dependent.deps
+            } else {
+                dependent.dependency_edges.entry(role).or_default()
+            };
+            for edge in std::mem::take(own) {
+                if !edges.contains(&edge) {
+                    edges.push(edge);
+                }
+            }
+            *own = edges;
+        }
+    }
 }
 
 /// The target a file-or-target `entry` of `target` refers to: one that exists
@@ -465,6 +545,108 @@ cmd = "echo > $@"
             vec!["app/gen"]
         );
         assert!(codes(tmp.path()).is_empty(), "{:?}", codes(tmp.path()));
+    }
+
+    fn role(name: &str, inherits: bool) -> crate::DepSchema {
+        crate::DepSchema {
+            name: name.into(),
+            expected_providers: Vec::new(),
+            docs: String::new(),
+            min_count: 0,
+            max_count: None,
+            waits: true,
+            attribute: false,
+            forwards: false,
+            inherits,
+        }
+    }
+
+    fn kind(name: &str, deps: Vec<crate::DepSchema>) -> TargetKindSchema {
+        TargetKindSchema {
+            kind: name.into(),
+            docs: String::new(),
+            attrs: Vec::new(),
+            has_resolver: false,
+            resolver_metadata_only: false,
+            has_impl: false,
+            accepts_ready_dependencies: false,
+            deps,
+            providers: Vec::new(),
+            capabilities: Vec::new(),
+            tools: Vec::new(),
+            source_references: Vec::new(),
+            examples: Vec::new(),
+        }
+    }
+
+    fn target(name: &str, kind: &str, deps: &[&str], edges: &[(&str, &[&str])]) -> Target {
+        Target {
+            package: "pkg".into(),
+            kind: kind.into(),
+            name: name.into(),
+            deps: deps.iter().map(|dep| (*dep).to_string()).collect(),
+            dependency_edges: edges
+                .iter()
+                .map(|(role, ids)| {
+                    (
+                        (*role).to_string(),
+                        ids.iter().map(|id| (*id).to_string()).collect(),
+                    )
+                })
+                .collect(),
+            srcs: Vec::new(),
+            visibility: Vec::new(),
+            attrs: std::collections::BTreeMap::new(),
+            typed_attrs: std::collections::BTreeMap::new(),
+            resolver_input_exclude: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn inheriting_roles_add_the_named_targets_dependencies_first() {
+        let schemas = [
+            kind(
+                "lib",
+                vec![
+                    role("deps", false),
+                    role("macros", false),
+                    role("tools", false),
+                ],
+            ),
+            kind(
+                "test",
+                vec![
+                    role("deps", false),
+                    role("macros", false),
+                    role("crate", true),
+                ],
+            ),
+        ];
+        let schemas = schemas
+            .iter()
+            .map(|schema| (schema.kind.as_str(), schema))
+            .collect::<HashMap<_, _>>();
+        let mut targets = vec![
+            target(
+                "lib",
+                "lib",
+                &["pkg/a", "pkg/b", "pkg/t"],
+                &[("macros", &["pkg/m"]), ("tools", &["pkg/tool"])],
+            ),
+            target(
+                "t",
+                "test",
+                &["pkg/b", "pkg/c", "pkg/lib"],
+                &[("crate", &["pkg/lib"])],
+            ),
+        ];
+        inherit_dependencies(&mut targets, &schemas);
+        let test = &targets[1];
+        assert_eq!(test.deps, vec!["pkg/a", "pkg/b", "pkg/c", "pkg/lib"]);
+        assert_eq!(test.dependency_edges["macros"], vec!["pkg/m"]);
+        assert_eq!(test.dependency_edges["crate"], vec!["pkg/lib"]);
+        assert!(!test.dependency_edges.contains_key("tools"));
+        assert_eq!(targets[0].deps, vec!["pkg/a", "pkg/b", "pkg/t"]);
     }
 
     #[test]

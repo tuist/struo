@@ -28,6 +28,44 @@ apply to the examples. Doctests run on the host target as one unit: a doctest
 target does not select individual examples and does not support
 `coverage_per_test`.
 
+## Testing a library's crate
+
+Set `crate` to a `rust_library` to run the unit tests inside it, the
+`#[cfg(test)]` modules next to its code, without repeating its sources and
+dependencies, as Bazel's rules_rust `crate` attribute does:
+
+```toml
+[[target]]
+name = "greeting_test"
+kind = "rust_test"
+
+[target.attrs]
+crate = "./greeting"
+```
+
+The test compiles the library's crate root, crate name, edition and sources
+with `--test`. The library's `features`, `crate_features` and `rustc_flags`
+come first and the test's own follow them; the library's `env`, `rustc_env`,
+crate aliases and `cargo_config_env` apply under the test's own entries. When
+the graph loads, the test also depends on the library's own dependencies in
+every role `rust_test` declares, such as `deps`, `proc_macro_deps` and
+`link_deps`, placed before the test's own. The library's `compile_data`,
+`data` and `rustc_env_files` join the test's inputs. The
+test's own `srcs` add files to the crate, which the library's crate root
+declares as modules, for example `#[cfg(test)] mod extra_tests;`. Setting
+`crate_name` or `edition` on the test overrides the library's value.
+
+`crate` and the dependencies it brings in are ordinary dependencies: graph
+queries list them, and a change to the library or to one of its dependencies
+selects the test in `struo query affected-tests`. Visibility is checked from
+the test's package, so a library dependency visible only to the library's
+package must also be visible to a test in another package.
+Validation rejects a `crate` that names a target other than a Rust library,
+and rejects `crate_root` set together with `crate`. A library that runs a
+build script, or a Cargo package whose sources Struo materializes, cannot be
+used as `crate` yet; declare that test's sources and dependencies on it
+instead. `doctest = true` does not accept `crate`.
+
 ## Test results
 
 Each case reports its status. A failed case carries the output the test
@@ -108,7 +146,7 @@ isolated coverage.
 | `test_env` | map&lt;string, string&gt; | no | `{}` | Environment variables passed to the test runner |
 | `test_cwd` | string | no | workspace root | Package-relative working directory for the test process |
 | `env_inherit` | list&lt;string&gt; | no | `[]` | Host environment variable names inherited by the test runner before `test_env` overrides |
-| `crate` | target | no | empty | Reserved Bazel-compatible reference to an already-built crate under test |
+| `crate` | target | no | empty | A `rust_library` whose crate this test compiles with `--test`. See [Testing a library's crate](#testing-a-librarys-crate) |
 | `use_libtest_harness` | bool | no | `true` | Use the Rust libtest harness, or compile a libtest-compatible custom `main` with `cfg(test)` when `false` |
 | `doctest` | bool | no | `false` | Run the documentation examples of the library at `crate_root` with `rustdoc --test` instead of compiling a test binary |
 | `report_time` | bool | no | `true` | Whether to record per-test durations through the test harness timing report. See [Test results](#test-results) |
@@ -130,6 +168,7 @@ Use the dependency roles with the same names under `[target.dependencies]`.
 | `proc_macro_deps` | `rust_proc_macro` | Procedural macros compiled for the execution host and passed to `rustc` through `--extern` |
 | `link_deps` | `c_provider` | Native libraries and linker options consumed by the test executable |
 | `bin_deps` | `rust_binary` | Executables the test spawns, exposed to the compiler and the test process as `CARGO_BIN_EXE_<binary name>` |
+| `crate` | `rust_crate` | At most one `rust_library`, written as the `crate` attribute, whose crate this test compiles as a test harness; the test also depends on the library's dependencies |
 | `build_script_deps` | `rust_build_script` | At most one target that compiles and runs this target's `build_script` without waiting for its normal dependencies; this target compiles with the script's output |
 
 ## Providers
