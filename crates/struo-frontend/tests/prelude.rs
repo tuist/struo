@@ -1619,6 +1619,8 @@ fn dockerfile_image_declares_an_isolated_buildx_action() {
 def host_which_optional(name):
     return "/tools/docker" if name == "docker" else None
 
+_DOCKER_SYSTEM_PLUGIN_DIRS = []
+
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     if argv[1:3] == ["buildx", "version"]:
         return "github.com/docker/buildx v1.2.3\n"
@@ -1717,6 +1719,8 @@ fn dockerfile_image_infers_hidden_and_nested_context_inputs() {
 def host_which_optional(name):
     return "/tools/docker" if name == "docker" else None
 
+_DOCKER_SYSTEM_PLUGIN_DIRS = []
+
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     if argv[1:3] == ["buildx", "version"]:
         return "github.com/docker/buildx v1.2.3\n"
@@ -1786,6 +1790,8 @@ fn dockerfile_image_normalizes_root_context_and_excludes_runtime_state() {
         r#"{}
 def host_which_optional(name):
     return "/tools/docker" if name == "docker" else None
+
+_DOCKER_SYSTEM_PLUGIN_DIRS = []
 
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     if argv[1:3] == ["buildx", "version"]:
@@ -1904,6 +1910,8 @@ fn dockerfile_image_keeps_inputs_when_ignore_rules_can_reinclude_them() {
 def host_which_optional(name):
     return "/tools/docker" if name == "docker" else None
 
+_DOCKER_SYSTEM_PLUGIN_DIRS = []
+
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     if argv[1:3] == ["buildx", "version"]:
         return "github.com/docker/buildx v1.2.3\n"
@@ -1968,6 +1976,8 @@ fn dockerfile_specific_ignore_controls_an_inferred_nested_context() {
 def host_which_optional(name):
     return "/tools/docker" if name == "docker" else None
 
+_DOCKER_SYSTEM_PLUGIN_DIRS = []
+
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     if argv[1:3] == ["buildx", "version"]:
         return "github.com/docker/buildx v1.2.3\n"
@@ -2025,6 +2035,8 @@ fn dockerfile_image_exports_directly_with_a_container_builder() {
         r#"{}
 def host_which_optional(name):
     return "/tools/docker" if name == "docker" else None
+
+_DOCKER_SYSTEM_PLUGIN_DIRS = []
 
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     if argv[1:3] == ["buildx", "version"]:
@@ -2089,6 +2101,8 @@ fn dockerfile_remote_builder_declares_portable_layer_cache() {
         r#"{}
 def host_which_optional(name):
     return "/tools/docker"
+_DOCKER_SYSTEM_PLUGIN_DIRS = []
+
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     if argv[1:3] == ["buildx", "version"]:
         return "buildx v1\n"
@@ -2185,6 +2199,8 @@ fn dockerfile_cache_policy_rejects_skipped_publication_and_shared_engine_state()
             r#"{}
 def host_which_optional(name):
     return "/tools/docker"
+_DOCKER_SYSTEM_PLUGIN_DIRS = []
+
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
     if argv[1:3] == ["buildx", "version"]:
         return "buildx v1"

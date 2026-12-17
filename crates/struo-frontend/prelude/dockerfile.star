@@ -324,11 +324,37 @@ def _dockerfile_auto_builder(docker, network):
     host_command(create, check = False)
     return name
 
+_DOCKER_SYSTEM_PLUGIN_DIRS = [
+    "/usr/local/lib/docker/cli-plugins",
+    "/usr/local/libexec/docker/cli-plugins",
+    "/usr/lib/docker/cli-plugins",
+    "/usr/libexec/docker/cli-plugins",
+    "/Applications/Docker.app/Contents/Resources/cli-plugins",
+]
+
+def _dockerfile_buildx_version(docker):
+    # The version is remembered only when exactly one Buildx plugin is
+    # installed in Docker's known plugin directories, so the remembered answer
+    # follows the file Docker runs. Anything else asks Docker every time.
+    argv = [docker, "buildx", "version"]
+    home = host_env("HOME")
+    config = host_env("DOCKER_CONFIG") or (home + "/.docker" if home else "")
+    directories = list(_DOCKER_SYSTEM_PLUGIN_DIRS)
+    if config:
+        settings = config + "/config.json"
+        if host_file_exists(settings) and "cliPluginsExtraDirs" in host_file_read(settings):
+            return host_command(argv).strip()
+        directories.insert(0, config + "/cli-plugins")
+    plugins = [directory + "/docker-buildx" for directory in directories if host_file_exists(directory + "/docker-buildx")]
+    if len(plugins) != 1:
+        return host_command(argv).strip()
+    return host_cached_command(argv, inputs = plugins, identity = plugins[0]).strip()
+
 def _dockerfile_toolchain(ctx, auto_builder = False):
     docker = _resolve_host_executable("docker")
     if not docker:
         _dockerfile_fail("required_tool_not_found", None, ctx["label"]["id"] + ": Docker executable was not found", "Install Docker with Buildx and make sure the docker executable is on PATH")
-    client = host_command([docker, "buildx", "version"]).strip()
+    client = _dockerfile_buildx_version(docker)
     builder = _dockerfile_attr(ctx, "builder", "") or host_env("BUILDX_BUILDER") or ""
     inspect_args = [docker, "buildx", "inspect"]
     if builder:

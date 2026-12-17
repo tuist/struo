@@ -1413,3 +1413,64 @@ result = repr(_dockerfile_image_impl(ctx))
     analyse().unwrap();
     assert_eq!(calls(), "manifest\nmanifest\nconfig\n");
 }
+
+#[cfg(unix)]
+#[test]
+fn buildx_version_is_reused_until_its_plugin_changes() {
+    let workspace = TempDir::new().unwrap();
+    let root = workspace.path();
+    let docker = root.join("docker");
+    write_executable(
+        &docker,
+        r#"#!/bin/sh
+cd "$(dirname "$0")"
+echo "$1 $2" >> calls
+printf 'buildx %s\n' "$(cat config/cli-plugins/docker-buildx)"
+"#,
+    );
+    let plugins = root.join("config/cli-plugins");
+    std::fs::create_dir_all(&plugins).unwrap();
+    std::fs::write(plugins.join("docker-buildx"), "v1").unwrap();
+    let source = format!(
+        r#"{}
+_DOCKER_SYSTEM_PLUGIN_DIRS = []
+def host_env(name):
+    return {config:?} if name == "DOCKER_CONFIG" else ""
+result = repr(_dockerfile_buildx_version({docker:?}))
+"#,
+        dockerfile_prelude_source(),
+        config = root.join("config").to_str().unwrap(),
+        docker = docker.to_str().unwrap(),
+    );
+    let version = || {
+        let store = AnalysisStore::new(root.to_path_buf(), String::new(), String::new());
+        with_active_store(store, || eval_prelude_source_to_repr(source.clone()))
+            .1
+            .unwrap()
+    };
+    let calls = || {
+        std::fs::read_to_string(root.join("calls"))
+            .unwrap_or_default()
+            .lines()
+            .count()
+    };
+
+    assert_eq!(version(), "\"buildx v1\"");
+    assert_eq!(version(), "\"buildx v1\"");
+    assert_eq!(calls(), 1);
+
+    std::fs::write(plugins.join("docker-buildx"), "v2").unwrap();
+    assert_eq!(version(), "\"buildx v2\"");
+    assert_eq!(calls(), 2);
+
+    // Docker may run a plugin from a directory its settings add, which the
+    // remembered answer would not follow.
+    std::fs::write(
+        root.join("config/config.json"),
+        r#"{"cliPluginsExtraDirs": ["/opt"]}"#,
+    )
+    .unwrap();
+    version();
+    version();
+    assert_eq!(calls(), 4);
+}
