@@ -787,7 +787,7 @@ fn apply_edit_to_package(
     operations: &[struo_frontend::EditOperation],
 ) -> Result<Value> {
     let package_dir = crate::commands::edit::resolve_package_dir(workspace, package)?;
-    let manifest_path = package_dir.join(struo_frontend::TOML_BUILD_FILE_NAME);
+    let manifest_path = struo_frontend::editable_manifest_path(&package_dir)?;
     let existing = match std::fs::read_to_string(&manifest_path) {
         Ok(src) => src,
         Err(err) if err.kind() == std::io::ErrorKind::NotFound => String::new(),

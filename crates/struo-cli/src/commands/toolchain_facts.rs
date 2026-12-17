@@ -187,7 +187,7 @@ pub(crate) fn status_value(workspace: &Path, instance: Option<&str>) -> Result<V
 
 /// `struo edit toolchain`: add, change or remove one `[toolchains.<name>]`.
 pub(crate) fn edit_value(workspace: &Path, edit: &ToolchainEdit) -> Result<Value> {
-    let path = workspace.join(struo_frontend::TOML_BUILD_FILE_NAME);
+    let path = struo_frontend::editable_manifest_path(workspace)?;
     let existing = match std::fs::read_to_string(&path) {
         Ok(source) => source,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),

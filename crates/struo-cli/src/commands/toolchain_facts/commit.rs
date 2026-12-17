@@ -452,12 +452,7 @@ fn remove_unlisted(dir: &Path, stem: &str, listed: &[&str]) -> std::io::Result<(
 }
 
 fn current_instance(workspace: &Path, name: &str) -> anyhow::Result<Option<ToolchainInstance>> {
-    let source = match std::fs::read_to_string(workspace.join(struo_frontend::TOML_BUILD_FILE_NAME))
-    {
-        Ok(source) => source,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => String::new(),
-        Err(error) => return Err(error.into()),
-    };
+    let source = struo_frontend::read_root_manifest(workspace)?.unwrap_or_default();
     Ok(
         struo_frontend::load_toolchains_toml_str(struo_frontend::TOML_BUILD_FILE_NAME, &source)?
             .into_iter()

@@ -64,7 +64,7 @@ pub async fn connect(workspace: &Path, xdg: &Xdg, output: Output, args: ConnectA
     let provisioner = provision::resolve(workspace, xdg, &args.provider)?;
     let provider_name = provisioner.provider_name().to_string();
     let server = provisioner.server_url().to_string();
-    let manifest_path = workspace.join(struo_frontend::TOML_BUILD_FILE_NAME);
+    let manifest_path = struo_frontend::editable_manifest_path(workspace)?;
     let existing = read_manifest(&manifest_path)?;
 
     if args.dry_run {

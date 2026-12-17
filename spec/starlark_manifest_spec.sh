@@ -62,6 +62,19 @@ Describe 'struo.star workspaces'
     The stdout should not include 'crates/greeting/greeting_test (rust_test)'
   End
 
+  It 'refuses an edit that would add struo.toml beside struo.star'
+    mkdir -p "$WORKSPACE/pkg"
+    printf 'c_library(name = "lib", srcs = ["lib.c"])\n' > "$WORKSPACE/pkg/struo.star"
+    edit_starlark_package() {
+      printf '{"package":"pkg","operations":[{"op":"delete","target_name":"lib"}]}' |
+        "$STRUO_BIN" -C "$WORKSPACE" edit apply && return 1
+      [ ! -e "$WORKSPACE/pkg/struo.toml" ]
+    }
+    When call edit_starlark_package
+    The status should be success
+    The stderr should include 'change struo.star directly'
+  End
+
   It 'rejects a package with both manifests'
     mkdir -p "$WORKSPACE/pkg"
     : > "$WORKSPACE/pkg/struo.toml"
