@@ -146,6 +146,8 @@ pub(crate) fn lower(
                 dependencies: BTreeMap::new(),
                 srcs: Vec::new(),
                 visibility: Vec::new(),
+                unmet_compatibility: Vec::new(),
+                diagnostics: Vec::new(),
                 attrs: BTreeMap::new(),
             };
             let target = crate::resolution::resolved_target(owner, spec)?;

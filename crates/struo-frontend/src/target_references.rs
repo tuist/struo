@@ -348,6 +348,48 @@ fn resolve_forwarding(
 /// The targets selecting `id` on the command line stands for: `id` itself, or
 /// what it forwards to when its kind declares a forwarding role. Only the
 /// manifests of the packages involved are read.
+/// The targets `ids` stand for in a loaded graph: each id itself, or for a
+/// target whose kind forwards, such as a `test_suite` a resolver emitted, the
+/// targets it forwards to, recursively.
+#[must_use]
+pub fn forwarded_in_graph(
+    graph: &[crate::GraphTarget],
+    schemas: &[TargetKindSchema],
+    ids: &[String],
+) -> Vec<String> {
+    let schemas = schemas
+        .iter()
+        .map(|schema| (schema.kind.as_str(), schema))
+        .collect::<HashMap<_, _>>();
+    let by_id = graph
+        .iter()
+        .map(|target| (target.label.id.as_str(), target))
+        .collect::<HashMap<_, _>>();
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut pending = ids.iter().rev().cloned().collect::<Vec<_>>();
+    while let Some(id) = pending.pop() {
+        if !seen.insert(id.clone()) {
+            continue;
+        }
+        let forwarded = by_id.get(id.as_str()).and_then(|target| {
+            let role = forwarding_role(&schemas, &target.kind)?;
+            Some(
+                target
+                    .dependency_edges
+                    .get(role)
+                    .cloned()
+                    .unwrap_or_default(),
+            )
+        });
+        match forwarded {
+            Some(targets) => pending.extend(targets.into_iter().rev()),
+            None => out.push(id),
+        }
+    }
+    out
+}
+
 pub fn forwarded_selection(root: &Path, id: &str) -> Result<Vec<String>> {
     let configuration = crate::load_workspace_configuration(root)?;
     let mut schemas = None;

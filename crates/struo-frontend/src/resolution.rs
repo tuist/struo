@@ -147,6 +147,15 @@ pub(crate) struct ResolvedTargetSpec {
     pub(crate) srcs: Vec<String>,
     #[serde(default)]
     pub(crate) visibility: Vec<String>,
+    /// Constraints the configuration leaves unmet, when the resolver already
+    /// knows the target is incompatible with it.
+    #[serde(default)]
+    pub(crate) unmet_compatibility: Vec<String>,
+    /// Problems the resolver found with this target, such as a dependency it
+    /// may not see. Building, running, or testing the target fails with the
+    /// first; the rest of the graph is unaffected.
+    #[serde(default)]
+    pub(crate) diagnostics: Vec<crate::Diagnostic>,
     #[serde(default)]
     pub(crate) attrs: BTreeMap<String, AttrValue>,
 }
@@ -337,6 +346,9 @@ where
                 .map(|spec| spec.name.clone())
                 .chain(promised.iter().map(|target| target.name.clone()))
                 .collect::<BTreeSet<_>>();
+            for (id, found) in spec_diagnostics(&target, &specs) {
+                diagnostics.entry(id).or_default().extend(found);
+            }
             let mut emitted = resolve_emitted_targets(&target, specs, &mut ids)?;
             if let Some(plan) = bare_build {
                 bare_builds.insert(
@@ -474,6 +486,30 @@ fn merge_owner_inputs(
         }
     }
     Ok(())
+}
+
+/// The diagnostics resolver output attaches to its targets, by target id.
+fn spec_diagnostics(
+    owner: &Target,
+    specs: &[ResolvedTargetSpec],
+) -> BTreeMap<String, Vec<crate::Diagnostic>> {
+    specs
+        .iter()
+        .filter(|spec| !spec.diagnostics.is_empty())
+        .map(|spec| {
+            let id = crate::target_ref::target_id(&owner.package, &spec.name);
+            let found = spec
+                .diagnostics
+                .iter()
+                .cloned()
+                .map(|mut diagnostic| {
+                    diagnostic.target = Some(id.clone());
+                    diagnostic
+                })
+                .collect();
+            (id, found)
+        })
+        .collect()
 }
 
 fn resolve_emitted_targets(
@@ -732,6 +768,7 @@ pub(crate) fn deferred_output(
             "deferred graph exceeds target limit",
         ));
     }
+    let mut found = spec_diagnostics(&owner, &set.targets);
     let mut targets = set
         .targets
         .into_iter()
@@ -745,6 +782,7 @@ pub(crate) fn deferred_output(
         }
         let mut graph_target = graph_target_from_schema(&target, schemas);
         graph_target.deferred = deferred.remove(&target.id());
+        graph_target.diagnostics.extend(found.remove(&target.id()).unwrap_or_default());
         if graph_target.deferred.is_none() && schemas.iter().any(|schema| schema.kind == target.kind && schema.expands_graph()) {
             return Err(resolution_error(&owner.id(), "deferred callbacks must emit concrete targets or further deferred declarations, not load-time resolvers"));
         }
@@ -786,7 +824,7 @@ pub(crate) fn resolved_target(owner: &Target, spec: ResolvedTargetSpec) -> Resul
         dependency_edges,
         srcs: spec.srcs,
         visibility: spec.visibility,
-        unmet_compatibility: Vec::new(),
+        unmet_compatibility: spec.unmet_compatibility,
         attrs: BTreeMap::new(),
         typed_attrs: spec.attrs,
         // A resolver's own output is never itself resolved further, so it has

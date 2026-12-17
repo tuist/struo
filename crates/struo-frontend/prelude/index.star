@@ -176,7 +176,7 @@ PRELUDE_DEPENDENCIES = {
     "gradle_verification.star": ["gradle.star"],
     "bazel.star": ["test_coverage.star", "bazel_coverage.star", "bazel_modules.star", "bazel_module_eval.star", "bazel_extensions.star", "bazel_dependencies.star", "bazel_analysis_graph.star", "bazel_graph.star", "bazel_engine_graph.star"],
     "bazel_engine_repos.star": ["bazel_patch.star", "bazel_dependencies.star"],
-    "bazel_engine_graph.star": ["bazel_engine.star", "bazel_engine_repos.star", "bazel_graph.star", "bazel_builtins.star", "bazel_query.star", "bazel_workspace_eval.star", "bazel_patch.star", "bazel_rc.star", "bazel_module_eval.star"],
+    "bazel_engine_graph.star": ["bazel_engine.star", "bazel_engine_repos.star", "bazel_graph.star", "bazel_builtins.star", "bazel_query.star", "bazel_workspace_eval.star", "bazel_patch.star", "bazel_rc.star", "bazel_module_eval.star", "general.star"],
     "bazel_engine_api.star": ["bazel_engine_rules.star"],
     "bazel_engine.star": ["bazel_engine_api.star", "bazel_builtins.star", "bazel_query.star", "bazel_workspace_eval.star", "bazel_patch.star", "bazel_rc.star"],
     "bazel_workspace_eval.star": ["bazel_builtins.star"],

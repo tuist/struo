@@ -132,6 +132,14 @@ impl BuildSession {
         graph
     }
 
+    /// Every target of the session's graph, as loaded so far.
+    pub(in crate::commands::graph) fn graph_target_list(&self) -> Vec<GraphTarget> {
+        self.graph_targets()
+            .into_values()
+            .map(|target| target.as_ref().clone())
+            .collect()
+    }
+
     pub(super) fn graph_targets(&self) -> HashMap<String, Arc<GraphTarget>> {
         let mut targets = self.targets.clone();
         targets.extend(

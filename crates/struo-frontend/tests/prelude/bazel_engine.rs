@@ -1556,3 +1556,129 @@ string_flag = rule(
     let opt = command(r#"{"//a:mode": "opt"}"#);
     assert!(opt.contains("echo opt"), "{opt}");
 }
+
+#[test]
+fn targets_that_depend_on_incompatible_targets_are_incompatible_too() {
+    let files = json!({
+        "@@//app:BUILD.bazel": r#"
+genrule(
+    name = "win_only",
+    target_compatible_with = ["@platforms//os:windows"],
+    outs = ["win.txt"],
+    cmd = "echo win > $@",
+)
+genrule(
+    name = "uses",
+    srcs = [":win_only"],
+    outs = ["uses.txt"],
+    cmd = "cat $< > $@",
+)
+alias(name = "latest", actual = ":uses")
+platform(name = "windows", constraint_values = ["@platforms//os:windows"])
+genrule(
+    name = "plain",
+    outs = ["plain.txt"],
+    cmd = "echo plain > $@",
+)
+"#,
+    });
+    let packages = json!({"@@//app": {"files": ["BUILD.bazel"]}});
+    let repos = json!({
+        "": {"mapping": {"": "", "bazel_tools": "bazel_tools", "platforms": "platforms"}},
+        "bazel_tools": {"mapping": {"": "bazel_tools", "bazel_tools": "bazel_tools"}},
+        "platforms": {"mapping": {"": "platforms", "platforms": "platforms"}},
+    });
+    let config = json!({
+        "cpu": "k8",
+        "target_cpu": "x86_64",
+        "compilation_mode": "fastbuild",
+        "constraints": ["@@platforms//os:linux", "@@platforms//cpu:x86_64"],
+    });
+    let summaries = |config: &serde_json::Value| {
+        let out = evaluate_with_builtins(&files, &packages, &repos, config, Some(&["@@//app"]));
+        out["targets"]
+            .as_array()
+            .unwrap_or_else(|| panic!("expected targets: {out}"))
+            .clone()
+    };
+    let find = |targets: &[serde_json::Value], label: &str| {
+        targets
+            .iter()
+            .find(|t| t["label"] == label)
+            .cloned()
+            .unwrap_or_else(|| panic!("{label} analyzed: {targets:?}"))
+    };
+    let host = summaries(&config);
+    let win_only = find(&host, "@@//app:win_only");
+    assert_eq!(win_only["incompatible"], true);
+    assert_eq!(win_only["unmet"], json!(["@@platforms//os:windows"]));
+    let uses = find(&host, "@@//app:uses");
+    assert_eq!(uses["incompatible"], true);
+    assert_eq!(uses["incompatible_through"], "@@//app:win_only");
+    assert_eq!(find(&host, "@@//app:latest")["incompatible"], true);
+    assert_eq!(find(&host, "@@//app:plain")["incompatible"], false);
+
+    let mut windows = config.clone();
+    windows["platforms"] = json!(["@@//app:windows"]);
+    let targeted = summaries(&windows);
+    for label in ["@@//app:win_only", "@@//app:uses", "@@//app:latest"] {
+        assert_eq!(find(&targeted, label)["incompatible"], false, "{label}");
+    }
+}
+
+#[test]
+fn hidden_dependencies_mark_only_their_consumer() {
+    let files = json!({
+        "@@//lib:BUILD.bazel": r#"
+package_group(name = "friends", packages = ["//app/..."])
+genrule(
+    name = "private",
+    outs = ["private.txt"],
+    cmd = "echo private > $@",
+    visibility = [":friends"],
+)
+"#,
+        "@@//app/sub:BUILD.bazel": r#"
+genrule(name = "friend", srcs = ["//lib:private"], outs = ["friend.txt"], cmd = "cat $< > $@")
+"#,
+        "@@//other:BUILD.bazel": r#"
+genrule(name = "stranger", srcs = ["//lib:private"], outs = ["stranger.txt"], cmd = "cat $< > $@")
+"#,
+    });
+    let packages = json!({
+        "@@//lib": {"files": ["BUILD.bazel"]},
+        "@@//app/sub": {"files": ["BUILD.bazel"]},
+        "@@//other": {"files": ["BUILD.bazel"]},
+    });
+    let repos = json!({
+        "": {"mapping": {"": "", "bazel_tools": "bazel_tools", "platforms": "platforms"}},
+        "bazel_tools": {"mapping": {"": "bazel_tools", "bazel_tools": "bazel_tools"}},
+        "platforms": {"mapping": {"": "platforms", "platforms": "platforms"}},
+    });
+    let config = json!({
+        "cpu": "k8",
+        "target_cpu": "x86_64",
+        "compilation_mode": "fastbuild",
+        "constraints": ["@@platforms//os:linux", "@@platforms//cpu:x86_64"],
+    });
+    let out = evaluate_with_builtins(
+        &files,
+        &packages,
+        &repos,
+        &config,
+        Some(&["@@//lib", "@@//app/sub", "@@//other"]),
+    );
+    let targets = out["targets"]
+        .as_array()
+        .unwrap_or_else(|| panic!("expected targets: {out}"));
+    let hidden = |label: &str| {
+        targets
+            .iter()
+            .find(|t| t["label"] == label)
+            .unwrap_or_else(|| panic!("{label} analyzed: {targets:?}"))["visibility_error"]
+            .clone()
+    };
+    assert_eq!(hidden("@@//other:stranger"), "@@//lib:private");
+    assert!(hidden("@@//app/sub:friend").is_null());
+    assert!(hidden("@@//lib:private").is_null());
+}

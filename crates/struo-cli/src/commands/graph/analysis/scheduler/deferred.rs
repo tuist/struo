@@ -892,9 +892,15 @@ impl DeferredState {
             .into_iter()
             .find(|diagnostic| {
                 diagnostic.target.as_ref().is_none_or(|id| {
-                    self.reachable.contains(id)
-                        || newly_reachable.contains(id)
-                        || additions.contains_key(id)
+                    if self.reachable.contains(id) || newly_reachable.contains(id) {
+                        return true;
+                    }
+                    // A target's own diagnostics fail it when it is built, so
+                    // an added target this build does not reach only fails
+                    // the expansion through checks across targets.
+                    additions
+                        .get(id)
+                        .is_some_and(|target| !target.diagnostics.contains(diagnostic))
                 })
             })
         {

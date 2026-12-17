@@ -786,18 +786,27 @@ async fn dispatch_test(
             .transpose()?
             .is_some_and(|targets| targets.len() == 1)
     {
-        let target = resolve_required_target(workspace, args.target)?;
+        let target = resolve_required_target(workspace, args.target.clone())?;
         let cache = crate::cache_provider::resolve(workspace, xdg)?;
-        return Box::pin(commands::graph::test(
+        let result = Box::pin(commands::graph::test(
             workspace,
             &cache,
             args.output,
             &target,
             args.sandbox,
-            args.resource_limits,
-            args.resolved,
+            args.resource_limits.clone(),
+            args.resolved.clone(),
         ))
         .await;
+        // A suite a resolver emitted is only known once the graph loads; its
+        // tests run through a test plan like any set of targets.
+        if !result.as_ref().is_err_and(|error| {
+            error
+                .downcast_ref::<commands::graph::ForwardsTo>()
+                .is_some()
+        }) {
+            return result;
+        }
     }
     let (graph, loading, observations) = args
         .resolved
@@ -845,7 +854,12 @@ async fn dispatch_test(
                     workspace, &graph, &target, &test_unit,
                 )?
             } else {
-                let mut targets = struo_frontend::forwarded_selection(workspace, &target)?;
+                let targets = struo_frontend::forwarded_selection(workspace, &target)?;
+                let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)?;
+                let mut targets = struo_frontend::forwarded_in_graph(&graph, &schemas, &targets);
+                if targets.is_empty() {
+                    anyhow::bail!("`{target}` names no tests; add targets to its `tests`");
+                }
                 if targets.len() > 1 {
                     targets = commands::query::without_incompatible(&graph, targets);
                 }

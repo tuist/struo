@@ -798,7 +798,12 @@ def licenses(license_types):
 
 def package_group(name, packages = [], includes = []):
     context = _package_context()
-    record_intent({"kind": "rule", "package": _package_key(context), "label": _canonical(context["repo"], context["package"], name), "rule_key": "native%package_group", "rule_kind": "package_group", "attrs": {"name": name}, "outputs": []})
+    group_attrs = {
+        "name": name,
+        "packages": list(packages),
+        "includes": [_resolve_label(label, context["repo"], context["package"]) for label in includes],
+    }
+    record_intent({"kind": "rule", "package": _package_key(context), "label": _canonical(context["repo"], context["package"], name), "rule_key": "native%package_group", "rule_kind": "package_group", "attrs": group_attrs, "outputs": []})
 
 def environment_group(**kwargs):
     _package_context()
@@ -1475,8 +1480,37 @@ def _condition_matches(state, condition, config):
         return {value.label: True} if value.label in _platform_constraints(state, config) else None
     _fail(condition + " is not a valid select() condition")
 
+# The constraint values of the target platform: the first `--platforms`
+# entry's `constraint_values` and those of its parents, as in Bazel, or the
+# host's when no platform is selected or its package is not loaded.
 def _platform_constraints(state, config):
-    return state["constraints"]
+    platforms = config.get("platforms") or []
+    if not platforms:
+        return state["constraints"]
+    label = _resolve_label(platforms[0], "", "")
+    cached = state.setdefault("platform_constraints", {}).get(label)
+    if cached != None:
+        return cached
+    values = {}
+    pending = [label]
+    seen = {}
+    for _ in range(len(state["records"]) + 1):
+        if not pending:
+            break
+        current = pending.pop()
+        if current in seen:
+            continue
+        seen[current] = True
+        record = state["records"].get(current)
+        if record == None or record.get("rule_kind") != "platform":
+            if current == label:
+                return state["constraints"]
+            continue
+        for value in record["attrs"].get("constraint_values") or []:
+            values[_resolve_label(value, "", "")] = True
+        pending.extend([_resolve_label(parent, "", "") for parent in record["attrs"].get("parents") or []])
+    state["platform_constraints"][label] = values
+    return values
 
 def _select_conditions(value, out):
     if type(value) == "dict":
@@ -1648,22 +1682,19 @@ def _analyze(state, requests):
             tcw = attrs.get("target_compatible_with") or []
             if tcw:
                 platform_cs = _platform_constraints(state, config)
-                early_incompat = False
+                early_unmet = []
                 for c_lbl in tcw:
                     c_conf = state["configured"].get(c_lbl + "|" + config_name)
                     if c_conf != None:
                         c_val = c_conf["providers"].get(ConstraintValueInfo)
-                        if c_val != None and c_val.label not in platform_cs:
-                            early_incompat = True
-                            break
                         c_match = c_conf["providers"].get(_ConfigMatchInfo)
-                        if c_val == None and c_match != None and not c_match.matches:
-                            early_incompat = True
-                            break
+                        if c_val != None and c_val.label not in platform_cs:
+                            early_unmet.append(c_lbl)
+                        elif c_val == None and c_match != None and not c_match.matches:
+                            early_unmet.append(c_lbl)
                     elif c_lbl not in platform_cs and c_lbl in state["records"] and state["records"][c_lbl]["rule_kind"] == "constraint_value":
-                        early_incompat = True
-                        break
-                if early_incompat:
+                        early_unmet.append(c_lbl)
+                if early_unmet:
                     stack.pop()
                     active.pop(key)
                     state["configured"][key] = {
@@ -1675,6 +1706,7 @@ def _analyze(state, requests):
                         "outputs": {},
                         "providers": {DefaultInfo: DefaultInfo(files = _empty_depset())},
                         "incompatible": True,
+                        "unmet": early_unmet,
                         "dep_plans": {},
                         "repos": {_split_canonical(label)[0]: True},
                     }
@@ -1956,13 +1988,19 @@ def _analyze_rule(state, record, schema, attrs, config, dep_plans = {}):
     }
     for output_label in record.get("outputs", []):
         configured["outputs"][output_label] = _output_file(state, config, output_label, label)
+    hidden = _hidden_dependency(state, label, schema, attrs)
+    if hidden != None:
+        configured["visibility_error"] = hidden
     if data["name"] == "alias":
         actual = _dep_target(state, attrs["actual"], config["name"])
-        return {"label": label, "config": config, "alias": api_data(actual)["configured"], "providers": api_data(actual)["configured"]["providers"], "outputs": {}, "repos": configured["repos"]}
-    incompatible = _incompatible(state, attrs, config)
+        return {"visibility_error": hidden, "label": label, "config": config, "alias": api_data(actual)["configured"], "providers": api_data(actual)["configured"]["providers"], "outputs": {}, "repos": configured["repos"], "incompatible": api_data(actual)["configured"].get("incompatible", False), "unmet": [], "incompatible_through": attrs["actual"] if api_data(actual)["configured"].get("incompatible") else None}
+    unmet = _incompatible(state, attrs, config)
+    through = None if unmet else _incompatible_dependency(state, schema, attrs, config, dep_plans)
     ctx = _make_ctx(state, record, data, schema, attrs, config, configured, dep_plans)
-    if incompatible:
+    if unmet or through != None:
         configured["incompatible"] = True
+        configured["unmet"] = unmet
+        configured["incompatible_through"] = through
         configured["providers"] = {DefaultInfo: DefaultInfo(files = _empty_depset())}
         return configured
     if data.get("native"):
@@ -1993,6 +2031,76 @@ def _analyze_rule(state, record, schema, attrs, config, dep_plans = {}):
     _check_generated(state, configured)
     return configured
 
+# Bazel refuses a dependency its consumer cannot see. Checked for explicit
+# attributes between targets of the main repository; implicit attributes
+# belong to the rule, and external repositories are trusted as loaded.
+# Returns the first hidden dependency, or None, so only the consumer fails.
+def _hidden_dependency(state, label, schema, attrs):
+    repo, package, _ = _split_canonical(label)
+    if repo != "":
+        return
+    for name, spec in schema.items():
+        if name.startswith("_") or name in _NON_DEPENDENCY_ATTRS or name == "target_compatible_with" or spec["type"] not in _LABEL_TYPES:
+            continue
+        for dep in _dep_labels(spec["type"], attrs.get(name)):
+            dep_repo, dep_package, _ = _split_canonical(dep)
+            if dep_repo != "" or dep_package == package:
+                continue
+            owner = state["records"].get(dep)
+            if owner == None and dep in state["outputs"]:
+                owner = state["records"].get(state["outputs"][dep])
+            if owner == None or owner.get("kind") != "rule":
+                continue
+            if not _visibility_allows(state, owner["attrs"].get("visibility") or [], package, {}):
+                return owner["label"]
+    return None
+
+def _visibility_allows(state, entries, package, seen):
+    for entry in entries:
+        _, entry_package, entry_name = _split_canonical(entry)
+        if entry_package == "visibility":
+            if entry_name == "public":
+                return True
+        elif entry_name == "__pkg__":
+            if entry_package == package:
+                return True
+        elif entry_name == "__subpackages__":
+            if entry_package == "" or package == entry_package or package.startswith(entry_package + "/"):
+                return True
+        elif _package_group_allows(state, entry, package, seen):
+            return True
+    return False
+
+def _package_group_allows(state, label, package, seen):
+    if label in seen:
+        return False
+    seen[label] = True
+    record = state["records"].get(label)
+    if record == None or record.get("rule_kind") != "package_group":
+        return False
+    allowed = False
+    for spec in record["attrs"].get("packages") or []:
+        negated = spec.startswith("-")
+        pattern = spec[1:] if negated else spec
+        if pattern == "public":
+            matched = True
+        elif pattern == "private" or not pattern.startswith("//"):
+            matched = False
+        elif pattern.endswith("/..."):
+            prefix = pattern[2:-4]
+            matched = prefix == "" or package == prefix or package.startswith(prefix + "/")
+        else:
+            matched = package == pattern[2:]
+        if matched and negated:
+            return False
+        allowed = allowed or matched
+    if allowed:
+        return True
+    for include in record["attrs"].get("includes") or []:
+        if _package_group_allows(state, include, package, seen):
+            return True
+    return False
+
 def _transitive_repos(state, repo, schema, attrs, config, dep_plans = {}):
     repos = {repo: True}
     for name, spec in schema.items():
@@ -2009,17 +2117,35 @@ def _transitive_repos(state, repo, schema, attrs, config, dep_plans = {}):
                     repos[item] = True
     return repos
 
+# The `target_compatible_with` labels the configuration does not satisfy.
 def _incompatible(state, attrs, config):
+    unmet = []
     for constraint in attrs.get("target_compatible_with") or []:
         configured = state["configured"].get(constraint + "|" + config["name"])
         if configured == None:
             continue
         value = configured["providers"].get(ConstraintValueInfo)
         if value != None and value.label not in _platform_constraints(state, config):
-            return True
-        if value == None and configured["providers"].get(_ConfigMatchInfo) != None and not configured["providers"][_ConfigMatchInfo].matches:
-            return True
-    return False
+            unmet.append(constraint)
+        elif value == None and configured["providers"].get(_ConfigMatchInfo) != None and not configured["providers"][_ConfigMatchInfo].matches:
+            unmet.append(constraint)
+    return unmet
+
+# As in Bazel, a target that depends on an incompatible target is itself
+# incompatible, so its implementation never sees the missing dependency.
+# Returns the label of the first such dependency, or None.
+def _incompatible_dependency(state, schema, attrs, config, dep_plans):
+    for name, spec in schema.items():
+        if name in _NON_DEPENDENCY_ATTRS or name == "target_compatible_with" or spec["type"] not in _LABEL_TYPES:
+            continue
+        plan = dep_plans.get(name, ("single", _dep_config(spec, config)))
+        cfgs = [plan[1]] if plan[0] == "single" else list(plan[1].values())
+        for dep in _dep_labels(spec["type"], attrs.get(name)):
+            for target_config in cfgs:
+                configured = state["configured"].get(dep + "|" + target_config)
+                if configured != None and configured.get("incompatible"):
+                    return dep
+    return None
 
 def _check_generated(state, configured):
     for path, owner in configured.get("declared", {}).items():
@@ -3465,6 +3591,10 @@ def _target_summary(state, key):
         "configuration": configured["config"]["mnemonic"],
         "outputs": outputs + hidden + validation,
         "incompatible": configured.get("incompatible", False),
+        "visibility_error": configured.get("visibility_error"),
+        "tests": list(rec_attrs.get("tests") or []) if configured.get("kind") == "test_suite" else [],
+        "unmet": list(configured.get("unmet") or []),
+        "incompatible_through": configured.get("incompatible_through"),
         "executable": _serialize_file(configured["executable"]) if configured.get("executable") != None else None,
         "runfiles": _serialize_file(tree["tree"]) if tree != None else None,
         "tags": list(rec_attrs.get("tags") or []),

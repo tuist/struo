@@ -98,7 +98,7 @@ pub use graph::{
     target_kind_schemas_for_workspace, validate_module_source, AttrSchema, Capability, DepSchema,
     Diagnostic, GraphTarget, Incompatibility, SourceReference, TargetKindExample,
     TargetKindExampleBundle, TargetKindExampleFile, TargetKindExampleRoot, TargetKindExampleSource,
-    TargetKindSchema, TargetLabel, ToolRequirement,
+    TargetKindSchema, TargetLabel, ToolRequirement, COMPATIBILITY_REPAIR_ATTR,
 };
 pub use infrastructure_editor::{apply_infrastructure_binding, InfrastructureBinding};
 pub use infrastructure_snapshot::InfrastructureSnapshot;
@@ -121,7 +121,7 @@ pub use target_ref::{
     target_id, validate_target_name, TargetIdError,
 };
 pub use target_references::{
-    forwarded_selection, FILES_PROVIDER, SOURCES_ORDER_ATTR, SOURCES_ROLE,
+    forwarded_in_graph, forwarded_selection, FILES_PROVIDER, SOURCES_ORDER_ATTR, SOURCES_ROLE,
 };
 pub use target_validator::validate_target;
 pub use toolchain_editor::{apply_toolchain_edit, ToolchainEdit};

@@ -404,6 +404,7 @@ def _bazel_engine_emit_targets(workspace_name, package_prefix, workspace_abs, at
     # 1. Identify matched first-party targets and the full reachable action closure.
     matched_first_party = []
     matched_set = {}
+    incompatible_first_party = []
     all_needed_actions = {}
     bfs_queue = []
     for canonical in matched_canonicals:
@@ -416,7 +417,10 @@ def _bazel_engine_emit_targets(workspace_name, package_prefix, workspace_abs, at
         if rule_kind in ["package_group", "constraint_setting", "constraint_value", "platform", "toolchain_type", "toolchain", "config_setting"]:
             continue
         target_summary = targets_by_label.get(canonical)
-        if target_summary == None or target_summary.get("incompatible"):
+        if target_summary == None:
+            continue
+        if target_summary.get("incompatible"):
+            incompatible_first_party.append((canonical, rule_kind))
             continue
         matched_first_party.append(canonical)
         matched_set[canonical] = True
@@ -582,6 +586,9 @@ def _bazel_engine_emit_targets(workspace_name, package_prefix, workspace_abs, at
         sources = sorted(src_map.keys())
         target_deps = sorted(needed_repos.keys()) + dep_targets if canonical in acyclic else list(all_repo_deps)
 
+        if is_matched and rule_kind == "test_suite":
+            targets.append(_bazel_test_suite(canonical, name, target_summary, targets_by_label, graph_data))
+            continue
         struo_kind = _bazel_kind_for_rule(rule_kind) if is_matched else "bazel_target"
         if is_matched and not manual:
             builds.append("./" + name)
@@ -605,15 +612,94 @@ def _bazel_engine_emit_targets(workspace_name, package_prefix, workspace_abs, at
             }),
             "_graph_repositories": repo_roots,
         })
-        targets.append({
+        emitted_target = {
             "name": name,
             "kind": struo_kind,
             "deps": target_deps,
             "srcs": sources,
             "attrs": t_attrs,
-        })
+        }
+        hidden = target_summary.get("visibility_error")
+        if hidden:
+            emitted_target["diagnostics"] = [{
+                "code": "dependency_not_visible",
+                "message": "target `" + display_label + "` cannot depend on `" + hidden[2:] + "` because the dependency is not visible to it",
+                "attribute": "visibility",
+                "repairs": ["Add `//" + canonical[2:].partition(":")[0][2:] + ":__pkg__` to the visibility of `" + hidden[2:] + "`, or remove the dependency"],
+            }]
+        targets.append(emitted_target)
 
+    targets.extend(_bazel_incompatible_targets(incompatible_first_party, targets_by_label, seen_names))
     return {"targets": targets, "builds": builds, "tests": tests}
+
+# A Bazel test_suite as Struo's test_suite, so `struo test` on it runs its
+# tests. An empty `tests` names every test rule of the package that is not
+# tagged `manual`, as in Bazel; `tags` filters are not applied.
+def _bazel_test_suite(canonical, name, summary, targets_by_label, graph_data):
+    tests = list(summary.get("tests") or [])
+    if not tests:
+        package = canonical.partition(":")[0]
+        for label, info in sorted(graph_data["targets"].items()):
+            if label.partition(":")[0] != package or info.get("kind") != "rule" or info.get("manual"):
+                continue
+            if info.get("rule_kind", "").endswith("_test"):
+                tests.append(label)
+    refs = ["./" + _bazel_target_name(label[2:]) for label in tests if label.startswith("@@//")]
+    return {
+        "name": name,
+        "kind": "test_suite",
+        "dependencies": {"tests": refs},
+        "attrs": {"tests": refs},
+    }
+
+# Targets the configuration leaves incompatible, without actions, so Struo
+# skips them when it picks targets and explains why when one is named. A
+# target incompatible through a dependency names that dependency when it is
+# emitted too, so the chain shows; otherwise it carries the constraints its
+# chain does not satisfy.
+def _bazel_incompatible_targets(incompatible, targets_by_label, seen_names):
+    names = {}
+    for canonical, _ in incompatible:
+        name = _bazel_target_name(canonical[2:])
+        if name not in seen_names:
+            names[canonical] = name
+    out = []
+    for canonical, rule_kind in incompatible:
+        if canonical not in names:
+            continue
+        summary = targets_by_label[canonical]
+        deps = []
+        unmet = list(summary.get("unmet") or [])
+        through = summary.get("incompatible_through")
+        if not unmet and through in names:
+            deps = ["./" + names[through]]
+        else:
+            seen = {}
+            for _ in range(len(targets_by_label) + 1):
+                if unmet or through == None or through in seen:
+                    break
+                seen[through] = True
+                next_summary = targets_by_label.get(through) or {}
+                unmet = list(next_summary.get("unmet") or [])
+                through = next_summary.get("incompatible_through")
+            if not unmet:
+                unmet = ["incompatible"]
+        unmet = [label[2:] if label.startswith("@@//") else label[1:] if label.startswith("@@") else label for label in unmet]
+        attrs = {
+            "bazel_label": canonical[2:],
+            "bazel_rule_kind": rule_kind,
+            "_bazel_resolved": True,
+        }
+        if not deps:
+            attrs["_compatibility_repair"] = "Bazel decides compatibility from its own platform, so `--config` does not change it. Pick a platform that has " + ", ".join(["`" + label + "`" for label in unmet]) + " on the workspace seed, as in `bazel_workspace(native_flags = [\"--platforms=//pkg:platform\"])`, or change the target_compatible_with of `" + canonical[2:] + "`"
+        out.append({
+            "name": names[canonical],
+            "kind": _bazel_kind_for_rule(rule_kind),
+            "deps": deps,
+            "unmet_compatibility": unmet,
+            "attrs": attrs,
+        })
+    return out
 
 def _bazel_engine_parse_module_with_includes(root_source, workspace_abs, files_map):
     # Supports Bazel 7/8/9 `include("//path:foo.MODULE.bazel")` directives by
@@ -804,10 +890,14 @@ def _bazel_engine_step(ctx_name, package, workspace_abs, workspace_name, attrs, 
         _bazel_engine_inventory({"label": {"id": package + "/" + ctx_name}}, remote_catalog, mounted_repos),
     )
     targets = list(emitted["targets"])
+    # A target that fails analysis, such as one depending on a target it may
+    # not see, fails when it is built, as in Bazel; leaving it out of the
+    # ready graph keeps it from failing builds of other targets.
+    failing = {"./" + target["name"]: True for target in targets if target.get("diagnostics")}
     targets.append({
         "name": ctx_name + "_ready",
         "kind": "bazel_resolved_graph",
-        "deps": emitted["builds"],
+        "deps": [build for build in emitted["builds"] if build not in failing],
         "attrs": {"_default_test_roots": emitted["tests"]},
     })
     if is_deferred:

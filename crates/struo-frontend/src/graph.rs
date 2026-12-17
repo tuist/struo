@@ -584,7 +584,16 @@ pub struct Incompatibility {
     /// when the target's own `target_compatible_with` is unmet.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub through: Vec<String>,
+    /// How to satisfy the constraints, when the resolver that decided the
+    /// target is incompatible says so, because `--config` cannot change it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repair: Option<String>,
 }
+
+/// Hidden attribute a resolver sets on a target it emits as incompatible:
+/// the repair Struo reports instead of `--config` values, which cannot
+/// change a resolver's decision.
+pub const COMPATIBILITY_REPAIR_ATTR: &str = "_compatibility_repair";
 
 impl Incompatibility {
     /// A short reason for a skip report or diagnostic.
@@ -627,6 +636,9 @@ impl Incompatibility {
         .with_target(id)
         .with_attribute("target_compatible_with");
         let owner = self.through.last().map_or(id, String::as_str);
+        if let Some(repair) = &self.repair {
+            return diagnostic.with_repair(repair.clone());
+        }
         match configuration.overrides_activating(&self.unmet) {
             Some(values) => {
                 let flags = values
@@ -690,6 +702,7 @@ fn visit_incompatibility(
                 found = Some(Incompatibility {
                     unmet: inherited.unmet,
                     through,
+                    repair: inherited.repair,
                 });
                 break;
             }
@@ -699,6 +712,10 @@ fn visit_incompatibility(
         Some(Incompatibility {
             unmet: target.unmet_compatibility.clone(),
             through: Vec::new(),
+            repair: match target.attrs.get(COMPATIBILITY_REPAIR_ATTR) {
+                Some(AttrValue::String(repair)) => Some(repair.clone()),
+                _ => None,
+            },
         })
     };
     memo.insert(id.to_owned(), result.clone());

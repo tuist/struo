@@ -41,7 +41,7 @@ pub fn validate_target(target: &TargetSpec, schemas: &[TargetKindSchema]) -> Vec
     validate_required_attrs(target, schema, &mut diagnostics);
 
     for (attr_name, attr_value) in &target.attrs {
-        if attr_name == crate::SOURCES_ORDER_ATTR {
+        if attr_name == crate::SOURCES_ORDER_ATTR || attr_name == crate::COMPATIBILITY_REPAIR_ATTR {
             continue;
         }
         let Some(attr_schema) = schema.attrs.iter().find(|a| &a.name == attr_name) else {

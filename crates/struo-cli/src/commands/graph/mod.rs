@@ -679,6 +679,19 @@ pub async fn test(
     .await
 }
 
+/// `test` named a target that stands for other targets, such as a
+/// `test_suite` a resolver emitted, which a test plan runs instead.
+#[derive(Debug)]
+pub struct ForwardsTo(pub Vec<String>);
+
+impl std::fmt::Display for ForwardsTo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "the target stands for {}", self.0.join(", "))
+    }
+}
+
+impl std::error::Error for ForwardsTo {}
+
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub async fn test_with_filters(
     workspace: &Path,
@@ -786,6 +799,22 @@ pub async fn test_with_filters(
         bus_events::targets_planned(&bus, 1);
         let target = session.select_compatible_target(target_id).await?;
         let target = target.as_ref();
+        if !target
+            .capabilities
+            .iter()
+            .any(|capability| capability.name == "test")
+        {
+            let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)?;
+            let graph = session.graph_target_list();
+            let forwarded = struo_frontend::forwarded_in_graph(
+                &graph,
+                &schemas,
+                std::slice::from_ref(&target.label.id),
+            );
+            if forwarded != [target.label.id.clone()] {
+                return Err(ForwardsTo(forwarded).into());
+            }
+        }
         let test_capability = ensure_capability(target, "test")?;
         if !test_capability.requires_outputs.is_empty()
             && target
@@ -905,7 +934,14 @@ pub async fn test_with_filters(
         })
     }
     .await;
-    if result.is_err() {
+    if result
+        .as_ref()
+        .is_err_and(|error| error.downcast_ref::<ForwardsTo>().is_some())
+    {
+        // The test plan that runs the forwarded targets reports them; this
+        // run only ends.
+        bus_events::run_completed(&bus, 0);
+    } else if result.is_err() {
         let duration_ms: u64 = started_at
             .elapsed()
             .as_millis()
