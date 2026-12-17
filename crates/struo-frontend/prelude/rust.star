@@ -187,7 +187,48 @@ def _rust_crate_name(ctx):
     return _rust_attr(ctx, "crate_name", _crate_name_from_label(ctx))
 
 def _rust_crate_root(ctx, default_root):
-    return _package_relative(ctx, _rust_attr(ctx, "crate_root", default_root))
+    root = _package_relative(ctx, _rust_attr(ctx, "crate_root", default_root))
+    staged = _rust_staged_sources(ctx)
+    return staged["root"] + "/" + root if staged else root
+
+# rustc finds modules next to the file that declares them, but files that
+# targets in `srcs` generate sit in output directories. When `srcs` names any,
+# every source is copied to its source tree path under one root, so the crate
+# root and its modules find each other as in the source tree.
+def _rust_staged_sources(ctx):
+    tree = _rust_source_tree(ctx)
+    if tree == None:
+        return None
+    root = _rust_stage(ctx, tree)
+    return {"root": root, "files": [root + "/" + path for path in tree], "tree": tree}
+
+# The files of `ctx`'s `srcs` by their source tree path, or None when `srcs`
+# names no generated files outside `skip`.
+def _rust_source_tree(ctx, skip = {}):
+    tree_paths = {}
+    for provider in (ctx.get("deps_by_role") or {}).get("srcs") or []:
+        named = provider.get("source_tree_paths") or {}
+        for path in provider.get("files") or []:
+            if path not in skip:
+                tree_paths[path] = named.get(path) or _package_relative(ctx, _basename(path))
+    if not tree_paths:
+        return None
+    return {tree_paths.get(path, path): path for path in _rust_package_glob(ctx, ctx["srcs"]) if path not in skip}
+
+# Copy each file of `tree`, keyed by its source tree path, under one root.
+# Files whose path ends with their tree path are copied together.
+def _rust_stage(ctx, tree):
+    root = ctx["build_dir"] + "/srcs"
+    groups = {}
+    for path, source in tree.items():
+        if source == path or source.endswith("/" + path):
+            prefix = source[:len(source) - len(path)].rstrip("/")
+            groups[prefix] = groups.get(prefix, []) + [source]
+        else:
+            copy_path(source, root + "/" + path, inputs = [source], display_name = "Stage " + path)
+    for prefix, sources in groups.items():
+        copy_path(sources, root, kind = "files", strip_prefix = prefix, inputs = sources, identifier = "rust_stage_sources:" + root + ":" + prefix, display_name = "Stage Rust sources · " + ctx["label"]["name"], source_files = _action_source_files([source for source in sources if not source.startswith(".struo/")]))
+    return root
 
 def _rust_materialized_cargo_sources(ctx):
     host_root = _rust_attr(ctx, "_cargo_source_root", "")
@@ -210,6 +251,9 @@ def _rust_sources(ctx, crate_root, materialized_sources = []):
     dep_roots = _rust_source_dep_roots(ctx)
     if dep_roots:
         return dep_roots
+    staged = _rust_staged_sources(ctx)
+    if staged:
+        return _unique([path for path in staged["files"] if path.endswith(".rs")] + [crate_root])
     resolved = ctx["attr"].get("_resolved_sources")
     srcs = _filter_by_extensions(resolved if resolved != None else _rust_package_glob(ctx, ctx["srcs"]), [".rs"])
     if crate_root not in srcs:
@@ -222,6 +266,9 @@ def _rust_source_inputs(ctx, materialized_sources = []):
     dep_roots = _rust_source_dep_roots(ctx)
     if dep_roots:
         return dep_roots
+    staged = _rust_staged_sources(ctx)
+    if staged:
+        return staged["files"]
     resolved = ctx["attr"].get("_resolved_source_inputs")
     if resolved != None:
         return resolved
@@ -2324,8 +2371,6 @@ _RUST_TEST_CRATE_LIST_ATTRS = ["features", "crate_features", "rustc_flags"]
 _RUST_TEST_CRATE_MAP_ATTRS = ["env", "rustc_env", "crate_aliases", "aliases", "named_deps", "cargo_config_env"]
 
 def _rust_test_crate_record(ctx):
-    if _rust_attr(ctx, "build_script", "") or _rust_dependency_role(ctx, "build_script_deps"):
-        return {"unsupported": "runs a build script"}
     if _rust_attr(ctx, "_cargo_materialized_source_root", "") or _rust_source_dep_roots(ctx):
         return {"unsupported": "compiles materialized Cargo package sources"}
     attrs = {"crate_name": _rust_crate_name(ctx)}
@@ -2340,9 +2385,12 @@ def _rust_test_crate_record(ctx):
             env["CARGO_MANIFEST_DIR"] = _rust_manifest_dir(ctx, manifest_dir)
             attrs[key] = env
     crate_root = _rust_crate_root(ctx, "src/lib.rs")
+    staged = _rust_staged_sources(ctx)
     return {
         "attrs": attrs,
+        "build_script": _package_relative(ctx, _rust_attr(ctx, "build_script", "")),
         "crate_root": crate_root,
+        "staged": {"root": staged["root"], "tree": staged["tree"]} if staged else None,
         "sources": _rust_sources(ctx, crate_root),
         "source_inputs": _rust_source_inputs(ctx),
         "compile_data_inputs": _rust_compile_data_inputs(ctx),
@@ -2407,14 +2455,38 @@ def _rust_test_crate_ctx(ctx):
             attrs[key] = merged
         elif own.get(key) == None:
             attrs[key] = value
-    attrs["crate_root"] = _rust_path_from_package(ctx, record["crate_root"])
-    own_sources = _filter_by_extensions(_rust_package_glob(ctx, ctx["srcs"]), [".rs"])
-    attrs["_resolved_sources"] = _unique(record["sources"] + own_sources)
-    attrs["_resolved_source_inputs"] = _unique(record["source_inputs"] + _rust_source_inputs(ctx))
+    merged = dict(ctx)
+    library_staged = record.get("staged")
+    library_files = {path: True for path in (library_staged or {}).get("tree", {}).values()}
+    own_tree = _rust_source_tree(ctx, skip = library_files)
+    if library_staged or own_tree != None:
+        # The library's crate root finds the test's own modules, and the test's
+        # generated files, only in one staged tree.
+        tree = dict(library_staged["tree"]) if library_staged else {path: path for path in record["source_inputs"]}
+        tree.update(own_tree or {path: path for path in _rust_package_glob(ctx, ctx["srcs"]) if path not in library_files})
+        root = _rust_stage(ctx, tree)
+        crate_root = record["crate_root"]
+        if library_staged:
+            crate_root = crate_root[len(library_staged["root"]) + 1:]
+        attrs["crate_root"] = root + "/" + crate_root
+        attrs["_resolved_sources"] = _unique([root + "/" + path for path in tree if path.endswith(".rs")] + [attrs["crate_root"]])
+        attrs["_resolved_source_inputs"] = [root + "/" + path for path in tree]
+        merged["deps_by_role"] = {role: deps for role, deps in ctx["deps_by_role"].items() if role != "srcs"}
+    else:
+        attrs["crate_root"] = _rust_path_from_package(ctx, record["crate_root"])
+        own_sources = _filter_by_extensions(_rust_package_glob(ctx, ctx["srcs"]), [".rs"])
+        attrs["_resolved_sources"] = _unique(record["sources"] + own_sources)
+        attrs["_resolved_source_inputs"] = _unique(record["source_inputs"] + _rust_source_inputs(ctx))
     attrs["_resolved_compile_data_inputs"] = _unique(record["compile_data_inputs"] + _rust_compile_data_inputs(ctx))
     attrs["_resolved_env_file_inputs"] = _unique(record["env_file_inputs"] + _rust_env_file_inputs(ctx))
     attrs["_resolved_data_inputs"] = _unique(record["data_inputs"] + _rust_data_inputs(ctx))
-    merged = dict(ctx)
+    if record.get("build_script"):
+        # As in Cargo, the test compiles with the output directory and
+        # directives of the library's build script run instead of running it
+        # again.
+        attrs["build_script"] = _rust_path_from_package(ctx, record["build_script"])
+        run = {"label_id": library_id, "out_dir": library["out_dir"], "build_script_stdout": library["build_script_stdout"], "materialized_sources": []}
+        merged["deps_by_role"] = dict(merged["deps_by_role"], build_script_deps = [run])
     merged["attr"] = attrs
     return merged
 
@@ -5701,6 +5773,7 @@ _RUST_CARGO_DEP_ROLES = [
     dep("readiness_deps", ["cargo_compile_unit"], "Selected Cargo compile units reachable before their consumer definition settles."),
     dep("acquisition_deps", ["cargo_source_set"], "Locked Cargo sources acquired while dependency selection is still being solved."),
     dep("build_script_deps", ["rust_build_script"], "The rust_build_script target that compiles this target's `build_script`, so the script compiles without waiting for normal dependencies.", max_count = 1),
+    dep("srcs", ["files"], "Targets named in `srcs`, such as a `genrule`, whose files are compiled with the crate at their source tree paths. `crate_root` may name one of them."),
 ] + _RUST_NAMED_DEP_ROLES
 
 _RUST_BUILD_SCRIPT_SUFFIX = "-build-script"

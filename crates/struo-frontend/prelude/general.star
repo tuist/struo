@@ -20,11 +20,19 @@ def _general_package_path(ctx, entry):
     package = ctx["label"]["package"]
     return package + "/" + path if package else path
 
-def _general_files_provider(ctx, files):
+# `source_tree_paths` maps each generated file to the workspace path it
+# stands for in the source tree, so a consumer that stages its sources can
+# place it next to the files it is compiled with.
+def _general_files_provider(ctx, files, source_tree_paths = {}):
+    tree_paths = {}
+    for dep in ctx["deps_by_role"].get("srcs") or []:
+        tree_paths.update(dep.get("source_tree_paths") or {})
+    tree_paths.update(source_tree_paths)
     return {
         "label_id": ctx["label"]["id"],
         "files": files,
         "affected_inputs": [path for path in files if not path.startswith(".struo/")],
+        "source_tree_paths": {path: tree_paths[path] for path in files if path in tree_paths},
     }
 
 def _filegroup_impl(ctx):
@@ -191,7 +199,7 @@ def _genrule_impl(ctx):
         identifier = ctx["label"]["id"] + ":genrule",
         source_files = _action_source_files(sources),
     )
-    provider = _general_files_provider(ctx, outs)
+    provider = _general_files_provider(ctx, outs, {out: _general_package_path(ctx, name) for out, name in zip(outs, outs_attr)})
     provider["target_kind"] = "genrule"
     provider["default_output"] = outs[0]
     provider["affected_inputs"] = [path for path in sources if not path.startswith(".struo/")]

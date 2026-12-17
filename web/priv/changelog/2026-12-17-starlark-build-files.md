@@ -28,13 +28,15 @@ Rust binaries and tests that Struo builds from unchanged Bazel files now link
 the C libraries their Rust dependencies use.
 
 A target named in `srcs`, such as `srcs = ["./gen"]`, now passes the files it
-generates to `c_library`, `genrule`, `filegroup`, and project target kinds
-with a `srcs` dependency role, and the built-in `genrule`, `filegroup`,
+generates to `c_library`, `genrule`, `filegroup`, the Rust kinds, and project
+target kinds with a `srcs` dependency role. A Rust crate's `crate_root` can be
+a generated file, and a checked-in crate root can declare a generated module, and the built-in `genrule`, `filegroup`,
 `alias`, and `test_suite` kinds work as they do in Bazel, from both
 `struo.star` and `struo.toml`.
 
 `rust_test(crate = "./lib")` runs the unit tests inside a Rust library
-without repeating its sources and dependencies. `c_library` dependents can
+without repeating its sources and dependencies, compiling with the output of
+the library's build script when it has one. `c_library` dependents can
 include public headers by workspace path, and `include_prefix`,
 `strip_include_prefix`, and `textual_hdrs` work as in Bazel. Project target
 kinds can declare a dependency role with `inherits = True` to take on the

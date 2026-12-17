@@ -61,10 +61,15 @@ selects the test in `struo query affected-tests`. Visibility is checked from
 the test's package, so a library dependency visible only to the library's
 package must also be visible to a test in another package.
 Validation rejects a `crate` that names a target other than a Rust library,
-and rejects `crate_root` set together with `crate`. A library that runs a
-build script, or a Cargo package whose sources Struo materializes, cannot be
-used as `crate` yet; declare that test's sources and dependencies on it
-instead. `doctest = true` does not accept `crate`.
+and rejects `crate_root` set together with `crate`. When the library has a
+`build_script`, the test compiles with the output directory and directives of
+the library's build script run, as `cargo test` does, without running it
+again. When the library's `srcs` name generated files, the test compiles the
+library's sources and its own from one copy of the source tree, so the
+library's crate root still finds the test's modules. A Cargo package whose
+sources Struo materializes cannot be used as `crate` yet; declare that test's
+sources and dependencies on it instead. `doctest = true` does not accept
+`crate`.
 
 ## Test results
 
@@ -170,6 +175,7 @@ Use the dependency roles with the same names under `[target.dependencies]`.
 | `bin_deps` | `rust_binary` | Executables the test spawns, exposed to the compiler and the test process as `CARGO_BIN_EXE_<binary name>` |
 | `crate` | `rust_crate` | At most one `rust_library`, written as the `crate` attribute, whose crate this test compiles as a test harness; the test also depends on the library's dependencies |
 | `build_script_deps` | `rust_build_script` | At most one target that compiles and runs this target's `build_script` without waiting for its normal dependencies; this target compiles with the script's output |
+| `srcs` | `files` | Targets named in `srcs`, such as a `genrule`, whose files are compiled with the crate at their source tree paths. `crate_root` may name one of them |
 
 ## Providers
 

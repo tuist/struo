@@ -65,6 +65,7 @@ Use the dependency roles with the same names under `[target.dependencies]`.
 | `proc_macro_deps` | `rust_proc_macro` | Procedural macros compiled for the execution host and passed to `rustc` through `--extern` |
 | `link_deps` | `c_provider` | Native libraries and linker options consumed by the executable |
 | `build_script_deps` | `rust_build_script` | At most one target that compiles and runs this target's `build_script` without waiting for its normal dependencies; this target compiles with the script's output |
+| `srcs` | `files` | Targets named in `srcs`, such as a `genrule`, whose files are compiled with the crate at their source tree paths. `crate_root` may name one of them |
 
 ## Providers
 

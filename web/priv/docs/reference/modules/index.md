@@ -1317,6 +1317,15 @@ dependency first, and a change to its inputs changes the consumer's action
 inputs. `glob()` does not match generated files by pattern. The `srcs`
 dependency providers are also in `ctx["deps_by_role"]["srcs"]`.
 
+A `files` provider may also return `source_tree_paths`, which maps each
+generated file to the workspace path it stands for in the source tree.
+`genrule` maps each output to its `outs` entry in the genrule's package, and
+`filegroup` passes on the paths of the targets it names. A kind whose compiler
+finds files relative to each other, such as Rust modules next to the crate
+root, copies its sources under one root at these paths. The Rust kinds do this
+whenever `srcs` names a target, so `crate_root` can name a generated file and
+a checked-in crate root can declare a generated module.
+
 Validation reports:
 
 - `ambiguous_source` when an entry names both a target and an existing file,
@@ -3326,6 +3335,9 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
   analysis. The outputs are the copied files rather than the directory, so
   several copies can fill one destination. Prefer it over one `copy_path` per
   file: every action pays its own cache lookup and upload.
+- A `copy_path` call that repeats an earlier one in the same target, with the
+  same sources, destination, kind and `identifier`, declares nothing more, so
+  helpers may stage the same files from several places.
 - `materialize_host_file(source, destination)` snapshots one absolute host
   toolchain file into a workspace output, preserving its permissions. Analysis
   records its [256-bit Secure Hash Algorithm digest](https://csrc.nist.gov/pubs/fips/180-4/upd1/final)

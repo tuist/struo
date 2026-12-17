@@ -575,12 +575,12 @@ cmd = "echo > $@"
         let tmp = workspace(&[(
             "app/struo.toml",
             &format!(
-                "{GENERATOR}\n[[target]]\nname = \"r\"\nkind = \"rust_library\"\nsrcs = [\"./gen\"]\n[target.attrs]\ncrate_name = \"r\"\n"
+                "{GENERATOR}\n[[target]]\nname = \"k\"\nkind = \"kotlin_jvm_library\"\nsrcs = [\"./gen\"]\n"
             ),
         )]);
         let graph = crate::load_graph_workspace(tmp.path()).unwrap();
-        let rust = graph.iter().find(|t| t.label.id == "app/r").unwrap();
-        let diagnostic = rust
+        let kotlin = graph.iter().find(|t| t.label.id == "app/k").unwrap();
+        let diagnostic = kotlin
             .diagnostics
             .iter()
             .find(|d| d.code == "unsupported_source_target")

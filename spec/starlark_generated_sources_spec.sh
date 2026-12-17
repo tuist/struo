@@ -128,18 +128,36 @@ EOF
     The stdout should include 'To use the file, write `[g]en`'
   End
 
-  It 'rejects a target in the srcs of a Rust target'
+  It 'compiles a Rust module a genrule generates, in a library, a binary and the library test'
+    Skip if 'rust toolchain is unavailable' rust_toolchain_unavailable
     mkdir -p "$WORKSPACE/app/src"
     echo 'workspace()' > "$WORKSPACE/struo.star"
     cat > "$WORKSPACE/app/struo.star" <<'EOF'
-genrule(name = "gen", outs = ["gen.rs"], cmd = "echo > $@")
-rust_library(name = "r", srcs = ["src/lib.rs", "./gen"], crate_name = "r", edition = "2021")
+genrule(name = "gen", srcs = ["value.txt"], outs = ["src/generated.rs"], cmd = "echo \"pub fn value() -> i32 { $$(cat $<) }\" > $@")
+filegroup(name = "generated", srcs = ["./gen"])
+rust_library(name = "r", srcs = ["src/lib.rs", "src/util.rs", "./generated"], crate_root = "src/lib.rs", crate_name = "r", edition = "2021")
+rust_test(name = "r_test", crate = "./r", edition = "2021")
+rust_binary(name = "app", srcs = ["src/main.rs"], crate_root = "src/main.rs", deps = ["./r"], edition = "2021")
 EOF
-    : > "$WORKSPACE/app/src/lib.rs"
-    When run "$STRUO_BIN" -C "$WORKSPACE" build app/r
-    The status should be failure
-    The stderr should include 'target kind `rust_library` does not accept targets in `srcs`'
-    The stderr should include 'Target kinds that accept targets in `srcs`: `c_library`'
+    echo 21 > "$WORKSPACE/app/value.txt"
+    printf 'mod generated;\nmod util;\npub fn answer() -> i32 { util::double(generated::value()) }\n#[cfg(test)]\nmod tests { #[test] fn answers() { assert_eq!(super::answer(), 42); } }\n' > "$WORKSPACE/app/src/lib.rs"
+    echo 'pub fn double(x: i32) -> i32 { x * 2 }' > "$WORKSPACE/app/src/util.rs"
+    echo 'fn main() { println!("answer {}", r::answer()); }' > "$WORKSPACE/app/src/main.rs"
+    build_run_test() {
+      export STRUO_CACHE_PROVIDER=local
+      "$STRUO_BIN" -C "$WORKSPACE" query validate-workspace || return 1
+      "$STRUO_BIN" -C "$WORKSPACE" run --quiet app/app >/dev/null || return 1
+      cat "$WORKSPACE/.struo/out/app/app/run/stdout.log"
+      "$STRUO_BIN" -C "$WORKSPACE" test --quiet app/r_test >/dev/null && echo 'test passed'
+      echo 20 > "$WORKSPACE/app/value.txt"
+      "$STRUO_BIN" -C "$WORKSPACE" test --quiet app/r_test >/dev/null 2>&1 || echo 'test failed after the generator input changed'
+    }
+    When call build_run_test
+    The status should be success
+    The stdout should include 'workspace valid: 5 targets'
+    The stdout should include 'answer 42'
+    The stdout should include 'test passed'
+    The stdout should include 'test failed after the generator input changed'
   End
 
   It 'runs a tool target from a genrule, and builds and tests through alias and test_suite'

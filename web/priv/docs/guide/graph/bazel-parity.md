@@ -79,18 +79,18 @@ The Bazel-files route takes flags such as `--//features/flags:mode=opt` and
 `--platforms` on the workspace seed with `native_flags`, not per run. Its `bazel` and `bazelisk`
 on `PATH` fail when started, so it did not use the Bazel binary.
 
-### Cases one tool refuses
+### Cases a tool may refuse
 
-Each of these small packages is installed on its own, because at least one
-tool is expected to refuse it:
+Each of these small packages is installed on its own, so a tool that refuses
+one does not stop the rest:
 
 | Case | Bazel | Struo, `struo.star` | Struo, Bazel files | Meaning |
 | --- | --- | --- | --- | --- |
 | Depend on a target that is not visible | Refused | Refused | Refused | Same |
 | `glob(allow_empty = False)` that matches nothing | Refused | Refused | Refused | Same |
 | Include a library's private header by path | Built | Refused | Built | Struo is stricter: only declared public headers are reachable |
-| Rust library whose `srcs` names a generated file | Built | Refused | Built | Not supported in `struo.star` |
-| `rust_test(crate = ...)` of a library with a build script | Built | Refused | Built | Not supported in `struo.star` |
+| Rust library whose `srcs` names a generated file | Built | Built | Built | Same |
+| `rust_test(crate = ...)` of a library with a build script | Built | Built | Built | Same |
 
 Two limits were not run against Bazel because Struo has no way to express
 them: aspects and configuration transitions, and triggers that name a typed
@@ -112,7 +112,7 @@ flag or a declared platform.
 | Tests | `bazel test` | `struo test`. Same result | `struo test`. Same result |
 | Toolchain version | `rust.toolchain(versions = [...])` downloads that compiler | `mise.toml` pins the compiler; `toolchain()` instances exist only for toolchain families that target kinds define | Runs the compiler found on `PATH`; whether it honors the `MODULE.bazel` pin was not checked |
 | Visibility | `//visibility:public`, package groups | `public`, `private`, `package:`, `subtree:`, exact targets; `//visibility:public` and `//visibility:private` are accepted. Building across the boundary fails. Same result | Same result, including `package_group` |
-| Testing a library's crate | `rust_test(crate = ":lib")` | `rust_test(crate = "./lib")` compiles the library's sources, flags and dependencies as a test. Same result; libraries with a build script are refused | Same result |
+| Testing a library's crate | `rust_test(crate = ":lib")` | `rust_test(crate = "./lib")` compiles the library's sources, flags, dependencies and build script output as a test. Same result | Same result |
 | C header paths | Includes by workspace path, `include_prefix`, `strip_include_prefix`, `textual_hdrs` | The same attributes on `c_library`. Same result, except that a private header is not reachable by path | Same result |
 | Package defaults | `package(default_visibility = ...)` | The same call, before the first target; other `package()` arguments are not supported. Same result | Same result |
 | `native` in macros | `native.glob`, `native.existing_rules()`, `native.cc_library` | `native.glob`, `package_name`, `repository_name`, `existing_rules`, `existing_rule`, and `native.<kind>` for every kind. Same result | Same result |
@@ -122,7 +122,7 @@ flag or a declared platform.
 | Target compatibility | `target_compatible_with`, `@platforms//:incompatible` | `target_compatible_with` on every target, with `select()` and the `incompatible` token; incompatible targets and their dependents are skipped when Struo picks targets and fail when named. Same result | Same result |
 | Condition sets | `config_setting(flag_values, constraint_values, values)` | `config_setting(name, match_all = [...])` over tokens; a match wins over the tokens it combines. Same result | Same result |
 | `genrule` | Built in | `genrule` with `$(location)`, `$(locations)`, `$(execpath)`, `$<`, `$@`, `$(SRCS)`, `$(OUTS)`, `$(RULEDIR)`, `$(@D)` and `$$`; `tools` built for the target configuration. Same result for `$@`, `$<` and `$(SRCS)`; the rest were checked in Struo only | Same result |
-| Target outputs as sources | `srcs = [":gen"]` | `srcs = ["./gen"]` on `c_library`, `genrule`, `filegroup` and kinds with a `srcs` role, in `srcs` order; the Rust kinds reject it. Same result | Same result, Rust included |
+| Target outputs as sources | `srcs = [":gen"]` | `srcs = ["./gen"]` on `c_library`, `genrule`, `filegroup`, the Rust kinds and kinds with a `srcs` role, in `srcs` order. A Rust crate compiles its sources copied to their source tree paths, so `crate_root` can name a generated file and a checked-in root can declare a generated module. Same result | Same result |
 | `filegroup`, `alias`, `test_suite` | Built in | Built-in kinds of the same names. Same result | Same result |
 | User-defined build settings | Skylib `bool_flag`, `string_flag`, `int_flag`, `--//pkg:flag=value` | The same functions in the root `struo.star`, set with `--config <flag>=<value>` and checked against type and `values`; each adds the token `<flag>=<value>`. Same result for `string_flag` and `bool_flag` | Same result, with the flags set on the workspace seed |
 | Aspects, transitions | Built in | No equivalent | Supported by the engine, not compared here |
@@ -133,14 +133,9 @@ flag or a declared platform.
 
 These show up when a Bazel build moves to `struo.star`:
 
-- **Generated sources in Rust.** The Rust kinds read crate sources while the
-  graph loads, so `srcs = ["./gen"]` on a Rust target fails validation with
-  `unsupported_source_target`. Generate Rust code with a `rust_build_script`
-  instead.
-- **`rust_test(crate = ...)`** does not support libraries with a build script
-  or Cargo-materialized sources, and the dependencies the test inherits from
-  the library must be visible to the test's package, which rules_rust does not
-  check.
+- **`rust_test(crate = ...)`** does not support Cargo-materialized sources,
+  and the dependencies the test inherits from the library must be visible to
+  the test's package, which rules_rust does not check.
 - **Aspects and configuration transitions** have no equivalent.
 - **Triggers** take an explicit OS, architecture, and tokens; they cannot name
   a typed flag or a declared `platform`.

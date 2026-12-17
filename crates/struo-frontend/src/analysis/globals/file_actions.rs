@@ -124,6 +124,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
     /// copies accept files or directories; an empty list makes an empty tree.
     /// `kind = "files"` copies a list of files into the `destination`
     /// directory as one action, each at its path below `strip_prefix`.
+    /// Declaring the same copy again with the same `identifier` is a no-op.
     #[allow(clippy::too_many_arguments)]
     fn copy_path<'v>(
         source: Value<'v>,
@@ -201,7 +202,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             }),
             source_files: unpack_source_files(source_files)?,
         };
-        record_action(action);
+        record_action_once(action);
         Ok(NoneType)
     }
 

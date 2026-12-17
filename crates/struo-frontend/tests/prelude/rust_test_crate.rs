@@ -10,7 +10,7 @@ words = library("words", {{"crate_root": "words/lib.rs"}}, [], ["words/*.rs"])
 greet = library("greet", {{"crate_name": "greeting", "crate_root": "greet/lib.rs", "edition": "2018", "features": ["fancy"], "rustc_flags": ["--cfg=library_flag"], "rustc_env": {{"GREETING": "library"}}}}, [words], ["greet/*.rs"])
 test_ctx = {{"label": {{"package": "", "name": "greet_test", "id": "greet_test"}}, "attr": {test_attrs}, "deps": [words], "deps_by_role": {{"crate": [{crate_provider}]}}, "srcs": ["extra/*.rs"], "build_dir": ".struo/out/greet_test", "scratch_dir": ".struo/tmp/analysis/greet_test", "capability": "build"}}
 def check_record(record):
-    if "words" in repr(record.get("attrs")) or sorted(record.keys()) != ["attrs", "compile_data_inputs", "crate_root", "data_inputs", "env_file_inputs", "source_inputs", "sources"]:
+    if "words" in repr(record.get("attrs")) or sorted(record.keys()) != ["attrs", "build_script", "compile_data_inputs", "crate_root", "data_inputs", "env_file_inputs", "source_inputs", "sources", "staged"]:
         fail("test_crate must not copy dependency providers: " + repr(record.keys()))
 check_record(greet["test_crate"])
 _rust_test_impl(test_ctx)

@@ -1,6 +1,7 @@
 #shellcheck shell=bash
 # End-to-end specs for Bazel-parity Rust and C behavior in struo.star workspaces:
-# `rust_test(crate = ...)` and c_library header paths.
+# `rust_test(crate = ...)`, including libraries with a build script, and
+# c_library header paths.
 
 Describe 'struo.star Rust and C parity'
   BeforeEach 'setup_workspace'
@@ -108,6 +109,47 @@ fn extra_source_reaches_private_items() {
     The stdout should include 'tests::greets_through_library_only_dependency'
     The stdout should include 'extra_tests::extra_source_reaches_private_items'
     The stdout should include '"summary":{"total":3,"passed":3,"failed":0'
+  End
+
+  It 'runs the unit tests of a library with a build script from another package'
+    Skip if 'rust toolchain is unavailable' rust_toolchain_unavailable
+    : > "$WORKSPACE/struo.star"
+    write_file lib/struo.star 'rust_library(
+    name = "lib",
+    srcs = ["src/lib.rs"],
+    crate_name = "lib",
+    edition = "2021",
+    build_script = "build.rs",
+    visibility = ["public"],
+)'
+    write_file lib/build.rs 'fn main() {
+    println!("cargo:rustc-env=GREETING=hi");
+    println!("cargo:rustc-cfg=from_build_script");
+    std::fs::write(std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("answer.rs"), "42").unwrap();
+}'
+    write_file lib/src/lib.rs 'pub fn answer() -> i32 { include!(concat!(env!("OUT_DIR"), "/answer.rs")) }
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn reads_the_build_script_outputs() {
+        assert_eq!(env!("GREETING"), "hi");
+        assert!(cfg!(from_build_script));
+        assert_eq!(super::answer(), 42);
+    }
+}'
+    write_file tests/struo.star 'rust_test(name = "lib_test", crate = "../lib/lib")'
+    run_crate_test() {
+      export STRUO_CACHE_PROVIDER=local
+      "$STRUO_BIN" -C "$WORKSPACE" test --quiet tests/lib_test >/dev/null || return 1
+      cat "$WORKSPACE/.struo/out/tests/lib_test/test/test_results.json"
+      ls "$WORKSPACE/.struo/out/tests/lib_test"
+    }
+    When call run_crate_test
+    The status should be success
+    The stdout should include 'tests::reads_the_build_script_outputs'
+    The stdout should include '"summary":{"total":1,"passed":1,"failed":0'
+    The stdout should not include 'build-script'
   End
 
   It 'selects a rust_test through its crate edge when the library changes'
@@ -262,5 +304,6 @@ int v(void) { return V; }'
 
     When run "$STRUO_BIN" -C "$WORKSPACE" build --quiet pkg/lib
     The status should be success
+    The stdout should include 'liblib.a'
   End
 End

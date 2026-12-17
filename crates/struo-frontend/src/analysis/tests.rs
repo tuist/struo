@@ -2172,6 +2172,28 @@ copy_path(["p/priv/a.txt", "p/priv/static/b.css"], ".struo/out/p/priv", kind = "
 }
 
 #[test]
+fn copy_path_declares_a_repeated_copy_once() {
+    let tmp = TempDir::new().unwrap();
+    let (store, ()) = with_active_store(store_for(tmp.path(), "p"), || {
+        run(r#"
+copy_path("p/a.rs", ".struo/out/p/srcs/p/a.rs")
+copy_path("p/a.rs", ".struo/out/p/srcs/p/a.rs")
+copy_path("p/b.rs", ".struo/out/p/srcs/p/a.rs")
+"#)
+        .unwrap();
+    });
+    let sources = store
+        .actions
+        .iter()
+        .map(|action| match &action.operation {
+            Some(DeclaredActionOperation::CopyPath { sources, .. }) => sources.join(","),
+            other => panic!("unexpected operation {other:?}"),
+        })
+        .collect::<Vec<_>>();
+    assert_eq!(sources, ["p/a.rs", "p/b.rs"]);
+}
+
+#[test]
 fn write_archive_records_entries_inputs_and_digest_output() {
     let tmp = TempDir::new().unwrap();
     let store = store_for(tmp.path(), "p");
