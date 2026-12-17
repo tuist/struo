@@ -2,6 +2,8 @@
 # command, grouping files, and naming other targets.
 
 def _general_label_id(package, entry):
+    if "/" not in entry and not entry.startswith("."):
+        entry = "./" + entry
     if entry.startswith("./") or entry.startswith("../"):
         parts = package.split("/") if package else []
         for part in entry.split("/"):
@@ -128,6 +130,20 @@ def _genrule_expand(ctx, cmd, sources, outs, by_label):
             fail(ctx["label"]["id"] + ": `cmd` uses `$" + nxt + "`; write `$$" + nxt + "` for a shell variable, or use $<, $@, or $(...)")
     return "".join(out)
 
+_GENRULE_SHELL_SPECIAL = " \t\n\"'`$\\;&|<>()*?[]{}#~!"
+
+# `cmd` substitutes paths unquoted, as Bazel does, so a path with a character
+# the shell treats specially would split or run as a command.
+def _genrule_check_path(ctx, path):
+    for c in path.elems():
+        if c in _GENRULE_SHELL_SPECIAL:
+            _diagnostic_fail(
+                "genrule_unsafe_path",
+                "srcs",
+                ctx["label"]["id"] + ": path `" + path + "` contains `" + c + "`, which the shell running `cmd` would interpret",
+                "Rename the file so its path has no spaces or shell characters, or leave it out of `srcs` and `outs`",
+            )
+
 def _genrule_tool_files(dep):
     executable = dep.get("executable") or {}
     if executable.get("path"):
@@ -155,6 +171,9 @@ def _genrule_impl(ctx):
         if dep.get("label_id"):
             by_label[dep["label_id"]] = paths
         tool_inputs.extend(inputs)
+    for paths in [sources, outs] + by_label.values():
+        for candidate in paths:
+            _genrule_check_path(ctx, candidate)
     command = _genrule_expand(ctx, _configured_attr(ctx, "cmd", ""), sources, outs, by_label)
     shell = _genrule_shell(ctx)
     path = ":".join(_unique([_parent_dir(shell), "/usr/local/bin", "/usr/bin", "/bin"]))

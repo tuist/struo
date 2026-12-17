@@ -103,10 +103,6 @@ These show up when a Bazel build moves to `struo.star`:
   or Cargo-materialized sources, and the dependencies the test inherits from
   the library must be visible to the test's package, which rules_rust does not
   check.
-- **C header layering.** Headers in `c_library` `srcs` are private, so a
-  dependent cannot include them by file name, but any header stays reachable
-  by its full workspace path. Bazel's layering check rejects that; Struo has
-  no equivalent.
 - **Generated sources in Rust.** The Rust kinds read crate sources while the
   graph loads, so `srcs = ["./gen"]` on a Rust target fails validation with
   `unsupported_source_target`. Generate Rust code with a `rust_build_script`

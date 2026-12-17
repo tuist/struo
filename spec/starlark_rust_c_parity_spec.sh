@@ -232,4 +232,35 @@ int total(void) { return ANSWER_VALUE; }'
     The status should be failure
     The stderr should include 'answer_internal.h'
   End
+
+  It 'keeps a private header unreachable by its workspace path'
+    Skip if 'C toolchain is unavailable' c_toolchain_unavailable
+    write_c_workspace
+    write_file app/struo.star 'c_library(name = "app", srcs = ["app.c"], deps = ["../native/answer/answer"])'
+    write_file app/app.c '#include "native/answer/src/answer_internal.h"
+int total(void) { return ANSWER_VALUE; }'
+
+    When run "$STRUO_BIN" -C "$WORKSPACE" build --quiet app/app
+    The status should be failure
+    The stderr should include 'answer_internal.h'
+  End
+
+  It 'prefers a library include directory over a same-named file at the workspace root'
+    Skip if 'C toolchain is unavailable' c_toolchain_unavailable
+    write_file struo.toml ''
+    write_file config.h '#error picked the workspace root config.h'
+    write_file pkg/struo.toml '[[target]]
+name = "lib"
+kind = "c_library"
+srcs = ["a.c"]
+
+[target.attrs]
+includes = ["inc"]'
+    write_file pkg/inc/config.h '#define V 1'
+    write_file pkg/a.c '#include "config.h"
+int v(void) { return V; }'
+
+    When run "$STRUO_BIN" -C "$WORKSPACE" build --quiet pkg/lib
+    The status should be success
+  End
 End

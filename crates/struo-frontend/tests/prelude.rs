@@ -5197,7 +5197,13 @@ result = repr((provider["archive"], provider["dynamic_libraries"], provider["tra
 
     assert!(out.contains("\"\""));
     assert!(out.contains("pkg/vendor/mylib.so"));
-    assert!(store.actions.is_empty());
+    // Only the public header is staged for workspace-path includes; nothing
+    // compiles or archives.
+    assert_eq!(store.actions.len(), 1);
+    assert!(matches!(
+        store.actions[0].operation,
+        Some(DeclaredActionOperation::CopyPath { .. })
+    ));
 }
 
 #[test]

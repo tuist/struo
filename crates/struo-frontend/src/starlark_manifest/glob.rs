@@ -88,6 +88,15 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Vec<String>> {
         let (include, exclude) = (include.items, exclude.items);
+        if let Some(pattern) = include
+            .iter()
+            .chain(&exclude)
+            .find(|pattern| pattern.starts_with('/') || pattern.split('/').any(|part| part == ".."))
+        {
+            bail!(
+                "glob pattern `{pattern}` leaves the package; glob() matches files of this package only, as in Bazel. Declare a `filegroup` in the other package and name it in `srcs`, such as `srcs = [\"../shared/files\"]`"
+            );
+        }
         let with_directories = match (
             exclude_directories.unpack_bool(),
             exclude_directories.unpack_i32(),
@@ -208,6 +217,25 @@ mod tests {
             "c_library(name = \"t\", srcs = glob([\"data/*\"]))\n",
         );
         assert_eq!(srcs(temp.path(), "pkg"), ["data/a.txt"]);
+    }
+
+    #[test]
+    fn patterns_that_leave_the_package_are_rejected() {
+        let temp = tempfile::tempdir().unwrap();
+        write(temp.path(), "shared/a.c", "");
+        for pattern in ["../shared/*.c", "/shared/*.c", "src/../../shared/*.c"] {
+            write(
+                temp.path(),
+                "pkg/struo.star",
+                &format!("c_library(name = \"t\", srcs = glob([\"{pattern}\"]))\n"),
+            );
+            let message = error(temp.path(), "pkg");
+            assert!(
+                message.contains("leaves the package"),
+                "{pattern}: {message}"
+            );
+            assert!(message.contains("filegroup"), "{message}");
+        }
     }
 
     #[test]

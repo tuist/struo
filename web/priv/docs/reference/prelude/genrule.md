@@ -45,6 +45,11 @@ package, `../other/name` or a workspace path for another package. Any other
 `$` form fails analysis and names the supported ones. For a tool, `x` expands
 to the path of its executable.
 
+Paths are substituted without quoting, as in Bazel. A source, output, or tool
+path that contains a space or a character the shell interprets, such as `;`
+or `$`, fails analysis with `genrule_unsafe_path` instead of reaching the
+shell.
+
 ## Dependency Edges
 
 | Edge | Accepts | Description |

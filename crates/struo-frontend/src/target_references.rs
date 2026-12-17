@@ -32,11 +32,15 @@ pub fn has_glob_syntax(entry: &str) -> bool {
 }
 
 /// The target id a file-or-target entry of `package` spells, when it could
-/// name one.
+/// name one. A bare name without `/` names a target of `package`, as file
+/// entries do and as Bazel's `srcs = ["gen"]` does.
 #[must_use]
 pub fn entry_target_id(package: &str, entry: &str) -> Option<String> {
     if has_glob_syntax(entry) {
         return None;
+    }
+    if !entry.contains('/') && !entry.starts_with('.') {
+        return crate::normalize_manifest_target(package, &format!("./{entry}")).ok();
     }
     crate::normalize_manifest_target(package, entry).ok()
 }
@@ -410,6 +414,8 @@ mod tests {
     #[test]
     fn glob_entries_are_never_target_references() {
         assert_eq!(entry_target_id("app", "./gen"), Some("app/gen".into()));
+        assert_eq!(entry_target_id("app", "gen"), Some("app/gen".into()));
+        assert_eq!(entry_target_id("", "gen"), Some("gen".into()));
         assert_eq!(
             entry_target_id("app", "../tools/gen"),
             Some("tools/gen".into())

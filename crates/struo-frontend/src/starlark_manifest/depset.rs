@@ -78,48 +78,50 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
     }
 }
 
-/// The items of `root` in its order, each once.
-fn flatten<'v>(root: &value::DepsetGen<Value<'v>>) -> starlark::Result<Vec<Value<'v>>> {
-    fn visit<'v>(
-        node: &value::DepsetGen<Value<'v>>,
-        reverse: bool,
-        preorder: bool,
-        seen: &mut HashSet<starlark::values::ValueIdentity<'v>>,
-        out: &mut Vec<Value<'v>>,
-    ) {
-        let children = node
+/// The items of `root` in its order, each once. The walk keeps its own stack,
+/// so a deeply nested depset cannot overflow the native one.
+fn flatten<'a, 'v: 'a>(root: &'a value::DepsetGen<Value<'v>>) -> starlark::Result<Vec<Value<'v>>> {
+    enum Step<'a, 'v> {
+        Visit(&'a value::DepsetGen<Value<'v>>),
+        Emit(Vec<Value<'v>>),
+    }
+    let topological = root.order == "topological";
+    let preorder = root.order == "preorder";
+    let mut seen = HashSet::new();
+    let mut walked = Vec::new();
+    let mut stack: Vec<Step<'a, 'v>> = vec![Step::Visit(root)];
+    while let Some(step) = stack.pop() {
+        let node = match step {
+            Step::Emit(direct) => {
+                walked.extend(direct);
+                continue;
+            }
+            Step::Visit(node) => node,
+        };
+        let mut children = node
             .transitive
             .iter()
             .copied()
-            .filter(|child| seen.insert(child.identity()));
-        let children = children.collect::<Vec<_>>();
+            .filter(|child| seen.insert(child.identity()))
+            .collect::<Vec<_>>();
         let mut direct = node.direct.clone();
-        let mut children = children;
-        if reverse {
+        if topological {
             direct.reverse();
             children.reverse();
         }
         if preorder {
-            out.extend(&direct);
+            walked.extend(direct);
+        } else {
+            stack.push(Step::Emit(direct));
         }
-        for child in children {
-            if let Some(child) = Depset::from_value(child) {
-                visit(child, reverse, preorder, seen, out);
-            }
-        }
-        if !preorder {
-            out.extend(direct);
-        }
+        stack.extend(
+            children
+                .into_iter()
+                .rev()
+                .filter_map(Depset::from_value)
+                .map(|child| -> Step<'a, 'v> { Step::Visit(child) }),
+        );
     }
-    let topological = root.order == "topological";
-    let mut walked = Vec::new();
-    visit(
-        root,
-        topological,
-        root.order == "preorder",
-        &mut HashSet::new(),
-        &mut walked,
-    );
     let mut unique = SmallSet::new();
     for item in walked {
         unique.insert_hashed(item.get_hashed()?);
@@ -197,6 +199,29 @@ mod value {
 #[cfg(test)]
 mod tests {
     use crate::starlark_manifest::tests::{error, manifest, write};
+
+    #[test]
+    fn a_deeply_nested_depset_flattens_without_overflowing() {
+        let temp = tempfile::tempdir().unwrap();
+        write(
+            temp.path(),
+            "pkg/struo.star",
+            r#"
+def chain(n):
+    d = depset([0])
+    for i in range(1, n):
+        d = depset([i], transitive = [d])
+    return d.to_list()
+
+items = chain(200000)
+c_library(name = "t", count = len(items), first = items[0], last = items[-1])
+"#,
+        );
+        let attrs = manifest(temp.path(), "pkg")["target"][0]["attrs"].clone();
+        assert_eq!(attrs["count"].as_integer(), Some(200_000));
+        assert_eq!(attrs["first"].as_integer(), Some(0));
+        assert_eq!(attrs["last"].as_integer(), Some(199_999));
+    }
 
     #[test]
     fn to_list_follows_the_order_and_keeps_each_item_once() {

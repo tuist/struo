@@ -504,11 +504,11 @@ fn c_providers_stay_the_same_size_down_a_chain() {
 
     let top = DEPTH - 1;
     let expected = std::iter::once(format!("libs/l{top}/src/l{top}.c"))
-        .chain(
-            (0..DEPTH)
-                .rev()
-                .map(|index| format!("libs/l{index}/include/l{index}.h")),
-        )
+        .chain((0..DEPTH).rev().flat_map(|index| {
+            let header = format!("libs/l{index}/include/l{index}.h");
+            let staged = format!(".struo/out/libs/l{index}/l{index}/_virtual_includes/{header}");
+            [header, staged]
+        }))
         .collect::<Vec<_>>();
     let compile = actions[top]
         .iter()

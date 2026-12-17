@@ -179,4 +179,34 @@ EOF
     The stdout should include 'app/a_test: 1 passed'
     The stdout should include 'app/b_test: 1 passed'
   End
+
+  It 'resolves a bare name in srcs and $(location) to a target of the package'
+    mkdir -p "$WORKSPACE/pkg"
+    echo 'workspace()' > "$WORKSPACE/struo.star"
+    cat > "$WORKSPACE/pkg/struo.star" <<'EOF'
+genrule(name = "gen", outs = ["gen.txt"], cmd = "echo generated > $@")
+genrule(name = "up", srcs = ["gen"], outs = ["up.txt"], cmd = "tr a-z A-Z < $(location gen) > $@")
+EOF
+    bare_name() {
+      export STRUO_CACHE_PROVIDER=local
+      "$STRUO_BIN" -C "$WORKSPACE" build --quiet pkg/up >/dev/null || return 1
+      cat "$WORKSPACE/.struo/out/pkg/up/up.txt"
+    }
+    When call bare_name
+    The status should be success
+    The stdout should equal 'GENERATED'
+  End
+
+  It 'refuses a genrule source path the shell would interpret'
+    mkdir -p "$WORKSPACE/pkg"
+    echo 'workspace()' > "$WORKSPACE/struo.star"
+    : > "$WORKSPACE/pkg/a;touch pwned"
+    cat > "$WORKSPACE/pkg/struo.star" <<'EOF'
+genrule(name = "copy", srcs = glob(["a*"]), outs = ["out.txt"], cmd = "cat $(SRCS) > $@")
+EOF
+    When run "$STRUO_BIN" -C "$WORKSPACE" build --quiet pkg/copy
+    The status should be failure
+    The stderr should include 'which the shell running `cmd` would interpret'
+    The path "$WORKSPACE/pwned" should not be exist
+  End
 End

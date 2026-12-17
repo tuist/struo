@@ -17,13 +17,17 @@ def _c_globs(patterns):
 def _c_path_attr(ctx, key):
     return [_package_relative(ctx, path) for path in _c_attr(ctx, key, [])]
 
-def _c_include_dirs(ctx, headers, virtual_root = ""):
+# With `include_prefix` or `strip_include_prefix`, dependents see the public
+# headers only under the virtual root. Otherwise they see each header's
+# directory first and the virtual root, which holds every public header at its
+# workspace path, last.
+def _c_include_dirs(ctx, headers, virtual_root, prefixed):
     includes = []
     includes.extend(_c_path_attr(ctx, "includes"))
+    if not prefixed:
+        includes.extend(_c_parent_dirs(headers))
     if virtual_root:
         includes.append(virtual_root)
-    else:
-        includes.extend(_c_parent_dirs(headers))
     return _unique(includes)
 
 def _c_collect_transitive(deps, key, own):
@@ -117,18 +121,20 @@ def _c_virtual_header_path(ctx, header, strip, prefix):
     return prefix + "/" + path if prefix else path
 
 # Copies the public headers to the layout `include_prefix` and
-# `strip_include_prefix` describe and returns the copies and their root.
+# `strip_include_prefix` describe, or to their workspace paths when neither is
+# set, as Bazel's `_virtual_includes` does. Returns the copies, their root, and
+# whether a prefix applies. Only declared headers are reachable through it.
 def _c_virtual_includes(ctx, headers):
     strip = _c_attr(ctx, "strip_include_prefix", "")
     prefix = _c_attr(ctx, "include_prefix", "")
-    if not strip and not prefix:
-        return ([], "")
-    _c_check_virtual_segment(ctx, "strip_include_prefix", strip)
-    _c_check_virtual_segment(ctx, "include_prefix", prefix)
+    prefixed = bool(strip or prefix)
+    if prefixed:
+        _c_check_virtual_segment(ctx, "strip_include_prefix", strip)
+        _c_check_virtual_segment(ctx, "include_prefix", prefix)
     copies = []
     root = ""
     for header in headers:
-        virtual = _c_virtual_header_path(ctx, header, strip, prefix)
+        virtual = _c_virtual_header_path(ctx, header, strip, prefix) if prefixed else header
         copy = declare_output("_virtual_includes/" + virtual)
         root = copy[:len(copy) - len(virtual) - 1]
         copy_path(
@@ -140,7 +146,7 @@ def _c_virtual_includes(ctx, headers):
             source_files = _action_source_files([header]),
         )
         copies.append(copy)
-    return (copies, root)
+    return (copies, root, prefixed)
 
 def _c_compile_args(src, obj, attrs, compile_context, private_include_dirs):
     args = [
@@ -150,10 +156,6 @@ def _c_compile_args(src, obj, attrs, compile_context, private_include_dirs):
         obj,
         cmd_args(compile_context["defines"], format = "-D{}"),
         cmd_args(private_include_dirs, before_each = "-I"),
-        # Bazel lets a library and its dependents include public headers by
-        # workspace path, such as `#include "native/answer/answer.h"`.
-        "-iquote",
-        ".",
         cmd_args(compile_context["include_dirs"], before_each = "-I"),
         cmd_args(compile_context["quote_include_dirs"], before_each = "-I"),
         cmd_args(compile_context["system_include_dirs"], before_each = "-isystem"),
@@ -228,8 +230,8 @@ def _c_library_impl(ctx):
     sources, private_headers = _c_sources(ctx)
     private_include_dirs = _c_parent_dirs(private_headers)
     headers = _c_headers(ctx)
-    virtual_headers, virtual_root = _c_virtual_includes(ctx, headers)
-    include_dirs = _c_include_dirs(ctx, headers, virtual_root)
+    virtual_headers, virtual_root, prefixed = _c_virtual_includes(ctx, headers)
+    include_dirs = _c_include_dirs(ctx, headers, virtual_root, prefixed)
     public_headers = _unique(headers + virtual_headers)
     compile_context = _c_compile_context(ctx, public_headers, include_dirs)
     objects = []

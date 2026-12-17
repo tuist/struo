@@ -79,13 +79,16 @@ fn c_library_stages_public_headers_under_include_prefix() {
     assert!(argv
         .windows(2)
         .any(|pair| pair == ["-I", ".struo/out/pkg/answer/_virtual_includes"]));
-    assert!(argv.windows(2).any(|pair| pair == ["-iquote", "."]));
+    assert!(
+        !argv.iter().any(|arg| arg == "-iquote" || arg == "."),
+        "{argv:?}"
+    );
     assert!(!argv.iter().any(|arg| arg == "pkg/public"), "{argv:?}");
     assert!(compile.inputs.contains(&staged.to_string()));
 }
 
 #[test]
-fn c_library_without_prefixes_keeps_header_directories_and_workspace_quote_search() {
+fn c_library_without_prefixes_stages_headers_at_their_workspace_paths_after_their_directories() {
     let workspace = c_library_workspace();
     let source = c_library_source(r#"{"hdrs": ["public/answer.h"]}"#);
     let (store, result) = with_active_store(
@@ -97,16 +100,28 @@ fn c_library_without_prefixes_keeps_header_directories_and_workspace_quote_searc
         || eval_prelude_source_to_repr(source),
     );
     let provider = result.unwrap();
+    let root = ".struo/out/pkg/answer/_virtual_includes";
+    let staged = ".struo/out/pkg/answer/_virtual_includes/pkg/public/answer.h";
     assert!(
-        provider.contains("\"include_dirs\": [\"pkg/public\"]"),
+        provider.contains(&format!("\"include_dirs\": [\"pkg/public\", \"{root}\"]")),
         "{provider}"
     );
+    let copy = action_by_identifier(&store, "pkg/answer:c-virtual-include:pkg/public/answer.h");
+    match &copy.operation {
+        Some(DeclaredActionOperation::CopyPath { destination, .. }) => {
+            assert_eq!(destination, staged);
+        }
+        other => panic!("expected a copy action, got {other:?}"),
+    }
     let compile = action_by_identifier(&store, "pkg/answer:c-compile:pkg/src/answer.c");
-    assert!(compile
-        .argv
-        .to_vec()
-        .windows(2)
-        .any(|pair| pair == ["-iquote", "."]));
+    let argv = compile.argv.to_vec();
+    let position = |dir: &str| argv.windows(2).position(|pair| pair == ["-I", dir]);
+    assert!(
+        position("pkg/public").unwrap() < position(root).unwrap(),
+        "{argv:?}"
+    );
+    assert!(!argv.iter().any(|arg| arg == "-iquote"), "{argv:?}");
+    assert!(compile.inputs.contains(&staged.to_string()));
 }
 
 #[test]

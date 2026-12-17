@@ -65,12 +65,14 @@ dependents do not see them.
 
 ## Header paths
 
-Every compile action searches the workspace root for quoted includes, so this
-target and its dependents can include a public header by its workspace path,
-as with Bazel: `#include "native/answer/answer.h"`. Angle-bracket includes do
-not search the workspace root. Without `include_prefix` and
+This target and its dependents can include a public header by its workspace
+path, as with Bazel: `#include "native/answer/answer.h"`. Struo copies the
+public headers to their workspace paths in a generated include directory,
+which compiles search after every other include directory, so only declared
+public headers are reachable this way and a file of the same name elsewhere
+in the workspace is never picked up. Without `include_prefix` and
 `strip_include_prefix`, the directory of each public header is also an include
-directory, so dependents can include `answer.h` by name.
+directory, searched first, so dependents can include `answer.h` by name.
 
 Set `strip_include_prefix` and `include_prefix` to expose the public headers
 under another path, with Bazel's semantics. Struo removes
