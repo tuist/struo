@@ -7,12 +7,12 @@ struct Workspace {
 }
 
 impl Workspace {
-    fn new(registry: &str, store: Option<&Path>, source: &str) -> Self {
+    fn new(registry: &str, store: Option<&Path>, manifest_extra: &str, source: &str) -> Self {
         let root = tempfile::tempdir().unwrap();
         write_file(
             root.path(),
             "Cargo.toml",
-            "[package]\nname='app'\nversion='1.0.0'\nedition='2021'\n[dependencies]\nfast='1'\n",
+            &format!("[package]\nname='app'\nversion='1.0.0'\nedition='2021'\n[dependencies]\nfast='1'\n{manifest_extra}"),
         );
         write_file(root.path(), "src/main.rs", source);
         write_file(
@@ -121,6 +121,7 @@ fn cargo_registry_sources_restore_from_a_conditional_shared_store_without_the_or
     let first = Workspace::new(
         &registry_url,
         Some(store.path()),
+        "",
         "fn main() { println!(\"{}\", fast::value() - 1); }\n",
     );
     success(&first.build(&path, &cargo, true));
@@ -142,11 +143,10 @@ fn cargo_registry_sources_restore_from_a_conditional_shared_store_without_the_or
         .unwrap()
         .to_path_buf();
     assert_eq!(std::fs::read_to_string(&source_paths[0]).unwrap(), library);
-    // Compile the restored source itself, not just an AC-restored dependency rlib.
-    let include_path = format!("../{}", source_path.display());
-    let second_source = format!(
-        "mod restored {{ include!({include_path:?}); }}\nfn main() {{ assert_eq!(restored::value(), fast::value()); println!(\"{{}}\", restored::value()); }}\n"
-    );
+    // Another profile misses the cached rlib, so `fast` compiles again from
+    // the source the second checkout restores.
+    let second_profile = "[profile.dev]\nopt-level = 1\n";
+    let second_source = "fn main() { println!(\"{}\", fast::value()); }\n";
     assert!(store.path().join("v2/cas").is_dir());
     assert!(store.path().join("v2/ac").is_dir());
     let first_root = first.root.path().to_path_buf();
@@ -156,7 +156,12 @@ fn cargo_registry_sources_restore_from_a_conditional_shared_store_without_the_or
     assert!(!first_home.exists());
     drop(registry);
 
-    let second = Workspace::new(&registry_url, Some(store.path()), &second_source);
+    let second = Workspace::new(
+        &registry_url,
+        Some(store.path()),
+        second_profile,
+        second_source,
+    );
     assert!(!second.root.path().join(".struo").exists());
     assert!(std::fs::read_dir(second.home.path())
         .unwrap()
@@ -168,7 +173,7 @@ fn cargo_registry_sources_restore_from_a_conditional_shared_store_without_the_or
         std::fs::read_to_string(second.root.path().join(source_path)).unwrap(),
         library
     );
-    let control = Workspace::new(&registry_url, None, &second_source);
+    let control = Workspace::new(&registry_url, None, second_profile, second_source);
     let rejected = control.build(&path, &cargo, false);
     assert!(
         !rejected.status.success(),
