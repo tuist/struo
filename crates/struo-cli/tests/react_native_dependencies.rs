@@ -910,7 +910,7 @@ fn javascript_build_runs_package_binaries_through_the_package_manager() {
         (
             "pnpm",
             "pnpm-lock.yaml",
-            "exec tool export --out dist falsefalse",
+            "--ignore-workspace exec tool export --out dist falsefalse",
         ),
     ] {
         let workspace = tempfile::tempdir().unwrap();
@@ -918,7 +918,7 @@ fn javascript_build_runs_package_binaries_through_the_package_manager() {
         let executable = workspace.path().join(manager);
         std::fs::write(
             &executable,
-            "#!/bin/sh\nif [ \"$1\" = --version ]; then echo 10.0.0; elif [ \"$1\" = exec ]; then exec node node_modules/tool/cli.js \"$@\"; else exit 99; fi\n",
+            "#!/bin/sh\ncase \"$1 $2\" in --version*|'--ignore-workspace --version') echo 10.0.0 ;; exec*|'--ignore-workspace exec'*) exec node node_modules/tool/cli.js \"$@\" ;; *) exit 99 ;; esac\n",
         )
         .unwrap();
         std::fs::set_permissions(&executable, std::fs::Permissions::from_mode(0o755)).unwrap();

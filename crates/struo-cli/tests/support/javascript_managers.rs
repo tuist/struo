@@ -18,7 +18,7 @@ impl NativeManagerGuard {
         assert!(npm.status.success());
         let npm = String::from_utf8(npm.stdout).unwrap().trim().to_owned();
         let script = format!(
-            "#!/usr/bin/env node\nif (process.argv[2] !== 'run' && !(process.argv.length === 3 && process.argv[2] === '--version')) {{ {} }}\nconst result = require('node:child_process').spawnSync({}, process.argv.slice(2), {{stdio: 'inherit'}});\nprocess.exit(result.status ?? 1);\n",
+            "#!/usr/bin/env node\nconst args = process.argv.slice(2);\nconst command = args[0] === '--ignore-workspace' ? args.slice(1) : args;\nif (command[0] !== 'run' && !(command.length === 1 && command[0] === '--version')) {{ {} }}\nconst result = require('node:child_process').spawnSync({}, command, {{stdio: 'inherit'}});\nprocess.exit(result.status ?? 1);\n",
             guard.rejection(),
             serde_json::to_string(&npm).unwrap(),
         );

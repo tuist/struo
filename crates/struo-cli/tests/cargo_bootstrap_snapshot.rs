@@ -284,7 +284,7 @@ else:
     writer = script.with_name('write-rust-release-manifests.sh')
     shutil.copyfile(repo / writer.relative_to(root), writer)
     release_manifests = ['crates/' + name + '/struo.toml' for name in [
-        'struo-cache-core', 'struo-cas', 'struo-host-tree', 'struo-core',
+        'struo-cache-core', 'struo-cas', 'struo-host-tree', 'struo-toolchain-guard', 'struo-core',
         'struo-presentation', 'struo-events-client', 'struo-frontend', 'struo', 'struo-cli']]
     for path in release_manifests:
         file = root / path
