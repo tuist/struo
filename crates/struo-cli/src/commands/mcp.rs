@@ -412,8 +412,12 @@ impl Server {
             .get("operations")
             .ok_or_else(|| anyhow::anyhow!("missing `operations` argument"))?;
         let operations: Vec<struo_frontend::EditOperation> =
-            serde_json::from_value(raw_ops.clone())
-                .map_err(|err| anyhow::anyhow!("invalid `operations`: {err}"))?;
+            serde_json::from_value(raw_ops.clone()).map_err(|err| {
+                anyhow::anyhow!(
+                    "invalid `operations`: {err}; {}",
+                    struo_frontend::EDIT_ATTRS_HINT
+                )
+            })?;
         apply_edit_to_package(&self.workspace, package, &operations)
     }
 

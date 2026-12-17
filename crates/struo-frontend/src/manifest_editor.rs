@@ -34,8 +34,15 @@ pub enum EditOperation {
     Delete { target_name: String },
 }
 
-/// Full description of a target as the editor will write it.
+/// How edit operations take target attributes, for parse errors.
+pub const EDIT_ATTRS_HINT: &str = "a target's fields are `name`, `kind`, `deps`, \
+`dependencies`, `srcs`, and `visibility`; set its attributes under `attrs`, which an \
+update replaces as a whole";
+
+/// Full description of a target as the editor will write it. Attributes
+/// go in `attrs`; any other key is rejected rather than dropped.
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct TargetSpec {
     pub name: String,
     pub kind: String,
@@ -56,6 +63,7 @@ pub struct TargetSpec {
 /// the whole attrs table (callers needing a merge must read, merge,
 /// then call update with the merged map).
 #[derive(Debug, Clone, Default, Deserialize, Serialize)]
+#[serde(deny_unknown_fields)]
 pub struct TargetUpdate {
     pub name: Option<String>,
     pub kind: Option<String>,
@@ -606,6 +614,20 @@ mod tests {
         };
         spec.attrs.insert("platform".to_string(), json!("ios"));
         spec
+    }
+
+    #[test]
+    fn unknown_target_keys_are_rejected_instead_of_dropped() {
+        for operation in [
+            serde_json::json!({"op": "update", "target_name": "t", "set": {"labels": ["b"]}}),
+            serde_json::json!({"op": "create", "target": {"name": "t", "kind": "rust_test", "labels": ["b"]}}),
+        ] {
+            let error = serde_json::from_value::<EditOperation>(operation).unwrap_err();
+            assert!(
+                error.to_string().contains("unknown field `labels`"),
+                "{error}"
+            );
+        }
     }
 
     #[test]

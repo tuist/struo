@@ -107,6 +107,7 @@ pub use manifest::{
 };
 pub use manifest_editor::{
     apply_operations, apply_operations_with_schemas, EditOperation, TargetSpec, TargetUpdate,
+    EDIT_ATTRS_HINT,
 };
 pub use module_contract::{module_authoring_contract, ContractEntry, ModuleAuthoringContract};
 pub use script::{parse_script_annotations, script_has_struo_directives, ScriptAnnotations};

@@ -38,9 +38,12 @@ enum ApplyResult {
 
 pub async fn apply(workspace: &Path, output: Output, file: Option<PathBuf>) -> Result<()> {
     let raw = query::read_json_input(file)?;
-    let input: ApplyInput = serde_json::from_str(&raw).context(
-        "apply input is not valid JSON matching `{ \"package\": \"...\", \"operations\": [...] }`",
-    )?;
+    let input: ApplyInput = serde_json::from_str(&raw).with_context(|| {
+        format!(
+            "apply input is not valid JSON matching `{{ \"package\": \"...\", \"operations\": [...] }}`; {}",
+            struo_frontend::EDIT_ATTRS_HINT
+        )
+    })?;
     let package_dir = resolve_package_dir(workspace, &input.package)?;
     let manifest = struo_frontend::EditableManifest::open(workspace, &input.package)?;
     let manifest_path = &manifest.path;

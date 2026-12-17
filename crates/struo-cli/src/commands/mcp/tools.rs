@@ -945,7 +945,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                     },
                     "operations": {
                         "type": "array",
-                        "description": "Ordered list of operations. Each is `{ op: \"create\", target: {...} }`, `{ op: \"update\", target_name: \"...\", set: {...} }`, or `{ op: \"delete\", target_name: \"...\" }`.",
+                        "description": "Ordered list of operations. Each is `{ op: \"create\", target: {...} }`, `{ op: \"update\", target_name: \"...\", set: {...} }`, or `{ op: \"delete\", target_name: \"...\" }`. Target attributes go under `attrs`; other keys are rejected. `set.attrs` replaces every attribute, so include the ones to keep.",
                         "items": { "type": "object" }
                     }
                 },

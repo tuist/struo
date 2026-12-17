@@ -805,8 +805,9 @@ pub enum Cmd {
     /// `edit apply` runs a batch of `create` / `update` / `delete`
     /// operations against a single `struo.toml` or `struo.star` atomically. The CLI
     /// reads its input JSON from `--file` or stdin and emits
-    /// structured diagnostics for failed edits. `edit
-    /// materialize-example` copies a target kind starter without
+    /// structured diagnostics for failed edits. Target attributes go
+    /// under `attrs`, and an update's `attrs` replaces every attribute.
+    /// `edit materialize-example` copies a target kind starter without
     /// printing its file contents and refuses conflicting paths.
     Edit {
         #[usage(subcommand)]
