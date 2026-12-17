@@ -10,6 +10,12 @@ shares macros between packages, and in a workspace with a root `struo.star`,
 loading a file that defines target kinds makes them available without a
 `[modules]` table.
 
+[Migrate to Struo](https://github.com/tuist/struo/tree/main/packages/migrate-to-struo)
+previews a conversion from Bazel and writes a separate copy on request.
+Its report lists what changed and what still needs a manual edit. The
+converter keeps executable generators, filtered test suites and Rust links
+to native libraries, and copies inherited platform constraints into each child.
+
 Agents can start a Starlark workspace from any built-in starter:
 `struo edit materialize-example` and `struo query example` take `--starlark`,
 and the matching MCP tools take `starlark: true`, to write the starter's

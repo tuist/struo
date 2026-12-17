@@ -13,6 +13,29 @@ compared. A row marked "Same result" was run with each tool on the
 workspace below and produced identical output. Other rows describe the
 closest equivalent and say when it was not run.
 
+## Convert a copy of a Bazel workspace
+
+Use [Migrate to Struo](https://github.com/tuist/struo/tree/main/packages/migrate-to-struo)
+to preview `struo.star` files before you change the build. From the converter
+directory, run:
+
+```sh
+python3 -m migrate_to_struo /path/to/workspace
+python3 -m migrate_to_struo /path/to/workspace --out /tmp/converted
+struo -C /tmp/converted query validate-workspace
+```
+
+Read `MIGRATION.md` in the copy. For example, the converter copies a local
+parent platform's constraints into each child. The child keeps its own value
+when both set the same constraint. Later changes to the parent won't update
+the child. Macros loaded from `.bzl` files still need manual conversion.
+
+The converter's `wordstats` demo removes the Bazel files from the copy before
+running Struo. On Linux, Bazel and Struo produced the same default and `loud`
+reports, ran the same three cases in the filtered suite and passed all seven
+tests. The parent selected `plain-latin`; the child selected `compact-latin`.
+The broader comparison below uses hand-written `struo.star` files.
+
 ## The comparison workspace
 
 The workspace has a C library, a Rust library that calls it, a Rust binary,

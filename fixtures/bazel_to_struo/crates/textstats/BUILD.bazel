@@ -1,0 +1,25 @@
+load("@rules_rust//rust:defs.bzl", "rust_library", "rust_test")
+
+rust_library(
+    name = "textstats",
+    srcs = glob(["src/**/*.rs"]),
+    visibility = ["//visibility:public"],
+)
+
+rust_test(
+    name = "textstats_test",
+    size = "small",
+    crate = ":textstats",
+)
+
+rust_test(
+    name = "integration_test",
+    srcs = ["tests/integration.rs"],
+    tags = ["integration"],
+    deps = [":textstats"],
+)
+
+test_suite(
+    name = "quick",
+    tags = ["small", "-integration"],
+)

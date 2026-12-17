@@ -1,0 +1,22 @@
+constraint_setting(name = "format")
+constraint_value(name = "plain", constraint_setting = ":format")
+constraint_value(name = "compact", constraint_setting = ":format")
+
+constraint_setting(name = "alphabet")
+constraint_value(name = "latin", constraint_setting = ":alphabet")
+
+platform(name = "base", constraint_values = [":plain", ":latin"])
+platform(name = "short", parents = [":base"], constraint_values = [":compact"])
+
+config_setting(name = "plain_latin", constraint_values = [":plain", ":latin"])
+config_setting(name = "compact_latin", constraint_values = [":compact", ":latin"])
+
+genrule(
+    name = "format_name",
+    outs = ["format.txt"],
+    cmd = select({
+        ":plain_latin": "echo plain-latin > $@",
+        ":compact_latin": "echo compact-latin > $@",
+        "//conditions:default": "echo default > $@",
+    }),
+)
