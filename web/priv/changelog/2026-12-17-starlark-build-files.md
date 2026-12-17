@@ -22,7 +22,9 @@ same sum is written as `concat`. `srcs` accepts `select()`, and so do
 `c_library` headers, include directories, defines, and compiler and linker
 flags, and the Rust kinds' `rustc_flags` and `linker_flags`.
 Triggers that a root `struo.star` declares can be activated like those in
-`struo.toml`.
+`struo.toml`, and a trigger's configuration can name a declared `platform`
+and set declared `flags`. Flag defaults and config settings now apply to
+trigger runs as they do to `struo build`.
 
 Rust binaries and tests that Struo builds from unchanged Bazel files now link
 the C libraries their Rust dependencies use.

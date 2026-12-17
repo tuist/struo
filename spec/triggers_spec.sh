@@ -277,6 +277,86 @@ EOF
     The stdout should not include 'uncommitted-trigger'
   End
 
+  It 'runs a trigger in a declared platform with typed flag values'
+    git -C "$WORKSPACE" init -q
+    printf '.struo/\n' > "$WORKSPACE/.gitignore"
+    mkdir -p "$WORKSPACE/modules" "$WORKSPACE/checks"
+    cat > "$WORKSPACE/modules/check.star" <<'EOF'
+def _impl(ctx):
+    out = declare_output(ctx["capability"] + ".txt")
+    write_path(out, _configured_attr(ctx, "message", "missing") + ":" + ctx["configuration"]["os"])
+    return {"out": out}
+
+check = target_kind(
+    attrs = [attr("message", "string", required = True)],
+    capabilities = [capability("build", ["default"]), capability("test", ["default"])],
+    impl = _impl,
+)
+EOF
+    cat > "$WORKSPACE/checks/struo.star" <<'EOF'
+load("modules/check.star", "check")
+
+check(name = "core", message = select({"opt_musl": "opt-musl", "mode=fast": "fast", "default": "missing"}))
+EOF
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+load("modules/check.star", "check")
+
+string_flag(name = "mode", build_setting_default = "fast", values = ["fast", "opt"])
+config_setting(name = "opt_musl", match_all = ["mode=opt", "musl"])
+platform(name = "linux_musl", os = "linux", arch = "x86_64", tokens = ["musl"])
+
+trigger(
+    id = "verify-main",
+    on = {"event": "vcs.ref_changed", "refs": ["refs/heads/main"]},
+    invoke = [
+        {"target": "checks/core", "capability": "build", "configuration": {"os": "linux", "arch": "x86_64", "tokens": [], "platform": "linux_musl", "flags": {"mode": "opt"}}},
+        {"target": "checks/core", "capability": "test", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}},
+    ],
+)
+EOF
+    commit_trigger_workspace configured-trigger
+    struo --format json edit activate-triggers --revision "$REVISION" >/dev/null
+    run_configured_trigger() {
+      STRUO_CACHE_PROVIDER=unavailable struo --format json run --trigger verify-main --event "$SPEC_ROOT/event.json" > "$SPEC_ROOT/run.json" || {
+        cat "$SPEC_ROOT/run.json" >&2
+        return 1
+      }
+      PATH=/usr/bin:/bin python3 - "$SPEC_ROOT/run.json" "$WORKSPACE" <<'PY'
+import json, pathlib, sys
+run = json.load(open(sys.argv[1]))
+assert run['status'] == 'passed', run
+for outcome in run['outcomes']:
+    for output in outcome['result']['outputs']:
+        print(outcome['result']['capability'], (pathlib.Path(sys.argv[2]) / output).read_text())
+PY
+    }
+    When call run_configured_trigger
+    The status should be success
+    The stdout should include 'build opt-musl:linux'
+    The stdout should include 'test fast:linux'
+  End
+
+  It 'rejects a trigger platform whose os or arch differ from the configuration'
+    git -C "$WORKSPACE" init -q
+    printf '.struo/\n' > "$WORKSPACE/.gitignore"
+    mkdir -p "$WORKSPACE/checks"
+    echo 'genrule(name = "core", outs = ["out.txt"], cmd = "echo > $@")' > "$WORKSPACE/checks/struo.star"
+    cat > "$WORKSPACE/struo.star" <<'EOF'
+platform(name = "mac", os = "macos", arch = "aarch64")
+trigger(
+    id = "verify-main",
+    on = {"event": "vcs.ref_changed", "refs": ["refs/heads/main"]},
+    invoke = [{"target": "checks/core", "capability": "build", "configuration": {"os": "linux", "arch": "x86_64", "tokens": [], "platform": "mac"}}],
+)
+EOF
+    commit_trigger_workspace mismatched-platform
+    struo --format json edit activate-triggers --revision "$REVISION" >/dev/null
+    When call struo --format json run --trigger verify-main --event "$SPEC_ROOT/event.json"
+    The status should be failure
+    The output should include 'trigger_platform_mismatch'
+    The output should include 'to match platform `mac`'
+  End
+
   It 'rejects activation by a mutable ref'
     create_trigger_workspace
 

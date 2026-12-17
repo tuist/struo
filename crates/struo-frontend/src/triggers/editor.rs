@@ -115,6 +115,16 @@ fn trigger_table(trigger: &TriggerSpec) -> Table {
             "tokens",
             Value::Array(strings(&invocation.configuration.tokens)),
         );
+        if let Some(platform) = &invocation.configuration.platform {
+            configuration.insert("platform", Value::from(platform.as_str()));
+        }
+        if !invocation.configuration.flags.is_empty() {
+            let mut flags = InlineTable::new();
+            for (name, value) in &invocation.configuration.flags {
+                flags.insert(name, Value::from(value.as_str()));
+            }
+            configuration.insert("flags", Value::InlineTable(flags));
+        }
         let mut member = InlineTable::new();
         member.insert("target", Value::from(invocation.target.as_str()));
         member.insert("capability", Value::from(invocation.capability.as_str()));

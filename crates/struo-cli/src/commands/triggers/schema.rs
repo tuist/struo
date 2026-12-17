@@ -41,6 +41,16 @@ pub(crate) fn declaration() -> Value {
                                 "tokens": {
                                     "type": "array", "uniqueItems": true,
                                     "items": { "type": "string", "minLength": 1 }
+                                },
+                                "platform": {
+                                    "type": "string", "minLength": 1,
+                                    "description": "A platform the root manifest declares, applied as --config platform=<name>. Its os and arch must match."
+                                },
+                                "flags": {
+                                    "type": "object",
+                                    "patternProperties": { "^[^=]+$": { "type": "string", "minLength": 1 } },
+                                    "additionalProperties": false,
+                                    "description": "Values for flags the root manifest declares, applied as --config <flag>=<value>."
                                 }
                             },
                             "required": ["os", "arch", "tokens"]

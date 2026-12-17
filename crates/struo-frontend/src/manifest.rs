@@ -427,6 +427,25 @@ impl BuildConfiguration {
         Ok(Self::new(os, arch, tokens))
     }
 
+    /// The configuration `os`, `arch`, and `tokens` name under this
+    /// workspace's flags, config settings, and platforms, with every flag at
+    /// its default and without the workspace's own configured values.
+    pub(crate) fn explicit_in_workspace(
+        &self,
+        os: &str,
+        arch: &str,
+        tokens: Vec<String>,
+    ) -> Result<Self> {
+        let explicit = Self::from_explicit(os, arch, tokens)?;
+        Ok(Self::assemble(
+            &explicit.os,
+            &explicit.arch,
+            self.settings.clone(),
+            self.settings.default_flags(),
+            explicit.extra,
+        ))
+    }
+
     fn new(os: &str, arch: &str, extra_tokens: Vec<String>) -> Self {
         Self::assemble(
             os,

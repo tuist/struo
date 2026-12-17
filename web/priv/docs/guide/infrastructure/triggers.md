@@ -41,7 +41,16 @@ not repeat the commands used to build or test it.
   support `build`, `test`, and `run` on analysis-backed target kinds. Use
   `struo query capabilities <target>` to check a target.
 - `configuration` sets the target OS, architecture, and extra configuration
-  tokens. The service must provide a compatible worker.
+  tokens. The service must provide a compatible worker. Every flag the root
+  manifest declares starts at its default, and config settings apply, as in a
+  `struo` command without `--config`.
+- `configuration` can also name a declared `platform` and set declared
+  `flags`, as `--config platform=<name>` and `--config <flag>=<value>` do.
+  The platform's OS and architecture must match the configuration's:
+
+  ```toml
+  configuration = { os = "linux", arch = "x86_64", tokens = [], platform = "linux_musl", flags = { mode = "opt" } }
+  ```
 
 Add more `[[trigger.invoke]]` entries to select more work. See
 [target configuration](/guide/graph/configuration) and

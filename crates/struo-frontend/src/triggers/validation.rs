@@ -47,6 +47,8 @@ pub fn validate_triggers(triggers: &[TriggerSpec]) -> Vec<Diagnostic> {
                     target,
                     &invocation.capability,
                     configuration.canonical_bytes(),
+                    &invocation.configuration.platform,
+                    &invocation.configuration.flags,
                 );
                 if !members.insert(key) {
                     diagnostics.push(problem(

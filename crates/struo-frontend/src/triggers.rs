@@ -4,9 +4,11 @@ mod editor;
 mod references;
 mod validation;
 
+use std::collections::BTreeMap;
+
 use serde::{Deserialize, Serialize};
 
-use crate::{BuildConfiguration, Diagnostic};
+use crate::{BuildConfiguration, ConfigurationOverrides, Diagnostic};
 
 pub use editor::apply_trigger_operations;
 pub use validation::validate_triggers;
@@ -40,12 +42,61 @@ pub struct TriggerConfiguration {
     pub os: String,
     pub arch: String,
     pub tokens: Vec<String>,
+    /// A platform the workspace declares, applied as `--config platform=...`.
+    /// Its operating system and architecture must match `os` and `arch`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub platform: Option<String>,
+    /// Values for flags the workspace declares, applied as `--config <flag>=...`.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub flags: BTreeMap<String, String>,
 }
 
 impl TriggerConfiguration {
-    /// Normalize an explicit platform and selection tokens without host defaults.
+    /// Normalize an explicit platform and selection tokens without host
+    /// defaults or the workspace's declarations.
     pub fn resolve(&self) -> crate::Result<BuildConfiguration> {
         BuildConfiguration::from_explicit(&self.os, &self.arch, self.tokens.clone())
+    }
+
+    /// The configuration this invocation runs in under the flags, config
+    /// settings, and platforms of `workspace`, the workspace's loaded
+    /// configuration. Like a `struo` command given `--config` values, but
+    /// without the workspace's own configured operating system, architecture,
+    /// and tokens.
+    pub fn resolve_in(&self, workspace: &BuildConfiguration) -> crate::Result<BuildConfiguration> {
+        let base = workspace.explicit_in_workspace(&self.os, &self.arch, self.tokens.clone())?;
+        let platform = ConfigurationOverrides {
+            platform: self.platform.clone(),
+            ..ConfigurationOverrides::default()
+        };
+        let with_platform = base.merged_with(&platform)?;
+        let moved = with_platform.os != base.os || with_platform.arch != base.arch;
+        if let Some(name) = self.platform.as_ref().filter(|_| moved) {
+            return Err(crate::Error::Analysis {
+                source: Box::new(crate::analysis::AnalysisFailure {
+                    diagnostic: Diagnostic::new(
+                        "trigger_platform_mismatch",
+                        format!(
+                            "platform `{name}` builds for {}/{}, but the trigger configuration sets {}/{}",
+                            with_platform.os, with_platform.arch, base.os, base.arch
+                        ),
+                    )
+                    .with_attribute("configuration.platform")
+                    .with_repair(format!(
+                        "Set configuration os = \"{}\" and arch = \"{}\" to match platform `{name}`",
+                        with_platform.os, with_platform.arch
+                    )),
+                }),
+            });
+        }
+        with_platform.merged_with(&ConfigurationOverrides {
+            flags: self
+                .flags
+                .iter()
+                .map(|(name, value)| (name.clone(), value.clone()))
+                .collect(),
+            ..ConfigurationOverrides::default()
+        })
     }
 }
 

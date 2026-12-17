@@ -27,8 +27,11 @@ impl TriggerBatch {
         let mut configurations = BTreeMap::new();
         let mut members = Vec::new();
         let mut resolution = Vec::new();
+        let workspace_configuration = struo_frontend::load_workspace_configuration(workspace)?;
         for invocation in invocations {
-            let configuration = invocation.configuration.resolve()?;
+            let configuration = invocation
+                .configuration
+                .resolve_in(&workspace_configuration)?;
             let digest = Digest::of_bytes(&configuration.canonical_bytes());
             let index = if let Some(index) = configurations.get(&digest.to_string()) {
                 *index
@@ -69,7 +72,7 @@ impl TriggerBatch {
             }
             resolution.push(json!({
                 "invocation": invocation,
-                "configuration": invocation.configuration.resolve()?,
+                "configuration": invocation.configuration.resolve_in(&workspace_configuration)?,
                 "kind": target.kind,
                 "resolution": session.trigger_resolution()?,
             }));

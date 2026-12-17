@@ -161,7 +161,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_validate_trigger",
             description: "Validate one data-only trigger declaration with exact refs and configured invocations.",
-            long_description: "Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target, capability, configuration: { os, arch, tokens } }] } }` without graph loading or project-module evaluation. Platform configuration is explicit, including an empty tokens list when no additional tokens are needed. This does not prove that a configured target exists or executes successfully. Matches `struo query validate-trigger --file <path>`; the CLI also accepts stdin.",
+            long_description: "Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target, capability, configuration: { os, arch, tokens, platform?, flags? } }] } }` without graph loading or project-module evaluation. Platform configuration is explicit, including an empty tokens list when no additional tokens are needed. Optional `platform` names a platform and `flags` maps flag names to values, both declared in the root manifest and applied as `--config` values; they are checked when the trigger runs, not here. This does not prove that a configured target exists or executes successfully. Matches `struo query validate-trigger --file <path>`; the CLI also accepts stdin.",
             input_schema: json!({
                 "type": "object",
                 "properties": { "trigger": trigger_schema() },

@@ -167,7 +167,7 @@ Reads data-only root manifest metadata and activation state without loading the 
 
 Validate one data-only trigger declaration with exact refs and configured invocations.
 
-Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target, capability, configuration: { os, arch, tokens } }] } }` without graph loading or project-module evaluation. Platform configuration is explicit, including an empty tokens list when no additional tokens are needed. This does not prove that a configured target exists or executes successfully. Matches `struo query validate-trigger --file <path>`; the CLI also accepts stdin.
+Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target, capability, configuration: { os, arch, tokens, platform?, flags? } }] } }` without graph loading or project-module evaluation. Platform configuration is explicit, including an empty tokens list when no additional tokens are needed. Optional `platform` names a platform and `flags` maps flag names to values, both declared in the root manifest and applied as `--config` values; they are checked when the trigger runs, not here. This does not prove that a configured target exists or executes successfully. Matches `struo query validate-trigger --file <path>`; the CLI also accepts stdin.
 
 **Input schema**
 
@@ -246,6 +246,22 @@ Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target, capability, 
                       "type": "string",
                       "minLength": 1
                     }
+                  },
+                  "platform": {
+                    "type": "string",
+                    "minLength": 1,
+                    "description": "A platform the root manifest declares, applied as --config platform=<name>. Its os and arch must match."
+                  },
+                  "flags": {
+                    "type": "object",
+                    "patternProperties": {
+                      "^[^=]+$": {
+                        "type": "string",
+                        "minLength": 1
+                      }
+                    },
+                    "additionalProperties": false,
+                    "description": "Values for flags the root manifest declares, applied as --config <flag>=<value>."
                   }
                 },
                 "required": [
@@ -377,6 +393,22 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
                                 "type": "string",
                                 "minLength": 1
                               }
+                            },
+                            "platform": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A platform the root manifest declares, applied as --config platform=<name>. Its os and arch must match."
+                            },
+                            "flags": {
+                              "type": "object",
+                              "patternProperties": {
+                                "^[^=]+$": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "additionalProperties": false,
+                              "description": "Values for flags the root manifest declares, applied as --config <flag>=<value>."
                             }
                           },
                           "required": [
@@ -488,6 +520,22 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
                                 "type": "string",
                                 "minLength": 1
                               }
+                            },
+                            "platform": {
+                              "type": "string",
+                              "minLength": 1,
+                              "description": "A platform the root manifest declares, applied as --config platform=<name>. Its os and arch must match."
+                            },
+                            "flags": {
+                              "type": "object",
+                              "patternProperties": {
+                                "^[^=]+$": {
+                                  "type": "string",
+                                  "minLength": 1
+                                }
+                              },
+                              "additionalProperties": false,
+                              "description": "Values for flags the root manifest declares, applied as --config <flag>=<value>."
                             }
                           },
                           "required": [

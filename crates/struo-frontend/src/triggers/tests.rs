@@ -26,6 +26,8 @@ fn trigger() -> TriggerSpec {
                 os: "linux".to_string(),
                 arch: "x86_64".to_string(),
                 tokens: Vec::new(),
+                platform: None,
+                flags: std::collections::BTreeMap::new(),
             },
         }],
     }

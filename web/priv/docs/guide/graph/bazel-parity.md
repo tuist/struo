@@ -92,9 +92,8 @@ one does not stop the rest:
 | Rust library whose `srcs` names a generated file | Built | Built | Built | Same |
 | `rust_test(crate = ...)` of a library with a build script | Built | Built | Built | Same |
 
-Two limits were not run against Bazel because Struo has no way to express
-them: aspects and configuration transitions, and triggers that name a typed
-flag or a declared platform.
+One limit was not run against Bazel because Struo has no way to express it:
+aspects and configuration transitions.
 
 ## What each approach can express
 
@@ -137,8 +136,6 @@ These show up when a Bazel build moves to `struo.star`:
   and the dependencies the test inherits from the library must be visible to
   the test's package, which rules_rust does not check.
 - **Aspects and configuration transitions** have no equivalent.
-- **Triggers** take an explicit OS, architecture, and tokens; they cannot name
-  a typed flag or a declared `platform`.
 - **Private headers.** A dependent cannot include another library's private
   header by path, which Bazel allows with `cc_library`.
 - **`genrule` differences.** `tools` are built for the target configuration,
