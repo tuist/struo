@@ -3071,9 +3071,11 @@ def _rust_doctest_impl(ctx):
     linker_args, linker_identity = _rust_linker(ctx, "bin", "", host_triple)
     cwd = _rust_test_cwd(ctx)
     library = [dep for dep in deps if (dep.get("rlib") or dep.get("proc_macro")) and _rust_dep_crate_name(dep, aliases) == crate_name]
-    if not library:
+    # The metadata capability analyzes the target without its dependencies'
+    # providers, so only building and running need the library.
+    if not library and ctx["capability"] != "metadata":
         fail(ctx["label"]["id"] + ": doctests link against the library they document; add the rust_library or rust_proc_macro named `" + crate_name + "` to `deps`")
-    library = library[0]
+    library = library[0] if library else {}
     crate_type = "proc-macro" if library.get("proc_macro") else "lib"
     args = [
         "--test",
