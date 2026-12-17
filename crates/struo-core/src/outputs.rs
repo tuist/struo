@@ -31,6 +31,10 @@ mod prefetch;
 mod streams;
 pub(crate) use streams::restore as restore_streams;
 mod reuse;
+#[cfg(unix)]
+mod shared;
+#[cfg(unix)]
+pub use shared::share_read_only_outputs;
 mod small;
 mod worker_slots;
 use worker_slots::{WorkerSlot, WorkerSlots};

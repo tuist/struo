@@ -528,6 +528,9 @@ def _dockerfile_declare_step(ctx, shared, entry, number, text, contexts, pull_ba
         # A snapshot is only read by the next instruction and the export, so
         # a cached one stays in the cache unless one of those has to run.
         "intermediate": True,
+        # BuildKit replaces a snapshot as a whole and later steps only read it,
+        # so successive layouts may share their unchanged blobs on disk.
+        "read_only_outputs": True,
         "toolchain_identity": shared["identity"],
         "identifier": identifier,
         "display_name": "Container " + entry["opcode"] + " · line " + str(entry["line"]),
@@ -606,6 +609,7 @@ def _dockerfile_export_snapshot(ctx, shared, snapshot, findings, stage_platform,
         sandbox = "copied-inputs",
         cacheable = _dockerfile_attr(ctx, "cacheable", False),
         depends_on_prior_actions = False,
+        read_only_outputs = True,
         toolchain_identity = shared["identity"],
         identifier = identifier,
     )

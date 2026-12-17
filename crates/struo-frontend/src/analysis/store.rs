@@ -316,6 +316,10 @@ pub struct DeclaredAction {
     pub intermediate: bool,
     #[serde(default, skip_serializing_if = "is_false")]
     pub private_artifact_outputs: bool,
+    /// Nothing writes into the outputs once the action finishes, so Struo
+    /// may hard link identical files among such outputs to one copy.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub read_only_outputs: bool,
     /// Record every path a read-only-workspace command reads, probes, lists,
     /// or executes, so its result can serve as replay evidence on hosts that
     /// trace such commands completely.

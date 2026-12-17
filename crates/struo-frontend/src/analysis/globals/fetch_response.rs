@@ -170,6 +170,7 @@ pub(super) fn fetch_response_globals(builder: &mut GlobalsBuilder) {
             depends_on_prior_actions: false,
             intermediate: false,
             private_artifact_outputs: false,
+            read_only_outputs: false,
             track_reads: false,
             untracked_entries: Vec::new(),
             toolchain_identity: None,

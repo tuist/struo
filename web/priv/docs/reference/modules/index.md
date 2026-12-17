@@ -4035,6 +4035,13 @@ and includes its identity in the action's cache key.
   input sandbox sets it, Struo records directory and symlink outputs as
   fingerprints instead of storing their contents in the cache, as described
   under `cacheable`.
+- `read_only_outputs`: `False` by default. Set `True` when nothing writes into
+  the action's outputs once it finishes, such as successive snapshots that a
+  tool always replaces as a whole. After a target's outputs are on disk, Struo
+  hard links identical files of 64 KiB or more among its read-only outputs to
+  one copy, so outputs that repeat each other take the disk space of one. A
+  tool that later wrote into such a file in place would change every output
+  sharing it. The setting does not change the action's cache key.
 - `input_discovery`: optional keyword-only dict for a command that reports
   which files it read, as compilers do with a depfile. Its keys:
   - `depfile`: a workspace path the command writes in Make dependency syntax.

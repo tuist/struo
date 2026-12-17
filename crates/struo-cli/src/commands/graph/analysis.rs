@@ -130,6 +130,10 @@ pub(super) struct BuildOutcome {
     /// Outputs only later actions of the target read. They stay in the cache
     /// rather than on disk unless one of those actions had to run.
     pub intermediate_outputs: BTreeSet<String>,
+    /// Outputs nothing writes into once their action finishes, whose identical
+    /// files may share one copy on disk.
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    pub read_only_outputs: BTreeSet<String>,
     /// Per-declared-action outcomes recorded during this build.
     ///
     /// One entry per declared action, retained with memoized target outcomes
@@ -2127,7 +2131,28 @@ async fn materialize_cached_outputs(outcome: &BuildOutcome, repair: Repair<'_>) 
             .collect::<Vec<_>>();
         return materialization::restore_recovering(&results, repair).await;
     }
-    materialization::restore_recovering(&outcome.cached_results, repair).await
+    materialization::restore_recovering(&outcome.cached_results, repair).await?;
+    share_read_only_outputs(outcome, repair.workspace).await;
+    Ok(())
+}
+
+/// Link identical files among the target's read-only outputs once they are all
+/// on disk, before anything records their state.
+async fn share_read_only_outputs(outcome: &BuildOutcome, workspace: &Path) {
+    #[cfg(unix)]
+    if !outcome.read_only_outputs.is_empty() {
+        let outputs = outcome
+            .read_only_outputs
+            .iter()
+            .filter_map(|path| struo_core::WorkspacePath::try_from(path.as_str()).ok())
+            .collect();
+        match struo_core::share_read_only_outputs(workspace, outputs).await {
+            Ok(saved_bytes) => tracing::debug!(saved_bytes, "shared read-only output files"),
+            Err(error) => tracing::warn!(%error, "could not share read-only output files"),
+        }
+    }
+    #[cfg(not(unix))]
+    let _ = (outcome, workspace);
 }
 
 /// Everything a target build needs that is the same for every target in
@@ -2680,6 +2705,7 @@ mod handoff_tests {
                 result,
                 cached_results: Vec::new(),
                 intermediate_outputs: BTreeSet::new(),
+                read_only_outputs: BTreeSet::new(),
                 per_action_outcomes: Vec::new(),
                 tracked_reads: None,
                 cache_keys: Vec::new(),

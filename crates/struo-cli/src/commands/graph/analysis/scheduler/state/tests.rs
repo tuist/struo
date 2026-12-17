@@ -63,6 +63,7 @@ fn outcome() -> BuildOutcome {
         },
         cached_results: Vec::new(),
         intermediate_outputs: BTreeSet::new(),
+        read_only_outputs: BTreeSet::new(),
         per_action_outcomes: Vec::new(),
         tracked_reads: None,
         cache_keys: Vec::new(),

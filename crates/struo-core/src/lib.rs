@@ -52,6 +52,8 @@ mod output_locks;
 pub use output_locks::action_output_lock_paths;
 mod outputs;
 pub use outputs::capture_admitted as capture_outputs_admitted;
+#[cfg(unix)]
+pub use outputs::share_read_only_outputs;
 pub use outputs::{
     capture_output_file_uncompressed, capture_output_file_uncompressed_with_workers,
     digest_output_file, existing_directory_output_matches_digest, existing_output_matches_digest,

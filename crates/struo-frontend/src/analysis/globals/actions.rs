@@ -128,6 +128,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                     depends_on_prior_actions: true,
                     intermediate: false,
                     private_artifact_outputs: false,
+                    read_only_outputs: false,
                     track_reads: false,
                     untracked_entries: Vec::new(),
                     toolchain_identity: None,
@@ -213,6 +214,9 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
     /// actions of the same target read, so a cache hit doesn't restore them
     /// to disk unless one of those actions has to run, and an uncacheable
     /// sandboxed run records directories as fingerprints, not cache contents;
+    /// `read_only_outputs`: optional bool, default false, a promise that
+    /// nothing writes into the outputs after the action finishes, so Struo may
+    /// hard link identical files among such outputs to one copy;
     /// `input_discovery`: optional dict with `depfile`, a path the command
     /// writes in Make dependency syntax naming the files it read, which Struo
     /// removes before the command runs and does not cache, `record`,
@@ -254,6 +258,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] source_files: Option<Value<'v>>,
         #[starlark(require = named)] intermediate: Option<bool>,
         #[starlark(require = named)] private_artifact_outputs: Option<bool>,
+        #[starlark(require = named)] read_only_outputs: Option<bool>,
         #[starlark(require = named)] resources: Option<Value<'v>>,
         #[starlark(require = named)] input_discovery: Option<Value<'v>>,
         #[starlark(require = named)] timeout_ms: Option<i64>,
@@ -472,6 +477,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
             depends_on_prior_actions: depends_on_prior_actions.unwrap_or(true),
             intermediate: intermediate.unwrap_or(false),
             private_artifact_outputs,
+            read_only_outputs: read_only_outputs.unwrap_or(false),
             track_reads,
             untracked_entries,
             toolchain_identity,

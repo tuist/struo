@@ -1322,6 +1322,12 @@ fn dockerfile_instruction_snapshots_are_intermediate_and_the_export_is_not() {
     assert!(action_by_identifier(&store, "image:1:from").intermediate);
     assert!(action_by_identifier(&store, "image:2:copy").intermediate);
     assert!(!action_by_identifier(&store, "image:dockerfile-export").intermediate);
+    for identifier in ["image:1:from", "image:2:copy", "image:dockerfile-export"] {
+        assert!(
+            action_by_identifier(&store, identifier).read_only_outputs,
+            "{identifier}"
+        );
+    }
 }
 
 #[test]

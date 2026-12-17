@@ -53,11 +53,16 @@ Measured over six paired release runs of the four-instruction Dockerfile above, 
 
 Every pair produced the same image manifest. The "After" timings also include remembering the Buildx version between analyses, so this change alone at least does not slow builds down. Most of the remaining growth is the exported image archive, a single 43 MB file. Chunking large files too brought growth down to about 12 MB per edit in an earlier run, at the cost of their parallel compression; that is left for when the chunk writer can compress in parallel.
 
+## Duplication on disk
+
+Chunked storage removes the duplication in the cache, but each materialized output was still a full directory on disk: the five Dockerfile layouts above took 248 MB in the workspace.
+
+An action can now declare `read_only_outputs = True`, a promise that nothing writes into its outputs once it finishes. After a target's outputs are on disk, whether restored or just produced, Struo hard links identical files of 64 KiB or more among its read-only outputs to one copy kept under `.struo/shared`. A file joins an existing copy only when its mode matches and its bytes compare equal, so a copy that something damaged is replaced rather than spread. Copies no output links to any more are removed. The links never point into the cache, so a tool that broke the promise could change other outputs on disk but never a cached result. The declaration does not enter the action key.
+
+The Dockerfile instruction snapshots and export declare their outputs read-only, because BuildKit replaces each layout as a whole and later steps only read it. Over the same six paired runs the workspace holds about 84 MB instead of 249 MB, with unchanged build times and identical manifests.
+
+Copy-on-write clones would share bytes without the promise, but most Linux filesystems, including ext4, do not support them.
+
 ## Remaining work
 
-Each materialized output is still a full directory on disk: the five Dockerfile layouts above take 248 MB in the workspace. Two ways to share those bytes:
-
-- Clone each file from the cache where the filesystem supports copy-on-write clones (APFS, Btrfs, XFS). Outputs stay writable and never alias the cache, but most Linux filesystems, including ext4, fall back to a full copy.
-- Hard link files of outputs declared read-only to cache files. This shares bytes on every filesystem, but a tool that writes into such an output would corrupt the cache, so it needs an explicit read-only declaration and verification on reuse. Chunked storage does not keep whole files, so this would also need per-file storage for such outputs.
-
-Uploading only missing chunks to remote caches is the other open item.
+Uploading only missing chunks to remote caches is the open item.

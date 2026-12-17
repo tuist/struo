@@ -209,6 +209,8 @@ struct Record {
     cached_results: Vec<ActionResult>,
     #[serde(default)]
     intermediate_outputs: BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
+    read_only_outputs: BTreeSet<String>,
     per_action_outcomes: Vec<super::PerActionOutcome>,
     cache_keys: Vec<Digest>,
 }
@@ -234,6 +236,8 @@ struct RecordRef<'a> {
     result: &'a ActionResult,
     cached_results: &'a [ActionResult],
     intermediate_outputs: &'a BTreeSet<String>,
+    #[serde(skip_serializing_if = "BTreeSet::is_empty")]
+    read_only_outputs: &'a BTreeSet<String>,
     per_action_outcomes: &'a [super::PerActionOutcome],
     cache_keys: &'a [Digest],
 }
@@ -743,6 +747,7 @@ impl TargetOutcomes {
             result: &outcome.result,
             cached_results: &outcome.cached_results,
             intermediate_outputs: &outcome.intermediate_outputs,
+            read_only_outputs: &outcome.read_only_outputs,
             per_action_outcomes: &outcome.per_action_outcomes,
             cache_keys: &outcome.cache_keys,
         };
@@ -955,6 +960,7 @@ impl Record {
             result: self.result,
             cached_results: self.cached_results,
             intermediate_outputs: self.intermediate_outputs,
+            read_only_outputs: self.read_only_outputs,
             per_action_outcomes: self
                 .per_action_outcomes
                 .into_iter()
@@ -1020,6 +1026,7 @@ impl Record {
             result: self.result,
             cached_results: self.cached_results,
             intermediate_outputs: self.intermediate_outputs,
+            read_only_outputs: self.read_only_outputs,
             per_action_outcomes: self
                 .per_action_outcomes
                 .into_iter()

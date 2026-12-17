@@ -124,6 +124,7 @@ struct DeclaredActionsState {
     /// action that may read them without declaring them runs.
     pending_intermediate: Vec<ActionResult>,
     intermediate_outputs: BTreeSet<String>,
+    read_only_outputs: BTreeSet<String>,
     evidence_records: Vec<EvidenceRecord>,
     per_action_outcomes: Vec<PerActionOutcome>,
     /// The tracked reads of every uncached action so far, or `None` once one
@@ -150,6 +151,7 @@ impl DeclaredActionsState {
             cached_results: Vec::new(),
             pending_intermediate: Vec::new(),
             intermediate_outputs: BTreeSet::new(),
+            read_only_outputs: BTreeSet::new(),
             evidence_records: Vec::new(),
             per_action_outcomes: Vec::new(),
             tracked_reads: Some(AnalysisObservations::default()),
@@ -235,6 +237,11 @@ impl DeclaredActionsState {
             } else {
                 self.intermediate_outputs.remove(path);
             }
+            if policy.read_only {
+                self.read_only_outputs.insert(path.clone());
+            } else {
+                self.read_only_outputs.remove(path);
+            }
         }
         if outcome.cache_state != EvidenceCacheState::Hit {
             output_state::forget_replaced_materializations(
@@ -299,6 +306,7 @@ impl DeclaredActionsState {
             result: self.result,
             cached_results: self.cached_results,
             intermediate_outputs: self.intermediate_outputs,
+            read_only_outputs: self.read_only_outputs,
             per_action_outcomes: self.per_action_outcomes,
             tracked_reads: self.tracked_reads,
             input_layer: None,
@@ -592,6 +600,8 @@ fn extend_prior_actions_digest(
 pub(super) struct CachedResultPolicy {
     /// The action's outputs are only read by later actions of the target.
     pub(super) intermediate: bool,
+    /// Nothing writes into the action's outputs once it finishes.
+    pub(super) read_only: bool,
     /// The action restored every waiting output before it ran, if it ran.
     pub(super) restores_prior: bool,
     /// Paths the action writes, cleans, removes, or creates when it runs.
@@ -652,6 +662,7 @@ impl CachedResultPolicy {
     pub(super) fn for_action(declared: &DeclaredAction, batch_size: usize) -> Self {
         Self {
             intermediate: declared.intermediate,
+            read_only: declared.read_only_outputs,
             restores_prior: batch_size == 1 && declared.depends_on_prior_actions,
             touched: touched_paths(declared),
         }
