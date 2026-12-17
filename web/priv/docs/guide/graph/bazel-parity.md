@@ -63,7 +63,7 @@ the workspace on Linux x86-64 with Rust 1.100.1:
 | Run the binary | `Hello, world! The answer is 42 (debug).` | Same | Same |
 | Run with `release` | `Hello, world! The answer is 42 (release).` | Same | Same |
 | Integration test | Passed | Same | Same |
-| Crate unit test in a `test_suite` | Passed | Same | The crate test passes; the suite loads as a target that cannot be tested |
+| Crate unit test in a `test_suite` | Passed | Same | Same |
 | Flag defaults | `fast` | Same | Same |
 | `mode=opt` on Linux | `opt-linux` | Same | Same |
 | `mode=opt` and `lto` | `opt-linux lto` | Same | Same |
@@ -71,12 +71,12 @@ the workspace on Linux x86-64 with Rust 1.100.1:
 | `select()` on `srcs` with a target, `mode=opt` and `lto` | `base opt lto` | Same | Same |
 | Generated C source, private and prefixed headers | `combined 2142` | Same | Same |
 | Macro using `native`, `depset` orders and `glob` options | Same line from each | Same | Same |
-| Build everything on the host | Builds the Linux-only target, skips the musl ones | Same | Fails to load the package |
-| Build for the `linux_musl` platform | Builds all three | Same | Not run |
-| Name an incompatible target | Refused | Same | Not run |
+| Build everything on the host | Builds the Linux-only target, skips the musl ones | Same | Same |
+| Build for the `linux_musl` platform | Builds all three | Same | Same |
+| Name an incompatible target | Refused | Same | Same |
 
-The Bazel-files route takes flags such as `--//features/flags:mode=opt` on the
-workspace seed with `native_flags`, not per run. Its `bazel` and `bazelisk`
+The Bazel-files route takes flags such as `--//features/flags:mode=opt` and
+`--platforms` on the workspace seed with `native_flags`, not per run. Its `bazel` and `bazelisk`
 on `PATH` fail when started, so it did not use the Bazel binary.
 
 ### Cases one tool refuses
@@ -86,7 +86,7 @@ tool is expected to refuse it:
 
 | Case | Bazel | Struo, `struo.star` | Struo, Bazel files | Meaning |
 | --- | --- | --- | --- | --- |
-| Depend on a target that is not visible | Refused | Refused | Built | Same in `struo.star`; the Bazel-files route does not check visibility |
+| Depend on a target that is not visible | Refused | Refused | Refused | Same |
 | `glob(allow_empty = False)` that matches nothing | Refused | Refused | Refused | Same |
 | Include a library's private header by path | Built | Refused | Built | Struo is stricter: only declared public headers are reachable |
 | Rust library whose `srcs` names a generated file | Built | Refused | Built | Not supported in `struo.star` |
@@ -111,19 +111,19 @@ flag or a declared platform.
 | Adding selects | `[...] + select(...)`, `select(...) + select(...)`, also of strings | The same expressions, for lists and strings; each select picks its own branch. Same result | Same result |
 | Tests | `bazel test` | `struo test`. Same result | `struo test`. Same result |
 | Toolchain version | `rust.toolchain(versions = [...])` downloads that compiler | `mise.toml` pins the compiler; `toolchain()` instances exist only for toolchain families that target kinds define | Runs the compiler found on `PATH`; whether it honors the `MODULE.bazel` pin was not checked |
-| Visibility | `//visibility:public`, package groups | `public`, `private`, `package:`, `subtree:`, exact targets; `//visibility:public` and `//visibility:private` are accepted. Building across the boundary fails. Same result | Not checked: the dependency builds |
+| Visibility | `//visibility:public`, package groups | `public`, `private`, `package:`, `subtree:`, exact targets; `//visibility:public` and `//visibility:private` are accepted. Building across the boundary fails. Same result | Same result, including `package_group` |
 | Testing a library's crate | `rust_test(crate = ":lib")` | `rust_test(crate = "./lib")` compiles the library's sources, flags and dependencies as a test. Same result; libraries with a build script are refused | Same result |
 | C header paths | Includes by workspace path, `include_prefix`, `strip_include_prefix`, `textual_hdrs` | The same attributes on `c_library`. Same result, except that a private header is not reachable by path | Same result |
 | Package defaults | `package(default_visibility = ...)` | The same call, before the first target; other `package()` arguments are not supported. Same result | Same result |
 | `native` in macros | `native.glob`, `native.existing_rules()`, `native.cc_library` | `native.glob`, `package_name`, `repository_name`, `existing_rules`, `existing_rule`, and `native.<kind>` for every kind. Same result | Same result |
 | `depset` and `glob` options | `depset(direct, transitive, order)`, `glob(exclude_directories, allow_empty)` | The same, with `.to_list()` before a depset reaches a target. Same result | Same result |
 | External dependencies | `bazel_dep`, module extensions, repository rules | The native ecosystem's lockfile, such as `Cargo.lock`. No Bazel module registry | `MODULE.bazel` with built-in rule sets. Fetching third-party modules was not compared |
-| Platforms and constraints | `platform()`, `--platforms`, `target_compatible_with` | `platform(name, os, arch, tokens, flags)` applied with `--config platform=<name>`, refined by later `--config` values; no constraint hierarchy or platform inheritance. Same result | Not compared: the package fails to load |
-| Target compatibility | `target_compatible_with`, `@platforms//:incompatible` | `target_compatible_with` on every target, with `select()` and the `incompatible` token; incompatible targets and their dependents are skipped when Struo picks targets and fail when named. Same result | Incompatible targets stop the package from loading |
+| Platforms and constraints | `platform()`, `--platforms`, `target_compatible_with` | `platform(name, os, arch, tokens, flags)` applied with `--config platform=<name>`, refined by later `--config` values; no constraint hierarchy or platform inheritance. Same result | `--platforms` on the workspace seed, with `parents`. Same result |
+| Target compatibility | `target_compatible_with`, `@platforms//:incompatible` | `target_compatible_with` on every target, with `select()` and the `incompatible` token; incompatible targets and their dependents are skipped when Struo picks targets and fail when named. Same result | Same result |
 | Condition sets | `config_setting(flag_values, constraint_values, values)` | `config_setting(name, match_all = [...])` over tokens; a match wins over the tokens it combines. Same result | Same result |
 | `genrule` | Built in | `genrule` with `$(location)`, `$(locations)`, `$(execpath)`, `$<`, `$@`, `$(SRCS)`, `$(OUTS)`, `$(RULEDIR)`, `$(@D)` and `$$`; `tools` built for the target configuration. Same result for `$@`, `$<` and `$(SRCS)`; the rest were checked in Struo only | Same result |
 | Target outputs as sources | `srcs = [":gen"]` | `srcs = ["./gen"]` on `c_library`, `genrule`, `filegroup` and kinds with a `srcs` role, in `srcs` order; the Rust kinds reject it. Same result | Same result, Rust included |
-| `filegroup`, `alias`, `test_suite` | Built in | Built-in kinds of the same names. Same result | Same result, except that `struo test` cannot run a `test_suite` |
+| `filegroup`, `alias`, `test_suite` | Built in | Built-in kinds of the same names. Same result | Same result |
 | User-defined build settings | Skylib `bool_flag`, `string_flag`, `int_flag`, `--//pkg:flag=value` | The same functions in the root `struo.star`, set with `--config <flag>=<value>` and checked against type and `values`; each adds the token `<flag>=<value>`. Same result for `string_flag` and `bool_flag` | Same result, with the flags set on the workspace seed |
 | Aspects, transitions | Built in | No equivalent | Supported by the engine, not compared here |
 | Query | `bazel query`, `cquery` | `struo query`, different syntax | `struo query` on generated `bz_` targets |
@@ -156,11 +156,11 @@ These show up when a Bazel build moves to `struo.star`:
   rewrite targets declared directly in a `struo.star`, but not targets a
   macro declares; change the macro call instead.
 
-The Bazel-files route has gaps of its own: it selects `.bazelrc`
-configurations and flags on the workspace seed instead of per run, does not
-check visibility, cannot run a `test_suite` with `struo test`, and fails to
-load a package whose targets are incompatible with the host. Its parity was
-checked only on Linux.
+The Bazel-files route selects `.bazelrc` configurations, flags, and platforms
+on the workspace seed instead of per run, so `--config` cannot make an
+incompatible target compatible there; the error says which platform to set.
+A `test_suite` without `tests` takes every test of its package that is not
+`manual`, without filtering by `tags`. Its parity was checked only on Linux.
 
 ## Run the comparison
 

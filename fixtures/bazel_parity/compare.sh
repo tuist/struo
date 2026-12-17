@@ -190,10 +190,6 @@ zero_bazel_route() {
   local w="$scratch/zero-bazel"
   copy "$w" "*.bazel" "*.bzl" .bazelrc MODULE.bazel.lock
   cd "$w"
-  # The Bazel engine analyzes every package and does not skip targets that
-  # are incompatible with the platform, so features/compat stops every build.
-  # It is set aside for the other cases and tried on its own at the end.
-  mv features/compat "$scratch/zero-bazel-compat"
   # seed FLAGS...: select Bazel flags on the workspace seed, which is where
   # this route takes them, instead of per run.
   seed() {
@@ -220,12 +216,7 @@ zero_bazel_route() {
   record zero-bazel release "$(cat .struo/out/bz_apps_hello_hello/run/stdout.log)"
   seed
   "$STRUO" test --quiet bz_crates_greeting_greeting_test >/dev/null && record zero-bazel test passed
-  # A test_suite loads as a build-only target, so its tests run one by one.
-  if "$STRUO" test --quiet bz_crates_greeting_all_tests >/dev/null 2>&1; then
-    record zero-bazel "crate test, test_suite" passed
-  elif "$STRUO" test --quiet bz_crates_greeting_greeting_unit_test >/dev/null 2>&1; then
-    record zero-bazel "crate test, test_suite" "crate test passed, suite not a test"
-  fi
+  "$STRUO" test --quiet bz_crates_greeting_all_tests >/dev/null && record zero-bazel "crate test, test_suite" passed
 
   record zero-bazel "flags default" "$(file bz_features_flags_mode_file mode.txt)"
   seed --//features/flags:mode=opt
@@ -247,11 +238,27 @@ zero_bazel_route() {
   probe zero-bazel bazel rust_generated "$STRUO" build --quiet bz_probes_rust_generated_gen
   probe zero-bazel bazel crate_build_script "$STRUO" test --quiet bz_probes_crate_build_script_lib_test
 
-  mv "$scratch/zero-bazel-compat" features/compat
-  if "$STRUO" build --quiet bz_features_compat_linux_only >/dev/null 2>&1; then
-    record zero-bazel "compat host" "$(find .struo/out -path '*compat*' -name '*.txt' -exec basename {} .txt \; | sort | tr '\n' ' ')"
+  # Which compat outputs exist after building the workspace as a whole, then
+  # after building each compat target for the platform.
+  compat() {
+    for out in linux musl uses; do
+      [ -n "$(find .struo/out -path '*compat*' -name "$out.txt" 2>/dev/null)" ] && printf '%s ' "$out"
+    done
+  }
+  rm -rf .struo/out/bz_features_compat_*
+  "$STRUO" build --quiet --all >/dev/null 2>&1 || true
+  record zero-bazel "compat host" "$(compat)"
+  seed --platforms=//features/compat:linux_musl
+  rm -rf .struo/out/bz_features_compat_*
+  for target in linux_only musl_only uses_musl; do
+    "$STRUO" build --quiet "bz_features_compat_$target" >/dev/null
+  done
+  record zero-bazel "compat platform" "$(compat)"
+  seed
+  if "$STRUO" build --quiet bz_features_compat_musl_only >/dev/null 2>&1; then
+    record zero-bazel "compat named" accepted
   else
-    record zero-bazel "compat host" "fails to load"
+    record zero-bazel "compat named" rejected
   fi
 }
 

@@ -62,3 +62,10 @@ Files that targets named in `srcs` produce now reach `genrule` and
 `filegroup` in the order `srcs` lists them, as in Bazel. Struo running
 unchanged Bazel files now honors Skylib flags such as `string_flag` and
 `bool_flag` in `config_setting(flag_values = ...)`.
+
+Struo running unchanged Bazel files now skips targets that are incompatible
+with the platform, and their dependents, instead of failing to load the
+package; honors `--platforms` in `native_flags`, including platform
+`parents`; refuses a dependency that `visibility` or a `package_group` does
+not allow, failing only the target that depends on it; and runs a
+`test_suite` with `struo test`.
