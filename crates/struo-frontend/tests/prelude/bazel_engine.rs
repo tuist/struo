@@ -850,6 +850,58 @@ result = _json_encode({"rc": rc, "ws": ws, "patched": patched, "q_tests": q_test
     );
 }
 
+#[test]
+fn test_suite_tags_filter_the_tests_a_suite_holds_directly() {
+    let script = r#"
+def rule(kind, tags = [], size = None, tests = None, manual = False):
+    attrs = {"tags": tags}
+    if size:
+        attrs["size"] = size
+    if tests != None:
+        attrs["tests"] = tests
+    return {"kind": "rule", "rule_kind": kind, "attrs": attrs, "deps": [], "manual": manual, "package": "@@//t"}
+graph = {
+    "targets": {
+        "@@//t:small": rule("cc_test", size = "small"),
+        "@@//t:flaky": rule("cc_test", tags = ["flaky"], size = "small"),
+        "@@//t:plain": rule("cc_test"),
+        "@@//t:manual": rule("cc_test", tags = ["manual"], size = "small", manual = True),
+        "@@//t:every": rule("test_suite"),
+        "@@//t:stable_small": rule("test_suite", tags = ["small", "-flaky"]),
+        "@@//t:medium": rule("test_suite", tags = ["+medium"], tests = ["@@//t:small", "@@//t:plain", "@@//t:every"]),
+    },
+    "repos": {},
+}
+def emitted(name):
+    info = graph["targets"]["@@//t:" + name]
+    summary = {"tests": info["attrs"].get("tests") or [], "tags": info["attrs"]["tags"]}
+    return _bazel_test_suite("@@//t:" + name, name, summary, {}, graph)["attrs"]["tests"]
+result = _json_encode({
+    "query": {name: _bazel_query_evaluate("tests(//t:" + name + ")", graph) for name in ["every", "stable_small", "medium"]},
+    "emitted": {name: emitted(name) for name in ["every", "stable_small", "medium"]},
+})
+"#;
+    let out = eval_prelude_json(script).unwrap();
+    assert_eq!(
+        out["query"],
+        json!({
+            "every": ["@@//t:flaky", "@@//t:plain", "@@//t:small"],
+            "stable_small": ["@@//t:small"],
+            // `small` fails the medium size filter, but reaches the suite
+            // again through `every`, whose tests are not filtered again.
+            "medium": ["@@//t:flaky", "@@//t:plain", "@@//t:small"],
+        })
+    );
+    assert_eq!(
+        out["emitted"],
+        json!({
+            "every": ["./bz_t_flaky", "./bz_t_plain", "./bz_t_small"],
+            "stable_small": ["./bz_t_small"],
+            "medium": ["./bz_t_plain", "./bz_t_every"],
+        })
+    );
+}
+
 fn evaluate_with_builtins(
     files: &serde_json::Value,
     packages: &serde_json::Value,

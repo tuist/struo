@@ -1,0 +1,18 @@
+load("@rules_rust//rust:defs.bzl", "rust_test")
+
+# Suites select tests by tags. The tests that fail must stay out of the
+# suites that pass: `manual_one` because a suite without `tests` skips
+# `manual` tests, and `broken_large` because of the size filter.
+rust_test(name = "fast", srcs = ["fast.rs"], size = "small", tags = ["unit"])
+
+rust_test(name = "slow", srcs = ["slow.rs"], tags = ["unit", "slow"])
+
+rust_test(name = "manual_one", srcs = ["manual_one.rs"], size = "small", tags = ["unit", "manual"])
+
+rust_test(name = "broken_large", srcs = ["broken_large.rs"], size = "large", tags = ["unit"])
+
+test_suite(name = "quick", tags = ["unit", "small", "-slow"])
+
+test_suite(name = "not_large", tags = ["-large"])
+
+test_suite(name = "everything")

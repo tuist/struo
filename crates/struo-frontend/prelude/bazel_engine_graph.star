@@ -634,7 +634,8 @@ def _bazel_engine_emit_targets(workspace_name, package_prefix, workspace_abs, at
 
 # A Bazel test_suite as Struo's test_suite, so `struo test` on it runs its
 # tests. An empty `tests` names every test rule of the package that is not
-# tagged `manual`, as in Bazel; `tags` filters are not applied.
+# tagged `manual`, and the suite's `tags` filter the tests it holds directly,
+# as in Bazel.
 def _bazel_test_suite(canonical, name, summary, targets_by_label, graph_data):
     tests = list(summary.get("tests") or [])
     if not tests:
@@ -644,6 +645,9 @@ def _bazel_test_suite(canonical, name, summary, targets_by_label, graph_data):
                 continue
             if info.get("rule_kind", "").endswith("_test"):
                 tests.append(label)
+    filters = list(summary.get("tags") or [])
+    if filters:
+        tests = [label for label in tests if _bazel_suite_keeps(graph_data["targets"].get(label), filters)]
     refs = ["./" + _bazel_target_name(label[2:]) for label in tests if label.startswith("@@//")]
     return {
         "name": name,

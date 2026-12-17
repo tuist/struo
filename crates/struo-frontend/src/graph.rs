@@ -411,6 +411,17 @@ pub struct DepSchema {
     /// those edges one level deep, before the target's own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub inherits: bool,
+    /// When the role's attribute is empty, the role takes every target of
+    /// the same package whose kind has this capability, except those whose
+    /// `labels` include `manual`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default_capability: Option<String>,
+    /// An attribute of the same kind listing label filters, such as
+    /// `["small", "-flaky"]`. The role keeps only the targets whose `labels`
+    /// hold every plain or `+` entry and no `-` entry. Targets whose kind
+    /// forwards to others are kept as they are.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label_filter: Option<String>,
 }
 
 fn default_true() -> bool {

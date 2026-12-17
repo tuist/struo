@@ -606,15 +606,15 @@ def _bazel_query_eval_ast(ast, graph, env):
                     if info == None or info["kind"] != "rule":
                         continue
                     if info["rule_kind"] == "test_suite":
-                        suite_tests = info.get("attrs", {}).get("tests") or []
-                        if suite_tests:
-                            nxt.extend(suite_tests)
-                        else:
+                        suite_tests = list(info.get("attrs", {}).get("tests") or [])
+                        if not suite_tests:
                             # Empty test_suite.tests selects all non-manual tests in the same package.
                             pkg = info["package"]
                             for candidate, cinfo in graph["targets"].items():
                                 if cinfo["kind"] == "rule" and cinfo["package"] == pkg and cinfo["rule_kind"].endswith("_test") and not cinfo.get("manual"):
-                                    nxt.append(candidate)
+                                    suite_tests.append(candidate)
+                        filters = info.get("attrs", {}).get("tags") or []
+                        nxt.extend([test for test in suite_tests if _bazel_suite_keeps(graph["targets"].get(test), filters)])
                     elif info["rule_kind"].endswith("_test"):
                         out[k] = True
                 pending = nxt
@@ -642,3 +642,21 @@ def _bazel_query_evaluate(expression, graph):
     ast = _bazel_query_parse(expression)
     matched = _bazel_query_eval_ast(ast, graph, {})
     return sorted(matched.keys())
+
+# Whether a test_suite with `filters` as its tags keeps the target `info`:
+# a test needs every positive tag and no `-` tag, and its `size` counts as a
+# tag. Nested suites are kept; their own tags filter their tests.
+def _bazel_suite_keeps(info, filters):
+    if info == None or info.get("rule_kind") == "test_suite":
+        return True
+    attrs = info.get("attrs") or {}
+    tags = list(attrs.get("tags") or [])
+    if info.get("rule_kind", "").endswith("_test"):
+        tags.append(attrs.get("size") or "medium")
+    for tag in filters:
+        if tag.startswith("-"):
+            if tag[1:] in tags:
+                return False
+        elif tag.removeprefix("+") not in tags:
+            return False
+    return True

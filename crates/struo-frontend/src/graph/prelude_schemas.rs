@@ -369,6 +369,8 @@ pub(super) fn dep_schema_from_value(
         attribute: optional_field_bool(value, path, "attribute")?,
         forwards: optional_field_bool(value, path, "forwards")?,
         inherits: optional_field_bool(value, path, "inherits")?,
+        default_capability: optional_present_string(value, path, "default_capability")?,
+        label_filter: optional_present_string(value, path, "label_filter")?,
     };
     if schema
         .max_count
@@ -506,6 +508,20 @@ pub(super) fn optional_non_empty_field_string(
         return Err(format!("{path}.{field} should be non-empty when set"));
     }
     Ok(value)
+}
+
+fn optional_present_string(
+    value: Value<'_>,
+    path: &str,
+    field: &str,
+) -> std::result::Result<Option<String>, String> {
+    if DictRef::from_value(value)
+        .and_then(|dict| dict.get_str(field))
+        .is_none()
+    {
+        return Ok(None);
+    }
+    optional_field_string(value, path, field)
 }
 
 fn optional_field_bool(

@@ -20,8 +20,8 @@ a Rust integration test and a unit test of the library's own crate, a custom
 rule that writes a file, a macro that declares a library with its test, and a
 `release` configuration that turns on a Rust feature. Smaller packages cover
 typed flags and condition sets, `select()` on `srcs`, a platform with target
-compatibility, generated C sources with private and prefixed headers, and a
-macro that uses `native`, `depset` and `glob` options. The same sources carry
+compatibility, generated C sources with private and prefixed headers, a macro that uses
+`native`, `depset` and `glob` options, and test suites that pick tests by tag. The same sources carry
 both a Bazel description and a Struo description:
 
 | Role | Bazel | Struo |
@@ -64,6 +64,7 @@ the workspace on Linux x86-64 with Rust 1.100.1:
 | Run with `release` | `Hello, world! The answer is 42 (release).` | Same | Same |
 | Integration test | Passed | Same | Same |
 | Crate unit test in a `test_suite` | Passed | Same | Same |
+| `test_suite` by tags: `["unit", "small", "-slow"]`, `["-large"]`, and no `tests` | First two pass; the third runs a failing `large` test and fails, while the failing `manual` test stays out of all three | Same | Same |
 | Flag defaults | `fast` | Same | Same |
 | `mode=opt` on Linux | `opt-linux` | Same | Same |
 | `mode=opt` and `lto` | `opt-linux lto` | Same | Same |
@@ -122,7 +123,7 @@ aspects and configuration transitions.
 | Condition sets | `config_setting(flag_values, constraint_values, values)` | `config_setting(name, match_all = [...])` over tokens; a match wins over the tokens it combines. Same result | Same result |
 | `genrule` | Built in | `genrule` with `$(location)`, `$(locations)`, `$(execpath)`, `$<`, `$@`, `$(SRCS)`, `$(OUTS)`, `$(RULEDIR)`, `$(@D)` and `$$`; `tools` built for the target configuration. Same result for `$@`, `$<` and `$(SRCS)`; the rest were checked in Struo only | Same result |
 | Target outputs as sources | `srcs = [":gen"]` | `srcs = ["./gen"]` on `c_library`, `genrule`, `filegroup`, the Rust kinds and kinds with a `srcs` role, in `srcs` order. A Rust crate compiles its sources copied to their source tree paths, so `crate_root` can name a generated file and a checked-in root can declare a generated module. Same result | Same result |
-| `filegroup`, `alias`, `test_suite` | Built in | Built-in kinds of the same names. Same result | Same result |
+| `filegroup`, `alias`, `test_suite` | Built in | Built-in kinds of the same names. A `test_suite` without `tests` takes the package's tests except `manual` ones, and `tags` filters them by their `labels`. Same result | Same result, with a test's `size` counted as a tag |
 | User-defined build settings | Skylib `bool_flag`, `string_flag`, `int_flag`, `--//pkg:flag=value` | The same functions in the root `struo.star`, set with `--config <flag>=<value>` and checked against type and `values`; each adds the token `<flag>=<value>`. Same result for `string_flag` and `bool_flag` | Same result, with the flags set on the workspace seed |
 | Aspects, transitions | Built in | No equivalent | Supported by the engine, not compared here |
 | Query | `bazel query`, `cquery` | `struo query`, different syntax | `struo query` on generated `bz_` targets |
@@ -142,8 +143,8 @@ These show up when a Bazel build moves to `struo.star`:
   not a separate host configuration; there is no `cmd_bash`, `cmd_ps`,
   `executable`, `stamp`, or Make variables beyond the ones listed above; and
   `glob()` does not match generated files by pattern, which Bazel's `glob()`
-  does not either. `test_suite` lists its tests explicitly and does not
-  select tests by `tags`.
+  does not either. A test's `size` is not a label, so a `test_suite` that
+  filters by size needs the size listed in the tests' `labels`.
 - **Editing generated targets.** `struo edit apply` and the MCP edit tool
   rewrite targets declared directly in a `struo.star`, but not targets a
   macro declares; change the macro call instead.
@@ -151,8 +152,7 @@ These show up when a Bazel build moves to `struo.star`:
 The Bazel-files route selects `.bazelrc` configurations, flags, and platforms
 on the workspace seed instead of per run, so `--config` cannot make an
 incompatible target compatible there; the error says which platform to set.
-A `test_suite` without `tests` takes every test of its package that is not
-`manual`, without filtering by `tags`. Its parity was checked only on Linux.
+Its parity was checked only on Linux.
 
 ## Run the comparison
 

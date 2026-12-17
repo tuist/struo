@@ -274,11 +274,12 @@ def _test_suite_impl(ctx):
     return {"label_id": ctx["label"]["id"], "target_kind": "test_suite"}
 
 test_suite = target_kind(
-    docs = "Names a set of tests. `struo test` on the suite runs every test in `tests`, including the tests of suites it lists.",
+    docs = "Names a set of tests. `struo test` on the suite runs every test in `tests`, including the tests of suites it lists. Without `tests`, the suite holds every test of its package whose `labels` do not include `manual`. `tags` keeps only the tests whose `labels` match it.",
     attrs = [
-        attr("tests", "list<string>", required = True, docs = "Test targets or other suites, such as `./unit_test`.", configurable = False),
+        attr("tests", "list<string>", default = "[]", docs = "Test targets or other suites, such as `./unit_test`. Empty takes every test of the package not labeled `manual`.", configurable = False),
+        attr("tags", "list<string>", default = "[]", docs = "Label filters for the tests the suite holds directly, such as `[\"small\", \"-flaky\"]`: a test needs every plain or `+` label and none of the `-` ones. Tests inside listed suites are not filtered again.", configurable = False),
     ],
-    deps = [dep("tests", [], "The targets named in `tests`.", attribute = True, forwards = True)],
+    deps = [dep("tests", [], "The targets named in `tests`, or the package's tests when it is empty, after the `tags` filter.", attribute = True, forwards = True, default_capability = "test", label_filter = "tags")],
     providers = [],
     capabilities = [capability("build", ["default"])],
     source_references = [

@@ -43,6 +43,17 @@ copy() {
   (cd "$destination" && { mise trust -q mise.toml 2>/dev/null || true; })
 }
 
+# suites ROUTE COMMAND...: run `COMMAND <suite>` for each suite of
+# features/suites and record which pass.
+suites() {
+  local route="$1" line=""
+  shift
+  for suite in quick not_large everything; do
+    if "$@" "$suite" >/dev/null 2>&1; then line+="$suite=passed "; else line+="$suite=failed "; fi
+  done
+  record "$route" "test_suite tags" "${line% }"
+}
+
 # record ROUTE CASE VALUE
 record() {
   printf '%s\t%s\n' "$2" "$3" >> "$results/$1"
@@ -89,6 +100,8 @@ bazel_route() {
   record bazel release "$("${b[@]}" run --symlink_prefix=/ --config=release //apps/hello 2>/dev/null)"
   "${b[@]}" test --symlink_prefix=/ //crates/greeting:greeting_test >/dev/null 2>&1 && record bazel test passed
   "${b[@]}" test --symlink_prefix=/ //crates/greeting:all_tests >/dev/null 2>&1 && record bazel "crate test, test_suite" passed
+  bazel_suite() { "${b[@]}" test --symlink_prefix=/ "//features/suites:$1"; }
+  suites bazel bazel_suite
 
   record bazel "flags default" "$(file //features/flags:mode_file)"
   record bazel "flags mode=opt" "$(file //features/flags:mode_file "$mode")"
@@ -144,6 +157,8 @@ struo_star_route() {
   record struo-star release "$(cat .struo/out/apps/hello/hello/cfg-*/run/stdout.log)"
   "$STRUO" test --quiet crates/greeting/greeting_test >/dev/null && record struo-star test passed
   "$STRUO" test --quiet crates/greeting/all_tests >/dev/null && record struo-star "crate test, test_suite" passed
+  star_suite() { "$STRUO" test --quiet "features/suites/$1"; }
+  suites struo-star star_suite
 
   record struo-star "flags default" "$(file features/flags/mode_file mode.txt)"
   record struo-star "flags mode=opt" "$(file features/flags/mode_file mode.txt --config mode=opt)"
@@ -217,6 +232,8 @@ zero_bazel_route() {
   seed
   "$STRUO" test --quiet bz_crates_greeting_greeting_test >/dev/null && record zero-bazel test passed
   "$STRUO" test --quiet bz_crates_greeting_all_tests >/dev/null && record zero-bazel "crate test, test_suite" passed
+  zero_suite() { "$STRUO" test --quiet "bz_features_suites_$1"; }
+  suites zero-bazel zero_suite
 
   record zero-bazel "flags default" "$(file bz_features_flags_mode_file mode.txt)"
   seed --//features/flags:mode=opt

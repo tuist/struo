@@ -34,7 +34,9 @@ generates to `c_library`, `genrule`, `filegroup`, the Rust kinds, and project
 target kinds with a `srcs` dependency role. A Rust crate's `crate_root` can be
 a generated file, and a checked-in crate root can declare a generated module, and the built-in `genrule`, `filegroup`,
 `alias`, and `test_suite` kinds work as they do in Bazel, from both
-`struo.star` and `struo.toml`.
+`struo.star` and `struo.toml`. A `test_suite` without `tests` runs every test
+of its package that is not labeled `manual`, and its `tags` filter tests by
+their labels, such as `tags = ["unit", "-slow"]`.
 
 `rust_test(crate = "./lib")` runs the unit tests inside a Rust library
 without repeating its sources and dependencies, compiling with the output of
@@ -72,4 +74,5 @@ with the platform, and their dependents, instead of failing to load the
 package; honors `--platforms` in `native_flags`, including platform
 `parents`; refuses a dependency that `visibility` or a `package_group` does
 not allow, failing only the target that depends on it; and runs a
-`test_suite` with `struo test`.
+`test_suite` with `struo test`, honoring its `tags` and counting a test's
+`size` as a tag, as Bazel does.

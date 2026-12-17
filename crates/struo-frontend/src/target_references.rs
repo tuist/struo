@@ -73,6 +73,7 @@ pub(crate) fn link_target_references(
             link_attribute_roles(target, schema);
         }
     }
+    select_role_targets(targets, &schemas);
     inherit_dependencies(targets, &schemas);
     forward_dependencies(targets, &schemas)
 }
@@ -225,6 +226,136 @@ fn link_attribute_roles(target: &mut Target, schema: &TargetKindSchema) {
             .collect();
         add_edges(target, &role.name, referenced);
     }
+}
+
+/// Fill each role that declares `default_capability` and has no entries
+/// with the package's targets that have that capability, then keep the
+/// entries a role's `label_filter` allows.
+fn select_role_targets(targets: &mut [Target], schemas: &HashMap<&str, &TargetKindSchema>) {
+    let mut plans = Vec::new();
+    for (index, target) in targets.iter().enumerate() {
+        let Some(schema) = schemas.get(target.kind.as_str()) else {
+            continue;
+        };
+        for role in &schema.deps {
+            if role.default_capability.is_none() && role.label_filter.is_none() {
+                continue;
+            }
+            let entries = target
+                .dependency_edges
+                .get(&role.name)
+                .cloned()
+                .unwrap_or_default();
+            let lookup = |id: &str| Ok(targets.iter().find(|other| other.id() == id).cloned());
+            if let Ok(entries) = select_entries(target, role, entries, targets, schemas, lookup) {
+                plans.push((index, role.name.clone(), entries));
+            }
+        }
+    }
+    for (index, role, entries) in plans {
+        let edges = &mut targets[index].dependency_edges;
+        if entries.is_empty() {
+            edges.remove(&role);
+        } else {
+            edges.insert(role, entries);
+        }
+    }
+}
+
+/// The target ids `role` of `target` holds: `entries`, or, when they and the
+/// role's attribute are empty and the role declares `default_capability`,
+/// every other target of the package in `candidates` with that capability
+/// and no `manual` label. A role with `label_filter` then keeps the entries
+/// whose labels match, and every entry whose kind forwards. `lookup` finds a
+/// listed target, which may be in another package.
+fn select_entries(
+    target: &Target,
+    role: &crate::DepSchema,
+    mut entries: Vec<String>,
+    candidates: &[Target],
+    schemas: &HashMap<&str, &TargetKindSchema>,
+    mut lookup: impl FnMut(&str) -> Result<Option<Target>>,
+) -> Result<Vec<String>> {
+    if entries.is_empty() && attribute_is_empty(target, &role.name) {
+        if let Some(capability) = &role.default_capability {
+            let id = target.id();
+            entries = candidates
+                .iter()
+                .filter(|other| {
+                    other.package == target.package
+                        && other.id() != id
+                        && schemas.get(other.kind.as_str()).is_some_and(|schema| {
+                            schema
+                                .capabilities
+                                .iter()
+                                .any(|declared| declared.name == *capability)
+                        })
+                        && !labels(other).iter().any(|label| label == "manual")
+                })
+                .map(Target::id)
+                .collect();
+        }
+    }
+    let Some(filters) = role
+        .label_filter
+        .as_deref()
+        .and_then(|name| target.typed_attrs.get(name))
+        .map(string_list)
+    else {
+        return Ok(entries);
+    };
+    let mut kept = Vec::with_capacity(entries.len());
+    for id in entries {
+        let keep = lookup(&id)?.is_none_or(|listed| {
+            forwarding_role(schemas, &listed.kind).is_some()
+                || labels_match(&labels(&listed), &filters)
+        });
+        if keep {
+            kept.push(id);
+        }
+    }
+    Ok(kept)
+}
+
+fn attribute_is_empty(target: &Target, name: &str) -> bool {
+    match target.typed_attrs.get(name) {
+        None => true,
+        Some(AttrValue::List(values)) => values.is_empty(),
+        Some(_) => false,
+    }
+}
+
+fn string_list(value: &AttrValue) -> Vec<String> {
+    match value {
+        AttrValue::List(values) => values
+            .iter()
+            .filter_map(AttrValue::as_str)
+            .map(ToOwned::to_owned)
+            .collect(),
+        AttrValue::String(value) => vec![value.clone()],
+        _ => Vec::new(),
+    }
+}
+
+/// The labels a target declares for test discovery.
+fn labels(target: &Target) -> Vec<String> {
+    target
+        .typed_attrs
+        .get("labels")
+        .map_or_else(Vec::new, string_list)
+}
+
+/// Whether `labels` hold every positive filter and no negative one. A filter
+/// starting with `-` is negative; a leading `+` only marks a positive one.
+fn labels_match(labels: &[String], filters: &[String]) -> bool {
+    filters.iter().all(|filter| {
+        if let Some(excluded) = filter.strip_prefix('-') {
+            !labels.iter().any(|label| label == excluded)
+        } else {
+            let required = filter.strip_prefix('+').unwrap_or(filter);
+            labels.iter().any(|label| label == required)
+        }
+    })
 }
 
 fn add_edges(target: &mut Target, role: &str, referenced: Vec<String>) {
@@ -405,22 +536,13 @@ fn forwarded_selection_from(
     stack: &mut Vec<String>,
 ) -> Result<Vec<String>> {
     let (package, name) = id.rsplit_once('/').unwrap_or(("", id));
-    let Some(source) = crate::starlark_manifest::read_manifest_unrecorded(root, package)? else {
-        return Ok(vec![id.to_string()]);
-    };
     let display = if package.is_empty() {
         crate::TOML_BUILD_FILE_NAME.to_string()
     } else {
         format!("{package}/{}", crate::TOML_BUILD_FILE_NAME)
     };
-    let targets = crate::manifest::load_toml_with_configuration(
-        &display,
-        &source,
-        root,
-        package,
-        configuration,
-    )?;
-    let Some(target) = targets.into_iter().find(|target| target.name == name) else {
+    let package_targets = load_package(root, package, configuration)?;
+    let Some(target) = package_targets.iter().find(|target| target.name == name) else {
         return Ok(vec![id.to_string()]);
     };
     if schemas.is_none() {
@@ -434,25 +556,44 @@ fn forwarded_selection_from(
     else {
         return Ok(vec![id.to_string()]);
     };
-    let mut entries = target
+    let mut raw = target
         .dependency_edges
         .get(&role.name)
         .cloned()
         .unwrap_or_default();
     if role.attribute {
-        match target.typed_attrs.get(&role.name) {
-            Some(AttrValue::String(entry)) => entries.push(entry.clone()),
-            Some(AttrValue::List(values)) => {
-                entries.extend(
-                    values
-                        .iter()
-                        .filter_map(AttrValue::as_str)
-                        .map(ToOwned::to_owned),
-                );
-            }
-            _ => {}
-        }
+        raw.extend(
+            target
+                .typed_attrs
+                .get(&role.name)
+                .map_or_else(Vec::new, string_list),
+        );
     }
+    let mut entries = Vec::with_capacity(raw.len());
+    for entry in raw {
+        entries.push(
+            crate::normalize_manifest_target(package, &entry).map_err(|source| {
+                Error::DepReference {
+                    path: display.clone(),
+                    target: name.to_string(),
+                    source,
+                }
+            })?,
+        );
+    }
+    let kinds = schemas.as_ref().map_or_else(HashMap::new, |schemas| {
+        schemas
+            .iter()
+            .map(|schema| (schema.kind.as_str(), schema))
+            .collect::<HashMap<_, _>>()
+    });
+    let selected = select_entries(target, &role, entries, &package_targets, &kinds, |id| {
+        let (listed_package, listed_name) = id.rsplit_once('/').unwrap_or(("", id));
+        Ok(load_package(root, listed_package, configuration)?
+            .into_iter()
+            .find(|listed| listed.name == listed_name))
+    })?;
+    drop(kinds);
     if stack.iter().any(|seen| seen == id) || stack.len() > MAX_FORWARDING_DEPTH {
         stack.push(id.to_string());
         return Err(Error::Eval {
@@ -465,14 +606,7 @@ fn forwarded_selection_from(
     }
     stack.push(id.to_string());
     let mut out = Vec::new();
-    for entry in entries {
-        let next = crate::normalize_manifest_target(package, &entry).map_err(|source| {
-            Error::DepReference {
-                path: display.clone(),
-                target: name.to_string(),
-                source,
-            }
-        })?;
+    for next in selected {
         for resolved in forwarded_selection_from(root, &next, configuration, schemas, stack)? {
             if !out.contains(&resolved) {
                 out.push(resolved);
@@ -481,6 +615,23 @@ fn forwarded_selection_from(
     }
     stack.pop();
     Ok(out)
+}
+
+/// The targets one package declares, or none when it has no manifest.
+fn load_package(
+    root: &Path,
+    package: &str,
+    configuration: &crate::BuildConfiguration,
+) -> Result<Vec<Target>> {
+    let Some(source) = crate::starlark_manifest::read_manifest_unrecorded(root, package)? else {
+        return Ok(Vec::new());
+    };
+    let display = if package.is_empty() {
+        crate::TOML_BUILD_FILE_NAME.to_string()
+    } else {
+        format!("{package}/{}", crate::TOML_BUILD_FILE_NAME)
+    };
+    crate::manifest::load_toml_with_configuration(&display, &source, root, package, configuration)
 }
 
 #[cfg(test)]
@@ -612,6 +763,57 @@ cmd = "echo > $@"
     }
 
     #[test]
+    fn test_suites_default_to_the_package_tests_and_filter_listed_tests_by_label() {
+        let test = |name: &str, labels: &str| {
+            format!("[[target]]\nname = \"{name}\"\nkind = \"rust_test\"\nsrcs = [\"{name}.rs\"]\n[target.attrs]\ncrate_root = \"{name}.rs\"\nlabels = {labels}\n\n")
+        };
+        let suite = |name: &str, attrs: &str| {
+            format!(
+                "[[target]]\nname = \"{name}\"\nkind = \"test_suite\"\n[target.attrs]\n{attrs}\n\n"
+            )
+        };
+        let manifest = [
+            test("small", r#"["small"]"#),
+            test("flaky", r#"["small", "flaky"]"#),
+            test("large", r#"["large"]"#),
+            test("manual", r#"["manual", "small"]"#),
+            suite("all", ""),
+            suite("stable", r#"tags = ["small", "-flaky"]"#),
+            suite(
+                "listed",
+                "tests = [\"./large\", \"./manual\", \"./all\"]\ntags = [\"+small\"]",
+            ),
+        ]
+        .concat();
+        let tmp = workspace(&[("app/struo.toml", &manifest)]);
+        let graph = crate::load_graph_workspace(tmp.path()).unwrap();
+        let tests = |suite: &str| {
+            let target = graph.iter().find(|t| t.label.id == suite).unwrap();
+            target
+                .dependency_edges
+                .get("tests")
+                .cloned()
+                .unwrap_or_default()
+        };
+        // An empty `tests` takes every test of the package except `manual`.
+        assert_eq!(tests("app/all"), ["app/small", "app/flaky", "app/large"]);
+        assert_eq!(tests("app/stable"), ["app/small"]);
+        // The filter skips `large` but keeps the explicitly listed `manual`
+        // test, and leaves the tests of the nested suite unfiltered.
+        assert_eq!(
+            tests("app/listed"),
+            ["app/manual", "app/small", "app/flaky", "app/large"]
+        );
+        for suite in ["app/all", "app/stable", "app/listed"] {
+            assert_eq!(
+                forwarded_selection(tmp.path(), suite).unwrap(),
+                tests(suite),
+                "{suite}"
+            );
+        }
+    }
+
+    #[test]
     fn dependents_of_an_alias_depend_on_its_actual_target() {
         let tmp = workspace(&[(
             "app/struo.toml",
@@ -640,6 +842,8 @@ cmd = "echo > $@"
             attribute: false,
             forwards: false,
             inherits,
+            default_capability: None,
+            label_filter: None,
         }
     }
 

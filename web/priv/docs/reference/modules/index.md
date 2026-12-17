@@ -1286,6 +1286,16 @@ targets in the inheriting role. Inheritance goes one level deep. The inherited
 edges are ordinary dependencies: graph queries list them, affected-test
 selection follows them, and visibility is checked from the inheriting target's
 package.
+Set `default_capability = "<capability>"` on an attribute role to fill it,
+when the attribute is empty, with every other target of the same package
+whose kind has that capability, except targets whose `labels` include
+`manual`. Set `label_filter = "<attribute>"` to filter the role by an
+attribute of the same kind that lists labels: a target stays when its
+`labels` hold every plain or `+` entry and none of the `-` entries. Targets
+whose kind forwards, such as a nested `test_suite`, stay as they are.
+`test_suite` declares both on `tests`, with `test` and `tags`. Graph loading
+applies them before forwarding, so command-line selection and dependents see
+the filtered targets.
 
 ## Generated Sources
 
