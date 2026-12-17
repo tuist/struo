@@ -62,8 +62,8 @@ invocation without overrides is unaffected.
 
 ## Choose values with select
 
-Configurable attributes and dependencies use `select` to vary by token. A
-target can choose its dependencies for the configured platform:
+Configurable attributes, sources, and dependencies use `select` to vary by
+token. A target can choose its dependencies for the configured platform:
 
 ```toml
 [target.deps.select]
@@ -72,7 +72,13 @@ linux = ["./linux_support"]
 default = ["./portable_support"]
 ```
 
-An attribute can do the same inline:
+Sources and attributes can do the same inline:
+
+```toml
+srcs = { select = { linux = ["epoll.c"], default = ["poll.c"] } }
+```
+
+An attribute goes under `[target.attrs]`:
 
 ```toml
 [target.attrs]

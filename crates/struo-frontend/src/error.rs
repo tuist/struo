@@ -145,6 +145,11 @@ pub enum ManifestSchemaError {
     DepsRoleReserved { target: String },
     #[error("target `{target}` deps must be an array of strings or a select table")]
     DepsWrongShape { target: String },
+    #[error(
+        "target `{target}` srcs must be an array of strings, a select whose branches are, or a \
+         concat of those; a select needs a branch for the configuration or a `default`"
+    )]
+    SrcsWrongShape { target: String },
     #[error("target `{target}` deps entries must be strings")]
     DepsEntryNotString { target: String },
     #[error(

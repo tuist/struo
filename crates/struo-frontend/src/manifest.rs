@@ -451,7 +451,7 @@ struct TargetToml {
     kind: String,
     deps: Option<toml::Value>,
     dependencies: BTreeMap<String, toml::Value>,
-    srcs: Vec<String>,
+    srcs: Option<toml::Value>,
     visibility: Vec<String>,
     attrs: BTreeMap<String, toml::Value>,
 }
@@ -621,6 +621,7 @@ impl TargetToml {
             self.deps.as_ref(),
             configuration,
         )?;
+        let srcs = srcs_from_toml(display_name, &self.name, self.srcs.as_ref(), configuration)?;
         let dependency_edges = dependency_edges_from_toml(
             display_name,
             &self.name,
@@ -642,7 +643,7 @@ impl TargetToml {
             name: self.name,
             deps,
             dependency_edges,
-            srcs: self.srcs,
+            srcs,
             visibility: self.visibility,
             attrs,
             typed_attrs,
@@ -679,6 +680,37 @@ fn dependency_edges_from_toml(
         edges.insert(name.clone(), dependencies);
     }
     Ok(edges)
+}
+
+/// The target's sources for the configuration. Like `deps`, `srcs` may be
+/// a select or a concat, picked when the graph loads.
+fn srcs_from_toml(
+    display_name: &str,
+    target_name: &str,
+    value: Option<&toml::Value>,
+    configuration: &BuildConfiguration,
+) -> Result<Vec<String>> {
+    let Some(value) = value else {
+        return Ok(Vec::new());
+    };
+    let wrong_shape = || Error::ManifestSchema {
+        path: display_name.to_string(),
+        kind: ManifestSchemaError::SrcsWrongShape {
+            target: target_name.to_string(),
+        },
+    };
+    let selected =
+        select_dep_value_for_tokens(display_name, target_name, value, &configuration.tokens)
+            .map_err(|_| wrong_shape())?;
+    let toml::Value::Array(srcs) = selected else {
+        return Err(wrong_shape());
+    };
+    srcs.into_iter()
+        .map(|src| match src {
+            toml::Value::String(src) => Ok(src),
+            _ => Err(wrong_shape()),
+        })
+        .collect()
 }
 
 fn deps_from_toml(
@@ -1510,6 +1542,30 @@ deps = { select = { release = ["./Optimized"], default = ["./Portable"] } }
         assert_eq!(configuration.os, "linux");
         assert_eq!(configuration.arch, "aarch64");
         assert!(configuration.tokens.contains(&"linux-arm64".to_string()));
+    }
+
+    #[test]
+    fn srcs_select_and_concat_resolve_for_the_configuration() {
+        let source = r#"
+[[target]]
+name = "App"
+kind = "plain"
+srcs = { concat = [["main.c"], { select = { release = ["fast.c"], default = ["slow.c"] } }] }
+
+[[target]]
+name = "Broken"
+kind = "plain"
+srcs = { select = { release = ["fast.c"] } }
+"#;
+        let load = |tokens: Vec<String>| {
+            let configuration = BuildConfiguration::new("linux", "x86_64", tokens);
+            load_toml_with_configuration("struo.toml", source, Path::new("."), "", &configuration)
+        };
+        let release = load(vec!["release".to_string()]).unwrap();
+        assert_eq!(release[0].srcs, vec!["main.c", "fast.c"]);
+        assert_eq!(release[1].srcs, vec!["fast.c"]);
+        let error = load(Vec::new()).unwrap_err().to_string();
+        assert!(error.contains("`Broken` srcs must be"), "{error}");
     }
 
     #[test]

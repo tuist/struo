@@ -18,7 +18,9 @@ manifests as `struo.star`. `struo edit apply`, `struo edit toolchain`,
 `struo.star` too, rewriting only the arguments that change, even when a target
 is renamed. `glob()` returns the matching files and accepts `exclude`. As in
 Bazel, `+` adds lists and other selects to a `select()`; in `struo.toml` the
-same sum is written as `concat`.
+same sum is written as `concat`. `srcs` accepts `select()`, and so do
+`c_library` headers, include directories, defines, and compiler and linker
+flags, and the Rust kinds' `rustc_flags` and `linker_flags`.
 Triggers that a root `struo.star` declares can be activated like those in
 `struo.toml`.
 

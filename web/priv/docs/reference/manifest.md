@@ -297,7 +297,7 @@ Every target accepts these common fields:
 | --- | --- | --- |
 | `name` | yes | Name unique within the package. |
 | `kind` | yes | Target kind that defines attributes, dependencies, providers, and capabilities. |
-| `srcs` | no | Package-relative source paths or glob patterns. Paths starting with `.struo/` refer to runtime state at the workspace root. |
+| `srcs` | no | Package-relative source paths or glob patterns, or a [`select`](/guide/graph/configuration#choose-values-with-select) or `concat` of them, picked when the graph loads. Paths starting with `.struo/` refer to runtime state at the workspace root. |
 | `deps` | no | Target identifiers consumed by this target. |
 | `dependencies` | no | Named dependency roles declared by the target kind. Each role contains target identifiers and validates its own provider contract. |
 | `visibility` | no | Consumers allowed to depend on this target. An empty list is public. |

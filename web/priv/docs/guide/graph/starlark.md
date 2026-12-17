@@ -97,8 +97,10 @@ As in Bazel, `+` adds a list or another `select()` to a select, as in
 `["-Wall"] + select({"release": ["-O2"], "default": []})`. Each select picks
 its branch on its own, and the results are joined in order.
 
-`select()` works for `deps` and for any attribute the schema marks as
-configurable. [Configurations](/guide/graph/configuration) covers tokens,
+`select()` works for `deps`, `srcs`, and any attribute the schema marks as
+configurable, which includes `c_library` headers, include directories, and
+compiler and linker flags, and the Rust kinds' `rustc_flags` and
+`linker_flags`. [Configurations](/guide/graph/configuration) covers tokens,
 platforms, and workspace defaults.
 
 ## Reuse declarations with macros

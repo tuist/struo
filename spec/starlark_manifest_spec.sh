@@ -159,6 +159,36 @@ EOF
     The line 2 of stdout should equal 'base fast more'
   End
 
+  It 'selects C sources, headers and flags by configuration'
+    Skip if 'C compiler is unavailable' rust_toolchain_unavailable
+    mkdir -p "$WORKSPACE/lib/include"
+    : > "$WORKSPACE/struo.star"
+    printf 'const char *mode(void) { return MODE_NAME; }\n' > "$WORKSPACE/lib/a.c"
+    printf 'int extra(void) { return 7; }\n' > "$WORKSPACE/lib/extra.c"
+    printf '#define MODE_NAME "debug-mode"\n' > "$WORKSPACE/lib/include/debug.h"
+    printf '#define MODE_NAME "release-mode"\n' > "$WORKSPACE/lib/include/release.h"
+    cat > "$WORKSPACE/lib/struo.star" <<'EOF'
+c_library(
+    name = "lib",
+    srcs = ["a.c"] + select({"release": ["extra.c"], "default": []}),
+    hdrs = select({"release": ["include/release.h"], "default": ["include/debug.h"]}),
+    copts = ["-include"] + select({"release": ["lib/include/release.h"], "default": ["lib/include/debug.h"]}),
+)
+EOF
+    build_both() {
+      export STRUO_CACHE_PROVIDER=local
+      "$STRUO_BIN" -C "$WORKSPACE" build --quiet lib/lib >/dev/null || return 1
+      "$STRUO_BIN" -C "$WORKSPACE" build --quiet lib/lib --config token=release >/dev/null || return 1
+      for archive in "$WORKSPACE/.struo/out/lib/lib/liblib.a" "$WORKSPACE"/.struo/out/lib/lib/cfg-*/liblib.a; do
+        printf '%s %s\n' "$(ar t "$archive" | sort | tr '\n' ' ')" "$(strings -a "$archive" | grep -- -mode)"
+      done
+    }
+    When call build_both
+    The status should be success
+    The line 1 of stdout should equal 'a.c.o  debug-mode'
+    The line 2 of stdout should equal 'a.c.o extra.c.o  release-mode'
+  End
+
   It 'expands glob() to the files that match'
     mkdir -p "$WORKSPACE/pkg/include"
     : > "$WORKSPACE/struo.star"
