@@ -20,7 +20,7 @@ srcs = ["go.mod", "hello.go"]
 [target.attrs]
 pattern = "./..."
 tests = false
-state = '''{"package":"","work":"","vendor":"","vendor_manifest":"","sum_files":[],"metadata":{},"inventory":["go.mod","hello.go"]}'''
+state = '''{"package":"","module":"example.com/struo-go-resolution","work":"","vendor":"","vendor_manifest":"","sum_files":[],"metadata":{},"selected":{"example.com/struo-go-resolution":""},"sources":{"example.com/struo-go-resolution":{"path":"example.com/struo-go-resolution","version":"","local":"."}},"cgo":false,"tags":[],"inventory":["go.mod","hello.go"]}'''
 
 [[target]]
 name = "dependencies"

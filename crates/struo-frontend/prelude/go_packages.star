@@ -534,7 +534,7 @@ def _go_package_probe_impl(ctx):
     program = scratch + "/main.go"
     config = scratch + "/config.json"
     write_path(program, _GO_PACKAGE_SCAN)
-    write_path(config, _json_encode({"Modules": modules, "Module": state["module"], "Pattern": ctx["attr"]["pattern"], "Tests": ctx["attr"]["tests"], "Cgo": state["cgo"], "GOOS": state["goos"], "GOARCH": state["goarch"], "Tags": state["tags"], "GOROOT": go["goroot"]}))
+    write_path(config, _json_encode({"Modules": modules, "Module": state["module"], "Pattern": ctx["attr"]["pattern"], "Tests": ctx["attr"]["tests"], "Cgo": state["cgo"], "GOOS": state.get("goos") or _go_host_os(), "GOARCH": state.get("goarch") or _go_host_arch(), "Tags": state["tags"], "GOROOT": go["goroot"]}))
     env.update({"GO111MODULE": "off", "GOWORK": "off", "GOFLAGS": "", "CGO_ENABLED": "0", "GOOS": _go_host_os(), "GOARCH": _go_host_arch()})
     # The scanner depends on the toolchain alone, so it is compiled by its own
     # action and stays cached across source edits. Compiling it inside the
