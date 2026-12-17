@@ -123,6 +123,22 @@ def cargo_git_revision(ctx):
     revisions[args["git_repository"]] = revision
     return _cargo_graph_round(dict(args, git_revisions = revisions))
 
+def _cargo_lexical_path(path):
+    # Manifests join relative dependency paths without resolving `..`, and a
+    # Git checkout is read as a file listing, so fold the path the way the
+    # filesystem would before matching it against that listing.
+    rooted = path.startswith("/")
+    parts = []
+    for part in path.split("/"):
+        if part == "..":
+            if parts and parts[-1] != "..":
+                parts.pop()
+            elif not rooted:
+                parts.append(part)
+        elif part not in ["", "."]:
+            parts.append(part)
+    return ("/" if rooted else "") + "/".join(parts)
+
 def _cargo_git_load_packages(args, output, request, repository, revision, producer, submodules):
     files = output["files"]
     has_submodules = ".gitmodules" in output["entries"]
@@ -159,7 +175,7 @@ def _cargo_git_load_packages(args, output, request, repository, revision, produc
         queue = [path for path in sorted(documents) if documents[path].get("package")]
     visited = {path: True for path in queue}
     repo_root = _workspace_absolute(output["output"])
-    repo_norm = _cargo_comparison_path(repo_root)
+    repo_norm = _cargo_lexical_path(_cargo_comparison_path(repo_root))
     loaded = []
     for _ in range(len(documents)):
         if not queue:
@@ -199,8 +215,8 @@ def _cargo_git_load_packages(args, output, request, repository, revision, produc
         dependencies = []
         for dependency in package["dependencies"]:
             if dependency.get("path") != None:
-                dep_norm = _cargo_comparison_path(dependency["path"])
-                if not _cargo_path_within(dep_norm, repo_root):
+                dep_norm = _cargo_lexical_path(_cargo_comparison_path(dependency["path"]))
+                if not _cargo_path_within(dep_norm, repo_norm):
                     fail("Cargo Git path dependency escapes its pinned repository")
                 dep_manifest = "Cargo.toml" if dep_norm == repo_norm else (dep_norm.removeprefix(repo_norm + "/") + "/Cargo.toml")
                 if dep_manifest in documents and dep_manifest not in visited:
