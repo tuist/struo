@@ -189,7 +189,6 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
             workspace,
             super::PARTIAL,
             local_key,
-            Producers::Awaited,
             true,
             unchanged,
             expected_position,
@@ -288,7 +287,6 @@ fn try_shared_local(
         engine,
         workspace,
         snapshot,
-        Producers::Awaited,
         partial,
         &UnchangedWorkspace::Unknown,
         false,
@@ -334,7 +332,6 @@ async fn try_shared_remote(
         engine,
         workspace,
         snapshot,
-        Producers::Awaited,
         partial,
         &UnchangedWorkspace::Unknown,
         false,
@@ -346,19 +343,6 @@ async fn try_shared_remote(
         slot_bg.adopt_remote(kind, &workspace_bg, folded, text, local_key_bg.as_deref());
     });
     Ok((targets, evidence))
-}
-
-/// Whether the targets whose outputs a resolution read have run in the
-/// workspace that reads its record.
-#[derive(Clone, Copy, PartialEq)]
-enum Producers {
-    /// The record is this workspace's own, written after they ran.
-    Ran,
-    /// The record came from another checkout. Each producer is a cacheable
-    /// target of the graph, so what it writes here is what the resolution
-    /// read there, and an output it has not written yet is not evidence that
-    /// anything changed.
-    Awaited,
 }
 
 pub(in crate::commands::graph::analysis) struct DirectReplay {
@@ -384,7 +368,6 @@ pub(in crate::commands::graph::analysis) fn settled_or_partial_by_key(
         workspace,
         super::SETTLED,
         key,
-        Producers::Ran,
         false,
         unchanged,
         expected_position,
@@ -402,7 +385,6 @@ pub(in crate::commands::graph::analysis) fn settled_or_partial_by_key(
         workspace,
         super::PARTIAL,
         key,
-        Producers::Awaited,
         true,
         unchanged,
         expected_position,
@@ -431,7 +413,6 @@ fn read_settled(
         workspace,
         super::SETTLED,
         &key,
-        Producers::Ran,
         false,
         unchanged,
         expected_position,
@@ -453,7 +434,6 @@ pub(super) fn prior(
         workspace,
         super::PARTIAL,
         key,
-        Producers::Awaited,
         true,
         &UnchangedWorkspace::Unknown,
         None,
@@ -489,7 +469,6 @@ fn read(
     workspace: &Path,
     name: &'static str,
     key: &str,
-    producers: Producers,
     partial: bool,
     unchanged: &UnchangedWorkspace,
     expected_position: Option<&ChangePosition>,
@@ -540,7 +519,6 @@ fn read(
         engine,
         workspace,
         snapshot,
-        producers,
         partial,
         effective_unchanged,
         graph_previously_validated,
@@ -572,7 +550,6 @@ fn validate(
     engine: &AnalysisEngine,
     workspace: &Path,
     snapshot: Snapshot,
-    producers: Producers,
     partial: bool,
     unchanged: &UnchangedWorkspace,
     graph_previously_validated: bool,
@@ -587,7 +564,7 @@ fn validate(
     if !partial && graph.iter().any(|target| target.deferred.is_some()) {
         return Err("stored graph still has deferred targets");
     }
-    let awaited = Awaited::of(workspace, &snapshot.evidence.outputs, producers);
+    let awaited = Awaited::of(workspace, &snapshot.evidence.outputs);
     let loading = snapshot
         .loading
         .as_ref()
@@ -752,10 +729,15 @@ fn validate(
 }
 
 pub(super) fn awaited_outputs(workspace: &Path, written: &BTreeSet<String>) -> Awaited {
-    Awaited::of(workspace, written, Producers::Awaited)
+    Awaited::of(workspace, written)
 }
 
-/// The producer outputs a record names that this workspace does not have yet.
+/// The producer outputs a record names that this workspace does not have yet,
+/// either because the record came from another checkout or because a build
+/// restored its dependents from the cache without them. Each producer is a
+/// cacheable target of the graph whose sources the record pins, so what it
+/// writes here is what the resolution read, and an output it has not written
+/// is not evidence that anything changed.
 pub(super) struct Awaited {
     /// Workspace-relative paths.
     outputs: Vec<String>,
@@ -764,23 +746,20 @@ pub(super) struct Awaited {
 }
 
 impl Awaited {
-    fn of(workspace: &Path, written: &BTreeSet<String>, producers: Producers) -> Self {
+    fn of(workspace: &Path, written: &BTreeSet<String>) -> Self {
         let mut roots = vec![struo_core::command_path(workspace)];
         if let Ok(resolved) = std::fs::canonicalize(workspace) {
             roots.push(struo_core::command_path(&resolved));
         }
         roots.dedup();
-        let outputs = match producers {
-            Producers::Ran => Vec::new(),
-            Producers::Awaited => written
-                .iter()
-                .filter(|output| {
-                    std::fs::symlink_metadata(workspace.join(output.as_str()))
-                        .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
-                })
-                .cloned()
-                .collect(),
-        };
+        let outputs = written
+            .iter()
+            .filter(|output| {
+                std::fs::symlink_metadata(workspace.join(output.as_str()))
+                    .is_err_and(|error| error.kind() == std::io::ErrorKind::NotFound)
+            })
+            .cloned()
+            .collect();
         Self { outputs, roots }
     }
 
