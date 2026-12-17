@@ -968,6 +968,23 @@ def _rust_compile(ctx, configured, state, crate_type, srcs, crate_root, dep_targ
             argv.extend(["-L", "dependency=" + ddir])
     for flag in (rustc_flags or []):
         argv.append(_expand_location_text(state, configured, flag))
+    # A linked crate links the C libraries its crate graph depends on, as
+    # rules_rust does; an rlib only records them for its consumers.
+    if is_test or crate_type in ("bin", "cdylib", "dylib", "staticlib"):
+        cc_targets = list(dep_targets)
+        for d in trans_crates:
+            cc_targets.extend(getattr(d, "dep_targets", None) or [])
+        linking_contexts = [t[CcInfo].linking_context for t in cc_targets if CcInfo in t]
+        if linking_contexts:
+            for li in _cc_merge_linking_contexts(linking_contexts).linker_inputs.to_list():
+                for lib in li.libraries:
+                    arc = lib.pic_static_library or lib.static_library or lib.dynamic_library or lib.interface_library
+                    if arc != None:
+                        direct_inputs.append(arc)
+                        argv.extend(["-C", "link-arg=" + _file_data(arc)["path"]])
+                for f in li.user_link_flags:
+                    argv.extend(["-C", "link-arg=" + f])
+                direct_inputs.extend(li.additional_inputs)
     # Cap-lints allow for external crates (matches Cargo / rules_rust)
     repo, _, _ = _split_canonical(configured["label"])
     if repo:

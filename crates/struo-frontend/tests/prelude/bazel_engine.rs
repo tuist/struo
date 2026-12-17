@@ -731,6 +731,48 @@ rust_test(name = "rstest", crate = ":rslib")
 }
 
 #[test]
+fn rust_executables_link_c_libraries_reached_through_rust_libraries() {
+    let files = r#"{"@@//app:BUILD": '''
+cc_library(name = "answer", srcs = ["answer.c"], hdrs = ["answer.h"])
+rust_library(name = "greeting", srcs = ["lib.rs"], deps = [":answer"])
+rust_binary(name = "hello", srcs = ["main.rs"], deps = [":greeting"])
+rust_test(name = "greeting_test", srcs = ["test.rs"], deps = [":greeting"])
+'''}"#;
+    let packages = r#"{"@@//app": {"files": ["BUILD", "answer.c", "answer.h", "lib.rs", "main.rs", "test.rs"]}}"#;
+    let result = analyze(files, packages, "None").unwrap();
+    let archive = "bazel-out/k8-fastbuild/bin/app/libanswer.a";
+    let links_archive = |action: &serde_json::Value| {
+        action["arguments"]
+            .as_array()
+            .unwrap()
+            .windows(2)
+            .any(|pair| pair[0] == "-C" && pair[1] == format!("link-arg={archive}"))
+    };
+    for executable in ["hello", "greeting_test"] {
+        let rustc = action(
+            &result,
+            &format!("bazel-out/k8-fastbuild/bin/app/{executable}"),
+        );
+        assert!(
+            links_archive(rustc),
+            "{executable} must link {archive}: {rustc:#}"
+        );
+    }
+    let library = result["actions"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|action| {
+            action["mnemonic"] == "Rustc" && action["arguments"].to_string().contains("lib.rs")
+        })
+        .unwrap();
+    assert!(
+        !links_archive(library),
+        "an rlib does not link: {library:#}"
+    );
+}
+
+#[test]
 fn bazel_query_patch_and_rc_work_in_pure_starlark() {
     let script = r#"
 rc_files = {
