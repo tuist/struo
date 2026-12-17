@@ -267,6 +267,23 @@ def _cargo_local_roots(ctx, local):
             _diagnostic_fail("cargo.feature", "features", "Cargo workspace has no requested feature `" + feature + "`", "Select a declared workspace feature or dependency/feature.")
     return roots
 
+def _cargo_member_incoming_roots(packages, roots):
+    # A workspace build unifies the features one member's dependency asks of
+    # another, so a member's targets that require such a feature are enabled.
+    requested = {root["source"]: root for root in roots}
+    for package in packages:
+        if not package["workspace_member"]:
+            continue
+        for dependency in package["dependencies"]:
+            root = requested.get(dependency.get("source"))
+            if root == None or dependency.get("optional", False) or dependency.get("kind") == "dev":
+                continue
+            features = [feature for feature in dependency.get("features") or [] if feature not in root["features"]]
+            defaults = dependency.get("uses_default_features", True) and not root["default_features"]
+            if features or defaults:
+                requested[root["source"]] = dict(root, features = root["features"] + features, default_features = root["default_features"] or defaults)
+    return [requested[root["source"]] for root in roots]
+
 def _cargo_local_metadata(ctx, manifest, rustc, host_triple):
     local = _cargo_local_packages(ctx, manifest)
     if local == None:

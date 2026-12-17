@@ -1893,7 +1893,10 @@ def _cargo_graph_resolver(ctx, publish = False):
     roots = _cargo_local_roots(ctx, local)
     ids = {_cargo_solver_identity(package): _json_encode(list(_cargo_solver_identity(package))) for package in packages}
     prepared = _cargo_selection_packages(packages, [max(1000000, len(packages) * 16000)])
-    nodes = [{"id": ids[_cargo_solver_identity(package)], "deps": [], "features": _cargo_feature_closure(package, roots[index]["features"], default_features = roots[index]["default_features"])["features"]} for index, package in enumerate([package for package in prepared if package.get("workspace_member", False)])]
+    # The seed promises each member's targets before resolution, so it enables
+    # the features other members ask of it, as a workspace build would.
+    seed_roots = _cargo_member_incoming_roots(packages, roots)
+    nodes = [{"id": ids[_cargo_solver_identity(package)], "deps": [], "features": _cargo_feature_closure(package, seed_roots[index]["features"], default_features = seed_roots[index]["default_features"])["features"]} for index, package in enumerate([package for package in prepared if package.get("workspace_member", False)])]
     metadata = {"packages": [dict(package, id = ids[_cargo_solver_identity(package)], source = None) for package in packages], "_struo_workspace_inputs": local["manifest_inputs"], "workspace_root": local["root"], "workspace_members": [ids[_cargo_solver_identity(package)] for package in packages if package["workspace_member"]], "resolve": {"nodes": nodes}}
     probe = host_which("rustc")
     sysroot = host_cached_command([probe, "--print", "sysroot"], inputs = []).strip()
