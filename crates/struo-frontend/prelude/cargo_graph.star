@@ -543,7 +543,14 @@ def _cargo_graph_consumer_lowering(args, answer, plan_targets = None):
                 refs.append(boundary)
         return sorted(_unique(refs))
 
-    if not args["split_host"] and not all_sources and plan_targets != None:
+    # Batched lowering compiles registry packages and Git packages read from
+    # their resolution checkout, so path packages that are not members and Git
+    # packages that need their submodules checked out take the general path.
+    unbatched = any([
+        (identity[2].startswith("path+") and not packages_by_id.get(identity, {}).get("workspace_member", False)) or packages_by_id.get(identity, {}).get("_graph_git_has_submodules", False)
+        for identity, _ in list(built_units) + list(selected_units)
+    ])
+    if not args["split_host"] and not all_sources and plan_targets != None and not unbatched:
         return _cargo_graph_fast_lowering(args, answer, plan_targets, packages_by_id, acquisitions_by_id, prepared, selected_units, built_units, host_units, variants, dev_variants, committed, duplicate_counts, boundaries, read_paths_by_id, unit_demands)
     edges, parents = _cargo_graph_scope_edges(selection, prepared, [tuple(consumer["identity"]) for consumer in args["consumers"]], budget)
     consumers = []
