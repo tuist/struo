@@ -19,6 +19,15 @@ use crate::target::{AttrValue, Target};
 /// The dependency role that `srcs` target references join.
 pub const SOURCES_ROLE: &str = "srcs";
 
+/// Hidden attribute recording where target references sat among a target's
+/// `srcs`, so their files reach the target in `srcs` order, as in Bazel. Each
+/// entry is a source pattern or a map holding the referenced target's id.
+pub const SOURCES_ORDER_ATTR: &str = "_srcs_order";
+
+fn source_ref(id: &str) -> AttrValue {
+    AttrValue::Map([("target".to_string(), AttrValue::String(id.to_string()))].into())
+}
+
 /// The provider a role must accept for its entries to be files or targets.
 pub const FILES_PROVIDER: &str = "files";
 
@@ -176,11 +185,21 @@ fn link_sources(
 ) -> Result<()> {
     let mut kept = Vec::with_capacity(target.srcs.len());
     let mut referenced = Vec::new();
+    let mut order = Vec::with_capacity(target.srcs.len());
     for entry in std::mem::take(&mut target.srcs) {
-        match referenced_target(root, target, &entry, ids, loading)? {
-            Some(id) => referenced.push(id),
-            None => kept.push(entry),
+        if let Some(id) = referenced_target(root, target, &entry, ids, loading)? {
+            order.push(source_ref(&id));
+            referenced.push(id);
+        } else {
+            order.push(AttrValue::String(entry.clone()));
+            kept.push(entry);
         }
+    }
+    target.typed_attrs.remove(SOURCES_ORDER_ATTR);
+    if !kept.is_empty() && !referenced.is_empty() {
+        target
+            .typed_attrs
+            .insert(SOURCES_ORDER_ATTR.to_string(), AttrValue::List(order));
     }
     target.srcs = kept;
     add_edges(target, SOURCES_ROLE, referenced);
@@ -275,6 +294,21 @@ fn forward_dependencies(
         forward(&mut target.deps);
         for edges in target.dependency_edges.values_mut() {
             forward(edges);
+        }
+        if let Some(AttrValue::List(order)) = target.typed_attrs.get_mut(SOURCES_ORDER_ATTR) {
+            *order = std::mem::take(order)
+                .into_iter()
+                .flat_map(|entry| {
+                    let id = match &entry {
+                        AttrValue::Map(map) => map.get("target").and_then(AttrValue::as_str),
+                        _ => None,
+                    };
+                    match id.and_then(|id| resolved.get(id)) {
+                        Some(ids) => ids.iter().map(|id| source_ref(id)).collect(),
+                        None => vec![entry],
+                    }
+                })
+                .collect();
         }
     }
     Ok(())

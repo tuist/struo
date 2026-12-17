@@ -399,6 +399,17 @@ def _kotlin_source_set_fragments(label_id, source_sets, depends_on, platform_fil
             args.append("-Xfragment-sources=" + name + ":" + path)
     return (sources, args)
 
+# glob() over `srcs` in the order they are listed, as Bazel orders `srcs`: a
+# file or generated path where it appears, and the sorted matches of a
+# pattern at the pattern's position.
+def _ordered_glob(patterns):
+    resolved = glob(patterns)
+    found = {path: True for path in resolved}
+    ordered = []
+    for pattern in patterns:
+        ordered.extend([pattern] if pattern in found else glob([pattern]))
+    return _unique(ordered + resolved)
+
 def _unique(values):
     seen = {}
     out = []

@@ -25,7 +25,7 @@ use super::store::{
 };
 use super::values::{attr_value_to_starlark, json_to_value, value_to_json};
 use crate::graph::{Diagnostic, GraphTarget, TargetKindSchema};
-use crate::Target;
+use crate::{AttrValue, Target};
 
 mod deferred_graph;
 mod expansion;
@@ -1608,6 +1608,7 @@ fn build_ctx<'v, P: ProviderValue>(
         .target
         .attrs
         .iter()
+        .filter(|(key, _)| *key != crate::SOURCES_ORDER_ATTR)
         .map(|(key, value)| (key, attr_value_to_starlark(eval, value)));
     let attr = heap.alloc(AllocDict(attr_pairs));
     let dep_values = analysis
@@ -1631,7 +1632,7 @@ fn build_ctx<'v, P: ProviderValue>(
                     store.generated_sources.extend(generated.iter().cloned());
                 }
             });
-            srcs.extend(generated);
+            srcs = ordered_sources(analysis.target, &values, generated)?;
         }
         providers_by_role.push((role.as_str(), heap.alloc(values)));
     }
@@ -1684,6 +1685,55 @@ fn build_ctx<'v, P: ProviderValue>(
             super::globals::selected_execution_context(eval),
         ),
     ])))
+}
+
+/// The target's source patterns with the files of the targets it names in
+/// `srcs` spliced in where each was named, as Bazel orders `srcs`.
+fn ordered_sources(
+    target: &GraphTarget,
+    providers: &[Value<'_>],
+    generated: Vec<String>,
+) -> Result<Vec<String>> {
+    let Some(AttrValue::List(order)) = target.attrs.get(crate::SOURCES_ORDER_ATTR) else {
+        let mut srcs = target.srcs.clone();
+        srcs.extend(generated);
+        return Ok(srcs);
+    };
+    let mut patterns = target.srcs.iter();
+    let mut srcs = Vec::with_capacity(target.srcs.len() + generated.len());
+    for entry in order {
+        let files = match entry {
+            AttrValue::String(_) => {
+                srcs.extend(patterns.next().cloned());
+                continue;
+            }
+            AttrValue::Map(map) => {
+                let id = map.get("target").and_then(AttrValue::as_str);
+                match providers.iter().find(|provider| {
+                    DictRef::from_value(**provider)
+                        .and_then(|dict| dict.get_str("label_id"))
+                        .and_then(starlark::values::Value::unpack_str)
+                        == id
+                }) {
+                    Some(provider) => provided_files(std::slice::from_ref(provider))?,
+                    None => Vec::new(),
+                }
+            }
+            _ => Vec::new(),
+        };
+        for file in files {
+            if !srcs.contains(&file) {
+                srcs.push(file);
+            }
+        }
+    }
+    srcs.extend(patterns.cloned());
+    for file in generated {
+        if !srcs.contains(&file) {
+            srcs.push(file);
+        }
+    }
+    Ok(srcs)
 }
 
 /// The `files` of each provider, in order, as `ctx["srcs"]` receives them.

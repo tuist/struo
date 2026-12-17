@@ -197,6 +197,29 @@ EOF
     The stdout should equal 'GENERATED'
   End
 
+  It 'keeps the order of srcs, with target outputs where they are named'
+    mkdir -p "$WORKSPACE/pkg"
+    echo 'workspace()' > "$WORKSPACE/struo.star"
+    echo a > "$WORKSPACE/pkg/a.txt"
+    echo z > "$WORKSPACE/pkg/z.txt"
+    cat > "$WORKSPACE/pkg/struo.star" <<'EOF'
+genrule(name = "gen", outs = ["m.txt"], cmd = "echo m > $@")
+alias(name = "al", actual = "./gen")
+genrule(name = "cat", srcs = ["z.txt", "./al", "a.txt"], outs = ["cat.txt"], cmd = "cat $(SRCS) | tr '\\n' ' ' > $@")
+filegroup(name = "group", srcs = ["z.txt", "./gen", "*.txt"])
+genrule(name = "grouped", srcs = ["./group"], outs = ["grouped.txt"], cmd = "cat $(SRCS) | tr '\\n' ' ' > $@")
+EOF
+    ordered() {
+      export STRUO_CACHE_PROVIDER=local
+      "$STRUO_BIN" -C "$WORKSPACE" build --quiet pkg/cat >/dev/null || return 1
+      "$STRUO_BIN" -C "$WORKSPACE" build --quiet pkg/grouped >/dev/null || return 1
+      echo "$(cat "$WORKSPACE/.struo/out/pkg/cat/cat.txt")| $(cat "$WORKSPACE/.struo/out/pkg/grouped/grouped.txt")"
+    }
+    When call ordered
+    The status should be success
+    The stdout should equal 'z m a | z m a '
+  End
+
   It 'refuses a genrule source path the shell would interpret'
     mkdir -p "$WORKSPACE/pkg"
     echo 'workspace()' > "$WORKSPACE/struo.star"

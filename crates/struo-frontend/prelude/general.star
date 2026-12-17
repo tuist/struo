@@ -28,7 +28,7 @@ def _general_files_provider(ctx, files):
     }
 
 def _filegroup_impl(ctx):
-    provider = _general_files_provider(ctx, glob(ctx["srcs"]))
+    provider = _general_files_provider(ctx, _ordered_glob(ctx["srcs"]))
     provider["target_kind"] = "filegroup"
     return provider
 
@@ -160,7 +160,7 @@ def _genrule_impl(ctx):
     if not outs_attr:
         fail(ctx["label"]["id"] + ": genrule needs at least one entry in `outs`")
     outs = [declare_output(name) for name in outs_attr]
-    sources = glob(ctx["srcs"])
+    sources = _ordered_glob(ctx["srcs"])
     by_label = {}
     for dep in ctx["deps_by_role"].get("srcs") or []:
         if dep.get("label_id"):

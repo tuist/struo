@@ -120,7 +120,9 @@ pub use target_ref::{
     absolutize, normalize_cli_target, normalize_cli_target_from, normalize_manifest_target,
     target_id, validate_target_name, TargetIdError,
 };
-pub use target_references::{forwarded_selection, FILES_PROVIDER, SOURCES_ROLE};
+pub use target_references::{
+    forwarded_selection, FILES_PROVIDER, SOURCES_ORDER_ATTR, SOURCES_ROLE,
+};
 pub use target_validator::validate_target;
 pub use toolchain_editor::{apply_toolchain_edit, ToolchainEdit};
 pub use toolchain_family::{
