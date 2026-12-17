@@ -1446,6 +1446,14 @@ fn cargo_test_runs_library_doctests_like_cargo() {
         "{docs}"
     );
     assert_eq!(summary("cargo_macros_doc_tests")["passed"], 1);
+    // Test plans analyze each target without its dependencies' providers.
+    let plan = struo(root.path(), "never", &["query", "test-plan"]);
+    success(&plan);
+    assert!(
+        String::from_utf8_lossy(&plan.stdout).contains("cargo_docs_doc_tests"),
+        "{}",
+        String::from_utf8_lossy(&plan.stdout)
+    );
     let replay = struo(root.path(), "never", &["test", "cargo_docs_doc_tests"]);
     success(&replay);
     assert!(
