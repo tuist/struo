@@ -30,9 +30,6 @@ def _c_include_dirs(ctx, headers, virtual_root, prefixed):
         includes.append(virtual_root)
     return _unique(includes)
 
-def _c_collect_transitive(deps, key, own):
-    return transitive_set(direct = own, transitive = [dep.get(key) for dep in deps])
-
 def _c_dynamic_library_records(paths, abi):
     records = []
     if not abi:
@@ -167,12 +164,12 @@ def _c_compile_args(src, obj, attrs, compile_context, private_include_dirs):
 def _c_compile_context(ctx, headers, include_dirs):
     deps = ctx["deps"]
     return {
-        "headers": _c_collect_transitive(deps, "transitive_headers", headers),
-        "include_dirs": _c_collect_transitive(deps, "transitive_include_dirs", include_dirs),
-        "quote_include_dirs": _c_collect_transitive(deps, "transitive_quote_include_dirs", _c_path_attr(ctx, "quote_includes")),
-        "system_include_dirs": _c_collect_transitive(deps, "transitive_system_include_dirs", _c_path_attr(ctx, "system_includes")),
-        "framework_include_dirs": _c_collect_transitive(deps, "transitive_framework_include_dirs", _c_path_attr(ctx, "framework_includes")),
-        "defines": _c_collect_transitive(deps, "transitive_defines", _c_attr(ctx, "defines", [])),
+        "headers": _collect_transitive_set(deps, "transitive_headers", headers),
+        "include_dirs": _collect_transitive_set(deps, "transitive_include_dirs", include_dirs),
+        "quote_include_dirs": _collect_transitive_set(deps, "transitive_quote_include_dirs", _c_path_attr(ctx, "quote_includes")),
+        "system_include_dirs": _collect_transitive_set(deps, "transitive_system_include_dirs", _c_path_attr(ctx, "system_includes")),
+        "framework_include_dirs": _collect_transitive_set(deps, "transitive_framework_include_dirs", _c_path_attr(ctx, "framework_includes")),
+        "defines": _collect_transitive_set(deps, "transitive_defines", _c_attr(ctx, "defines", [])),
     }
 
 def _c_link_context(ctx, archive):
@@ -180,8 +177,8 @@ def _c_link_context(ctx, archive):
     own_static = [archive] if archive else []
     own_dynamic = _c_path_attr(ctx, "dynamic_libraries")
     own_linkopts = _c_attr(ctx, "linkopts", [])
-    static_libraries = _c_collect_transitive(deps, "transitive_static_libraries", own_static)
-    dynamic_libraries = _c_collect_transitive(deps, "transitive_dynamic_libraries", own_dynamic)
+    static_libraries = _collect_transitive_set(deps, "transitive_static_libraries", own_static)
+    dynamic_libraries = _collect_transitive_set(deps, "transitive_dynamic_libraries", own_dynamic)
     linkopt_groups = _linkopt_groups(
         ctx["label"]["id"],
         own_linkopts,
@@ -273,7 +270,7 @@ def _c_library_impl(ctx):
 
     link_context = _c_link_context(ctx, archive)
     data = _c_globs(_c_attr(ctx, "data", []))
-    transitive_data = _c_collect_transitive(ctx["deps"], "transitive_data", data)
+    transitive_data = _collect_transitive_set(ctx["deps"], "transitive_data", data)
     android_abi = _c_attr(ctx, "android_abi", "")
     android_native_libraries = _c_dynamic_library_records(_c_path_attr(ctx, "dynamic_libraries"), android_abi)
     transitive_android_native_libraries = _c_collect_android_native_libraries(ctx["deps"], android_native_libraries)

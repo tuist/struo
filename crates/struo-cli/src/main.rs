@@ -47,7 +47,7 @@ mod jemalloc_conf {
     #[unsafe(export_name = "_rjem_malloc_conf")]
     #[used]
     pub static MALLOC_CONF: ConfPtr =
-        ConfPtr(c"dirty_decay_ms:500,muzzy_decay_ms:500,narenas:4".as_ptr());
+        ConfPtr(c"dirty_decay_ms:50,muzzy_decay_ms:0,narenas:2,tcache_max:4096".as_ptr());
 }
 
 fn main() -> ExitCode {
@@ -55,6 +55,15 @@ fn main() -> ExitCode {
         struo_core::worker::maybe_run_helper().or_else(struo_core::maybe_run_read_only_helper)
     {
         return ExitCode::from(code.to_le_bytes()[0]);
+    }
+    // Keep glibc's native codec buffers from raising the mmap threshold and
+    // leaving large allocations in idle arenas between concurrent captures.
+    #[cfg(all(target_os = "linux", target_env = "gnu"))]
+    #[allow(unsafe_code)]
+    // SAFETY: configure glibc with an integer option before starting workers.
+    unsafe {
+        libc::mallopt(libc::M_ARENA_MAX, 2);
+        libc::mallopt(libc::M_MMAP_THRESHOLD, 128 * 1024);
     }
     dispatch::take_bootstrap_environment();
     startup::run()

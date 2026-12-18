@@ -68,22 +68,22 @@ impl Waits {
                     .filter(move |(role, _)| self.on_role(target, role))
                     .flat_map(|(_, ids)| ids),
             )
-            .chain(target.definition_deps.iter())
+            .chain(target.definition_ids())
     }
 }
 
 pub(super) struct BuildState {
     waits: Waits,
     remaining_deps: FxHashMap<String, usize>,
-    dependents: FxHashMap<String, Vec<Arc<str>>>,
+    labels: Vec<Arc<str>>,
+    dependents: FxHashMap<String, Vec<u32>>,
     critical_depths: FxHashMap<String, usize>,
     remaining_readers: FxHashMap<String, usize>,
     early: FxHashMap<String, EarlyOutcome>,
     /// The layers each unfinished target was scheduled with, which its early
     /// output is placed on.
     scheduled: FxHashMap<String, InputLayers>,
-    /// Retain each shared definition list so its pointer cannot be recycled.
-    definition_inputs: FxHashMap<usize, (Arc<Vec<String>>, Arc<InputLayer>)>,
+    definition_inputs: inputs::DefinitionGroups,
     incomplete_dependencies: FxHashSet<String>,
     released: FxHashMap<String, FxHashSet<Arc<str>>>,
     completed_dep_meta: FxHashMap<String, (SharedProvider, Digest, Arc<InputLayer>)>,
@@ -105,7 +105,8 @@ impl BuildState {
         outcomes: HashMap<String, BuildOutcome>,
         waits: Waits,
     ) -> Result<Self> {
-        let mut dependents: FxHashMap<String, Vec<Arc<str>>> = reachable
+        let mut labels = Vec::with_capacity(reachable.len());
+        let mut dependents: FxHashMap<String, Vec<u32>> = reachable
             .iter()
             .map(|id| (id.clone(), Vec::new()))
             .collect();
@@ -114,14 +115,15 @@ impl BuildState {
             let target = targets
                 .get(target_id)
                 .with_context(|| format!("target `{target_id}` vanished from graph"))?;
-            let label: Arc<str> = Arc::from(target_id.as_str());
+            let label = u32::try_from(labels.len())?;
+            labels.push(Arc::from(target_id.as_str()));
             let mut dep_count = 0;
             for dep_id in waits.dependency_ids(target) {
                 let Some(dependents) = dependents.get_mut(dep_id) else {
                     continue;
                 };
                 dep_count += usize::from(!outcomes.contains_key(dep_id));
-                dependents.push(Arc::clone(&label));
+                dependents.push(label);
             }
             remaining_deps.insert(target_id.clone(), dep_count);
         }
@@ -130,6 +132,8 @@ impl BuildState {
             .iter()
             .map(|(target_id, deps)| (target_id.clone(), deps.len()))
             .collect::<FxHashMap<_, _>>();
+        let critical_depths =
+            critical_depths(&remaining_readers, |id| waits.dependency_ids(&targets[id]))?;
         for target_id in retained {
             *remaining_readers.entry(target_id.clone()).or_default() += 1;
         }
@@ -143,7 +147,6 @@ impl BuildState {
             })
             .cloned()
             .collect::<FxHashSet<_>>();
-        let critical_depths = critical_depths(reachable, &dependents)?;
         let ready = remaining_deps
             .iter()
             .filter(|(id, count)| **count == 0 && !outcomes.contains_key(*id))
@@ -173,12 +176,13 @@ impl BuildState {
         Ok(Self {
             waits,
             remaining_deps,
+            labels,
             dependents,
             critical_depths,
             remaining_readers,
             early: FxHashMap::default(),
             scheduled: FxHashMap::default(),
-            definition_inputs: FxHashMap::default(),
+            definition_inputs: inputs::DefinitionGroups::default(),
             incomplete_dependencies: FxHashSet::default(),
             released: FxHashMap::default(),
             completed_dep_meta,
@@ -298,9 +302,9 @@ impl BuildState {
             };
             let before = dependents.len();
             if let Some(single) = single_replaced {
-                dependents.retain(|id| &**id != single);
+                dependents.retain(|&id| &*self.labels[id as usize] != single);
             } else {
-                dependents.retain(|id| !replaced_ids.contains(&**id));
+                dependents.retain(|&id| !replaced_ids.contains(&*self.labels[id as usize]));
             }
             let removed = before - dependents.len();
             if removed > 0 {
@@ -323,7 +327,8 @@ impl BuildState {
             } else {
                 self.deferred_ids.remove(target_id);
             }
-            let label: Arc<str> = Arc::from(target_id.as_str());
+            let label = u32::try_from(self.labels.len())?;
+            self.labels.push(Arc::from(target_id.as_str()));
             self.dependents.entry(target_id.clone()).or_default();
             self.remaining_readers.entry(target_id.clone()).or_default();
             let mut dep_count = 0;
@@ -336,7 +341,7 @@ impl BuildState {
                 self.dependents
                     .entry(dep_id.clone())
                     .or_default()
-                    .push(Arc::clone(&label));
+                    .push(label);
                 *self.remaining_readers.entry(dep_id.clone()).or_default() += 1;
             }
             self.remaining_deps.insert(target_id.clone(), dep_count);
@@ -400,7 +405,7 @@ impl BuildState {
                 .get(target_id)
                 .into_iter()
                 .flatten()
-                .filter_map(|id| self.critical_depths.get(&**id))
+                .filter_map(|&id| self.critical_depths.get(&*self.labels[id as usize]))
                 .max()
                 .map_or(1, |depth| depth.saturating_add(1));
             let depth = self.critical_depths.entry(target_id.clone()).or_insert(1);
@@ -435,6 +440,22 @@ impl BuildState {
                 }
             }
         }
+    }
+
+    /// Only an expanding graph can add new readers or need a completed
+    /// producer's full result. Settled dependencies use `completed_dep_meta`.
+    pub(super) fn record_settled(
+        &mut self,
+        target_id: &str,
+        outcome: BuildOutcome,
+        retain: bool,
+    ) -> Result<()> {
+        self.record_completion(target_id, outcome)?;
+        self.dependents.remove(target_id);
+        if !retain {
+            self.outcomes.remove(target_id);
+        }
+        Ok(())
     }
 
     pub(super) fn record_completion(
@@ -537,10 +558,10 @@ impl BuildState {
             if !complete {
                 continue;
             }
+            let mut definitions = Vec::new();
             for dep_id in item
                 .target
-                .definition_deps
-                .iter()
+                .definition_ids()
                 .filter(|dep_id| reachable.contains(*dep_id))
             {
                 let Some((_, digest, layer)) = self.completed_dep_meta.get(dep_id) else {
@@ -548,8 +569,12 @@ impl BuildState {
                     break;
                 };
                 final_action_digests.push((dep_id.clone(), *digest));
-                final_layers.push(Arc::clone(layer));
+                definitions.push(Arc::clone(layer));
+                self.definition_inputs
+                    .push_chunk(&mut definitions, *digest, &mut final_layers);
             }
+            self.definition_inputs
+                .finish(definitions, &mut final_layers);
             if !complete
                 || final_providers != item.providers
                 || final_providers_by_role != item.providers_by_role
@@ -557,18 +582,24 @@ impl BuildState {
                 continue;
             }
             let final_input_layers = InputLayers::new(final_layers);
-            let final_dep_inputs = final_input_layers.flatten();
-            let early_dep_inputs = item.early_input_layers.flatten();
+            let final_dep_inputs = final_input_layers.flatten_borrowed();
+            let early_dep_inputs = item.early_input_layers.flatten_borrowed();
             let early_matches = early_dep_inputs.iter().all(|(path, early_input)| {
-                final_dep_inputs.get(path).is_some_and(|final_input| {
-                    final_input.blob_digest == early_input.blob_digest
-                        && final_input.same_target == early_input.same_target
-                })
+                final_dep_inputs
+                    .binary_search_by_key(path, |entry| entry.0)
+                    .is_ok_and(|index| {
+                        let final_input = &final_dep_inputs[index].1;
+                        final_input.blob_digest == early_input.blob_digest
+                            && final_input.same_target == early_input.same_target
+                    })
             });
             if !early_matches {
                 continue;
             }
-            let mut merged_available = final_dep_inputs.clone();
+            let mut merged_available: BTreeMap<_, _> = final_dep_inputs
+                .iter()
+                .map(|&(path, input)| (path.to_owned(), input))
+                .collect();
             for (path, input) in &item.own_added {
                 merged_available.insert(path.clone(), *input);
             }
@@ -586,8 +617,11 @@ impl BuildState {
                     settled_layer,
                 ),
             );
-            let key =
-                target_outcomes::key(&item.analysis_key, &final_action_digests, &final_dep_inputs);
+            let key = target_outcomes::key_borrowed(
+                &item.analysis_key,
+                &final_action_digests,
+                &final_dep_inputs,
+            );
             target_outcomes.record_with_inputs(
                 &item.target,
                 key,
@@ -630,7 +664,8 @@ impl BuildState {
     ) -> Result<()> {
         let mut released = Vec::new();
         if let Some(next_targets) = self.dependents.get(target_id) {
-            for next_id in next_targets {
+            for &index in next_targets {
+                let next_id = &self.labels[index as usize];
                 if eligible.is_some_and(|eligible| !eligible.contains(next_id.as_ref()))
                     || self
                         .released
@@ -639,7 +674,9 @@ impl BuildState {
                 {
                     continue;
                 }
-                released.push(Arc::clone(next_id));
+                if eligible.is_some() {
+                    released.push(Arc::clone(next_id));
+                }
                 let remaining = self
                     .remaining_deps
                     .get_mut(next_id.as_ref())
@@ -657,7 +694,9 @@ impl BuildState {
                 }
             }
         }
-        if !released.is_empty() {
+        if eligible.is_none() {
+            self.released.remove(target_id);
+        } else if !released.is_empty() {
             self.released
                 .entry(target_id.to_string())
                 .or_default()

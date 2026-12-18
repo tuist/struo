@@ -460,8 +460,7 @@ fn validate_dependencies(
             .entry(Arc::as_ptr(&target.definition_deps))
             .or_insert_with(|| {
                 target
-                    .definition_deps
-                    .iter()
+                    .definition_ids()
                     .filter_map(|id| {
                         let dependency = targets.get_target(id);
                         if dependency.is_some_and(|dep| dep.visibility.is_empty()) {
@@ -836,10 +835,10 @@ pub(crate) fn attach_visibility_diagnostics(
     }
 }
 
-fn validate_visibility_edges(
+fn validate_visibility_edges<'a>(
     consumer: &GraphTarget,
     attribute: &str,
-    dependency_ids: &[String],
+    dependency_ids: impl IntoIterator<Item = &'a String>,
     targets: &impl TargetIndex,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
@@ -1071,8 +1070,10 @@ deps = ["packages/lib/Library"]
         write_visibility_workspace(tmp.path(), "\"apps/client/Client\"");
         let mut graph = load_graph_workspace(tmp.path()).unwrap();
         let client = graph.iter_mut().find(|t| t.label.name == "Client").unwrap();
-        client.definition_deps =
-            std::sync::Arc::new(vec!["packages/lib/Library".into(), "missing".into()]);
+        client.definition_deps = Arc::new(vec![
+            Arc::new("packages/lib/Library".into()),
+            Arc::new("missing".into()),
+        ]);
         client.deps.clear();
         let mut other = client.clone();
         other.label.name = "Other".into();

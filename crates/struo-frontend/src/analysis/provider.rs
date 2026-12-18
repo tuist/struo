@@ -56,6 +56,24 @@ impl From<Value> for SharedProvider {
 }
 
 impl SharedProvider {
+    /// Scheduling needs only this flag, even when a cached provider carries
+    /// large transitive lists that no dependent will analyze again.
+    pub fn materialize_before_dependent_analysis(&self) -> bool {
+        if let Some(raw) = &self.0.serialized {
+            #[derive(Deserialize)]
+            struct Flags {
+                #[serde(default)]
+                materialize_before_dependent_analysis: bool,
+            }
+            return raw.get().starts_with('{')
+                && serde_json::from_str::<Flags>(raw.get())
+                    .is_ok_and(|flags| flags.materialize_before_dependent_analysis);
+        }
+        self.get("materialize_before_dependent_analysis")
+            .and_then(Value::as_bool)
+            == Some(true)
+    }
+
     pub fn transitive_sets_available(
         &self,
         workspace: &Path,
@@ -163,6 +181,25 @@ impl Write for HashWriter {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn scheduling_reads_only_the_top_level_materialization_flag() {
+        for raw in [
+            r#"{"materialize_before_dependent_analysis":true}"#,
+            r#"{"\u006daterialize_before_dependent_analysis":true}"#,
+            r#"{"nested":{"materialize_before_dependent_analysis":true}}"#,
+            r#"{"materialize_before_dependent_analysis":"true"}"#,
+            "[true]",
+        ] {
+            let restored: SharedProvider = serde_json::from_str(raw).unwrap();
+            let original = SharedProvider::from(serde_json::from_str::<Value>(raw).unwrap());
+            assert_eq!(
+                restored.materialize_before_dependent_analysis(),
+                original.materialize_before_dependent_analysis()
+            );
+            assert!(restored.0.value.get().is_none());
+        }
+    }
 
     #[test]
     fn fingerprint_matches_json_bytes_across_buffer_boundaries() {

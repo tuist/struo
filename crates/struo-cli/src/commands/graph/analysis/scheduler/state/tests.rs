@@ -123,7 +123,7 @@ fn the_last_reader_moves_an_unretained_outcome() {
 }
 
 #[test]
-fn repeated_roles_keep_an_outcome_alive_until_every_edge_is_read() {
+fn settled_roles_share_metadata_without_retaining_the_full_outcome() {
     let dep = target("dep", &[], &[]);
     let root = target("root", &["dep"], &[("tools", vec!["dep", "dep"])]);
     let targets = HashMap::from([
@@ -139,7 +139,9 @@ fn repeated_roles_keep_an_outcome_alive_until_every_edge_is_read() {
         Waits::default(),
     )
     .unwrap();
-    state.record_completion("dep", outcome()).unwrap();
+    state.record_settled("dep", outcome(), false).unwrap();
+    assert!(!state.outcomes.contains_key("dep"));
+    assert!(!state.dependents.contains_key("dep"));
     assert_eq!(state.remaining_readers["dep"], 3);
     assert_eq!(state.remaining_deps["root"], 0);
 
@@ -148,7 +150,7 @@ fn repeated_roles_keep_an_outcome_alive_until_every_edge_is_read() {
     assert_eq!(inputs.providers.len(), 1);
     assert_eq!(inputs.providers_by_role["tools"].len(), 2);
     assert_eq!(inputs.action_digests.len(), 3);
-    assert!(!state.outcomes.contains_key("dep"));
+    assert!(!state.completed_dep_meta.contains_key("dep"));
     assert!(inputs.providers_by_role["tools"]
         .iter()
         .all(|provider| std::ptr::eq(provider.as_ref(), inputs.providers[0].as_ref())));
@@ -189,7 +191,8 @@ fn a_retained_outcome_survives_its_last_dependency_reader() {
 fn overlapping_dependency_inputs_preserve_edge_precedence() {
     for retain in [false, true] {
         let mut root = target("root", &["normal"], &[("tools", vec!["role"])]);
-        Arc::make_mut(&mut root).definition_deps = Arc::new(vec!["definition".to_string()]);
+        Arc::make_mut(&mut root).definition_deps =
+            Arc::new(vec![Arc::new("definition".to_string())]);
         let targets = HashMap::from([
             ("normal".to_string(), target("normal", &[], &[])),
             ("role".to_string(), target("role", &[], &[])),
@@ -329,7 +332,7 @@ fn repeated_input_sets_preserve_order_and_subsets() {
             targets.insert(normal.clone(), target(&normal, &[], &[]));
             let mut root = target(name, &[&normal], &[("tools", vec![&normal])]);
             let ids = Arc::make_mut(&mut Arc::make_mut(&mut root).definition_deps);
-            *ids = definitions.clone();
+            *ids = definitions.iter().cloned().map(Arc::new).collect();
             if name == "subset" {
                 ids.remove(69);
                 ids.remove(7);
@@ -339,7 +342,11 @@ fn repeated_input_sets_preserve_order_and_subsets() {
             }
             if ordinary {
                 let root = Arc::make_mut(&mut root);
-                root.deps.append(Arc::make_mut(&mut root.definition_deps));
+                root.deps.extend(
+                    Arc::make_mut(&mut root.definition_deps)
+                        .drain(..)
+                        .map(Arc::unwrap_or_clone),
+                );
             }
             targets.insert(name.into(), root);
         }
@@ -372,10 +379,11 @@ fn repeated_input_sets_preserve_order_and_subsets() {
             let root = &targets[name];
             let inputs = state.dependency_inputs(root, &reachable).unwrap();
             let available_inputs = inputs.input_layers.flatten();
+            let definitions = root.definition_ids().cloned().collect::<Vec<_>>();
             let selected = if ordinary {
                 &root.deps[1..]
             } else {
-                &root.definition_deps
+                &definitions
             };
             let expected = if ordinary {
                 "normal"
@@ -439,7 +447,7 @@ fn repeated_input_sets_preserve_order_and_subsets() {
 fn partial_definition_inputs_do_not_replace_completed_outputs() {
     for ordinary in [false, true] {
         let mut targets = HashMap::from([("producer".into(), target("producer", &[], &[]))]);
-        let definitions = Arc::new(vec!["producer".into()]);
+        let definitions = Arc::new(vec![Arc::new("producer".into())]);
         for name in ["partial", "complete", "repeated"] {
             let mut root = target(name, &[], &[]);
             if ordinary {
@@ -544,11 +552,15 @@ fn an_expansion_updates_state_as_a_rebuild_would() {
         Waits::default(),
     )
     .unwrap();
-    let sorted = |dependents: &FxHashMap<String, Vec<Arc<str>>>| {
-        dependents
+    let sorted = |state: &BuildState| {
+        state
+            .dependents
             .iter()
             .map(|(id, ids)| {
-                let mut ids = ids.clone();
+                let mut ids = ids
+                    .iter()
+                    .map(|&i| state.labels[i as usize].clone())
+                    .collect::<Vec<_>>();
                 ids.sort();
                 (id.clone(), ids)
             })
@@ -562,7 +574,7 @@ fn an_expansion_updates_state_as_a_rebuild_would() {
             .collect::<BTreeSet<_>>()
     };
     assert_eq!(state.remaining_deps, rebuilt.remaining_deps);
-    assert_eq!(sorted(&state.dependents), sorted(&rebuilt.dependents));
+    assert_eq!(sorted(&state), sorted(&rebuilt));
     assert_eq!(state.remaining_readers, rebuilt.remaining_readers);
     assert_eq!(state.critical_depths, rebuilt.critical_depths);
     assert_eq!(ready(&state), BTreeSet::from([(3, "fresh".to_string())]));

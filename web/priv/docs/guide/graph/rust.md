@@ -840,13 +840,19 @@ Opt into managed workspace-local incremental state in the root `struo.toml`:
 ```toml
 [local_execution_state]
 enabled = true
-max_size = "2GiB"
+max_size = "16GiB"
 ```
 
-Choose a positive explicit disk budget. Without this table, Struo keeps the
-existing stateless compiler command. Enabling the feature adds rustc's
-`-C incremental` option to eligible compile actions before response-file
-generation.
+Choose a disk budget that fits the compiler state of the crates you rebuild
+together. The 16 GiB above is an example. Editing a shared library can rebuild
+dozens of crates. If their state exceeds the budget, Struo can evict one
+crate's state to make room for another and leave nothing to reuse on the
+next edit. Look for `evicting local execution state` with reason `disk_budget`
+in the session log before increasing the budget.
+
+Without this table, Struo keeps the stateless compiler command. Enabling the
+feature requires a positive `max_size` and adds rustc's `-C incremental` option
+to eligible compile actions before response-file generation.
 
 The initial subset includes workspace `rlib` and binary compilation at any
 optimization level, as Cargo's development profile does, without LTO or a

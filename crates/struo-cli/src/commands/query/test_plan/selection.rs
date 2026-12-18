@@ -188,7 +188,7 @@ pub(super) fn default_selection_report(
             crate::commands::query::ensure_graph_resolved(std::slice::from_ref(target))?;
             if resolver_kinds.contains(&target.kind) {
                 // Resolver provider edges can name final build roots outside the test catalog.
-                required.extend(target.definition_deps.iter().map(String::as_str));
+                required.extend(target.definition_ids().map(String::as_str));
             } else {
                 required.insert(target.label.id.as_str());
             }

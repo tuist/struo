@@ -7,7 +7,9 @@ use std::sync::Arc;
 use anyhow::{Context, Result};
 use struo_cas::{CacheProvider, Digest};
 use struo_core::{ActionOutputObserver, ResourcePool, ResourceRequest, SandboxMode, WorkspacePath};
-use struo_frontend::analysis::{AnalysisResult, DeclaredAction, DeclaredActionOperation};
+use struo_frontend::analysis::{
+    AnalysisResult, DeclaredAction, DeclaredActionOperation, SharedProvider,
+};
 use struo_frontend::GraphTarget;
 
 use super::{
@@ -84,7 +86,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions<'a>(
     target: &'a GraphTarget,
     capability: &'a str,
     analysis: AnalysisResult,
-    dep_action_digests: &'a [(String, Digest)],
+    _dep_action_digests: &'a [(String, Digest)],
     dependency_inputs: &'a BTreeMap<String, AvailableInput>,
     tool_paths: &'a BTreeMap<String, String>,
     source_digest_cache: Option<&'a SourceDigestCache>,
@@ -104,8 +106,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions<'a>(
             target,
             capability,
             analysis,
-            dep_action_digests,
-            dependency_inputs,
+            dependency_inputs.clone(),
             tool_paths,
             source_digest_cache,
             sandbox,
@@ -136,8 +137,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
     target: &'a GraphTarget,
     capability: &'a str,
     analysis: AnalysisResult,
-    dep_action_digests: &'a [(String, Digest)],
-    dependency_inputs: &'a BTreeMap<String, AvailableInput>,
+    dependency_inputs: BTreeMap<String, AvailableInput>,
     tool_paths: &'a BTreeMap<String, String>,
     source_digest_cache: Option<&'a SourceDigestCache>,
     sandbox: SandboxMode,
@@ -200,10 +200,11 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                 }
             }
         }
+        let provider = SharedProvider::from(provider);
         if let Some(pipeline) = pipeline {
             pipeline.register(
                 &target.label.id,
-                provider.clone().into(),
+                provider.clone(),
                 &actions,
                 workspace_local,
             )?;
@@ -214,7 +215,6 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
         tracing::trace!(
             target = %target.label.id,
             declared_actions = actions.len(),
-            dep_action_digests = dep_action_digests.len(),
             "running declared graph actions"
         );
         let mut state = DeclaredActionsState::new(dependency_inputs);
@@ -350,7 +350,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
             }
             let input_digests = batch
                 .iter()
-                .map(|action| state.input_action_digests(action, dep_action_digests))
+                .map(|action| state.input_action_digests(action))
                 .collect::<Vec<_>>();
             if batch.len() > 1 {
                 // Restored without a permit: a lost input may need its

@@ -52,7 +52,7 @@ fn closure(
                     .deps
                     .iter()
                     .chain(target.dependency_edges.values().flatten())
-                    .chain(target.definition_deps.iter())
+                    .chain(target.definition_ids())
                     .cloned(),
             );
         }

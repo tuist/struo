@@ -86,7 +86,8 @@ fn malformed_references_and_excessive_materialization_are_cache_misses() {
     encoded.targets[0].definition = Some(usize::MAX);
     assert!(encoded.decode().is_none());
     let mut encoded = CachedGraph::encode([&target]);
-    Arc::make_mut(&mut encoded.targets[0].target.definition_deps).push("ambiguous".into());
+    Arc::make_mut(&mut encoded.targets[0].target.definition_deps)
+        .push(Arc::new("ambiguous".into()));
     assert!(encoded.decode().is_none());
 
     let mut encoded = CachedGraph::encode([&target]);
@@ -257,7 +258,7 @@ fn sorted_definition_lists_factor_common_entries_and_round_trip() {
         let mut deps = shared.clone();
         deps.push(format!("dep-00{:02}-extra-{i}", i * 10));
         deps.sort();
-        t.definition_deps = Arc::new(deps);
+        t.definition_deps = Arc::new(deps.into_iter().map(Arc::new).collect());
         targets.push(t);
     }
     let encoded = CachedGraph::encode(&targets);
@@ -269,6 +270,11 @@ fn sorted_definition_lists_factor_common_entries_and_round_trip() {
         .decode()
         .unwrap();
     assert_eq!(restored, targets);
+
+    assert!(Arc::ptr_eq(
+        &restored[0].definition_deps[0],
+        &restored[1].definition_deps[0]
+    ));
 
     // Overlapping common and extra entries must be rejected.
     let mut duplicate = serde_json::from_slice::<CachedGraph>(&bytes).unwrap();

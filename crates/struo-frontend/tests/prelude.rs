@@ -7086,6 +7086,7 @@ result = repr([
 
 #[cfg(unix)]
 #[test]
+#[allow(clippy::too_many_lines)]
 fn prelude_rust_compile_accepts_parity_aliases_and_inputs() {
     let prelude = all_prelude_source();
     let workspace = TempDir::new().unwrap();
@@ -7140,14 +7141,24 @@ ctx = {{
         "exported_post_linker_flags": ["-Wl,--gc-sections"],
     }},
     "deps": [
-        {{"label_id": "pkg/dep", "crate_name": "dep", "rlib": ".struo/out/pkg/dep/libdep.rlib"}},
-        {{"label_id": "pkg/buck", "crate_name": "buck", "rlib": ".struo/out/pkg/buck/libbuck.rlib"}},
+        {{"label_id": "pkg/dep", "crate_name": "dep", "rlib": ".struo/out/pkg/dep/libdep.rlib",
+          "transitive_rlibs": transitive_set(direct = ["dep.rlib", "shared.rlib"]),
+          "transitive_metadata": transitive_set(direct = ["dep.rmeta", "shared.rmeta", ".struo/out/pkg/buck/libbuck.rlib"]),
+          "transitive_sources": transitive_set(direct = ["dep.rs", "shared.rs"])}},
+        {{"label_id": "pkg/buck", "crate_name": "buck", "rlib": ".struo/out/pkg/buck/libbuck.rlib",
+          "transitive_rlibs": ["buck.rlib", "shared.rlib"],
+          "transitive_sources": ["buck.rs", "shared.rs"]}},
     ],
     "srcs": ["src/**/*.rs"],
     "build_dir": ".struo/out/pkg/lib",
 }}
 provider = _rust_library_impl(ctx)
-result = repr([provider["transitive_linkopts"], provider["transitive_data"]])
+result = repr([
+    provider["transitive_linkopts"], provider["transitive_data"],
+    provider["transitive_sources"].to_list(),
+    _rust_search_paths_and_inputs([provider], {{}})[1][1:],
+    _rust_rlib_search_artifacts(_rust_metadata_deps([provider]))[1:],
+])
 "#
     );
     let store = store_for(workspace.path(), "pkg");
@@ -7156,7 +7167,12 @@ result = repr([provider["transitive_linkopts"], provider["transitive_data"]])
 
     assert_eq!(
         out.unwrap(),
-        "[[\"-Wl,--as-needed\", \"-Wl,--gc-sections\"], [\"pkg/runtime-data/fixture.txt\"]]"
+        concat!(
+            r#"[["-Wl,--as-needed", "-Wl,--gc-sections"], ["pkg/runtime-data/fixture.txt"], "#,
+            r#"["pkg/src/lib.rs", "dep.rs", "shared.rs", "buck.rs"], "#,
+            r#"["dep.rlib", "shared.rlib", "buck.rlib"], "#,
+            r#"["dep.rmeta", "shared.rmeta", ".struo/out/pkg/buck/libbuck.rlib", "buck.rlib", "shared.rlib"]]"#
+        )
     );
     let action = action_by_identifier(&store, "pkg/lib:rustc");
     assert_eq!(action.history.as_ref().unwrap().namespace, "struo.cargo.v1");
@@ -7168,6 +7184,20 @@ result = repr([provider["transitive_linkopts"], provider["transitive_data"]])
         .argv
         .iter()
         .any(|arg| arg == "buck_dep=.struo/out/pkg/buck/libbuck.rlib"));
+    if !cfg!(windows) {
+        assert!(!action
+            .argv
+            .iter()
+            .any(|arg| arg == "dependency=.struo/out/pkg/dep"));
+        assert!(action
+            .argv
+            .iter()
+            .any(|arg| arg == "dependency=.struo/out/pkg/buck"));
+        assert!(action
+            .inputs
+            .iter()
+            .any(|path| path == ".struo/out/pkg/dep/libdep.rlib"));
+    }
     assert!(action
         .inputs
         .iter()

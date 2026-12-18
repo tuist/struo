@@ -96,7 +96,7 @@ async fn dependency_inventory_is_selected_root_scoped_and_survives_cache_hits() 
         target
     };
     let mut root = annotated("app", &["v1", "v2", "private", "host"], "", "", "ab");
-    root.definition_deps = Arc::new(vec!["acquisition".into()]);
+    root.definition_deps = Arc::new(vec![Arc::new("acquisition".into())]);
     let mut aggregate = annotated("v2", &[], "library", "2.0.0", "cd");
     let package = aggregate.attrs.remove("_dependency_inventory").unwrap();
     aggregate.attrs.insert(

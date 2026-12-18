@@ -51,7 +51,7 @@ pub struct GraphTarget {
     /// Producers required to derive this definition, without provider injection.
     /// Shared because deferred expansions give many targets the same list.
     #[serde(default, skip_serializing_if = "is_empty_shared")]
-    pub definition_deps: Arc<Vec<String>>,
+    pub definition_deps: Arc<Vec<Arc<String>>>,
     /// Source file patterns declared by the target.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub srcs: Vec<String>,
@@ -94,7 +94,12 @@ impl GraphTarget {
         self.deps
             .iter()
             .chain(self.dependency_edges.values().flatten())
-            .chain(self.definition_deps.iter())
+            .chain(self.definition_ids())
+    }
+
+    /// Definition producers can occur in many distinct, overlapping lists.
+    pub fn definition_ids(&self) -> impl Iterator<Item = &String> {
+        self.definition_deps.iter().map(Arc::as_ref)
     }
 
     /// Compare two targets on every field except `definition_deps` and the
@@ -456,7 +461,7 @@ fn default_true() -> bool {
     true
 }
 
-fn is_empty_shared(value: &Arc<Vec<String>>) -> bool {
+fn is_empty_shared(value: &Arc<Vec<Arc<String>>>) -> bool {
     value.is_empty()
 }
 

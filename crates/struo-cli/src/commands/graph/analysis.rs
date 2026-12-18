@@ -533,7 +533,6 @@ impl BuildSession {
             .with_configuration(resolved.configuration.clone(), resolved.path_suffix.clone()),
         }
         .with_loading_inputs(Some(loading.clone()));
-        analyzer.warm_compiled_in_background();
         let resolution_cache = ResolutionCache::open(workspace);
         let resolution_key = analysis_memo::current_executable_identity().and_then(|identity| {
             resolution_cache::key(
@@ -610,6 +609,9 @@ impl BuildSession {
                 direct.replay_parts,
             )
         } else {
+            // Settled graphs can replay outcomes and memoized analysis without
+            // ever evaluating Starlark. Only warm the prelude on fallback.
+            analyzer.warm_compiled_in_background();
             let reused = selection
                 .map(|selection| (selection.graph.clone(), selection.record.clone()))
                 .or_else(|| {
@@ -1528,8 +1530,8 @@ impl BuildSession {
 
             let AnalyzedCapability {
                 analysis,
-                dep_action_digests,
                 available_inputs,
+                ..
             } = self.analyze_capability(&target, capability).await?;
             validate_provider(&target, &analysis.provider)?;
             let workers = crate::bus_events::WorkerSlots::new(
@@ -1547,8 +1549,7 @@ impl BuildSession {
                         &target,
                         capability,
                         analysis,
-                        &dep_action_digests,
-                        &available_inputs,
+                        available_inputs,
                         &self.tool_paths,
                         Some(&self.source_digest_cache),
                         self.sandbox,
@@ -1713,7 +1714,7 @@ impl BuildSession {
                 target.attrs.extend(variant.attrs.clone());
                 for dep in &variant.after {
                     if !target.dependency_ids().any(|id| id == dep) {
-                        Arc::make_mut(&mut target.definition_deps).push(dep.clone());
+                        Arc::make_mut(&mut target.definition_deps).push(Arc::new(dep.clone()));
                     }
                 }
             }
@@ -1769,7 +1770,7 @@ impl BuildSession {
         targets: &HashMap<String, Arc<GraphTarget>>,
     ) -> Result<()> {
         self.ensure_non_definition_dependencies_declared(target, targets)?;
-        self.ensure_role_declared(target, "definition_deps", &target.definition_deps, targets)
+        self.ensure_role_declared(target, "definition_deps", target.definition_ids(), targets)
     }
 
     fn ensure_non_definition_dependencies_declared(
@@ -1784,14 +1785,14 @@ impl BuildSession {
         Ok(())
     }
 
-    fn ensure_role_declared(
+    fn ensure_role_declared<'a>(
         &self,
         target: &GraphTarget,
         role: &str,
-        deps: &[String],
+        deps: impl IntoIterator<Item = &'a String>,
         targets: &HashMap<String, Arc<GraphTarget>>,
     ) -> Result<()> {
-        if let Some(missing) = deps.iter().find(|id| !targets.contains_key(*id)) {
+        if let Some(missing) = deps.into_iter().find(|id| !targets.contains_key(*id)) {
             let diagnostic = struo_frontend::missing_dependency_diagnostic(
                 target,
                 role,
@@ -1868,11 +1869,11 @@ impl BuildSession {
                     self.ensure_role_declared(
                         &target,
                         "definition_deps",
-                        &target.definition_deps,
+                        target.definition_ids(),
                         targets,
                     )?;
                     checked_definition_deps.insert(ptr);
-                    for dep_id in target.definition_deps.iter() {
+                    for dep_id in target.definition_ids() {
                         if queued.contains(dep_id) {
                             continue;
                         }
@@ -2366,18 +2367,19 @@ async fn build_one(
             Some(state) => format!("{key}:workspace:{}", state.workspace_key()),
             None => key,
         });
-    if let Some(key) = analysis_key
+    let outcome_key = analysis_key
         .as_deref()
-        .map(|key| target_outcomes::key_borrowed(key, &action_digests, &borrowed_inputs))
         .filter(|_| reuse_target_outcomes && !early_dependencies)
-    {
+        .map(|key| target_outcomes::key_borrowed(key, &action_digests, &borrowed_inputs));
+    drop(action_digests);
+    if let Some(key) = &outcome_key {
         let populate_available_inputs = retained_targets
             .as_ref()
             .is_none_or(|retained| retained.contains(&target_id));
         let reused = target_outcomes
             .reuse_with_borrowed_inputs(
                 &target,
-                &key,
+                key,
                 &changes,
                 &borrowed_inputs,
                 &input_layers,
@@ -2453,15 +2455,10 @@ async fn build_one(
             return Ok((target_id, outcome));
         }
     }
-    let available_inputs: BTreeMap<String, AvailableInput> = borrowed_inputs
-        .into_iter()
-        .map(|(path, input)| (path.to_owned(), input))
-        .collect();
     tracing::trace!(
         target = %target_id,
         dep_providers = providers.len(),
         dependency_roles = providers_by_role.len(),
-        dep_action_digests = action_digests.len(),
         "starting graph target analysis"
     );
     // Cheap refcount bumps so the analyzer task and the action runner
@@ -2472,7 +2469,7 @@ async fn build_one(
     let pending_providers = (reuse_target_outcomes && early_dependencies)
         .then(|| (providers.clone(), providers_by_role.clone()));
     let planner = analyzer.clone();
-    let analysis = tokio::task::spawn_blocking(move || {
+    let mut analysis = tokio::task::spawn_blocking(move || {
         analyze_with_memo(
             &analyzer,
             &analysis_memo,
@@ -2487,7 +2484,7 @@ async fn build_one(
     })
     .await
     .context("joining graph analysis task")??;
-    let observations = analysis.observations.clone();
+    let observations = std::mem::take(&mut analysis.observations);
     let requires_action_replay = analysis.actions.iter().any(|action| {
         action.inherit_parent_env
             || matches!(
@@ -2526,8 +2523,10 @@ async fn build_one(
         &target,
         "build",
         analysis,
-        &action_digests,
-        &available_inputs,
+        borrowed_inputs
+            .iter()
+            .map(|&(path, input)| (path.to_owned(), input))
+            .collect(),
         &tool_paths,
         Some(&source_digest_cache),
         sandbox,
@@ -2540,7 +2539,7 @@ async fn build_one(
     )
     .await?;
     outcome.input_layer =
-        InputLayer::between(&input_layers, &available_inputs, &outcome.available_inputs);
+        InputLayer::between(&input_layers, &borrowed_inputs, &outcome.available_inputs);
     target_outcomes.note_used(&outcome);
     // A file an action read outside its declared inputs has to reach the
     // record too, or a change to it alone would skip the target.
@@ -2561,30 +2560,21 @@ async fn build_one(
     }
     if let Some(analysis_key_str) = analysis_key.as_deref().filter(|_| reuse_target_outcomes) {
         if !requires_action_replay && discovered_complete {
-            if !early_dependencies {
-                let key =
-                    target_outcomes::key(analysis_key_str, &action_digests, &available_inputs);
+            if let Some(key) = outcome_key {
                 target_outcomes.record_with_inputs(
                     &target,
                     key,
                     &observations,
                     &declared_inputs,
-                    &available_inputs,
+                    &borrowed_inputs,
                     &outcome,
                     &resources,
                 );
             } else if let Some((providers, providers_by_role)) = pending_providers {
-                let own_added = outcome
-                    .available_inputs
-                    .iter()
-                    .filter(|(path, input)| {
-                        available_inputs.get(*path).is_none_or(|base| {
-                            base.blob_digest != input.blob_digest
-                                || base.same_target != input.same_target
-                        })
-                    })
-                    .map(|(path, input)| (path.clone(), *input))
-                    .collect();
+                let own_added =
+                    input_layers::added_inputs(&borrowed_inputs, &outcome.available_inputs)
+                        .map(|(path, input)| (path.clone(), *input))
+                        .collect();
                 let saved_available = std::mem::take(&mut outcome.available_inputs);
                 let pending_outcome = outcome.clone();
                 outcome.available_inputs = saved_available;

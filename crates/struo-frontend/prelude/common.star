@@ -555,6 +555,9 @@ def _linkopts_of_groups(groups):
         out.extend(group.split("\x00")[1:])
     return out
 
+def _collect_transitive_set(deps, key, own):
+    return transitive_set(direct = own, transitive = [dep.get(key) for dep in deps])
+
 def _collect_transitive(deps, key, own_values):
     out = []
     for value in own_values:

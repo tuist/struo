@@ -178,6 +178,7 @@ impl CachedGraph {
                 }))
             })
             .collect::<Option<Vec<_>>>()?;
+        let strings: Vec<_> = self.pool.strings.into_iter().map(Arc::new).collect();
         let definitions = self
             .definitions
             .iter()
@@ -189,11 +190,11 @@ impl CachedGraph {
                 if self.common_definitions.is_empty() {
                     values
                         .iter()
-                        .map(|&index| self.pool.strings.get(index).cloned())
+                        .map(|&index| strings.get(index).cloned())
                         .collect::<Option<Vec<_>>>()
                         .map(Arc::new)
                 } else {
-                    merge_sorted_definitions(&self.common_definitions, values, &self.pool.strings)
+                    merge_sorted_definitions(&self.common_definitions, values, &strings)
                         .map(Arc::new)
                 }
             })
@@ -318,8 +319,8 @@ fn factor_common_definitions(definitions: &mut [Vec<usize>], strings: &[String])
 fn merge_sorted_definitions(
     common: &[usize],
     extra: &[usize],
-    strings: &[String],
-) -> Option<Vec<String>> {
+    strings: &[Arc<String>],
+) -> Option<Vec<Arc<String>>> {
     let mut merged = Vec::with_capacity(common.len() + extra.len());
     let (mut i, mut j) = (0, 0);
     while i < common.len() && j < extra.len() {

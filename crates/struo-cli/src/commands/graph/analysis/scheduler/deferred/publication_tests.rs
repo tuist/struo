@@ -142,7 +142,9 @@ project = target_kind(resolver = _seed)
             .apply_expansion(&scheduler, &target, result, fingerprint, &producers)
             .unwrap();
         drop(permit);
-        assert_eq!(*state.targets["product"].definition_deps, expected);
+        assert!(state.targets["product"]
+            .definition_ids()
+            .eq(expected.iter().copied()));
         assert_eq!(
             state.targets["product"].attrs["seen"],
             struo_frontend::AttrValue::String(expected.join(","))

@@ -286,10 +286,23 @@ pub(super) async fn execute(
             Some(index) = receiver.recv(), if enabled => {
                 let path = super::workspace_path(&declared.ready_outputs[index].path, "ready output")?;
                 let resolved = path.resolve(context.workspace);
-                let before_meta = tokio::fs::symlink_metadata(&resolved).await?;
-                anyhow::ensure!(before_meta.is_file(), "ready output must be a regular file");
-                let before_stamp = EarlyFileStamp::of(&before_meta);
-                let digest = if use_raw_capture {
+                let pipeline = context.pipeline.unwrap();
+                // Local consumers can read the file directly. Completion captures
+                // the bytes once and checks them against the published digest.
+                let defer_storage = uncompressed_capture
+                    && pipeline.can_publish_completed(context.target_id, path.as_str());
+                let before_stamp = if defer_storage {
+                    None
+                } else {
+                    let meta = tokio::fs::symlink_metadata(&resolved).await?;
+                    anyhow::ensure!(meta.is_file(), "ready output must be a regular file");
+                    EarlyFileStamp::of(&meta)
+                };
+                let digest = if defer_storage {
+                    lease.run_blocking(move || struo_core::digest_output_file(&resolved))
+                        .await??
+                        .ok_or_else(|| anyhow::anyhow!("ready output must be a regular file"))?
+                } else if use_raw_capture {
                     match struo_core::capture_output_file_uncompressed_with_workers(
                         &path,
                         context.workspace,
@@ -321,14 +334,13 @@ pub(super) async fn execute(
                     )
                     .await?[path.as_str()]
                 };
-                if let (Some(before), Ok(after_meta)) =
-                    (before_stamp, tokio::fs::symlink_metadata(&resolved).await)
-                {
-                    if EarlyFileStamp::of(&after_meta) == Some(before) {
+                if let Some(before) = before_stamp {
+                    let after = tokio::fs::symlink_metadata(path.resolve(context.workspace)).await;
+                    if after.is_ok_and(|meta| EarlyFileStamp::of(&meta) == Some(before)) {
                         early_captured.insert(path.as_str().to_owned(), (before, digest));
                     }
                 }
-                context.pipeline.unwrap().ready(context.target_id, path.as_str(), digest).await?;
+                pipeline.ready(context.target_id, path.as_str(), digest).await?;
                 tracing::debug!(target = context.target_id, path = path.as_str(), "published early action output");
             }
             result = &mut execution => {

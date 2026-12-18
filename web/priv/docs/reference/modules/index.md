@@ -4370,7 +4370,11 @@ and includes its identity in the action's cache key.
   procedural macros and build scripts still require full artifacts. Rust providers
   expose the optional metadata path as `rmeta` and its dependency closure as
   `transitive_metadata`; consumers fall back to `rlib` and `transitive_rlibs`
-  when metadata is unavailable. Registry source materialization and Windows
+  when metadata is unavailable. Rust crate providers now return `transitive_set`
+  values for `transitive_metadata`, `transitive_rlibs` and `transitive_sources`.
+  Pass these sets directly to other sets. If your module iterates or indexes
+  these fields, call `.to_list()` first. Built-in Rust consumers also accept
+  lists from older providers. Registry source materialization and Windows
   retain the full-artifact producer barrier.
   Explicit diagnostic-format or color flags also retain that barrier rather than
   overriding the requested diagnostics.

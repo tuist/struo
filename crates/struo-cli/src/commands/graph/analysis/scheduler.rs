@@ -86,6 +86,9 @@ impl<'a> BuildScheduler<'a> {
         }) {
             return Box::pin(self.run_deferred()).await;
         }
+        // Only graph expansion consumes replay observations. Other roots in
+        // this session may still be deferred, so clear just this build's copy.
+        self.context.replay = None;
         let mut state = BuildState::new(
             self.targets,
             self.reachable,
@@ -157,7 +160,7 @@ impl<'a> BuildScheduler<'a> {
             if super::has_uncached_actions(outcome.cache_state, &outcome.per_action_outcomes) {
                 self.uncached_work.store(true, Ordering::Relaxed);
             }
-            state.record_completion(&target_id, outcome)?;
+            state.record_settled(&target_id, outcome, self.retained.contains(&target_id))?;
             self.spawn_ready(&mut state, &mut running)?;
         }
 
@@ -224,12 +227,8 @@ impl<'a> BuildScheduler<'a> {
                     let bus = context.event_bus.clone();
                     let finish = Box::pin(async {
                         let (target_id, outcome) = build.await?;
-                        let materialize = materialize
-                            || outcome
-                                .provider
-                                .get("materialize_before_dependent_analysis")
-                                .and_then(serde_json::Value::as_bool)
-                                .unwrap_or(false);
+                        let materialize =
+                            materialize || outcome.provider.materialize_before_dependent_analysis();
                         if materialize {
                             materialize_completed(&context, &target_id, &outcome).await?;
                         }

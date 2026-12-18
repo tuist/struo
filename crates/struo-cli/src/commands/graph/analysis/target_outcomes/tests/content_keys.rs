@@ -167,7 +167,10 @@ async fn a_record_stores_only_what_the_target_changed_on_top_of_its_dependencies
             key.clone(),
             &AnalysisObservations::default(),
             &inputs(&[]),
-            &dependencies,
+            &dependencies
+                .iter()
+                .map(|(p, i)| (p.as_str(), *i))
+                .collect::<Vec<_>>(),
             &built,
             &struo_frontend::analysis::analysis_resource_pool(),
         );
@@ -282,6 +285,7 @@ async fn a_record_stores_only_what_the_target_changed_on_top_of_its_dependencies
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn borrowed_reuse_without_removals_skips_populating_available_inputs() {
     let workspace = tempfile::tempdir().unwrap();
     let cache = struo_cas::CacheProvider::open_local(workspace.path().join(".struo/cache"));
@@ -333,7 +337,10 @@ async fn borrowed_reuse_without_removals_skips_populating_available_inputs() {
         outcome_key.clone(),
         &AnalysisObservations::default(),
         &struo_frontend::analysis::DeclaredInputs::default(),
-        &dependency_inputs,
+        &dependency_inputs
+            .iter()
+            .map(|(p, i)| (p.as_str(), *i))
+            .collect::<Vec<_>>(),
         &built,
         &struo_frontend::analysis::analysis_resource_pool(),
     );

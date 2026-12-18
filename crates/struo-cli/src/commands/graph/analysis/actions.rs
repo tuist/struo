@@ -16,7 +16,7 @@ use struo_core::{
 };
 use struo_frontend::analysis::{
     AnalysisObservations, AnalysisResult, DeclaredAction, DeclaredActionOperation, DeclaredArgFile,
-    DeclaredInputDiscovery, DeclaredPreparePathMode,
+    DeclaredInputDiscovery, DeclaredPreparePathMode, SharedProvider,
 };
 use struo_frontend::GraphTarget;
 
@@ -133,13 +133,13 @@ struct DeclaredActionsState {
 }
 
 impl DeclaredActionsState {
-    fn new(available_inputs: &BTreeMap<String, AvailableInput>) -> Self {
+    fn new(available_inputs: BTreeMap<String, AvailableInput>) -> Self {
         Self {
             action_digests: Vec::new(),
             prior_actions_digest: None,
             input_digests: Vec::new(),
             input_fingerprints: Vec::new(),
-            available_inputs: available_inputs.clone(),
+            available_inputs,
             aggregate_cache_state: None,
             outputs: Vec::new(),
             result: ActionResult {
@@ -158,11 +158,7 @@ impl DeclaredActionsState {
         }
     }
 
-    fn input_action_digests(
-        &self,
-        declared: &DeclaredAction,
-        _dependency_digests: &[(String, Digest)],
-    ) -> Vec<(String, Digest)> {
+    fn input_action_digests(&self, declared: &DeclaredAction) -> Vec<(String, Digest)> {
         let mut input_digests = Vec::new();
         if declared.depends_on_prior_actions {
             if let Some(digest) = self.prior_actions_digest {
@@ -269,7 +265,7 @@ impl DeclaredActionsState {
         std::mem::take(&mut self.evidence_records)
     }
 
-    fn finish(mut self, target_id: &str, provider: serde_json::Value) -> BuildOutcome {
+    fn finish(mut self, target_id: &str, provider: SharedProvider) -> BuildOutcome {
         deduplicate_outputs(&mut self.outputs);
         let cache_state = self
             .aggregate_cache_state
@@ -293,7 +289,7 @@ impl DeclaredActionsState {
             compose_target_input_fingerprint(input_digest, self.input_fingerprints);
         BuildOutcome {
             workspace_local: false,
-            provider: provider.into(),
+            provider,
             action_digest: compose_target_action_digest(target_id, &self.action_digests),
             cache_keys: self.action_digests,
             input_digest,

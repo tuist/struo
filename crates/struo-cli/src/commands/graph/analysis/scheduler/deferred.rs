@@ -922,7 +922,8 @@ impl DeferredState {
         let key = expansion.id();
         let mut additions = FxHashMap::default();
         let mut fingerprints = FxHashMap::default();
-        let mut shared_definitions = FxHashSet::<Arc<Vec<String>>>::default();
+        let mut shared_definitions = FxHashSet::default();
+        let producer_ids: Vec<_> = producers.iter().cloned().map(Arc::new).collect();
         for mut emitted in emitted_targets {
             let id = emitted.label.id.clone();
             if let Some(request) = emitted.deferred.as_deref() {
@@ -972,7 +973,7 @@ impl DeferredState {
             let inherited = target
                 .definition_deps
                 .iter()
-                .chain(producers)
+                .chain(&producer_ids)
                 .filter(|dependency| !direct.contains(dependency.as_str()))
                 .cloned();
             let mut definition_deps =
@@ -1293,7 +1294,7 @@ project = target_kind(resolver = _seed)
             .unwrap();
         drop(permit);
         for name in ["first", "alias"] {
-            assert_eq!(*state.targets[name].definition_deps, ["left"]);
+            assert!(state.targets[name].definition_ids().eq(["left"]));
             assert_eq!(
                 state.targets[name].attrs["ready"],
                 struo_frontend::AttrValue::String("left".into())
@@ -1628,7 +1629,12 @@ project = target_kind(resolver = _seed)
             }))
             .unwrap();
             target.deps = deps.iter().map(|d| (*d).to_string()).collect();
-            target.definition_deps = Arc::new(def_deps.iter().map(|d| (*d).to_string()).collect());
+            target.definition_deps = Arc::new(
+                def_deps
+                    .iter()
+                    .map(|d| Arc::new((*d).to_string()))
+                    .collect(),
+            );
             Arc::new(target)
         };
 

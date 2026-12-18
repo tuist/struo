@@ -78,7 +78,9 @@ Warm values are medians of successive runs, alternating tool order and retaining
 | Shared-library edit, stateless, 6 pairs | 265.164 s | **78.223 s** |
 | Shared-library edit, managed state, 6 pairs | 325.086 s | **89.991 s** |
 
-Struo finished the empty-cache build sooner in this run and returned unchanged builds in about a tenth of a second. Cargo won the source-edit comparisons, including with managed state enabled. Each mode and edit scope has its own Cargo baseline; differences between populations do not isolate a mode's effect.
+Struo finished the empty-cache build sooner in this run and returned unchanged builds in about a tenth of a second. Cargo won all four paired edit comparisons. We measured Cargo separately for each row, so comparing rows doesn't tell us how much difference a compiler setting made.
+
+Why did the shared-library edit take more than five minutes with incremental compilation enabled? Our 2 GiB limit left rustc with no previous state for any of the 41 crates it rebuilt on each edit. In a [separate Struo run with 16 GiB](https://github.com/tuist/struo/tree/main/benchmarks/codex/runs/2026-12-16-3.5.1-state-budget), all 41 kept their state. The three edits took 85.2, 86.8 and 78.4 seconds. We didn't rerun Cargo alongside them. The CLI entry-point edits fit within 2 GiB and had no such evictions.
 
 The cold observations include dependency downloads. Cargo fetched the patched V8 repository and its submodules; Struo shallow-fetched it without the submodules. Neither compiled V8 for this binary. Cargo ran first, and we did not control network conditions or OS page caches. These local-cache experiments do not measure remote-cache performance or establish a speedup across Rust projects.
 

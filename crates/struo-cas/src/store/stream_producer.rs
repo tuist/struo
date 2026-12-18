@@ -371,14 +371,16 @@ where
                     if let Some(workers) = use_fast_zstd {
                         raw.write_all(&crate::blob::zstd_blob_header(total_raw_len))?;
                         let mut encoder = zstd::stream::write::Encoder::new(
-                            io::BufWriter::with_capacity(512 * 1024, raw),
+                            io::BufWriter::with_capacity(CHUNK_BYTES, raw),
                             FAST_ZSTD_LEVEL,
                         )?;
                         encoder.set_pledged_src_size(Some(total_raw_len))?;
-                        encoder.window_log(20)?;
+                        // Each parallel capture keeps several jobs in flight. Use
+                        // zstd's minimum parallel job size and a matching window.
+                        encoder.window_log(19)?;
                         if workers > 1 && encoder.multithread(workers).is_ok() {
                             let _ = encoder
-                                .set_parameter(zstd::zstd_safe::CParameter::JobSize(1024 * 1024));
+                                .set_parameter(zstd::zstd_safe::CParameter::JobSize(512 * 1024));
                         }
                         encoder.write_all(&header_for_write)?;
                         while let Ok(chunk) = write_rx.recv() {

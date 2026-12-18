@@ -973,7 +973,7 @@ fn scoped_plans_reject_unresolved_transitive_dependencies_in_every_role() {
                     .dependency_edges
                     .insert("tools".to_string(), vec!["pending".to_string()]);
             }
-            _ => Arc::make_mut(&mut helper.definition_deps).push("pending".to_string()),
+            _ => Arc::make_mut(&mut helper.definition_deps).push(Arc::new("pending".to_string())),
         }
         let graph = vec![
             catalog("seed", "workspace", &["unit"]),
@@ -996,7 +996,7 @@ fn scoped_plans_reject_unresolved_transitive_dependencies_in_every_role() {
 #[test]
 fn empty_catalogs_still_require_resolved_definition_provenance() {
     let mut nested = catalog("nested", "catalog", &[]);
-    Arc::make_mut(&mut nested.definition_deps).push("pending".to_string());
+    Arc::make_mut(&mut nested.definition_deps).push(Arc::new("pending".to_string()));
     let graph = vec![
         catalog("seed", "workspace", &["nested"]),
         nested,

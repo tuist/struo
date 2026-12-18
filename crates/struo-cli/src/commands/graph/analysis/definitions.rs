@@ -47,8 +47,7 @@ impl BuildSession {
                 if let Some(roots) = crate::commands::query::test_plan::catalog_roots(&target)? {
                     pending.extend(roots.into_iter().map(|id| (id, true)));
                     if self.analyzer.target_kind_expands_graph(&target.kind) {
-                        pending
-                            .extend(target.definition_deps.iter().cloned().map(|id| (id, false)));
+                        pending.extend(target.definition_ids().cloned().map(|id| (id, false)));
                     } else {
                         pending.extend(target.dependency_ids().cloned().map(|id| (id, false)));
                     }

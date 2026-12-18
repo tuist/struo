@@ -1155,24 +1155,6 @@ def _rust_metadata_deps(deps):
         result.append(dep)
     return result
 
-def _rust_dep_search_artifacts(deps):
-    artifacts = []
-    for dep in deps:
-        rlib = dep.get("rlib")
-        if rlib:
-            artifacts.append(rlib)
-        proc_macro = dep.get("proc_macro")
-        if proc_macro:
-            artifacts.append(proc_macro)
-        for transitive in dep.get("transitive_rlibs") or []:
-            artifacts.append(transitive)
-        for transitive in dep.get("transitive_proc_macros") or []:
-            artifacts.append(transitive)
-    return _unique(artifacts)
-
-def _rust_raw_search_path_args(deps):
-    return _rust_search_dir_args(_rust_dep_search_artifacts(deps))
-
 def _rust_search_dir_args(artifacts):
     dirs = []
     for artifact in artifacts:
@@ -1190,8 +1172,7 @@ def _rust_rlib_search_artifacts(deps):
         rlib = dep.get("rlib")
         if rlib:
             artifacts.append(rlib)
-        for transitive in dep.get("transitive_rlibs") or []:
-            artifacts.append(transitive)
+        artifacts.extend(_transitive_list(dep.get("transitive_rlibs")))
     return _unique(artifacts)
 
 def _rust_proc_macro_search_artifacts(deps):
@@ -1220,7 +1201,23 @@ def _rust_proc_macro_search_path_args(deps):
         args.extend(["-L", "dependency=" + directory])
     return (args, artifacts)
 
-def _rust_search_path_args(deps):
+def _rust_search_paths_and_inputs(deps, aliases):
+    inputs = []
+    search = {}
+    for dep in deps:
+        rlib = dep.get("rlib")
+        macro = dep.get("proc_macro")
+        direct = (rlib or macro) if _rust_dep_crate_name(dep, aliases) else None
+        # --extern names the direct file. Keep its directory if another
+        # dependency also needs to find that file through its metadata.
+        for path in [rlib, macro] + _transitive_list(dep.get("transitive_rlibs")) + (dep.get("transitive_proc_macros") or []):
+            if path:
+                inputs.append(path)
+                if path != direct:
+                    search[path] = True
+    inputs = _unique(inputs)
+    if host_os() != "windows":
+        return (_rust_search_dir_args([path for path in inputs if path in search]), inputs)
     # On windows, the rustc-emitted proc-macro dylib shares its output
     # directory with MSVC sibling files (.dll.lib, .dll.exp, .pdb,
     # incremental data). Pointing `-L dependency=` at that directory exposes
@@ -1230,10 +1227,8 @@ def _rust_search_path_args(deps):
     # Stage every reachable proc-macro into a dedicated directory containing
     # only the dylib, and point search there. Rlibs do not have this problem
     # and resolve fine from their original output directories.
-    if host_os() != "windows":
-        return (_rust_raw_search_path_args(deps), [])
     proc_macro_args, staged = _rust_proc_macro_search_path_args(deps)
-    return (_rust_search_dir_args(_rust_rlib_search_artifacts(deps)) + proc_macro_args, staged)
+    return (_rust_search_dir_args(_rust_rlib_search_artifacts(deps)) + proc_macro_args, inputs + staged)
 
 def _rust_stage_proc_macro_for_search(ctx, output):
     search_dir = declare_output(_rust_declared_output(ctx, "proc-macro-search"))
@@ -2029,21 +2024,6 @@ def _rust_dep_build_script_native_inputs(deps):
             inputs.append(input)
     return _unique(inputs)
 
-def _rust_dep_inputs(deps):
-    inputs = []
-    for dep in deps:
-        rlib = dep.get("rlib")
-        if rlib:
-            inputs.append(rlib)
-        proc_macro = dep.get("proc_macro")
-        if proc_macro:
-            inputs.append(proc_macro)
-        for transitive in dep.get("transitive_rlibs") or []:
-            inputs.append(transitive)
-        for transitive in dep.get("transitive_proc_macros") or []:
-            inputs.append(transitive)
-    return _unique(inputs)
-
 def _rust_rlib_deps(deps):
     # Only crates compiled as rlibs contribute rlibs that downstream target
     # crates link against. Proc-macro dependencies carry a transitive rlib
@@ -2207,10 +2187,10 @@ def _rust_build_script_impl(ctx):
     source_inputs = _rust_source_inputs(ctx, materialized_sources)
     build_script_inputs = materialized_sources if materialized_sources else _rust_build_script_inputs(ctx)
     build_deps = _rust_build_deps(ctx)
-    dep_args = _rust_dep_args(build_deps, _rust_aliases(ctx))
-    search_args, search_inputs = _rust_search_path_args(build_deps)
+    aliases = _rust_aliases(ctx)
+    dep_args = _rust_dep_args(build_deps, aliases)
+    search_args, dep_inputs = _rust_search_paths_and_inputs(build_deps, aliases)
     dep_args.extend(search_args)
-    dep_inputs = _unique(_rust_dep_inputs(build_deps) + search_inputs)
     label = ctx["label"]
     owner = dict(ctx, label = dict(label, name = label["name"].removesuffix(_RUST_BUILD_SCRIPT_SUFFIX), id = label["id"].removesuffix(_RUST_BUILD_SCRIPT_SUFFIX)))
     runner = _rust_build_script_compile(ctx, rustc, identity, target, host_triple, _rust_attr(ctx, "edition", "2021"), dep_args, dep_inputs, build_deps, _rust_feature_flags(ctx), source_inputs, build_script_inputs, owner)
@@ -2248,13 +2228,11 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
     deps = _rust_resolved_deps(ctx, include_dev = test)
     compile_deps = _rust_metadata_deps(deps) if crate_type == "rlib" and not test else deps
     dep_args = _rust_dep_args(compile_deps, aliases)
-    dep_search_args, dep_search_inputs = _rust_search_path_args(compile_deps)
-    dep_inputs = _rust_dep_inputs(compile_deps)
+    dep_search_args, dep_inputs = _rust_search_paths_and_inputs(compile_deps, aliases)
     build_deps = _rust_build_deps(ctx)
     build_dep_args = _rust_dep_args(build_deps, aliases)
-    build_dep_search_args, build_dep_search_inputs = _rust_search_path_args(build_deps)
+    build_dep_search_args, build_dep_inputs = _rust_search_paths_and_inputs(build_deps, aliases)
     build_dep_args.extend(build_dep_search_args)
-    build_dep_inputs = _unique(_rust_dep_inputs(build_deps) + build_dep_search_inputs)
     feature_flags = _rust_feature_flags(ctx)
     build_out_dir, build_inputs, build_env, build_stdout = _rust_build_script(ctx, rustc, identity, target, host_triple, edition, build_dep_args, build_dep_inputs, build_deps, deps + build_deps, feature_flags, source_inputs, build_script_inputs, compiled_build_script)
     compile_env = build_env if build_env else _rust_compile_action_env(ctx, target, host_triple)
@@ -2308,7 +2286,7 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
     rustc_args.append(crate_root)
     dependency_build_outputs = _rust_dep_build_script_outputs(deps)
     dependency_build_inputs = _rust_dep_build_script_native_inputs(deps)
-    local_state = _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity + linker_identity, host_triple, target, _rust_inline_proc_macro_extern_args(deps, aliases) + rustc_args, compile_env, deps, dep_inputs + dep_search_inputs + build_inputs + linker_script_inputs + dependency_build_outputs + dependency_build_inputs, _unique(([build_stdout] if build_stdout else []) + dependency_build_outputs))
+    local_state = _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity + linker_identity, host_triple, target, _rust_inline_proc_macro_extern_args(deps, aliases) + rustc_args, compile_env, deps, dep_inputs + build_inputs + linker_script_inputs + dependency_build_outputs + dependency_build_inputs, _unique(([build_stdout] if build_stdout else []) + dependency_build_outputs))
     if local_state:
         rustc_args.extend(["-C", "incremental=" + local_state["path"]])
     argv = (
@@ -2331,7 +2309,7 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
         presentation = _rust_action_metadata(ctx, target or host_triple, _rust_platform_usage(ctx, target, host_triple, crate_type), crate_type),
         source_files = _action_source_files(srcs),
         argv = argv,
-        inputs = _unique(srcs + source_inputs + dep_inputs + dep_search_inputs + build_inputs + dependency_build_outputs + dependency_build_inputs + linker_script_inputs + (_rust_native_dep_link_inputs(deps) if crate_type != "rlib" else []) + _rust_extra_inputs(ctx)),
+        inputs = _unique(srcs + source_inputs + dep_inputs + build_inputs + dependency_build_outputs + dependency_build_inputs + linker_script_inputs + (_rust_native_dep_link_inputs(deps) if crate_type != "rlib" else []) + _rust_extra_inputs(ctx)),
         outputs = [output] + ([metadata] if metadata else []),
         ready_outputs = ready_outputs,
         input_discovery = _rust_input_discovery(output + ".d", output + ".struo-inputs", [] if materialized_sources else srcs + source_inputs + _rust_extra_inputs(ctx), environment_only = True),
@@ -2369,19 +2347,19 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
         "build_script_stdout": build_stdout,
         "rlib": output if crate_type == "rlib" else None,
         "rmeta": metadata,
-        "transitive_metadata": _collect_transitive(_rust_metadata_deps(_rust_rlib_deps(deps)), "transitive_rlibs", [metadata or output] if crate_type == "rlib" else []),
+        "transitive_metadata": _collect_transitive_set(_rust_metadata_deps(_rust_rlib_deps(deps)), "transitive_rlibs", [metadata or output] if crate_type == "rlib" else []),
         "binary": output if crate_type == "bin" else None,
         "binary_name": _rust_attr(ctx, "_binary_output_name", crate_name) if crate_type == "bin" else "",
         "staticlib": output if crate_type == "staticlib" else None,
         "dylib": output if crate_type == "cdylib" or crate_type == "dylib" else None,
         "proc_macro": output if crate_type == "proc-macro" else None,
-        "transitive_rlibs": _collect_transitive(_rust_rlib_deps(deps), "transitive_rlibs", [output] if crate_type == "rlib" else []),
+        "transitive_rlibs": _collect_transitive_set(_rust_rlib_deps(deps), "transitive_rlibs", [output] if crate_type == "rlib" else []),
         "transitive_proc_macros": _collect_transitive(deps, "transitive_proc_macros", [output] if crate_type == "proc-macro" else []),
         "transitive_build_script_outputs": _collect_transitive(_rust_rlib_deps(deps), "transitive_build_script_outputs", own_build_script_outputs),
         "transitive_build_script_inputs": _collect_transitive(_rust_rlib_deps(deps), "transitive_build_script_inputs", own_build_script_inputs),
         "transitive_proc_macro_search": _collect_transitive(deps, "transitive_proc_macro_search", own_proc_macro_search),
         "transitive_proc_macro_externs": _collect_transitive(deps, "transitive_proc_macro_externs", own_proc_macro_extern),
-        "transitive_sources": _collect_transitive(deps, "transitive_sources", srcs),
+        "transitive_sources": _collect_transitive_set(deps, "transitive_sources", srcs),
         "transitive_data": _collect_transitive(deps, "transitive_data", _rust_data_inputs(ctx)),
         "archive": output if crate_type == "staticlib" else "",
         "transitive_archives": _collect_transitive(deps, "transitive_archives", own_native_archives),
@@ -3289,7 +3267,7 @@ def _rust_doctest_impl(ctx):
     crate_name = _rust_crate_name(ctx)
     aliases = _rust_aliases(ctx)
     deps = _rust_resolved_deps(ctx, include_dev = True)
-    search_args, search_inputs = _rust_search_path_args(deps)
+    search_args, search_inputs = _rust_search_paths_and_inputs(deps, aliases)
     linker_args, linker_identity = _rust_linker(ctx, "bin", "", host_triple)
     cwd = _rust_test_cwd(ctx)
     library = [dep for dep in deps if (dep.get("rlib") or dep.get("proc_macro")) and _rust_dep_crate_name(dep, aliases) == crate_name]
@@ -3374,7 +3352,6 @@ def _rust_doctest_impl(ctx):
         [runner, argfile] +
         srcs +
         _rust_source_inputs(ctx) +
-        _rust_dep_inputs(deps) +
         search_inputs +
         _rust_native_dep_link_inputs(deps) +
         ([out_dir] if out_dir else []) +

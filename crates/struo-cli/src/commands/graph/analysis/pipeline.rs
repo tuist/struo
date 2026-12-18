@@ -21,10 +21,9 @@ pub(super) struct EarlyTarget {
 }
 
 struct Target {
-    provider: SharedProvider,
+    unannounced: Option<SharedProvider>,
     outputs: BTreeMap<Arc<str>, watch::Sender<Option<AvailableInput>>>,
     completed_outputs: HashSet<String>,
-    announced: bool,
 }
 
 struct OutputLocation {
@@ -127,11 +126,7 @@ impl Pipeline {
         {
             return Ok(());
         }
-        if provider
-            .get("materialize_before_dependent_analysis")
-            .and_then(serde_json::Value::as_bool)
-            == Some(true)
-        {
+        if provider.materialize_before_dependent_analysis() {
             anyhow::ensure!(
                 !actions
                     .iter()
@@ -190,10 +185,9 @@ impl Pipeline {
         self.registry.lock().unwrap().insert_target(
             id,
             Target {
-                provider,
+                unannounced: Some(provider),
                 outputs,
                 completed_outputs,
-                announced: false,
             },
         );
         Ok(())
@@ -265,17 +259,12 @@ impl Pipeline {
                 );
             }
             output.send_replace(Some(input));
-            if target.announced {
-                None
-            } else {
-                target.announced = true;
-                Some(EarlyTarget {
-                    target_id: id.to_string(),
-                    provider: target.provider.clone(),
-                    path: path.to_string(),
-                    input,
-                })
-            }
+            target.unannounced.take().map(|provider| EarlyTarget {
+                target_id: id.to_string(),
+                provider,
+                path: path.to_string(),
+                input,
+            })
         };
         if let Some(event) = event {
             self.events
@@ -333,6 +322,7 @@ impl Pipeline {
         self.validate(id, &outcome.result.outputs)?;
         let mut registry = self.registry.lock().unwrap();
         if let Some(target) = registry.targets.get_mut(id) {
+            target.unannounced = None;
             for (path, state) in &target.outputs {
                 anyhow::ensure!(
                     state.borrow().is_none() || outcome.result.outputs.contains_key(path.as_ref()),
@@ -413,13 +403,12 @@ mod tests {
 
     fn target(paths: &[&str]) -> Target {
         Target {
-            provider: serde_json::Value::Null.into(),
+            unannounced: Some(serde_json::Value::Null.into()),
             outputs: paths
                 .iter()
                 .map(|&path| (Arc::from(path), watch::channel(None).0))
                 .collect(),
             completed_outputs: HashSet::new(),
-            announced: false,
         }
     }
 

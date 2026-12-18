@@ -22,6 +22,21 @@ pub(super) struct InputLayer {
 #[derive(Clone, Default)]
 pub(super) struct InputLayers(Vec<Arc<InputLayer>>);
 
+pub(super) fn added_inputs<'a, 'b>(
+    before: &'b [(&'b str, AvailableInput)],
+    after: &'a BTreeMap<String, AvailableInput>,
+) -> impl Iterator<Item = (&'a String, &'a AvailableInput)> + use<'a, 'b> {
+    let mut inherited = before.iter().peekable();
+    after.iter().filter(move |(path, input)| {
+        while inherited.next_if(|(old, _)| *old < path.as_str()).is_some() {}
+        inherited
+            .next_if(|(old, _)| *old == path.as_str())
+            .is_none_or(|(_, base)| {
+                base.blob_digest != input.blob_digest || base.same_target != input.same_target
+            })
+    })
+}
+
 impl InputLayer {
     /// Share a dependency group when its members are unchanged. Keeping the
     /// group itself shared lets traversal skip all its edges after one visit.
@@ -115,15 +130,15 @@ impl InputLayer {
     /// take a path away from the layers below it.
     pub fn between(
         below: &InputLayers,
-        before: &BTreeMap<String, AvailableInput>,
+        before: &[(&str, AvailableInput)],
         after: &BTreeMap<String, AvailableInput>,
     ) -> Option<Arc<Self>> {
         let mut inherited = before.iter().peekable();
         let mut changes = Vec::new();
         for (path, input) in after {
             match inherited.peek() {
-                Some((earlier, _)) if *earlier < path => return None,
-                Some((same, previous)) if *same == path => {
+                Some((earlier, _)) if *earlier < path.as_str() => return None,
+                Some((same, previous)) if *same == path.as_str() => {
                     if previous.blob_digest != input.blob_digest
                         || previous.materialized != input.materialized
                     {
@@ -325,7 +340,7 @@ mod tests {
                     after.remove(&inherited[next(inherited.len())]);
                 }
                 let removed = before.keys().any(|path| !after.contains_key(path));
-                let layer = InputLayer::between(&below, &before, &after);
+                let layer = InputLayer::between(&below, &below.flatten_borrowed(), &after);
                 assert_eq!(layer.is_none(), removed);
                 layered += usize::from(layer.is_some());
                 layers.push(layer.unwrap_or_else(|| InputLayer::whole(&after)));
@@ -348,7 +363,7 @@ mod tests {
         after.get_mut("b").unwrap().same_target = true;
         after.insert("c".to_string(), input(3, true));
 
-        let layer = InputLayer::between(&below, &before, &after).unwrap();
+        let layer = InputLayer::between(&below, &below.flatten_borrowed(), &after).unwrap();
 
         assert_eq!(
             layer
