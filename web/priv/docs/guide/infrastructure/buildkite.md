@@ -76,16 +76,24 @@ steps = []
 with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as event:
     json.dump({"event": "vcs.ref_changed", "ref": ref, "revision": revision}, event)
 
-for trigger in registered["triggers"]:
-    plan = subprocess.run(
-        ["struo", "--format", "json", "query", "trigger-plan", trigger["id"],
+def plan(trigger_id):
+    return subprocess.run(
+        ["struo", "--format", "json", "query", "trigger-plan", trigger_id,
          "--file", event.name],
         capture_output=True, text=True,
     )
-    if plan.returncode != 0:
-        if "trigger_event_mismatch" in plan.stdout + plan.stderr:
+
+try:
+    plans = {t["id"]: plan(t["id"]) for t in registered["triggers"]}
+finally:
+    os.unlink(event.name)
+
+for trigger in registered["triggers"]:
+    result = plans[trigger["id"]]
+    if result.returncode != 0:
+        if "trigger_event_mismatch" in result.stdout + result.stderr:
             continue
-        raise SystemExit(plan.stdout + plan.stderr)
+        raise SystemExit(result.stdout + result.stderr)
     if any((i["configuration"]["os"], i["configuration"]["arch"])
            != ("linux", "x86_64") for i in trigger["invoke"]):
         raise SystemExit("This queue supports Linux x86-64 configurations only")

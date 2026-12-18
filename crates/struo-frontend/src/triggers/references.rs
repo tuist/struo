@@ -25,20 +25,25 @@ pub(super) fn valid_ref(reference: &str) -> bool {
 }
 
 /// Whether `pattern` is a valid ref or ref pattern: a fully qualified ref in
-/// which a whole segment may be `*` (one segment) or `**` (any number), or a
-/// segment may contain `*` matching within it.
+/// which a segment may contain single `*`s matching within it, or be exactly
+/// `**`, matching any number of segments, but not twice in a row.
 pub(super) fn valid_ref_pattern(pattern: &str) -> bool {
-    let literal = pattern
-        .split('/')
-        .map(|part| if part == "**" { "x" } else { part })
+    let parts = pattern.split('/').collect::<Vec<_>>();
+    let doubled = parts.windows(2).any(|pair| pair == ["**", "**"])
+        || parts
+            .iter()
+            .any(|part| *part != "**" && part.contains("**"));
+    let literal = parts
+        .iter()
+        .map(|part| if *part == "**" { "x" } else { part })
         .collect::<Vec<_>>()
         .join("/")
         .replace('*', "x");
-    valid_ref(&literal) && !pattern.contains("***")
+    !doubled && valid_ref(&literal)
 }
 
-/// Whether `reference` matches `pattern`. `*` matches within one path
-/// segment and a `**` segment matches zero or more segments.
+/// Whether the valid ref `reference` matches `pattern`. `*` matches within
+/// one path segment and a `**` segment matches zero or more segments.
 #[must_use]
 pub fn ref_matches(pattern: &str, reference: &str) -> bool {
     fn segments(pattern: &[&str], reference: &[&str]) -> bool {
@@ -60,8 +65,7 @@ pub fn ref_matches(pattern: &str, reference: &str) -> bool {
         }
     }
     let pattern = pattern.split('/').collect::<Vec<_>>();
-    let reference = reference.split('/').collect::<Vec<_>>();
-    segments(&pattern, &reference)
+    valid_ref(reference) && segments(&pattern, &reference.split('/').collect::<Vec<_>>())
 }
 
 pub(super) fn canonical_target(target: &str) -> Result<String, String> {

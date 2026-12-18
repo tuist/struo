@@ -90,6 +90,11 @@ on. When the event has no `base`, every test runs, so a missing base never
 skips work. When no test is affected, the run passes and its record says so.
 `affected` requires the `test` capability.
 
+Struo picks affected tests from the graph of the commit being tested, so a
+change that deletes a test target simply stops selecting it. Name a test that
+must always run as its own `target` invocation: if a change removes it, the run
+fails instead of passing.
+
 Add more entries to `invoke` to select more work. See
 [target configuration](/guide/graph/configuration) and
 [test execution](/guide/graph/testing) for what the selected work does.
@@ -184,10 +189,6 @@ trigger matches explicitly: an empty matrix does not reliably mean zero jobs.
   an event came from and are not a security boundary. Isolate execution before
   checkout and tool setup, keep credentials outside it, and enforce resource
   limits in CI.
-- Affected selection picks tests in the default configuration, not the
-  invocation's `configuration`, and then runs them in the invocation's
-  configuration. A test that exists only under that configuration is not
-  selected.
 - Trigger runs use a dedicated local cache, not the configured shared cache or
   live reporter.
 - Runs have no immutable replay or crash recovery. Do not use them for

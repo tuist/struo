@@ -249,6 +249,8 @@ fn rejects_forge_events_bad_patterns_and_ambiguous_affected_invocations() {
     );
     for pattern in [
         "refs/heads/***",
+        "refs/heads/a**b",
+        "refs/**/**/main",
         "heads/*",
         "refs/heads/a..b",
         "refs/heads/[ab]",
@@ -300,4 +302,6 @@ fn ref_patterns_match_within_and_across_segments() {
     assert!(!ref_matches("refs/tags/**", "refs/heads/v1"));
     assert!(ref_matches("refs/**/main", "refs/heads/main"));
     assert!(ref_matches("refs/**/main", "refs/remotes/origin/main"));
+    assert!(!ref_matches("refs/heads/*", "refs/heads/"));
+    assert!(!ref_matches("refs/heads/*", "refs/heads/a..b"));
 }

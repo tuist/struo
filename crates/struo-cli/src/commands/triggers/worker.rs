@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::Path;
 
 use anyhow::{Context, Result};
@@ -135,23 +136,41 @@ fn expand_affected(
         .collect::<Vec<_>>(),
         None => Vec::new(),
     };
-    let tests = if observation.base.is_some() && changed_paths.is_empty() {
-        Vec::new()
-    } else {
-        crate::commands::query::affected_tests_value(workspace, &changed_paths)?
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|record| record["id"].as_str().map(str::to_string))
-            .collect::<Vec<_>>()
-    };
+    let workspace_configuration = struo_frontend::load_workspace_configuration(workspace)?;
+    let mut selected: BTreeMap<String, Vec<String>> = BTreeMap::new();
+    let mut tests = Vec::new();
     let mut expanded = Vec::new();
     for invocation in invoke {
         if !invocation.affected {
             expanded.push(invocation.clone());
             continue;
         }
-        for test in &tests {
+        let configuration = invocation
+            .configuration
+            .resolve_in(&workspace_configuration)?;
+        let key = String::from_utf8_lossy(&configuration.canonical_bytes()).into_owned();
+        if !selected.contains_key(&key) {
+            let ids = if observation.base.is_some() && changed_paths.is_empty() {
+                Vec::new()
+            } else {
+                let graph = crate::commands::graph::trigger_configuration(configuration)
+                    .load_graph(workspace)
+                    .context("loading graph")?;
+                crate::commands::query::test_plan::affected_tests(
+                    workspace,
+                    &graph,
+                    &changed_paths,
+                )?
+                .into_iter()
+                .map(|record| record.id)
+                .collect()
+            };
+            selected.insert(key.clone(), ids);
+        }
+        for test in &selected[&key] {
+            if !tests.contains(test) {
+                tests.push(test.clone());
+            }
             let member = TriggerInvocation {
                 target: test.clone(),
                 affected: false,

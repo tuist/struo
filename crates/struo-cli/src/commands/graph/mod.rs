@@ -24,7 +24,7 @@ pub use contract::{validate_action_contracts, ActionContractValidation};
 pub(crate) use definitions::{resolve_definitions, validate_test_child_admission, DefinitionScope};
 pub(crate) use discovery::test_inventories;
 pub(crate) use roots::build_roots;
-pub(crate) use trigger::TriggerBatch;
+pub(crate) use trigger::{trigger_configuration, TriggerBatch};
 pub use verification::verify_build;
 
 use std::path::Path;

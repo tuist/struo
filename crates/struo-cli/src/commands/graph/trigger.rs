@@ -11,6 +11,25 @@ use super::analysis::{BuildSession, KnownChanges};
 use super::capability::{ensure_capability, record_capability_run, CapabilityRunRecord};
 use super::configuration::ResolvedConfiguration;
 
+/// The configuration a trigger invocation builds, tests, or runs in.
+pub(crate) fn trigger_configuration(
+    configuration: struo_frontend::BuildConfiguration,
+) -> ResolvedConfiguration {
+    let digest = Digest::of_bytes(&configuration.canonical_bytes());
+    ResolvedConfiguration {
+        configuration,
+        digest,
+        path_suffix: format!("/cfg-{}", &digest.to_hex()[..16]),
+        native_targets: None,
+        loading: struo_frontend::LoadingInputs::default(),
+        resolution_observations: None,
+        native_deferred_targets: Vec::new(),
+        execution: None,
+        discovery: crate::commands::test_schedule::DiscoveryHandoff::default(),
+        selection: None,
+    }
+}
+
 pub(crate) struct TriggerBatch {
     sessions: Vec<BuildSession>,
     members: Vec<(usize, TriggerInvocation)>,
@@ -36,18 +55,7 @@ impl TriggerBatch {
             let index = if let Some(index) = configurations.get(&digest.to_string()) {
                 *index
             } else {
-                let resolved = ResolvedConfiguration {
-                    configuration,
-                    digest,
-                    path_suffix: format!("/cfg-{}", &digest.to_hex()[..16]),
-                    native_targets: None,
-                    loading: struo_frontend::LoadingInputs::default(),
-                    resolution_observations: None,
-                    native_deferred_targets: Vec::new(),
-                    execution: None,
-                    discovery: crate::commands::test_schedule::DiscoveryHandoff::default(),
-                    selection: None,
-                };
+                let resolved = trigger_configuration(configuration);
                 let session = BuildSession::load_workspace_with_configuration(
                     workspace,
                     cache,

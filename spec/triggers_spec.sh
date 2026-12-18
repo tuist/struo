@@ -402,7 +402,7 @@ EOF
   run_affected_triggers() {
     git -C "$WORKSPACE" init -q
     printf '.struo/\n' > "$WORKSPACE/.gitignore"
-    mkdir -p "$WORKSPACE/modules" "$WORKSPACE/alpha" "$WORKSPACE/beta"
+    mkdir -p "$WORKSPACE/modules" "$WORKSPACE/alpha" "$WORKSPACE/beta" "$WORKSPACE/gamma"
     cat > "$WORKSPACE/modules/check.star" <<'STAR'
 def _impl(ctx):
     out = declare_output(ctx["capability"] + ".txt")
@@ -419,13 +419,15 @@ STAR
       printf 'one\n' > "$WORKSPACE/$package/data.txt"
       printf 'load("modules/check.star", "check")\ncheck(name = "%s_test", srcs = glob(["*.txt"]))\n' "$package" > "$WORKSPACE/$package/struo.star"
     done
+    printf 'one\n' > "$WORKSPACE/gamma/data.txt"
+    printf 'load("modules/check.star", "check")\ncheck(name = "gamma_test", srcs = glob(["*.txt"]), target_compatible_with = ["nightly"])\n' > "$WORKSPACE/gamma/struo.star"
     cat > "$WORKSPACE/struo.star" <<'STAR'
 load("modules/check.star", "check")
 
 trigger(
     id = "verify-changes",
     on = {"event": "vcs.change_proposed", "refs": ["refs/heads/release/*"]},
-    invoke = [{"affected": True, "capability": "test", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}}],
+    invoke = [{"affected": True, "capability": "test", "configuration": {"os": "linux", "arch": "x86_64", "tokens": ["nightly"]}}],
 )
 STAR
     git -C "$WORKSPACE" add .
@@ -458,7 +460,7 @@ del event['base']
 code, out, err = run(event)
 record = json.loads(out)
 assert code == 0 and record['affected']['mode'] == 'all_tests', (out, err)
-assert sorted(o['invocation']['target'] for o in record['outcomes']) == ['alpha/alpha_test', 'beta/beta_test'], record
+assert sorted(o['invocation']['target'] for o in record['outcomes']) == ['alpha/alpha_test', 'beta/beta_test', 'gamma/gamma_test'], record
 code, out, err = run({**event, 'ref': 'refs/heads/release/1/2'})
 assert code != 0 and 'trigger_event_mismatch' in err, (out, err)
 code, out, err = run({**event, 'event': 'vcs.ref_changed'})
