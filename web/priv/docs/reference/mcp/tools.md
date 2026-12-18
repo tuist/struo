@@ -165,9 +165,9 @@ Reads data-only root manifest metadata and activation state without loading the 
 
 ## `struo_validate_trigger`
 
-Validate one data-only trigger declaration with exact refs and configured invocations.
+Validate one data-only trigger declaration: its event, refs or ref patterns, and configured invocations.
 
-Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target, capability, configuration: { os, arch, tokens, platform?, flags? } }] } }` without graph loading or project-module evaluation. Platform configuration is explicit, including an empty tokens list when no additional tokens are needed. Optional `platform` names a platform and `flags` maps flag names to values, both declared in the root manifest and applied as `--config` values; they are checked when the trigger runs, not here. This does not prove that a configured target exists or executes successfully. Matches `struo query validate-trigger --file <path>`; the CLI also accepts stdin.
+Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target | affected, capability, configuration: { os, arch, tokens, platform?, flags? } }] } }` without graph loading or project-module evaluation. Platform configuration is explicit, including an empty tokens list when no additional tokens are needed. Optional `platform` names a platform and `flags` maps flag names to values, both declared in the root manifest and applied as `--config` values; they are checked when the trigger runs, not here. An invocation names one `target`, or sets `affected: true` with capability `test` to run the tests the change affects. This does not prove that a configured target exists or executes successfully. Matches `struo query validate-trigger --file <path>`; the CLI also accepts stdin.
 
 **Input schema**
 
@@ -189,7 +189,12 @@ Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target, capability, 
           "properties": {
             "event": {
               "type": "string",
-              "const": "vcs.ref_changed"
+              "enum": [
+                "vcs.ref_changed",
+                "vcs.change_proposed",
+                "schedule",
+                "manual"
+              ]
             },
             "refs": {
               "type": "array",
@@ -198,7 +203,7 @@ Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target, capability, 
               "items": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Exact fully qualified ref, such as refs/heads/main. Patterns are not supported."
+                "description": "Fully qualified ref, such as refs/heads/main, or a pattern: `*` matches within one segment, a `**` segment matches any number, such as refs/heads/release/* or refs/tags/**."
               }
             }
           },
@@ -217,7 +222,11 @@ Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target, capability, 
               "target": {
                 "type": "string",
                 "minLength": 1,
-                "description": "Exact canonical workspace-relative target id."
+                "description": "Exact canonical workspace-relative target id. Omit when affected is true."
+              },
+              "affected": {
+                "type": "boolean",
+                "description": "Run the tests the change from the observation's base to its revision affects, instead of one target. Requires capability test. Without a base, every test runs."
               },
               "capability": {
                 "type": "string",
@@ -272,7 +281,6 @@ Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target, capability, 
               }
             },
             "required": [
-              "target",
               "capability",
               "configuration"
             ]
@@ -336,7 +344,12 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
                     "properties": {
                       "event": {
                         "type": "string",
-                        "const": "vcs.ref_changed"
+                        "enum": [
+                          "vcs.ref_changed",
+                          "vcs.change_proposed",
+                          "schedule",
+                          "manual"
+                        ]
                       },
                       "refs": {
                         "type": "array",
@@ -345,7 +358,7 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
                         "items": {
                           "type": "string",
                           "minLength": 1,
-                          "description": "Exact fully qualified ref, such as refs/heads/main. Patterns are not supported."
+                          "description": "Fully qualified ref, such as refs/heads/main, or a pattern: `*` matches within one segment, a `**` segment matches any number, such as refs/heads/release/* or refs/tags/**."
                         }
                       }
                     },
@@ -364,7 +377,11 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
                         "target": {
                           "type": "string",
                           "minLength": 1,
-                          "description": "Exact canonical workspace-relative target id."
+                          "description": "Exact canonical workspace-relative target id. Omit when affected is true."
+                        },
+                        "affected": {
+                          "type": "boolean",
+                          "description": "Run the tests the change from the observation's base to its revision affects, instead of one target. Requires capability test. Without a base, every test runs."
                         },
                         "capability": {
                           "type": "string",
@@ -419,7 +436,6 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
                         }
                       },
                       "required": [
-                        "target",
                         "capability",
                         "configuration"
                       ]
@@ -463,7 +479,12 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
                     "properties": {
                       "event": {
                         "type": "string",
-                        "const": "vcs.ref_changed"
+                        "enum": [
+                          "vcs.ref_changed",
+                          "vcs.change_proposed",
+                          "schedule",
+                          "manual"
+                        ]
                       },
                       "refs": {
                         "type": "array",
@@ -472,7 +493,7 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
                         "items": {
                           "type": "string",
                           "minLength": 1,
-                          "description": "Exact fully qualified ref, such as refs/heads/main. Patterns are not supported."
+                          "description": "Fully qualified ref, such as refs/heads/main, or a pattern: `*` matches within one segment, a `**` segment matches any number, such as refs/heads/release/* or refs/tags/**."
                         }
                       }
                     },
@@ -491,7 +512,11 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
                         "target": {
                           "type": "string",
                           "minLength": 1,
-                          "description": "Exact canonical workspace-relative target id."
+                          "description": "Exact canonical workspace-relative target id. Omit when affected is true."
+                        },
+                        "affected": {
+                          "type": "boolean",
+                          "description": "Run the tests the change from the observation's base to its revision affects, instead of one target. Requires capability test. Without a base, every test runs."
                         },
                         "capability": {
                           "type": "string",
@@ -546,7 +571,6 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
                         }
                       },
                       "required": [
-                        "target",
                         "capability",
                         "configuration"
                       ]
@@ -632,7 +656,7 @@ Requires `struo mcp --allow-run`. Replaces the activated snapshot separately fro
 
 Simulate an event against one activated trigger without executing work.
 
-Matches the exact ref against the activated declaration and returns its exact target, capability, and explicit configuration selections. This is data-only simulation, not authenticated source-host provenance, graph analysis, or status publication. Does not evaluate project modules. Matches `struo query trigger-plan <id> --file <event-path>`.
+Matches the event and ref against the activated declaration's event and ref patterns and returns its target or affected-test, capability, and explicit configuration selections. This is data-only simulation, not authenticated source-host provenance, graph analysis, or status publication. Does not evaluate project modules. Matches `struo query trigger-plan <id> --file <event-path>`.
 
 **Input schema**
 
@@ -649,16 +673,26 @@ Matches the exact ref against the activated declaration and returns its exact ta
       "properties": {
         "event": {
           "type": "string",
-          "const": "vcs.ref_changed"
+          "enum": [
+            "vcs.ref_changed",
+            "vcs.change_proposed",
+            "schedule",
+            "manual"
+          ]
         },
         "ref": {
           "type": "string",
           "minLength": 1,
-          "description": "Exact fully qualified ref."
+          "description": "Exact fully qualified ref the event is about: the pushed ref, or a change request's target branch."
         },
         "revision": {
           "type": "string",
           "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "base": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+          "description": "Full commit the change starts from, used by affected invocations."
         }
       },
       "required": [
@@ -702,16 +736,26 @@ Requires `struo mcp --allow-run`. Executes the activated exact configured invoca
       "properties": {
         "event": {
           "type": "string",
-          "const": "vcs.ref_changed"
+          "enum": [
+            "vcs.ref_changed",
+            "vcs.change_proposed",
+            "schedule",
+            "manual"
+          ]
         },
         "ref": {
           "type": "string",
           "minLength": 1,
-          "description": "Exact fully qualified ref."
+          "description": "Exact fully qualified ref the event is about: the pushed ref, or a change request's target branch."
         },
         "revision": {
           "type": "string",
           "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$"
+        },
+        "base": {
+          "type": "string",
+          "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$",
+          "description": "Full commit the change starts from, used by affected invocations."
         }
       },
       "required": [

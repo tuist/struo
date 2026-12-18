@@ -77,14 +77,13 @@ fn rejects_bad_ids_empty_members_and_unsupported_events_or_capabilities() {
 }
 
 #[test]
-fn refs_are_exact_fully_qualified_valid_names() {
+fn refs_are_fully_qualified_valid_names_or_patterns() {
     for reference in [
         "",
         "main",
         "HEAD",
         "refs/",
         "refs//main",
-        "refs/heads/*",
         "refs/heads/m?in",
         "refs/heads/[main]",
         "refs/heads/has space",
@@ -117,6 +116,7 @@ fn refs_are_exact_fully_qualified_valid_names() {
         "refs/tags/v1.0".to_string(),
         "refs/custom/feature/topic".to_string(),
         "refs/heads/UPPER.LOCK".to_string(),
+        "refs/heads/*".to_string(),
     ];
     assert!(validate_triggers(&[candidate]).is_empty());
 }
@@ -206,4 +206,98 @@ fn configuration_values_cannot_be_empty_and_resolve_never_falls_back_to_host() {
     let resolved = configuration.resolve().unwrap();
     assert_eq!(resolved.os, "macos");
     assert_eq!(resolved.arch, "aarch64");
+}
+
+#[test]
+fn accepts_neutral_events_ref_patterns_and_affected_tests() {
+    let source = SOURCE
+        .replace("vcs.ref_changed", "vcs.change_proposed")
+        .replace(
+            "refs = [\"refs/heads/main\"]",
+            "refs = [\"refs/heads/main\", \"refs/heads/release/*\", \"refs/tags/**\"]",
+        )
+        .replace("target = \"checks/core\"", "affected = true");
+    let triggers = load_triggers_toml_str("struo.toml", &source).unwrap();
+    assert!(triggers[0].invoke[0].affected);
+    assert!(triggers[0].invoke[0].target.is_empty());
+    let edited = crate::apply_trigger_operations(
+        &source,
+        &[crate::TriggerEditOperation::Update {
+            id: triggers[0].id.clone(),
+            trigger: triggers[0].clone(),
+        }],
+    )
+    .unwrap();
+    assert_eq!(
+        load_triggers_toml_str("struo.toml", &edited).unwrap(),
+        triggers
+    );
+    for event in ["vcs.ref_changed", "schedule", "manual"] {
+        let mut changed = triggers[0].clone();
+        changed.on.event = event.to_string();
+        assert!(validate_triggers(&[changed]).is_empty(), "{event}");
+    }
+}
+
+#[test]
+fn rejects_forge_events_bad_patterns_and_ambiguous_affected_invocations() {
+    let mut forge = trigger();
+    forge.on.event = "pull_request".to_string();
+    assert_eq!(
+        validate_triggers(&[forge])[0].code,
+        "unsupported_trigger_event"
+    );
+    for pattern in [
+        "refs/heads/***",
+        "heads/*",
+        "refs/heads/a..b",
+        "refs/heads/[ab]",
+    ] {
+        let mut bad = trigger();
+        bad.on.refs = vec![pattern.to_string()];
+        assert_eq!(
+            validate_triggers(&[bad])[0].code,
+            "invalid_trigger_ref",
+            "{pattern}"
+        );
+    }
+    let mut both = trigger();
+    both.invoke[0].affected = true;
+    assert_eq!(
+        validate_triggers(&[both])[0].code,
+        "trigger_target_and_affected"
+    );
+    let mut build = trigger();
+    build.invoke[0].affected = true;
+    build.invoke[0].target.clear();
+    build.invoke[0].capability = "build".to_string();
+    assert_eq!(
+        validate_triggers(&[build])[0].code,
+        "unsupported_trigger_capability"
+    );
+}
+
+#[test]
+fn ref_patterns_match_within_and_across_segments() {
+    use crate::ref_matches;
+    assert!(ref_matches("refs/heads/main", "refs/heads/main"));
+    assert!(!ref_matches("refs/heads/main", "refs/heads/main2"));
+    assert!(ref_matches(
+        "refs/heads/release/*",
+        "refs/heads/release/1.2"
+    ));
+    assert!(!ref_matches(
+        "refs/heads/release/*",
+        "refs/heads/release/1/hotfix"
+    ));
+    assert!(!ref_matches("refs/heads/release/*", "refs/heads/release"));
+    assert!(ref_matches(
+        "refs/heads/release-*",
+        "refs/heads/release-1.2"
+    ));
+    assert!(ref_matches("refs/tags/**", "refs/tags/v1"));
+    assert!(ref_matches("refs/tags/**", "refs/tags/apps/v1"));
+    assert!(!ref_matches("refs/tags/**", "refs/heads/v1"));
+    assert!(ref_matches("refs/**/main", "refs/heads/main"));
+    assert!(ref_matches("refs/**/main", "refs/remotes/origin/main"));
 }

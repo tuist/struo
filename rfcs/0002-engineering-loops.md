@@ -170,27 +170,50 @@ used as prerequisites, but they must not be blindly replayed as truth.
 Root declarations, explicit local activation, and simulation inside an existing
 CI worker are implemented experimentally through matching query/edit/run CLI
 and MCP interfaces. The controller, authorization, retained-snapshot, and
-recovery contracts in this section remain proposals. The interface selects
-existing capabilities when a source ref changes, without another job DAG:
+recovery contracts in this section remain proposals. A registration selects
+existing capabilities when a source event arrives, without another job DAG.
+A root `struo.star` declares it with `trigger(...)`:
 
-```toml
-[[trigger]]
-id = "verify-main"
-on = { event = "vcs.ref_changed", refs = ["refs/heads/main"] }
-
-[[trigger.invoke]]
-target = "checks/core"
-capability = "test"
-configuration = { os = "linux", arch = "x86_64", tokens = [] }
+```python
+trigger(
+    id = "verify-changes",
+    on = {"event": "vcs.change_proposed", "refs": ["refs/heads/main", "refs/heads/release/*"]},
+    invoke = [{
+        "affected": True,
+        "capability": "test",
+        "configuration": {"os": "linux", "arch": "x86_64", "tokens": []},
+    }],
+)
 ```
 
-Registrations live in root `struo.toml`. Initial selectors are exact refs and
-exact target/capability references with complete, normalized configuration.
-Reject duplicate members, empty required selections, absent capabilities, and
-unsupported configurations. Do not add shell stages, query selectors,
-matrices, or registration-specific dependency edges. Configuration is distinct
-from the worker's execution platform. A future registration can invoke a loop
-capability; loop stages remain the only loop graph.
+Registrations live in the root manifest, `struo.toml` or `struo.star`.
+
+Events are forge-neutral. `vcs.ref_changed` means a ref now points at a
+revision, which covers branch pushes and tags. `vcs.change_proposed` means a
+change request, such as a pull or merge request, proposes `revision` for the
+ref named in `ref`, from `base`. `schedule` and `manual` mean a scheduler or a
+person asked for the work on `ref`. Adapters translate a forge's own event
+names into these; the Struo core never names a forge.
+
+`refs` accepts exact fully qualified refs and patterns in which `*` matches
+within one path segment and `**` matches any number of segments, such as
+`refs/heads/release/*` or `refs/tags/**`.
+
+An invocation names an exact target, or sets `affected = True` with the `test`
+capability to run the tests the change affects. Affected selection reads the
+paths that changed between the observation's `base` and `revision` and uses
+the same declared-input and reverse-dependency rules as `struo query
+affected-tests`. Without a `base`, it selects every test, so a missing base
+never shrinks the work. A selection that finds no tests passes with an
+explicit empty record and is never confused with a missing registration.
+
+This reverses an earlier restriction that allowed only exact refs, one event,
+and fixed targets. Query selectors, matrices, shell stages, and
+registration-specific dependency edges remain excluded: affected selection is
+the graph's own change analysis, not a second selector language.
+Configuration is distinct from the worker's execution platform. A future
+registration can invoke a loop capability; loop stages remain the only loop
+graph.
 
 Keep one coarse Struo invocation per necessary CI worker allocation. Generating
 a CI step per Struo action retains the competing dependency graph this proposal
@@ -249,7 +272,7 @@ acknowledgement, verify the current source-host ref, and conditionally advance
 the desired generation. Promise eventual verification of a quiescent head.
 Polling records an authenticated ref observation; it cannot invent a lost
 push's actor or reconstruct every transition in an A to B to A sequence.
-Execute-every-commit semantics and event-only predicates are excluded.
+Execute-every-commit semantics are excluded.
 
 Keep generations for disabled registrations and deleted refs. Force pushes
 and observed delete/recreate transitions invalidate prior desired generations;
@@ -347,8 +370,8 @@ The exact TOML shape is illustrative. The invariant is that loop stages are
 typed data, validated against schemas, and available through the same query and
 MCP surfaces as graph targets. Event registrations are separate data that
 invoke a loop capability; target-local trigger evaluation must not become a
-second subscription mechanism. File-change predicates are a later extension,
-not part of the initial ref-state experiment.
+second subscription mechanism. Registrations select affected tests from the
+change; per-registration path predicates remain excluded.
 
 ### Stage Kinds
 

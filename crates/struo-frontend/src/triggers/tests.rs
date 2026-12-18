@@ -21,6 +21,7 @@ fn trigger() -> TriggerSpec {
         },
         invoke: vec![TriggerInvocation {
             target: "checks/core".to_string(),
+            affected: false,
             capability: "test".to_string(),
             configuration: TriggerConfiguration {
                 os: "linux".to_string(),

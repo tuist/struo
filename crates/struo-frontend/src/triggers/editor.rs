@@ -126,7 +126,11 @@ fn trigger_table(trigger: &TriggerSpec) -> Table {
             configuration.insert("flags", Value::InlineTable(flags));
         }
         let mut member = InlineTable::new();
-        member.insert("target", Value::from(invocation.target.as_str()));
+        if invocation.affected {
+            member.insert("affected", Value::from(true));
+        } else {
+            member.insert("target", Value::from(invocation.target.as_str()));
+        }
         member.insert("capability", Value::from(invocation.capability.as_str()));
         member.insert("configuration", Value::InlineTable(configuration));
         invoke.push(Value::InlineTable(member));

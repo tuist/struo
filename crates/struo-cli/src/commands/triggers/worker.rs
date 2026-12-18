@@ -4,7 +4,7 @@ use anyhow::{Context, Result};
 use serde_json::{json, Value};
 use struo_cas::CacheProvider;
 use struo_core::ResourceLimits;
-use struo_frontend::Diagnostic;
+use struo_frontend::{Diagnostic, TriggerInvocation};
 
 use super::registration::{failure, select};
 use super::storage;
@@ -37,7 +37,29 @@ pub(crate) async fn run(
     });
     storage::atomic_write(&path, &serde_json::to_vec(&record)?)?;
     let cache = CacheProvider::open_local(workspace.join(".struo/triggers/cache"));
-    let prepared = TriggerBatch::prepare(workspace, &cache, &selection.trigger.invoke).await;
+    let invocations = match expand_affected(workspace, &selection) {
+        Ok((invocations, affected)) => {
+            if let Some(affected) = affected {
+                record["affected"] = affected;
+            }
+            invocations
+        }
+        Err(error) => {
+            record["status"] = json!("failed");
+            record["error"] = json!(format!("{error:#}"));
+            storage::atomic_write(&path, &serde_json::to_vec(&record)?)?;
+            return Ok(record);
+        }
+    };
+    if invocations.is_empty() {
+        // Affected selection found nothing to test. Say so explicitly rather
+        // than reporting an empty batch as an ordinary pass.
+        record["status"] = json!("passed");
+        record["outcomes"] = json!([]);
+        storage::atomic_write(&path, &serde_json::to_vec(&record)?)?;
+        return Ok(record);
+    }
+    let prepared = TriggerBatch::prepare(workspace, &cache, &invocations).await;
     let batch = match prepared.and_then(|batch| {
         verify_checkout(workspace, &selection.observation.revision)?;
         Ok(batch)
@@ -82,6 +104,71 @@ pub(crate) async fn run(
     storage::atomic_write(&path, &serde_json::to_vec(&record)?)?;
     tracing::info!(trigger = id, run = %run_id, status = %record["status"], "finished trigger simulation");
     Ok(record)
+}
+
+/// The selection's invocations with each `affected` one replaced by one test
+/// invocation per affected test target, and a record of what was selected.
+fn expand_affected(
+    workspace: &Path,
+    selection: &super::registration::Selection,
+) -> Result<(Vec<TriggerInvocation>, Option<Value>)> {
+    let invoke = &selection.trigger.invoke;
+    if !invoke.iter().any(|invocation| invocation.affected) {
+        return Ok((invoke.clone(), None));
+    }
+    let observation = &selection.observation;
+    let changed_paths = match &observation.base {
+        Some(base) => storage::git(
+            workspace,
+            &[
+                "diff",
+                "--name-only",
+                "--no-renames",
+                "-z",
+                base,
+                &observation.revision,
+            ],
+        )?
+        .split('\0')
+        .filter(|path| !path.is_empty())
+        .map(str::to_string)
+        .collect::<Vec<_>>(),
+        None => Vec::new(),
+    };
+    let tests = if observation.base.is_some() && changed_paths.is_empty() {
+        Vec::new()
+    } else {
+        crate::commands::query::affected_tests_value(workspace, &changed_paths)?
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|record| record["id"].as_str().map(str::to_string))
+            .collect::<Vec<_>>()
+    };
+    let mut expanded = Vec::new();
+    for invocation in invoke {
+        if !invocation.affected {
+            expanded.push(invocation.clone());
+            continue;
+        }
+        for test in &tests {
+            let member = TriggerInvocation {
+                target: test.clone(),
+                affected: false,
+                ..invocation.clone()
+            };
+            if !expanded.contains(&member) {
+                expanded.push(member);
+            }
+        }
+    }
+    let affected = json!({
+        "base": observation.base,
+        "mode": if observation.base.is_some() { "changed_paths" } else { "all_tests" },
+        "changed_paths": changed_paths,
+        "tests": tests,
+    });
+    Ok((expanded, Some(affected)))
 }
 
 fn verify_checkout(workspace: &Path, revision: &str) -> Result<()> {

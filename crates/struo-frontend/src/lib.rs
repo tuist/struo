@@ -135,8 +135,9 @@ pub use toolchain_record::{
 };
 pub use toolchains::{select_instance, ToolchainInstance, TOOLCHAIN_PLATFORMS};
 pub use triggers::{
-    apply_trigger_operations, load_triggers_toml_str, validate_triggers, TriggerConfiguration,
-    TriggerEditOperation, TriggerInvocation, TriggerOn, TriggerSpec,
+    apply_trigger_operations, load_triggers_toml_str, ref_matches, validate_triggers,
+    TriggerConfiguration, TriggerEditOperation, TriggerInvocation, TriggerOn, TriggerSpec,
+    TRIGGER_EVENTS,
 };
 pub use workspace::{
     load_cache_provider, load_cache_provider_override, load_file, load_infrastructure_config,

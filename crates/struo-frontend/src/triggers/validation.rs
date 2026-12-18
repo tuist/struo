@@ -1,6 +1,6 @@
 use std::collections::BTreeSet;
 
-use super::references::{canonical_target, valid_id, valid_ref};
+use super::references::{canonical_target, valid_id, valid_ref_pattern};
 use super::{TriggerInvocation, TriggerSpec};
 use crate::Diagnostic;
 
@@ -39,10 +39,13 @@ pub fn validate_triggers(triggers: &[TriggerSpec]) -> Vec<Diagnostic> {
         let mut members = BTreeSet::new();
         for (index, invocation) in trigger.invoke.iter().enumerate() {
             validate_invocation(trigger, index, invocation, &mut diagnostics);
-            if let (Ok(target), Ok(configuration)) = (
-                canonical_target(&invocation.target),
-                invocation.configuration.resolve(),
-            ) {
+            let selected = if invocation.affected {
+                Ok(String::new())
+            } else {
+                canonical_target(&invocation.target)
+            };
+            if let (Ok(target), Ok(configuration)) = (selected, invocation.configuration.resolve())
+            {
                 let key = (
                     target,
                     &invocation.capability,
@@ -64,13 +67,16 @@ pub fn validate_triggers(triggers: &[TriggerSpec]) -> Vec<Diagnostic> {
 }
 
 fn validate_on(trigger: &TriggerSpec, diagnostics: &mut Vec<Diagnostic>) {
-    if trigger.on.event != "vcs.ref_changed" {
+    if !super::TRIGGER_EVENTS.contains(&trigger.on.event.as_str()) {
         diagnostics.push(problem(
             trigger,
             "unsupported_trigger_event",
             "on.event",
             "unsupported trigger event",
-            "Set on.event = \"vcs.ref_changed\"",
+            &format!(
+                "Set on.event to one of {}; adapters map forge-specific events onto these",
+                super::TRIGGER_EVENTS.join(", ")
+            ),
         ));
     }
     if trigger.on.refs.is_empty() {
@@ -78,18 +84,18 @@ fn validate_on(trigger: &TriggerSpec, diagnostics: &mut Vec<Diagnostic>) {
             trigger,
             "trigger_refs_empty",
             "on.refs",
-            "trigger refs must contain at least one fully qualified ref",
-            "Set on.refs = [\"refs/heads/main\"] or another exact fully qualified ref",
+            "trigger refs must contain at least one fully qualified ref or pattern",
+            "Set on.refs = [\"refs/heads/main\"], or a pattern such as refs/heads/release/*",
         ));
     }
     let mut refs = BTreeSet::new();
     for (index, reference) in trigger.on.refs.iter().enumerate() {
         let attribute = format!("on.refs[{index}]");
-        if !valid_ref(reference) {
+        if !valid_ref_pattern(reference) {
             diagnostics.push(problem(
                 trigger, "invalid_trigger_ref", &attribute,
-                "trigger refs must be exact fully qualified refs without patterns or control characters",
-                "Use a valid exact ref such as refs/heads/main or refs/tags/v1.0",
+                "trigger refs must be fully qualified refs, optionally with `*` within a segment or `**` as a whole segment",
+                "Use a ref such as refs/heads/main, refs/heads/release/*, or refs/tags/**",
             ));
         }
         if !refs.insert(reference) {
@@ -111,7 +117,26 @@ fn validate_invocation(
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     let prefix = format!("invoke[{index}]");
-    if let Err(message) = canonical_target(&invocation.target) {
+    if invocation.affected {
+        if !invocation.target.is_empty() {
+            diagnostics.push(problem(
+                trigger,
+                "trigger_target_and_affected",
+                &format!("{prefix}.target"),
+                "an invocation names a target or sets affected = true, not both",
+                "Remove target to run the affected tests, or remove affected to run one target",
+            ));
+        }
+        if invocation.capability != "test" {
+            diagnostics.push(problem(
+                trigger,
+                "unsupported_trigger_capability",
+                &format!("{prefix}.capability"),
+                "affected invocations select tests",
+                "Set capability = \"test\" with affected = true",
+            ));
+        }
+    } else if let Err(message) = canonical_target(&invocation.target) {
         diagnostics.push(problem(
             trigger, "invalid_trigger_target", &format!("{prefix}.target"), &message,
             "Use an exact canonical workspace-relative target id such as checks/core, not native query shorthand",

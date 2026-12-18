@@ -11,7 +11,17 @@ use serde::{Deserialize, Serialize};
 use crate::{BuildConfiguration, ConfigurationOverrides, Diagnostic};
 
 pub use editor::apply_trigger_operations;
+pub use references::ref_matches;
 pub use validation::validate_triggers;
+
+/// Forge-neutral events a trigger can name. Adapters map a forge's own event
+/// names onto these.
+pub const TRIGGER_EVENTS: [&str; 4] = [
+    "vcs.ref_changed",
+    "vcs.change_proposed",
+    "schedule",
+    "manual",
+];
 
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -31,7 +41,12 @@ pub struct TriggerOn {
 #[derive(Serialize, Deserialize, Clone, Debug, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct TriggerInvocation {
+    /// An exact target id. Empty when `affected` selects the targets.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
     pub target: String,
+    /// Run the tests the observed change affects instead of one target.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub affected: bool,
     pub capability: String,
     pub configuration: TriggerConfiguration,
 }
@@ -133,7 +148,7 @@ fn parse_diagnostic(path: &str, error: impl std::fmt::Display) -> Diagnostic {
         format!("could not parse trigger declarations in `{path}`: {error}"),
     )
     .with_attribute("trigger")
-    .with_repair("Use [[trigger]] with id, on = { event, refs }, and invoke entries containing target, capability, and explicit configuration = { os, arch, tokens }")
+    .with_repair("Use [[trigger]] with id, on = { event, refs }, and invoke entries containing target (or affected = true), capability, and explicit configuration = { os, arch, tokens }")
 }
 
 pub(crate) fn root_only_diagnostic() -> Diagnostic {

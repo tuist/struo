@@ -43,17 +43,18 @@ you already enforce it with your worker infrastructure and trusted hooks.
 
 ## Configuration
 
-The adapter reads activated declarations without evaluating project modules.
-It matches the source ref and carries the approved definition revision and
-candidate commit into each generated job. It rejects unsupported build types,
-incompatible configurations, and an empty selection rather than silently
-reporting a successful verification.
+The adapter reads activated declarations without evaluating project modules. It
+asks Struo which triggers match the push, including ref patterns, and carries
+the approved definition revision and candidate commit into each generated job.
+It rejects unsupported build types, incompatible configurations, and an empty
+selection rather than silently reporting a successful verification.
 
 ```python
 #!/usr/bin/env python3
 import json
 import os
 import subprocess
+import tempfile
 
 if (os.environ.get("BUILDKITE_SOURCE") != "webhook"
         or os.environ.get("BUILDKITE_PULL_REQUEST") != "false"
@@ -72,9 +73,19 @@ ref = "refs/heads/" + os.environ["BUILDKITE_BRANCH"]
 revision = os.environ["BUILDKITE_COMMIT"]
 steps = []
 
+with tempfile.NamedTemporaryFile("w", suffix=".json", delete=False) as event:
+    json.dump({"event": "vcs.ref_changed", "ref": ref, "revision": revision}, event)
+
 for trigger in registered["triggers"]:
-    if ref not in trigger["on"]["refs"]:
-        continue
+    plan = subprocess.run(
+        ["struo", "--format", "json", "query", "trigger-plan", trigger["id"],
+         "--file", event.name],
+        capture_output=True, text=True,
+    )
+    if plan.returncode != 0:
+        if "trigger_event_mismatch" in plan.stdout + plan.stderr:
+            continue
+        raise SystemExit(plan.stdout + plan.stderr)
     if any((i["configuration"]["os"], i["configuration"]["arch"])
            != ("linux", "x86_64") for i in trigger["invoke"]):
         raise SystemExit("This queue supports Linux x86-64 configurations only")

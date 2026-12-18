@@ -28,10 +28,15 @@ pub(super) struct Observation {
     #[serde(rename = "ref")]
     pub reference: String,
     pub revision: String,
+    /// The revision the change starts from, such as a change request's base.
+    /// Affected invocations compare it with `revision`; without it they run
+    /// every test.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base: Option<String>,
 }
 
 #[derive(Debug, Serialize)]
-pub(super) struct Selection {
+pub(crate) struct Selection {
     schema: &'static str,
     mode: &'static str,
     pub contract_generation: String,
@@ -148,7 +153,12 @@ pub(super) fn select(workspace: &Path, id: &str, event: Value) -> Result<Selecti
         .ok_or_else(|| failure("trigger_not_found", format!("activated registration has no trigger `{id}`"), "Use struo query triggers to find activated ids, or explicitly activate a new definition revision"))?;
     let observation: Observation =
         serde_json::from_value(event).context("parsing ref observation")?;
-    if trigger.on.event != observation.event || !trigger.on.refs.contains(&observation.reference) {
+    let matches_ref = trigger
+        .on
+        .refs
+        .iter()
+        .any(|pattern| struo_frontend::ref_matches(pattern, &observation.reference));
+    if trigger.on.event != observation.event || !matches_ref {
         return Err(failure(
             "trigger_event_mismatch",
             "observation does not match the activated trigger",
@@ -160,6 +170,9 @@ pub(super) fn select(workspace: &Path, id: &str, event: Value) -> Result<Selecti
         ));
     }
     storage::revision(workspace, &observation.revision)?;
+    if let Some(base) = &observation.base {
+        storage::revision(workspace, base)?;
+    }
     Ok(Selection {
         schema: "struo.trigger_selection.v1",
         mode: "simulation",

@@ -26,7 +26,7 @@ pub enum QueryCmd {
     TriggerPlan {
         /// Activated trigger id.
         id: String,
-        /// JSON event with event, ref, and full revision fields.
+        /// JSON event with event, ref, and full revision fields, plus an optional full base revision.
         #[usage(long, value_name = "PATH")]
         file: PathBuf,
     },

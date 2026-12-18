@@ -387,7 +387,7 @@ pub enum Cmd {
         )]
         trigger: Option<String>,
 
-        /// JSON event with event, ref, and full revision fields. Does not authenticate origin.
+        /// JSON event with event, ref, and full revision fields, plus an optional full base revision. Does not authenticate origin.
         #[usage(long, value_name = "PATH", requires = "trigger")]
         event: Option<PathBuf>,
 

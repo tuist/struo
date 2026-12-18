@@ -272,6 +272,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           %Item{label: "Artifacts", slug: "/docs/guide/infrastructure/artifacts"},
           %Item{label: "Triggers (Experimental)", slug: "/docs/guide/infrastructure/triggers"},
           %Item{label: "Buildkite (Example)", slug: "/docs/guide/infrastructure/buildkite"},
+          %Item{label: "GitHub Actions (Example)", slug: "/docs/guide/infrastructure/github-actions"},
           %Item{
             label: "Become a Provider",
             slug: "/docs/guide/infrastructure/providers"

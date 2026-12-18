@@ -160,8 +160,8 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "struo_validate_trigger",
-            description: "Validate one data-only trigger declaration with exact refs and configured invocations.",
-            long_description: "Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target, capability, configuration: { os, arch, tokens, platform?, flags? } }] } }` without graph loading or project-module evaluation. Platform configuration is explicit, including an empty tokens list when no additional tokens are needed. Optional `platform` names a platform and `flags` maps flag names to values, both declared in the root manifest and applied as `--config` values; they are checked when the trigger runs, not here. This does not prove that a configured target exists or executes successfully. Matches `struo query validate-trigger --file <path>`; the CLI also accepts stdin.",
+            description: "Validate one data-only trigger declaration: its event, refs or ref patterns, and configured invocations.",
+            long_description: "Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target | affected, capability, configuration: { os, arch, tokens, platform?, flags? } }] } }` without graph loading or project-module evaluation. Platform configuration is explicit, including an empty tokens list when no additional tokens are needed. Optional `platform` names a platform and `flags` maps flag names to values, both declared in the root manifest and applied as `--config` values; they are checked when the trigger runs, not here. An invocation names one `target`, or sets `affected: true` with capability `test` to run the tests the change affects. This does not prove that a configured target exists or executes successfully. Matches `struo query validate-trigger --file <path>`; the CLI also accepts stdin.",
             input_schema: json!({
                 "type": "object",
                 "properties": { "trigger": trigger_schema() },
@@ -229,7 +229,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_plan_trigger",
             description: "Simulate an event against one activated trigger without executing work.",
-            long_description: "Matches the exact ref against the activated declaration and returns its exact target, capability, and explicit configuration selections. This is data-only simulation, not authenticated source-host provenance, graph analysis, or status publication. Does not evaluate project modules. Matches `struo query trigger-plan <id> --file <event-path>`.",
+            long_description: "Matches the event and ref against the activated declaration's event and ref patterns and returns its target or affected-test, capability, and explicit configuration selections. This is data-only simulation, not authenticated source-host provenance, graph analysis, or status publication. Does not evaluate project modules. Matches `struo query trigger-plan <id> --file <event-path>`.",
             input_schema: json!({
                 "type": "object",
                 "properties": {

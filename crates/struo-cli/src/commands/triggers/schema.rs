@@ -10,12 +10,12 @@ pub(crate) fn declaration() -> Value {
                 "type": "object",
                 "additionalProperties": false,
                 "properties": {
-                    "event": { "type": "string", "const": "vcs.ref_changed" },
+                    "event": { "type": "string", "enum": struo_frontend::TRIGGER_EVENTS },
                     "refs": {
                         "type": "array", "minItems": 1, "uniqueItems": true,
                         "items": {
                             "type": "string", "minLength": 1,
-                            "description": "Exact fully qualified ref, such as refs/heads/main. Patterns are not supported."
+                            "description": "Fully qualified ref, such as refs/heads/main, or a pattern: `*` matches within one segment, a `**` segment matches any number, such as refs/heads/release/* or refs/tags/**."
                         }
                     }
                 },
@@ -29,7 +29,11 @@ pub(crate) fn declaration() -> Value {
                     "properties": {
                         "target": {
                             "type": "string", "minLength": 1,
-                            "description": "Exact canonical workspace-relative target id."
+                            "description": "Exact canonical workspace-relative target id. Omit when affected is true."
+                        },
+                        "affected": {
+                            "type": "boolean",
+                            "description": "Run the tests the change from the observation's base to its revision affects, instead of one target. Requires capability test. Without a base, every test runs."
                         },
                         "capability": { "type": "string", "enum": ["build", "test", "run"] },
                         "configuration": {
@@ -56,7 +60,7 @@ pub(crate) fn declaration() -> Value {
                             "required": ["os", "arch", "tokens"]
                         }
                     },
-                    "required": ["target", "capability", "configuration"]
+                    "required": ["capability", "configuration"]
                 }
             }
         },
@@ -69,9 +73,10 @@ pub(crate) fn observation() -> Value {
         "type": "object",
         "additionalProperties": false,
         "properties": {
-            "event": { "type": "string", "const": "vcs.ref_changed" },
-            "ref": { "type": "string", "minLength": 1, "description": "Exact fully qualified ref." },
-            "revision": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" }
+            "event": { "type": "string", "enum": struo_frontend::TRIGGER_EVENTS },
+            "ref": { "type": "string", "minLength": 1, "description": "Exact fully qualified ref the event is about: the pushed ref, or a change request's target branch." },
+            "revision": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$" },
+            "base": { "type": "string", "pattern": "^([0-9a-f]{40}|[0-9a-f]{64})$", "description": "Full commit the change starts from, used by affected invocations." }
         },
         "required": ["event", "ref", "revision"]
     })

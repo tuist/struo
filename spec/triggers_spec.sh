@@ -398,4 +398,86 @@ EOF
     The stderr should include 'another trigger operation owns this workspace'
     The stdout should be blank
   End
+
+  run_affected_triggers() {
+    git -C "$WORKSPACE" init -q
+    printf '.struo/\n' > "$WORKSPACE/.gitignore"
+    mkdir -p "$WORKSPACE/modules" "$WORKSPACE/alpha" "$WORKSPACE/beta"
+    cat > "$WORKSPACE/modules/check.star" <<'STAR'
+def _impl(ctx):
+    out = declare_output(ctx["capability"] + ".txt")
+    write_path(out, ctx["label"]["id"])
+    return {"out": out}
+
+check = target_kind(
+    attrs = [],
+    capabilities = [capability("build", ["default"]), capability("test", ["default"])],
+    impl = _impl,
+)
+STAR
+    for package in alpha beta; do
+      printf 'one\n' > "$WORKSPACE/$package/data.txt"
+      printf 'load("modules/check.star", "check")\ncheck(name = "%s_test", srcs = glob(["*.txt"]))\n' "$package" > "$WORKSPACE/$package/struo.star"
+    done
+    cat > "$WORKSPACE/struo.star" <<'STAR'
+load("modules/check.star", "check")
+
+trigger(
+    id = "verify-changes",
+    on = {"event": "vcs.change_proposed", "refs": ["refs/heads/release/*"]},
+    invoke = [{"affected": True, "capability": "test", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}}],
+)
+STAR
+    git -C "$WORKSPACE" add .
+    git -C "$WORKSPACE" -c user.name=Test -c user.email=test@example.invalid -c commit.gpgsign=false commit -qm base
+    BASE=$(git -C "$WORKSPACE" rev-parse HEAD)
+    printf 'moves\n' > "$WORKSPACE/alpha/moved.txt"
+    git -C "$WORKSPACE" add alpha/moved.txt
+    git -C "$WORKSPACE" -c user.name=Test -c user.email=test@example.invalid -c commit.gpgsign=false commit -qm moved
+    BASE=$(git -C "$WORKSPACE" rev-parse HEAD)
+    printf 'two\n' > "$WORKSPACE/alpha/data.txt"
+    git -C "$WORKSPACE" -c user.name=Test -c user.email=test@example.invalid -c commit.gpgsign=false commit -qam change
+    REVISION=$(git -C "$WORKSPACE" rev-parse HEAD)
+    struo --format json edit activate-triggers --revision "$REVISION" >/dev/null
+    PATH=/usr/bin:/bin python3 - "$STRUO_BIN" "$WORKSPACE" "$BASE" "$REVISION" "$SPEC_ROOT" <<'PY'
+import json, pathlib, subprocess, sys
+struo, root, base, revision, scratch = sys.argv[1:]
+def run(event):
+    path = pathlib.Path(scratch) / 'affected-event.json'
+    path.write_text(json.dumps(event))
+    process = subprocess.run([struo, '-C', root, '--format', 'json', 'run', '--trigger', 'verify-changes', '--event', str(path)],
+                             capture_output=True, text=True, timeout=60)
+    return process.returncode, process.stdout, process.stderr
+event = {'event': 'vcs.change_proposed', 'ref': 'refs/heads/release/1.2', 'revision': revision, 'base': base}
+code, out, err = run(event)
+record = json.loads(out)
+assert code == 0 and record['status'] == 'passed', (out, err)
+assert record['affected']['changed_paths'] == ['alpha/data.txt'], record['affected']
+assert [o['invocation']['target'] for o in record['outcomes']] == ['alpha/alpha_test'], record['outcomes']
+del event['base']
+code, out, err = run(event)
+record = json.loads(out)
+assert code == 0 and record['affected']['mode'] == 'all_tests', (out, err)
+assert sorted(o['invocation']['target'] for o in record['outcomes']) == ['alpha/alpha_test', 'beta/beta_test'], record
+code, out, err = run({**event, 'ref': 'refs/heads/release/1/2'})
+assert code != 0 and 'trigger_event_mismatch' in err, (out, err)
+code, out, err = run({**event, 'event': 'vcs.ref_changed'})
+assert code != 0 and 'trigger_event_mismatch' in err, (out, err)
+git = ['git', '-C', root, '-c', 'user.name=Test', '-c', 'user.email=test@example.invalid', '-c', 'commit.gpgsign=false']
+subprocess.run(git + ['mv', 'alpha/moved.txt', 'beta/moved.txt'], check=True)
+subprocess.run(git + ['commit', '-qm', 'move between packages'], check=True)
+moved = subprocess.run(['git', '-C', root, 'rev-parse', 'HEAD'], capture_output=True, text=True, check=True).stdout.strip()
+code, out, err = run({**event, 'revision': moved, 'base': revision})
+record = json.loads(out)
+assert code == 0, (out, err)
+assert sorted(o['invocation']['target'] for o in record['outcomes']) == ['alpha/alpha_test', 'beta/beta_test'], record
+print('affected tests follow the change')
+PY
+  }
+
+  It 'runs the tests a proposed change affects on a matching ref pattern'
+    When call run_affected_triggers
+    The status should be success
+    The stdout should equal 'affected tests follow the change'
+  End
 End

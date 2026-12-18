@@ -53,7 +53,7 @@ pub(crate) fn list(workspace: &Path) -> Result<Value> {
         "activation": activation,
         "declaration_schema": schema::declaration(),
         "observation_schema": schema::observation(),
-        "event": {"event": "vcs.ref_changed", "ref": "refs/heads/main", "revision": "<full commit object id>"},
+        "event": {"event": "vcs.change_proposed", "ref": "refs/heads/main", "revision": "<full commit object id>", "base": "<full commit object id the change starts from>"},
         "next_calls": ["struo query validate-trigger", "struo edit triggers", "struo edit activate-triggers --revision <full commit object id>", "struo query trigger-plan <id> --file <observation.json>"],
     }))
 }
