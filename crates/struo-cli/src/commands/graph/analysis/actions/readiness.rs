@@ -267,6 +267,7 @@ pub(super) async fn execute(
         &declared.arg_files,
         struo_core::OutputCapture::Store,
         defer_capture,
+        declared.cacheable,
     )
     .instrument(tracing::debug_span!(
         "graph_action",

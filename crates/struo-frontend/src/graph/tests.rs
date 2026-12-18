@@ -406,6 +406,7 @@ fn unknown_kind_gets_diagnostic_and_no_capabilities() {
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
+        generated_by: None,
     };
 
     let graph = graph_from_targets(&[target]);
@@ -435,6 +436,7 @@ fn graph_attrs_fall_back_to_string_attrs_when_untyped() {
         attrs,
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
+        generated_by: None,
     };
 
     let graph = graph_from_targets(&[target]);
@@ -458,6 +460,7 @@ fn script_runtime_becomes_a_graph_tool_requirement() {
         attrs: BTreeMap::from([("script_runtime".to_string(), "python".to_string())]),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
+        generated_by: None,
     };
 
     let graph = graph_from_targets(&[target]);
@@ -485,6 +488,7 @@ fn graph_from_targets_attaches_built_in_schema_to_each_target() {
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
+        generated_by: None,
     });
 
     let graph = graph_from_targets(&targets);
@@ -518,6 +522,7 @@ fn typed_attrs_take_precedence_over_string_attrs() {
         attrs,
         typed_attrs,
         resolver_input_exclude: Vec::new(),
+        generated_by: None,
     };
 
     let graph = graph_from_targets(&[target]);
@@ -547,6 +552,7 @@ fn select_on_non_configurable_attribute_emits_a_diagnostic() {
         attrs: BTreeMap::new(),
         typed_attrs,
         resolver_input_exclude: Vec::new(),
+        generated_by: None,
     };
     let schemas = vec![TargetKindSchema {
         kind: "demo_kind".to_string(),

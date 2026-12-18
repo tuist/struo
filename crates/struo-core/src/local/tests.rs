@@ -26,6 +26,7 @@ fn invocation<'a>(
     network: NetworkPolicy,
 ) -> Invocation<'a> {
     Invocation {
+        guard_prefix: 0,
         argv,
         env,
         cwd: None,
@@ -39,6 +40,33 @@ fn invocation<'a>(
         lease: None,
         trace: None,
     }
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn guard_reads_private_facts_before_the_isolated_child_runs() {
+    let (workspace, cache) = setup();
+    let facts = tempfile::NamedTempFile::new().unwrap();
+    let mut argv = shell("test -r \"$0\" || exit 41; exec \"$@\"");
+    argv.push(facts.path().display().to_string());
+    let guard_prefix = argv.len();
+    argv.extend(shell("test ! -r \"$0\" || exit 42"));
+    argv.push(facts.path().display().to_string());
+    let mut runtimes = BTreeMap::new();
+    for path in crate::tool_runtime_files("sh", None).unwrap() {
+        let digest = crate::file_sha256_hex(std::path::Path::new(&path)).unwrap();
+        runtimes.insert(path, digest);
+    }
+    let env = BTreeMap::from([(
+        super::tools::POLICY.into(),
+        serde_json::to_string(&runtimes).unwrap(),
+    )]);
+    let mut action = invocation(&argv, &env, None, NetworkPolicy::Unrestricted);
+    action.guard_prefix = guard_prefix;
+    let result = execute_command(action, workspace.path(), &cache)
+        .await
+        .unwrap();
+    assert_eq!(result.exit_code, 0);
 }
 
 #[cfg(unix)]

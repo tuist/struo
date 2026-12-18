@@ -8,6 +8,8 @@ pub struct ScriptAnnotations {
     pub runtime: String,
     pub runtime_args: Vec<String>,
     pub needs: Vec<String>,
+    pub tools: Vec<String>,
+    pub uncached: bool,
     pub fingerprints: Vec<String>,
     pub inputs: Vec<String>,
     pub outputs: Vec<String>,
@@ -48,6 +50,46 @@ pub fn parse_script_annotations(path: &Path, display_name: &str) -> Result<Scrip
         parse_annotation_line(&mut annotations, rest, display_name)?;
     }
 
+    let mut names = std::collections::BTreeSet::new();
+    for binding in &mut annotations.tools {
+        let invalid = || Error::ScriptHeader {
+            path: display_name.to_owned(),
+            kind: ScriptHeaderError::InvalidTool,
+        };
+        if !binding.contains('=') {
+            let leaf = binding.rsplit('/').next().unwrap_or_default();
+            if !leaf.bytes().any(|b| b.is_ascii_alphanumeric()) {
+                return Err(invalid());
+            }
+            let name = leaf.to_ascii_uppercase().replace(['-', '.'], "_");
+            *binding = format!("{name}_ROOT={binding}");
+        }
+        let (name, target) = binding.split_once('=').ok_or_else(invalid)?;
+        if !name
+            .as_bytes()
+            .first()
+            .is_some_and(|b| b.is_ascii_alphabetic() || *b == b'_')
+            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_')
+            || target
+                .strip_prefix("./")
+                .unwrap_or(target)
+                .trim()
+                .is_empty()
+        {
+            return Err(invalid());
+        }
+        if matches!(name, "PATH" | struo_core::TOOL_SANDBOX_POLICY)
+            || !names.insert(name)
+            || annotations.env_vars.iter().any(|key| key == name)
+        {
+            return Err(Error::ScriptHeader {
+                path: display_name.to_owned(),
+                kind: ScriptHeaderError::ToolConflict {
+                    name: name.to_owned(),
+                },
+            });
+        }
+    }
     Ok(annotations)
 }
 
@@ -151,6 +193,16 @@ fn parse_annotation_line(
     line: &str,
     display_name: &str,
 ) -> Result<()> {
+    if let Some(raw) = line.strip_prefix("tool ") {
+        annotations
+            .tools
+            .push(parse_quoted(raw, "tool", display_name)?);
+        return Ok(());
+    }
+    if line == "uncached" {
+        annotations.uncached = true;
+        return Ok(());
+    }
     if let Some(raw) = line.strip_prefix("input ") {
         annotations
             .inputs

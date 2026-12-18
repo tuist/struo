@@ -308,6 +308,37 @@ result = repr(_xcode_workspace_resolver(ctx))
 }
 
 #[test]
+fn xcode_bind_names_nearby_targets_and_phases_when_one_is_missing() {
+    let error = |bind: &str| {
+        eval_prelude_source_to_repr(package_source(&format!(
+            r#"
+def host_which(name):
+    return name
+def _xcode_pbxproj_source(path):
+    return '{{"rootObject":"ROOT","objects":{{"ROOT":{{"isa":"PBXProject","targets":["APP","WIDGET"]}},"APP":{{"isa":"PBXNativeTarget","name":"ReproApp","productType":"com.apple.product-type.future-product","buildPhases":["LINT"]}},"WIDGET":{{"isa":"PBXNativeTarget","name":"ReproWidget","productType":"com.apple.product-type.future-product"}},"LINT":{{"isa":"PBXShellScriptBuildPhase","name":"SwiftLint","shellScript":"lint"}}}}}}'
+def host_command(argv, **kwargs):
+    fail("unexpected host command: " + repr(argv))
+ctx = {{"label": {{"id": "app/xcode", "name": "xcode", "package": "app"}}, "attr": {{"project": "Repro.xcodeproj", "bind": {bind}}}}}
+result = repr(_xcode_workspace_resolver(ctx))
+"#
+        )))
+        .unwrap_err()
+    };
+    let target = error(r#"{"ReproAp": {"SwiftLint": {"ROOT": "tool"}}}"#);
+    for expected in [
+        "xcode.bind",
+        "No Xcode target is named `ReproAp`",
+        "ReproApp, ReproWidget",
+    ] {
+        assert!(target.contains(expected), "missing {expected}: {target}");
+    }
+    let phase = error(r#"{"*": {"Swiftlint": {"ROOT": "tool"}}}"#);
+    for expected in ["xcode.bind", "`Swiftlint`", "such as: SwiftLint"] {
+        assert!(phase.contains(expected), "missing {expected}: {phase}");
+    }
+}
+
+#[test]
 fn host_lock_returns_callback_value_and_releases_on_failure() {
     let workspace = TempDir::new().unwrap();
     let store = AnalysisStore::new(workspace.path().to_path_buf(), String::new(), String::new());

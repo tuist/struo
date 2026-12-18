@@ -107,14 +107,9 @@ pub(super) async fn exec(
             let args = args.clone();
             async move {
                 let limits = args.resource_limits.clone();
-                let (workspace, action) = plan_exec_action(
-                    &workspace,
-                    &Xdg::from_env(),
-                    &cache,
-                    RunOpts::default(),
-                    args,
-                )
-                .await?;
+                let xdg = Xdg::from_env();
+                let (workspace, plan) = plan_exec_action(&workspace, &xdg, args).await?;
+                let (action, _) = plan.prepare(&cache, RunOpts::default(), None).await?;
                 let result = struo_core::Runner::with_cache(cache, workspace, RunOpts::default())
                     .with_resource_limits(limits)
                     .run_fresh(&action, false)

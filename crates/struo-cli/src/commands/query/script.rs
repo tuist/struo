@@ -15,6 +15,9 @@ struct ScriptContract {
     runtime: String,
     runtime_args: Vec<String>,
     needs: Vec<String>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    tools: Vec<String>,
+    uncached: bool,
     fingerprints: Vec<String>,
     inputs: Vec<String>,
     outputs: Vec<String>,
@@ -31,6 +34,8 @@ impl ScriptContract {
             runtime: annotations.runtime,
             runtime_args: annotations.runtime_args,
             needs: annotations.needs,
+            tools: annotations.tools,
+            uncached: annotations.uncached,
             fingerprints: annotations.fingerprints,
             inputs: annotations.inputs,
             outputs: annotations.outputs,

@@ -10,6 +10,7 @@ mod private_outputs;
 pub(crate) mod process_group;
 pub(crate) mod read_only;
 mod supervise;
+pub(crate) mod tools;
 
 #[cfg(test)]
 mod tests;
@@ -49,6 +50,7 @@ pub(crate) struct Redirect<'a> {
 /// each value at the call site attached to a field name.
 #[derive(Clone, Copy)]
 pub(crate) struct Invocation<'a> {
+    pub guard_prefix: usize,
     pub argv: &'a [String],
     pub env: &'a BTreeMap<String, String>,
     pub cwd: Option<&'a WorkspacePath>,
@@ -346,7 +348,31 @@ async fn spawn_and_capture(
     let (program, rest) = argv.split_first().ok_or(Error::EmptyArgv)?;
     tracing::Span::current().record("program", tracing::field::display(program));
 
-    let (mut command, reads) = if let Some(scratch) = scratch_path.filter(|_| read_only_workspace) {
+    let (mut command, reads) = if let Some(helpers) = env.remove(tools::POLICY) {
+        if trace.is_some() || read_only_workspace {
+            return Err(crate::Executor::Local
+                .unsupported("tool isolation with tracing or read-only workspace"));
+        }
+        let (guard, child) = argv.split_at(invocation.guard_prefix);
+        let (program, rest) = child.split_first().ok_or(Error::EmptyArgv)?;
+        let mut command =
+            tools::command(workspace_root, program, rest, &helpers, network, &mut env).map_err(
+                |source| Error::Spawn {
+                    program: program.to_owned(),
+                    source,
+                },
+            )?;
+        if let Some((guard, prefix)) = guard.split_first() {
+            // Only the guard can read its private manifest and measure the installation.
+            let sandbox = command.into_std();
+            command = Command::new(guard);
+            command
+                .args(prefix)
+                .arg(sandbox.get_program())
+                .args(sandbox.get_args());
+        }
+        (command, None)
+    } else if let Some(scratch) = scratch_path.filter(|_| read_only_workspace) {
         if trace.is_some() {
             return Err(
                 crate::Executor::Local.unsupported("read-only-workspace with access tracing")

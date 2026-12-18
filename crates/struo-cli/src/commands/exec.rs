@@ -23,16 +23,17 @@ use anyhow::{Context, Result};
 use serde::Serialize;
 use struo_cas::{ActionResult, CacheProvider, Digest};
 use struo_core::{
-    tool_env, workspace_tool_command, workspace_tool_env, Action, CacheState, EvidenceSubject,
-    Executor, InputDigestBuilder, NetworkPolicy, OutputSymlinkMode, RemoteExecution,
-    ResourceLimits, ResourceRequest, RunEventBus, RunOpts, SandboxMode, WorkspacePath, Xdg,
+    tool_env, workspace_tool_command, workspace_tool_env, Action, CacheState, EvidenceCacheState,
+    EvidenceSubject, Executor, InputDigestBuilder, NetworkPolicy, OutputSymlinkMode,
+    RemoteExecution, ResourceLimits, ResourceRequest, RunEventBus, RunOpts, SandboxMode,
+    WorkspacePath, Xdg,
 };
 use struo_frontend::{parse_script_annotations, ScriptAnnotations};
 use tokio::io::AsyncWriteExt;
 
 use crate::cli::{exit_from, Format, Output};
 use crate::commands::util::{
-    cache_tag, capture_tokio_command_output, relative_path, write_cache_blob, CapturedOutput,
+    capture_tokio_command_output, relative_path, write_cache_blob, CapturedOutput,
     CHILD_OUTPUT_LIMIT,
 };
 use crate::render;
@@ -82,6 +83,8 @@ struct ScriptInvocation {
     script_path: WorkspacePath,
     script_args: Vec<String>,
     needs: Vec<WorkspacePath>,
+    tools: Vec<(String, String)>,
+    uncached: bool,
     fingerprints: Vec<String>,
     inputs: Vec<WorkspacePath>,
     cwd: WorkspacePath,
@@ -105,15 +108,25 @@ struct ScriptGraphOptions<'a> {
     xdg: Option<&'a Xdg>,
 }
 
-struct ScriptExecutionOptions<'a> {
-    explicit_env: Vec<(String, String)>,
-    cwd_override: Option<WorkspacePath>,
-    timeout_ms_override: Option<u64>,
-    remote_override: Option<RemoteExecution>,
-    sandbox: SandboxMode,
-    network: NetworkPolicy,
-    resource_limits: ResourceLimits,
-    xdg: Option<&'a Xdg>,
+enum ExecPlan<'a> {
+    Command(Action),
+    Script(Box<ScriptInvocation>, ScriptGraphOptions<'a>),
+}
+
+impl ExecPlan<'_> {
+    async fn prepare(
+        self,
+        cache: &CacheProvider,
+        opts: RunOpts,
+        bus: Option<&RunEventBus>,
+    ) -> Result<(Action, bool)> {
+        match self {
+            Self::Command(action) => Ok((action, false)),
+            Self::Script(invocation, options) => {
+                script_action_with_dependency_graph(cache, opts, *invocation, options, bus).await
+            }
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -148,7 +161,7 @@ pub async fn exec(
         cache_failures: args.cache_failures,
     };
     let resource_limits = args.resource_limits.clone();
-    let (workspace, action) = plan_exec_action(workspace, xdg, cache, opts, args).await?;
+    let (workspace, plan) = plan_exec_action(workspace, xdg, args).await?;
 
     // Live run reporter. Build and test runs stream through the same
     // reporter via `commands::graph::mod.rs`; exec runs join the stream
@@ -171,15 +184,20 @@ pub async fn exec(
 
     // Perform the body of the exec, capturing its exit code so we can
     // emit `run_completed` and drain the reporter on success or failure.
-    let body_result = exec_body(
-        &bus,
-        cache,
-        &workspace,
-        opts,
-        resource_limits,
-        &action,
-        output,
-    )
+    let body_result = async {
+        let (action, uncached) = plan.prepare(cache, opts, Some(&bus)).await?;
+        exec_body(
+            &bus,
+            cache,
+            &workspace,
+            opts,
+            resource_limits,
+            &action,
+            uncached,
+            output,
+        )
+        .await
+    }
     .await;
 
     // Always finalize. On error we don't know the exit code the user
@@ -214,6 +232,7 @@ impl ExecOutcome {
 /// `ActionCompleted`, and completes the sound + evidence + output
 /// side-effects. `run_completed` and reporter drain happen in the
 /// caller so both the success and the error path finalize uniformly.
+#[allow(clippy::too_many_arguments)]
 async fn exec_body(
     bus: &RunEventBus,
     cache: &CacheProvider,
@@ -221,6 +240,7 @@ async fn exec_body(
     opts: RunOpts,
     resource_limits: ResourceLimits,
     action: &Action,
+    uncached: bool,
     output: Output,
 ) -> Result<ExecOutcome> {
     let streams_live = action_remote(action).is_some() && output.format == Format::Human;
@@ -233,6 +253,7 @@ async fn exec_body(
         resource_limits,
         action,
         streams_live,
+        uncached,
     )
     .await?;
     let action_duration_ms = u64::try_from(action_started_at.elapsed().as_millis()).unwrap_or(0);
@@ -262,14 +283,22 @@ async fn exec_body(
     } else {
         crate::sound::Event::Failed
     });
-    crate::commands::evidence::record_outcome(
+    let cache_state = if uncached {
+        EvidenceCacheState::Bypass
+    } else {
+        outcome.cache.into()
+    };
+    crate::commands::evidence::record_action_result(
         workspace,
         EvidenceSubject::command(outcome.action),
-        action,
-        &outcome,
+        outcome.action,
+        action.input_digest(),
+        None,
+        cache_state,
+        &outcome.result,
     )
     .await;
-    write_exec_output(cache, output, streams_live, &outcome).await?;
+    write_exec_output(cache, output, streams_live, &outcome, cache_state).await?;
     Ok(ExecOutcome {
         exit_code: outcome.result.exit_code,
     })
@@ -291,19 +320,13 @@ const EXEC_CAPABILITY: &str = "exec";
 // Exec runs one action at a time, so there is only one worker lane.
 const EXEC_WORKER_ID: &str = "exec";
 
-// Capacity for the reporter's broadcast channel. Exec publishes a
-// handful of events (RunStarted, ActionCompleted, RunCompleted) so a
-// small ring is sufficient; the constant matches the shape used by
-// the graph scheduler for a single-target run.
 const EVENT_BUS_CAPACITY: usize = 1024;
 
-async fn plan_exec_action(
+async fn plan_exec_action<'a>(
     workspace: &Path,
-    xdg: &Xdg,
-    cache: &CacheProvider,
-    opts: RunOpts,
+    xdg: &'a Xdg,
     args: ExecArgs,
-) -> Result<(PathBuf, Action)> {
+) -> Result<(PathBuf, ExecPlan<'a>)> {
     let ExecArgs {
         sandbox,
         network,
@@ -317,30 +340,40 @@ async fn plan_exec_action(
         argv,
         verify_reproducible: _,
     } = args;
-    let options = ScriptExecutionOptions {
-        explicit_env: env,
-        cwd_override: cwd,
-        timeout_ms_override: timeout_ms,
-        remote_override: remote,
-        sandbox,
-        network,
-        resource_limits,
-        xdg: Some(xdg),
-    };
-
-    if script {
-        script_action_with_dependencies(workspace, cache, opts, &options, &argv).await
-    } else if let Some(plan) =
-        autodetected_script_action(cache, opts, workspace, &options, &argv).await?
-    {
-        Ok(plan)
+    let explicit_env = env.into_iter().collect::<BTreeMap<_, _>>();
+    if script || is_annotated_script(workspace, &argv)? {
+        let mut invocation = script_invocation(
+            workspace,
+            explicit_env.clone(),
+            cwd,
+            timeout_ms,
+            remote,
+            sandbox,
+            Some(xdg),
+            &argv,
+        )
+        .await?;
+        invocation.network = network;
+        let options = ScriptGraphOptions {
+            explicit_env,
+            timeout_ms_override: timeout_ms,
+            remote_override: invocation.remote.clone(),
+            sandbox,
+            network,
+            resource_limits,
+            xdg: Some(xdg),
+        };
+        Ok((
+            invocation.workspace.clone(),
+            ExecPlan::Script(Box::new(invocation), options),
+        ))
     } else {
         Ok((
             workspace.to_path_buf(),
-            Action::RunCommand {
+            ExecPlan::Command(Action::RunCommand {
                 argv,
-                env: options.explicit_env.into_iter().collect::<BTreeMap<_, _>>(),
-                cwd: options.cwd_override,
+                env: explicit_env,
+                cwd,
                 input_digest: None,
                 inputs: vec![],
                 outputs: vec![],
@@ -350,11 +383,17 @@ async fn plan_exec_action(
                 resources: ResourceRequest::default(),
                 sandbox,
                 network,
-                timeout_ms: options.timeout_ms_override,
+                timeout_ms,
                 success_exit_codes: vec![0],
-                remote: options.remote_override.map(Box::new),
+                remote: match remote {
+                    Some(binding) => Some(Box::new(
+                        crate::cache_provider::resolve_execution_image(workspace, xdg, binding)
+                            .await?,
+                    )),
+                    None => None,
+                },
                 toolchain_guard: None,
-            },
+            }),
         ))
     }
 }
@@ -366,10 +405,13 @@ async fn run_exec_action(
     resource_limits: ResourceLimits,
     action: &Action,
     streams_live: bool,
+    uncached: bool,
 ) -> Result<struo_core::Outcome> {
     let runner = struo_core::Runner::with_cache(cache.clone(), workspace, opts)
         .with_resource_limits(resource_limits);
-    let outcome = if streams_live {
+    let outcome = if uncached {
+        fresh_outcome(&runner, action, streams_live).await?
+    } else if streams_live {
         runner
             .run_streaming(action)
             .await
@@ -380,11 +422,24 @@ async fn run_exec_action(
     Ok(outcome)
 }
 
+async fn fresh_outcome(
+    runner: &struo_core::Runner,
+    action: &Action,
+    stream: bool,
+) -> Result<struo_core::Outcome> {
+    Ok(struo_core::Outcome {
+        action: action.digest(),
+        result: runner.run_fresh(action, stream).await?,
+        cache: CacheState::Miss,
+    })
+}
+
 async fn write_exec_output(
     cache: &CacheProvider,
     output: Output,
     streams_live: bool,
     outcome: &struo_core::Outcome,
+    cache_state: EvidenceCacheState,
 ) -> Result<()> {
     // tokio::io::stdout/stderr are line-buffered. Flush explicitly so
     // the bytes reach the pipe before the process exits; without this,
@@ -407,7 +462,7 @@ async fn write_exec_output(
         }
     }
 
-    let tag = cache_tag(outcome.cache);
+    let tag = cache_state.as_str();
     let trailer = ExecTrailer {
         action_digest: outcome.action.to_string(),
         cache: tag,
@@ -463,50 +518,17 @@ async fn script_action(
     Ok((invocation.workspace.clone(), action))
 }
 
-async fn script_action_with_dependencies(
-    workspace: &Path,
-    cache: &CacheProvider,
-    opts: RunOpts,
-    options: &ScriptExecutionOptions<'_>,
-    argv: &[String],
-) -> Result<(PathBuf, Action)> {
-    let mut graph_options = ScriptGraphOptions {
-        explicit_env: options.explicit_env.iter().cloned().collect(),
-        timeout_ms_override: options.timeout_ms_override,
-        remote_override: options.remote_override.clone(),
-        sandbox: options.sandbox,
-        network: options.network,
-        resource_limits: options.resource_limits.clone(),
-        xdg: options.xdg,
-    };
-    let mut invocation = script_invocation(
-        workspace,
-        graph_options.explicit_env.clone(),
-        options.cwd_override.clone(),
-        graph_options.timeout_ms_override,
-        graph_options.remote_override.clone(),
-        graph_options.sandbox,
-        graph_options.xdg,
-        argv,
-    )
-    .await?;
-    invocation.network = options.network;
-    if graph_options.remote_override.is_none() {
-        graph_options.remote_override = invocation.remote.clone();
-    }
-    script_action_with_dependency_graph(cache, opts, invocation, graph_options).await
-}
-
 async fn action_from_script_invocation(
     invocation: &ScriptInvocation,
     input_digest: Option<Digest>,
     dependencies: &[DependencyFingerprint],
 ) -> Result<Action> {
-    let mut argv = if uses_provider_environment(invocation.remote.as_ref())? {
-        vec![invocation.runtime.clone()]
-    } else {
-        resolve_runtime(&invocation.workspace, &invocation.runtime).await?
-    };
+    let mut argv =
+        if !invocation.tools.is_empty() || uses_provider_environment(invocation.remote.as_ref())? {
+            vec![invocation.runtime.clone()]
+        } else {
+            resolve_runtime(&invocation.workspace, &invocation.runtime).await?
+        };
     argv.extend(invocation.runtime_args.clone());
     argv.push(host_script_path(
         invocation.script_path.as_str(),
@@ -591,32 +613,21 @@ fn sound_for_action_outcome(outcome: &struo_core::Outcome) -> crate::sound::Even
     }
 }
 
-async fn autodetected_script_action(
-    cache: &CacheProvider,
-    opts: RunOpts,
-    workspace: &Path,
-    options: &ScriptExecutionOptions<'_>,
-    argv: &[String],
-) -> Result<Option<(PathBuf, Action)>> {
+fn is_annotated_script(workspace: &Path, argv: &[String]) -> Result<bool> {
     let Ok((_, _, script_arg, _)) = parse_script_exec_argv(workspace, argv) else {
-        return Ok(None);
+        return Ok(false);
     };
     let Ok(script_abs) = resolve_script_abs(workspace, script_arg) else {
-        return Ok(None);
+        return Ok(false);
     };
     let annotations = match parse_script_annotations(&script_abs, script_arg) {
         Ok(annotations) => annotations,
         Err(error) if struo_frontend::script_has_struo_directives(&script_abs)? => {
             return Err(error.into());
         }
-        Err(_) => return Ok(None),
+        Err(_) => return Ok(false),
     };
-    if !has_struo_annotations(&annotations) {
-        return Ok(None);
-    }
-    script_action_with_dependencies(workspace, cache, opts, options, argv)
-        .await
-        .map(Some)
+    Ok(has_struo_annotations(&annotations))
 }
 
 async fn script_action_with_dependency_graph(
@@ -624,9 +635,11 @@ async fn script_action_with_dependency_graph(
     opts: RunOpts,
     invocation: ScriptInvocation,
     graph_options: ScriptGraphOptions<'_>,
-) -> Result<(PathBuf, Action)> {
+    bus: Option<&RunEventBus>,
+) -> Result<(Action, bool)> {
     let root_id = invocation.script_path.as_str().to_string();
-    let graph = collect_script_graph(invocation, &graph_options).await?;
+    let mut graph = collect_script_graph(invocation, &graph_options).await?;
+    provision_script_tools(cache, &graph_options, &mut graph, bus).await?;
     let root = graph
         .get(&root_id)
         .with_context(|| format!("script graph root `{root_id}` was not collected"))?;
@@ -647,7 +660,93 @@ async fn script_action_with_dependency_graph(
     )?);
     let action =
         action_from_script_invocation(root, input_digest, &dependency_fingerprints).await?;
-    Ok((root.workspace.clone(), action))
+    Ok((action, root.uncached))
+}
+
+async fn provision_script_tools(
+    cache: &CacheProvider,
+    options: &ScriptGraphOptions<'_>,
+    graph: &mut BTreeMap<String, ScriptInvocation>,
+    bus: Option<&RunEventBus>,
+) -> Result<()> {
+    let mut groups: Vec<Vec<&mut ScriptInvocation>> = Vec::new();
+    for (script, invocation) in graph
+        .iter_mut()
+        .filter(|(_, script)| !script.tools.is_empty())
+    {
+        for (name, _) in &invocation.tools {
+            anyhow::ensure!(
+                !invocation.env.contains_key(name),
+                "script `{script}`: tool binding cannot replace `{name}`"
+            );
+        }
+        if let Some(group) = groups
+            .iter_mut()
+            .find(|group| group[0].remote == invocation.remote)
+        {
+            group.push(invocation);
+        } else {
+            groups.push(vec![invocation]);
+        }
+    }
+    if groups.is_empty() {
+        return Ok(());
+    }
+    anyhow::ensure!(
+        !options.network.is_denied(),
+        "script graph tool provisioning cannot enforce --network deny"
+    );
+    // Each build session owns its resource pool, so placements share the budget in turn.
+    for group in groups {
+        let targets = group
+            .iter()
+            .flat_map(|script| script.tools.iter().map(|(_, target)| target.clone()))
+            .collect::<BTreeSet<_>>();
+        let paths = super::graph::build_script_tools(
+            &group[0].workspace,
+            cache,
+            options.sandbox,
+            options.resource_limits.clone(),
+            targets.into_iter().collect(),
+            group[0].remote.clone(),
+            bus,
+        )
+        .await?;
+        for invocation in group {
+            let mut runtimes = BTreeMap::new();
+            if !uses_provider_environment(invocation.remote.as_ref())? {
+                anyhow::ensure!(
+                    invocation.sandbox != SandboxMode::ReadOnlyWorkspace,
+                    "script tools require input staging"
+                );
+                invocation.sandbox = SandboxMode::CopiedInputs;
+            }
+            for path in
+                struo_core::tool_runtime_files(&invocation.runtime, invocation.remote.as_ref())?
+            {
+                let digest = struo_core::file_sha256_hex(Path::new(&path))?;
+                runtimes.insert(path, digest);
+            }
+            invocation.env.insert("PATH".into(), "/nonexistent".into());
+            invocation.env.insert(
+                struo_core::TOOL_SANDBOX_POLICY.into(),
+                serde_json::to_string(&runtimes)?,
+            );
+            for (name, target) in &invocation.tools {
+                let path = paths
+                    .get(target)
+                    .with_context(|| format!("script tool `{target}` did not build"))?;
+                invocation.env.insert(
+                    name.to_owned(),
+                    relative_path(invocation.cwd.as_str(), path.as_str()),
+                );
+                invocation.inputs.push(path.clone());
+            }
+            invocation.inputs.sort_by(|a, b| a.as_str().cmp(b.as_str()));
+            invocation.inputs.dedup();
+        }
+    }
+    Ok(())
 }
 
 async fn collect_script_graph(
@@ -803,10 +902,12 @@ async fn run_dependency_script(
     )?);
     let action =
         action_from_script_invocation(&invocation, input_digest, &dependency_fingerprints).await?;
-    let outcome = runner
-        .run(&action)
-        .await
-        .with_context(|| format!("executing dependency script `{}`", invocation.script_path))?;
+    let outcome = if invocation.uncached {
+        fresh_outcome(&runner, &action, false).await
+    } else {
+        runner.run(&action).await.map_err(Into::into)
+    }
+    .with_context(|| format!("executing dependency script `{}`", invocation.script_path))?;
     if outcome.result.exit_code != 0 {
         let message =
             dependency_failure_message(runner.cache(), &invocation, &outcome.result).await?;
@@ -1057,6 +1158,11 @@ async fn script_invocation_from_annotations(
             annotations.runtime_args.clone(),
         )
     };
+    let bound = !annotations.tools.is_empty();
+    anyhow::ensure!(
+        !bound || matches!(runtime.as_str(), "sh" | "bash" | "/bin/sh" | "/usr/bin/sh" | "/bin/bash" | "/usr/bin/bash"),
+        "script `{script_path}`: tool bindings require a system sh or bash runtime; use a /bin/sh wrapper and invoke the packaged interpreter through its bound path instead of `{runtime}`"
+    );
     let script_dir = parent_workspace_path(&script_path)?;
     let mut inputs = resolve_script_inputs(&workspace, &script_dir, &annotations.inputs)?;
     if !inputs.iter().any(|input| input == &script_path) {
@@ -1078,12 +1184,18 @@ async fn script_invocation_from_annotations(
         remote_override,
         annotations.remote.as_deref(),
     )?;
+    let remote = match (xdg, remote) {
+        (Some(xdg), Some(binding)) => {
+            Some(crate::cache_provider::resolve_execution_image(&workspace, xdg, binding).await?)
+        }
+        (_, binding) => binding,
+    };
     let env = script_env(
         &workspace,
         &runtime,
         &annotations.env_vars,
         explicit_env,
-        uses_provider_environment(remote.as_ref())?,
+        bound || uses_provider_environment(remote.as_ref())?,
     )
     .await?;
     let output_symlink_mode = output_symlink_mode(annotations.output_symlinks.as_deref())?;
@@ -1095,6 +1207,18 @@ async fn script_invocation_from_annotations(
         script_path,
         script_args,
         needs,
+        tools: annotations
+            .tools
+            .iter()
+            .map(|binding| {
+                let (name, target) = binding.split_once('=').expect("validated tool binding");
+                (
+                    name.to_owned(),
+                    target.strip_prefix("./").unwrap_or(target).to_owned(),
+                )
+            })
+            .collect(),
+        uncached: annotations.uncached,
         fingerprints: annotations.fingerprints,
         inputs,
         cwd,
@@ -1408,6 +1532,8 @@ fn has_glob(value: &str) -> bool {
 
 fn has_struo_annotations(annotations: &ScriptAnnotations) -> bool {
     !annotations.needs.is_empty()
+        || !annotations.tools.is_empty()
+        || annotations.uncached
         || !annotations.fingerprints.is_empty()
         || !annotations.inputs.is_empty()
         || !annotations.outputs.is_empty()
@@ -1466,10 +1592,10 @@ async fn script_env(
     runtime: &str,
     env_vars: &[String],
     explicit_env: BTreeMap<String, String>,
-    remote: bool,
+    isolated: bool,
 ) -> Result<BTreeMap<String, String>> {
     let env_keys = env_vars.iter().map(String::as_str).collect::<Vec<_>>();
-    let mut out = if remote {
+    let mut out = if isolated {
         BTreeMap::new()
     } else if runtime.contains('/') {
         tool_env(&env_keys)

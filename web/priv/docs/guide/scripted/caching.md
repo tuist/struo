@@ -57,6 +57,55 @@ script's `node_modules` output without exposing the rest of the host workspace.
 If the dependency runs again but produces the same outputs, the dependent
 script can still reuse its previous result.
 
+## Use a tool from the build graph
+
+Name the target from `struo.toml` in a `tool` line. For instance, if you
+declared `tools/protoc` as a [system dependency](/guide/graph/system-dependencies),
+Struo sets `$PROTOC_ROOT` to its directory for this script:
+
+```sh
+#!/usr/bin/env -S struo exec -- sh
+# struo tool "tools/protoc"
+# struo input "schema.proto"
+# struo output "schema.pb"
+
+"$PROTOC_ROOT/bin/protoc" --descriptor_set_out=schema.pb schema.proto
+```
+
+The target ID is relative to the workspace. Struo builds or restores that
+target first and counts its directory as a script input. The path is relative
+to the script's working directory.
+
+Struo uppercases the last part of the target name, replaces dots and hyphens
+with underscores, and adds `_ROOT`. For example, `tools/my-generator` gives
+you `$MY_GENERATOR_ROOT`. If two targets share a name, choose a different
+variable for one with `# struo tool "OTHER_ROOT=other/my-generator"`.
+You can't replace `PATH` or another declared variable.
+
+Scripts with tool bindings require system `sh` or `bash`. Struo rejects other
+host interpreters before provisioning because an executable alone does not
+include its libraries or standard modules. For Python or Node, use a shell
+wrapper that calls a self-contained interpreter from a bound package. Declare
+the script it reads as an input. Scripts without bindings are unaffected.
+
+Struo copies the declared inputs even with `--sandbox off` or `# struo uncached`.
+Use the bound paths for commands. The script can use shell builtins, but it cannot
+look up other programs on the host's `PATH` or run arbitrary host executables
+by absolute path. Linux requires Bubblewrap and user namespaces. macOS uses
+`sandbox-exec`. If Struo cannot apply the sandbox, the script fails.
+
+`struo exec --remote` uses the same executor for the script and its tool
+targets. It can build a frozen Nix derivation if that executor supports Nix.
+Remote scripts use the same tool restrictions. Managed Struo workers supply
+the sandbox launcher. Other worker images need a matching Struo binary at
+`/usr/local/bin/struo` and must allow the platform sandbox to run inside the
+worker. A missing launcher fails the action rather than running it unrestricted.
+
+Add `# struo uncached` to run the script every time. Its tool targets still
+use their normal caches. `--network deny` is currently incompatible with
+script tool bindings because Struo cannot enforce it on their provisioning
+actions.
+
 ## Choose how symbolic links are stored
 
 Directory outputs use `materialize-external` by default. When an output contains

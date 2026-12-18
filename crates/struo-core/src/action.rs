@@ -552,6 +552,7 @@ pub enum ExtractFormat {
     Zip,
     Tar,
     TarGz,
+    NarXz,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]

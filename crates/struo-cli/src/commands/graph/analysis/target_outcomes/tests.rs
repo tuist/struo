@@ -28,6 +28,7 @@ fn target(package: &str, name: &str) -> struo_frontend::GraphTarget {
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
+        generated_by: None,
     };
     struo_frontend::graph_from_targets(&[target]).remove(0)
 }

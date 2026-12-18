@@ -17,6 +17,7 @@ pub(super) async fn execute(
     arg_files: &[struo_frontend::analysis::DeclaredArgFile],
     capture: struo_core::OutputCapture<'_>,
     leave_outputs: bool,
+    remote_cacheable: bool,
 ) -> Result<ActionResult> {
     let result = if (matches!(
         capture,
@@ -67,6 +68,7 @@ pub(super) async fn execute(
             &post_setup_inputs,
             &inline_files,
             capture,
+            remote_cacheable,
         )
         .await
     } else if leave_outputs {

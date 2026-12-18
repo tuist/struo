@@ -216,7 +216,7 @@ async fn run_probe(
         workspace,
         cache,
         false,
-        true,
+        crate::execute::RunMode::Contract,
         None,
         None,
         crate::remote::CommandFilesystemSetup {

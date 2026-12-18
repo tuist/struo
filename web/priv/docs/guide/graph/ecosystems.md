@@ -205,7 +205,7 @@ instead of changing your project to work around the gap.
 
 ## Next steps
 
-- [Typed Build Graph](/guide/graph/): declare a first target and connect
+- [Build Graph](/guide/graph/): declare a first target and connect
   dependencies.
 - [Testing and scheduling](/guide/graph/testing): run tests across these
   ecosystems with affected selection and batching.

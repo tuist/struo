@@ -319,5 +319,5 @@ known.
   Struo.
 - [Testing and scheduling](/guide/graph/testing): run CMake suites with
   `struo test`.
-- [Typed build graph](/guide/graph/#start-from-a-native-project): see how
+- [Build Graph](/guide/graph/#start-from-a-native-project): see how
   native projects fit into the Struo graph.

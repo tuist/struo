@@ -1483,6 +1483,10 @@ fn render_schema_human(schema: &struo_frontend::TargetKindSchema) -> String {
                 attr.name, attr.ty
             )
             .expect("writing to string cannot fail");
+            if !attr.allowed_values.is_empty() {
+                writeln!(out, "    allowed: {}", attr.allowed_values.join(", "))
+                    .expect("writing to string cannot fail");
+            }
         }
     }
     if !schema.capabilities.is_empty() {

@@ -110,7 +110,7 @@ pub use events::{
 pub use evidence::{
     EvidenceCacheState, EvidenceRecord, EvidenceStatus, EvidenceStore, EvidenceSubject,
 };
-pub use execute::validate_local_zip_paths;
+pub use execute::{file_sha256_hex, unpack_nar_member, validate_local_zip_paths};
 pub use execution_path::{
     command_path, portable_host_value, resolve_execution_argv, resolve_execution_env,
     resolve_execution_value, EXECUTION_ROOT_MARKER,
@@ -134,6 +134,7 @@ pub use local::read_only::capture_read_only_command;
 #[doc(hidden)]
 pub use local::read_only::maybe_run_helper as maybe_run_read_only_helper;
 pub use local::read_only::{private_empty_file, private_path};
+pub use local::tools::{tool_runtime_files, POLICY as TOOL_SANDBOX_POLICY};
 pub use path::{WorkspacePath, WorkspacePathError};
 pub use plan::{BuiltPlan, NodeInfo, Plan, PlanError, PlanNode, PlanOutcome};
 pub use reproducibility::{

@@ -4,8 +4,11 @@ Point Struo at an existing Xcode project or workspace to build, test, and cache
 its targets without migrating it or restating its targets in `struo.toml`.
 
 The `.xcodeproj` stays the source of truth for targets, build settings, and
-file membership. Struo reads it, derives a typed graph, and compiles what it
+file membership. Struo reads it, derives a build graph, and compiles what it
 finds there.
+
+If a Run Script phase needs a tool, [declare a system dependency for that
+phase](/guide/graph/system-dependencies#xcode) in `struo.toml`.
 
 ## Prerequisites
 

@@ -112,6 +112,7 @@ pub(crate) async fn execute_command(
     cache: &CacheProvider,
     stream_to_parent: bool,
     setup: CommandFilesystemSetup<'_>,
+    bypass_cache: bool,
 ) -> Result<ActionResult> {
     if guard.is_some() && executor != Executor::TuistSandbox {
         return Err(executor.unsupported("actions that require a toolchain"));
@@ -129,6 +130,24 @@ pub(crate) async fn execute_command(
     {
         return Err(executor.unsupported("explicit command filesystem setup"));
     }
+    let wrapped;
+    let command = if command.env.contains_key(crate::local::tools::POLICY) {
+        let managed =
+            executor == Executor::Sprites && remote.properties.contains_key("worker_pool");
+        wrapped = crate::worker::tool_sandbox::wrap(
+            &command,
+            managed,
+            crate::local::tools::image_runtime(executor),
+            network,
+        );
+        PreparedCommand {
+            argv: &wrapped.0,
+            env: &wrapped.1,
+            ..command
+        }
+    } else {
+        command
+    };
     tracing::debug!(
         provider = %remote.provider,
         executor = executor.name(),
@@ -283,6 +302,7 @@ pub(crate) async fn execute_command(
                 cache,
                 stream_to_parent,
                 setup,
+                bypass_cache,
             ))
             .await
         }

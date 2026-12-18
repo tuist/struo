@@ -242,6 +242,7 @@ impl TuistCache {
         cache.grpc_channel_cache = Arc::default();
         cache.capabilities_cache = Arc::default();
         cache.known_remote_blobs = Arc::default();
+        cache.mirrored_blobs = Arc::default();
         cache.batch_downloads = Arc::default();
         cache.execution_cache = Arc::default();
         cache
@@ -399,6 +400,7 @@ impl TuistExecution {
         &self,
         action: &reapi::Digest,
         timeout: Option<Duration>,
+        skip_cache_lookup: bool,
     ) -> Result<Executed> {
         let deadline =
             Instant::now() + timeout.unwrap_or(DEFAULT_EXECUTION_TIMEOUT) + EXECUTE_SLACK;
@@ -424,7 +426,7 @@ impl TuistExecution {
                     *reattachments -= 1;
                 }
             };
-            let attempt = self.attempt(&client, action, &mut operation_name);
+            let attempt = self.attempt(&client, action, &mut operation_name, skip_cache_lookup);
             let (outcome, generation) = self
                 .cas
                 .tracking_auth_generation(tokio::time::timeout_at(deadline, attempt))
@@ -525,13 +527,14 @@ impl TuistExecution {
         client: &ExecutionClient<Channel>,
         action: &reapi::Digest,
         operation_name: &mut Option<String>,
+        skip_cache_lookup: bool,
     ) -> Result<std::result::Result<reapi::ExecuteResponse, Status>> {
         let mut client = client.clone();
         let stream = match &*operation_name {
             None => {
                 let request = reapi::ExecuteRequest {
                     instance_name: self.cas.instance_name(),
-                    skip_cache_lookup: false,
+                    skip_cache_lookup,
                     action_digest: Some(action.clone()),
                     execution_policy: None,
                     results_cache_policy: None,

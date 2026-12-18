@@ -2792,6 +2792,12 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
     generated_sources = []
     resource_inputs = []
     structured_resource_inputs = []
+    bind = ctx["attr"].get("bind") or {}
+    bindings = {}
+    for key in ["*", target_name]:
+        for phase_name, env in (bind.get(key) or {}).items():
+            bindings[phase_name] = dict(bindings.get(phase_name) or {}, **env)
+    artifact_tools = []
     workspace_root_path = _xcode_workspace_root()
     project_bundle = _basename(_xcode_project_path(ctx))
     project_name = project_bundle[:-len(".xcodeproj")] if project_bundle.endswith(".xcodeproj") else project_bundle
@@ -2937,7 +2943,9 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
         if workspace_root():
             for key, value in list(env.items()):
                 env[key] = _apple_rebase_build_value(value, workspace_root(), execution_path(""))
-        encoded = _json_encode({
+        phase_tools = bindings.get(phase.get("name") or "Run Script", {})
+        artifact_tools.extend(phase_tools.values())
+        action = {
             "id": phase_id,
             "build_dir": target_build_dir,
             "name": phase.get("name") or "Run Script",
@@ -2950,7 +2958,10 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
             "cwd": project_dir,
             "env": env,
             "cacheable": bool(inputs) and bool(outputs) and len(inputs) == len(script_inputs) and not unresolved_paths and not external_file_list and not [path for path in outputs if path.startswith("/")] and phase.get("alwaysOutOfDate") != "1" and phase.get("basedOnDependencyAnalysis") != "0",
-        })
+        }
+        if phase_tools:
+            action["artifact_tools"] = phase_tools
+        encoded = _json_encode(action)
         if source_outputs or link_outputs or [path for path in outputs if path.endswith(".xcassets")]:
             actions.extend(prepackage_actions + postbuild_actions)
             prepackage_actions = []
@@ -2968,6 +2979,7 @@ def _xcode_shell_script_phases(ctx, objects, target, subs, project_dir, target_n
         "sources": _unique(generated_sources),
         "resource_inputs": _unique(resource_inputs),
         "structured_resource_inputs": _unique(structured_resource_inputs),
+        "artifact_tools": sorted(_unique(artifact_tools)),
     }
 
 # ---------------------------------------------------------------------------
@@ -7126,6 +7138,26 @@ def _xcode_workspace_resolver(ctx):
             ],
         })
 
+    def shell_phases(objects, target):
+        phases = [objects.get(id) or {} for id in target.get("buildPhases") or []]
+        return [phase.get("name") or "Run Script" for phase in phases if phase.get("isa") == "PBXShellScriptBuildPhase" and phase.get("shellScript") and phase.get("runOnlyForDeploymentPostprocessing") != "1"]
+
+    all_targets = [(project["objects"], target) for project in projects for target in project["native_targets"]]
+    for name, bindings in (ctx["attr"].get("bind") or {}).items():
+        if name == "*":
+            available = _unique([phase for objects, target in all_targets for phase in shell_phases(objects, target)])
+            for phase in bindings:
+                if phase not in available:
+                    _diagnostic_fail("xcode.bind", "bind", "No target has a runnable shell phase named `" + phase + "`.", "Bind a shell phase from this project, such as: " + ", ".join(_nearest_names(phase, available)))
+            continue
+        matches = [(objects, target) for objects, target in all_targets if target.get("name") == name]
+        if len(matches) != 1:
+            _diagnostic_fail("xcode.bind", "bind", ("Expected a unique Xcode target named `" + name + "`." if matches else "No Xcode target is named `" + name + "`."), "Use a native target name from this project or workspace, such as: " + ", ".join(_nearest_names(name, [target.get("name") or "" for _, target in all_targets])))
+        objects, target = matches[0]
+        names = shell_phases(objects, target)
+        for phase in bindings:
+            if len([candidate for candidate in names if candidate == phase]) != 1:
+                _diagnostic_fail("xcode.bind", "bind", "Expected a unique runnable shell phase named `" + phase + "` in target `" + name + "`.", "Use a shell phase in the target: " + ", ".join(names))
     native = _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration)
     return _xcode_package_workspace_seed(ctx, entry_path, projects, native)
 
@@ -8175,6 +8207,8 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
         "srcs": [_xcode_target_input_path(ctx, path) for path in files["sources"]],
         "attrs": attrs,
     }
+    if shell_scripts["artifact_tools"]:
+        spec["dependencies"] = {"artifact_tools": shell_scripts["artifact_tools"]}
     if product_type == "com.apple.product-type.bundle.unit-test" and platform == "ios" and attrs.get("sdk_variant") == "simulator" and not attrs.get("_xcode_test_host"):
         spec["_test_framework_embed_refs"] = _xcode_embedded_product_refs(objects, target, subs, platform, {"10": "", "16": subs["FRAMEWORKS_FOLDER_PATH"]})
     if kind == "framework":
@@ -8215,6 +8249,7 @@ xcode_workspace = target_kind(
         attr("project", "string", docs = "Package-relative path to the `.xcodeproj` or `.xcworkspace` directory, such as `App.xcodeproj`. Inferred when omitted from the single top-level `*.xcworkspace`, or else the single top-level `*.xcodeproj`.", configurable = False),
         attr("configuration", "string", docs = "Xcode build configuration whose settings drive target lowering. Defaults to `Debug`, with test bundles and the targets they reach built with their schemes' Test action configuration; when set, it applies to tests too.", configurable = False),
         attr("build_settings", "map<string,string>", default = "{}", docs = "Native command-line build-setting overrides applied after project, target, and xcconfig settings.", configurable = False),
+        attr("bind", "map<string, map<string, map<string, string>>>", default = "{}", docs = "Binding point: shell script phases. Native target name, or `*` for every target with the phase, to shell phase name to environment variable to workspace-relative target ID, usually a system_dependency. Only the selected phases receive the target's artifact root as a build-host input. A target-specific entry adds to or overrides the `*` entry for the same phase.", configurable = False),
         attr("coverage_per_test", "bool", default = "false", docs = "Instrument reachable native products and measure each complete test bundle as an atomic LLVM coverage unit.", configurable = False),
         attr("sdk_variant", "string", default = "simulator", docs = "`simulator` or `device` SDK selection applied to lowered Apple targets on non-macOS platforms.", configurable = False),
         attr("xcode_developer_dir", "string", docs = "Optional `DEVELOPER_DIR` override folded into lowered Apple target cache keys.", configurable = False),

@@ -2,7 +2,7 @@
 
 [`struo mcp`](/reference/cli/mcp) runs a
 [Model Context Protocol](https://modelcontextprotocol.io/) server over standard
-input and output. A coding agent can inspect the typed build graph, query
+input and output. A coding agent can inspect the build graph, query
 project memory, and optionally run graph capabilities through the same
 [JavaScript Object Notation (JSON)](https://www.json.org/json-en.html) shapes
 emitted by [`struo query`](/reference/cli/query) and the command-line execution
@@ -150,6 +150,11 @@ When editing and execution are enabled, `struo_materialize_example` can create a
 complete starter without returning every file through the model context. It is
 idempotent for identical files and rejects the complete operation before
 writing when any destination conflicts.
+
+For system dependencies, call `struo_query_schema` for `system_dependency`
+and select one of the allowed `package` values. The `system-dependency-minimal`
+example creates a single `struo.toml` with a versioned library. Consumers
+refer to the target by its local name.
 
 Some hosts probe optional resource, resource-template, or prompt catalogs even
 when a server does not advertise them. Struo returns valid empty catalogs for

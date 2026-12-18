@@ -945,6 +945,7 @@ impl TargetToml {
             typed_attrs,
             // A target written in a manifest has no native project behind it.
             resolver_input_exclude: Vec::new(),
+            generated_by: None,
         })
     }
 }

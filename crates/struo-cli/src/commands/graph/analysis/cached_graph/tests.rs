@@ -39,6 +39,8 @@ fn round_trip_preserves_graph_order_and_fields_without_repeating_shared_payloads
     third.label.id = "pkg/third".into();
     Arc::make_mut(&mut third.definition_deps).rotate_left(1);
     third.deferred = None;
+    third.generated_by = Some("pkg/seed".into());
+    assert!(!serde_json::to_string(&third).unwrap().contains("pkg/seed"));
     let graph = vec![second, third, first];
     let bytes = serde_json::to_vec(&CachedGraph::encode(&graph)).unwrap();
     assert!(bytes.len() < serde_json::to_vec(&graph).unwrap().len() * 3 / 4);
@@ -47,6 +49,13 @@ fn round_trip_preserves_graph_order_and_fields_without_repeating_shared_payloads
         .decode()
         .unwrap();
     assert_eq!(restored, graph);
+    assert_eq!(restored[1].generated_by.as_deref(), Some("pkg/seed"));
+    let mut unrecorded = graph.clone();
+    unrecorded[1].generated_by = None;
+    assert_eq!(
+        serde_json::to_vec(&CachedGraph::encode_definitions(&graph)).unwrap(),
+        serde_json::to_vec(&CachedGraph::encode(&unrecorded)).unwrap()
+    );
     assert!(Arc::ptr_eq(
         restored[0].deferred.as_ref().unwrap(),
         restored[2].deferred.as_ref().unwrap()

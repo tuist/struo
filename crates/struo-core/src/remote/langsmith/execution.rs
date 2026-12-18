@@ -122,7 +122,7 @@ async fn run_in_sandbox(
         )
         .await?
         .ensure_success()?;
-    let result = phase::run(
+    let result = Box::pin(phase::run(
         "langsmith",
         "execute",
         run(
@@ -133,7 +133,7 @@ async fn run_in_sandbox(
             cache,
             stream_to_parent,
         ),
-    )
+    ))
     .await?;
     if command.accepts_exit_code(result.exit_code) && !command.outputs.is_empty() {
         let mut argv = vec![

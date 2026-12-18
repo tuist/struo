@@ -197,6 +197,47 @@ impl AnalysisEngine {
         )
     }
 
+    /// Only the built-in prelude may select a mount and executables before graph loading.
+    pub fn bootstrap_environment(
+        root: &Path,
+        targets: &str,
+        requested: Option<Vec<String>>,
+        owners: Vec<String>,
+        complete: bool,
+    ) -> Result<JsonValue> {
+        let engine = Self::new()?;
+        let callback = engine.compiled()?.module.get("bootstrap_environment")?;
+        let store = AnalysisStore::new(root.to_owned(), String::new(), String::new());
+        with_active_store(store, || {
+            Module::with_temp_heap(|module| {
+                let function = module.heap().access_owned_frozen_value(&callback);
+                let mut eval = Evaluator::new(&module);
+                let plan = eval
+                    .eval_function(
+                        function,
+                        &[
+                            module.heap().alloc(targets),
+                            requested.map_or_else(Value::new_none, |ids| {
+                                module.heap().alloc(AllocList(ids))
+                            }),
+                            module.heap().alloc(AllocList(owners)),
+                            Value::new_bool(complete),
+                        ],
+                        &[],
+                    )
+                    .map_err(|error| {
+                        let message = error.to_string();
+                        match declared_diagnostic(None, &message) {
+                            Some(diagnostic) => anyhow!(AnalysisFailure { diagnostic }),
+                            None => anyhow!("resolving workspace toolchain: {message}"),
+                        }
+                    })?;
+                plan.to_json_value()
+            })
+        })
+        .1
+    }
+
     /// Engine over a workspace's prelude and configuration, with default
     /// options.
     pub fn for_workspace(root: &Path) -> Result<Self> {
@@ -1432,7 +1473,7 @@ fn tool_failure_diagnostic(
 /// A target kind reports its own structured diagnostic by failing with
 /// `struo.diagnostic.v1 ` followed by a JSON object holding `code`, `message`,
 /// and optionally `attribute` and `repairs`. The engine attaches the target.
-fn declared_diagnostic(target: &GraphTarget, message: &str) -> Option<Diagnostic> {
+fn declared_diagnostic(target: Option<&str>, message: &str) -> Option<Diagnostic> {
     const MARKER: &str = "struo.diagnostic.v1 ";
     message.match_indices(MARKER).find_map(|(index, _)| {
         let rest = &message[index + MARKER.len()..];
@@ -1445,7 +1486,10 @@ fn declared_diagnostic(target: &GraphTarget, message: &str) -> Option<Diagnostic
             .get("message")
             .and_then(|v| v.as_str())
             .unwrap_or(code);
-        let mut diagnostic = Diagnostic::new(code, text).with_target(&target.label.id);
+        let mut diagnostic = Diagnostic::new(code, text);
+        if let Some(target) = value.get("target").and_then(|v| v.as_str()).or(target) {
+            diagnostic = diagnostic.with_target(target);
+        }
         if let Some(attribute) = value.get("attribute").and_then(|v| v.as_str()) {
             diagnostic = diagnostic.with_attribute(attribute);
         }
@@ -1463,7 +1507,7 @@ fn declared_diagnostic(target: &GraphTarget, message: &str) -> Option<Diagnostic
 }
 
 fn analysis_failure(target: &GraphTarget, stage: &str, message: &str) -> anyhow::Error {
-    if let Some(diagnostic) = declared_diagnostic(target, message) {
+    if let Some(diagnostic) = declared_diagnostic(Some(&target.label.id), message) {
         return anyhow!(AnalysisFailure { diagnostic });
     }
     if let Some(failure) = causing_tool_failure(message) {

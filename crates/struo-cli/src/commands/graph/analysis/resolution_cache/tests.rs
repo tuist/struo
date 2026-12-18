@@ -37,6 +37,7 @@ fn resolution_key_distinguishes_active_and_deferred_seeds() {
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
+        generated_by: None,
     };
     let seeds = [target];
     let key = |active: &[struo_frontend::Target], deferred: &[struo_frontend::Target]| {
@@ -80,6 +81,7 @@ fn a_stored_graph_round_trips_and_is_invalidated_by_manifest_changes() {
             struo_frontend::AttrValue::String("λ\n\"".repeat(3_000)),
         )]),
         resolver_input_exclude: Vec::new(),
+        generated_by: None,
     }]);
     let record = record("", &["project.lock"], &["project.lock"]);
     cache.store("graph-key", Some(&position), &graph, &record);

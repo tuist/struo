@@ -92,5 +92,5 @@ whose inputs are unchanged are still restored from the cache.
   local work runs at once.
 - [Caching scripted workflows](/guide/scripted/caching): declare what
   invalidates a script's cached result.
-- [Typed Graph guide](/guide/graph/): build targets that benefit from this
+- [Build Graph guide](/guide/graph/): build targets that benefit from this
   reuse.

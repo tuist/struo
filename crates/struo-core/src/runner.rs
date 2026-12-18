@@ -110,6 +110,7 @@ impl Runner {
         post_setup_inputs: &[crate::WorkspacePath],
         inline_files: &[(crate::WorkspacePath, Vec<u8>)],
         capture: crate::OutputCapture<'_>,
+        remote_cacheable: bool,
     ) -> Result<ActionResult> {
         let executor = Executor::resolve(action)?;
         if !matches!(action, Action::RunCommand { .. }) {
@@ -153,7 +154,11 @@ impl Runner {
             workspace_root,
             cache,
             stream_to_parent,
-            false,
+            if remote_cacheable {
+                execute::RunMode::Normal
+            } else {
+                execute::RunMode::Fresh
+            },
             observer,
             Some(lease),
             crate::remote::CommandFilesystemSetup {
@@ -266,7 +271,7 @@ impl Runner {
             &self.workspace_root,
             &self.cache,
             stream_to_parent,
-            false,
+            execute::RunMode::Fresh,
             None,
             Some(permit.clone()),
         ))
@@ -336,7 +341,7 @@ impl Runner {
             &self.workspace_root,
             &self.cache,
             stream_to_parent,
-            false,
+            execute::RunMode::Normal,
             None,
             Some(permit.clone()),
         ))
@@ -434,7 +439,7 @@ pub async fn run_uncached_admitted(
         workspace_root,
         cache,
         stream_to_parent,
-        false,
+        execute::RunMode::Normal,
         observer,
         Some(lease),
     )
@@ -465,7 +470,7 @@ pub async fn run_uncached_admitted_leaving_outputs(
         workspace_root,
         cache,
         false,
-        false,
+        execute::RunMode::Fresh,
         observer,
         lease,
         crate::remote::CommandFilesystemSetup::default(),

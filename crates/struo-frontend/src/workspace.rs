@@ -70,32 +70,7 @@ pub fn load_workspace_with_native_seeds(
 ) -> Result<(Vec<Target>, BTreeSet<String>)> {
     let mut scan = load_workspace_scan_recorded(root, loading)?;
     scan.configuration = configuration.clone();
-    let entries = manifest_entries(root, &scan)?;
-    loading.record_manifests(root, &scan, &entries)?;
-
-    let mut all = Vec::new();
-    for (pkg, path) in entries {
-        loading.record_configuration_ancestors(root, &pkg)?;
-        let src =
-            crate::starlark_manifest::read_manifest(root, &pkg, loading)?.ok_or_else(|| {
-                Error::Read {
-                    path: path.display().to_string(),
-                    source: std::io::Error::new(
-                        std::io::ErrorKind::NotFound,
-                        "manifest vanished during loading",
-                    ),
-                }
-            })?;
-        let filename = path.file_name().unwrap().to_string_lossy();
-        let display = if pkg.is_empty() {
-            filename.to_string()
-        } else {
-            format!("{pkg}/{filename}")
-        };
-        let targets =
-            load_toml_with_configuration(&display, &src, root, &pkg, &scan.configuration)?;
-        all.extend(targets);
-    }
+    let mut all = declared_targets(root, &scan, loading)?;
     let target_kind_schemas =
         crate::graph::target_kind_schemas_for_workspace_recorded(root, loading)?;
     let resolver_kinds = target_kind_schemas
@@ -166,6 +141,51 @@ pub fn load_workspace_with_native_seeds(
     )?;
     loading.validate_current()?;
     Ok((all, native_seeds))
+}
+
+/// Targets written in workspace manifests, before native discovery or any
+/// resolver runs.
+pub fn load_declared_targets(root: &Path) -> Result<Vec<Target>> {
+    let mut loading = crate::LoadingInputs::default();
+    let scan = load_workspace_scan_recorded(root, &mut loading)?;
+    declared_targets(root, &scan, &mut loading)
+}
+
+fn declared_targets(
+    root: &Path,
+    scan: &WorkspaceScan,
+    loading: &mut crate::LoadingInputs,
+) -> Result<Vec<Target>> {
+    let entries = manifest_entries(root, scan)?;
+    loading.record_manifests(root, scan, &entries)?;
+    let mut all = Vec::new();
+    for (pkg, path) in entries {
+        loading.record_configuration_ancestors(root, &pkg)?;
+        let src =
+            crate::starlark_manifest::read_manifest(root, &pkg, loading)?.ok_or_else(|| {
+                Error::Read {
+                    path: path.display().to_string(),
+                    source: std::io::Error::new(
+                        std::io::ErrorKind::NotFound,
+                        "manifest vanished during loading",
+                    ),
+                }
+            })?;
+        let filename = path.file_name().unwrap().to_string_lossy();
+        let display = if pkg.is_empty() {
+            filename.to_string()
+        } else {
+            format!("{pkg}/{filename}")
+        };
+        all.extend(load_toml_with_configuration(
+            &display,
+            &src,
+            root,
+            &pkg,
+            &scan.configuration,
+        )?);
+    }
+    Ok(all)
 }
 
 fn select_native_package_seeds(

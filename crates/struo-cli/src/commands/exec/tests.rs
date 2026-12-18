@@ -97,32 +97,37 @@ async fn autodetects_annotated_scripts_without_script_flag() {
     .unwrap();
     fs::write(tmp.path().join("input.txt"), "hello\n").unwrap();
 
-    let plan = autodetected_script_action(
-        &cache,
-        RunOpts::default(),
+    let xdg = xdg_under(tmp.path());
+    let (_, plan) = plan_exec_action(
         tmp.path(),
-        &ScriptExecutionOptions {
-            explicit_env: Vec::new(),
-            cwd_override: None,
-            timeout_ms_override: None,
-            remote_override: None,
+        &xdg,
+        ExecArgs {
+            script: false,
+            env: Vec::new(),
+            cwd: None,
+            timeout_ms: None,
+            remote: None,
+            cache_failures: false,
+            verify_reproducible: false,
             sandbox: SandboxMode::default(),
             network: NetworkPolicy::default(),
             resource_limits: ResourceLimits::default(),
-            xdg: None,
+            argv: vec!["/bin/bash".to_string(), "scripts/build.sh".to_string()],
         },
-        &["/bin/bash".to_string(), "scripts/build.sh".to_string()],
     )
     .await
-    .unwrap()
-    .expect("annotated script should be autodetected");
+    .unwrap();
+    let (action, _) = plan
+        .prepare(&cache, RunOpts::default(), None)
+        .await
+        .unwrap();
 
     let Action::RunCommand {
         argv,
         cwd,
         input_digest,
         ..
-    } = plan.1
+    } = action
     else {
         panic!("script autodetection should produce a command action");
     };
@@ -401,6 +406,8 @@ async fn fingerprint_commands_respect_script_timeout() {
         script_path: WorkspacePath::try_from("build.sh").unwrap(),
         script_args: Vec::new(),
         needs: Vec::new(),
+        tools: Vec::new(),
+        uncached: false,
         fingerprints: vec!["sleep 5".to_string()],
         inputs: Vec::new(),
         cwd: WorkspacePath::root(),
@@ -418,61 +425,30 @@ async fn fingerprint_commands_respect_script_timeout() {
     assert!(err.to_string().contains("timed out after 10ms"));
 }
 
-#[tokio::test]
-async fn does_not_autodetect_unannotated_scripts() {
+#[test]
+fn does_not_autodetect_unannotated_scripts() {
     let tmp = TempDir::new().unwrap();
-    let cache = CacheProvider::Local(struo_cas::Cas::open(tmp.path().join(".cache")));
     let script = tmp.path().join("scripts").join("build.sh");
     fs::create_dir_all(script.parent().unwrap()).unwrap();
     fs::write(&script, "#!/bin/bash\ncat ../input.txt\n").unwrap();
 
-    let detected = autodetected_script_action(
-        &cache,
-        RunOpts::default(),
+    let detected = is_annotated_script(
         tmp.path(),
-        &ScriptExecutionOptions {
-            explicit_env: Vec::new(),
-            cwd_override: None,
-            timeout_ms_override: None,
-            remote_override: None,
-            sandbox: SandboxMode::default(),
-            network: NetworkPolicy::default(),
-            resource_limits: ResourceLimits::default(),
-            xdg: None,
-        },
         &["/bin/bash".to_string(), "scripts/build.sh".to_string()],
     )
-    .await
     .unwrap();
 
-    assert!(detected.is_none());
+    assert!(!detected);
 }
 
-#[tokio::test]
-async fn autodetection_rejects_malformed_struo_directives() {
+#[test]
+fn autodetection_rejects_malformed_struo_directives() {
     let tmp = TempDir::new().unwrap();
-    let cache = CacheProvider::Local(struo_cas::Cas::open(tmp.path().join(".cache")));
     let script = tmp.path().join("build.sh");
     fs::write(&script, "#!/bin/sh\n# struo ouput \"result.txt\"\ntrue\n").unwrap();
 
-    let error = autodetected_script_action(
-        &cache,
-        RunOpts::default(),
-        tmp.path(),
-        &ScriptExecutionOptions {
-            explicit_env: Vec::new(),
-            cwd_override: None,
-            timeout_ms_override: None,
-            remote_override: None,
-            sandbox: SandboxMode::default(),
-            network: NetworkPolicy::default(),
-            resource_limits: ResourceLimits::default(),
-            xdg: None,
-        },
-        &["/bin/sh".to_string(), "build.sh".to_string()],
-    )
-    .await
-    .unwrap_err();
+    let error = is_annotated_script(tmp.path(), &["/bin/sh".to_string(), "build.sh".to_string()])
+        .unwrap_err();
 
     assert!(error.to_string().contains("unknown struo directive"));
 }

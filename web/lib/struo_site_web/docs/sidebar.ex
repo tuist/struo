@@ -166,11 +166,12 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         ]
       },
       %Group{
-        label: "Typed Graph",
-        slug: "/docs/guide/graph",
+        label: "Build Graph",
         items: [
+          %Item{label: "Overview", slug: "/docs/guide/graph"},
           %Item{label: "Ecosystems", slug: "/docs/guide/graph/ecosystems"},
           %Item{label: "Starlark Build Files", slug: "/docs/guide/graph/starlark"},
+          %Item{label: "System Dependencies", slug: "/docs/guide/graph/system-dependencies"},
           %Item{label: "Bazel Parity", slug: "/docs/guide/graph/bazel-parity"},
           %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"},
           %Item{label: "Testing and Scheduling", slug: "/docs/guide/graph/testing"},
@@ -439,6 +440,10 @@ defmodule StruoSiteWeb.Docs.Sidebar do
                 cargo_source_set)
           ),
           target_group("Shell", ~w(shellspec_test)),
+          target_group(
+            "System dependencies",
+            ~w(system_dependency nix_closure nix_store_derivation)
+          ),
           target_group("Turborepo", ~w(turbo_workspace turbo_task turbo_test)),
           target_group("Xcode", ~w(xcode_workspace xcode_package_catalog)),
           target_group(

@@ -120,6 +120,103 @@ pub(crate) fn resolve_invocation_configuration(
     configuration::resolve(workspace, &parsed)
 }
 
+pub(crate) async fn build_bootstrap_archives(
+    workspace: &Path,
+    cache: &CacheProvider,
+    limits: ResourceLimits,
+) -> Result<std::collections::BTreeMap<String, String>> {
+    let configuration = resolve_invocation_configuration(workspace, &[])?;
+    let changes = analysis::known_changes(None, None);
+    let session = analysis::BuildSession::load_workspace_with_configuration(
+        workspace,
+        cache,
+        SandboxMode::Off,
+        &configuration,
+        &changes,
+    )
+    .await?
+    .with_resource_limits(limits);
+    let outcomes = session
+        .build_bare_roots("bootstrap", &["bootstrap".into()])
+        .await?;
+    let outcome = outcomes
+        .into_iter()
+        .find(|(target, _)| target.label.id == "bootstrap")
+        .and_then(|(_, outcome)| outcome)
+        .context("toolchain did not produce outputs")?;
+    let archives = outcome
+        .provider
+        .get("archives")
+        .context("toolchain did not supply its archive map")?;
+    Ok(serde_json::from_value(archives.clone())?)
+}
+
+pub(super) async fn build_script_tools(
+    workspace: &Path,
+    cache: &CacheProvider,
+    sandbox: SandboxMode,
+    limits: ResourceLimits,
+    targets: Vec<String>,
+    execution: Option<struo_core::RemoteExecution>,
+    bus: Option<&struo_core::RunEventBus>,
+) -> Result<std::collections::BTreeMap<String, struo_core::WorkspacePath>> {
+    let mut configuration = resolve_invocation_configuration(workspace, &[])?;
+    if let Some(execution) = execution {
+        configuration = configuration.with_execution(execution)?;
+    }
+    let changes = analysis::known_changes(None, None);
+    let session = analysis::BuildSession::load_workspace_with_configuration_for_targets(
+        workspace,
+        cache,
+        sandbox,
+        &configuration,
+        &changes,
+        &targets,
+    )
+    .await?
+    .with_resource_limits(limits);
+    let session = match bus {
+        Some(bus) => session.with_event_bus(bus.clone()),
+        None => session,
+    };
+    let packages = targets
+        .iter()
+        .map(|id| session.target(id))
+        .collect::<Result<Vec<_>>>()?;
+    for package in &packages {
+        artifacts::ensure_artifact_root(package)?;
+        ensure_capability(package, "build")?;
+    }
+    let outcomes = session.build_bare_roots(&targets[0], &targets).await?;
+    let requested = targets
+        .into_iter()
+        .collect::<std::collections::BTreeSet<_>>();
+    outcomes
+        .into_iter()
+        .filter(|(target, _)| requested.contains(&target.label.id))
+        .map(|(target, outcome)| {
+            let id = &target.label.id;
+            let outcome =
+                outcome.with_context(|| format!("script tool `{id}` must produce an artifact"))?;
+            let path = outcome
+                .provider
+                .get("artifact_root")
+                .and_then(serde_json::Value::as_str)
+                .with_context(|| format!("script tool `{id}` does not expose artifact_root"))?;
+            anyhow::ensure!(
+                outcome.outputs.iter().any(|output| output == path),
+                "script tool `{id}` artifact_root must be a declared output"
+            );
+            let path = struo_core::WorkspacePath::try_from(path)?;
+            anyhow::ensure!(
+                path.resolve(workspace).is_dir(),
+                "script tool `{id}` did not materialize its artifact directory"
+            );
+            Ok((id.clone(), path))
+        })
+        .collect()
+}
+
 /// The earlier of two watcher positions, or `None` when they cannot be
 /// compared because they came from different watcher instances.
 fn earliest_position<'a>(
@@ -1325,6 +1422,7 @@ mod tests {
         GraphTarget {
             deferred: None,
             definition_deps: std::sync::Arc::default(),
+            generated_by: None,
             label: TargetLabel {
                 package: "apps/ios".to_string(),
                 name: "App".to_string(),

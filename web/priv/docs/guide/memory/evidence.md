@@ -116,7 +116,7 @@ you can see which variable changed without exposing its value.
 ## Next steps
 
 - [Memory reference](/reference/memory/): the record and storage contract.
-- [Typed Graph guide](/guide/graph/): give scripted work stable target subjects
+- [Build Graph guide](/guide/graph/): give scripted work stable target subjects
   and named capabilities such as build, run, or test.
 - [Coding harnesses](/guide/harness#use-project-memory-safely): how agents
   should use evidence.

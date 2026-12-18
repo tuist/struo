@@ -29,16 +29,19 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
     end
   end
 
-  test "a group's introduction is the group's own page, not an item" do
+  test "the build graph overview appears once and keeps the existing guide URL" do
     groups = Sidebar.guide_tree() ++ Sidebar.reference_tree()
-    typed_graph = Enum.find(groups, &(&1.label == "Typed Graph"))
+    graph = Enum.find(groups, &(&1.label == "Build Graph"))
 
-    assert typed_graph.slug == "/docs/guide/graph"
-    refute Enum.any?(typed_graph.items, &(&1.slug == "/docs/guide/graph"))
+    assert [%Item{label: "Overview", slug: "/docs/guide/graph"} | _] = graph.items
+    assert Enum.count(Sidebar.pages(graph), &(&1.slug == "/docs/guide/graph")) == 1
     assert Sidebar.adjacent_pages("/docs/guide/graph").next.slug == "/docs/guide/graph/ecosystems"
-    assert Sidebar.adjacent_pages("/docs/guide/graph/ecosystems").previous.label == "Typed Graph"
+    assert Sidebar.adjacent_pages("/docs/guide/graph/ecosystems").previous.label == "Overview"
 
-    refute Enum.any?(groups, fn group -> Enum.any?(group.items, &(&1.label == "Overview")) end)
+    for group <- groups, group.slug do
+      refute Enum.any?(group.items, &(&1.slug == group.slug or &1.label == "Overview"))
+    end
+
     assert Enum.find(groups, &(&1.label == "Toolchains")).slug == nil
   end
 
@@ -85,14 +88,14 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
 
   test "natively supported toolchains live in their own group with logos" do
     toolchains = Enum.find(Sidebar.guide_tree(), &(&1.label == "Toolchains"))
-    typed_graph = Enum.find(Sidebar.guide_tree(), &(&1.label == "Typed Graph"))
+    graph = Enum.find(Sidebar.guide_tree(), &(&1.label == "Build Graph"))
 
     labels = Enum.map(toolchains.items, & &1.label)
 
     assert labels == Enum.sort(labels)
     assert Enum.all?(toolchains.items, &is_binary(&1.icon))
     assert Enum.find(toolchains.items, &(&1.label == "Bazel")).icon == "bazel"
-    refute Enum.any?(typed_graph.items, &(&1.label in labels))
+    refute Enum.any?(graph.items, &(&1.label in labels))
   end
 
   test "exposes linting guides, commands, modules, and target kinds" do

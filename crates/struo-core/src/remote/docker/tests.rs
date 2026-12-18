@@ -167,6 +167,7 @@ async fn real_docker_public_execution_stages_only_inputs_and_installs_outputs() 
         &[],
         &[],
         crate::OutputCapture::Store,
+        false,
     )
     .await
     .unwrap();

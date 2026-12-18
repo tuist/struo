@@ -111,6 +111,8 @@ pub struct TuistCache {
     stream_stall_timeout: Duration,
     capabilities_cache: Arc<Recovering<RemoteCapabilities>>,
     known_remote_blobs: Arc<Mutex<HashMap<Digest, reapi::Digest>>>,
+    // Execution output exists in REAPI before it has a Struo digest mapping.
+    mirrored_blobs: Arc<Mutex<HashMap<Digest, reapi::Digest>>>,
     publication_flights: Arc<Flights>,
     download_flights: Arc<Flights>,
     batch_downloads: Arc<batch_download::BatchDownloads>,
@@ -179,6 +181,7 @@ impl TuistCache {
             stream_stall_timeout: STREAM_STALL_TIMEOUT,
             capabilities_cache: Arc::default(),
             known_remote_blobs: Arc::new(Mutex::new(HashMap::new())),
+            mirrored_blobs: Arc::default(),
             publication_flights: Arc::new(Flights::default()),
             download_flights: Arc::new(Flights::default()),
             batch_downloads: Arc::default(),
@@ -239,6 +242,7 @@ impl TuistCache {
             stream_stall_timeout: STREAM_STALL_TIMEOUT,
             capabilities_cache: Arc::default(),
             known_remote_blobs: Arc::new(Mutex::new(HashMap::new())),
+            mirrored_blobs: Arc::default(),
             publication_flights: Arc::new(Flights::default()),
             download_flights: Arc::new(Flights::default()),
             batch_downloads: Arc::default(),
@@ -418,14 +422,18 @@ impl TuistCache {
             .map(|(digest, remote)| {
                 let missing = missing.contains(&digest_key(&remote));
                 async move {
+                    let _flight = self.publication_flights.acquire(digest).await;
                     if missing {
-                        // Rare once the remote holds a project's files; the
-                        // single-blob path stages, uploads and maps it.
-                        self.upload_local_blob(Some(&digest), "put blob").await?;
-                    } else {
+                        // A concurrent publisher may have mapped a mirror while the probe
+                        // was in flight. Recheck the bytes under the publication lock.
+                        self.known_remote_blobs.lock().await.remove(&digest);
+                        self.mirrored_blobs.lock().await.remove(&digest);
+                        self.publish_verified_blob(&digest, "put blob").await?;
+                    } else if !self.known_remote_blobs.lock().await.contains_key(&digest) {
                         tracing::debug!(blob_digest = %digest, bytes = remote.size_bytes, "remote blob already present");
                         self.put_blob_mapping(&digest, &remote).await?;
                         self.known_remote_blobs.lock().await.insert(digest, remote);
+                        self.mirrored_blobs.lock().await.remove(&digest);
                     }
                     Ok::<_, Error>(())
                 }
@@ -730,7 +738,27 @@ impl TuistCache {
         if let Some(remote_digest) = self.known_remote_blobs.lock().await.get(digest).cloned() {
             return Ok(Some(remote_digest));
         }
+        let mirrored = self.mirrored_blobs.lock().await.remove(digest);
+        if let Some(remote_digest) = mirrored {
+            if self.reapi_blob_exists(&remote_digest).await? {
+                self.put_blob_mapping(digest, &remote_digest).await?;
+                self.known_remote_blobs
+                    .lock()
+                    .await
+                    .insert(*digest, remote_digest.clone());
+                return Ok(Some(remote_digest));
+            }
+        }
+        self.publish_verified_blob(digest, operation)
+            .await
+            .map(Some)
+    }
 
+    async fn publish_verified_blob(
+        &self,
+        digest: &Digest,
+        operation: &'static str,
+    ) -> Result<reapi::Digest> {
         // The upload reads from a verified copy in temporary space, which
         // counts against the staging budget like a download does.
         let _staging = self
@@ -780,7 +808,7 @@ impl TuistCache {
             .lock()
             .await
             .insert(*digest, remote_digest.clone());
-        Ok(Some(remote_digest))
+        Ok(remote_digest)
     }
 
     async fn put_blob_mapping(&self, digest: &Digest, sha256: &reapi::Digest) -> Result<()> {
@@ -980,7 +1008,7 @@ impl TuistCache {
             validate_sha256_digest(digest, &[], operation)?;
             let local_digest = Digest::of_bytes(&[]);
             self.local.mirror_blob(&local_digest, &[]).await?;
-            self.known_remote_blobs
+            self.mirrored_blobs
                 .lock()
                 .await
                 .insert(local_digest, digest.clone());
@@ -998,7 +1026,7 @@ impl TuistCache {
                 size,
                 started.elapsed(),
             );
-            self.known_remote_blobs
+            self.mirrored_blobs
                 .lock()
                 .await
                 .insert(local_digest, digest.clone());
@@ -1022,7 +1050,7 @@ impl TuistCache {
             bytes.len() as u64,
             started.elapsed(),
         );
-        self.known_remote_blobs
+        self.mirrored_blobs
             .lock()
             .await
             .insert(local_digest, digest.clone());

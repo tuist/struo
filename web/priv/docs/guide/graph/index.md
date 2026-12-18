@@ -1,4 +1,4 @@
-# Typed Build Graph
+# Build Graph
 
 Struo's typed build graph models a workspace as targets you can query, build,
 run, test, and lint with caching. Start from an existing native project or
@@ -7,6 +7,9 @@ declare targets yourself in `struo.toml` or in Starlark `struo.star` files.
 Each target has a kind that defines its attributes, dependencies, outputs, and
 capabilities. Start small, inspect what Struo sees, and add dependencies or
 specialized target kinds only when the project needs them.
+
+If a target needs a tool or library from outside the project, declare a
+[system dependency](/guide/graph/system-dependencies) for that target.
 
 ## Start from a native project
 

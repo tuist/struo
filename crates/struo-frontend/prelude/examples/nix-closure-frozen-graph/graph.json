@@ -1,0 +1,7 @@
+{
+  "version": 1,
+  "derivations": {
+    "/nix/store/00000000000000000000000000000000-glibc-2.40.drv": {"system": "x86_64-linux", "inputs": []},
+    "/nix/store/22222222222222222222222222222222-hello-2.12.1.drv": {"system": "x86_64-linux", "inputs": ["/nix/store/00000000000000000000000000000000-glibc-2.40.drv"]}
+  }
+}

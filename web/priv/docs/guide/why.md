@@ -62,7 +62,7 @@ already have.
 Scripts and typed targets share the same action model. Scripts already encode
 real repository knowledge, so Struo lets them enter that model immediately.
 When that work needs richer dependencies, multiple capabilities,
-structured diagnostics, or agent-driven edits, it can move into typed graph
+structured diagnostics, or agent-driven edits, it can move into build
 targets while keeping the same cache, build, run, and test workflow.
 
 ## What makes reuse trustworthy

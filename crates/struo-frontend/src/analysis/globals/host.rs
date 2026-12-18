@@ -32,7 +32,7 @@ thread_local! {
     static LOCK_SCOPE: std::cell::RefCell<()> = const { std::cell::RefCell::new(()) };
 }
 
-fn observed_file_sha256(path: &str) -> anyhow::Result<String> {
+pub(super) fn observed_file_sha256(path: &str) -> anyhow::Result<String> {
     observe_host_path(Path::new(path))?;
     let digest = with_store(|store| {
         let store = store.ok_or_else(|| anyhow!("host file digest called outside analysis"))?;
@@ -42,6 +42,28 @@ fn observed_file_sha256(path: &str) -> anyhow::Result<String> {
     })?;
     observe(Observation::FileDigest {
         path: path.to_string(),
+        sha256: digest.clone(),
+    });
+    Ok(digest)
+}
+
+/// Digest of a runtime directory an isolated action mounts as it is. The
+/// observation records the path with a trailing slash, which replay reads as
+/// this digest scheme rather than the copied-tree one.
+pub(super) fn observed_runtime_tree_sha256(path: &str) -> anyhow::Result<String> {
+    let source = Path::new(path);
+    anyhow::ensure!(
+        source.is_absolute() && source.is_dir(),
+        "host directory `{path}` must be an absolute directory path"
+    );
+    observe_host_path(source)?;
+    let digest = with_store(|store| {
+        let store = store.ok_or_else(|| anyhow!("host tree digest called outside analysis"))?;
+        super::cached_runtime_tree_digest(&store.workspace_root, source)
+    })
+    .with_context(|| format!("hashing host directory `{path}`"))?;
+    observe(Observation::TreeDigest {
+        path: format!("{path}/"),
         sha256: digest.clone(),
     });
     Ok(digest)

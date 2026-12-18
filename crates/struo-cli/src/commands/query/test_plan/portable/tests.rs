@@ -14,6 +14,7 @@ fn fixture() -> (tempfile::TempDir, Vec<GraphTarget>, PortableTestPlan) {
     let graph = vec![GraphTarget {
         deferred: None,
         definition_deps: std::sync::Arc::default(),
+        generated_by: None,
         label: TargetLabel {
             package: String::new(),
             name: "tests".into(),

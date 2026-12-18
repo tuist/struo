@@ -9,9 +9,11 @@ use struo_cas::{ActionResult, CacheProvider};
 
 mod download;
 use download::extract_local_zip;
+pub use download::unpack_nar_member;
 mod extract;
 mod fetch_response;
 mod fs;
+pub use fs::file_sha256_hex;
 pub(crate) mod git;
 mod origin_gate;
 mod sandbox;
@@ -81,11 +83,22 @@ pub(crate) async fn run_observed(
         workspace_root,
         cache,
         stream_to_parent,
-        validate_contract,
+        if validate_contract {
+            RunMode::Contract
+        } else {
+            RunMode::Fresh
+        },
         observer,
         None,
     )
     .await
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum RunMode {
+    Normal,
+    Fresh,
+    Contract,
 }
 
 pub(crate) async fn run_admitted(
@@ -93,7 +106,7 @@ pub(crate) async fn run_admitted(
     workspace_root: &Path,
     cache: &CacheProvider,
     stream_to_parent: bool,
-    validate_contract: bool,
+    mode: RunMode,
     observer: Option<&dyn ActionOutputObserver>,
     lease: Option<ExecutionPermit>,
 ) -> Result<ActionResult> {
@@ -102,7 +115,7 @@ pub(crate) async fn run_admitted(
         workspace_root,
         cache,
         stream_to_parent,
-        validate_contract,
+        mode,
         observer,
         lease,
         remote::CommandFilesystemSetup::default(),
@@ -136,7 +149,7 @@ pub(crate) async fn run_admitted_with_setup(
     workspace_root: &Path,
     cache: &CacheProvider,
     stream_to_parent: bool,
-    validate_contract: bool,
+    mode: RunMode,
     observer: Option<&dyn ActionOutputObserver>,
     lease: Option<ExecutionPermit>,
     setup: remote::CommandFilesystemSetup<'_>,
@@ -147,7 +160,7 @@ pub(crate) async fn run_admitted_with_setup(
         workspace_root,
         cache,
         stream_to_parent,
-        validate_contract,
+        mode,
         observer,
         lease.clone(),
         setup,
@@ -165,7 +178,7 @@ async fn run_scoped(
     workspace_root: &Path,
     cache: &CacheProvider,
     stream_to_parent: bool,
-    validate_contract: bool,
+    mode: RunMode,
     observer: Option<&dyn ActionOutputObserver>,
     lease: Option<ExecutionPermit>,
     setup: remote::CommandFilesystemSetup<'_>,
@@ -182,7 +195,7 @@ async fn run_scoped(
             workspace_root,
             cache,
             stream_to_parent,
-            validate_contract,
+            mode,
             observer,
             lease.clone(),
             setup,
@@ -191,7 +204,11 @@ async fn run_scoped(
         .await?;
         action.normalize_result(&mut result)?;
         let completed = result.exit_code == 0;
-        if completed && !validate_contract && !outputs_captured && capture == OutputCapture::Store {
+        if completed
+            && mode != RunMode::Contract
+            && !outputs_captured
+            && capture == OutputCapture::Store
+        {
             result.outputs = outputs::capture_admitted(
                 outputs,
                 workspace_root,
@@ -609,12 +626,13 @@ async fn execute_command(
     workspace_root: &Path,
     cache: &CacheProvider,
     stream_to_parent: bool,
-    validate_contract: bool,
+    mode: RunMode,
     observer: Option<&dyn ActionOutputObserver>,
     lease: Option<ExecutionPermit>,
     setup: remote::CommandFilesystemSetup<'_>,
     capture: OutputCapture<'_>,
 ) -> Result<(ActionResult, bool)> {
+    let validate_contract = mode == RunMode::Contract;
     let Action::RunCommand {
         argv,
         env,
@@ -671,6 +689,9 @@ async fn execute_command(
         None => None,
     };
     let invocation = local::Invocation {
+        guard_prefix: guarded
+            .as_ref()
+            .map_or(0, |guard| guard.argv.len() - argv.len()),
         argv: guarded
             .as_ref()
             .map_or(argv.as_slice(), |guarded| guarded.argv.as_slice()),
@@ -795,6 +816,7 @@ async fn execute_command(
                 cache,
                 stream_to_parent,
                 setup,
+                mode == RunMode::Fresh,
             ))
             .await
         }

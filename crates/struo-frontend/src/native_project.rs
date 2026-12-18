@@ -257,6 +257,7 @@ fn seed_target(schema: &NativeProjectSchema, package: &str, markers: &[String]) 
             AttrValue::List(resolver_inputs),
         )]),
         resolver_input_exclude: schema.input_exclude.clone(),
+        generated_by: None,
     }
 }
 

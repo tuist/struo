@@ -1,12 +1,12 @@
 # Introduction to Struo, a Build Cache and Execution Tool
 
 Struo is a build cache and execution tool for scripts, native projects, and
-typed build graphs. Reuse results across laptops, CI, and coding agents.
+build graphs. Reuse results across laptops, CI, and coding agents.
 
 A fast build is often a build you do not have to run. Struo gives work a stable
 identity, so a result produced by you, a teammate, or a coding agent can be
 reused instead of repeated. You can adopt it one action at a time: read native
-project metadata, cache the automation that already works, and add a typed graph
+project metadata, cache the automation that already works, and add a build graph
 where more structure helps.
 
 ## Try Struo with one script
@@ -21,7 +21,7 @@ is needed.
 Struo can recognize supported native workspaces and expose their build, test,
 and run capabilities without changes to their project files. Native project
 descriptions and lockfiles remain authoritative. Read the
-[Typed Graph guide](/guide/graph/#start-from-a-native-project) to discover and
+[Build Graph guide](/guide/graph/#start-from-a-native-project) to discover and
 preview supported projects without adding Struo configuration.
 
 ## Cache existing automation
@@ -33,9 +33,9 @@ packaging, generation, and checks.
 
 ## Add structure when it helps
 
-Use the [Typed Graph guide](/guide/graph/) for named targets, typed
-dependencies, build and run capabilities, and ecosystem integrations. Native
-discovery and cacheable scripts keep working beside typed targets while the
+Use the [Build Graph guide](/guide/graph/) to connect targets to external
+packages and system dependencies. Native discovery and cacheable scripts
+keep working alongside the targets you declare as the
 graph grows. Add a package manifest when you want to keep a choice in the
 repository, and write a project [Starlark](https://starlark-lang.org/) module
 only when the built-in target kinds cannot express what your project needs.
@@ -75,5 +75,5 @@ a coding agent needs the same cache, graph, and execution model.
 - [Getting Started](/guide/getting-started): install Struo and cache your first
   script.
 - [Why Struo](/guide/why): read the reasoning behind the action model.
-- [Typed Graph guide](/guide/graph/): build an existing Cargo, Swift, Xcode, or
+- [Build Graph guide](/guide/graph/): build an existing Cargo, Swift, Xcode, or
   Bazel project.

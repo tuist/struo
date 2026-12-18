@@ -9,6 +9,19 @@ use struo_core::{ResourceLimits, ResourcePool, ResourceRequest, SandboxMode};
 
 use super::{analysis, capability, ResolvedConfiguration};
 
+/// Fail unless `target` provides an artifact root a script tool can use.
+pub(super) fn ensure_artifact_root(target: &struo_frontend::GraphTarget) -> Result<()> {
+    anyhow::ensure!(
+        target
+            .providers
+            .iter()
+            .any(|provider| provider == "artifact"),
+        "script tool `{}` must provide an artifact root",
+        target.label.id
+    );
+    Ok(())
+}
+
 pub async fn export(
     workspace: &Path,
     cache: &CacheProvider,

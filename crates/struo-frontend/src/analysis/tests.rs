@@ -145,6 +145,44 @@ fn execution_tools_bind_prepared_workers_without_changing_local_actions() {
     assert_ne!(first, second);
 }
 
+#[cfg(unix)]
+#[test]
+fn isolated_actions_keep_worker_bindings_for_entry_and_runtime_files() {
+    let tmp = TempDir::new().unwrap();
+    let compiler = tmp.path().join("compiler");
+    let library = tmp.path().join("library");
+    std::fs::write(&compiler, "compiler").unwrap();
+    std::fs::write(&library, "runtime").unwrap();
+    let mut store = store_for(tmp.path(), "");
+    store.execution = Some(struo_core::RemoteExecution {
+        properties: BTreeMap::from([("worker_pool".into(), serde_json::json!({}))]),
+        ..struo_core::RemoteExecution::provider("sprites")
+    });
+    let source = format!(
+        r#"
+value = execution_tool({compiler:?}, resolve = ["compiler", "--root"], suffix = "bin/compiler")
+lib = execution_tool({library:?}, resolve = ["compiler", "--root"], suffix = "lib/library")
+run_action([value], env = {{"STRUO_TOOL_SANDBOX_V3": '{{"' + lib + '":""}}'}})
+"#
+    );
+    let (store, entry) = with_active_store(store, || eval_string(&source).unwrap());
+    let policy = &store.actions[0].env[struo_core::TOOL_SANDBOX_POLICY];
+    let mut relocated = policy.clone();
+    for (marker, tool) in struo_core::execution_tool::ExecutionTool::find(policy).unwrap() {
+        relocated = relocated.replace(&marker, &format!("/worker/{}", tool.suffix));
+    }
+    assert_eq!(store.actions[0].argv[0], entry);
+    let files: BTreeMap<String, String> = serde_json::from_str(&relocated).unwrap();
+    assert_eq!(
+        files["/worker/bin/compiler"],
+        struo_core::file_sha256_hex(&compiler).unwrap()
+    );
+    assert_eq!(
+        files["/worker/lib/library"],
+        struo_core::file_sha256_hex(&library).unwrap()
+    );
+}
+
 #[test]
 fn host_env_reads_active_analysis_environment_only() {
     let name = "STRUO_HOST_ENV_TEST";
@@ -3080,6 +3118,7 @@ fn target(kind: &str) -> GraphTarget {
     GraphTarget {
         deferred: None,
         definition_deps: std::sync::Arc::default(),
+        generated_by: None,
         label: TargetLabel {
             package: "apps/ios".to_string(),
             name: "Sample".to_string(),

@@ -6,6 +6,7 @@ use starlark::starlark_module;
 use starlark::values::none::NoneType;
 use starlark::values::Value;
 
+use super::file_actions::parse_extract_format;
 use crate::analysis::presentation::{record_action, unpack_presentation, unpack_source_files};
 use crate::analysis::store::{analysis_active, DeclaredAction, DeclaredActionOperation};
 
@@ -27,16 +28,7 @@ pub(super) fn extract_globals(builder: &mut GlobalsBuilder) {
         if !analysis_active() {
             return Ok(NoneType);
         }
-        let format = match format {
-            "zip" => struo_core::ExtractFormat::Zip,
-            "tar" => struo_core::ExtractFormat::Tar,
-            "tar.gz" => struo_core::ExtractFormat::TarGz,
-            _ => {
-                return Err(anyhow!(
-                    "extract_archive format must be zip, tar, or tar.gz"
-                ))
-            }
-        };
+        let format = parse_extract_format(format)?;
         let strip_components = u32::try_from(strip_components.unwrap_or(0))
             .map_err(|_| anyhow!("extract_archive strip_components must not be negative"))?;
         record_action(DeclaredAction {

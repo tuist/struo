@@ -289,6 +289,7 @@ async fn writer_owner_subprocess() {
         let argv = vec!["/bin/sh".into(), "-c".into(), script.into()];
         crate::local::execute_command(
             crate::local::Invocation {
+                guard_prefix: 0,
                 argv: &argv,
                 env: &BTreeMap::new(),
                 cwd: None,
@@ -409,6 +410,7 @@ async fn scoped_leases_do_not_block_unrelated_family_commits() {
         let argv = vec!["/bin/sleep".into(), "0.4".into()];
         crate::local::execute_command(
             crate::local::Invocation {
+                guard_prefix: 0,
                 argv: &argv,
                 env: &BTreeMap::new(),
                 cwd: None,

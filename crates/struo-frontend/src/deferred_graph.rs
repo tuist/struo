@@ -195,6 +195,7 @@ mod tests {
             attrs: BTreeMap::new(),
             typed_attrs: BTreeMap::new(),
             resolver_input_exclude: vec![],
+            generated_by: None,
         };
         let request = serde_json::from_value(serde_json::json!({
             "key": "discover",

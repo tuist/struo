@@ -101,52 +101,51 @@ async fn execute_with_client(
             command.timeout_ms,
         ))
         .await?;
-    let result = deadline
-        .within(async {
-            client
-                .control(&["start".into(), container.0.clone()])
-                .await?;
-            setup::stage_inputs(&client, &container.0, archive.path()).await?;
-            drop(archive);
-            drop(input_phase);
-            setup::apply(&client, &container.0, &command, setup).await?;
-            setup::restore_inputs(&client, &container.0, workspace, setup, lease).await?;
-            let args = setup::execution_args(&container.0, &command)?;
-            let result = client.execute(&args, cache, parent, Some(capture)).await?;
-            if command.accepts_exit_code(result.exit_code) && !command.outputs.is_empty() {
-                client.verify_output_tar(&container.0).await?;
-                let output = output_archive_file(workspace)?;
-                let phase = output_permit(lease, client.limits).await?;
-                let mut args = vec![
-                    "exec".into(),
-                    container.0.clone(),
-                    "tar".into(),
-                    "--hard-dereference".into(),
-                    "-cf".into(),
-                    "-".into(),
-                    "-C".into(),
-                    ROOT.into(),
-                ];
-                args.extend(
-                    command
-                        .outputs
-                        .iter()
-                        .map(|path| format!("./{}", path.as_str())),
-                );
-                client.transfer(&args, None, Some(output.path())).await?;
-                install_output_archive_limited(
-                    output.path(),
-                    workspace,
-                    command.outputs,
-                    "docker",
-                    client.limits,
-                    phase,
-                )
-                .await?;
-            }
-            Ok(result)
-        })
-        .await;
+    let result = Box::pin(deadline.within(async {
+        client
+            .control(&["start".into(), container.0.clone()])
+            .await?;
+        setup::stage_inputs(&client, &container.0, archive.path()).await?;
+        drop(archive);
+        drop(input_phase);
+        setup::apply(&client, &container.0, &command, setup).await?;
+        setup::restore_inputs(&client, &container.0, workspace, setup, lease).await?;
+        let args = setup::execution_args(&container.0, &command)?;
+        let result = client.execute(&args, cache, parent, Some(capture)).await?;
+        if command.accepts_exit_code(result.exit_code) && !command.outputs.is_empty() {
+            client.verify_output_tar(&container.0).await?;
+            let output = output_archive_file(workspace)?;
+            let phase = output_permit(lease, client.limits).await?;
+            let mut args = vec![
+                "exec".into(),
+                container.0.clone(),
+                "tar".into(),
+                "--hard-dereference".into(),
+                "-cf".into(),
+                "-".into(),
+                "-C".into(),
+                ROOT.into(),
+            ];
+            args.extend(
+                command
+                    .outputs
+                    .iter()
+                    .map(|path| format!("./{}", path.as_str())),
+            );
+            client.transfer(&args, None, Some(output.path())).await?;
+            install_output_archive_limited(
+                output.path(),
+                workspace,
+                command.outputs,
+                "docker",
+                client.limits,
+                phase,
+            )
+            .await?;
+        }
+        Ok(result)
+    }))
+    .await;
     let deleted = cleanup.run().await;
     match (result, deleted) {
         (Ok(result), Ok(())) => Ok(result),

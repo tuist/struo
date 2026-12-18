@@ -126,24 +126,15 @@ pub(super) async fn extract_archive(
         }
         drop(snapshot);
         let staged_output = scratch.path().join("output");
-        let result = match format {
-            ExtractFormat::Zip => download::extract_zip_archive(
-                &archive,
-                &staged_output,
-                strip_components,
-                limits,
-                expansion,
-            ),
-            format => download::extract_tar_archive(
-                &archive,
-                format,
-                &staged_output,
-                strip_components,
-                limits,
-                expansion,
-            ),
-        };
-        result.map_err(|error| std::io::Error::other(error.to_string()))?;
+        download::extract_archive_contents(
+            &archive,
+            format,
+            &staged_output,
+            strip_components,
+            limits,
+            expansion,
+        )
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
         remove_path_blocking(&destination)?;
         std::fs::rename(staged_output, destination)
     })

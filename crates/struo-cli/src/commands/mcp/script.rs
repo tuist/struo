@@ -149,15 +149,19 @@ mod tests {
     #[test]
     fn validate_returns_structured_script_diagnostics() {
         let tmp = tempfile::TempDir::new().unwrap();
-        std::fs::write(
-            tmp.path().join("bad.sh"),
-            "#!/bin/sh\n# struo ouput \"result.txt\"\ntrue\n",
-        )
-        .unwrap();
-
-        let value = validate(tmp.path(), &json!({ "path": "bad.sh" })).unwrap();
-
-        assert_eq!(value["valid"], false);
-        assert_eq!(value["diagnostics"][0]["code"], "invalid_script_contract");
+        for directive in [
+            "ouput \"result.txt\"",
+            "tool \"PATH=generator\"",
+            "tool \"tools/\"",
+        ] {
+            std::fs::write(
+                tmp.path().join("bad.sh"),
+                format!("#!/bin/sh\n# struo {directive}\ntrue\n"),
+            )
+            .unwrap();
+            let value = validate(tmp.path(), &json!({ "path": "bad.sh" })).unwrap();
+            assert_eq!(value["valid"], false);
+            assert_eq!(value["diagnostics"][0]["code"], "invalid_script_contract");
+        }
     }
 }

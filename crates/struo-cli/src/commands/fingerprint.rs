@@ -271,6 +271,7 @@ mod tests {
         GraphTarget {
             deferred: None,
             definition_deps: std::sync::Arc::default(),
+            generated_by: None,
             label: TargetLabel {
                 package: package.to_string(),
                 name: name.to_string(),

@@ -164,7 +164,7 @@ support graph-owned test or run execution; it is not a drop-in Bazel build.
 targets. No `struo.toml` is created. Pass `--all` to include targets reached
 through resolved dependencies. `struo lint --all` also lints vendored
 third-party code, so pair it with `--fail-on error` to keep the output
-manageable. The [Typed Graph guide](/guide/graph/#start-from-a-native-project)
+manageable. The [Build Graph guide](/guide/graph/#start-from-a-native-project)
 explains the default scope in detail.
 
 Continue with the matching guide for [Rust](/guide/graph/rust),
@@ -259,7 +259,7 @@ guide does not establish a performance win over Bazel or Buck2.
 
 - [Scripted automation](/guide/scripted/): cache existing repository scripts
   with minimal changes.
-- [Typed Graph guide](/guide/graph/): add typed targets, dependencies, and
+- [Build Graph guide](/guide/graph/): add targets, dependencies, and
   capabilities that Struo and coding agents can query.
 - [Infrastructure](/guide/infrastructure/): share cache entries with your team
   or run actions on another machine.

@@ -173,6 +173,7 @@ fn target() -> GraphTarget {
     GraphTarget {
         deferred: None,
         definition_deps: std::sync::Arc::default(),
+        generated_by: None,
         label: struo_frontend::TargetLabel {
             package: "tools".to_string(),
             name: "recovering".to_string(),

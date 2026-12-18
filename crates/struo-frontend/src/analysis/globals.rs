@@ -752,6 +752,23 @@ fn host_tree_digest_cache() -> Arc<struo_host_tree::TreeDigestCache> {
     )
 }
 
+/// Digest of a tree mounted as it is; see
+/// [`struo_host_tree::runtime_tree_sha256_hex`]. Shares the workspace record
+/// with [`cached_host_tree_digest`] under its own key, which the execution
+/// side reads back.
+fn cached_runtime_tree_digest(workspace: &Path, source: &Path) -> Result<String> {
+    let cache = struo_host_tree::TreeDigestCache::open(
+        workspace
+            .join(".struo/host-tree-identities")
+            .join(sha256_hex(source.to_string_lossy().as_bytes())),
+    );
+    let digest = cache.digest("runtime-tree", source, || {
+        struo_host_tree::runtime_tree_sha256_hex(source)
+    })?;
+    cache.save();
+    Ok(digest)
+}
+
 fn cached_host_tree_digest(
     host_cache: &HostCache,
     workspace: &Path,

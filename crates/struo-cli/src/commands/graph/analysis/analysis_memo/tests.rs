@@ -102,6 +102,7 @@ custom = {"_struo_target_kind": True, "kind": "custom", "impl": _impl}
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
+        generated_by: None,
     }])
     .remove(0);
     let open = || {

@@ -285,6 +285,7 @@ mod tests {
             attrs: BTreeMap::new(),
             typed_attrs: BTreeMap::new(),
             resolver_input_exclude: Vec::new(),
+            generated_by: None,
         }
     }
 

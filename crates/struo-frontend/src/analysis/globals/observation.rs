@@ -669,10 +669,17 @@ pub(super) fn observation_holds(
             cfg!(unix) && crate::analysis::store::executable_access(Path::new(path)) == *allowed
         }
         Observation::TreeDigest { path, sha256 } => {
-            let source = Path::new(path);
-            source.is_dir()
-                && cached_host_tree_digest(host_cache, workspace_root, source)
-                    .is_ok_and(|actual| &actual == sha256)
+            if let Some(runtime) = path.strip_suffix('/') {
+                let source = Path::new(runtime);
+                source.is_dir()
+                    && super::cached_runtime_tree_digest(workspace_root, source)
+                        .is_ok_and(|actual| &actual == sha256)
+            } else {
+                let source = Path::new(path);
+                source.is_dir()
+                    && cached_host_tree_digest(host_cache, workspace_root, source)
+                        .is_ok_and(|actual| &actual == sha256)
+            }
         }
         Observation::CanonicalPath { path, resolved } => std::fs::canonicalize(path)
             .is_ok_and(|actual| actual.to_str() == Some(resolved.as_str())),

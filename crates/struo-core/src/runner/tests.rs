@@ -1285,6 +1285,7 @@ async fn assert_cancelled_private_artifact_capture(gated_output: &str) {
                     limits: &BTreeMap::from([(path("artifact"), 32)]),
                     receipts: &receipts,
                 },
+                false,
             )
             .await
         }
@@ -1391,6 +1392,7 @@ async fn input_sandbox_setup_is_private_and_restores_explicit_overlays() {
                 &[path("scratch/args")],
                 &[],
                 capture,
+                false,
             )
             .await
             .unwrap();
@@ -1455,6 +1457,7 @@ async fn command_directory_setup_does_not_capture_unrelated_files() {
         &[],
         &[],
         crate::OutputCapture::Store,
+        false,
     )
     .await;
     std::fs::set_permissions(private, std::fs::Permissions::from_mode(0o600)).unwrap();

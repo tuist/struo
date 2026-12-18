@@ -43,11 +43,30 @@ use sha2::Digest as _;
 /// device nodes) are skipped so the digest depends only on portable content.
 /// Fails if a symlink resolves to a directory outside `root`.
 pub fn host_tree_sha256_hex(root: &Path) -> std::io::Result<String> {
+    tree_sha256_hex(root, b"struo.host_tree.v1\0", true)
+}
+
+/// Hash a directory that is mounted as it is rather than copied, such as a
+/// compiler's runtime directory exposed to an isolated action. Every symlink
+/// contributes only its target text: the mount carries the link itself, so
+/// what it points to outside the tree is not part of what the action sees.
+pub fn runtime_tree_sha256_hex(root: &Path) -> std::io::Result<String> {
+    tree_sha256_hex(root, b"struo.runtime_tree.v1\0", false)
+}
+
+fn tree_sha256_hex(root: &Path, domain: &[u8], follow: bool) -> std::io::Result<String> {
     let root_canonical = root.canonicalize()?;
     let mut hasher = sha2::Sha256::new();
-    hasher.update(b"struo.host_tree.v1\0");
+    hasher.update(domain);
     let mut buffer = vec![0; 64 * 1024];
-    hash_host_tree_directory(root, &root_canonical, root, &mut hasher, &mut buffer)?;
+    hash_host_tree_directory(
+        root,
+        &root_canonical,
+        root,
+        &mut hasher,
+        &mut buffer,
+        follow,
+    )?;
     Ok(hex_lower(&hasher.finalize()))
 }
 
@@ -57,6 +76,7 @@ fn hash_host_tree_directory(
     directory: &Path,
     hasher: &mut sha2::Sha256,
     buffer: &mut [u8],
+    follow: bool,
 ) -> std::io::Result<()> {
     let mut children = std::fs::read_dir(directory)?.collect::<std::io::Result<Vec<_>>>()?;
     children.sort_by_cached_key(std::fs::DirEntry::file_name);
@@ -65,7 +85,9 @@ fn hash_host_tree_directory(
         let mut metadata = std::fs::symlink_metadata(&path)?;
         let relative = portable_path(path.strip_prefix(root).map_err(std::io::Error::other)?)?;
         let mut link_target = None;
-        if metadata.file_type().is_symlink() {
+        if metadata.file_type().is_symlink() && !follow {
+            link_target = Some(std::fs::read_link(&path)?);
+        } else if metadata.file_type().is_symlink() {
             let target = std::fs::read_link(&path)?;
             match escaping_symlink_target(root_canonical, &path, &target) {
                 Ok(Some(resolved)) if resolved.is_file() => {
@@ -108,7 +130,7 @@ fn hash_host_tree_directory(
         }
         hasher.update([0]);
         if metadata.is_dir() {
-            hash_host_tree_directory(root, root_canonical, &path, hasher, buffer)?;
+            hash_host_tree_directory(root, root_canonical, &path, hasher, buffer, follow)?;
         }
     }
     Ok(())

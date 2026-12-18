@@ -105,7 +105,7 @@ pub(super) async fn verify(runner: &Runner, action: &Action) -> Result<Reproduci
             &workspace,
             runner.cache(),
             false,
-            false,
+            execute::RunMode::Fresh,
             None,
             Some(permit),
         )

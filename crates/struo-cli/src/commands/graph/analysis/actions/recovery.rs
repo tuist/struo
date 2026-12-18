@@ -980,6 +980,7 @@ impl Repair<'_> {
                         setup.map_or(&[], |setup| setup.arg_files.as_slice()),
                         struo_core::OutputCapture::Store,
                         false,
+                        true,
                     )
                     .await?;
                     if let (0, Some(discovery)) = (result.exit_code, discovery) {

@@ -90,3 +90,39 @@ fn named_environment_snapshot_supplies_a_source_publication_precondition() {
     });
     assert_eq!(result.unwrap(), "ok");
 }
+
+#[test]
+fn compiler_runtime_keeps_only_program_directories_with_compiler_passes() {
+    let workspace = TempDir::new().unwrap();
+    let root = workspace.path().canonicalize().unwrap();
+    let passes = root.join("passes");
+    let include = root.join("include");
+    std::fs::create_dir_all(&passes).unwrap();
+    std::fs::create_dir_all(&include).unwrap();
+    std::fs::write(passes.join("cc1"), "").unwrap();
+    // A clang-like driver lists the default program path among its programs.
+    let source = format!(
+        r##"{prelude}
+def host_cached_command(argv, inputs, env = None, cwd = None, check = True, identity = None, files = None, merge_stderr = False):
+    if argv[1] == "-print-search-dirs":
+        return "programs: =/usr/bin:/bin:{passes}\nlibraries: =/usr/lib\n"
+    if argv[1].startswith("-print-file-name="):
+        return argv[1].removeprefix("-print-file-name=") + "\n"
+    return "#include <...> search starts here:\n {include}\nEnd of search list.\n"
+result = json_encode(_c_compiler_runtime_dirs("cc"))
+"##,
+        prelude = all_prelude_source(),
+        passes = passes.display(),
+        include = include.display(),
+    );
+    let (_, result) = with_active_store(store_for(workspace.path(), ""), || {
+        eval_prelude_source_to_repr(source)
+    });
+    assert_eq!(
+        serde_json::from_str::<serde_json::Value>(&result.unwrap()).unwrap(),
+        serde_json::json!([
+            format!("{}/", include.display()),
+            format!("{}/", passes.display())
+        ]),
+    );
+}

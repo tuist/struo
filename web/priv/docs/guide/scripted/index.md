@@ -71,7 +71,7 @@ inspects the contract and `struo_exec_script` runs it. See
 
 Use a scripted workflow when one existing executable already owns the work,
 such as asset generation, test setup, packaging, or fixture updates. Move to a
-[typed graph target](/guide/graph/) when the work needs multiple capabilities,
+[build target](/guide/graph/) when the work needs multiple capabilities,
 structured validation, or a shape that tools can inspect and edit.
 
 ## Next steps

@@ -261,7 +261,7 @@ fn key(engine: &AnalysisEngine, workspace: &Path, graph: &[GraphTarget]) -> Opti
     let mut hasher = blake3::Hasher::new();
     hasher.update(first.as_bytes());
     let mut writer = BufWriter::new(&mut hasher);
-    serde_json::to_writer(&mut writer, &CachedGraph::encode(graph)).ok()?;
+    serde_json::to_writer(&mut writer, &CachedGraph::encode_definitions(graph)).ok()?;
     writer.flush().ok()?;
     drop(writer);
     Some(hasher.finalize().to_hex().to_string())

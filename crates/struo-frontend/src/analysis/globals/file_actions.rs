@@ -696,8 +696,8 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
     /// serves it. `urls` are `http(s)://` or absolute `file://` mirrors,
     /// tried in order. `integrity` is an SRI string such as `sha512-<base64>`
     /// or a one-entry dict `{"sha256": hex}` (also sha1, sha384, sha512).
-    /// `extract` is `None` to keep the file, or `"zip"`, `"tar"`, or
-    /// `"tar.gz"`; `strip_components` drops leading entry path components.
+    /// `extract` is `None` to keep the file, or `"zip"`, `"tar"`, `"tar.gz"`,
+    /// or `"nar.xz"`; the last format does not support `strip_components`.
     /// `authorization_env` names an environment variable holding the whole
     /// Authorization header value, read only when the action executes. The
     /// cache key covers integrity, extract, `strip_components`, and
@@ -725,7 +725,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
         let extract = match extract.filter(|value| !value.is_none()) {
             None => None,
             Some(value) => Some(parse_extract_format(value.unpack_str().ok_or_else(
-                || anyhow!("download extract must be None, \"zip\", \"tar\", or \"tar.gz\""),
+                || anyhow!("download extract must be None, zip, tar, tar.gz, or nar.xz"),
             )?)?),
         };
         let strip_components = u32::try_from(strip_components.unwrap_or(0))
@@ -1046,13 +1046,14 @@ pub(super) fn unpack_integrity(value: Value<'_>) -> anyhow::Result<struo_core::I
     }
 }
 
-fn parse_extract_format(value: &str) -> anyhow::Result<struo_core::ExtractFormat> {
+pub(super) fn parse_extract_format(value: &str) -> anyhow::Result<struo_core::ExtractFormat> {
     match value {
         "zip" => Ok(struo_core::ExtractFormat::Zip),
         "tar" => Ok(struo_core::ExtractFormat::Tar),
         "tar.gz" => Ok(struo_core::ExtractFormat::TarGz),
+        "nar.xz" => Ok(struo_core::ExtractFormat::NarXz),
         other => Err(anyhow!(
-            "download extract must be None, \"zip\", \"tar\", or \"tar.gz\", got `{other}`"
+            "archive format must be zip, tar, tar.gz, or nar.xz, got `{other}`"
         )),
     }
 }

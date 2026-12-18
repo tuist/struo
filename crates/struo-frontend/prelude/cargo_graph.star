@@ -1648,6 +1648,7 @@ def _cargo_graph_acquire(args, answer):
         return _cargo_graph_lock_output(args, answer)
     selected = {_cargo_solver_identity(package): True for package in answer["selection"]["packages"]}
     packages = [_cargo_registry_unpack(package) for package in args["packages"] if _cargo_solver_identity(package) in selected]
+    _cargo_bind_validate(args["ctx"], [package["name"] for package in packages])
     targets = []
     acquisitions = []
     emitted_git = {}
@@ -1899,7 +1900,7 @@ def _cargo_graph_resolver(ctx, publish = False):
     seed_roots = _cargo_member_incoming_roots(packages, roots)
     nodes = [{"id": ids[_cargo_solver_identity(package)], "deps": [], "features": _cargo_feature_closure(package, seed_roots[index]["features"], default_features = seed_roots[index]["default_features"])["features"]} for index, package in enumerate([package for package in prepared if package.get("workspace_member", False)])]
     metadata = {"packages": [dict(package, id = ids[_cargo_solver_identity(package)], source = None) for package in packages], "_struo_workspace_inputs": local["manifest_inputs"], "workspace_root": local["root"], "workspace_members": [ids[_cargo_solver_identity(package)] for package in packages if package["workspace_member"]], "resolve": {"nodes": nodes}}
-    probe = host_which("rustc")
+    probe = _rust_which("rustc")
     sysroot = host_cached_command([probe, "--print", "sysroot"], inputs = []).strip()
     rustc = sysroot + "/bin/" + _host_exe("rustc")
     version = host_cached_command([rustc, "--version", "--verbose"], inputs = [])

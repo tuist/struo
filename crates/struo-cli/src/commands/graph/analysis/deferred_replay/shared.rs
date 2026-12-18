@@ -122,7 +122,7 @@ impl Slot {
         )?;
         let mut graph = seed.iter().collect::<Vec<_>>();
         graph.sort_by(|a, b| a.label.id.cmp(&b.label.id));
-        let encoded = serde_json::to_vec(&CachedGraph::encode(graph)).ok()?;
+        let encoded = serde_json::to_vec(&CachedGraph::encode_definitions(graph)).ok()?;
         let folded = workspace.fold(&encoded)?;
         let mut hasher = blake3::Hasher::new();
         hasher.update(engine_key.as_bytes());

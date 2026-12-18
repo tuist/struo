@@ -163,6 +163,7 @@ for native propagation, dependency errors, and current limitations.
 | `xcode_developer_dir` | string | no | active Xcode | `DEVELOPER_DIR` override folded into lowered targets' cache keys |
 | `binary_artifact_authorization_env` | string | no |  | Environment-variable name that supplies a web Authorization header while downloading private binary package archives. Its value is not recorded. |
 | `resolver_inputs` | list&lt;string&gt; | no | `[]` | Package-relative text globs supplied to resolution. Defaults to `srcs` when empty |
+| `bind` | map&lt;string, map&lt;string, map&lt;string, string&gt;&gt;&gt; | no | `{}` | Native target name, or `*` for every target, to shell phase name to environment variable to a [system dependency](/guide/graph/system-dependencies/) target. Only the named phases see the dependency, and they run without the host `PATH`. A target entry overrides the `*` entry for the same variable. An unknown target or phase is an error that lists the nearest names |
 
 None of these attributes are configurable by platform select.
 

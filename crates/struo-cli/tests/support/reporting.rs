@@ -3,6 +3,70 @@ use super::*;
 const DASHBOARD: &str = "https://dashboard.example/runs/canonical";
 
 #[tokio::test]
+async fn exec_reports_tool_build_restore_and_failed_provisioning() {
+    let collector = Collector::default();
+    let url = serve(collector.clone()).await;
+    let workspace = workspace(Some(&url));
+    let root = workspace.path();
+    let home = tempfile::tempdir().unwrap();
+    terminal::graph_workspace(root, false);
+    std::fs::write(
+        root.join("use.sh"),
+        "#!/bin/sh\n# struo tool \"ROOT=Task\"\ntest -d \"$ROOT\"\n",
+    )
+    .unwrap();
+    for (program, cached, expected) in [
+        ("mkdir", false, RunResult::Succeeded),
+        ("mkdir", true, RunResult::Succeeded),
+        ("false", false, RunResult::Failed),
+    ] {
+        std::fs::write(root.join("modules/task.star"), format!(r#"
+def _impl(ctx):
+    out = declare_output("root")
+    run_action(argv = [host_which("{program}"), out], outputs = [out], identifier = "provision")
+    return {{"artifact_root": out}}
+
+task = target_kind(providers = ["artifact"], capabilities = [capability("build", ["default"])], impl = _impl)
+"#)).unwrap();
+        let mut command = terminal::command(root, home.path());
+        command
+            .env("TUIST_TOKEN", "test-token")
+            .args(["exec", "--", "/bin/sh", "use.sh"]);
+        let output = tokio::task::spawn_blocking(move || command.output().unwrap())
+            .await
+            .unwrap();
+        assert_eq!(
+            output.status.success(),
+            expected == RunResult::Succeeded,
+            "{output:?}"
+        );
+        let events = std::mem::take(&mut collector.recorded.lock().unwrap().payloads);
+        assert!(
+            matches!(events.first(), Some(Payload::RunStarted(_))),
+            "{events:?}"
+        );
+        assert!(
+            matches!(events.last(), Some(Payload::RunCompleted(run)) if run.result == expected as i32),
+            "{events:?}"
+        );
+        let actions = events
+            .iter()
+            .filter_map(|event| match event {
+                Payload::ActionCompleted(action) => Some(action),
+                _ => None,
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(
+            actions.len(),
+            if output.status.success() { 2 } else { 1 },
+            "{events:?}"
+        );
+        assert_eq!(actions[0].identifier, "provision");
+        assert_eq!(actions[0].was_cached, cached);
+    }
+}
+
+#[tokio::test]
 async fn active_build_has_a_clickable_dashboard_link_then_cancellation_status() {
     let collector = Collector::default();
     collector.recorded.lock().unwrap().dashboard_url = DASHBOARD.into();

@@ -259,7 +259,7 @@ for budget syntax.
 
 ## Next steps
 
-- [Typed Build Graph](/guide/graph/): declare targets and dependencies to
+- [Build Graph](/guide/graph/): declare targets and dependencies to
   configure.
 - [Manifest reference](/reference/manifest): see every
   `[workspace.configuration]` field.

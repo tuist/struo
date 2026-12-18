@@ -441,6 +441,128 @@ async fn cancelling_a_cached_action_stops_its_leader_and_descendant() {
     }
 }
 
+/// A Cargo workspace with a declared toolchain runs in a process Struo starts
+/// inside the toolchain mount. A CI runner signals only the outer process,
+/// which must hand the signal to the streaming one instead of letting the
+/// mount's launcher kill it. Every signal reaches the run, the outer process
+/// waits for it, and the run stops its actions even when the outer process is
+/// killed outright.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+#[tokio::test]
+#[ignore = "needs Bubblewrap and STRUO_TEST_BINARY_CACHE pointing to a local mirror with Rust"]
+async fn a_signal_reaches_the_run_inside_the_toolchain_mount() {
+    let mirror = std::env::var("STRUO_TEST_BINARY_CACHE").unwrap();
+    for (name, signal, reason) in [
+        ("TERM", libc::SIGTERM, "SIGTERM"),
+        ("INT", libc::SIGINT, "SIGINT"),
+        ("HUP", libc::SIGHUP, "SIGTERM"),
+        ("KILL", libc::SIGKILL, "SIGTERM"),
+    ] {
+        let collector = Collector::default();
+        let url = serve(collector.clone()).await;
+        let workspace = workspace(Some(&url));
+        let root = workspace.path();
+        let manifest = std::fs::read_to_string(root.join("struo.toml")).unwrap();
+        let manifest = format!(
+            "{manifest}\n[[target]]\nname = 'rust'\nkind = 'system_dependency'\nattrs.package = 'rust-1.82.0'\nattrs.binary_caches = ['file://{mirror}']\n\n[[target]]\nname = 'cargo'\nkind = 'cargo_workspace'\nsrcs = ['Cargo.toml', 'Cargo.lock']\nattrs.resolver_inputs = ['Cargo.toml', 'Cargo.lock', '**/Cargo.toml']\nattrs.toolchain = 'rust'\n"
+        );
+        std::fs::create_dir_all(root.join("app/src")).unwrap();
+        for (path, text) in [
+            ("struo.toml", manifest.as_str()),
+            (
+                "Cargo.toml",
+                "[workspace]\nmembers = ['app']\nresolver = '2'",
+            ),
+            (
+                "app/Cargo.toml",
+                "[package]\nname = 'app'\nversion = '0.1.0'\nedition = '2021'",
+            ),
+            (
+                "Cargo.lock",
+                "version = 3\n[[package]]\nname = 'app'\nversion = '0.1.0'",
+            ),
+            (
+                "app/build.rs",
+                "fn main() { std::thread::sleep(std::time::Duration::from_secs(120)); }",
+            ),
+            ("app/src/main.rs", "fn main() {}"),
+        ] {
+            std::fs::write(root.join(path), text).unwrap();
+        }
+        let home = tempfile::tempdir().unwrap();
+        let mut child = spawn_with_args(
+            root,
+            home.path(),
+            Command::new(env!("CARGO_BIN_EXE_struo")),
+            &["build", "cargo_app_bin_app"],
+        );
+        let probe = collector.clone();
+        wait_until(Duration::from_secs(300), || {
+            if let Some(status) = child.child.try_wait().unwrap() {
+                panic!(
+                    "{name}: struo exited with {status} before its run started: {}",
+                    child.stderr.lock().unwrap()
+                );
+            }
+            probe.started() && !build_scripts(root).is_empty()
+        })
+        .await;
+        wait_until(Duration::from_secs(1), || {
+            if let Some(status) = child.child.try_wait().unwrap() {
+                panic!(
+                    "{name}: struo exited with {status} before its build script started: {}",
+                    child.stderr.lock().unwrap()
+                );
+            }
+            !build_scripts(root).is_empty()
+        })
+        .await;
+        send(&child, name);
+        let (status, elapsed, stderr) = wait_for_exit(child, Duration::from_secs(15)).await;
+        assert_eq!(status.signal(), Some(signal), "{name}: {stderr}");
+        assert!(elapsed < Duration::from_secs(8), "{name} took {elapsed:?}");
+        let probe = collector.clone();
+        wait_until(Duration::from_secs(10), || !probe.completions().is_empty()).await;
+        let completions = collector.completions();
+        assert_eq!(completions.len(), 1, "{name}: {completions:?} {stderr}");
+        assert_eq!(completions[0].result, RunResult::Cancelled as i32);
+        assert_eq!(completions[0].cancellation_reason, reason, "{name}");
+        wait_until(Duration::from_secs(5), || build_scripts(root).is_empty()).await;
+        assert!(temporary_files(home.path()).is_empty(), "{name}");
+    }
+}
+
+/// Build-script processes of the Cargo workspace at `root`.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn build_scripts(root: &Path) -> Vec<u32> {
+    let root = root.to_string_lossy().into_owned();
+    std::fs::read_dir("/proc")
+        .unwrap()
+        .filter_map(|entry| entry.ok()?.file_name().to_str()?.parse::<u32>().ok())
+        .filter(|pid| {
+            let command = std::fs::read(format!("/proc/{pid}/cmdline")).unwrap_or_default();
+            let program = command.split(|byte| *byte == 0).next().unwrap_or_default();
+            let program = String::from_utf8_lossy(program);
+            program.starts_with(&root) && program.ends_with("/build-script")
+        })
+        .collect()
+}
+
+/// Temporary files left anywhere under `dir`.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+fn temporary_files(dir: &Path) -> Vec<std::path::PathBuf> {
+    let mut found = Vec::new();
+    for entry in std::fs::read_dir(dir).into_iter().flatten().flatten() {
+        let path = entry.path();
+        if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+            found.extend(temporary_files(&path));
+        } else if entry.file_name().to_string_lossy().starts_with(".tmp") {
+            found.push(path);
+        }
+    }
+    found
+}
+
 #[tokio::test]
 async fn sigint_reports_the_signal_it_received() {
     let (collector, _workspace, _home, child) = streaming_run(false).await;

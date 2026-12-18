@@ -34,7 +34,7 @@ pub struct TargetLabel {
 }
 
 /// Target record after manifest loading and target kind metadata attachment.
-#[derive(Deserialize, Debug, Clone, Serialize, PartialEq)]
+#[derive(Deserialize, Debug, Clone, Serialize)]
 pub struct GraphTarget {
     /// Canonical target label.
     pub label: TargetLabel,
@@ -81,6 +81,11 @@ pub struct GraphTarget {
     /// Deferred producer of this target's final definition.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub deferred: Option<Arc<crate::deferred_graph::DeferredExpansion>>,
+    /// The resolver seed that emitted this target, if any. Provenance only:
+    /// never serialized, so it stays out of analysis keys, graph
+    /// fingerprints, and query output.
+    #[serde(skip)]
+    pub generated_by: Option<String>,
 }
 
 impl GraphTarget {
@@ -92,7 +97,8 @@ impl GraphTarget {
             .chain(self.definition_deps.iter())
     }
 
-    /// Compare two targets on every field except `definition_deps`, without
+    /// Compare two targets on every field except `definition_deps` and the
+    /// `generated_by` provenance, without
     /// cloning either target.
     #[must_use]
     pub fn eq_ignoring_definition_deps(&self, other: &Self) -> bool {
@@ -111,6 +117,7 @@ impl GraphTarget {
             tools,
             diagnostics,
             deferred,
+            generated_by: _,
         } = self;
         *label == other.label
             && *kind == other.kind
@@ -125,6 +132,14 @@ impl GraphTarget {
             && *tools == other.tools
             && *diagnostics == other.diagnostics
             && *deferred == other.deferred
+    }
+}
+
+/// Provenance is not part of a target's definition: a target restored from a
+/// record that does not keep it equals the same target emitted fresh.
+impl PartialEq for GraphTarget {
+    fn eq(&self, other: &Self) -> bool {
+        self.definition_deps == other.definition_deps && self.eq_ignoring_definition_deps(other)
     }
 }
 
@@ -943,6 +958,7 @@ pub(crate) fn graph_target_from_schema(
     GraphTarget {
         deferred: None,
         definition_deps: Arc::default(),
+        generated_by: target.generated_by.clone(),
         label: TargetLabel {
             package: target.package.clone(),
             name: target.name.clone(),
@@ -967,6 +983,7 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
         // Only meaningful while gathering resolver inputs, which has already
         // happened by the time a target becomes a graph target.
         resolver_input_exclude: _,
+        generated_by,
         package,
         kind,
         name,
@@ -1025,6 +1042,7 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
     GraphTarget {
         deferred: None,
         definition_deps: Arc::default(),
+        generated_by,
         label: TargetLabel {
             package,
             name,

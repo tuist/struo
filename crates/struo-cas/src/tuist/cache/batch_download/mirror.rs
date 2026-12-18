@@ -62,7 +62,7 @@ impl TuistCache {
                 let staged =
                     retry::grpc(operation, || self.stage_remote_blob(digest, operation)).await?;
                 let local = self.local.commit_staged(staged).await?;
-                self.known_remote_blobs
+                self.mirrored_blobs
                     .lock()
                     .await
                     .insert(local, digest.clone());
@@ -83,7 +83,7 @@ impl TuistCache {
                         retry::grpc(operation, || self.stage_remote_blob(digest, operation))
                             .await?;
                     let local = self.local.commit_staged(staged).await?;
-                    self.known_remote_blobs
+                    self.mirrored_blobs
                         .lock()
                         .await
                         .insert(local, digest.clone());
@@ -115,7 +115,7 @@ impl TuistCache {
                     })?;
                 let local = Digest::of_bytes(&body);
                 self.local.mirror_blob(&local, &body).await?;
-                self.known_remote_blobs
+                self.mirrored_blobs
                     .lock()
                     .await
                     .insert(local, digest.clone());

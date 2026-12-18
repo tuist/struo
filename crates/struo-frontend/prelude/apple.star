@@ -6442,6 +6442,7 @@ def _apple_run_build_actions(ctx, actions, identifier_prefix, product_inputs = [
             continue
         argv = action.get("argv") or []
         action_env = action.get("env") or {}
+        artifact_inputs = _artifact_tool_inputs(ctx, action.get("artifact_tools"), action_env)
         identity = None
         resolved_tool = None
         if not argv and action.get("tool") == "momc":
@@ -6479,6 +6480,7 @@ def _apple_run_build_actions(ctx, actions, identifier_prefix, product_inputs = [
         outputs = action.get("outputs") or []
         inputs = _unique((action.get("inputs") or []) + product_inputs)
         inputs = _unique(inputs + [destination for _, destination in _apple_script_host_tool_runtime(ctx, inputs)])
+        inputs = _unique(inputs + artifact_inputs)
         # Untracked scripts may edit a product in place. Publish its new bytes
         # so signing and downstream targets cannot restore the pre-script copy.
         if not cacheable:
@@ -6509,7 +6511,7 @@ def _apple_run_build_actions(ctx, actions, identifier_prefix, product_inputs = [
             env = action_env,
             requires_toolchain = requires_toolchain,
             cacheable = cacheable,
-            inherit_parent_env = action.get("script") != None or not cacheable,
+            inherit_parent_env = not artifact_inputs and (action.get("script") != None or not cacheable),
             sandbox = "copied-inputs" if cacheable and action.get("script") == None else "off",
             clean_paths = [product_root + "/_CodeSignature", product_root + "/Contents/_CodeSignature"] if product_root and not cacheable else [],
             create_dirs = _unique(output_dirs + [ctx["build_dir"], ctx["build_dir"] + "/Intermediates"]),
@@ -9583,6 +9585,8 @@ swift_package_pin = target_kind(
     ],
 )
 
+_ARTIFACT_TOOL_ROLE = dep("artifact_tools", ["artifact"], "Build-host package roots used only by the shell phase that binds them.")
+
 apple_resource_bundle = target_kind(
     docs = "Processes files into a named Apple resource bundle and propagates that bundle to the top-level application.",
     impl = _apple_resource_bundle_target_impl,
@@ -9602,6 +9606,7 @@ apple_resource_bundle = target_kind(
     ],
     deps = [
         dep("deps", ["apple_resource"], "Resource bundles nested in this bundle or propagated alongside it"),
+        _ARTIFACT_TOOL_ROLE,
     ],
     providers = ["apple_resource"],
     capabilities = [capability("build", ["default", "bundle"])],
@@ -9694,6 +9699,7 @@ apple_library = target_kind(
         dep("deps", ["apple_linkable", "apple_resource", "apple_swift_plugin", "native_linkable", "apple_generated_files"], "Libraries, frameworks, resources, native linkables, Swift compiler plugins, or generated package files consumed by this library"),
         dep("build_tools", ["apple_executable"], "Host executables used at build time, not linked into the product"),
         _APPLE_XCODE_MODULEMAP_PRODUCTS,
+        _ARTIFACT_TOOL_ROLE,
     ],
     providers = ["apple_linkable", "apple_module"],
     capabilities = [
@@ -9863,6 +9869,7 @@ apple_framework = target_kind(
         dep("deps", ["apple_linkable", "apple_resource", "apple_swift_plugin", "native_linkable"], "Libraries, resources, native linkables, or Swift compiler plugins linked or embedded by the framework"),
         dep("build_tools", ["apple_executable"], "Host executables used at build time, not linked into the product"),
         _APPLE_XCODE_MODULEMAP_PRODUCTS,
+        _ARTIFACT_TOOL_ROLE,
     ],
     providers = ["apple_linkable", "apple_framework", "apple_bundle"],
     capabilities = [
@@ -10280,6 +10287,7 @@ apple_executable = target_kind(
         dep("deps", ["apple_linkable", "apple_framework", "apple_swift_plugin", "native_linkable"], "Libraries, frameworks, native linkables, and Swift compiler plugins consumed by the executable"),
         dep("build_tools", ["apple_executable"], "Host executables used at build time, not linked into the product"),
         _APPLE_XCODE_MODULEMAP_PRODUCTS,
+        _ARTIFACT_TOOL_ROLE,
     ],
     providers = ["apple_executable"],
     capabilities = [
@@ -10374,6 +10382,7 @@ apple_application = target_kind(
         dep("deps", ["apple_linkable", "apple_framework", "apple_resource", "apple_application", "apple_swift_plugin", "native_linkable", "apple_generated_files"], "Libraries, frameworks, resources, application extensions, native linkables, Swift compiler plugins, and generated package files embedded in the app"),
         dep("build_tools", ["apple_executable"], "Host executables used at build time, not linked into the product"),
         _APPLE_XCODE_MODULEMAP_PRODUCTS,
+        _ARTIFACT_TOOL_ROLE,
     ],
     providers = ["apple_application", "apple_bundle", "struo_artifact_info"],
     capabilities = [
@@ -10522,6 +10531,7 @@ apple_test_bundle = target_kind(
         dep("deps", ["apple_linkable", "apple_application", "apple_swift_plugin", "native_linkable", "apple_generated_files"], "Code under test, optional host application, native linkables, Swift compiler plugins, and generated package files"),
         dep("build_tools", ["apple_executable"], "Host executables used at build time, not linked into the product"),
         _APPLE_XCODE_MODULEMAP_PRODUCTS,
+        _ARTIFACT_TOOL_ROLE,
         dep("test_tools", ["apple_application", "apple_executable"], "Runtime command-line tools staged beside the test bundle, without linking or selecting a test host"),
     ],
     providers = ["apple_test_bundle", "apple_bundle", "struo_test_info"],

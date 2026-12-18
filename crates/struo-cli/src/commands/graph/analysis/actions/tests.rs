@@ -983,6 +983,7 @@ async fn single_action_outcome_preserves_streams_for_capability_evidence() {
     let target = GraphTarget {
         deferred: None,
         definition_deps: std::sync::Arc::default(),
+        generated_by: None,
         label: struo_frontend::TargetLabel {
             package: "tools".to_string(),
             name: "single".to_string(),
@@ -1109,6 +1110,7 @@ fn cached_test_target() -> GraphTarget {
     GraphTarget {
         deferred: None,
         definition_deps: std::sync::Arc::default(),
+        generated_by: None,
         label: struo_frontend::TargetLabel {
             package: "tools".to_string(),
             name: "cached".to_string(),
@@ -2642,6 +2644,7 @@ async fn declared_actions_record_success_evidence_per_action() {
     let target = GraphTarget {
         deferred: None,
         definition_deps: std::sync::Arc::default(),
+        generated_by: None,
         label: struo_frontend::TargetLabel {
             package: "tools".to_string(),
             name: "demo".to_string(),
@@ -2760,6 +2763,7 @@ async fn declared_action_can_skip_prior_same_target_digests() {
     let target = GraphTarget {
         deferred: None,
         definition_deps: std::sync::Arc::default(),
+        generated_by: None,
         label: struo_frontend::TargetLabel {
             package: "tools".to_string(),
             name: "split".to_string(),

@@ -7,12 +7,21 @@ Struo reads a Cargo workspace without any configuration and caches each
 workspace package and locked dependency separately. Hand-authored targets add
 standalone crates, cross-language links, and native mobile libraries.
 
+If a crate needs a tool in `build.rs`, [declare a system dependency for that
+crate](/guide/graph/system-dependencies#cargo) in `struo.toml`.
+
 This guide covers Struo, the build system at [struo.run](https://struo.run).
 The `struo` crates on [crates.io](https://crates.io/crates/struo) belong to an
 unrelated logic-synthesis project. Struo is installed as a command-line tool,
 not added as a Cargo dependency.
 
 ## Prerequisites
+
+On x86_64 Linux, you can [declare Rust as a system dependency](/guide/graph/system-dependencies#build-without-installing-rust).
+Struo can provision Rust 1.82.0, Cargo and the linker for local builds before
+loading the workspace. This requires Bubblewrap and user namespaces.
+
+For an installed toolchain, follow the checks below.
 
 Struo invokes `rustc` from the selected toolchain. It resolves supported Cargo
 dependencies without invoking Cargo's resolver. Confirm that the Rust compiler

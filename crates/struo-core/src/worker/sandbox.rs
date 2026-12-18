@@ -76,41 +76,17 @@ pub(super) fn command(
         "--dir",
         "/private-home",
     ]);
-    let preparation = std::fs::canonicalize(&options.preparation_root)?;
-    if !preparation.is_absolute() {
-        return Err(invalid("preparation root must be absolute"));
-    }
-    // Never bind the preparation parent: it also holds credentials and CAS.
-    for name in ["mise", "data", "env", "system.toml"] {
-        let path = preparation.join(name);
-        if path.exists() {
-            let source = std::fs::canonicalize(&path)?;
-            if !source.starts_with(&preparation) {
-                return Err(invalid("prepared tool path escapes preparation root"));
-            }
-            command.arg("--ro-bind").arg(&source).arg(&path);
-        }
-    }
-    // Prepared environment scratch paths are fresh mounts, never host binds.
-    for value in options.tool_environment.values() {
-        let path = Path::new(value);
-        if path.is_absolute()
-            && path.starts_with(&preparation)
-            && path != preparation
-            && !["mise", "data", "env", "system.toml"]
-                .into_iter()
-                .any(|name| path.starts_with(preparation.join(name)))
-        {
-            if path
-                .components()
-                .any(|part| matches!(part, std::path::Component::ParentDir))
-            {
-                return Err(invalid("prepared scratch path escapes preparation root"));
-            }
-            command.arg("--tmpfs").arg(path);
-        }
-    }
+    bind_preparation(&mut command, options)?;
     command.arg("--bind").arg(workspace).arg(EXECUTION_ROOT);
+    if argv
+        .first()
+        .is_some_and(|program| program == super::tool_sandbox::MANAGED)
+    {
+        command
+            .arg("--ro-bind")
+            .arg(std::env::current_exe()?)
+            .arg(super::tool_sandbox::MANAGED);
+    }
     command.args(["--chdir", cwd]);
     apply_environment(&mut command, options, env);
     command.arg("--").args(argv);
@@ -173,6 +149,46 @@ pub(super) fn checked_path(
         }
     }
     Ok(current)
+}
+
+/// Mount the prepared tools read-only, and give each prepared scratch path a
+/// fresh tmpfs.
+fn bind_preparation(command: &mut Command, options: &ServeOptions) -> io::Result<()> {
+    let preparation = std::fs::canonicalize(&options.preparation_root)?;
+    if !preparation.is_absolute() {
+        return Err(invalid("preparation root must be absolute"));
+    }
+    // Never bind the preparation parent: it also holds credentials and CAS.
+    for name in ["mise", "data", "env", "system.toml"] {
+        let path = preparation.join(name);
+        if path.exists() {
+            let source = std::fs::canonicalize(&path)?;
+            if !source.starts_with(&preparation) {
+                return Err(invalid("prepared tool path escapes preparation root"));
+            }
+            command.arg("--ro-bind").arg(&source).arg(&path);
+        }
+    }
+    // Prepared environment scratch paths are fresh mounts, never host binds.
+    for value in options.tool_environment.values() {
+        let path = Path::new(value);
+        if path.is_absolute()
+            && path.starts_with(&preparation)
+            && path != preparation
+            && !["mise", "data", "env", "system.toml"]
+                .into_iter()
+                .any(|name| path.starts_with(preparation.join(name)))
+        {
+            if path
+                .components()
+                .any(|part| matches!(part, std::path::Component::ParentDir))
+            {
+                return Err(invalid("prepared scratch path escapes preparation root"));
+            }
+            command.arg("--tmpfs").arg(path);
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

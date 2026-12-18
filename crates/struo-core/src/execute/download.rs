@@ -2,6 +2,8 @@
 //! mirrors that keeps the file or unpacks a zip or tar archive into the
 //! workspace.
 
+mod nar;
+pub use nar::unpack_nar_member;
 mod tar_preflight;
 mod zip_preflight;
 
@@ -139,14 +141,7 @@ pub(super) async fn download(
                     .map_err(|source| file_error(&staged_output, source))?;
                 set_mode(&staged_output, 0o644)?;
             }
-            Some(ExtractFormat::Zip) => extract_zip_archive(
-                archive.file.path(),
-                &staged_output,
-                strip_components,
-                limits,
-                expansion_bound(declared, limits),
-            )?,
-            Some(format) => extract_tar_archive(
+            Some(format) => extract_archive_contents(
                 archive.file.path(),
                 format,
                 &staged_output,
@@ -871,6 +866,33 @@ fn strip_leading(path: &Path, count: u32) -> Option<std::path::PathBuf> {
         .skip(count as usize)
         .collect();
     (!rest.as_os_str().is_empty()).then_some(rest)
+}
+
+pub(super) fn extract_archive_contents(
+    archive: &Path,
+    format: ExtractFormat,
+    destination: &Path,
+    strip_components: u32,
+    limits: RemoteIoLimits,
+    expansion: u64,
+) -> Result<()> {
+    match format {
+        ExtractFormat::NarXz if strip_components != 0 => {
+            Err(invalid("NAR cannot strip components"))
+        }
+        ExtractFormat::NarXz => nar::extract(archive, destination, limits, expansion),
+        ExtractFormat::Zip => {
+            extract_zip_archive(archive, destination, strip_components, limits, expansion)
+        }
+        ExtractFormat::Tar | ExtractFormat::TarGz => extract_tar_archive(
+            archive,
+            format,
+            destination,
+            strip_components,
+            limits,
+            expansion,
+        ),
+    }
 }
 
 /// Extract a tar, optionally gzip-compressed, into `destination`, writing at

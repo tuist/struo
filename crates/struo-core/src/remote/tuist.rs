@@ -73,6 +73,7 @@ pub(super) async fn execute_command(
     cache: &CacheProvider,
     parent: bool,
     setup: CommandFilesystemSetup<'_>,
+    bypass_cache: bool,
 ) -> Result<ActionResult> {
     let prepare_started = Instant::now();
     let executor = Executor::from_binding(remote)?.name();
@@ -81,8 +82,16 @@ pub(super) async fn execute_command(
         .lease
         .as_ref()
         .map_or_else(RemoteIoLimits::default, crate::ExecutionPermit::io_limits);
-    let (action_digest, input_tree, timeout) =
-        prepare(&execution, remote, &command, setup, workspace, limits).await?;
+    let (action_digest, input_tree, timeout) = prepare(
+        &execution,
+        remote,
+        &command,
+        setup,
+        workspace,
+        limits,
+        bypass_cache,
+    )
+    .await?;
     let prepare_ms = elapsed_ms(prepare_started);
     let admission_started = Instant::now();
     let lease = command.lease.as_ref();
@@ -98,14 +107,19 @@ pub(super) async fn execute_command(
     tracing::debug!(executor, action_digest = %action_digest.hash, "executing remote action");
 
     let execute_started = Instant::now();
-    let executed = match execution.execute(&action_digest, timeout).await {
+    let executed = match execution
+        .execute(&action_digest, timeout, bypass_cache)
+        .await
+    {
         Err(error) if error.is_not_found() => {
             tracing::debug!(
                 executor,
                 "inputs left the execution CAS before the action ran; uploading them again"
             );
             upload_missing(&execution, &input_tree, workspace, lease).await?;
-            execution.execute(&action_digest, timeout).await?
+            execution
+                .execute(&action_digest, timeout, bypass_cache)
+                .await?
         }
         executed => executed?,
     };
@@ -236,6 +250,7 @@ async fn prepare(
     setup: CommandFilesystemSetup<'_>,
     workspace: &Path,
     limits: RemoteIoLimits,
+    bypass_cache: bool,
 ) -> Result<(reapi::Digest, tree::InputTree, Option<Duration>)> {
     let generic = Executor::from_binding(remote)? == Executor::Reapi;
     let image = remote.environment.as_deref().unwrap_or_default();
@@ -319,6 +334,7 @@ async fn prepare(
     let command_bytes = remote_command.encode_to_vec();
     let command_digest = tree::digest_bytes(&command_bytes);
     let action = reapi::Action {
+        do_not_cache: bypass_cache,
         command_digest: Some(command_digest.clone()),
         input_root_digest: Some(input_tree.root.clone()),
         timeout: timeout.map(|timeout| reapi_protobuf::Duration {

@@ -28,6 +28,9 @@ struct CachedTarget {
     target: GraphTarget,
     expansion: Option<usize>,
     definition: Option<usize>,
+    /// Kept beside the target because `GraphTarget` never serializes it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    generated_by: Option<String>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -96,6 +99,7 @@ impl CachedGraph {
                     deps: target.deps.clone(),
                     dependency_edges: target.dependency_edges.clone(),
                     definition_deps: Arc::default(),
+                    generated_by: None,
                     srcs: target.srcs.clone(),
                     visibility: target.visibility.clone(),
                     unmet_compatibility: target.unmet_compatibility.clone(),
@@ -108,6 +112,7 @@ impl CachedGraph {
                 },
                 expansion,
                 definition,
+                generated_by: target.generated_by.clone(),
             });
         }
         let pool = pool.finish();
@@ -119,6 +124,19 @@ impl CachedGraph {
             definitions: result_definitions,
             pool,
         }
+    }
+
+    /// The encoding a derivation key hashes. It leaves out which seed
+    /// generated each target: loading paths that do not record it must find
+    /// the same stored graph as those that do.
+    pub(super) fn encode_definitions<'a>(
+        targets: impl IntoIterator<Item = &'a GraphTarget>,
+    ) -> Self {
+        let mut encoded = Self::encode(targets);
+        for target in &mut encoded.targets {
+            target.generated_by = None;
+        }
+        encoded
     }
 
     pub(super) fn decode(self) -> Option<Vec<GraphTarget>> {
@@ -185,6 +203,7 @@ impl CachedGraph {
                 .into_iter()
                 .map(|entry| {
                     let mut target = entry.target;
+                    target.generated_by = entry.generated_by;
                     target.deferred = entry.expansion.map(|index| expansions[index].clone());
                     target.definition_deps = entry
                         .definition

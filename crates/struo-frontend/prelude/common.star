@@ -336,6 +336,39 @@ def _javascript_task_path(node, cwd = ".", host_path = False):
         segments.append(host_env("PATH"))
     return (";" if host_os() == "windows" else ":").join(segments)
 
+# Directories a host C compiler reads to compile and link: its own programs
+# and libraries, the C runtime it links, and its system header search path.
+# Each is the smallest set of whole directories that covers what the compiler
+# reports, for actions that see only declared runtime paths.
+def _c_compiler_runtime_dirs(cc):
+    dirs = []
+    for line in host_cached_command([cc, "-print-search-dirs"], inputs = []).splitlines():
+        key, _, value = line.partition(": ")
+        if key == "install":
+            dirs.append(value)
+        elif key == "programs":
+            # The program search path can include directories such as
+            # /usr/bin; keep only the ones holding the compiler's own passes.
+            dirs.extend([
+                path
+                for path in value.lstrip("=").split(":")
+                if path and any([host_file_exists(path.rstrip("/") + "/" + name) for name in ["cc1", "collect2"]])
+            ])
+    for name in ["crt1.o", "libc.so", "libgcc_s.so"]:
+        found = host_cached_command([cc, "-print-file-name=" + name], inputs = []).strip()
+        if found.startswith("/"):
+            dirs.append(_parent_dir(found))
+    searching = False
+    for line in host_cached_command([cc, "-xc", "-E", "-v", "/dev/null", "-o", "/dev/null"], inputs = [], merge_stderr = True).splitlines():
+        if line.startswith("#include <...>"):
+            searching = True
+        elif line.startswith("End of search list"):
+            searching = False
+        elif searching and line.strip().startswith("/"):
+            dirs.append(line.strip())
+    real = _unique([host_path_canonicalize(path) for path in dirs if path and host_directory_exists(path)])
+    return sorted([path + "/" for path in real if not any([other != path and path.startswith(other + "/") for other in real])])
+
 def _parent_dir(path):
     idx = -1
     for i in range(len(path)):
@@ -741,8 +774,24 @@ def _json_string(value):
     out.append("\"")
     return "".join(out)
 
-def _diagnostic_fail(code, attribute, message, repair):
-    fail("struo.diagnostic.v1 " + _json_encode({"code": code, "message": message, "attribute": attribute, "repairs": [repair] if type(repair) == "string" else repair}))
+def _nearest_names(name, candidates, limit = 5):
+    def distance(left, right):
+        previous = list(range(len(right) + 1))
+        for i, a in enumerate(left.elems()):
+            current = [i + 1]
+            for j, b in enumerate(right.elems()):
+                current.append(min(previous[j + 1] + 1, current[j] + 1, previous[j] + (0 if a == b else 1)))
+            previous = current
+        return previous[-1]
+
+    ranked = sorted([(distance(name.lower(), candidate.lower()), candidate) for candidate in _unique(candidates)])
+    return [candidate for _, candidate in ranked[:limit]]
+
+def _diagnostic_fail(code, attribute, message, repair, target = None):
+    payload = {"code": code, "message": message, "attribute": attribute, "repairs": [repair] if type(repair) == "string" else repair}
+    if target != None:
+        payload["target"] = target
+    fail("struo.diagnostic.v1 " + _json_encode(payload))
 
 def _native_entry_point_matches(relative, pattern):
     segments = relative.split("/")
@@ -829,6 +878,24 @@ def _dependency_inventory_license(record, declaration, provenance):
     if type(declaration) == "string" and declaration.strip():
         record.update({"license_declaration": declaration, "license_provenance": provenance})
     return record
+
+def _artifact_tool_inputs(ctx, bindings, env, helpers = []):
+    if not bindings:
+        return []
+    env["STRUO_TOOL_SANDBOX_V3"] = json_encode({path: "" for path in helpers})
+    env["PATH"] = "/nonexistent"
+    by_label = {dep["label_id"]: dep.get("artifact_root") for dep in ctx["deps_by_role"].get("artifact_tools", [])}
+    roots = []
+    alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+    for key, label in bindings.items():
+        if not key or key[0] not in alphabet or any([ch not in alphabet + "0123456789" for ch in key.elems()]) or key == "PATH" or key in env:
+            fail(ctx["label"]["id"] + ": artifact tool binding cannot set `" + key + "`; use a new environment variable name")
+        root = by_label.get(label)
+        if not root:
+            fail(ctx["label"]["id"] + ": tool `" + label + "` did not provide an artifact_root; use a workspace-relative target ID")
+        env[key] = execution_path(root)
+        roots.append(root)
+    return _unique(roots)
 
 def _json_encode(value):
     return json_encode(value)

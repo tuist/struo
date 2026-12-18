@@ -3,6 +3,8 @@ PRELUDE_SOURCES = [
     "test_coverage.star",
     "llvm_coverage.star",
     "archive.star",
+    "rust_distribution.star",
+    "nix.star",
     "artifact.star",
     "lint.star",
     "general.star",
@@ -152,6 +154,7 @@ PRELUDE_SOURCES = [
 ]
 
 PRELUDE_DEPENDENCIES = {
+    "nix.star": ["rust_distribution.star"],
     "javascript_dependencies.star": ["javascript_resolution.star", "javascript_registry.star", "javascript_lifecycle.star"],
     "javascript_lifecycle.star": ["javascript_dependencies.star"],
     "javascript_registry.star": ["javascript_dependencies.star", "javascript_yarn_resolution.star", "javascript_npm_resolution.star", "javascript_bun_resolution.star", "javascript_berry.star"],
@@ -190,7 +193,7 @@ PRELUDE_DEPENDENCIES = {
     "zig_update.star": ["zig_manifest.star"],
     "elixir.star": ["test_coverage.star", "elixir_coverage.star", "elixir_resolution.star", "elixir_publication.star", "elixir_sources.star", "elixir_git.star", "elixir_acquisition.star"],
     "cmake.star": ["test_coverage.star", "llvm_coverage.star", "cmake_coverage.star"],
-    "rust.star": ["test_coverage.star", "llvm_coverage.star", "rust_coverage.star", "rust_codegen.star", "cargo_lock.star", "cargo_versions.star", "cargo_lock_write.star", "cargo_lock_policy.star", "cargo_manifest.star", "cargo_solver.star", "cargo_features.star", "cargo_platform.star", "cargo_contexts.star", "cargo_registry.star", "cargo_layout.star", "cargo_local.star", "cargo_git.star", "cargo_directory.star", "cargo_graph.star", "cargo_locked_sources.star", "cargo_publish.star"],
+    "rust.star": ["nix.star", "test_coverage.star", "llvm_coverage.star", "rust_coverage.star", "rust_codegen.star", "cargo_lock.star", "cargo_versions.star", "cargo_lock_write.star", "cargo_lock_policy.star", "cargo_manifest.star", "cargo_solver.star", "cargo_features.star", "cargo_platform.star", "cargo_contexts.star", "cargo_registry.star", "cargo_layout.star", "cargo_local.star", "cargo_git.star", "cargo_directory.star", "cargo_graph.star", "cargo_locked_sources.star", "cargo_publish.star"],
     "cargo_graph.star": ["rust.star"],
     "cargo_locked_sources.star": ["rust.star"],
     "cargo_publish.star": ["rust.star"],
@@ -233,6 +236,7 @@ PRELUDE_TARGET_KINDS = {
     "javascript_registry.star": ["javascript_runtime_metadata", "javascript_registry_metadata", "javascript_lockfile"],
     "javascript_berry.star": ["javascript_berry_package"],
     "archive.star": ["archive_download", "archive_extract"],
+    "nix.star": ["system_dependency", "nix_closure", "nix_store_derivation"],
     "gradle.star": ["gradle_dependencies", "maven_artifact", "gradle_classpath"],
     "gradle_acquisition.star": ["gradle_metadata_response"],
     "gradle_publication.star": ["gradle_lock_update"],

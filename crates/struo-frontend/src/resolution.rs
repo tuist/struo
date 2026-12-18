@@ -748,6 +748,7 @@ pub(crate) fn deferred_output(
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
+        generated_by: None,
     };
     let mut set = parse_resolver_output(&owner.id(), raw)?;
     for (index, arguments) in arguments {
@@ -830,6 +831,7 @@ pub(crate) fn resolved_target(owner: &Target, spec: ResolvedTargetSpec) -> Resul
         // A resolver's own output is never itself resolved further, so it has
         // no resolver inputs to gather.
         resolver_input_exclude: Vec::new(),
+        generated_by: Some(owner.id()),
     })
 }
 
@@ -1874,6 +1876,7 @@ kind = "rust_library"
             attrs: BTreeMap::new(),
             typed_attrs: BTreeMap::new(),
             resolver_input_exclude: Vec::new(),
+            generated_by: None,
         };
 
         // A binary input is skipped rather than failing the load: a resolver
@@ -1922,6 +1925,7 @@ kind = "rust_library"
             attrs: BTreeMap::new(),
             typed_attrs,
             resolver_input_exclude: vec!["target".to_string()],
+            generated_by: None,
         };
 
         let files = resolver_files(temp.path(), &target).unwrap();
@@ -1958,6 +1962,7 @@ kind = "rust_library"
             attrs: BTreeMap::new(),
             typed_attrs,
             resolver_input_exclude: Vec::new(),
+            generated_by: None,
         };
 
         let files = resolver_files(temp.path(), &target).unwrap();
@@ -1986,6 +1991,7 @@ kind = "rust_library"
             attrs: BTreeMap::new(),
             typed_attrs,
             resolver_input_exclude: Vec::new(),
+            generated_by: None,
         };
 
         let files = resolver_files(temp.path(), &target).unwrap();
@@ -2013,6 +2019,7 @@ kind = "rust_library"
             attrs: BTreeMap::new(),
             typed_attrs: BTreeMap::new(),
             resolver_input_exclude: Vec::new(),
+            generated_by: None,
         };
 
         let files = resolver_files(temp.path(), &target).unwrap();
@@ -2046,6 +2053,7 @@ kind = "rust_library"
             attrs: BTreeMap::new(),
             typed_attrs,
             resolver_input_exclude: Vec::new(),
+            generated_by: None,
         };
 
         let error = resolver_files(temp.path(), &target).unwrap_err();
@@ -2082,6 +2090,7 @@ kind = "rust_library"
                 attrs: BTreeMap::new(),
                 typed_attrs: BTreeMap::new(),
                 resolver_input_exclude: vec!["ignored".to_owned()],
+                generated_by: None,
             };
             let capture = |expected: &[&str]| {
                 let mut loading = crate::LoadingInputs::default();

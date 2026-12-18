@@ -309,10 +309,45 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                     .to_string(),
             ),
         };
-        let env = env
+        let mut env = env
             .map(super::toolchain_path::unpack_action_env)
             .transpose()?
             .unwrap_or_default();
+        let sandbox = if let Some(policy) = env.get_mut(struo_core::TOOL_SANDBOX_POLICY) {
+            let mut runtimes: BTreeMap<String, String> = serde_json::from_str(policy)?;
+            let entry = argv.args.iter().next().context("missing tool command")?;
+            let paths = crate::analysis::store::with_store(|store| {
+                struo_core::tool_runtime_files(
+                    entry,
+                    store.and_then(|store| store.execution.as_ref()),
+                )
+            })?;
+            for path in paths {
+                runtimes.entry(path).or_default();
+            }
+            for (path, digest) in &mut runtimes {
+                if digest.is_empty() && path.ends_with('/') {
+                    *digest =
+                        super::host::observed_runtime_tree_sha256(path.trim_end_matches('/'))?;
+                } else if digest.is_empty() {
+                    *digest = match struo_core::execution_tool::ExecutionTool::find(path)
+                        .map_err(anyhow::Error::msg)?
+                        .as_slice()
+                    {
+                        [(marker, tool)] if marker == path => tool.sha256.clone(),
+                        _ => super::host::observed_file_sha256(path)?,
+                    };
+                }
+            }
+            *policy = serde_json::to_string(&runtimes)?;
+            anyhow::ensure!(
+                sandbox.as_deref() != Some("read-only-workspace"),
+                "artifact tools require input staging"
+            );
+            Some("copied-inputs".to_owned())
+        } else {
+            sandbox
+        };
         let toolchain = super::toolchain_path::declared_use(
             requires_toolchain,
             relocatable.unwrap_or(false),

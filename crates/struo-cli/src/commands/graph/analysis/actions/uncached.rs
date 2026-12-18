@@ -50,6 +50,7 @@ pub(super) async fn execute_declared(
             &declared.arg_files,
             capture,
             false,
+            declared.cacheable,
         )
         .await?;
         if let Some(receipts) = receipts.into_inner() {
@@ -86,6 +87,7 @@ pub(super) async fn execute_declared(
                 struo_core::OutputCapture::Store
             },
             false,
+            declared.cacheable,
         )
         .await?;
         if declared.intermediate && result.exit_code == 0 {
@@ -131,6 +133,7 @@ pub(super) async fn execute_declared(
         &declared.arg_files,
         struo_core::OutputCapture::Store,
         false,
+        declared.cacheable,
     )
     .await?;
     super::provider::replay_output(

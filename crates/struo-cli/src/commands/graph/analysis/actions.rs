@@ -792,17 +792,18 @@ async fn expose_target_tools(
     actions: &mut [DeclaredAction],
     resolved_paths: Option<&BTreeMap<String, String>>,
 ) -> Result<()> {
-    let tools = target
-        .tools
-        .iter()
+    if !actions.iter().any(needs_tool_environment) {
+        return Ok(());
+    }
+    let ambient = super::graph_tools::ambient_tools(target);
+    let tools = ambient
+        .clone()
         .map(|tool| tool.name.as_str())
         .collect::<BTreeSet<_>>();
     if tools.is_empty() {
         return Ok(());
     }
-    let executables = target
-        .tools
-        .iter()
+    let executables = ambient
         .flat_map(|tool| tool.executables.iter().map(String::as_str))
         .collect::<BTreeSet<_>>();
     let Some(prefix) = workspace_mise_command(workspace)
@@ -872,13 +873,17 @@ fn host_executable_path_in(
         .find(|candidate| candidate.is_file() && !struo_core::is_mise_shim(candidate))
 }
 
+fn needs_tool_environment(action: &DeclaredAction) -> bool {
+    action.operation.is_none() && !action.env.contains_key(struo_core::TOOL_SANDBOX_POLICY)
+}
+
 fn apply_tool_execution(
     prefix: &[String],
     tool_env: &BTreeMap<String, String>,
     actions: &mut [DeclaredAction],
 ) {
     for action in actions {
-        if action.operation.is_some() {
+        if !needs_tool_environment(action) {
             continue;
         }
         action.argv.prepend(prefix);

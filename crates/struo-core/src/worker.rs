@@ -6,7 +6,10 @@ mod execution;
 mod http;
 mod sandbox;
 mod shared;
+pub(crate) mod tool_sandbox;
 pub(crate) use shared::Pull;
+#[doc(hidden)]
+pub use tool_sandbox::maybe_run_helper;
 
 #[cfg(test)]
 mod tests;

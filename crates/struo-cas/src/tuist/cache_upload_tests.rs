@@ -27,6 +27,7 @@ struct Observations {
     failures: HashMap<&'static str, VecDeque<Status>>,
     batch_statuses: VecDeque<Code>,
     action_delay: Option<Duration>,
+    pause_head: Option<Arc<tokio::sync::Barrier>>,
     write_message_delay: Option<Duration>,
     write_stops_reading: bool,
     /// Report every blob as already present.
@@ -75,6 +76,12 @@ impl ContentAddressableStorage for UploadServer {
         } else {
             request.into_inner().blob_digests
         };
+        let pause = state.pause_head.take();
+        drop(state);
+        if let Some(barrier) = pause {
+            barrier.wait().await;
+            barrier.wait().await;
+        }
         Ok(Response::new(reapi::FindMissingBlobsResponse {
             missing_blob_digests: missing,
         }))
@@ -343,6 +350,35 @@ async fn staging_hashes_decoded_blobs_and_rejects_corruption_before_remote_publi
         assert!(state.actions.is_empty());
         server.abort();
     }
+}
+
+#[tokio::test]
+async fn repeated_publication_maps_mirrored_logs_and_uploaded_blobs_only_once() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let (cache, service, server) = fixture(&temp).await;
+    let log = cache
+        .mirror_reapi_blob(&sha256_digest(b"").unwrap(), "read execution output")
+        .await
+        .unwrap();
+    let output = cache.local.put_blob(b"output").await.unwrap();
+    for _ in 0..2 {
+        for digest in [log, output] {
+            service.0.lock().await.holds_all = digest == log;
+            cache
+                .upload_local_blob(Some(&digest), "put blob")
+                .await
+                .unwrap();
+        }
+    }
+    let state = service.0.lock().await;
+    assert_eq!(state.actions.len(), 2);
+    assert_ne!(
+        state.actions[0].action_digest,
+        state.actions[1].action_digest
+    );
+    assert_eq!(state.writes.len(), 1);
+    assert_eq!(state.heads.len(), 2);
+    server.abort();
 }
 
 #[tokio::test]
@@ -689,6 +725,84 @@ async fn an_upload_is_reported_struo_and_a_blob_the_remote_already_holds_not_at_
             ),
         ]
     );
+}
+
+#[tokio::test]
+async fn batch_miss_survives_a_concurrent_mapping_publication() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let (cache, service, server) = fixture(&temp).await;
+    let bytes = b"concurrent eviction";
+    let digest = cache.local.put_blob(bytes).await.unwrap();
+    cache
+        .mirrored_blobs
+        .lock()
+        .await
+        .insert(digest, sha256_digest(bytes).unwrap());
+    let gate = Arc::new(tokio::sync::Barrier::new(2));
+    service.0.lock().await.pause_head = Some(gate.clone());
+    let digests = [digest];
+    tokio::time::timeout(Duration::from_secs(10), async {
+        tokio::try_join!(cache.upload_local_blobs(&digests), async {
+            gate.wait().await;
+            service.0.lock().await.holds_all = true;
+            cache.upload_local_blob(Some(&digest), "put blob").await?;
+            service.0.lock().await.holds_all = false;
+            gate.wait().await;
+            Ok::<_, Error>(())
+        })
+    })
+    .await
+    .unwrap()
+    .unwrap();
+    let state = service.0.lock().await;
+    assert_eq!(state.writes.len(), 1);
+    assert_eq!(state.writes[0][0].data, bytes);
+    server.abort();
+}
+
+#[tokio::test]
+async fn single_miss_reuploads_evicted_execution_output_before_mapping() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let (cache, service, server) = fixture(&temp).await;
+    let bytes = b"evicted output";
+    let digest = Digest::of_bytes(bytes);
+    cache.local.mirror_blob(&digest, bytes).await.unwrap();
+    let remote = sha256_digest(bytes).unwrap();
+    cache
+        .mirrored_blobs
+        .lock()
+        .await
+        .insert(digest, remote.clone());
+    let published = cache
+        .upload_local_blob(Some(&digest), "put action result")
+        .await
+        .unwrap();
+    assert_eq!(published, Some(remote));
+    let state = service.0.lock().await;
+    assert_eq!(state.writes.len(), 1);
+    assert_eq!(state.writes[0][0].data, bytes);
+    assert_eq!(state.actions.len(), 1);
+    server.abort();
+}
+
+#[tokio::test]
+async fn batch_miss_reuploads_evicted_execution_output_before_mapping() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let (cache, service, server) = fixture(&temp).await;
+    let bytes = b"evicted output";
+    let digest = Digest::of_bytes(bytes);
+    cache.local.mirror_blob(&digest, bytes).await.unwrap();
+    cache
+        .mirrored_blobs
+        .lock()
+        .await
+        .insert(digest, sha256_digest(bytes).unwrap());
+    cache.upload_local_blobs(&[digest]).await.unwrap();
+    let state = service.0.lock().await;
+    assert_eq!(state.writes.len(), 1);
+    assert_eq!(state.writes[0][0].data, bytes);
+    assert_eq!(state.actions.len(), 1);
+    server.abort();
 }
 
 #[tokio::test]

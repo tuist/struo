@@ -1,6 +1,6 @@
 # `struo.toml` Manifest
 
-Struo uses `struo.toml` files for workspace configuration and typed graph
+Struo uses `struo.toml` files for workspace configuration and build
 targets. The file at the workspace root owns settings shared by the whole
 repository. Additional manifests declare targets for the package directory
 that contains them.
@@ -370,6 +370,21 @@ links, and other semantics without hardcoding them in Struo.
 Target kinds can also set minimum and maximum counts for each role. Validation
 reports an attribute-scoped repair before an edit can commit too few or too
 many dependencies.
+
+### System dependencies
+
+Use `name` for the local target and `attrs.package` for the versioned package
+from `struo query schema system_dependency`:
+
+```toml
+[[target]]
+name = "musl"
+kind = "system_dependency"
+attrs.package = "musl-1.2.5-x86_64-linux"
+```
+
+Only [targets that use the dependency](/guide/graph/system-dependencies)
+need to refer to `musl`.
 
 ## Target Identifiers
 

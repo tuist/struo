@@ -917,6 +917,7 @@ cmd = "echo > $@"
             attrs: std::collections::BTreeMap::new(),
             typed_attrs: std::collections::BTreeMap::new(),
             resolver_input_exclude: Vec::new(),
+            generated_by: None,
         }
     }
 

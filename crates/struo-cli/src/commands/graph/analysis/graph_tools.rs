@@ -52,6 +52,15 @@ pub(super) const GRAPH_TOOL_ENVIRONMENT_KEYS: &[&str] = &[
     "_JAVA_OPTIONS",
 ];
 
+pub(super) fn ambient_tools(
+    target: &GraphTarget,
+) -> impl Iterator<Item = &struo_frontend::ToolRequirement> + Clone {
+    let supplied = std::env::var("STRUO_BOOTSTRAP_TOOL").ok();
+    target.tools.iter().filter(move |tool| {
+        target.diagnostics.is_empty() && Some(tool.name.as_str()) != supplied.as_deref()
+    })
+}
+
 /// Resolve the executables declared by the graph's tools to concrete
 /// paths through the workspace's mise toolchain.
 ///
@@ -75,18 +84,13 @@ pub(super) async fn resolve_graph_tools(
         return Ok(ResolvedGraphTools::default());
     }
 
-    let tool_names = graph
-        .iter()
-        .flat_map(|target| target.tools.iter().map(|tool| tool.name.clone()))
+    let tools = graph.iter().flat_map(ambient_tools);
+    let tool_names = tools
+        .clone()
+        .map(|tool| tool.name.clone())
         .collect::<BTreeSet<_>>();
-    let executable_names = graph
-        .iter()
-        .flat_map(|target| {
-            target
-                .tools
-                .iter()
-                .flat_map(|tool| tool.executables.iter().cloned())
-        })
+    let executable_names = tools
+        .flat_map(|tool| tool.executables.iter().cloned())
         .collect::<BTreeSet<_>>();
     let tool_names = tool_names.into_iter().collect::<Vec<_>>();
     let executable_names = executable_names.into_iter().collect::<Vec<_>>();

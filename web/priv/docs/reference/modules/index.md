@@ -2553,6 +2553,250 @@ noncooperating writers must be quiescent during mutation. Symlinks, hard-linked
 destinations, missing parents and cross-filesystem publication fail closed.
 Transactions are limited to 512 KiB of encoded JSON and require Linux or macOS.
 
+## System dependencies
+
+Declare system tools and libraries as targets in the same graph as your project
+and its external packages. Each target that needs a system dependency declares
+an edge to it. Struo can then build or restore that dependency independently.
+
+Use `system_dependency` with `attrs.package` to select a built-in pin. Run
+`struo query schema system_dependency` for the supported names. Struo ships
+the checksum with each versioned name. No local Nix installation, metadata
+file, or registry lookup is required. For example:
+
+```toml
+[[target]]
+name = "suffixes"
+kind = "system_dependency"
+attrs.package = "publicsuffix-list-2024-10-25"
+```
+
+The `rust` and `rust-1.82.0` packages provide a workspace toolchain instead
+of an `artifact_root`. Set `attrs.toolchain` on a root `cargo_workspace` to
+the name of the root `system_dependency` target. `rust` reads the root
+`rust-toolchain.toml`. Both names require channel `1.82.0` if that file
+exists, with no extra targets or components and only the minimal profile.
+
+From the workspace root, `struo build`, `struo run` and `struo test` prepare
+the compiler when they need to resolve the Cargo workspace. A target that
+Struo can resolve independently can still build locally or remotely without
+downloading Rust. Scripts can use their own system dependencies without it.
+
+The declared compiler takes precedence over Mise. Cargo build scripts can
+still request host helpers through `build_script_tools`. Struo caches each
+toolchain archive separately and mounts the verified distribution read-only.
+This requires x86_64 Linux, Bubblewrap and user namespaces. Actions that use
+this compiler run locally, with one compiler selection per invocation. Use
+`struo run` for binaries that depend on the private loader.
+
+For a custom Nixpkgs output, omit `attrs.package` and put its reviewed
+binary-cache `.narinfo` in `srcs`. Struo accepts
+an xz-compressed NAR with a SHA-256 `FileHash`, a content-addressed `URL`, and
+an explicitly empty `References` field. It verifies the downloaded bytes and
+expands them into a private build directory. It uses `https://cache.nixos.org`
+by default; set `attrs.binary_caches` to point at other mirrors of the same
+bytes. It never updates `/nix/store` or resolves a moving Nixpkgs revision.
+
+Select the package only from targets that need it. A Starlark target kind
+declares an `artifact` dependency, reads its `artifact_root`, and lists the
+consumed paths as action inputs. Invoke a tool for the execution platform;
+link a library built for the target architecture and ABI. The package does
+not change the workspace's `PATH`. Products with Nix store references require
+a compatible store layout and are not supported by this import.
+
+For an executable, declare `dep("artifact_tools", ["artifact"])` and pass
+the same environment and inputs to the action:
+
+```python
+env = {}
+roots = _artifact_tool_inputs(ctx, {"GEN_ROOT": "tools/generator"}, env)
+out = declare_output("generated.txt")
+run_action(argv = [roots[0] + "/bin/generate"], env = env, inputs = roots, outputs = [out], stdout = out)
+```
+
+This binding requests tool isolation, as do the Cargo and Xcode
+bindings below. Simply listing a library as an input does not. Struo stages
+copies of the declared inputs and restricts host access to the command's
+runtime, system libraries, shell and any explicit helper programs. The
+action cannot search the host's `PATH`. Linux requires Bubblewrap with user
+namespaces and macOS requires `sandbox-exec`. The same restrictions apply on
+remote workers. Managed Struo workers supply their own launcher. Other images
+must install the matching Struo binary at `/usr/local/bin/struo`. Give each
+action a private working tree and allow the sandbox to run inside the worker.
+If the launcher or sandbox is unavailable, Struo fails the action.
+
+Struo resolves a bare entry command such as `sh` in `/bin`, `/usr/bin`, then
+`/usr/local/bin`, never through the caller's `PATH`. For Tuist and Docker,
+the selected worker image identifies the system shell and entry command.
+Other placements use the coordinator's executable digests. Explicit helper
+digests always have to match on the executing machine. A mismatch fails the
+action instead of caching a result from a different executable.
+
+Try the Linux x86-64 library example in an empty directory:
+
+```sh
+struo edit materialize-example system_dependency system-dependency-minimal
+struo --format json build musl
+rm -r .struo/out
+struo --format json build musl
+test -f .struo/out/musl/root/lib/libc.a
+```
+
+With a fresh cache the first build misses and the second restores the deleted
+library from Struo's cache. For a custom package, evaluate a pinned Nixpkgs
+revision on a Nix-capable machine and build the exact output. Export it with
+`nix copy --to 'file:///absolute/cache?compression=xz' <store-path>`, commit the
+resulting `.narinfo`, and serve its `nar/` directory as a mirror. Use trusted
+metadata from that worker or verify substitutes with Nix before committing
+their metadata. Struo trusts the checked-in pin; it does not verify Nix
+substituter signatures or fetch metadata from the mirror during an ordinary
+build.
+
+### Build a frozen derivation on a remote worker
+
+When a package has no usable binary substitute, declare its exact derivation
+and output instead of a `.narinfo`:
+
+```toml
+[[target]]
+name = "generator"
+kind = "system_dependency"
+srcs = ["generator-inputs.export"]
+
+[target.attrs]
+derivation = "/nix/store/<derivation-hash>-generator.drv"
+store_output = "/nix/store/<output-hash>-generator"
+system = "x86_64-linux"
+```
+
+Prepare the export on a trusted Nix machine: evaluate the package at a pinned
+Nixpkgs revision and realize its build inputs. Use `nix-store --export` to
+bundle the `.drv`, the realized build inputs, and their transitive store paths.
+Exclude the result being built. Struo hashes the export as an action input;
+ordinary builds do not evaluate Nixpkgs or install Nix on the client.
+
+Use a pinned Linux worker environment with Nix, Bash, bubblewrap, xz, and
+support for nested user and network namespaces. Install the Struo Nix realizer
+as a worker executable and put `nix-store`, `bwrap`, and `xz` on its system
+`PATH`. Set the `environment` below to the same immutable
+identifier as the execution provider's image, and `realizer` to its installed
+path:
+
+```toml
+[infrastructure.execution.properties.nix]
+schema_version = 1
+environment = "<pinned worker environment>"
+system = "x86_64-linux"
+realizer = "/usr/local/bin/struo-nix-realize"
+```
+
+Run `struo build --remote generator`, or select a target that depends on
+it. `struo exec --remote` also passes the selected executor to tool producers.
+On a miss, the worker builds one derivation in a temporary Nix store with
+network and substitutes disabled, then returns the archive. Struo extracts it
+as an `artifact_root` like an imported package. On a hit, Struo restores the
+artifact without compiling it again. The worker rejects missing build inputs
+and outputs with Nix store references. A build does not switch from binary
+import to compilation automatically. Use `nix_closure` to schedule missing
+prerequisites instead of supplying them all in the export.
+Source mode requires an explicit remote selection; local event-trigger runs
+can use binary imports.
+
+### Schedule missing prerequisites with a frozen graph
+
+Use `nix_closure` when Struo should build and cache the prerequisites as
+separate graph actions. On a trusted preparation machine, use Nix 2.34 to
+evaluate a pinned Nixpkgs revision and set `drv` to the exact root `.drv` path.
+Run the Struo Nix freeze helper (installed here as `struo-nix-freeze`, with
+Python 3.9 or later) with that path and a new output directory:
+
+```sh
+struo-nix-freeze "$drv" frozen
+```
+
+It writes `graph.json` and `seed.export` without building the scheduled
+derivations. Pass `--prebuilt /nix/store/<hash>-name.drv` for each of the
+prerequisites you have already realized, for example a compiler bootstrap or
+a source fetcher that needs network access. The helper includes their outputs
+and store references in the seed. Keep both generated files together and
+review them as build inputs. The `nix-closure-frozen-graph` starter shows this
+layout; replace its placeholder `graph.json` and `seed.export` with the
+helper's output before building.
+
+```toml
+[[target]]
+name = "generator"
+kind = "nix_closure"
+srcs = ["frozen/graph.json"]
+
+[target.attrs]
+seed_export = "frozen/seed.export"
+derivation = "/nix/store/<derivation-hash>-generator.drv"
+store_output = "/nix/store/<output-hash>-generator"
+system = "x86_64-linux"
+```
+
+Use the current worker realizer and set `schema_version = 2` in the worker
+configuration above. Run `struo build --remote generator`. Delete the
+generated output and repeat with the same shared cache to restore it without
+realizing the derivations again. Consumers bind `generator` the same way as
+`system_dependency`; the two kinds supply the same `artifact_root` contract.
+
+Struo plans only derivations reachable from the selected root. Each worker
+imports its direct prerequisites into a fresh store and builds one derivation.
+Intermediate store exports retain the references needed by downstream Nix
+builders. Only the final output must be relocatable outside `/nix/store`.
+Scheduled derivations must run on the same Nix system and have known output
+paths. The worker runs without network access or Nix substitutes, and the seed
+must exclude outputs scheduled for compilation. Updating the shared seed
+invalidates actions that consume it. Struo does not run Nix on the client.
+
+### Bind tools to native consumers
+
+Keep Cargo dependencies in `Cargo.toml` and `Cargo.lock`. On the
+`cargo_workspace` target in `struo.toml`, bind a package to the crate whose
+`build.rs` needs it:
+
+```toml
+[target.attrs]
+bind.proto_codegen = { PROTOC_ROOT = "tools/protoc" }
+bind.openssl-sys = { OPENSSL_DIR = "openssl" }
+```
+
+`proto_codegen` is a Cargo workspace package. `openssl-sys` comes from the
+registry: any package in the resolved graph can be bound. A name that isn't in
+the resolved graph fails with the closest package names, even when you build
+only one target. Its build script can
+read `PROTOC_ROOT` and invoke `bin/protoc` below it. Other crates, even those
+with their own build scripts, receive neither the dependency nor the variable.
+This does not add linker flags or link libraries to the Rust product.
+
+The bound build script keeps its compiler drivers, Cargo metadata helpers and
+resolved `build_script_tools`. Set `build_script_tools = []` to omit optional
+host tools. Struo exposes individual files, not complete host installations.
+Tools that need additional programs, headers, SDKs or runtime data must bring
+those inputs with them. A compiler version probe does not imply that its
+entire host SDK is available.
+
+On an `xcode_workspace` target, name the native target and its shell phase:
+
+```toml
+[target.attrs]
+bind.App."Generate API" = { PROTOC_ROOT = "tools/protoc" }
+bind."*".SwiftLint = { SWIFTLINT_ROOT = "tools/swiftlint" }
+```
+
+That phase can invoke `"$PROTOC_ROOT/bin/protoc"`. The `*` entry binds the
+`SwiftLint` phase in every target that has one, including targets added later. The other phases do not
+receive the variable or add the tree to their action inputs. Phase cacheability
+still follows the Xcode input and output declarations. Xcode, the SDK, and
+signing identities still come from a compatible executor.
+
+Use workspace-relative target IDs for both bindings. Tool roots are declared
+action inputs and do not modify `PATH`. Event triggers use the dependency
+closure of each selected target, so no extra declaration is needed in a
+trigger. For scripts, use the [`tool` header](/guide/scripted/caching/#use-a-tool-from-the-build-graph).
+
 ## Tool Requirements
 
 `tool(name, executables = [])` adds a tool requirement to the target kind
@@ -3545,9 +3789,11 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
   alternatives for the strongest algorithm are rejected rather than silently
   selecting one. `sha1`,
   `sha256`, `sha384`, and `sha512` are supported. With `extract = None` the
-  file is kept byte for byte; `"zip"`, `"tar"`, and `"tar.gz"` expand it into
+  file is kept byte for byte; `"zip"`, `"tar"`, `"tar.gz"`, and `"nar.xz"` expand it into
   a directory, dropping the first `strip_components` path components of every
-  entry and skipping entries left empty. Tar extraction skips hard links,
+  entry and skipping entries left empty. NAR extraction requires a Unix host,
+  a directory root, zero stripped components, and relative symlinks that stay
+  inside the output. Tar extraction skips hard links,
   keeps symbolic links only inside the destination, and normalizes file modes
   to 0755 or 0644 by their execute bit. The cache key covers the integrity,
   extraction, and destination, never the URLs or the credential, so a pinned
@@ -3562,7 +3808,7 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
   so signed URL query parameters do not leak through it.
 - `extract_archive(*, source, destination, format, strip_components = 0)`
   extracts a regular workspace file into a cacheable directory output.
-  `format` is `"zip"`, `"tar"`, or `"tar.gz"`; `strip_components` removes
+  `format` accepts the same archive formats as `download`; `strip_components` removes
   leading entry path components. The source is automatically included in the
   action's inputs, so changed archive bytes invalidate extraction. Sources may
   be generated by earlier actions. For nested archives, first extract the outer

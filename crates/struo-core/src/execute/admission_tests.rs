@@ -113,7 +113,7 @@ async fn a_cancelled_file_action_keeps_its_admission_until_its_file_work_stops()
         workspace.path(),
         &cache,
         false,
-        false,
+        super::RunMode::Normal,
         None,
         Some(lease),
     ));

@@ -219,7 +219,7 @@ async fn run_in_sandbox(
     let resolved_command = resolve_execution_argv(command.argv, Path::new(GUEST_ROOT));
     let env = resolve_execution_env(command.env, Path::new(GUEST_ROOT));
     let (program, command_args) = resolved_command.split_first().ok_or(Error::EmptyArgv)?;
-    let result = super::phase::run(
+    let result = Box::pin(super::phase::run(
         "e2b",
         "execute",
         client.execute_streaming(
@@ -233,7 +233,7 @@ async fn run_in_sandbox(
             stream_to_parent,
             capture,
         ),
-    )
+    ))
     .await?;
     if command.accepts_exit_code(result.exit_code) && !command.outputs.is_empty() {
         let output_args = pack_output_args(command.outputs);

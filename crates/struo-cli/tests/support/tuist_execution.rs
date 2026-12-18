@@ -63,6 +63,7 @@ pub struct State {
     actions: HashMap<String, reapi::ActionResult>,
     /// Commands each execution ran, in order.
     pub executed: Vec<Vec<String>>,
+    pub execution_policies: Vec<(Vec<String>, bool, bool)>,
     /// Faults the next answered submissions hit, one each, in order.
     pub faults: std::collections::VecDeque<Fault>,
     /// `Execute` calls refused as a full queue before any is accepted.
@@ -87,6 +88,7 @@ pub struct State {
 #[derive(Clone)]
 pub struct Service {
     pub state: Arc<Mutex<State>>,
+    image: &'static str,
     root: PathBuf,
     /// Every action shares one execution root, so they run one at a time.
     serial: Arc<Mutex<()>>,
@@ -110,7 +112,11 @@ pub struct Server {
 const WORKER_ROOT: &str = "/workspace/action";
 
 pub async fn start() -> Server {
-    start_with(None, 4, false, true).await
+    start_with_image(IMAGE).await
+}
+
+pub async fn start_with_image(image: &'static str) -> Server {
+    start_server(None, 4, false, true, image).await
 }
 
 pub async fn start_with(
@@ -119,8 +125,26 @@ pub async fn start_with(
     client_cas: bool,
     executor_advertised: bool,
 ) -> Server {
+    start_server(
+        worker,
+        max_concurrency,
+        client_cas,
+        executor_advertised,
+        IMAGE,
+    )
+    .await
+}
+
+async fn start_server(
+    worker: Option<String>,
+    max_concurrency: usize,
+    client_cas: bool,
+    executor_advertised: bool,
+    image: &'static str,
+) -> Server {
     let root = tempfile::tempdir().unwrap();
     let service = Service {
+        image,
         state: Arc::default(),
         root: root.path().join("action"),
         serial: Arc::default(),
@@ -152,7 +176,7 @@ pub async fn start_with(
     let http = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let url = format!("http://{}", http.local_addr().unwrap());
     let body = serde_json::json!({
-        "image": IMAGE,
+        "image": image,
         "endpoint": if executor_advertised { &grpc } else { "http://127.0.0.1:1" },
         "cas_endpoint": if client_cas { "http://127.0.0.1:1" } else { &grpc },
         "client_cas_endpoint": client_cas.then_some(&grpc),
@@ -304,6 +328,20 @@ impl Service {
         command: &reapi::Command,
         working: &Path,
     ) -> Result<std::process::Output, Status> {
+        // The in-process worker shares the test host's filesystem. Use the
+        // freshly built worker binary rather than installing it system-wide.
+        let mut local;
+        let launcher = command
+            .arguments
+            .windows(2)
+            .position(|args| args == ["/usr/local/bin/struo", "__struo-tool-sandbox-v3"]);
+        let command = if let (None, Some(index)) = (&self.worker, launcher) {
+            local = command.clone();
+            local.arguments[index] = env!("CARGO_BIN_EXE_struo").into();
+            &local
+        } else {
+            command
+        };
         Ok(match &self.worker {
             None => std::process::Command::new(worker_program(command, working)?)
                 .args(&command.arguments[1..])
@@ -345,7 +383,11 @@ impl Service {
         })
     }
 
-    async fn run(&self, action_digest: &reapi::Digest) -> Result<reapi::ExecuteResponse, Status> {
+    async fn run(
+        &self,
+        action_digest: &reapi::Digest,
+        skip_cache_lookup: bool,
+    ) -> Result<reapi::ExecuteResponse, Status> {
         let action = reapi::Action::decode(self.blob(action_digest).await?.as_slice()).unwrap();
         let command = reapi::Command::decode(
             self.blob(action.command_digest.as_ref().unwrap())
@@ -353,6 +395,11 @@ impl Service {
                 .as_slice(),
         )
         .unwrap();
+        self.state.lock().await.execution_policies.push((
+            command.arguments.clone(),
+            skip_cache_lookup,
+            action.do_not_cache,
+        ));
         let platform = action
             .platform
             .unwrap_or_default()
@@ -361,7 +408,7 @@ impl Service {
             .map(|property| (property.name, property.value))
             .collect::<Vec<_>>();
         self.state.lock().await.platforms.push(platform.clone());
-        if !platform.contains(&("tuist-image".into(), IMAGE.into())) {
+        if !platform.contains(&("tuist-image".into(), self.image.into())) {
             return Err(Status::failed_precondition(
                 "unsupported execution platform",
             ));
@@ -470,7 +517,7 @@ impl Execution for Service {
         }
         let response = {
             let _serial = self.serial.lock().await;
-            self.answer(&digest).await
+            self.answer(&digest, request.skip_cache_lookup).await
         };
         self.state.lock().await.in_flight -= 1;
         Ok(Response::new(futures::stream::iter(response).boxed()))
@@ -519,7 +566,11 @@ fn worker_program(command: &reapi::Command, working: &Path) -> Result<PathBuf, S
 }
 
 impl Service {
-    async fn answer(&self, digest: &reapi::Digest) -> Vec<Result<Operation, Status>> {
+    async fn answer(
+        &self,
+        digest: &reapi::Digest,
+        skip_cache_lookup: bool,
+    ) -> Vec<Result<Operation, Status>> {
         let (fault, name) = {
             let mut state = self.state.lock().await;
             let fault = state.faults.pop_front();
@@ -562,7 +613,7 @@ impl Service {
             Some(Fault::WorkerFailure) => return failed(tonic::Code::Unavailable, Vec::new()),
             _ => {}
         }
-        let response = match self.run(digest).await {
+        let response = match self.run(digest, skip_cache_lookup).await {
             Ok(response) => response,
             Err(status) => return failed(status.code(), Vec::new()),
         };

@@ -1,3 +1,9 @@
+mod bootstrap;
+
+/// Runs before any thread starts; see [`bootstrap::take_inherited`].
+pub(crate) fn take_bootstrap_environment() {
+    bootstrap::take_inherited();
+}
 mod cache_budget;
 mod cache_retention;
 mod resources;
@@ -252,6 +258,14 @@ async fn run_command(
                         .await?,
                 )?;
             }
+            Box::pin(bootstrap::prepare(
+                workspace,
+                xdg,
+                target.as_deref(),
+                &resolved,
+                resource_limits,
+            ))
+            .await?;
             if verify_reproducible {
                 let targets =
                     resolve_capability_targets(workspace, target, all, "build", &resolved)?;
@@ -334,6 +348,16 @@ async fn run_command(
                 });
             }
             let resolved = resolve_configuration(&config)?;
+            if !remote {
+                Box::pin(bootstrap::prepare(
+                    workspace,
+                    xdg,
+                    target.as_deref(),
+                    &resolved,
+                    resource_limits,
+                ))
+                .await?;
+            }
             Box::pin(dispatch_run(
                 workspace,
                 xdg,
@@ -435,6 +459,16 @@ async fn run_command(
             if let Some(execution) = &configuration.execution {
                 resolved = resolved.with_execution(execution.clone())?;
             }
+            // Before the schedule's discovery snapshot is attached: the
+            // snapshot does not record which seed generated each target.
+            Box::pin(bootstrap::prepare(
+                workspace,
+                xdg,
+                target.as_deref(),
+                &resolved,
+                resource_limits,
+            ))
+            .await?;
             if internal_test_configuration.is_some() {
                 anyhow::ensure!(
                     configuration.path_suffix == resolved.path_suffix,
@@ -1544,7 +1578,7 @@ async fn dispatch_exec(
     args: commands::exec::ExecArgs,
 ) -> Result<ExitCode> {
     let cache = crate::cache_provider::resolve(workspace, xdg)?;
-    commands::exec::exec(workspace, xdg, &cache, args, output).await
+    Box::pin(commands::exec::exec(workspace, xdg, &cache, args, output)).await
 }
 
 #[allow(clippy::too_many_arguments)]

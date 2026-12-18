@@ -146,13 +146,22 @@ impl Executor {
         files::prepare(&workspace, cas, &request)?;
         timing("materialization", started);
         let started = Instant::now();
-        let mut env = self.options.tool_environment.clone();
+        let isolated = request.argv[0] == super::tool_sandbox::MANAGED;
+        let mut env = if isolated {
+            BTreeMap::new()
+        } else {
+            self.options.tool_environment.clone()
+        };
         env.extend(request.env);
         let mut argv = request.argv;
         for value in argv.iter_mut().chain(env.values_mut()) {
             *value = self.resolve_value(value, root, &workspace, &cancel).await?;
         }
-        let mut launched = self.options.tool_launcher.clone();
+        let mut launched = if isolated {
+            Vec::new()
+        } else {
+            self.options.tool_launcher.clone()
+        };
         launched.extend(argv);
         timing("tool_resolution", started);
         let cwd = request.cwd.map_or_else(

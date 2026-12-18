@@ -49,7 +49,10 @@ impl Termination {
 }
 
 #[cfg(unix)]
-pub use unix::{forward, SignalWatcher};
+pub use unix::{forward, Forwarding, SignalWatcher};
+
+#[cfg(target_os = "linux")]
+pub use unix::terminate_with_parent;
 
 #[cfg(not(unix))]
 pub use fallback::{forward, SignalWatcher};
@@ -77,7 +80,7 @@ pub fn terminate(signal: Termination) -> ! {
 #[cfg(unix)]
 #[allow(unsafe_code)]
 mod unix {
-    use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+    use std::sync::atomic::{AtomicI32, AtomicU64, AtomicU8, Ordering};
     use std::sync::OnceLock;
     use std::time::Duration;
 
@@ -93,6 +96,18 @@ mod unix {
     /// The run caught its first signal; later signals take the default action.
     const CAUGHT_INTERRUPT: u8 = 2;
     const CAUGHT_TERMINATE: u8 = 3;
+    /// A child runs this command on the process's behalf: every signal goes
+    /// to it, and this process ends the way the child does.
+    const FORWARDING: u8 = 4;
+
+    /// The process a forwarding handler signals: zero until the child reports
+    /// it, then that process, then negative once the child has exited.
+    static FORWARD_PID: AtomicI32 = AtomicI32::new(0);
+    /// The launcher that starts the child, killed by a second signal that
+    /// arrives before the child reports which process to signal.
+    static LAUNCHER_PID: AtomicI32 = AtomicI32::new(0);
+    /// The first signal forwarded, or zero.
+    static FORWARDED: AtomicI32 = AtomicI32::new(0);
 
     /// The whole decision lives in one atomic so the handler and the watcher
     /// agree on who owns each delivery: the handler either moves the state
@@ -122,20 +137,19 @@ mod unix {
 
     pub(super) fn installed() -> bool {
         *INSTALLED.get_or_init(|| {
-            let interrupt = install_handler(Termination::Interrupt);
-            let terminate = install_handler(Termination::Terminate);
+            let interrupt = install_handler(libc::SIGINT);
+            let terminate = install_handler(libc::SIGTERM);
             interrupt || terminate
         })
     }
 
-    fn install_handler(termination: Termination) -> bool {
-        let raw = termination.raw();
+    fn install_handler(raw: libc::c_int) -> bool {
         let Some(previous) = current_action(raw) else {
             return false;
         };
         if previous.sa_sigaction != libc::SIG_DFL {
             tracing::debug!(
-                signal = termination.name(),
+                signal = raw,
                 "signal disposition is not the default; leaving it alone"
             );
             return false;
@@ -154,7 +168,7 @@ mod unix {
         };
         if status != 0 {
             tracing::debug!(
-                signal = termination.name(),
+                signal = raw,
                 error = %std::io::Error::last_os_error(),
                 "could not watch termination signal"
             );
@@ -169,6 +183,36 @@ mod unix {
     /// `signal-hook` itself runs from signal handlers; all are
     /// async-signal-safe.
     extern "C" fn handler(raw: libc::c_int) {
+        if STATE.load(Ordering::SeqCst) == FORWARDING {
+            let now = monotonic_ns();
+            let first = FORWARDED
+                .compare_exchange(0, raw, Ordering::SeqCst, Ordering::SeqCst)
+                .is_ok();
+            if first {
+                FIRST_CAUGHT_NS.store(now.max(1), Ordering::SeqCst);
+            }
+            let errno = nix::errno::Errno::last_raw();
+            let pid = FORWARD_PID.load(Ordering::SeqCst);
+            let launcher = LAUNCHER_PID.load(Ordering::SeqCst);
+            if pid > 0 {
+                signal_forwarded(pid, raw);
+            } else if pid == 0
+                && !first
+                && !(raw == FORWARDED.load(Ordering::SeqCst) && is_repeat(now))
+                && launcher > 0
+            {
+                // The child has not reported yet; a second request stops the
+                // launcher's whole process group, including anything the child
+                // started while loading.
+                // SAFETY: `kill` is async-signal-safe; a negative pid only
+                // signals the launcher's own process group.
+                unsafe {
+                    libc::kill(-launcher, libc::SIGKILL);
+                }
+            }
+            nix::errno::Errno::set_raw(errno);
+            return;
+        }
         let caught = match raw {
             libc::SIGINT => CAUGHT_INTERRUPT,
             _ => CAUGHT_TERMINATE,
@@ -215,6 +259,91 @@ mod unix {
         // SAFETY: `kill` with a positive pid only signals that process.
         unsafe {
             libc::kill(pid, termination.raw());
+        }
+    }
+
+    /// The child only handles SIGINT and SIGTERM; any other signal would kill
+    /// it before it stops its actions.
+    fn signal_forwarded(pid: libc::pid_t, raw: libc::c_int) {
+        let forwarded = if raw == libc::SIGINT {
+            raw
+        } else {
+            libc::SIGTERM
+        };
+        // SAFETY: `kill` is async-signal-safe; a positive pid only signals
+        // that process.
+        unsafe {
+            libc::kill(pid, forwarded);
+        }
+    }
+
+    /// Hands every SIGINT, SIGTERM, SIGHUP, and SIGQUIT this process receives
+    /// to a child that runs the command on its behalf, for the rest of the
+    /// process's life. SIGHUP and SIGQUIT arrive as SIGTERM so the child stops
+    /// its actions. Signals the parent asked this process to ignore stay
+    /// ignored.
+    pub struct Forwarding(());
+
+    impl Forwarding {
+        /// Start forwarding. Signals are held until [`Self::retarget`] names
+        /// the process to receive them; `launcher` is the process that starts
+        /// it.
+        pub fn install(launcher: u32) -> Self {
+            LAUNCHER_PID.store(
+                libc::pid_t::try_from(launcher).unwrap_or_default(),
+                Ordering::SeqCst,
+            );
+            FORWARD_PID.store(0, Ordering::SeqCst);
+            FIRST_CAUGHT_NS.store(0, Ordering::SeqCst);
+            STATE.store(FORWARDING, Ordering::SeqCst);
+            installed();
+            install_handler(libc::SIGHUP);
+            install_handler(libc::SIGQUIT);
+            Self(())
+        }
+
+        /// Send signals to `pid`, including one that arrived before.
+        pub fn retarget(&self, pid: u32) {
+            let Self(()) = self;
+            let Ok(pid) = libc::pid_t::try_from(pid) else {
+                return;
+            };
+            if pid <= 0 {
+                return;
+            }
+            FORWARD_PID.store(pid, Ordering::SeqCst);
+            // A signal that also reaches the handler after the store arrives
+            // twice, which the child counts as one request.
+            let pending = FORWARDED.load(Ordering::SeqCst);
+            if pending != 0 {
+                signal_forwarded(pid, pending);
+            }
+        }
+
+        /// End this process by the first signal it forwarded, if any. Call it
+        /// once the child has exited, so no later signal reaches a reused PID.
+        pub fn finish(self) {
+            let Self(()) = self;
+            FORWARD_PID.store(-1, Ordering::SeqCst);
+            let raw = FORWARDED.load(Ordering::SeqCst);
+            if raw != 0 {
+                if let Err(error) = signal_hook::low_level::emulate_default_handler(raw) {
+                    tracing::debug!(%error, signal = raw, "could not re-raise signal");
+                }
+            }
+        }
+    }
+
+    /// Ask for SIGTERM instead of SIGKILL when this process's parent exits,
+    /// so a parent killed outright still lets this process stop its actions.
+    /// The parent asked for SIGKILL before starting this process, so a parent
+    /// that died earlier has already killed it.
+    #[cfg(target_os = "linux")]
+    pub fn terminate_with_parent() {
+        // SAFETY: `prctl(PR_SET_PDEATHSIG)` only changes this process's own
+        // parent-death signal.
+        unsafe {
+            libc::prctl(libc::PR_SET_PDEATHSIG, libc::SIGTERM);
         }
     }
 

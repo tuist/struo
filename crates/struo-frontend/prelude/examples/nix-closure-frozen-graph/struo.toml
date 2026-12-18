@@ -1,0 +1,10 @@
+[[target]]
+name = "hello"
+kind = "nix_closure"
+srcs = ["graph.json"]
+
+[target.attrs]
+derivation = "/nix/store/22222222222222222222222222222222-hello-2.12.1.drv"
+store_output = "/nix/store/33333333333333333333333333333333-hello-2.12.1"
+seed_export = "seed.export"
+system = "x86_64-linux"

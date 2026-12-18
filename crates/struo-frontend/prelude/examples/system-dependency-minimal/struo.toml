@@ -1,0 +1,4 @@
+[[target]]
+name = "musl"
+kind = "system_dependency"
+attrs.package = "musl-1.2.5-x86_64-linux"

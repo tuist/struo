@@ -158,12 +158,18 @@ fn success(output: &Output) {
 }
 
 fn package_archive(name: &str, manifest: &str, source: &str) -> (Vec<u8>, String) {
+    package_archive_files(name, manifest, &[("src/lib.rs", source)])
+}
+
+fn package_archive_files(name: &str, manifest: &str, files: &[(&str, &str)]) -> (Vec<u8>, String) {
     let root = tempfile::tempdir().unwrap();
     let document: toml::Value = toml::from_str(manifest).unwrap();
     let version = document["package"]["version"].as_str().unwrap();
     let directory = format!("{name}-{version}");
     write_file(root.path(), &format!("{directory}/Cargo.toml"), manifest);
-    write_file(root.path(), &format!("{directory}/src/lib.rs"), source);
+    for (path, contents) in files {
+        write_file(root.path(), &format!("{directory}/{path}"), contents);
+    }
     let archive = root.path().join("package.crate");
     success(
         &Command::new("tar")
@@ -292,6 +298,33 @@ fn registered_cargo_registry_preserves_locked_checksum_authority() {
 #[test]
 fn registered_cargo_registry_preserves_explicit_target_lowering() {
     registry_scenario("target");
+}
+
+const ARTIFACT_BUILD_SCRIPT: &str = r#"
+fn main() {
+    let root = std::path::PathBuf::from(std::env::var_os("ARTIFACT_ROOT").unwrap());
+    assert_eq!(std::fs::read_to_string(root.join("proof")).unwrap(), "from graph");
+}
+"#;
+
+#[test]
+fn registered_cargo_workspace_keeps_build_script_artifacts_after_deferred_resolution() {
+    registry_scenario("artifact_tool");
+}
+
+#[test]
+fn registered_cargo_workspace_binds_a_registry_build_script_only() {
+    registry_scenario("artifact_tool_registry");
+}
+
+#[test]
+fn registered_cargo_workspace_rejects_a_binding_outside_the_resolved_graph() {
+    registry_scenario("artifact_tool_typo");
+}
+
+#[test]
+fn registered_cargo_workspace_rejects_binding_an_unbuilt_member_without_a_build_script() {
+    registry_scenario("artifact_tool_scriptless");
 }
 
 #[test]
@@ -509,7 +542,16 @@ fn registry_scenario(mode: &str) {
     } else {
         "pub struct Token;\n#[cfg(feature=\"answer\")] pub fn value() -> u32 { renamed::value() }\n"
     };
-    let (bytes, checksum) = package_archive("fast", manifest, source);
+    // A registry build script can receive a bound artifact.
+    let (bytes, checksum) = if mode == "artifact_tool_registry" {
+        package_archive_files(
+            "fast",
+            &manifest.replace("edition='2021'", "edition='2021'\nbuild='build.rs'"),
+            &[("src/lib.rs", source), ("build.rs", ARTIFACT_BUILD_SCRIPT)],
+        )
+    } else {
+        package_archive("fast", manifest, source)
+    };
     let (leaf, leaf_checksum) = package_archive(
         "leaf",
         "[package]\nname='leaf'\nversion='1.0.0'\nedition='2021'\n[features]\nanswer=[]\n",
@@ -653,6 +695,72 @@ fn registry_scenario(mode: &str) {
         "src/main.rs",
         "fn main() { println!(\"{}\", fast::value()); }\n",
     );
+    if let Some(bound) = match mode {
+        "artifact_tool" => Some("app"),
+        "artifact_tool_registry" => Some("fast"),
+        "artifact_tool_typo" => Some("fsat"),
+        "artifact_tool_scriptless" => Some("other"),
+        _ => None,
+    } {
+        // `other` is outside the requested binary's build, so only the
+        // resolved graph can show it has no build script.
+        let srcs = if mode == "artifact_tool_scriptless" {
+            let manifest = std::fs::read_to_string(root.path().join("Cargo.toml")).unwrap();
+            write_file(
+                root.path(),
+                "Cargo.toml",
+                &format!("{manifest}[workspace]\nmembers=['other']\n"),
+            );
+            write_file(
+                root.path(),
+                "other/Cargo.toml",
+                "[package]\nname='other'\nversion='1.0.0'\nedition='2021'\n",
+            );
+            write_file(root.path(), "other/src/lib.rs", "");
+            r#""Cargo.toml", "other/Cargo.toml", ".cargo/config.toml""#
+        } else {
+            r#""Cargo.toml", ".cargo/config.toml""#
+        };
+        write_file(
+            root.path(),
+            "struo.toml",
+            &format!(
+                r#"
+[modules]
+paths = ["artifact.star"]
+[[target]]
+name = "cargo"
+kind = "cargo_workspace"
+srcs = [{srcs}]
+[target.attrs]
+bind.{bound} = {{ ARTIFACT_ROOT = "support" }}
+[[target]]
+name = "support"
+kind = "support_files"
+"#
+            ),
+        );
+        write_file(
+            root.path(),
+            "artifact.star",
+            r#"
+def _impl(ctx):
+    root = declare_output("root")
+    write_path(root + "/proof", "from graph")
+    return {"label_id": ctx["label"]["id"], "artifact_root": root, "default_output": root}
+support_files = target_kind(providers = ["artifact"], capabilities = [capability("build", ["default"])], impl = _impl)
+"#,
+        );
+        write_file(
+            root.path(),
+            "build.rs",
+            if mode == "artifact_tool" {
+                ARTIFACT_BUILD_SCRIPT
+            } else {
+                "fn main() { assert!(std::env::var_os(\"ARTIFACT_ROOT\").is_none()); }\n"
+            },
+        );
+    }
     if mode == "historical_available" || mode == "backtrack" {
         write_file(root.path(), "Cargo.toml", "[package]\nname='app'\nversion='1.0.0'\nedition='2021'\n[dependencies]\nfast={version='>=0.1, <2',features=['answer']}\n");
     }
@@ -1109,6 +1217,20 @@ fn registry_scenario(mode: &str) {
             registry.requests.lock().unwrap().is_empty(),
             "cold read-only query acquired dependencies"
         );
+    }
+    if let Some(expected) = match mode {
+        "artifact_tool_typo" => Some(["`fsat`", "fast"]),
+        "artifact_tool_scriptless" => Some(["`other`", "no build script"]),
+        _ => None,
+    } {
+        let rejected = invoke(&["build", "cargo_app_bin_app"]);
+        let stderr = String::from_utf8_lossy(&rejected.stderr);
+        assert!(!rejected.status.success(), "accepted an invalid binding");
+        assert!(
+            stderr.contains("cargo.bind") && expected.iter().all(|text| stderr.contains(text)),
+            "{stderr}"
+        );
+        return;
     }
     let built = invoke(&[
         "build",

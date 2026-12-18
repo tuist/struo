@@ -1110,6 +1110,7 @@ fn target(id: &str, kind: &str, srcs: &[&str], deps: &[&str], test: bool) -> Gra
     GraphTarget {
         deferred: None,
         definition_deps: Arc::default(),
+        generated_by: None,
         label: TargetLabel {
             package: package.to_string(),
             name: name.to_string(),

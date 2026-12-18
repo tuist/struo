@@ -44,7 +44,7 @@ Struo starts from what a repository already contains:
   and Struo caches it as an action. See
   [scripted automation](/guide/scripted/).
 - **Typed targets.** When no native adapter covers the work, targets can be
-  declared in `struo.toml`. See the [Typed Graph guide](/guide/graph/).
+  declared in `struo.toml`. See the [Build Graph guide](/guide/graph/).
 
 Caching and execution are configured separately in the repository's
 `struo.toml`. A [shared cache](/guide/infrastructure/#share-results-across-machines)

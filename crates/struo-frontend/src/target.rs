@@ -37,6 +37,11 @@ pub struct Target {
     /// does not descend into the former.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub resolver_input_exclude: Vec<String>,
+    /// The resolver seed that emitted this target, or `None` for a target a
+    /// manifest declares. Not an attribute, so it never enters a target's
+    /// analysis identity.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub generated_by: Option<String>,
 }
 
 impl Target {
@@ -102,6 +107,7 @@ mod tests {
             attrs: BTreeMap::new(),
             typed_attrs: BTreeMap::new(),
             resolver_input_exclude: Vec::new(),
+            generated_by: None,
         };
         assert_eq!(t.id(), "crates/foo/bar");
         let root_t = Target {

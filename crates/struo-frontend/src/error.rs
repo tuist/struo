@@ -87,7 +87,7 @@ pub enum ScriptHeaderError {
     MissingRuntime,
     #[error(
         "unknown struo directive `{directive}`; \
-         known directives: input, needs, fingerprint, output, env, cwd, remote, output-symlinks"
+         known directives: input, needs, tool, uncached, fingerprint, output, env, cwd, remote, output-symlinks"
     )]
     UnknownDirective { directive: String },
     #[error(
@@ -98,6 +98,10 @@ pub enum ScriptHeaderError {
     DirectiveMissingClosingQuote { directive: String },
     #[error("struo {directive} only accepts one quoted string")]
     DirectiveExtraArgument { directive: String },
+    #[error("tool expects a target such as `tools/generator` or an explicit binding such as `GENERATOR_ROOT=tools/generator`")]
+    InvalidTool,
+    #[error("tool binding cannot replace `{name}`")]
+    ToolConflict { name: String },
 }
 
 /// Structured detail for a schema failure in a `struo.toml` manifest.

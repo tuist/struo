@@ -208,7 +208,7 @@ defmodule StruoSiteWeb.DocsLive do
         href: "/docs/guide/scripted"
       },
       %{
-        title: "Typed Graph",
+        title: "Build Graph",
         description: "Discover native projects or declare targets with explicit dependencies.",
         href: "/docs/guide/graph"
       },

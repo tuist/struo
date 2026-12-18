@@ -2647,6 +2647,7 @@ fn apple_application_exposes_build_run_and_artifact() {
         attrs: BTreeMap::new(),
         typed_attrs: BTreeMap::new(),
         resolver_input_exclude: Vec::new(),
+        generated_by: None,
     };
 
     let graph = graph_from_targets(&[target]);
@@ -16891,6 +16892,44 @@ result = repr([
     assert_eq!(
         eval_prelude_source_to_repr(source).unwrap(),
         r#"["Download archive", "Extract archive", [], [".struo/out/Native/Intermediates/native/libNative.a"], "/Users/test/Library/Caches/archive.tar.gz"]"#
+    );
+}
+
+// `*` binds a phase in every target, and a target entry adds to it or
+// overrides the same variable; unrelated phases receive nothing.
+#[test]
+fn prelude_xcode_bind_merges_wildcard_and_target_phase_bindings() {
+    let prelude = xcode_prelude_source();
+    let objects = serde_json::json!({
+        "LINT": {"isa": "PBXShellScriptBuildPhase", "name": "SwiftLint", "shellPath": "/bin/sh", "shellScript": "lint"},
+        "OTHER": {"isa": "PBXShellScriptBuildPhase", "name": "Stamp", "shellPath": "/bin/sh", "shellScript": "stamp"},
+        "TARGET": {"buildPhases": ["LINT", "OTHER"]},
+    })
+    .to_string();
+    let bind = |target: &str| {
+        format!(
+            r#"{prelude}
+objects = json_decode({objects:?})
+bind = {{"*": {{"SwiftLint": {{"LINT_ROOT": "tools/swiftlint", "CONFIG_ROOT": "tools/config"}}}}, "App": {{"SwiftLint": {{"LINT_ROOT": "tools/pinned"}}}}}}
+phase = _xcode_shell_script_phases(
+    {{"label": {{"package": "", "id": "Seed"}}, "attr": {{"project": "App.xcodeproj", "bind": bind}}}},
+    objects,
+    objects["TARGET"],
+    {{"PRODUCT_NAME": "{target}", "CONFIGURATION": "Debug"}},
+    "",
+    "{target}",
+)
+result = repr([json_decode(action).get("artifact_tools") for action in phase["actions"]])
+"#
+        )
+    };
+    assert_eq!(
+        eval_prelude_source_to_repr(bind("App")).unwrap(),
+        r#"[{"CONFIG_ROOT": "tools/config", "LINT_ROOT": "tools/pinned"}, None]"#
+    );
+    assert_eq!(
+        eval_prelude_source_to_repr(bind("Widget")).unwrap(),
+        r#"[{"CONFIG_ROOT": "tools/config", "LINT_ROOT": "tools/swiftlint"}, None]"#
     );
 }
 
