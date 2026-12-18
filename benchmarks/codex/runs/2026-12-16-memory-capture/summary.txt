@@ -1,0 +1,28 @@
+struo cli MiB (median, min, max)
+  tree: 7473.5, 7470.2, 7509.2
+  driver: 218.3, 217.6, 218.4
+  anonymous: 2242.8, 2237.4, 2270.5
+  driver_at_peak: 199.5, 198.7, 200.4
+  rustc_at_peak: 514.3, 508.8, 556.4
+  mold_at_peak: 6754.2, 6750.2, 6764.0
+cargo cli MiB (median, min, max)
+  tree: 7690.2, 7661.7, 7692.5
+  driver: 226.4, 226.2, 226.8
+  anonymous: 2488.3, 2471.5, 2488.3
+  driver_at_peak: 226.3, 226.0, 226.5
+  rustc_at_peak: 678.1, 674.1, 698.7
+  mold_at_peak: 6765.1, 6755.0, 6787.9
+struo build-info MiB (median, min, max)
+  tree: 7435.5, 7273.8, 7542.1
+  driver: 296.3, 296.1, 296.8
+  anonymous: 4761.5, 4751.6, 5530.2
+  driver_at_peak: 267.4, 266.0, 268.2
+  rustc_at_peak: 430.8, 413.9, 558.1
+  mold_at_peak: 6713.7, 6591.7, 6735.2
+cargo build-info MiB (median, min, max)
+  tree: 7570.4, 7563.1, 7571.2
+  driver: 253.1, 253.1, 253.7
+  anonymous: 5675.8, 5541.0, 5934.1
+  driver_at_peak: 252.8, 252.7, 253.3
+  rustc_at_peak: 555.0, 547.4, 570.6
+  mold_at_peak: 6760.6, 6744.8, 6760.6

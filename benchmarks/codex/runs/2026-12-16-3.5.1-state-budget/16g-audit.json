@@ -1,0 +1,26 @@
+[
+  {
+    "scenario": "edit-1",
+    "session": "01a27eb9-e96f-701a-93b4-e2189e3b8ba6",
+    "families_committed": 41,
+    "families_reset": 0,
+    "budget_evictions": 0,
+    "sum_of_committed_bytes": 9810321408
+  },
+  {
+    "scenario": "edit-2",
+    "session": "01a27ebb-4bec-7693-ba7f-e6363d2f2e55",
+    "families_committed": 41,
+    "families_reset": 0,
+    "budget_evictions": 0,
+    "sum_of_committed_bytes": 9644249088
+  },
+  {
+    "scenario": "edit-3",
+    "session": "01a27ebc-be44-7407-8cbd-09fe1539d78c",
+    "families_committed": 41,
+    "families_reset": 0,
+    "budget_evictions": 0,
+    "sum_of_committed_bytes": 9643884544
+  }
+]

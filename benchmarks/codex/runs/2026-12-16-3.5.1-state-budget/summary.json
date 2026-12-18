@@ -1,0 +1,18 @@
+[
+  {
+    "variant": "incremental",
+    "scenario": "noop",
+    "n": 3,
+    "median_seconds": 0.10646398999961093,
+    "min_seconds": 0.10319885100034298,
+    "max_seconds": 0.1084652659992571
+  },
+  {
+    "variant": "incremental",
+    "scenario": "edit",
+    "n": 3,
+    "median_seconds": 85.21270716199797,
+    "min_seconds": 78.4378450180011,
+    "max_seconds": 86.83924059299898
+  }
+]

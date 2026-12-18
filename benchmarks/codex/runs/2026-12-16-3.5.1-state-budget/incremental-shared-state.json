@@ -1,0 +1,50 @@
+[
+  {
+    "scenario": "edit-1",
+    "session": "01a27e78-50df-7462-bce2-8728fcaeb859",
+    "families_committed": 41,
+    "families_reset": 41,
+    "budget_evictions": 41,
+    "sum_of_committed_bytes": 4988178432
+  },
+  {
+    "scenario": "edit-2",
+    "session": "01a27e7d-4b17-774f-894e-240cc3337904",
+    "families_committed": 41,
+    "families_reset": 41,
+    "budget_evictions": 41,
+    "sum_of_committed_bytes": 4988186624
+  },
+  {
+    "scenario": "edit-3",
+    "session": "01a27e84-ed94-73b2-947c-f1c72304c63a",
+    "families_committed": 41,
+    "families_reset": 41,
+    "budget_evictions": 41,
+    "sum_of_committed_bytes": 4988198912
+  },
+  {
+    "scenario": "edit-4",
+    "session": "01a27e8a-384f-7305-beef-6a4f315f8672",
+    "families_committed": 41,
+    "families_reset": 41,
+    "budget_evictions": 41,
+    "sum_of_committed_bytes": 4988198912
+  },
+  {
+    "scenario": "edit-5",
+    "session": "01a27e91-c5a3-7231-99c5-8dc972a2e3b9",
+    "families_committed": 41,
+    "families_reset": 41,
+    "budget_evictions": 41,
+    "sum_of_committed_bytes": 4988178432
+  },
+  {
+    "scenario": "edit-6",
+    "session": "01a27e97-1881-76ee-a385-c46201728bab",
+    "families_committed": 41,
+    "families_reset": 41,
+    "budget_evictions": 41,
+    "sum_of_committed_bytes": 4988198912
+  }
+]

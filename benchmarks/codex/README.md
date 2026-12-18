@@ -10,6 +10,12 @@ Struo finished its single cold observation sooner and had lower unchanged-build 
 
 The older release measurements and optimization diagnostics below remain historical evidence. Do not substitute their samples for the 3.5.1 results.
 
+## Unpublished memory comparison
+
+The [warm-edit memory diagnostic](runs/2026-12-16-memory-sets/README.md) compares the driver, including Struo's resident watcher, and the whole build process tree. It uses the same Codex edits as the [3.5.1 memory baseline](runs/2026-12-16-3.5.1-memory/README.md). These samples measure memory, not build speed.
+
+The [compiler search path rerun](runs/2026-12-16-search-paths/README.md) measures both tools again after pruning redundant Rust dependency directories. Struo had a lower CLI edit median, but Cargo finished every shared edit sooner. The runs were sequential and instrumented.
+
 ## Earlier Struo 3.3.0 comparison
 
 The [Struo 3.3.0 comparison](runs/2026-12-14-3.3.0/README.md) uses the published Linux release, with its identity and the executed harnesses attested before timing. The record retains every observation, including a failed Struo cold attempt and Cargo runs that exhausted the output filesystem before a successful capacity-safe rerun.
@@ -64,7 +70,11 @@ For a follow-up on retained state, pass `--reuse-scratch` with the same scratch 
 
 Use `--variants cargo incremental` or `--variants cargo stateless` for separate paired comparisons when three simultaneous workload states do not fit. Each pair alternates tool order. Archive the inactive workload outside timing, keep active workload storage equivalent, and retain separate results directories and Cargo baselines. Do not pool these independent pairs into a three-tool experiment. When reusing state across Struo executables, check that the current graph snapshot is reusable: an obsolete partial snapshot can prevent a new derivation from being stored. Disclose any cache reset performed during preparation.
 
-On a disk-constrained host, `--cache-max-size 4GiB --state-max-size 2GiB` caps both Struo caches at 4 GiB and the managed route's compiler state at 2 GiB. The default compiler-state budget is 16 GiB. Explicit cache collection runs between rounds, outside build timers; its commands, durations and reclaimed bytes are retained in `maintenance.jsonl`. Report these nondefault retention policies with the results, and check whether eviction causes dependency recompilation. They do not change Cargo's retention. The experiment measures warm build latency under the recorded budgets, not total build-plus-maintenance time.
+`--cache-max-size 4GiB` sets the collection target for each Struo route. Explicit collection runs between rounds, outside build timers; `maintenance.jsonl` records commands, durations and reclaimed bytes. Cargo keeps its native retention policy. Report both the build times and the cost of collection.
+
+`--state-max-size` controls a separate disk budget for rustc incremental state. The driver sets 16 GiB unless overridden. Struo itself requires an explicit budget when you enable this feature. **Do not use 2 GiB to measure warm shared-library edits on this Codex revision.** In the 3.5.1 comparison, every shared edit reset all 41 compiler-state directories. The CLI-only edits had no resets.
+
+Run `python3 benchmarks/codex/audit-state.py RESULTS/incremental` after a managed run, or point it at the `incremental/` directory extracted from a retained `raw.tar.gz`. It matches sampled compiler timestamps to session logs, excluding preparation, no-ops and recovery builds. The sum of committed bytes counts each directory at commit time, even if Struo later evicted it. A reset means the compiler started without that state. No reset means the state was available, not that rustc reused every object.
 
 Include new production files in the source patch with `git add -N` before running; the driver refuses untracked files under `crates` rather than silently omitting them from executable provenance.
 
