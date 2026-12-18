@@ -196,6 +196,73 @@ async fn report_selected(
     Ok(())
 }
 
+/// Where the workspace sits in its Git repository. Struo names files from
+/// the workspace root and Tuist from the repository's, as Git does, so a
+/// workspace in a monorepo's subdirectory prefixes every path and pattern
+/// it sends and strips that prefix from the paths Git reports.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) struct Repository {
+    /// `luft/` for a workspace at `luft`, empty at the repository root.
+    prefix: String,
+}
+
+impl Repository {
+    pub async fn locate(workspace: &Path) -> Result<Self> {
+        metadata::git_output(workspace, &["rev-parse", "--show-prefix"])
+            .await
+            .map(|prefix| Self { prefix })
+            .context("the workspace is not in a Git repository")
+    }
+
+    /// A workspace path from the repository root.
+    pub fn path(&self, path: &str) -> String {
+        format!("{}{path}", self.prefix)
+    }
+
+    /// A workspace path from the repository root, as a pattern matching
+    /// only itself.
+    pub fn literal(&self, path: &str) -> String {
+        glob_literal(&self.path(path))
+    }
+
+    /// A workspace-relative pattern, which a leading `!` makes an exclude,
+    /// from the repository root.
+    pub fn pattern(&self, pattern: &str) -> String {
+        let prefix = glob_literal(&self.prefix);
+        match pattern.strip_prefix('!') {
+            Some(glob) => format!("!{prefix}{glob}"),
+            None => format!("{prefix}{pattern}"),
+        }
+    }
+
+    /// A path Git reports from the repository root, from the workspace's,
+    /// or `None` outside the workspace.
+    pub fn workspace_path<'a>(&self, path: &'a str) -> Option<&'a str> {
+        path.strip_prefix(self.prefix.as_str())
+    }
+
+    /// Renames the files a target's coverage and evidence name.
+    fn rename(&self, coverage: &mut Value, evidence: &mut Value) {
+        let files = coverage["files"].as_array_mut().into_iter().flatten();
+        let paths = evidence["paths"].as_array_mut().into_iter().flatten();
+        for path in files.map(|file| &mut file["path"]).chain(paths) {
+            if let Some(renamed) = path.as_str().map(|name| self.path(name)) {
+                *path = renamed.into();
+            }
+        }
+    }
+}
+
+/// A repository path as a tracked-file pattern matching only itself.
+fn glob_literal(path: &str) -> String {
+    path.chars()
+        .map(|character| match character {
+            '*' | '?' | '[' | ']' | '\\' | '{' | '}' => format!("[{character}]"),
+            _ => character.to_string(),
+        })
+        .collect()
+}
+
 /// Names each covered file's Git blob at the measured commit.
 async fn attach_blob_ids(workspace: &Path, commit: &str, coverage: &mut Value) -> Result<()> {
     for file in coverage["files"]
@@ -257,12 +324,9 @@ async fn publish(
     );
     let host = Host::resolve(workspace)?;
     history::sync(workspace, &host, commit).await?;
+    let repository = Repository::locate(workspace).await?;
     let settings = struo_frontend::load_coverage_selection(workspace)?;
-    let paths = selection::capped(
-        "the workspace",
-        "[coverage] paths",
-        settings.coverage_paths.into_iter(),
-    );
+    let paths = selection::coverage_paths(&repository, &settings.coverage_paths);
     for module in modules {
         let target = module["name"].as_str().context("missing reported target")?;
         let runs = value["execution"]["runs"]
@@ -288,13 +352,14 @@ async fn publish(
             .context("target has no coverage selection contract")?;
         let scope = context::observation_scope(results, target, configuration)?;
         let mut coverage = results["coverage"].clone();
+        let mut evidence = results["coverage_evidence"].clone();
+        repository.rename(&mut coverage, &mut evidence);
         if !paths.is_empty() {
             coverage["paths"] = paths.clone().into();
         }
         attach_blob_ids(workspace, commit, &mut coverage).await?;
         let id = uuid::Uuid::now_v7().to_string();
-        let (coverage, evidence) =
-            attach_uploads(&host, &id, coverage, results["coverage_evidence"].clone()).await?;
+        let (coverage, evidence) = attach_uploads(&host, &id, coverage, evidence).await?;
         let mut payload = metadata.clone();
         payload.as_object_mut().unwrap().extend(
             json!({
@@ -410,4 +475,43 @@ async fn attach_uploads(
         object.insert("storage_key".into(), signed["evidence_storage_key"].clone());
     }
     Ok((coverage, evidence))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn subdirectory_workspaces_name_files_from_the_repository_root() {
+        let nested = Repository {
+            prefix: "apps/[web]/".into(),
+        };
+        assert_eq!(nested.path("src/a.rs"), "apps/[web]/src/a.rs");
+        assert_eq!(nested.literal("src/a.rs"), "apps/[[]web[]]/src/a.rs");
+        assert_eq!(nested.pattern("crates/**"), "apps/[[]web[]]/crates/**");
+        assert_eq!(nested.pattern("!docs/**"), "!apps/[[]web[]]/docs/**");
+        assert_eq!(
+            nested.workspace_path("apps/[web]/src/a.rs"),
+            Some("src/a.rs")
+        );
+        assert_eq!(nested.workspace_path("server/lib/a.ex"), None);
+        assert_eq!(nested.workspace_path("apps/[web]2/a.rs"), None);
+        let mut coverage = json!({"files": [{"path": "src/a.rs"}]});
+        let mut evidence = json!({"paths": ["src/a.rs", "tests/b.rs"]});
+        nested.rename(&mut coverage, &mut evidence);
+        assert_eq!(coverage["files"][0]["path"], "apps/[web]/src/a.rs");
+        assert_eq!(
+            evidence["paths"],
+            json!(["apps/[web]/src/a.rs", "apps/[web]/tests/b.rs"])
+        );
+
+        let root = Repository {
+            prefix: String::new(),
+        };
+        assert_eq!(root.pattern("!docs/**"), "!docs/**");
+        assert_eq!(
+            root.workspace_path("server/lib/a.ex"),
+            Some("server/lib/a.ex")
+        );
+    }
 }

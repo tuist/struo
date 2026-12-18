@@ -6,7 +6,7 @@ use serde_json::{json, Value};
 use struo_core::{ResourceLimits, TestBatch, TestPlan};
 use struo_frontend::GraphTarget;
 
-use super::{context, history};
+use super::{context, history, Repository};
 use crate::commands::{
     graph::test_inventories,
     test_schedule::hosted::{client::Host, metadata},
@@ -134,6 +134,7 @@ fn measured_targets(
 /// evidence covers stay out. The root manifest's configured patterns come
 /// first, so the cap keeps them.
 fn workspace_tracked(
+    repository: &Repository,
     configured: &[String],
     graph_files: &[String],
     configurations: &BTreeMap<String, context::Configuration>,
@@ -144,14 +145,43 @@ fn workspace_tracked(
         .collect::<BTreeSet<_>>();
     configured
         .iter()
-        .cloned()
+        .map(|pattern| repository.pattern(pattern))
         .chain(
             graph_files
                 .iter()
                 .filter(|path| !measured.contains(path))
-                .map(|path| glob_literal(path)),
+                .map(|path| repository.literal(path)),
         )
         .collect()
+}
+
+/// The root manifest's `[coverage] paths`, from the repository root and
+/// capped.
+pub(super) fn coverage_paths(repository: &Repository, configured: &[String]) -> Vec<String> {
+    capped(
+        "the workspace",
+        "[coverage] paths",
+        configured.iter().map(|pattern| repository.pattern(pattern)),
+    )
+}
+
+/// Where the workspace sits in its repository, with the workspace's
+/// tracked files and coverage paths named from the repository root.
+async fn repository_patterns(
+    workspace: &Path,
+    graph_files: &[String],
+    configurations: &BTreeMap<String, context::Configuration>,
+) -> Result<(Repository, Vec<String>, Vec<String>)> {
+    let repository = Repository::locate(workspace).await?;
+    let settings = struo_frontend::load_coverage_selection(workspace)?;
+    let tracked = workspace_tracked(
+        &repository,
+        &settings.tracked_files,
+        graph_files,
+        configurations,
+    );
+    let paths = coverage_paths(&repository, &settings.coverage_paths);
+    Ok((repository, tracked, paths))
 }
 
 /// HEAD's parents, which let the server place a commit it hasn't synced.
@@ -165,7 +195,9 @@ async fn parent_shas(workspace: &Path) -> Vec<String> {
 }
 
 /// The runs request for one target, before its baseline is resolved.
+#[allow(clippy::too_many_arguments)]
 fn runs_request(
+    repository: &Repository,
     target: &str,
     commit: &str,
     parents: &[String],
@@ -177,10 +209,12 @@ fn runs_request(
     let tracked = capped(
         target,
         "[test_selection] tracked_files, graph files and uninstrumented inputs",
-        workspace_tracked
-            .iter()
-            .cloned()
-            .chain(configuration.tracked.iter().map(|path| glob_literal(path))),
+        workspace_tracked.iter().cloned().chain(
+            configuration
+                .tracked
+                .iter()
+                .map(|path| repository.literal(path)),
+        ),
     );
     let mut request = json!({"build_system": "once", "commit_sha": commit, "parent_shas": parents,
         "scope": scope, "platform": configuration.platform, "head_sha": commit,
@@ -207,13 +241,8 @@ async fn exclusions(
         .await
         .context("coverage selection requires a clean Git checkout")?;
     let configurations = context::configuration(workspace, graph)?;
-    let settings = struo_frontend::load_coverage_selection(workspace)?;
-    let tracked = workspace_tracked(&settings.tracked_files, graph_files, &configurations);
-    let paths = capped(
-        "the workspace",
-        "[coverage] paths",
-        settings.coverage_paths.iter().cloned(),
-    );
+    let (repository, tracked, paths) =
+        repository_patterns(workspace, graph_files, &configurations).await?;
     let targets = measured_targets(plan, &configurations);
     let inventories = test_inventories(workspace, graph, &targets, limits).await?;
     let host = Host::resolve(workspace)?;
@@ -246,6 +275,7 @@ async fn exclusions(
             }
         };
         let mut request = runs_request(
+            &repository,
             &target.id,
             &commit,
             &parents,
@@ -270,7 +300,8 @@ async fn exclusions(
                 }
                 continue;
             };
-            let changed = baseline_diff(workspace, plan, &baseline, &commit, &target.id).await?;
+            let changed =
+                baseline_diff(workspace, &repository, plan, &baseline, &commit, &target.id).await?;
             request["baseline_sha"] = baseline.into();
             request["changed_files_count"] = changed.len().into();
             request["changed_files"] = changed.into();
@@ -370,6 +401,7 @@ fn skipped_units(
 /// diff; `--all` takes the diff as it is.
 async fn baseline_diff(
     workspace: &Path,
+    repository: &Repository,
     plan: &TestPlan,
     baseline: &str,
     commit: &str,
@@ -379,10 +411,11 @@ async fn baseline_diff(
         .await
         .context("coverage baseline ancestry unavailable")?;
     ensure!(ancestor == baseline, "coverage baseline is not an ancestor");
-    let changed = changes(workspace, baseline, commit, target).await?;
+    let changed = changes(workspace, repository, baseline, commit, target).await?;
     let actual = changed
         .iter()
         .filter_map(|file| file["path"].as_str())
+        .filter_map(|path| repository.workspace_path(path))
         .collect::<BTreeSet<_>>();
     let requested = &plan.selection.changed_paths;
     ensure!(
@@ -504,18 +537,12 @@ pub(super) fn capped(
     unique
 }
 
-/// A repository path as a tracked-file pattern matching only itself.
-fn glob_literal(path: &str) -> String {
-    path.chars()
-        .map(|character| match character {
-            '*' | '?' | '[' | ']' | '\\' | '{' | '}' => format!("[{character}]"),
-            _ => character.to_string(),
-        })
-        .collect()
-}
-
+/// The workspace's files changed since `baseline`, named from the
+/// repository root. Changes outside the workspace are left out: no
+/// evidence or tracked file of its tests names them.
 async fn changes(
     workspace: &Path,
+    repository: &Repository,
     baseline: &str,
     commit: &str,
     target: &str,
@@ -537,7 +564,10 @@ async fn changes(
     let mut changes = Vec::new();
     while let Some(status) = fields.next() {
         let path = fields.next().context("incomplete Git diff")?;
-        struo_core::WorkspacePath::try_from(path)?;
+        let Some(workspace_path) = repository.workspace_path(path) else {
+            continue;
+        };
+        struo_core::WorkspacePath::try_from(workspace_path)?;
         // As the other clients do, added and deleted files go to the server,
         // which never skips a target that gained a file whole and selects the
         // tests whose evidence holds a deleted one. Renames arrive as both.

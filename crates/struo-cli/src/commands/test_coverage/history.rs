@@ -130,12 +130,6 @@ pub(super) async fn sync(workspace: &Path, host: &Host, commit: &str) -> Result<
 }
 
 async fn collect(workspace: &Path, host: &Host, commit: &str) -> Result<History> {
-    ensure!(
-        git(workspace, &["rev-parse", "--show-prefix"])
-            .await?
-            .is_empty(),
-        "coverage history requires the repository root"
-    );
     let repository = git(workspace, &["remote", "get-url", "origin"]).await?;
     let settings = host.get("git-history/settings").await?;
     let window = setting(&settings, "window_commits", 10_000)?;
@@ -438,7 +432,7 @@ async fn sync_listing(
     {
         return Ok(());
     }
-    let tree = git(workspace, &["ls-tree", "-r", "-z", commit]).await?;
+    let tree = git(workspace, &["ls-tree", "-r", "-z", "--full-tree", commit]).await?;
     let mut files = Vec::new();
     for entry in tree.split('\0').filter(|entry| !entry.is_empty()) {
         let (header, path) = entry.split_once('\t').context("invalid Git tree entry")?;

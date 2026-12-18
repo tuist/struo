@@ -268,7 +268,11 @@ executed it. Missing or incompatible history, changed test inputs, dirty
 checkouts, and provider failures keep the graph-selected work, and Struo says
 why on standard error.
 
-Run from the repository root with a consistent `origin` URL. Before it
+Run from the workspace root with a consistent `origin` URL. The workspace can
+be a subdirectory of its Git repository, such as one product of a monorepo:
+Struo sends Tuist every path and pattern from the repository root, as Git
+names them, and leaves changes outside the workspace out of its own diff.
+Before it
 selects, Struo uploads the commit's files to Tuist as a diff from a commit
 Tuist already knows, and Tuist finds the baseline and diffs the two commits
 itself, so a shallow clone works as long as Tuist has seen the history. A
@@ -299,7 +303,9 @@ paths = ["crates/**", "Cargo.toml", "Cargo.lock"]
 tracked_files = ["crates/core/migrations/**", "!docs/**"]
 ```
 
-Patterns are workspace-relative globs, and a leading `!` excludes. Tuist takes
+Patterns are workspace-relative globs, and a leading `!` excludes. In a
+workspace below the repository root, Struo prefixes them with the workspace's
+directory before it sends them. Tuist takes
 at most 1,000 patterns per list; Struo warns when a list reaches that and keeps
 the configured patterns first.
 
