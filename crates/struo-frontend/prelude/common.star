@@ -38,7 +38,7 @@ def attr(name, ty, required = False, default = None, docs = "", configurable = T
         "enables_provider": enables_provider,
     }
 
-def dep(name, expected_providers, docs = "", min_count = 0, max_count = None, waits = True, attribute = False, forwards = False, inherits = False, default_capability = None, label_filter = None):
+def dep(name, expected_providers, docs = "", min_count = 0, max_count = None, waits = True, attribute = False, forwards = False, inherits = False, default_capability = None, label_filter = None, host = False):
     if type(waits) != "bool":
         fail("dep waits must be a bool")
     if type(attribute) != "bool":
@@ -57,6 +57,7 @@ def dep(name, expected_providers, docs = "", min_count = 0, max_count = None, wa
         "attribute": attribute,
         "forwards": forwards,
         "inherits": inherits,
+        "host": host,
         "default_capability": default_capability,
         "label_filter": label_filter,
     }

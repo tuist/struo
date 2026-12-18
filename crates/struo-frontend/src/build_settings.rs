@@ -57,9 +57,11 @@ pub(crate) struct ConfigSettingToml {
 #[derive(Debug, Clone, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct PlatformToml {
+    parents: Vec<String>,
     os: Option<String>,
     arch: Option<String>,
     tokens: Vec<String>,
+    constraints: BTreeMap<String, String>,
     flags: BTreeMap<String, toml::Value>,
 }
 
@@ -71,11 +73,13 @@ struct Flag {
 }
 
 /// A named configuration that `--config platform=<name>` applies.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Platform {
+    parent: Option<String>,
     pub(crate) os: Option<String>,
     pub(crate) arch: Option<String>,
     pub(crate) tokens: Vec<String>,
+    pub(crate) constraints: BTreeMap<String, String>,
     /// Flag values, already checked and in canonical form.
     pub(crate) flags: BTreeMap<String, String>,
 }
@@ -174,6 +178,30 @@ impl BuildSettings {
                 return Err(invalid_name("platforms", &name));
             }
             let context = format!("[platforms.{name}]");
+            if platform.parents.len() > 1 {
+                return Err(failure(
+                    Diagnostic::new(
+                        "multiple_platform_parents",
+                        format!("{context} declares multiple parents; only one is supported"),
+                    )
+                    .with_attribute("parents")
+                    .with_repair("keep one parent or remove `parents`"),
+                ));
+            }
+            if platform
+                .constraints
+                .iter()
+                .any(|(key, value)| key.trim().is_empty() || value.trim().is_empty())
+            {
+                return Err(failure(
+                    Diagnostic::new(
+                        "invalid_platform",
+                        format!("{context} has an empty constraint setting or value"),
+                    )
+                    .with_attribute("constraints")
+                    .with_repair("give each constraint a non-empty setting and token"),
+                ));
+            }
             if [&platform.os, &platform.arch]
                 .into_iter()
                 .flatten()
@@ -204,14 +232,55 @@ impl BuildSettings {
             settings.platforms.insert(
                 name,
                 Platform {
+                    parent: platform.parents.into_iter().next(),
                     os: platform.os,
                     arch: platform.arch,
                     tokens: platform.tokens,
+                    constraints: platform.constraints,
                     flags: values,
                 },
             );
         }
+        settings.validate_platform_parents()?;
         Ok(settings)
+    }
+
+    fn validate_platform_parents(&self) -> Result<()> {
+        let mut checked = BTreeSet::new();
+        for start in self.platforms.keys() {
+            let mut path = BTreeSet::new();
+            let mut name = start;
+            while !checked.contains(name) {
+                if !path.insert(name) {
+                    return Err(failure(
+                        Diagnostic::new(
+                            "platform_parent_cycle",
+                            format!("[platforms.{name}] is part of a platform parent cycle"),
+                        )
+                        .with_attribute("parents")
+                        .with_repair(format!(
+                            "remove `parents` from [platforms.{name}] to break the cycle"
+                        )),
+                    ));
+                }
+                let Some(parent) = &self.platforms[name].parent else {
+                    break;
+                };
+                if !self.platforms.contains_key(parent) {
+                    return Err(failure(
+                        Diagnostic::new(
+                            "unknown_platform_parent",
+                            format!("[platforms.{name}] names unknown platform parent `{parent}`"),
+                        )
+                        .with_attribute("parents")
+                        .with_repair(format!("declare `{parent}` at the workspace root or remove `parents` from [platforms.{name}]")),
+                    ));
+                }
+                name = parent;
+            }
+            checked.extend(path);
+        }
+        Ok(())
     }
 
     /// Rejects a `match_all` token that looks like `<flag>=<value>` but names
@@ -297,8 +366,8 @@ impl BuildSettings {
             .collect()
     }
 
-    pub(crate) fn platform(&self, name: &str) -> std::result::Result<&Platform, Diagnostic> {
-        self.platforms.get(name).ok_or_else(|| {
+    pub(crate) fn platform(&self, name: &str) -> std::result::Result<Platform, Diagnostic> {
+        let selected = self.platforms.get(name).ok_or_else(|| {
             Diagnostic::new(
                 "unknown_platform",
                 format!(
@@ -310,7 +379,26 @@ impl BuildSettings {
                 "pass one of {}, or declare it with `platform(name = \"{name}\", ...)` at the workspace root",
                 quoted(self.platforms.keys())
             ))
-        })
+        })?;
+        let chain = std::iter::successors(Some(selected), |platform| {
+            platform
+                .parent
+                .as_ref()
+                .map(|parent| &self.platforms[parent])
+        });
+        let mut resolved = Platform::default();
+        for layer in chain.collect::<Vec<_>>().into_iter().rev() {
+            if layer.os.is_some() {
+                resolved.os.clone_from(&layer.os);
+            }
+            if layer.arch.is_some() {
+                resolved.arch.clone_from(&layer.arch);
+            }
+            resolved.flags.extend(layer.flags.clone());
+            resolved.tokens.extend(layer.tokens.iter().cloned());
+            resolved.constraints.extend(layer.constraints.clone());
+        }
+        Ok(resolved)
     }
 
     pub(crate) fn platform_names(&self) -> impl Iterator<Item = &str> {
@@ -600,6 +688,98 @@ mod tests {
         assert!(settings
             .matching(&tokens(&["linux", "mode=dbg"]))
             .is_empty());
+    }
+
+    #[test]
+    fn platform_inheritance_is_live_in_both_manifests() {
+        use crate::manifest::{load_workspace_configuration, ConfigurationOverrides};
+
+        for (file, source) in [
+            (
+                "struo.toml",
+                r#"
+[flags.mode]
+type = "string"
+default = "dbg"
+[flags.lto]
+type = "bool"
+default = false
+[config_settings.ready]
+match_all = ["musl", "lto=true", "mode=opt"]
+[platforms.child]
+parents = ["middle"]
+arch = "x86_64"
+tokens = ["local"]
+flags = { mode = "opt" }
+constraints = { "//base:libc" = "musl" }
+[platforms.middle]
+parents = ["root"]
+os = "linux"
+[platforms.root]
+os = "macos"
+arch = "aarch64"
+tokens = ["shared"]
+flags = { mode = "dbg", lto = true }
+constraints = { "//base:libc" = "glibc", "//other:libc" = "other" }
+"#,
+            ),
+            (
+                "struo.star",
+                r#"
+string_flag(name = "mode", build_setting_default = "dbg")
+bool_flag(name = "lto", build_setting_default = False)
+config_setting(name = "ready", match_all = ["musl", "lto=true", "mode=opt"])
+platform(name = "child", parents = ["middle"], arch = "x86_64", tokens = ["local"], flags = {"mode": "opt"}, constraints = {"//base:libc": "musl"})
+platform(name = "middle", parents = ["root"], os = "linux")
+platform(name = "root", os = "macos", arch = "aarch64", tokens = ["shared"], flags = {"mode": "dbg", "lto": True}, constraints = {"//base:libc": "glibc", "//other:libc": "other"})
+"#,
+            ),
+        ] {
+            let root = tempfile::tempdir().unwrap();
+            for inherited in ["shared", "edited"] {
+                std::fs::write(root.path().join(file), source.replace("shared", inherited))
+                    .unwrap();
+                let config = load_workspace_configuration(root.path()).unwrap();
+                let child = config
+                    .merged_with(&ConfigurationOverrides {
+                        platform: Some("child".into()),
+                        ..Default::default()
+                    })
+                    .unwrap();
+                for token in ["linux", "x86_64", "ready", "other", "local", inherited] {
+                    assert!(child.is_active(token), "{file}: {token}");
+                }
+                for token in ["macos", "aarch64", "glibc", "mode=dbg"] {
+                    assert!(!child.is_active(token), "{file}: {token}");
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn invalid_platform_inheritance_has_repairs_in_both_manifests() {
+        for (field, expected) in [
+            (r#"parents = ["missing"]"#, "unknown_platform_parent"),
+            (r#"parents = ["a"]"#, "platform_parent_cycle"),
+            (r#"parents = ["b"]"#, "platform_parent_cycle"),
+            (r#"parents = ["a", "b"]"#, "multiple_platform_parents"),
+        ] {
+            for (file, source) in [
+                ("struo.toml", format!("[platforms.a]\n{field}\n[platforms.b]\nparents = [\"a\"]")),
+                ("struo.star", format!("platform(name = \"a\", {field})\nplatform(name = \"b\", parents = [\"a\"])")),
+            ] {
+                let root = tempfile::tempdir().unwrap();
+                std::fs::write(root.path().join(file), source).unwrap();
+                let error = crate::manifest::load_workspace_configuration(root.path()).unwrap_err();
+                let (actual, _, repairs) = code(&error);
+                assert_eq!(actual, expected);
+                assert!(!repairs.is_empty());
+            }
+        }
+        for map in [r#"{ " " = "value" }"#, r#"{ setting = "" }"#] {
+            let error = settings(&format!("[platforms.a]\nconstraints = {map}")).unwrap_err();
+            assert_eq!(code(&error).0, "invalid_platform");
+        }
     }
 
     #[test]

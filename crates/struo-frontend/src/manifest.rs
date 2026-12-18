@@ -352,6 +352,9 @@ pub struct BuildConfiguration {
     /// Tokens from the workspace, a platform, or `--config token=...`.
     #[serde(skip)]
     extra: Vec<String>,
+    /// The tokens in `extra` a named platform added, which host tools drop.
+    #[serde(skip)]
+    platform_tokens: Vec<String>,
 }
 
 /// Invocation-time overrides layered on top of the workspace-default
@@ -387,6 +390,26 @@ impl ConfigurationOverrides {
 impl BuildConfiguration {
     fn host() -> Self {
         Self::new(std::env::consts::OS, std::env::consts::ARCH, Vec::new())
+    }
+
+    /// The configuration for tools run during the build: the host's
+    /// operating system and architecture without the named platform's
+    /// tokens, keeping flags and `--config token=` values, as Bazel's exec
+    /// configuration keeps `--define`.
+    pub(crate) fn for_host(&self) -> Self {
+        let extra = self
+            .extra
+            .iter()
+            .filter(|token| !self.platform_tokens.contains(token))
+            .cloned()
+            .collect();
+        Self::assemble(
+            std::env::consts::OS,
+            std::env::consts::ARCH,
+            self.settings.clone(),
+            self.flags.clone(),
+            extra,
+        )
     }
 
     pub(crate) fn from_toml(
@@ -486,6 +509,7 @@ impl BuildConfiguration {
             settings,
             flags,
             extra,
+            platform_tokens: Vec::new(),
         }
     }
 
@@ -527,16 +551,15 @@ impl BuildConfiguration {
         let mut arch = self.arch.clone();
         let mut flags = self.flags.clone();
         let mut extra = self.extra.clone();
+        let mut platform_tokens = self.platform_tokens.clone();
         if let Some(name) = &overrides.platform {
             let platform = self.settings.platform(name).map_err(failure)?;
-            if let Some(value) = &platform.os {
-                os.clone_from(value);
-            }
-            if let Some(value) = &platform.arch {
-                arch.clone_from(value);
-            }
-            flags.extend(platform.flags.clone());
-            extra.extend(platform.tokens.iter().cloned());
+            os = platform.os.unwrap_or(os);
+            arch = platform.arch.unwrap_or(arch);
+            flags.extend(platform.flags);
+            platform_tokens.extend(platform.tokens);
+            platform_tokens.extend(platform.constraints.into_values());
+            extra.extend(platform_tokens.iter().cloned());
         }
         if let Some(value) = &overrides.os {
             os.clone_from(value);
@@ -549,13 +572,9 @@ impl BuildConfiguration {
             flags.insert(name.clone(), value);
         }
         extra.extend(overrides.tokens.iter().cloned());
-        Ok(Self::assemble(
-            &os,
-            &arch,
-            self.settings.clone(),
-            flags,
-            extra,
-        ))
+        let mut merged = Self::assemble(&os, &arch, self.settings.clone(), flags, extra);
+        merged.platform_tokens = platform_tokens;
+        Ok(merged)
     }
 
     /// `--config` values under which every token in `tokens` is active,
@@ -738,6 +757,32 @@ pub(crate) fn load_toml_with_configuration(
             target.into_target(display_name, package, configuration)
         })
         .collect()
+}
+
+/// Keep selection failures local to the tool closure: other targets in the
+/// same package need not provide a branch for the host.
+pub(crate) fn host_targets(
+    package: &str,
+    source: &str,
+    host: &BuildConfiguration,
+) -> Result<BTreeMap<String, Result<Target>>> {
+    let display = crate::target_ref::target_id(package, TOML_BUILD_FILE_NAME);
+    let manifest = Manifest::parse(&display, source, package)?;
+    Ok(manifest
+        .target
+        .into_iter()
+        .map(|mut target| {
+            if target.visibility.is_empty() {
+                target
+                    .visibility
+                    .clone_from(&manifest.package.default_visibility);
+            }
+            (
+                target.name.clone(),
+                target.into_target(&display, package, host),
+            )
+        })
+        .collect())
 }
 
 pub fn load_cache_provider_toml_str(

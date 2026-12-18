@@ -921,7 +921,7 @@ fn dependency_is_visible_to(dependency: &GraphTarget, consumer: &GraphTarget) ->
                     .is_some_and(|rest| rest.starts_with('/'));
         }
         crate::normalize_manifest_target(&dependency.label.package, entry)
-            .is_ok_and(|target| target == consumer.label.id)
+            .is_ok_and(|target| target == consumer.label.declared_id())
     })
 }
 
@@ -1597,6 +1597,7 @@ consumer = target_kind(
                     attribute: false,
                     forwards: false,
                     inherits: false,
+                    host: false,
                     default_capability: None,
                     label_filter: None,
                 }],

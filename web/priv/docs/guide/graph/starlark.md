@@ -114,7 +114,8 @@ Bazel. `string_flag`, `bool_flag`, and `int_flag` add a token such as
 `mode=opt` that `--config mode=opt` sets, `config_setting(name = "linux_opt",
 match_all = ["linux", "mode=opt"])` names a combination that wins over the
 tokens it combines, and `platform(...)` names a configuration that
-`--config platform=<name>` applies. Any target can set
+`--config platform=<name>` applies and other platforms can extend with
+`parents`. A `genrule`'s `tools` build for the host. Any target can set
 `target_compatible_with`, and the Bazel idiom
 `select({"linux": [], "default": ["incompatible"]})` works.
 

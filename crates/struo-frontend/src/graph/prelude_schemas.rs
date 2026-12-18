@@ -379,6 +379,7 @@ pub(super) fn dep_schema_from_value(
         attribute: optional_field_bool(value, path, "attribute")?,
         forwards: optional_field_bool(value, path, "forwards")?,
         inherits: optional_field_bool(value, path, "inherits")?,
+        host: optional_field_bool(value, path, "host")?,
         default_capability: optional_present_string(value, path, "default_capability")?,
         label_filter: optional_present_string(value, path, "label_filter")?,
     };

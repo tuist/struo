@@ -1296,6 +1296,12 @@ targets in the inheriting role. Inheritance goes one level deep. The inherited
 edges are ordinary dependencies: graph queries list them, affected-test
 selection follows them, and visibility is checked from the inheriting target's
 package.
+Set `host = True` on a role whose targets run during the build, as `genrule`
+does with `tools`. When the configured platform differs from the host, the
+role's targets and their dependencies build for the host's operating system
+and architecture, without the platform's tokens but with its flags and
+`--config token=` values. A target in that closure that a resolver generated,
+or that does not load for the host, keeps the configured platform.
 Set `default_capability = "<capability>"` on an attribute role to fill it,
 when the attribute is empty, with every other target of the same package
 whose kind has that capability, except targets whose `labels` include

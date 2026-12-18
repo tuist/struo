@@ -27,7 +27,7 @@ Run it from this directory, or put this directory on `PYTHONPATH`. It refuses to
 | `config_setting(name = "release", ...)` on `values` or `define_values` | `select()` token `release` |
 | `bool_flag`, `string_flag`, `int_flag` from bazel_skylib | The same flag in the root `struo.star`; `--//pkg:flag=value` in `.bazelrc` becomes `--config flag=value` |
 | `config_setting` on skylib `flag_values` and `constraint_values` | `config_setting(match_all = [...])` in the root `struo.star` |
-| `constraint_value`, `platform()`, `--platforms` | A token of the same name, `platform()` in the root `struo.star`, `--config platform=name`. The converter copies inherited constraints from a local parent chain, keeping the child's overrides. Later edits to the parent do not propagate |
+| `constraint_value`, `platform()`, `--platforms` | A token of the same name, `platform()` in the root `struo.star`, `--config platform=name`. Local `parents` stay live, and constraints keep their setting so a child replaces only its own |
 | `target_compatible_with` | The same attribute, with constraint labels as tokens and `@platforms//:incompatible` as `incompatible` |
 | `[...] + select(...)`, `select(...) + select(...)` | The same sum, which Struo resolves per configuration |
 | `select()` on `srcs`, `hdrs`, `copts`, `local_defines`, `defines`, `includes`, `linkopts`, `rustc_flags` | The same `select()`, with `local_defines` written as `-D` flags in `copts` |
@@ -38,7 +38,7 @@ Run it from this directory, or put this directory on `PYTHONPATH`. It refuses to
 | `size`, `timeout`, test `tags` | `size`, `timeout_ms`, `labels`. Without an explicit timeout, the converter uses Bazel's timeout for the size |
 | `rust.toolchain(edition = ...)` in `MODULE.bazel` | Each Rust target's `edition` |
 
-Read **Not migrated** first. Examples include macros loaded from `.bzl` files, external repositories, `crate_universe`, platform parents outside the workspace, and unsupported `select()` expressions. **Behaves differently** covers differences such as building tools in the target configuration. **Dropped** lists settings the converter removed, including `stamp`.
+Read **Not migrated** first. Examples include macros loaded from `.bzl` files, external repositories, `crate_universe`, platform parents outside the workspace, and unsupported `select()` expressions. **Behaves differently** covers differences such as Bazel scheduling tags Struo keeps only as labels. **Dropped** lists settings the converter removed, including `stamp`.
 
 `struo edit`, the MCP edit tool and `struo connect` edit migrated `struo.star` files in place, rewriting only the arguments they change. Check hand edits with `struo query validate-workspace`. [Starlark Build Files](https://struo.run/docs/guide/graph/starlark) documents the format, and [Bazel Parity](https://struo.run/docs/guide/graph/bazel-parity) lists what Struo does differently from Bazel.
 

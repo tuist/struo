@@ -10,6 +10,7 @@ use crate::error::Result;
 use crate::manifest::BuildConfiguration;
 use crate::target::{AttrValue, Target};
 
+mod host;
 mod prelude_schemas;
 
 use prelude_schemas::{
@@ -420,6 +421,9 @@ pub struct DepSchema {
     /// those edges one level deep, before the target's own.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub inherits: bool,
+    /// Build this dependency and its dependencies for the local host.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub host: bool,
     /// When the role's attribute is empty, the role takes every target of
     /// the same package whose kind has this capability, except those whose
     /// `labels` include `manual`.
@@ -577,7 +581,7 @@ fn load_graph_workspace_recorded_with_context(
         loading,
         engine,
     )?;
-    let record = std::mem::take(&mut expanded.record);
+    let mut record = std::mem::take(&mut expanded.record);
     let mut graph = graph_from_owned_targets_with_schemas(expanded.targets, schemas);
     for target in &mut graph {
         target.deferred = expanded.deferred.remove(&target.label.id);
@@ -590,6 +594,13 @@ fn load_graph_workspace_recorded_with_context(
             }
         }
     }
+    host::configure_tools(
+        root,
+        &mut graph,
+        schemas,
+        configuration,
+        &mut record.loading,
+    )?;
     crate::workspace_validator::attach_visibility_diagnostics(&mut graph, schemas);
     Ok((graph, record))
 }

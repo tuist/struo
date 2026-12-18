@@ -252,7 +252,7 @@ genrule = target_kind(
     ],
     deps = [
         dep("srcs", ["files"], "Targets named in `srcs` whose files the command reads."),
-        dep("tools", [], "Targets named in `tools`, built before the command runs.", attribute = True),
+        dep("tools", [], "Targets named in `tools`, built for the host before the command runs.", attribute = True, host = True),
     ],
     providers = ["files", "struo_executable"],
     capabilities = [capability("build", ["default"]), capability("run", ["default"], ["default"])],

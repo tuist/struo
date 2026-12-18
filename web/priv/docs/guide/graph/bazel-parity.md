@@ -25,10 +25,9 @@ python3 -m migrate_to_struo /path/to/workspace --out /tmp/converted
 struo -C /tmp/converted query validate-workspace
 ```
 
-Read `MIGRATION.md` in the copy. For example, the converter copies a local
-parent platform's constraints into each child. The child keeps its own value
-when both set the same constraint. Later changes to the parent won't update
-the child. Macros loaded from `.bzl` files still need manual conversion.
+Read `MIGRATION.md` in the copy. Platforms keep their `parents`, so a change
+to a parent still reaches its children. Macros loaded from `.bzl` files still
+need manual conversion.
 
 The converter's `wordstats` demo removes the Bazel files from the copy before
 running Struo. On Linux, Bazel and Struo produced the same default and `loud`
@@ -143,7 +142,7 @@ aspects and configuration transitions.
 | `native` in macros | `native.glob`, `native.existing_rules()`, `native.cc_library` | `native.glob`, `package_name`, `repository_name`, `existing_rules`, `existing_rule`, and `native.<kind>` for every kind. Same result | Same result |
 | `depset` and `glob` options | `depset(direct, transitive, order)`, `glob(exclude_directories, allow_empty)` | The same, with `.to_list()` before a depset reaches a target. Same result | Same result |
 | External dependencies | `bazel_dep`, module extensions, repository rules | The native ecosystem's lockfile, such as `Cargo.lock`. No Bazel module registry | `MODULE.bazel` with built-in rule sets. Fetching third-party modules was not compared |
-| Platforms and constraints | `platform()`, `--platforms`, `target_compatible_with` | `platform(name, os, arch, tokens, flags)` applied with `--config platform=<name>`, refined by later `--config` values; no constraint hierarchy or platform inheritance. Same result | `--platforms` on the workspace seed, with `parents`. Same result |
+| Platforms and constraints | `platform()`, `--platforms`, `target_compatible_with` | `platform(name, parents, os, arch, constraints, tokens, flags)` applied with `--config platform=<name>`, refined by later `--config` values. A child replaces the constraints it names. Same result | `--platforms` on the workspace seed, with `parents`. Same result |
 | Target compatibility | `target_compatible_with`, `@platforms//:incompatible` | `target_compatible_with` on every target, with `select()` and the `incompatible` token; incompatible targets and their dependents are skipped when Struo picks targets and fail when named. Same result | Same result |
 | Condition sets | `config_setting(flag_values, constraint_values, values)` | `config_setting(name, match_all = [...])` over tokens; a match wins over the tokens it combines. Same result | Same result |
 | `genrule` | Built in | Same result for `cmd_bash`, `executable`, `$(location)` on a tool, `$@`, `$<`, `$(SRCS)` and `$$`. Struo also supports `$(locations)`, `$(execpath)`, `$(OUTS)`, `$(RULEDIR)` and `$(@D)`, checked in Struo only | Same result for the compared cases |
@@ -164,8 +163,11 @@ These show up when a Bazel build moves to `struo.star`:
 - **Aspects and configuration transitions** have no equivalent.
 - **Private headers.** A dependent cannot include another library's private
   header by path, which Bazel allows with `cc_library`.
-- **`genrule` differences.** `tools` are built for the target configuration,
-  not a separate host configuration. Struo does not support `cmd_ps`,
+- **Host tools.** `tools` build for the host, as in Bazel's exec
+  configuration, and checked on Linux with Bazel. A tool that a resolver
+  generated stays in the configured platform. Struo has no execution
+  platforms or toolchain resolution for picking a remote executor.
+- **`genrule` differences.** Struo does not support `cmd_ps`,
   `stamp`, or Make variables beyond those listed above.
 - **Test timeouts.** A `rust_test` size affects suite selection only. Set
   `timeout_ms` separately. The converter writes the timeout for you.

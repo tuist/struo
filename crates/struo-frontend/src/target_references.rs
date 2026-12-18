@@ -73,9 +73,16 @@ pub(crate) fn link_target_references(
             link_attribute_roles(target, schema);
         }
     }
-    select_role_targets(targets, &schemas);
-    inherit_dependencies(targets, &schemas);
-    forward_dependencies(targets, &schemas)
+    finish_linking(targets, &schemas)
+}
+
+pub(crate) fn finish_linking(
+    targets: &mut [Target],
+    schemas: &HashMap<&str, &TargetKindSchema>,
+) -> Result<()> {
+    select_role_targets(targets, schemas);
+    inherit_dependencies(targets, schemas);
+    forward_dependencies(targets, schemas)
 }
 
 /// The edges of `target` in `role`, where the `deps` role is `target.deps`.
@@ -178,7 +185,7 @@ fn referenced_target(
     Ok(Some(id))
 }
 
-fn link_sources(
+pub(crate) fn link_sources(
     root: &Path,
     target: &mut Target,
     ids: &HashSet<String>,
@@ -207,7 +214,7 @@ fn link_sources(
     Ok(())
 }
 
-fn link_attribute_roles(target: &mut Target, schema: &TargetKindSchema) {
+pub(crate) fn link_attribute_roles(target: &mut Target, schema: &TargetKindSchema) {
     for role in schema.deps.iter().filter(|role| role.attribute) {
         let entries = match target.typed_attrs.get(&role.name) {
             Some(AttrValue::String(entry)) => vec![entry.clone()],
@@ -865,6 +872,7 @@ cmd = "echo > $@"
             attribute: false,
             forwards: false,
             inherits,
+            host: false,
             default_capability: None,
             label_filter: None,
         }

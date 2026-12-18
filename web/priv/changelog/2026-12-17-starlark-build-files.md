@@ -14,7 +14,14 @@ loading a file that defines target kinds makes them available without a
 previews a conversion from Bazel and writes a separate copy on request.
 Its report lists what changed and what still needs a manual edit. The
 converter keeps executable generators, filtered test suites and Rust links
-to native libraries, and copies inherited platform constraints into each child.
+to native libraries, and platform `parents`.
+
+A platform can extend another with `parents = ["base"]` and replace single
+constraints with `constraints = {"libc": "musl"}`; changes to the parent
+reach every child. A `genrule`'s `tools` now build for the machine running
+Struo, so `--config platform=...` no longer cross-builds the tools a rule
+runs. `--config` flags and tokens still apply to them, as `--define` does in
+Bazel.
 
 Agents can start a Starlark workspace from any built-in starter:
 `struo edit materialize-example` and `struo query example` take `--starlark`,

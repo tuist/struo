@@ -362,19 +362,45 @@ class MigrateTest(unittest.TestCase):
             + 'platform(name="child", parents=[":x64"], constraint_values=[":musl"])\n',
         })
         migration, top = star(root, "")
-        self.assertIn('platform(\n    name = "child",\n    os = "linux",\n    arch = "x86_64",\n    tokens = ["musl"],\n)', top)
+        self.assertIn('platform(\n    name = "child",\n    parents = ["x64"],\n    constraints = {\n        "//base:libc": "musl",\n    },\n)', top)
+        self.assertIn('platform(\n    name = "x64",\n    parents = ["base"],\n    arch = "x86_64",\n)', top)
+        self.assertIn('platform(\n    name = "base",\n    os = "linux",\n    arch = "aarch64",\n    constraints = {\n        "//base:libc": "glibc",\n    },\n)', top)
+        self.assertEqual(messages(migration, "unsupported"), [])
+
+    def test_same_named_platforms_and_settings_keep_package_identity(self):
+        root = workspace({
+            ".bazelrc": "build:b --platforms=//b:base\n",
+            "a/BUILD": 'constraint_setting(name="abi")\n'
+            + 'constraint_value(name="one", constraint_setting=":abi")\n'
+            + 'platform(name="base", parents=["//b:base"], constraint_values=[":one"])\n',
+            "b/BUILD": 'constraint_setting(name="abi")\n'
+            + 'constraint_value(name="two", constraint_setting=":abi")\n'
+            + 'platform(name="base", constraint_values=[":two"])\n',
+        })
+        migration, top = star(root, "")
+        self.assertIn('name = "a.base",\n    parents = ["b.base"]', top)
+        self.assertIn('name = "b.base"', top)
+        self.assertIn('"//a:abi": "one"', top)
+        self.assertIn('"//b:abi": "two"', top)
+        self.assertIn("Where Bazel ran `bazel build --config=b`, run Struo with `--config platform=b.base`.", messages(migration, "changed"))
         self.assertEqual(messages(migration, "unsupported"), [])
 
     def test_invalid_platform_parents_are_reported_instead_of_guessed(self):
         root = workspace({"BUILD.bazel": 'platform(name="a", parents=[":b"])\n'
                           + 'platform(name="b", parents=[":a"])\n'
-                          + 'platform(name="bad", parents=[":missing"])\n'})
+                          + 'platform(name="bad", parents=[":missing"])\n'
+                          + 'platform(name="multiple", parents=[":a", ":b"])\n'
+                          + 'platform(name="bad_child", parents=[":bad"])\n'
+                          + 'platform(name="duplicate", constraint_values=["@platforms//os:linux", "@platforms//os:ios"])\n'})
         migration, top = star(root, "")
         self.assertNotIn("platform(", top)
         errors = messages(migration, "unsupported")
-        self.assertEqual(len(errors), 3)
+        self.assertEqual(len(errors), 6)
         self.assertIn("cycle", errors[0])
         self.assertIn(":missing", errors[2])
+        self.assertIn("one platform parent", errors[3])
+        self.assertIn(":missing", errors[4])
+        self.assertIn("multiple values", errors[5])
 
     def test_flags_settings_platforms_and_compatibility(self):
         skylib = 'load("@bazel_skylib//rules:common_settings.bzl", "bool_flag", "string_flag")\n'
@@ -397,7 +423,7 @@ class MigrateTest(unittest.TestCase):
         self.assertIn('string_flag(\n    name = "mode",\n    build_setting_default = "fast",\n    values = [\n        "fast",\n        "opt",\n    ],\n)', top)
         self.assertIn('bool_flag(\n    name = "lto",\n    build_setting_default = False,\n)', top)
         self.assertIn('config_setting(\n    name = "linux_opt",\n    match_all = [\n        "linux",\n        "musl",\n        "mode=opt",\n        "lto=true",\n    ],\n)', top)
-        self.assertIn('platform(\n    name = "arm",\n    os = "linux",\n    arch = "aarch64",\n    tokens = ["musl"],\n)', top)
+        self.assertIn('platform(\n    name = "arm",\n    os = "linux",\n    arch = "aarch64",\n    constraints = {\n        "//libc:libc": "musl",\n    },\n)', top)
         self.assertLess(top.index("bool_flag("), top.index("config_setting("))
         _, c = star(root, "c")
         self.assertIn('"linux_opt": ["-O2"]', c)

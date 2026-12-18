@@ -1,6 +1,8 @@
 """Migrates a Bazel workspace to `struo.star` packages."""
 
 import os
+import re
+from collections import Counter
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -139,9 +141,27 @@ def flag_declaration(rule, build_file, call, flags, root):
     return None
 
 
+def platform_names(calls):
+    keys = [key for key, (_, call) in calls.items() if call.function == "platform"]
+    counts = Counter(name for _, name in keys)
+    reserved = set(counts)
+    names = {}
+    for package, name in sorted(keys):
+        candidate = name
+        if package and counts[name] > 1:
+            candidate = f"{package}.{name}"
+        if candidate != name or not re.fullmatch(r"[a-zA-Z0-9_.-]+", name):
+            candidate = re.sub(r"[^a-zA-Z0-9_.-]", ".", candidate) or "platform"
+            while candidate in reserved:
+                candidate += "_"
+            reserved.add(candidate)
+        names[package, name] = candidate
+    return names
+
+
 def platform_constraints(call, package, calls):
-    """A child replaces its parent's value for the same constraint setting."""
-    seen, resolved = set(), {}
+    """Validate the whole chain but emit only this platform's own settings."""
+    seen, constraints = set(), {}
     while True:
         key = (package, call.kwargs.get("name"))
         if key in seen:
@@ -153,8 +173,8 @@ def platform_constraints(call, package, calls):
         local = set()
         values = call.kwargs.get("constraint_values", [])
         parents = call.kwargs.get("parents", [])
-        if not isinstance(values, list) or not isinstance(parents, list):
-            raise LabelError("platform constraints and parents must be literal lists")
+        if not isinstance(values, list) or not isinstance(parents, list) or not all(isinstance(item, str) for item in values + parents):
+            raise LabelError("platform constraints and parents must be literal lists of labels")
         for label in values:
             token = constraint_token(label, package, calls)
             if label.startswith("@platforms//os:"):
@@ -164,15 +184,17 @@ def platform_constraints(call, package, calls):
             else:
                 value = split_label(label, package)
                 owner = calls[value][1].kwargs.get("constraint_setting")
-                if not owner:
+                if not isinstance(owner, str) or not owner:
                     raise LabelError(f"`{label}` has no constraint setting")
-                setting = split_label(owner, value[0])
+                owner_package, owner_name = split_label(owner, value[0])
+                setting = f"//{owner_package}:{owner_name}"
             if setting in local:
                 raise LabelError(f"multiple values for the constraint setting of `{label}`")
             local.add(setting)
-            resolved.setdefault(setting, token)
+            if len(seen) == 1:
+                constraints[setting] = token
         if not parents:
-            return resolved
+            return constraints
         if len(parents) != 1:
             raise LabelError("expected one platform parent")
         parent = split_label(parents[0], package)
@@ -182,26 +204,28 @@ def platform_constraints(call, package, calls):
         package, call = parent[0], found[1]
 
 
-def platform_declaration(build_file, call, package, calls, root):
-    """`platform()` becomes a Struo platform of the same name in the root."""
+def platform_declaration(build_file, call, package, calls, names, root):
     name = call.kwargs.get("name", "")
     location = f"{build_file}:{call.line}"
+    if not name:
+        return Finding("unsupported", location, name, "platform not migrated: expected a name.")
     try:
         constraints = platform_constraints(call, package, calls)
     except LabelError as error:
         return Finding("unsupported", location, name, f"platform not migrated: {error}.")
-    kwargs = {"name": name}
+    kwargs = {"name": names[package, name]}
+    if parents := call.kwargs.get("parents"):
+        kwargs["parents"] = [names[split_label(parents[0], package)]]
     for key in ("os", "arch"):
         if key in constraints:
             kwargs[key] = constraints.pop(key)
     if constraints:
-        kwargs["tokens"] = list(constraints.values())
+        kwargs["constraints"] = constraints
     root.append(emit.call("platform", kwargs))
-    inherited = "Inherited constraints were copied into this platform. " if call.kwargs.get("parents") else ""
-    return Finding("changed", location, name, f"{inherited}Where Bazel ran with `--platforms=//{package}:{name}`, run Struo with `--config platform={name}`.")
+    return Finding("changed", location, name, f"Where Bazel ran with `--platforms=//{package}:{name}`, run Struo with `--config platform={kwargs['name']}`.")
 
 
-def bazelrc_findings(workspace, calls):
+def bazelrc_findings(workspace, calls, platforms):
     """Maps each `.bazelrc` line to the select tokens its flags turn on.
     Lines whose flags match no config_setting are reported as not migrated."""
     rc = workspace / ".bazelrc"
@@ -227,7 +251,7 @@ def bazelrc_findings(workspace, calls):
         covered = set().union(*(settings[t] for t in tokens)) if tokens else set()
         struo = [f"--config token={t}" for t in tokens]
         for word in sorted(flags - covered):
-            mapped = _struo_config(word, calls)
+            mapped = _struo_config(word, calls, platforms)
             if mapped:
                 struo.append(mapped)
                 covered.add(word)
@@ -240,7 +264,7 @@ def bazelrc_findings(workspace, calls):
     return findings
 
 
-def _struo_config(word, calls):
+def _struo_config(word, calls, platforms):
     """The Struo `--config` for a Bazel flag that sets a skylib flag or
     chooses a platform declared in this workspace, else `None`."""
     name, _, value = word.partition("=")
@@ -249,8 +273,7 @@ def _struo_config(word, calls):
             key = split_label(value, "")
         except LabelError:
             return None
-        found = calls.get(key)
-        return f"--config platform={key[1]}" if found and found[1].function == "platform" else None
+        return f"--config platform={platforms[key]}" if key in platforms else None
     if name.startswith("--//") or name.startswith("--@//"):
         if not value:
             value = "true"
@@ -279,6 +302,7 @@ def migrate(workspace):
                 calls[(path, call.kwargs["name"])] = (rule, call)
 
     groups = {key: call.kwargs for key, (_, call) in calls.items() if call.function == "package_group"}
+    platforms = platform_names(calls)
     packages = []
     tokens = {}  # select token -> config_setting label, to catch two settings sharing a name
     flags = {}  # flag name -> where it was declared
@@ -310,7 +334,9 @@ def migrate(workspace):
             elif rule in FLAG_RULES:
                 finding = flag_declaration(rule, build_file, call, flags, root)
             elif call.function == "platform":
-                finding = platform_declaration(build_file, call, path, calls, root)
+                finding = platform_declaration(build_file, call, path, calls, platforms, root)
+                if finding.severity == "unsupported":
+                    platforms.pop((path, name), None)
             elif call.function in ("constraint_setting", "constraint_value"):
                 if call.function == "constraint_value":
                     finding = Finding("changed", f"{build_file}:{call.line}", name, f"constraint_value became the token `{name}`, which platforms and `target_compatible_with` name.")
@@ -352,7 +378,7 @@ def migrate(workspace):
                     findings.append(
                         Finding("unsupported", package.build_file, name, f"`{attribute}` names `{resolved}`, which was not migrated, so this target will not build.")
                     )
-    findings += bazelrc_findings(workspace, calls)
+    findings += bazelrc_findings(workspace, calls, platforms)
     if root and not any(not p.path for p in packages):
         packages.insert(0, Package("", "MODULE.bazel", ""))
     return Migration(workspace, packages, findings, root)

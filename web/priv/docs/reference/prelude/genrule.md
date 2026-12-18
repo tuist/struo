@@ -23,7 +23,7 @@ targets that use them.
 | `cmd` | string | Unless `cmd_bash` is set | | Command to run, with the substitutions below |
 | `cmd_bash` | string | Unless `cmd` is set | | Bash command with the same substitutions |
 | `executable` | bool | no | `False` | Make the single output runnable |
-| `tools` | list&lt;string&gt; | no | `[]` | Targets the command runs, such as a binary built in the workspace |
+| `tools` | list&lt;string&gt; | no | `[]` | Targets the command runs, such as a binary built in the workspace. They build for the host, not the configured platform |
 | `shell` | string | no | `bash`, then `sh`, on PATH | Shell that runs `cmd` |
 | `env` | map&lt;string, string&gt; | no | `{}` | Environment variables for the command |
 
@@ -58,7 +58,7 @@ shell.
 | Edge | Accepts | Description |
 | --- | --- | --- |
 | `srcs` | `files` | Targets named in `srcs` whose files the command reads |
-| `tools` | any target | Targets named in `tools`, built before the command runs |
+| `tools` | any target | Targets named in `tools`, built for the host before the command runs |
 
 ## Providers and capabilities
 
@@ -116,6 +116,7 @@ script directly. `struo build message` writes `hello world` to `message.txt`.
 
 ## Differences from Bazel
 
-Tools are built for the target configuration rather than a separate host
-configuration. `cmd_ps`, `stamp`, and Make variables
-other than those above are not supported.
+Tools build for the host, as in Bazel's exec configuration, and keep the
+invocation's flags and `--config token=` values. A tool that a resolver
+generated builds for the configured platform. `cmd_ps`, `stamp`, and Make
+variables other than those above are not supported.

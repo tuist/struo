@@ -874,7 +874,10 @@ impl AnalysisEngine {
         let mut buffer = serde_json::to_vec(target).ok()?;
         part(&buffer);
         part(json_bytes(&self.options, &mut buffer)?);
-        part(json_bytes(&self.configuration, &mut buffer)?);
+        part(json_bytes(
+            &*self.target_configuration(target),
+            &mut buffer,
+        )?);
         part(self.configuration_path_suffix.as_bytes());
         part(&(dep_providers.len() as u64).to_le_bytes());
         for provider in dep_providers {
@@ -959,6 +962,14 @@ impl AnalysisEngine {
         .map(|stale| stale.to_string())
     }
 
+    fn target_configuration(&self, target: &GraphTarget) -> Cow<'_, crate::BuildConfiguration> {
+        if target.label.is_host_variant() {
+            Cow::Owned(self.configuration.for_host())
+        } else {
+            Cow::Borrowed(&self.configuration)
+        }
+    }
+
     fn analyze_target_capability_with_providers<P: ProviderValue>(
         &self,
         target: &GraphTarget,
@@ -975,7 +986,7 @@ impl AnalysisEngine {
             dependency_providers,
             capability,
             options: &self.options,
-            configuration: &self.configuration,
+            configuration: &self.target_configuration(target),
             configuration_path_suffix: &self.configuration_path_suffix,
         };
         let compiled = self.compiled()?;
@@ -1602,7 +1613,7 @@ fn build_ctx<'v, P: ProviderValue>(
     let label = heap.alloc(AllocDict([
         ("package", heap.alloc(&analysis.target.label.package)),
         ("name", heap.alloc(&analysis.target.label.name)),
-        ("id", heap.alloc(&analysis.target.label.id)),
+        ("id", heap.alloc(analysis.target.label.declared_id())),
     ]));
     let attr_pairs = analysis
         .target

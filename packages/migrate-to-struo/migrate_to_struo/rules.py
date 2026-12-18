@@ -527,8 +527,6 @@ class Converter:
             if key in kwargs:
                 kwargs.pop(key)
                 self.note("dropped", call, f"genrule `{key}` has no Struo equivalent and was dropped.")
-        if tools:
-            self.note("changed", call, "genrule `tools` are built for the target configuration, not a separate host configuration.")
         return target
 
     def genrule_cmd(self, call, cmd, tool_refs):

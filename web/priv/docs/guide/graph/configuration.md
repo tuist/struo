@@ -176,7 +176,30 @@ platform(name = "linux_arm", os = "linux", arch = "aarch64", tokens = ["musl"], 
 `--config platform=linux_arm` applies all of them at once. Other `--config`
 values apply after it, so `--config platform=linux_arm --config mode=dbg`
 builds for `linux_arm` in debug mode. An unknown platform fails with the list
-of declared ones. Platforms do not inherit from each other.
+of declared ones.
+
+A platform can extend one parent, as Bazel's `parents` does. `constraints`
+maps a setting to the token that is active for it, so a child replaces only
+the settings it names:
+
+```python
+platform(name = "base", os = "linux", arch = "x86_64", constraints = {"libc": "glibc", "board": "dev"})
+platform(name = "musl", parents = ["base"], constraints = {"libc": "musl"})
+```
+
+`--config platform=musl` activates `linux`, `x86_64`, `musl`, and `dev`. The
+child also replaces `os`, `arch`, and each flag it sets, and adds its
+`tokens` to the parent's. Changing `base` changes `musl` too. A missing
+parent, a cycle, or more than one parent fails with a repair.
+
+## Build tools for the host
+
+Tools that run during the build, such as a `genrule`'s `tools`, build for the
+machine running Struo, not for the platform you pass. `--config
+platform=musl` therefore builds the tool for the host while the outputs it
+writes are for `musl`. Flags and `--config token=` values still apply to the
+tools. A tool that a resolver generated, or that has no `select()` branch for
+the host, builds for the configured platform instead.
 
 ## Limit where targets build
 
