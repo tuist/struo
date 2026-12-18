@@ -161,16 +161,18 @@ fn a_sole_matching_output_needs_no_alias_proof() {
 
 #[cfg(not(windows))]
 #[test]
-fn refills_resolve_the_candidate_struo_and_recheck_every_active_result() {
+fn refills_resolve_only_the_candidate() {
     let workspace = tempfile::tempdir().unwrap();
-    let active = [result("b"), result("c")];
+    let active = [result("b"), result("tree")]
+        .iter()
+        .map(|result| result_footprint(workspace.path(), result))
+        .collect::<Vec<_>>();
     RESOLUTIONS.set(0);
-    assert!(disjoint_from_results(
-        workspace.path(),
-        &result("a"),
-        active.iter()
-    ));
-    assert_eq!(RESOLUTIONS.get(), 3);
+    let candidate = result_footprint(workspace.path(), &result("a"));
+    assert!(disjoint_from_active(&candidate, active.iter()));
+    let nested = result_footprint(workspace.path(), &result("tree/child"));
+    assert!(!disjoint_from_active(&nested, active.iter()));
+    assert_eq!(RESOLUTIONS.get(), 2);
 }
 
 #[cfg(not(windows))]

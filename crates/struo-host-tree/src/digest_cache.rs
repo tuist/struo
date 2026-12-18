@@ -274,12 +274,9 @@ pub fn tree_stat_fingerprint_without(
         } else {
             hasher.update(b"struo.tree_stat.v4\0");
             let started_at = std::time::SystemTime::now();
-            let canonical = root.canonicalize().ok();
-            if canonical.is_none() {
-                unsettled = Some(crate::settled::unique_stamp(started_at));
-            }
             let walk = StatWalk {
-                root_canonical: canonical.as_deref(),
+                root,
+                root_canonical: std::cell::OnceCell::new(),
                 started_at,
                 excluded: excluded
                     .and_then(|path| std::fs::symlink_metadata(path).ok())
@@ -320,7 +317,10 @@ const MAX_DEPTH: u32 = 64;
 /// What stays the same for every directory of one stat walk.
 #[cfg(unix)]
 struct StatWalk<'a> {
-    root_canonical: Option<&'a Path>,
+    root: &'a Path,
+    /// Resolved only when a symlink needs it: on macOS each resolution costs a
+    /// `getattrlist` per path component, and most trees hold no links.
+    root_canonical: std::cell::OnceCell<Option<std::path::PathBuf>>,
     started_at: std::time::SystemTime,
     /// Device and inode of a directory the walk leaves out.
     excluded: Option<(u64, u64)>,
@@ -338,9 +338,9 @@ fn hash_stat_directory(
     use std::os::unix::fs::MetadataExt as _;
 
     let StatWalk {
-        root_canonical,
         started_at,
         excluded,
+        ..
     } = *walk;
     if depth > MAX_DEPTH {
         return Err(std::io::Error::new(
@@ -379,7 +379,14 @@ fn hash_stat_directory(
             // records, so include it rather than trusting its metadata alone.
             let target_text = std::fs::read_link(&path)?;
             hasher.update(utf8_path(&target_text)?.as_bytes());
+            let root_canonical = walk
+                .root_canonical
+                .get_or_init(|| walk.root.canonicalize().ok());
+            if root_canonical.is_none() {
+                *unsettled = Some(crate::settled::unique_stamp(started_at));
+            }
             let external = match root_canonical
+                .as_deref()
                 .map(|root| escaping_symlink_target(root, &path, &target_text))
             {
                 Some(Ok(external)) => external,

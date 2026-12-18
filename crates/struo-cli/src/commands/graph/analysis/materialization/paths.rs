@@ -13,8 +13,9 @@ pub(super) fn batch_len(results: &[ActionResult], workspace: &Path, limit: usize
     }
     let mut paths = BTreeSet::new();
     let mut count = 0;
+    let mut dir_cache = FxHashMap::default();
     for result in results.iter().take(limit.max(1)) {
-        let Some(footprint) = footprint(result, workspace) else {
+        let Some(footprint) = footprint(result, workspace, &mut dir_cache) else {
             break;
         };
         if footprint.iter().any(|path| overlaps(&paths, path)) {
@@ -101,20 +102,32 @@ pub(super) fn disjoint(
     right.iter().all(|path| !overlaps(&left, path))
 }
 
-pub(super) fn disjoint_from_results<'a>(
-    workspace: &Path,
-    candidate: &ActionResult,
-    active: impl Iterator<Item = &'a ActionResult>,
-) -> bool {
+/// The paths one result writes, or `None` when they cannot be proven apart
+/// from anything else.
+pub(super) type ResultFootprint = Option<BTreeSet<PathBuf>>;
+
+pub(super) fn result_footprint(workspace: &Path, result: &ActionResult) -> ResultFootprint {
     if cfg!(windows) {
-        return false;
+        return None;
     }
-    let Some(candidate) = footprint(candidate, workspace) else {
+    footprint(result, workspace, &mut FxHashMap::default())
+}
+
+/// Whether `candidate`, resolved just now, writes nothing an active restore
+/// writes. Active footprints are resolved once, when their restore starts:
+/// their logical paths cannot change, and a restore that later turns one of
+/// them into a link still shares that logical path with anything beneath it.
+pub(super) fn disjoint_from_active<'a>(
+    candidate: &ResultFootprint,
+    active: impl Iterator<Item = &'a ResultFootprint>,
+) -> bool {
+    let Some(candidate) = candidate else {
         return false;
     };
-    active.into_iter().all(|result| {
-        footprint(result, workspace)
-            .is_some_and(|other| candidate.iter().all(|path| !overlaps(&other, path)))
+    active.into_iter().all(|other| {
+        other
+            .as_ref()
+            .is_some_and(|other| candidate.iter().all(|path| !overlaps(other, path)))
     })
 }
 
@@ -198,18 +211,33 @@ pub(super) fn creation_conflicts(
     created.iter().any(|path| has_ancestor(&pending, path))
 }
 
-fn footprint(result: &ActionResult, workspace: &Path) -> Option<BTreeSet<PathBuf>> {
-    footprint_paths(result.outputs.keys().map(String::as_str), workspace)
+fn footprint(
+    result: &ActionResult,
+    workspace: &Path,
+    dir_cache: &mut FxHashMap<PathBuf, Option<PathBuf>>,
+) -> Option<BTreeSet<PathBuf>> {
+    footprint_paths_with(
+        result.outputs.keys().map(String::as_str),
+        workspace,
+        dir_cache,
+    )
 }
 
 fn footprint_paths<'a>(
     outputs: impl Iterator<Item = &'a str>,
     workspace: &Path,
 ) -> Option<BTreeSet<PathBuf>> {
+    footprint_paths_with(outputs, workspace, &mut FxHashMap::default())
+}
+
+fn footprint_paths_with<'a>(
+    outputs: impl Iterator<Item = &'a str>,
+    workspace: &Path,
+    dir_cache: &mut FxHashMap<PathBuf, Option<PathBuf>>,
+) -> Option<BTreeSet<PathBuf>> {
     let mut paths = BTreeSet::new();
-    let mut dir_cache = FxHashMap::default();
     for output in outputs {
-        paths.extend(path_footprint_cached(output, workspace, &mut dir_cache)?);
+        paths.extend(path_footprint_cached(output, workspace, dir_cache)?);
     }
     Some(paths)
 }

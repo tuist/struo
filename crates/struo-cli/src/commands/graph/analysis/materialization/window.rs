@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 #[cfg(test)]
 use std::future::Future;
 #[cfg(test)]
@@ -30,7 +30,7 @@ pub(super) async fn restore_recovering(
 ) -> Result<()> {
     let limit = repair.resources.max_parallel_actions().max(1);
     let mut running = JoinSet::new();
-    let mut active = BTreeSet::new();
+    let mut active = BTreeMap::new();
     let mut next = 0;
     let mut failure = None;
     let spawn_one = |running: &mut JoinSet<(usize, Result<()>)>,
@@ -45,24 +45,19 @@ pub(super) async fn restore_recovering(
         if active.is_empty() && failure.is_none() {
             let count = paths::batch_len(&results[next..], repair.workspace, limit);
             for (index, result) in results.iter().enumerate().skip(next).take(count) {
-                active.insert(index);
+                active.insert(index, paths::result_footprint(repair.workspace, result));
                 spawn_one(&mut running, index, result, &repair);
             }
             next += count;
         }
-        if failure.is_none()
-            && next < results.len()
-            && active.len() < limit
-            && paths::disjoint_from_results(
-                repair.workspace,
-                &results[next],
-                active.iter().map(|index| &results[*index]),
-            )
-        {
-            active.insert(next);
-            spawn_one(&mut running, next, &results[next], &repair);
-            next += 1;
-            continue;
+        if failure.is_none() && next < results.len() && active.len() < limit {
+            let candidate = paths::result_footprint(repair.workspace, &results[next]);
+            if paths::disjoint_from_active(&candidate, active.values()) {
+                active.insert(next, candidate);
+                spawn_one(&mut running, next, &results[next], &repair);
+                next += 1;
+                continue;
+            }
         }
         let joined = running
             .join_next()
@@ -112,27 +107,23 @@ where
     W: Future<Output = Result<()>>,
 {
     let mut running = FuturesUnordered::new();
-    let mut active = BTreeSet::new();
+    let mut active = BTreeMap::new();
     let mut next = 0;
     let mut failure = None;
     while !running.is_empty() || (failure.is_none() && next < results.len()) {
         if active.is_empty() && failure.is_none() {
             let batch = admission::acquire(&results[next..], workspace, resources).await;
             for (index, permit) in (next..next + batch.count).zip(batch.permits) {
-                active.insert(index);
+                active.insert(index, paths::result_footprint(workspace, &results[index]));
                 running.push(indexed(index, execute(index, permit)));
             }
             next += batch.count;
         }
         if failure.is_none() && next < results.len() {
             if let Some(permit) = resources.acquire(ResourceRequest::default()).now_or_never() {
-                let disjoint = paths::disjoint_from_results(
-                    workspace,
-                    &results[next],
-                    active.iter().map(|index| &results[*index]),
-                );
-                if disjoint {
-                    active.insert(next);
+                let candidate = paths::result_footprint(workspace, &results[next]);
+                if paths::disjoint_from_active(&candidate, active.values()) {
+                    active.insert(next, candidate);
                     running.push(indexed(next, execute(next, permit)));
                     next += 1;
                     continue;
