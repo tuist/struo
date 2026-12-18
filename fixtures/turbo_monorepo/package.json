@@ -1,7 +1,7 @@
 {
   "name": "acme-monorepo",
   "private": true,
-  "packageManager": "pnpm@12.29.0",
+  "packageManager": "pnpm@12.30.1",
   "scripts": {
     "build": "turbo run build",
     "lint": "node tooling/lint/bin.js turbo.json"
