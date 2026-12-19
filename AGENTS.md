@@ -305,6 +305,7 @@ for data dependencies or ordering constraints, not the default.
 ```sh
 mise install
 mise exec -- cargo test --workspace
+mise run test:release
 mise exec -- cargo clippy --workspace --all-targets -- -D warnings
 mise exec -- cargo fmt --all -- --check
 mise exec -- cargo build --release
@@ -316,6 +317,13 @@ mise exec -- target/release/struo exec -- /bin/sh -c 'printf hello'
 
 `mise exec --` is required because the project's toolchain is mise-managed;
 calling `cargo` directly will miss the pinned rustc.
+
+Run optimized tests with `mise run test:release` rather than
+`cargo test --release`. The release profile's ThinLTO makes every test binary
+link with 1.5 to 2.5 GiB, which runs a 16-core orb out of memory at Cargo's
+default parallelism. The task builds with the `release-test` profile, which
+drops LTO, and caps Cargo's jobs to the memory available. It takes the same
+arguments as `cargo test`, and defaults to `--workspace`.
 
 ## Action presentation
 
