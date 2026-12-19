@@ -35,7 +35,13 @@ pub fn unsettled_stamp(metadata: &std::fs::Metadata) -> Option<u128> {
 }
 
 pub(crate) fn unsettled_stamp_at(metadata: &std::fs::Metadata, now: SystemTime) -> Option<u128> {
-    if let Some(newest) = newest_change(metadata) {
+    unsettled_stamp_since(newest_change(metadata), now)
+}
+
+/// [`unsettled_stamp_at`] for an entry whose newest modification or inode
+/// change is `newest`, or unknown.
+pub(crate) fn unsettled_stamp_since(newest: Option<SystemTime>, now: SystemTime) -> Option<u128> {
+    if let Some(newest) = newest {
         let since_epoch = newest.duration_since(UNIX_EPOCH).unwrap_or_default();
         let window = if since_epoch.subsec_nanos() == 0 {
             WHOLE_SECOND_SETTLE_WINDOW

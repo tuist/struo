@@ -36,6 +36,8 @@ use sha2::Digest as _;
 
 #[cfg(unix)]
 use crate::digest::{escaping_symlink_target, hex_lower, host_file_mode, utf8_path};
+#[cfg(unix)]
+use crate::listing::EntryStat;
 
 const SCHEMA: &str = "struo.tree_digests.v4";
 
@@ -269,7 +271,7 @@ pub fn tree_stat_fingerprint_without(
             hasher.update(b"struo.tree_stat.v3\0file\0");
             hasher.update(host_file_mode(&metadata).to_le_bytes());
             hasher.update(metadata.len().to_le_bytes());
-            hasher.update(stat_change_marker(&metadata));
+            hasher.update(stat_change_marker(&EntryStat::from(&metadata)));
             unsettled = crate::unsettled_stamp(&metadata);
         } else {
             hasher.update(b"struo.tree_stat.v4\0");
@@ -335,8 +337,6 @@ fn hash_stat_directory(
     depth: u32,
     unsettled: &mut Option<u128>,
 ) -> std::io::Result<()> {
-    use std::os::unix::fs::MetadataExt as _;
-
     let StatWalk {
         started_at,
         excluded,
@@ -351,30 +351,26 @@ fn hash_stat_directory(
             ),
         ));
     }
-    let mut children = std::fs::read_dir(directory)?
-        .map(|child| child.map(|entry| entry.file_name()))
-        .collect::<std::io::Result<Vec<_>>>()?;
-    children.sort_unstable();
     let prefix_len = relative.len();
-    for name in children {
-        let path = directory.join(&name);
-        let metadata = std::fs::symlink_metadata(&path)?;
-        if metadata.is_dir() && excluded == Some((metadata.dev(), metadata.ino())) {
+    for (name, metadata) in crate::listing::sorted_entries(directory)? {
+        if metadata.is_dir() && excluded == Some((metadata.dev, metadata.ino)) {
             continue;
         }
+        let path = directory.join(&name);
         if prefix_len != 0 {
             relative.push('/');
         }
         relative.push_str(utf8_path(Path::new(&name))?);
         if unsettled.is_none() {
-            *unsettled = crate::settled::unsettled_stamp_at(&metadata, started_at);
+            *unsettled =
+                crate::settled::unsettled_stamp_since(metadata.newest_change(), started_at);
         }
         hasher.update(relative.as_bytes());
         hasher.update([0]);
-        hasher.update(host_file_mode(&metadata).to_le_bytes());
-        hasher.update(metadata.len().to_le_bytes());
+        hasher.update(metadata.mode.to_le_bytes());
+        hasher.update(metadata.len.to_le_bytes());
         hasher.update(stat_change_marker(&metadata));
-        if metadata.file_type().is_symlink() {
+        if metadata.is_symlink() {
             // The link's own text is cheap and is what the content digest
             // records, so include it rather than trusting its metadata alone.
             let target_text = std::fs::read_link(&path)?;
@@ -405,7 +401,7 @@ fn hash_stat_directory(
                     Ok(canonical) => {
                         hasher.update(host_file_mode(&canonical).to_le_bytes());
                         hasher.update(canonical.len().to_le_bytes());
-                        hasher.update(stat_change_marker(&canonical));
+                        hasher.update(stat_change_marker(&EntryStat::from(&canonical)));
                         if unsettled.is_none() {
                             *unsettled = crate::settled::unsettled_stamp_at(&canonical, started_at);
                         }
@@ -419,7 +415,7 @@ fn hash_stat_directory(
             if let Ok(target) = target {
                 hasher.update(host_file_mode(&target).to_le_bytes());
                 hasher.update(target.len().to_le_bytes());
-                hasher.update(stat_change_marker(&target));
+                hasher.update(stat_change_marker(&EntryStat::from(&target)));
                 if unsettled.is_none() {
                     *unsettled = crate::settled::unsettled_stamp_at(&target, started_at);
                 }
@@ -439,16 +435,14 @@ fn hash_stat_directory(
 const STAT_MARKER_LEN: usize = 48;
 
 #[cfg(unix)]
-fn stat_change_marker(metadata: &std::fs::Metadata) -> [u8; STAT_MARKER_LEN] {
-    use std::os::unix::fs::MetadataExt as _;
-
+fn stat_change_marker(metadata: &EntryStat) -> [u8; STAT_MARKER_LEN] {
     let mut marker = [0_u8; STAT_MARKER_LEN];
-    marker[..8].copy_from_slice(&metadata.mtime().to_le_bytes());
-    marker[8..16].copy_from_slice(&metadata.mtime_nsec().to_le_bytes());
+    marker[..8].copy_from_slice(&metadata.mtime.to_le_bytes());
+    marker[8..16].copy_from_slice(&metadata.mtime_nsec.to_le_bytes());
     // Inode and device catch a file replaced by a different one that happens
     // to keep the same size and timestamp.
-    marker[16..24].copy_from_slice(&metadata.ino().to_le_bytes());
-    marker[24..32].copy_from_slice(&metadata.dev().to_le_bytes());
+    marker[16..24].copy_from_slice(&metadata.ino.to_le_bytes());
+    marker[24..32].copy_from_slice(&metadata.dev.to_le_bytes());
     // The inode change time is what makes this a description of the file
     // rather than a description of what someone claims about it. A process can
     // set mtime to any value it likes, which is how `cp -p`, `rsync --times`,
@@ -456,8 +450,8 @@ fn stat_change_marker(metadata: &std::fs::Metadata) -> [u8; STAT_MARKER_LEN] {
     // none of them can set ctime, because the kernel stamps it on every
     // inode write. Without it, restoring an old copy of a file over a new one
     // looks like no change at all.
-    marker[32..40].copy_from_slice(&metadata.ctime().to_le_bytes());
-    marker[40..].copy_from_slice(&metadata.ctime_nsec().to_le_bytes());
+    marker[32..40].copy_from_slice(&metadata.ctime.to_le_bytes());
+    marker[40..].copy_from_slice(&metadata.ctime_nsec.to_le_bytes());
     marker
 }
 

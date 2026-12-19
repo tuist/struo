@@ -5,6 +5,8 @@
 
 mod digest;
 mod digest_cache;
+#[cfg(unix)]
+mod listing;
 mod settled;
 
 pub use digest::{
