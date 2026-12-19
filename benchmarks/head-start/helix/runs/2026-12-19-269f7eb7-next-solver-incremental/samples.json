@@ -1,0 +1,410 @@
+[
+ {
+  "tool": "cargo",
+  "scenario": "seed",
+  "round": 0,
+  "seconds": 4.371,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "seed",
+  "round": 0,
+  "seconds": 6.599,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "seed",
+  "round": 0,
+  "seconds": 4.83,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "core-edit",
+  "round": 1,
+  "seconds": 2.557,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "core-edit",
+  "round": 1,
+  "seconds": 5.256,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "core-edit",
+  "round": 1,
+  "seconds": 2.586,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "leaf-edit",
+  "round": 1,
+  "seconds": 2.195,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "leaf-edit",
+  "round": 1,
+  "seconds": 0.962,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "leaf-edit",
+  "round": 1,
+  "seconds": 0.818,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "core-edit",
+  "round": 2,
+  "seconds": 7.252,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "core-edit",
+  "round": 2,
+  "seconds": 3.334,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "core-edit",
+  "round": 2,
+  "seconds": 2.462,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "leaf-edit",
+  "round": 2,
+  "seconds": 4.909,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "leaf-edit",
+  "round": 2,
+  "seconds": 1.8,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "leaf-edit",
+  "round": 2,
+  "seconds": 1.576,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "core-edit",
+  "round": 3,
+  "seconds": 2.651,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "core-edit",
+  "round": 3,
+  "seconds": 2.484,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "core-edit",
+  "round": 3,
+  "seconds": 7.27,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "leaf-edit",
+  "round": 3,
+  "seconds": 1.764,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "leaf-edit",
+  "round": 3,
+  "seconds": 1.581,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "leaf-edit",
+  "round": 3,
+  "seconds": 4.867,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "core-edit",
+  "round": 4,
+  "seconds": 2.461,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "core-edit",
+  "round": 4,
+  "seconds": 7.216,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "core-edit",
+  "round": 4,
+  "seconds": 2.669,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "leaf-edit",
+  "round": 4,
+  "seconds": 1.57,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "leaf-edit",
+  "round": 4,
+  "seconds": 4.956,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "leaf-edit",
+  "round": 4,
+  "seconds": 1.787,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "core-edit",
+  "round": 5,
+  "seconds": 7.234,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "core-edit",
+  "round": 5,
+  "seconds": 2.619,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "core-edit",
+  "round": 5,
+  "seconds": 2.508,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "leaf-edit",
+  "round": 5,
+  "seconds": 4.953,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "leaf-edit",
+  "round": 5,
+  "seconds": 1.812,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "leaf-edit",
+  "round": 5,
+  "seconds": 1.503,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "core-edit",
+  "round": 6,
+  "seconds": 2.764,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "core-edit",
+  "round": 6,
+  "seconds": 2.477,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "core-edit",
+  "round": 6,
+  "seconds": 7.279,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "leaf-edit",
+  "round": 6,
+  "seconds": 1.697,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "leaf-edit",
+  "round": 6,
+  "seconds": 1.526,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "leaf-edit",
+  "round": 6,
+  "seconds": 4.876,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "core-edit",
+  "round": 7,
+  "seconds": 2.425,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "core-edit",
+  "round": 7,
+  "seconds": 7.152,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "core-edit",
+  "round": 7,
+  "seconds": 2.624,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "leaf-edit",
+  "round": 7,
+  "seconds": 1.576,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "leaf-edit",
+  "round": 7,
+  "seconds": 4.913,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "leaf-edit",
+  "round": 7,
+  "seconds": 1.727,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "core-edit",
+  "round": 8,
+  "seconds": 7.165,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "core-edit",
+  "round": 8,
+  "seconds": 2.665,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "core-edit",
+  "round": 8,
+  "seconds": 2.51,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "base",
+  "scenario": "leaf-edit",
+  "round": 8,
+  "seconds": 4.96,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "patched",
+  "scenario": "leaf-edit",
+  "round": 8,
+  "seconds": 1.724,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ },
+ {
+  "tool": "cargo",
+  "scenario": "leaf-edit",
+  "round": 8,
+  "seconds": 1.579,
+  "exit": 0,
+  "hx_version": "helix 25.07.1 (7ec444fc)"
+ }
+]
