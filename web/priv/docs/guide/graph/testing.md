@@ -282,6 +282,25 @@ can't place the commit. A selective run never refreshes the baseline, so keep ru
 `--coverage-report` runs on your default branch to update history and to catch
 dependencies coverage did not observe.
 
+When the Tuist project's test selection branch rules decide a run,
+`--coverage-selection` follows them. Struo matches them with the branch your CI
+names, or the checked-out branch when CI names none. A rule that runs every test for the
+branch runs each target whole, as a run without selection would, and Struo
+says so on standard error instead of reporting a fallback. When the rules ask
+the run to record what each test executed, Struo reports each target's
+coverage and per-test evidence with its run, as `--coverage-report` does, so
+the run refreshes the baseline. A target that failed, ran only part of its
+tests, or whose checkout or test configuration changed during the run is
+reported without evidence, with a warning.
+
+Hosted shards follow the same decisions. `struo query test-plan
+--coverage-selection --shards N` asks Tuist once per target and hands each
+decision to the shard that runs that target, which reports it as its own run
+and records evidence when the rules ask for it. A target the plan skips whole
+is reported by the planning job. A target that keeps only some of its tests, or
+that a plan splits into several batches, runs whole and is reported with the
+shard's other results.
+
 A change to a target input outside its `coverage_sources`, to a file Struo read
 to load the graph (`struo.toml` files, your Starlark modules, and manifests
 such as `Cargo.toml` and `Cargo.lock`), or to a workspace file the target kind

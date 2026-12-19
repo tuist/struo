@@ -10,6 +10,7 @@ use struo_core::{ResourceLimits, SandboxMode};
 use super::{artifact, client, metadata, report};
 use crate::cli::Output;
 use crate::commands::query::test_plan::portable::PortableTestPlan;
+use crate::commands::test_coverage;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn run(
@@ -59,6 +60,7 @@ pub(crate) async fn run(
         &id,
         index,
         &modules,
+        &payload,
         jobs,
         sandbox,
         limits,
@@ -129,6 +131,7 @@ async fn execute(
     id: &str,
     index: u32,
     modules: &[String],
+    metadata: &Value,
     jobs: Option<usize>,
     sandbox: SandboxMode,
     limits: ResourceLimits,
@@ -147,7 +150,7 @@ async fn execute(
     host.download(urls[0].as_str().context("invalid artifact URL")?, &artifact)
         .await?;
     let path = directory.path().join("plan.json");
-    artifact::unpack(&artifact, id, &path, limits.clone()).await?;
+    let mut impact_runs = artifact::unpack(&artifact, id, &path, limits.clone()).await?;
     let portable = PortableTestPlan::read(&path)?;
     let graph = resolved.load_graph(workspace)?;
     portable.validate(workspace, &graph)?;
@@ -156,9 +159,19 @@ async fn execute(
     if modules.is_empty() {
         return Ok((vec![], true));
     }
+    // This shard reports the decided targets it runs, as the plan job's
+    // selection decided them.
+    impact_runs.retain(|target, _| {
+        portable
+            .plan
+            .batches
+            .iter()
+            .any(|batch| batch.target == *target && modules.contains(&batch.id))
+    });
+    let before = test_coverage::Before::capture(workspace, &graph, &impact_runs).await;
     let value = super::super::portable::execute(
         workspace,
-        graph,
+        graph.clone(),
         super::super::portable::Invocation {
             path,
             external_group: Some(id.to_string()),
@@ -172,7 +185,41 @@ async fn execute(
         configuration,
     )
     .await?;
-    report::project(&value, &portable.id, &portable.plan, modules)
+    let (cases, success) = report::project(&value, &portable.id, &portable.plan, modules)?;
+    if impact_runs.is_empty() {
+        return Ok((cases, success));
+    }
+    let reported = test_coverage::report_decided(
+        workspace,
+        &graph,
+        &impact_runs,
+        &value,
+        &portable.plan,
+        &cases,
+        metadata,
+        0,
+        before,
+    )
+    .await;
+    match reported {
+        // Each test counts once: a decided target's results are in its own
+        // run, as in an unsharded selection run, not in the partition's.
+        Ok(()) => Ok((
+            cases
+                .into_iter()
+                .filter(|module| {
+                    module["name"]
+                        .as_str()
+                        .is_none_or(|name| !impact_runs.contains_key(name))
+                })
+                .collect(),
+            success,
+        )),
+        Err(error) => {
+            tracing::warn!(%error, "decided targets were not reported; the partition report keeps them");
+            Ok((cases, success))
+        }
+    }
 }
 
 fn assignment_modules(value: &Value, id: &str) -> Result<Vec<String>> {

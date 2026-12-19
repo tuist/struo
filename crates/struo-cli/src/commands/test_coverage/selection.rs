@@ -12,9 +12,35 @@ use crate::commands::{
     test_schedule::hosted::{client::Host, metadata},
 };
 
-/// The impact run each decided target's report names, with the scope it was
-/// decided in, which its report uses as its scheme.
-pub(crate) type ImpactRuns = BTreeMap<String, (String, String)>;
+/// The impact run each decided target's report names, by target.
+pub(crate) type ImpactRuns = BTreeMap<String, ImpactRun>;
+
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+pub(crate) struct ImpactRun {
+    pub id: String,
+    /// The scope the target was decided in, which its report uses as its
+    /// scheme.
+    pub scope: String,
+    /// Whether the run records what each test executed, as the project's
+    /// run policy answered with `coverage_scope: test`. A selection run sets
+    /// no coverage scope of its own, so the server's answer decides; any
+    /// other or no answer records nothing, as before run policies.
+    pub record_evidence: bool,
+}
+
+impl ImpactRun {
+    fn decided(decision: &Value, scope: &str) -> Option<Self> {
+        Some(Self {
+            id: decision["id"].as_str()?.to_owned(),
+            scope: scope.to_owned(),
+            record_evidence: decision["coverage_scope"] == "test",
+        })
+    }
+}
+
+/// The fallback reason with which the project's run policy runs every test,
+/// as a run without selection would.
+const RUN_POLICY_ALL_TESTS: &str = "run_policy_all_tests";
 
 /// Narrows `plan` by coverage. With `per_test`, a target some of whose tests
 /// were skipped runs only the rest; without it (portable plans, whose scopes
@@ -30,7 +56,8 @@ pub(crate) async fn narrow(
     let mut selection = plan.selection.clone();
     selection.policy.safety = "approximate".into();
     selection.policy.evidence = "declared_graph_and_opt_in_coverage".into();
-    let (skips, impact_runs) = match exclusions(workspace, graph, graph_files, &plan, limits).await
+    let (skips, mut impact_runs) = match exclusions(workspace, graph, graph_files, &plan, limits)
+        .await
     {
         Ok(decided) => decided,
         Err(error) => {
@@ -42,6 +69,11 @@ pub(crate) async fn narrow(
             (BTreeMap::new(), BTreeMap::new())
         }
     };
+    // A portable plan runs a target some of whose tests were skipped whole,
+    // which its impact run doesn't describe, so the target stays unlinked.
+    if !per_test {
+        impact_runs.retain(|target, _| !matches!(skips.get(target), Some(Skip::Units { .. })));
+    }
     let mut batches = Vec::new();
     for batch in plan.batches {
         match skips.get(&batch.target) {
@@ -98,11 +130,14 @@ impl Skip {
     }
 }
 
-fn print_summary(total: usize, skipped: usize, fallbacks: &[String]) {
+fn print_summary(total: usize, skipped: usize, fallbacks: &[String], full_runs: &[String]) {
     eprintln!(
         "Struo: coverage-based test selection: {} of {total} tests selected, {skipped} skipped",
         total - skipped
     );
+    for target in full_runs {
+        eprintln!("Struo: every test of {target} runs, as the project's branch rules decide");
+    }
     for fallback in fallbacks {
         eprintln!("Struo: coverage-based test selection not applied to {fallback}");
     }
@@ -201,6 +236,7 @@ fn runs_request(
     target: &str,
     commit: &str,
     parents: &[String],
+    branch: Option<&str>,
     scope: &str,
     configuration: &context::Configuration,
     workspace_tracked: &[String],
@@ -222,6 +258,10 @@ fn runs_request(
         "tracked_files": tracked});
     if !paths.is_empty() {
         request["paths"] = paths.into();
+    }
+    // The project's branch rules match it.
+    if let Some(branch) = branch {
+        request["git_branch"] = branch.into();
     }
     request
 }
@@ -252,11 +292,11 @@ async fn exclusions(
     // `--changed-path` list keeps the client's diff, which it must match,
     // as does a server without the files endpoints.
     let server_diff = files != history::Files::Legacy && plan.selection.changed_paths.is_empty();
-    let parents = parent_shas(workspace).await;
+    let (parents, branch) = tokio::join!(parent_shas(workspace), metadata::branch(workspace));
     let mut skips = BTreeMap::new();
     let mut impact_runs = ImpactRuns::new();
     let (mut total, mut skipped_total) = (0, 0);
-    let mut fallbacks = Vec::new();
+    let (mut fallbacks, mut full_runs) = (Vec::new(), Vec::new());
     let mut ancestors = None;
     for target in &plan.selection.tests {
         // A target without per-test coverage runs whole, as it always does.
@@ -279,6 +319,7 @@ async fn exclusions(
             &target.id,
             &commit,
             &parents,
+            branch.as_deref(),
             &scope,
             configuration,
             &tracked,
@@ -294,8 +335,8 @@ async fn exclusions(
             let Some(baseline) = baseline["baseline_sha"].as_str().map(str::to_owned) else {
                 let reason = baseline["reason"].as_str().unwrap_or("not_enabled");
                 fallbacks.push(format!("{}: {reason}", target.id));
-                if let Some(id) = record_fallback(&host, &mut request, reason).await? {
-                    impact_runs.insert(target.id.clone(), (scope.clone(), id));
+                if let Some(run) = record_fallback(&host, &mut request, reason, &scope).await? {
+                    impact_runs.insert(target.id.clone(), run);
                     total += units.len();
                 }
                 continue;
@@ -310,10 +351,12 @@ async fn exclusions(
             .post("selective-testing/coverage/runs", &request)
             .await?;
         total += units.len();
-        if let Some(id) = decision["id"].as_str() {
-            impact_runs.insert(target.id.clone(), (scope.clone(), id.to_string()));
+        if let Some(run) = ImpactRun::decided(&decision, &scope) {
+            impact_runs.insert(target.id.clone(), run);
         }
-        if decision["outcome"] != "selected" {
+        if decision["outcome"] == "fallback" && decision["reason"] == RUN_POLICY_ALL_TESTS {
+            full_runs.push(target.id.clone());
+        } else if decision["outcome"] != "selected" {
             fallbacks.push(format!("{}: {}", target.id, fallback_reason(&decision)));
         }
         let skipped = skipped_units(
@@ -331,7 +374,7 @@ async fn exclusions(
         context::clean_commit(workspace).await.as_deref() == Some(commit.as_str()),
         "checkout changed during coverage selection"
     );
-    print_summary(total, skipped_total, &fallbacks);
+    print_summary(total, skipped_total, &fallbacks, &full_runs);
     Ok((skips, impact_runs))
 }
 
@@ -453,9 +496,14 @@ async fn resolve_baseline(
 }
 
 /// Records a target without a baseline as a fallback impact run, which
-/// runs it whole, and returns the run's id. `not_enabled`, or a reason this
+/// runs it whole, decided in `scope`. `not_enabled`, or a reason this
 /// client doesn't know, records nothing.
-async fn record_fallback(host: &Host, request: &mut Value, reason: &str) -> Result<Option<String>> {
+async fn record_fallback(
+    host: &Host,
+    request: &mut Value,
+    reason: &str,
+    scope: &str,
+) -> Result<Option<ImpactRun>> {
     if !KNOWN_REASONS.contains(&reason) {
         return Ok(None);
     }
@@ -463,7 +511,7 @@ async fn record_fallback(host: &Host, request: &mut Value, reason: &str) -> Resu
     let decision = host
         .post("selective-testing/coverage/runs", request)
         .await?;
-    Ok(decision["id"].as_str().map(str::to_owned))
+    Ok(ImpactRun::decided(&decision, scope))
 }
 
 /// The checkout's ancestors, nearest first and at most 200, after
@@ -631,6 +679,56 @@ mod tests {
                 "t::theme::tests::palette".to_string()
             ])
         );
+    }
+
+    #[test]
+    fn runs_record_evidence_only_when_the_server_scopes_coverage_to_tests() {
+        let decided = |answer: Value| ImpactRun::decided(&answer, "s");
+        let policy = |scope: Value| json!({"id": "r", "outcome": "fallback", "reason": RUN_POLICY_ALL_TESTS, "coverage_scope": scope});
+        assert_eq!(
+            decided(policy("test".into())),
+            Some(ImpactRun {
+                id: "r".into(),
+                scope: "s".into(),
+                record_evidence: true
+            })
+        );
+        for scope in [json!("run"), json!("branch"), json!("TEST"), Value::Null] {
+            assert!(!decided(policy(scope)).unwrap().record_evidence);
+        }
+        assert!(
+            !decided(json!({"id": "r", "outcome": "selected", "skipped_tests": []}))
+                .unwrap()
+                .record_evidence
+        );
+        assert_eq!(decided(json!({"coverage_scope": "test"})), None);
+        let units = BTreeSet::from(["a".to_string()]);
+        assert!(skipped_units(&policy("test".into()), "t", &units, None)
+            .unwrap()
+            .is_empty());
+    }
+
+    #[test]
+    fn runs_requests_name_the_branch_the_rules_match() {
+        let repository = Repository {
+            prefix: String::new(),
+        };
+        let configuration = context::Configuration::for_tests("linux");
+        let request = |branch| {
+            runs_request(
+                &repository,
+                "t",
+                "c",
+                &[],
+                branch,
+                "s",
+                &configuration,
+                &[],
+                &[],
+            )
+        };
+        assert_eq!(request(Some("release/1.0"))["git_branch"], "release/1.0");
+        assert!(request(None).get("git_branch").is_none());
     }
 
     #[test]

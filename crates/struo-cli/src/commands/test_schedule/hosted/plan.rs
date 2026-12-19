@@ -5,6 +5,7 @@ use serde_json::json;
 
 use super::{artifact, client, metadata};
 use crate::cli::{Format, Output};
+use crate::commands::test_coverage::ImpactRuns;
 
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn plan(
@@ -23,7 +24,7 @@ pub(crate) async fn plan(
         .or_else(|| metadata::ci_run().map(|(provider, id)| format!("{provider}-{id}")))
         .filter(|value| !value.trim().is_empty())
         .context("pass --reference or set TUIST_SHARD_REFERENCE")?;
-    let portable = crate::commands::query::test_plan_record_with_coverage(
+    let (portable, impact_runs) = crate::commands::query::test_plan_record_with_coverage(
         workspace,
         changed_paths,
         target,
@@ -31,6 +32,51 @@ pub(crate) async fn plan(
         limits,
     )
     .await?;
+    // Shards report the targets they run under their impact runs; a target
+    // selection skipped whole runs nowhere, so it's reported here, as a run
+    // without tests, as an unsharded selection run reports it.
+    let (impact_runs, skipped): (ImpactRuns, ImpactRuns) =
+        impact_runs.into_iter().partition(|(target, _)| {
+            portable
+                .plan
+                .batches
+                .iter()
+                .any(|batch| batch.target == *target)
+        });
+    // A shard reports a target's impact run only for the whole target: one
+    // split into batches across shards stays unlinked, as before.
+    let impact_runs = impact_runs
+        .into_iter()
+        .filter(|(target, _)| {
+            let mut batches = portable
+                .plan
+                .batches
+                .iter()
+                .filter(|batch| batch.target == *target);
+            batches
+                .next()
+                .is_some_and(|batch| batch.test_filters.is_empty())
+                && batches.next().is_none()
+        })
+        .collect::<ImpactRuns>();
+    if !skipped.is_empty() {
+        let metadata = metadata::collect(workspace).await;
+        let reported = crate::commands::test_coverage::report_decided(
+            workspace,
+            &[],
+            &skipped,
+            &serde_json::Value::Null,
+            &portable.plan,
+            &[],
+            &metadata,
+            0,
+            None,
+        )
+        .await;
+        if let Err(error) = reported {
+            tracing::warn!(%error, "targets selection skipped were not reported");
+        }
+    }
     let value = if portable.plan.batches.is_empty() {
         json!({"shard_plan_id": "", "shards": []})
     } else {
@@ -48,7 +94,7 @@ pub(crate) async fn plan(
         );
         let file = tempfile::NamedTempFile::new()?;
         let bytes = crate::render::structured(Format::Json, &portable)?;
-        artifact::write(file.path(), &id, bytes.as_bytes())?;
+        artifact::write(file.path(), &id, bytes.as_bytes(), &impact_runs)?;
         host.upload(file.path(), &id, &reference).await?;
         tracing::info!(shard_plan_id = %id, shard_count = count, batch_count = portable.plan.batches.len(), "uploaded hosted test plan");
         json!({"shard_plan_id": id, "shards": (0..count).collect::<Vec<_>>()})

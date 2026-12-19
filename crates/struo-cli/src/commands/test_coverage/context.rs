@@ -26,6 +26,21 @@ pub(super) struct Configuration {
     pub measured: BTreeSet<String>,
 }
 
+#[cfg(test)]
+impl Configuration {
+    pub fn for_tests(platform: &str) -> Self {
+        Self {
+            digest: String::new(),
+            platform: platform.into(),
+            tool: String::new(),
+            version: String::new(),
+            tracked: Vec::new(),
+            suite_separator: None,
+            measured: BTreeSet::new(),
+        }
+    }
+}
+
 /// A target's baseline scope, as a scheme is for the other clients: stable
 /// across source edits and added or removed tests, since Tuist matches each
 /// test's evidence to the files' blobs and never skips a test the baseline

@@ -477,7 +477,7 @@ impl Server {
         let workspace = self.workspace.clone();
         let limits = self.resource_limits.clone();
         run_async_result(async move {
-            let plan = crate::commands::query::test_plan_record_with_coverage(
+            let (plan, _) = crate::commands::query::test_plan_record_with_coverage(
                 &workspace,
                 &args.changed_paths,
                 args.target.as_deref(),

@@ -855,7 +855,7 @@ pub async fn test_plan_request(
     coverage_selection: bool,
     limits: struo_core::ResourceLimits,
 ) -> Result<()> {
-    let plan = test_plan_record_with_coverage(
+    let (plan, _) = test_plan_record_with_coverage(
         workspace,
         changed_paths,
         target,
@@ -872,9 +872,15 @@ pub(crate) async fn test_plan_record_with_coverage(
     target: Option<&str>,
     coverage_selection: bool,
     limits: struo_core::ResourceLimits,
-) -> Result<test_plan::portable::PortableTestPlan> {
+) -> Result<(
+    test_plan::portable::PortableTestPlan,
+    super::test_coverage::ImpactRuns,
+)> {
     if !coverage_selection {
-        return test_plan_record(workspace, changed_paths, target);
+        return Ok((
+            test_plan_record(workspace, changed_paths, target)?,
+            super::test_coverage::ImpactRuns::new(),
+        ));
     }
     anyhow::ensure!(
         target.is_none(),
@@ -885,9 +891,12 @@ pub(crate) async fn test_plan_record_with_coverage(
     let workspace = workspace.as_path();
     let plan = test_plan::plan(workspace, &graph, changed_paths)?;
     let graph_files = loading.workspace_files(workspace)?;
-    let (plan, _) =
+    let (plan, impact_runs) =
         super::test_coverage::narrow(workspace, &graph, &graph_files, plan, limits, false).await?;
-    test_plan::portable::PortableTestPlan::export(workspace, &graph, plan)
+    Ok((
+        test_plan::portable::PortableTestPlan::export(workspace, &graph, plan)?,
+        impact_runs,
+    ))
 }
 
 pub(crate) fn test_plan_record(

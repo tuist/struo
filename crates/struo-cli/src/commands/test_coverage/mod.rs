@@ -108,13 +108,14 @@ pub(crate) async fn run_selected(
     configuration: super::test_schedule::Configuration,
 ) -> Result<ExitCode> {
     let metadata = metadata::collect(workspace).await;
+    let before = Before::capture(workspace, &graph, &impact_runs).await;
     let started = std::time::Instant::now();
     let (execution, modules, succeeded) = if plan.batches.is_empty() {
         (Value::Null, Ok(Vec::new()), true)
     } else {
         let execution = super::test_schedule::execute(
             workspace,
-            Some(graph),
+            Some(graph.clone()),
             plan.clone(),
             jobs,
             sandbox,
@@ -142,14 +143,25 @@ pub(crate) async fn run_selected(
         .min(i32::MAX as u64);
     let reported = match modules {
         Ok(modules) => {
-            report_selected(workspace, &impact_runs, &modules, &metadata, duration).await
+            report_decided(
+                workspace,
+                &graph,
+                &impact_runs,
+                &execution,
+                &plan,
+                &modules,
+                &metadata,
+                duration,
+                before,
+            )
+            .await
         }
         Err(error) => Err(error),
     };
     if let Err(error) = &reported {
         tracing::warn!(%error, "selected runs were not reported; tests retain their execution verdict");
     }
-    let result = json!({"execution": execution, "impact_runs": impact_runs.values().map(|(_, id)| id).collect::<Vec<_>>(),
+    let result = json!({"execution": execution, "impact_runs": impact_runs.values().map(|run| &run.id).collect::<Vec<_>>(),
         "selection_reported": reported.is_ok()});
     super::query::write_body(
         output,
@@ -164,36 +176,202 @@ pub(crate) async fn run_selected(
     })
 }
 
+/// What a run that records evidence is checked against once it ran: the
+/// test configuration and the clean commit before it started.
+pub(crate) struct Before {
+    configurations: Result<BTreeMap<String, context::Configuration>>,
+    commit: Option<String>,
+}
+
+impl Before {
+    /// Captured only when an impact run asks to record evidence.
+    pub(crate) async fn capture(
+        workspace: &Path,
+        graph: &[GraphTarget],
+        impact_runs: &ImpactRuns,
+    ) -> Option<Self> {
+        if !impact_runs.values().any(|run| run.record_evidence) {
+            return None;
+        }
+        Some(Self {
+            configurations: context::configuration(workspace, graph),
+            commit: context::clean_commit(workspace).await,
+        })
+    }
+}
+
+/// Reports each decided target as its own run naming its impact run, in
+/// the scope it was decided in, from `execution`, an execution of `plan`
+/// whose results project to `modules`. A target with no module is reported
+/// as a run without tests; one whose run policy asked for evidence carries
+/// its coverage and evidence when the run qualifies, and warns otherwise.
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn report_decided(
+    workspace: &Path,
+    graph: &[GraphTarget],
+    impact_runs: &ImpactRuns,
+    execution: &Value,
+    plan: &TestPlan,
+    modules: &[Value],
+    metadata: &Value,
+    duration: u64,
+    before: Option<Before>,
+) -> Result<()> {
+    let recording = match before {
+        Some(before) => Some(
+            recording(
+                workspace,
+                graph,
+                execution,
+                plan,
+                before.configurations,
+                before.commit.as_deref(),
+            )
+            .await,
+        ),
+        None => None,
+    };
+    report_selected(
+        workspace,
+        impact_runs,
+        modules,
+        metadata,
+        duration,
+        recording,
+    )
+    .await
+}
+
+/// A selection run's execution, as the evidence it records is measured
+/// from, once it passed at the clean commit selection decided at with the
+/// test configuration unchanged.
+struct Recording<'a> {
+    value: &'a Value,
+    batches: &'a [struo_core::TestBatch],
+    configurations: BTreeMap<String, context::Configuration>,
+    commit: String,
+}
+
+async fn recording<'a>(
+    workspace: &Path,
+    graph: &[GraphTarget],
+    execution: &'a Value,
+    plan: &'a TestPlan,
+    before: Result<BTreeMap<String, context::Configuration>>,
+    commit: Option<&str>,
+) -> Result<Recording<'a>> {
+    let configurations = before?;
+    let commit = commit.context("coverage evidence requires a clean Git checkout")?;
+    ensure!(
+        execution["success"] == true,
+        "failed executions record no coverage evidence"
+    );
+    ensure!(
+        context::clean_commit(workspace).await.as_deref() == Some(commit),
+        "checkout changed during coverage collection"
+    );
+    ensure!(
+        configurations == context::configuration(workspace, graph)?,
+        "test configuration changed during coverage collection"
+    );
+    Ok(Recording {
+        value: execution,
+        batches: &plan.batches,
+        configurations,
+        commit: commit.to_owned(),
+    })
+}
+
 async fn report_selected(
     workspace: &Path,
     impact_runs: &ImpactRuns,
     modules: &[Value],
     metadata: &Value,
     duration: u64,
+    recording: Option<Result<Recording<'_>>>,
 ) -> Result<()> {
     if impact_runs.is_empty() {
         return Ok(());
     }
     let host = Host::resolve(workspace)?;
-    for (target, (scope, impact_run)) in impact_runs {
+    let recording = match recording {
+        Some(Ok(recording)) => Some(
+            Measurer::new(workspace, &host, recording.commit.clone())
+                .await
+                .map(|measurer| (recording, measurer)),
+        ),
+        Some(Err(error)) => Some(Err(error)),
+        None => None,
+    };
+    for (target, run) in impact_runs {
         let module = modules.iter().find(|module| module["name"] == *target);
+        let id = uuid::Uuid::now_v7().to_string();
+        let mut fields = json!({
+            "id": id, "build_system": "once", "scheme": run.scope,
+            "ran_at": chrono::Utc::now().to_rfc3339(),
+            "duration": module.map_or(duration, |module| module["duration"].as_u64().unwrap_or(0)),
+            "status": module.map_or("success", |module| module["status"].as_str().unwrap_or("success")),
+            "test_modules": module.into_iter().collect::<Vec<_>>(),
+            "test_impact_run_id": run.id, "coverage_enabled": false,
+        });
+        if let (true, Some(recording)) = (run.record_evidence, &recording) {
+            let measured = match recording {
+                Ok((recording, measurer)) => {
+                    measure_selected(recording, measurer, target, run, &id).await
+                }
+                Err(error) => Err(anyhow::anyhow!("{error:#}")),
+            };
+            match measured {
+                Ok((coverage, evidence)) => {
+                    eprintln!("Struo: {target} recorded what each test executed, as the project's branch rules decide");
+                    fields["coverage"] = coverage;
+                    fields["coverage_evidence"] = evidence;
+                    fields["coverage_enabled"] = true.into();
+                    fields["git_dirty"] = false.into();
+                }
+                Err(error) => {
+                    tracing::warn!(%error, target, "coverage evidence the run policy asked for was not recorded");
+                    eprintln!("Struo: {target} recorded no coverage evidence, which the project's branch rules asked for: {error:#}");
+                }
+            }
+        }
         let mut payload = metadata.clone();
-        payload.as_object_mut().context("invalid report metadata")?.extend(
-            json!({
-                "id": uuid::Uuid::now_v7().to_string(), "build_system": "once", "scheme": scope,
-                "ran_at": chrono::Utc::now().to_rfc3339(),
-                "duration": module.map_or(duration, |module| module["duration"].as_u64().unwrap_or(0)),
-                "status": module.map_or("success", |module| module["status"].as_str().unwrap_or("success")),
-                "test_modules": module.into_iter().collect::<Vec<_>>(),
-                "test_impact_run_id": impact_run, "coverage_enabled": false,
-            })
-            .as_object()
-            .context("invalid report")?
-            .clone(),
-        );
+        payload
+            .as_object_mut()
+            .context("invalid report metadata")?
+            .extend(fields.as_object().context("invalid report")?.clone());
         host.post("", &payload).await?;
     }
     Ok(())
+}
+
+/// The coverage and evidence `target` recorded in a selection run, which
+/// must have been measured in the scope it was decided in.
+async fn measure_selected(
+    recording: &Recording<'_>,
+    measurer: &Measurer<'_>,
+    target: &str,
+    run: &selection::ImpactRun,
+    id: &str,
+) -> Result<(Value, Value)> {
+    let configuration = recording
+        .configurations
+        .get(target)
+        .context("target has no coverage selection contract")?;
+    let (scope, coverage, evidence) = measurer
+        .measure(
+            recording.value,
+            recording.batches,
+            target,
+            configuration,
+            id,
+        )
+        .await?;
+    ensure!(
+        scope == run.scope,
+        "the target was measured in another scope than selection decided"
+    );
+    Ok((coverage, evidence))
 }
 
 /// Where the workspace sits in its Git repository. Struo names files from
@@ -324,42 +502,16 @@ async fn publish(
     );
     let host = Host::resolve(workspace)?;
     history::sync(workspace, &host, commit).await?;
-    let repository = Repository::locate(workspace).await?;
-    let settings = struo_frontend::load_coverage_selection(workspace)?;
-    let paths = selection::coverage_paths(&repository, &settings.coverage_paths);
+    let measurer = Measurer::new(workspace, &host, commit.to_owned()).await?;
     for module in modules {
         let target = module["name"].as_str().context("missing reported target")?;
-        let runs = value["execution"]["runs"]
-            .as_array()
-            .context("missing executions")?;
-        let matching = runs
-            .iter()
-            .filter(|run| run["target"] == target)
-            .collect::<Vec<_>>();
-        ensure!(
-            matching.len() == 1
-                && matching[0]["record"]["cache"] == "bypass"
-                && portable
-                    .plan
-                    .batches
-                    .iter()
-                    .any(|batch| batch.target == target && batch.test_filters.is_empty()),
-            "coverage reporting requires a freshly measured complete whole-target observation"
-        );
-        let results = &matching[0]["results"];
         let configuration = before
             .get(target)
             .context("target has no coverage selection contract")?;
-        let scope = context::observation_scope(results, target, configuration)?;
-        let mut coverage = results["coverage"].clone();
-        let mut evidence = results["coverage_evidence"].clone();
-        repository.rename(&mut coverage, &mut evidence);
-        if !paths.is_empty() {
-            coverage["paths"] = paths.clone().into();
-        }
-        attach_blob_ids(workspace, commit, &mut coverage).await?;
         let id = uuid::Uuid::now_v7().to_string();
-        let (coverage, evidence) = attach_uploads(&host, &id, coverage, evidence).await?;
+        let (scope, coverage, evidence) = measurer
+            .measure(value, &portable.plan.batches, target, configuration, &id)
+            .await?;
         let mut payload = metadata.clone();
         payload.as_object_mut().unwrap().extend(
             json!({
@@ -381,6 +533,70 @@ async fn publish(
             .await?;
     }
     Ok(())
+}
+
+/// Turns freshly measured whole-target observations at a clean commit into
+/// the coverage and evidence a run reports.
+struct Measurer<'a> {
+    workspace: &'a Path,
+    host: &'a Host,
+    commit: String,
+    repository: Repository,
+    paths: Vec<String>,
+}
+
+impl<'a> Measurer<'a> {
+    async fn new(workspace: &'a Path, host: &'a Host, commit: String) -> Result<Self> {
+        let repository = Repository::locate(workspace).await?;
+        let settings = struo_frontend::load_coverage_selection(workspace)?;
+        let paths = selection::coverage_paths(&repository, &settings.coverage_paths);
+        Ok(Self {
+            workspace,
+            host,
+            commit,
+            repository,
+            paths,
+        })
+    }
+
+    /// `target`'s observation in `value`, an execution of `batches`, as the
+    /// scope it was measured in and the coverage and evidence run `id`
+    /// reports, named from the repository root with each file's blob.
+    async fn measure(
+        &self,
+        value: &Value,
+        batches: &[struo_core::TestBatch],
+        target: &str,
+        configuration: &context::Configuration,
+        id: &str,
+    ) -> Result<(String, Value, Value)> {
+        let runs = value["execution"]["runs"]
+            .as_array()
+            .context("missing executions")?;
+        let matching = runs
+            .iter()
+            .filter(|run| run["target"] == target)
+            .collect::<Vec<_>>();
+        ensure!(
+            matching.len() == 1
+                && matching[0]["record"]["cache"] == "bypass"
+                && batches
+                    .iter()
+                    .any(|batch| batch.target == target && batch.test_filters.is_empty()),
+            "coverage reporting requires a freshly measured complete whole-target observation"
+        );
+        let results = &matching[0]["results"];
+        let scope = context::observation_scope(results, target, configuration)?;
+        let mut coverage = results["coverage"].clone();
+        let mut evidence = results["coverage_evidence"].clone();
+        self.repository.rename(&mut coverage, &mut evidence);
+        if !self.paths.is_empty() {
+            coverage["paths"] = self.paths.clone().into();
+        }
+        attach_blob_ids(self.workspace, &self.commit, &mut coverage).await?;
+        let (coverage, evidence) = attach_uploads(self.host, id, coverage, evidence).await?;
+        Ok((scope, coverage, evidence))
+    }
 }
 
 /// The run's coverage and evidence, each inline when its NDJSON is within

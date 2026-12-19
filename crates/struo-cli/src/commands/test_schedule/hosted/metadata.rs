@@ -29,15 +29,12 @@ pub(crate) async fn collect(workspace: &Path) -> Value {
         value["ci_run_id"] = id.into();
     }
     let (branch, commit, origin) = tokio::join!(
-        git(workspace, &["symbolic-ref", "--quiet", "--short", "HEAD"]),
+        branch(workspace),
         git(workspace, &["rev-parse", "HEAD"]),
         git(workspace, &["remote", "get-url", "origin"]),
     );
     for (key, entry) in [
-        (
-            "git_branch",
-            struo_events_client::environment::ci_branch().or(branch),
-        ),
+        ("git_branch", branch),
         ("git_commit_sha", commit),
         ("git_remote_url_origin", origin),
         (
@@ -55,6 +52,14 @@ pub(crate) async fn collect(workspace: &Path) -> Value {
         }
     }
     value
+}
+
+/// The branch CI names, else the checkout's.
+pub(crate) async fn branch(workspace: &Path) -> Option<String> {
+    match struo_events_client::environment::ci_branch() {
+        Some(branch) => Some(branch),
+        None => git(workspace, &["symbolic-ref", "--quiet", "--short", "HEAD"]).await,
+    }
 }
 
 pub(crate) async fn git(workspace: &Path, args: &[&str]) -> Option<String> {
