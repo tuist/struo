@@ -30,7 +30,7 @@ pub(super) fn seed_key(
     key(engine, workspace, graph)
 }
 
-const SCHEMA: &str = "struo.deferred-graph.v5";
+const SCHEMA: &str = "struo.deferred-graph.v6";
 const POSITION_SCHEMA: &str = "struo.deferred-graph.position.v1";
 const POSITION_MAX_BYTES: u64 = 16 * 1024;
 /// The settled graph read-only commands replay.

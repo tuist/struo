@@ -287,3 +287,59 @@ fn sorted_definition_lists_factor_common_entries_and_round_trip() {
     unsorted.common_definitions.swap(0, 1);
     assert!(unsorted.decode().is_none());
 }
+
+#[test]
+fn shared_dependency_and_request_lists_are_stored_once_and_round_trip() {
+    // A resolver's targets can each depend on every resolved package, and its
+    // requests wait on and read from the same producers.
+    let producers: Vec<String> = (0..700).map(|i| format!("resolve_{i:040}")).collect();
+    let mut targets = Vec::new();
+    for i in 0..100 {
+        let mut t = target(&format!("member-{i}"));
+        t.deps = producers.clone();
+        let mut expansion = (**t.deferred.as_ref().unwrap()).clone();
+        expansion.request.key = format!("expand-{}", i % 3);
+        expansion.request.after = producers.clone();
+        expansion.request.read = producers
+            .iter()
+            .map(|producer| (producer.clone(), vec!["metadata.json".to_string()]))
+            .collect();
+        t.deferred = Some(Arc::new(expansion));
+        targets.push(t);
+    }
+    targets[7].deps.swap(0, 1);
+    let bytes = serde_json::to_vec(&CachedGraph::encode(&targets)).unwrap();
+    // One copy of each distinct list, not one per target.
+    let one_list = serde_json::to_vec(&producers).unwrap().len();
+    assert!(
+        bytes.len() < one_list * 8,
+        "encoded={} one list={one_list}",
+        bytes.len()
+    );
+    let restored = serde_json::from_slice::<CachedGraph>(&bytes)
+        .unwrap()
+        .decode()
+        .unwrap();
+    assert_eq!(restored, targets);
+
+    let mut dangling = serde_json::from_slice::<CachedGraph>(&bytes).unwrap();
+    dangling.targets[0].deps = Some(usize::MAX);
+    assert!(dangling.decode().is_none());
+    let mut dangling = serde_json::from_slice::<CachedGraph>(&bytes).unwrap();
+    dangling.expansions[0].read = Some(usize::MAX);
+    assert!(dangling.decode().is_none());
+}
+
+#[test]
+fn references_to_a_shared_list_count_each_copy_against_the_budget() {
+    let target = target("first");
+    let mut encoded = CachedGraph::encode(std::iter::repeat_n(&target, 300));
+    let big = encoded.pool.strings.len();
+    encoded.pool.strings.push("x".repeat(1024 * 1024));
+    encoded.string_lists = vec![vec![big]];
+    for entry in &mut encoded.targets {
+        entry.target.deps.clear();
+        entry.deps = Some(0);
+    }
+    assert!(encoded.decode().is_none());
+}

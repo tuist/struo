@@ -32,7 +32,7 @@ use super::cached_graph::{CachedGraph, MAX_BYTES, MEMORY_BYTES};
 use super::source_digest_cache::KnownChanges;
 use crate::commands::change_tracker::ChangePosition;
 
-const SCHEMA: &str = "struo.resolution.v2";
+const SCHEMA: &str = "struo.resolution.v3";
 const META_POSITION_SCHEMA: &str = "struo.resolution.meta.position.v1";
 const META_POSITION_MAX_BYTES: u64 = 16 * 1024;
 

@@ -1,4 +1,5 @@
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
+use std::hash::Hash;
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
@@ -19,6 +20,10 @@ pub(super) struct CachedGraph {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     common_definitions: Vec<usize>,
     definitions: Vec<Vec<usize>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    string_lists: Vec<Vec<usize>>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    read_maps: Vec<Vec<(usize, usize)>>,
     #[serde(default)]
     pool: JsonPool,
 }
@@ -28,6 +33,8 @@ struct CachedTarget {
     target: GraphTarget,
     expansion: Option<usize>,
     definition: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    deps: Option<usize>,
     /// Kept beside the target because `GraphTarget` never serializes it.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     generated_by: Option<String>,
@@ -38,6 +45,53 @@ struct CachedExpansion {
     owner: TargetLabel,
     request: DeferredGraph,
     args: PoolVal,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    after: Option<usize>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    read: Option<usize>,
+}
+
+/// Stores each distinct list once. Resolvers can give every target the same
+/// long dependency list and every request the same producers to wait on and read.
+#[derive(Default)]
+struct ListTables {
+    string_lists: Vec<Vec<usize>>,
+    read_maps: Vec<Vec<(usize, usize)>>,
+    string_list_ids: HashMap<Vec<usize>, usize>,
+    read_map_ids: HashMap<Vec<(usize, usize)>, usize>,
+}
+
+impl ListTables {
+    fn list(&mut self, pool: &mut PoolEncoder, values: &[String]) -> usize {
+        let interned = values.iter().map(|value| pool.intern_str(value)).collect();
+        intern(&mut self.string_lists, &mut self.string_list_ids, interned)
+    }
+
+    fn read_map(&mut self, pool: &mut PoolEncoder, read: &BTreeMap<String, Vec<String>>) -> usize {
+        let entries = read
+            .iter()
+            .map(|(producer, patterns)| (pool.intern_str(producer), self.list(pool, patterns)))
+            .collect();
+        intern(&mut self.read_maps, &mut self.read_map_ids, entries)
+    }
+}
+
+fn intern<T: Clone + Eq + Hash>(
+    table: &mut Vec<T>,
+    ids: &mut HashMap<T, usize>,
+    value: T,
+) -> usize {
+    *ids.entry(value).or_insert_with_key(|value| {
+        table.push(value.clone());
+        table.len() - 1
+    })
+}
+
+fn string_list(lists: &[Vec<usize>], strings: &[String], index: usize) -> Vec<String> {
+    lists[index]
+        .iter()
+        .map(|&value| strings[value].clone())
+        .collect()
 }
 
 impl CachedGraph {
@@ -46,6 +100,7 @@ impl CachedGraph {
         let mut raw_expansions: Vec<Arc<DeferredExpansion>> = Vec::new();
         let mut result_expansions = Vec::new();
         let mut result_definitions = Vec::new();
+        let mut lists = ListTables::default();
         let mut pool = PoolEncoder::default();
         let mut pointers = HashMap::new();
         let mut definitions = HashMap::new();
@@ -58,22 +113,28 @@ impl CachedGraph {
                         let args = pool
                             .intern_deferred_args(&value.request.args)
                             .expect("canonical deferred arguments");
+                        let after = (!value.request.after.is_empty())
+                            .then(|| lists.list(&mut pool, &value.request.after));
+                        let read = (!value.request.read.is_empty())
+                            .then(|| lists.read_map(&mut pool, &value.request.read));
                         let request = DeferredGraph {
                             key: value.request.key.clone(),
-                            after: value.request.after.clone(),
+                            after: Vec::new(),
                             after_any: value.request.after_any,
                             implementation: value.request.implementation.clone(),
                             promises: value.request.promises.clone(),
                             build_deps: value.request.build_deps.clone(),
                             selectors: value.request.selectors.clone(),
                             args: DeferredArgs::default(),
-                            read: value.request.read.clone(),
+                            read: BTreeMap::new(),
                         };
                         raw_expansions.push(value.clone());
                         result_expansions.push(CachedExpansion {
                             owner: value.owner.clone(),
                             request,
                             args,
+                            after,
+                            read,
                         });
                         result_expansions.len() - 1
                     }
@@ -92,11 +153,12 @@ impl CachedGraph {
                         result_definitions.len() - 1
                     })
             });
+            let deps = (!target.deps.is_empty()).then(|| lists.list(&mut pool, &target.deps));
             result_targets.push(CachedTarget {
                 target: GraphTarget {
                     label: target.label.clone(),
                     kind: target.kind.clone(),
-                    deps: target.deps.clone(),
+                    deps: Vec::new(),
                     dependency_edges: target.dependency_edges.clone(),
                     definition_deps: Arc::default(),
                     generated_by: None,
@@ -112,6 +174,7 @@ impl CachedGraph {
                 },
                 expansion,
                 definition,
+                deps,
                 generated_by: target.generated_by.clone(),
             });
         }
@@ -122,6 +185,8 @@ impl CachedGraph {
             expansions: result_expansions,
             common_definitions,
             definitions: result_definitions,
+            string_lists: lists.string_lists,
+            read_maps: lists.read_maps,
             pool,
         }
     }
@@ -152,6 +217,7 @@ impl CachedGraph {
                 return None;
             }
         }
+        self.validate_lists()?;
         let mut referenced_definitions = vec![false; self.definitions.len()];
         for entry in &self.targets {
             if entry.target.deferred.is_some() || !entry.target.definition_deps.is_empty() {
@@ -165,19 +231,39 @@ impl CachedGraph {
             }
         }
         self.validate_definitions()?;
+        let string_list = |index| string_list(&self.string_lists, &self.pool.strings, index);
         let mut scratch = Vec::new();
         let expansions = self
             .expansions
-            .into_iter()
+            .iter()
             .map(|entry| {
-                let mut request = entry.request;
+                let mut request = entry.request.clone();
                 request.args = validated_pool.decode_deferred_args(&entry.args, &mut scratch)?;
+                if let Some(index) = entry.after {
+                    request.after = string_list(index);
+                }
+                if let Some(index) = entry.read {
+                    request.read = self.read_maps[index]
+                        .iter()
+                        .map(|&(key, list)| (self.pool.strings[key].clone(), string_list(list)))
+                        .collect();
+                }
                 Some(Arc::new(DeferredExpansion {
-                    owner: entry.owner,
+                    owner: entry.owner.clone(),
                     request,
                 }))
             })
             .collect::<Option<Vec<_>>>()?;
+        let targets = self
+            .targets
+            .into_iter()
+            .map(|mut entry| {
+                if let Some(index) = entry.deps {
+                    entry.target.deps = string_list(index);
+                }
+                entry
+            })
+            .collect::<Vec<_>>();
         let strings: Vec<_> = self.pool.strings.into_iter().map(Arc::new).collect();
         let definitions = self
             .definitions
@@ -200,7 +286,7 @@ impl CachedGraph {
             })
             .collect::<Option<Vec<_>>>()?;
         Some(
-            self.targets
+            targets
                 .into_iter()
                 .map(|entry| {
                     let mut target = entry.target;
@@ -213,6 +299,52 @@ impl CachedGraph {
                 })
                 .collect(),
         )
+    }
+
+    // Each reference to a shared list materializes its own copy, so count
+    // every reference against the budget.
+    fn validate_lists(&self) -> Option<()> {
+        let list_bytes = self
+            .string_lists
+            .iter()
+            .map(|list| {
+                list.iter().try_fold(0_u64, |bytes, &index| {
+                    bytes
+                        .checked_add(size_of::<String>() as u64)?
+                        .checked_add(self.pool.strings.get(index)?.len() as u64)
+                })
+            })
+            .collect::<Option<Vec<_>>>()?;
+        let mut materialized = 0_u64;
+        let mut charge = |index: usize| -> Option<()> {
+            materialized = materialized.checked_add(*list_bytes.get(index)?)?;
+            (materialized <= MEMORY_BYTES).then_some(())
+        };
+        for entry in &self.expansions {
+            if entry.after.is_some() && !entry.request.after.is_empty()
+                || entry.read.is_some() && !entry.request.read.is_empty()
+            {
+                return None;
+            }
+            if let Some(index) = entry.after {
+                charge(index)?;
+            }
+            if let Some(index) = entry.read {
+                for &(key, list) in self.read_maps.get(index)? {
+                    self.pool.strings.get(key)?;
+                    charge(list)?;
+                }
+            }
+        }
+        for entry in &self.targets {
+            if let Some(index) = entry.deps {
+                if !entry.target.deps.is_empty() {
+                    return None;
+                }
+                charge(index)?;
+            }
+        }
+        Some(())
     }
 
     fn validate_definitions(&self) -> Option<()> {
