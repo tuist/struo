@@ -1,0 +1,98 @@
+[
+  {
+    "round": 1,
+    "route": "oracle",
+    "seconds": 21.169919016999756,
+    "steal": 0.0028,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 1,
+    "route": "base",
+    "seconds": 22.950195427999915,
+    "steal": 0.0019,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 1,
+    "route": "cargo",
+    "seconds": 19.790701076000005,
+    "steal": 0.0015,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 2,
+    "route": "base",
+    "seconds": 22.968369910000092,
+    "steal": 0.0017,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 2,
+    "route": "cargo",
+    "seconds": 19.81985002500005,
+    "steal": 0.0008,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 2,
+    "route": "oracle",
+    "seconds": 21.0358875349998,
+    "steal": 0.0012,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 3,
+    "route": "cargo",
+    "seconds": 19.783638171999883,
+    "steal": 0.001,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 3,
+    "route": "oracle",
+    "seconds": 23.445032877999893,
+    "steal": 0.004,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 3,
+    "route": "base",
+    "seconds": 23.030494307000026,
+    "steal": 0.0013,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 4,
+    "route": "oracle",
+    "seconds": 21.397402874999898,
+    "steal": 0.0013,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 4,
+    "route": "base",
+    "seconds": 22.820525638999698,
+    "steal": 0.003,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 4,
+    "route": "cargo",
+    "seconds": 19.89906702899998,
+    "steal": 0.0011,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  }
+]

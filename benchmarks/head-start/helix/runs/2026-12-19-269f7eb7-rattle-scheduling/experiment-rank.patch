@@ -1,0 +1,121 @@
+diff --git a/crates/struo-cli/src/commands/graph/analysis/scheduler/ranking.rs b/crates/struo-cli/src/commands/graph/analysis/scheduler/ranking.rs
+index c3ef3f41..fe53a459 100644
+--- a/crates/struo-cli/src/commands/graph/analysis/scheduler/ranking.rs
++++ b/crates/struo-cli/src/commands/graph/analysis/scheduler/ranking.rs
+@@ -41,6 +41,67 @@ pub(super) fn critical_depths<'a, I: Iterator<Item = &'a String>>(
+     Ok(depths)
+ }
+ 
++/// EXPERIMENT: one plus the number of targets that transitively wait on each
++/// target. Strictly larger for a dependency than for any of its dependents.
++pub(super) fn transitive_dependents<'a, I: Iterator<Item = &'a String>>(
++    readers: &'a FxHashMap<String, usize>,
++    dependencies: impl Fn(&str) -> I,
++) -> Result<FxHashMap<String, usize>> {
++    let index = readers
++        .keys()
++        .enumerate()
++        .map(|(i, id)| (id.as_str(), i))
++        .collect::<FxHashMap<_, _>>();
++    let words = readers.len().div_ceil(64);
++    let mut remaining = readers
++        .iter()
++        .map(|(id, &n)| (id.as_str(), n))
++        .collect::<FxHashMap<_, _>>();
++    let mut ready = remaining
++        .iter()
++        .filter_map(|(&id, &n)| (n == 0).then_some(id))
++        .collect::<Vec<_>>();
++    let mut sets: FxHashMap<&str, Vec<u64>> = FxHashMap::default();
++    let mut counts = FxHashMap::default();
++    while let Some(target_id) = ready.pop() {
++        let mut set = sets.remove(target_id).unwrap_or_else(|| vec![0; words]);
++        let count = set.iter().map(|word| word.count_ones() as usize).sum::<usize>();
++        counts.insert(target_id.to_string(), count + 1);
++        let own = index[target_id];
++        set[own / 64] |= 1 << (own % 64);
++        for previous in dependencies(target_id) {
++            if let Some(n) = remaining.get_mut(previous.as_str()) {
++                let into = sets
++                    .entry(previous.as_str())
++                    .or_insert_with(|| vec![0; words]);
++                for (a, b) in into.iter_mut().zip(&set) {
++                    *a |= b;
++                }
++                *n -= 1;
++                if *n == 0 {
++                    ready.push(previous.as_str());
++                }
++            }
++        }
++    }
++    if counts.len() != readers.len() {
++        let target_id = readers
++            .keys()
++            .filter(|target| !counts.contains_key(target.as_str()))
++            .min()
++            .expect("an unranked target remains");
++        anyhow::bail!("cycle detected while ranking graph target `{target_id}`");
++    }
++    Ok(counts)
++}
++
++pub(super) fn rank_by_dependents() -> bool {
++    static MODE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
++    *MODE.get_or_init(|| {
++        std::env::var("STRUO_EXPERIMENT_RANKING").is_ok_and(|mode| mode == "dependents")
++    })
++}
++
+ #[cfg(test)]
+ mod tests {
+     use super::*;
+diff --git a/crates/struo-cli/src/commands/graph/analysis/scheduler/state.rs b/crates/struo-cli/src/commands/graph/analysis/scheduler/state.rs
+index 7136a567..afc9ab3c 100644
+--- a/crates/struo-cli/src/commands/graph/analysis/scheduler/state.rs
++++ b/crates/struo-cli/src/commands/graph/analysis/scheduler/state.rs
+@@ -132,8 +132,13 @@ impl BuildState {
+             .iter()
+             .map(|(target_id, deps)| (target_id.clone(), deps.len()))
+             .collect::<FxHashMap<_, _>>();
+-        let critical_depths =
+-            critical_depths(&remaining_readers, |id| waits.dependency_ids(&targets[id]))?;
++        let critical_depths = if super::ranking::rank_by_dependents() {
++            super::ranking::transitive_dependents(&remaining_readers, |id| {
++                waits.dependency_ids(&targets[id])
++            })?
++        } else {
++            critical_depths(&remaining_readers, |id| waits.dependency_ids(&targets[id]))?
++        };
+         for target_id in retained {
+             *remaining_readers.entry(target_id.clone()).or_default() += 1;
+         }
+@@ -350,7 +355,27 @@ impl BuildState {
+             }
+         }
+ 
+-        self.propagate_critical_depths(targets, reachable, changed);
++        if super::ranking::rank_by_dependents() {
++            let mut readers: FxHashMap<String, usize> =
++                reachable.iter().map(|id| (id.clone(), 0)).collect();
++            for id in reachable {
++                for dep in self
++                    .waits
++                    .dependency_ids(&targets[id])
++                    .filter(|dep| reachable.contains(*dep))
++                {
++                    *readers.get_mut(dep).unwrap() += 1;
++                }
++            }
++            let waits = &self.waits;
++            self.critical_depths = super::ranking::transitive_dependents(&readers, |id| {
++                waits
++                    .dependency_ids(&targets[id])
++                    .filter(|dep| reachable.contains(*dep))
++            })?;
++        } else {
++            self.propagate_critical_depths(targets, reachable, changed);
++        }
+ 
+         let old_ready = std::mem::take(&mut self.ready);
+         let mut seen = FxHashSet::with_capacity_and_hasher(

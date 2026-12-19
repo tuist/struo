@@ -1,0 +1,22 @@
+Captured 2026-12-19 after the runs, on the same orb (no reboot between).
+Linux sbx-d14873a0 6.1.155+ #1 SMP PREEMPT_DYNAMIC Thu Dec 18 15:17:16 UTC 2025 x86_64 x86_64 x86_64 GNU/Linux
+PRETTY_NAME="Ubuntu 24.04.5 LTS"
+NAME="Ubuntu"
+CPU(s):                                  16
+Model name:                              AMD EPYC
+Thread(s) per core:                      1
+Core(s) per socket:                      16
+Socket(s):                               1
+L3 cache:                                32 MiB (1 instance)
+MemTotal:       16399960 kB
+cgroup memory.max: unavailable
+cgroup cpu.max: unavailable
+/dev/vda       ext4   20G   11G  8.6G  55% /
+rustc 1.100.1 (20ddd0171 2026-11-25)
+binary: rustc
+commit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf
+commit-date: 2026-11-25
+host: x86_64-unknown-linux-gnu
+release: 1.100.1
+LLVM version: 23.1.5
+cargo 1.100.1 (3acc79c0c 2026-11-05)

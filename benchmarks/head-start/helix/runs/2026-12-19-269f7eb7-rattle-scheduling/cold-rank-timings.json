@@ -1,0 +1,98 @@
+[
+  {
+    "round": 1,
+    "route": "rank",
+    "seconds": 21.959886266000012,
+    "steal": 0.0003,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 1,
+    "route": "base",
+    "seconds": 22.332751633000044,
+    "steal": 0.0003,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 1,
+    "route": "cargo",
+    "seconds": 19.327004041000237,
+    "steal": 0.0004,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 2,
+    "route": "base",
+    "seconds": 22.035966701000234,
+    "steal": 0.0003,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 2,
+    "route": "cargo",
+    "seconds": 19.010621080999954,
+    "steal": 0.0001,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 2,
+    "route": "rank",
+    "seconds": 21.920999111999663,
+    "steal": 0.0002,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 3,
+    "route": "cargo",
+    "seconds": 19.11559193899984,
+    "steal": 0.0001,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 3,
+    "route": "rank",
+    "seconds": 21.894024040000204,
+    "steal": 0.0002,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 3,
+    "route": "base",
+    "seconds": 22.030498717000228,
+    "steal": 0.0002,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 4,
+    "route": "rank",
+    "seconds": 21.960673716999736,
+    "steal": 0.0002,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 4,
+    "route": "base",
+    "seconds": 22.21993240499978,
+    "steal": 0.0003,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 4,
+    "route": "cargo",
+    "seconds": 20.74620333599978,
+    "steal": 0.001,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  }
+]

@@ -1,0 +1,130 @@
+[
+  {
+    "round": 1,
+    "route": "base4",
+    "seconds": 20.730053964000035,
+    "steal": 0.0014,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 1,
+    "route": "base1",
+    "seconds": 20.33938189799983,
+    "steal": 0.0014,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 1,
+    "route": "oracle1",
+    "seconds": 19.262264826999854,
+    "steal": 0.0023,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 1,
+    "route": "cargo",
+    "seconds": 19.325289287000032,
+    "steal": 0.001,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 2,
+    "route": "base1",
+    "seconds": 20.673572569000044,
+    "steal": 0.0019,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 2,
+    "route": "oracle1",
+    "seconds": 18.99403650999966,
+    "steal": 0.0017,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 2,
+    "route": "cargo",
+    "seconds": 19.692237635999845,
+    "steal": 0.0027,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 2,
+    "route": "base4",
+    "seconds": 20.59913998500042,
+    "steal": 0.0012,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 3,
+    "route": "oracle1",
+    "seconds": 19.110410354000123,
+    "steal": 0.0015,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 3,
+    "route": "cargo",
+    "seconds": 19.80283227100017,
+    "steal": 0.0013,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 3,
+    "route": "base4",
+    "seconds": 20.856306777999635,
+    "steal": 0.0011,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 3,
+    "route": "base1",
+    "seconds": 20.497741843999393,
+    "steal": 0.0015,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 4,
+    "route": "cargo",
+    "seconds": 19.834345065999514,
+    "steal": 0.0013,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 4,
+    "route": "base4",
+    "seconds": 20.434154355999453,
+    "steal": 0.0011,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 4,
+    "route": "base1",
+    "seconds": 20.604479606000496,
+    "steal": 0.0015,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "round": 4,
+    "route": "oracle1",
+    "seconds": 20.378414286000407,
+    "steal": 0.002,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  }
+]

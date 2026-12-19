@@ -1,0 +1,304 @@
+[
+  {
+    "route": "cargo",
+    "label": "seed",
+    "seconds": 18.989736854000057,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "route": "base",
+    "label": "seed",
+    "seconds": 22.35082235899972,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)"
+  },
+  {
+    "route": "cargo",
+    "label": "iface-1",
+    "seconds": 2.789947677999862,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 1,
+    "scenario": "iface"
+  },
+  {
+    "route": "base",
+    "label": "iface-1",
+    "seconds": 2.8139840429998912,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 1,
+    "scenario": "iface"
+  },
+  {
+    "route": "cargo",
+    "label": "body-1",
+    "seconds": 2.721467758000017,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 1,
+    "scenario": "body"
+  },
+  {
+    "route": "base",
+    "label": "body-1",
+    "seconds": 2.898645666000448,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 1,
+    "scenario": "body"
+  },
+  {
+    "route": "base",
+    "label": "iface-2",
+    "seconds": 2.818132444999719,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 2,
+    "scenario": "iface"
+  },
+  {
+    "route": "cargo",
+    "label": "iface-2",
+    "seconds": 2.612942394000129,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 2,
+    "scenario": "iface"
+  },
+  {
+    "route": "base",
+    "label": "body-2",
+    "seconds": 2.8632970660000865,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 2,
+    "scenario": "body"
+  },
+  {
+    "route": "cargo",
+    "label": "body-2",
+    "seconds": 2.634512351000012,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 2,
+    "scenario": "body"
+  },
+  {
+    "route": "cargo",
+    "label": "iface-3",
+    "seconds": 2.6057983289997537,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 3,
+    "scenario": "iface"
+  },
+  {
+    "route": "base",
+    "label": "iface-3",
+    "seconds": 2.873984685999858,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 3,
+    "scenario": "iface"
+  },
+  {
+    "route": "cargo",
+    "label": "body-3",
+    "seconds": 2.603888707999886,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 3,
+    "scenario": "body"
+  },
+  {
+    "route": "base",
+    "label": "body-3",
+    "seconds": 2.842914852999911,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 3,
+    "scenario": "body"
+  },
+  {
+    "route": "base",
+    "label": "iface-4",
+    "seconds": 2.7648701459997937,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 4,
+    "scenario": "iface"
+  },
+  {
+    "route": "cargo",
+    "label": "iface-4",
+    "seconds": 2.5816248659998564,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 4,
+    "scenario": "iface"
+  },
+  {
+    "route": "base",
+    "label": "body-4",
+    "seconds": 2.9291153900003337,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 4,
+    "scenario": "body"
+  },
+  {
+    "route": "cargo",
+    "label": "body-4",
+    "seconds": 2.6442178440001953,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 4,
+    "scenario": "body"
+  },
+  {
+    "route": "cargo",
+    "label": "iface-5",
+    "seconds": 2.565909929999634,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 5,
+    "scenario": "iface"
+  },
+  {
+    "route": "base",
+    "label": "iface-5",
+    "seconds": 2.8496601589999955,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 5,
+    "scenario": "iface"
+  },
+  {
+    "route": "cargo",
+    "label": "body-5",
+    "seconds": 2.589024311999765,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 5,
+    "scenario": "body"
+  },
+  {
+    "route": "base",
+    "label": "body-5",
+    "seconds": 2.873585553999874,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 5,
+    "scenario": "body"
+  },
+  {
+    "route": "base",
+    "label": "iface-6",
+    "seconds": 2.7772455190001892,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 6,
+    "scenario": "iface"
+  },
+  {
+    "route": "cargo",
+    "label": "iface-6",
+    "seconds": 2.647858541000005,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 6,
+    "scenario": "iface"
+  },
+  {
+    "route": "base",
+    "label": "body-6",
+    "seconds": 2.8158864309998535,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 6,
+    "scenario": "body"
+  },
+  {
+    "route": "cargo",
+    "label": "body-6",
+    "seconds": 2.6408061579995774,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 6,
+    "scenario": "body"
+  },
+  {
+    "route": "cargo",
+    "label": "iface-7",
+    "seconds": 2.6009824620000472,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 7,
+    "scenario": "iface"
+  },
+  {
+    "route": "base",
+    "label": "iface-7",
+    "seconds": 2.9270271129998946,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 7,
+    "scenario": "iface"
+  },
+  {
+    "route": "cargo",
+    "label": "body-7",
+    "seconds": 2.6069283030001316,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 7,
+    "scenario": "body"
+  },
+  {
+    "route": "base",
+    "label": "body-7",
+    "seconds": 2.940302710999731,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 7,
+    "scenario": "body"
+  },
+  {
+    "route": "base",
+    "label": "iface-8",
+    "seconds": 2.8062405109999418,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 8,
+    "scenario": "iface"
+  },
+  {
+    "route": "cargo",
+    "label": "iface-8",
+    "seconds": 2.6594392719998723,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 8,
+    "scenario": "iface"
+  },
+  {
+    "route": "base",
+    "label": "body-8",
+    "seconds": 2.8661363169999277,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 8,
+    "scenario": "body"
+  },
+  {
+    "route": "cargo",
+    "label": "body-8",
+    "seconds": 2.6150570009999683,
+    "exit": 0,
+    "version": "helix 25.07.1 (55c6ff4f)",
+    "round": 8,
+    "scenario": "body"
+  }
+]
