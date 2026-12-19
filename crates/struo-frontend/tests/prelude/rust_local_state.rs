@@ -230,6 +230,28 @@ fn rust_local_state_covers_optimized_development_profiles() {
 }
 
 #[test]
+fn rust_local_state_keeps_known_unstable_options_in_its_compatibility() {
+    // A nightly workspace that sets `-Znext-solver=no` in its rustflags still
+    // edits incrementally, but never resumes state from another solver mode.
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
+    let state = |flags: &[&str]| {
+        let mut attrs =
+            serde_json::json!({"crate_root": "lib.rs", "target": "wasm32-unknown-unknown"});
+        attrs["rustc_flags"] = serde_json::json!(flags);
+        compile(workspace.path(), true, attrs, "rlib")
+            .unwrap()
+            .local_state
+            .unwrap_or_else(|| panic!("{flags:?}"))
+            .compatibility
+    };
+    let old_solver = state(&["-Znext-solver=no"]);
+    assert_ne!(old_solver, state(&["-Znext-solver=globally"]));
+    assert_ne!(old_solver, state(&[]));
+    state(&["-Z", "threads=8", "-Zshare-generics=y", "-Zmacro-backtrace"]);
+}
+
+#[test]
 fn rust_local_state_supports_forge_without_reusing_llvm_configuration() {
     let workspace = TempDir::new().unwrap();
     std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
@@ -296,7 +318,9 @@ fn rust_local_state_excludes_unsupported_variants() {
         vec!["-Clto=thin"],
         vec!["--codegen", "lto"],
         vec!["-C=lto=fat"],
-        vec!["-Zshare-generics=y"],
+        vec!["-Zincremental-ignore-spans"],
+        vec!["-Znext-solver=no", "-Z", "query-dep-graph"],
+        vec!["-Z"],
     ] {
         let mut attrs = attrs.clone();
         attrs["rustc_flags"] = serde_json::json!(flags);

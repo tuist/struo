@@ -862,7 +862,12 @@ contents participate in compatibility, so LLVM and Forge never reuse each
 other's compiler state. Incremental state can reduce repeated compilation but
 also adds cold-build and disk costs; measure your project's edit cycle.
 Downloaded or materialized dependency sources, test compilation, proc macros,
-other crate types, coverage and unstable `-Z` options stay stateless. Eligible
+other crate types and coverage stay stateless. Of the unstable `-Z` options,
+only `next-solver`, `threads`, `share-generics`, `macro-backtrace`,
+`track-diagnostics` and `unstable-options` keep a crate eligible, and their
+values join the state's compatibility. Any other `-Z` option keeps the crate
+stateless, because Struo cannot tell whether it changes how rustc manages
+incremental state. Eligible
 crates can consume proc-macro dependencies and build-script directives. Struo
 includes the exact build-script stdout input digests in state compatibility
 to track dynamic compiler options and environment. The Cargo resolver marks LTO

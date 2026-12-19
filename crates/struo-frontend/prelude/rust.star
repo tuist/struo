@@ -2128,6 +2128,25 @@ def _rust_output_args(crate_type, output):
         return ["--out-dir", output_dir]
     return ["-o", output]
 
+# Unstable options rustc applies to an incremental session as it does to any
+# other: they pick the trait solver, front-end parallelism, generic sharing or
+# diagnostic detail. Every flag already enters the state's compatibility, so a
+# changed value starts from new state. Options outside this list, such as the
+# ones that steer the incremental session itself, keep the crate stateless.
+_RUST_INCREMENTAL_UNSTABLE_OPTIONS = ["next-solver", "threads", "share-generics", "macro-backtrace", "track-diagnostics", "unstable-options"]
+
+def _rust_incremental_unstable_options_known(flags):
+    for index, flag in enumerate(flags):
+        if flag == "-Z":
+            option = flags[index + 1] if index + 1 < len(flags) else ""
+        elif flag.startswith("-Z"):
+            option = flag[2:]
+        else:
+            continue
+        if option.split("=", 1)[0] not in _RUST_INCREMENTAL_UNSTABLE_OPTIONS:
+            return False
+    return True
+
 def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity, host_triple, target, args, env, deps, dependency_paths, compatibility_inputs):
     if not local_execution_state_enabled():
         return None
@@ -2150,7 +2169,7 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
     # optimization level; only LTO makes it ineligible.
     if _rust_codegen_flag(flags, "lto") not in ("", "off", "no", "false", "n", "0"):
         return None
-    if any([flag.startswith("-Z") for flag in flags]):
+    if not _rust_incremental_unstable_options_known(flags):
         return None
     compiler = [identity, host_file_sha256(rustc)]
     for path in _rustc_libraries(rustc):
