@@ -720,34 +720,62 @@ impl Incompatibility {
 pub fn incompatible_targets<'a>(
     graph: impl IntoIterator<Item = &'a GraphTarget>,
 ) -> BTreeMap<String, Incompatibility> {
-    let by_id = graph
+    let targets = graph.into_iter().collect::<Vec<_>>();
+    if targets
+        .iter()
+        .all(|target| target.unmet_compatibility.is_empty())
+    {
+        return BTreeMap::new();
+    }
+    let by_id = targets
         .into_iter()
         .map(|target| (target.label.id.as_str(), target))
-        .collect::<BTreeMap<_, _>>();
-    let mut memo: BTreeMap<String, Option<Incompatibility>> = BTreeMap::new();
-    for id in by_id.keys() {
-        visit_incompatibility(id, &by_id, &mut memo);
+        .collect::<rustc_hash::FxHashMap<_, _>>();
+    let mut ids = by_id.keys().copied().collect::<Vec<_>>();
+    ids.sort_unstable();
+    let mut memo: rustc_hash::FxHashMap<&'a str, Option<Incompatibility>> =
+        rustc_hash::FxHashMap::with_capacity_and_hasher(by_id.len(), rustc_hash::FxBuildHasher);
+    let mut in_progress: rustc_hash::FxHashSet<&'a str> = rustc_hash::FxHashSet::default();
+    let mut def_deps_memo: rustc_hash::FxHashMap<usize, Option<(String, Incompatibility)>> =
+        rustc_hash::FxHashMap::default();
+    for id in ids {
+        visit_incompatibility(id, &by_id, &mut memo, &mut in_progress, &mut def_deps_memo);
     }
     memo.into_iter()
-        .filter_map(|(id, incompatibility)| incompatibility.map(|value| (id, value)))
+        .filter_map(|(id, incompatibility)| incompatibility.map(|value| (id.to_owned(), value)))
         .collect()
 }
 
-fn visit_incompatibility(
-    id: &str,
-    by_id: &BTreeMap<&str, &GraphTarget>,
-    memo: &mut BTreeMap<String, Option<Incompatibility>>,
-) -> Option<Incompatibility> {
-    if let Some(known) = memo.get(id) {
-        return known.clone();
+fn visit_incompatibility<'a>(
+    id: &'a str,
+    by_id: &rustc_hash::FxHashMap<&'a str, &'a GraphTarget>,
+    memo: &mut rustc_hash::FxHashMap<&'a str, Option<Incompatibility>>,
+    in_progress: &mut rustc_hash::FxHashSet<&'a str>,
+    def_deps_memo: &mut rustc_hash::FxHashMap<usize, Option<(String, Incompatibility)>>,
+) -> (Option<Incompatibility>, bool) {
+    if in_progress.contains(id) {
+        return (None, true);
     }
-    // Cycles are reported elsewhere; treat a target under visit as compatible.
-    memo.insert(id.to_owned(), None);
-    let target = by_id.get(id)?;
+    if let Some(known) = memo.get(id) {
+        return (known.clone(), false);
+    }
+    let Some(target) = by_id.get(id).copied() else {
+        memo.insert(id, None);
+        return (None, false);
+    };
+    in_progress.insert(id);
+    let mut hit_cycle = false;
     let result = if target.unmet_compatibility.is_empty() {
         let mut found = None;
-        for dependency in target.dependency_ids() {
-            if let Some(inherited) = visit_incompatibility(dependency, by_id, memo) {
+        for dependency in target
+            .deps
+            .iter()
+            .chain(target.dependency_edges.values().flatten())
+        {
+            let (inherited, dep_cycle) =
+                visit_incompatibility(dependency.as_str(), by_id, memo, in_progress, def_deps_memo);
+            hit_cycle |= dep_cycle;
+            if let Some(inherited) = inherited {
                 let mut through = vec![dependency.clone()];
                 through.extend(inherited.through);
                 found = Some(Incompatibility {
@@ -756,6 +784,52 @@ fn visit_incompatibility(
                     repair: inherited.repair,
                 });
                 break;
+            }
+        }
+        if found.is_none() && !target.definition_deps.is_empty() {
+            let ptr = Arc::as_ptr(&target.definition_deps) as usize;
+            if let Some(cached) = def_deps_memo.get(&ptr) {
+                if let Some((dependency, inherited)) = cached {
+                    let mut through = Vec::with_capacity(1 + inherited.through.len());
+                    through.push(dependency.clone());
+                    through.extend(inherited.through.iter().cloned());
+                    found = Some(Incompatibility {
+                        unmet: inherited.unmet.clone(),
+                        through,
+                        repair: inherited.repair.clone(),
+                    });
+                }
+            } else {
+                let mut slice_cycle = false;
+                let mut slice_found: Option<(String, Incompatibility)> = None;
+                for dependency in target.definition_ids() {
+                    let (inherited, dep_cycle) = visit_incompatibility(
+                        dependency.as_str(),
+                        by_id,
+                        memo,
+                        in_progress,
+                        def_deps_memo,
+                    );
+                    slice_cycle |= dep_cycle;
+                    if let Some(inherited) = inherited {
+                        slice_found = Some((dependency.clone(), inherited));
+                        break;
+                    }
+                }
+                hit_cycle |= slice_cycle;
+                if let Some((dependency, inherited)) = &slice_found {
+                    let mut through = Vec::with_capacity(1 + inherited.through.len());
+                    through.push(dependency.clone());
+                    through.extend(inherited.through.iter().cloned());
+                    found = Some(Incompatibility {
+                        unmet: inherited.unmet.clone(),
+                        through,
+                        repair: inherited.repair.clone(),
+                    });
+                }
+                if !slice_cycle {
+                    def_deps_memo.insert(ptr, slice_found);
+                }
             }
         }
         found
@@ -769,8 +843,9 @@ fn visit_incompatibility(
             },
         })
     };
-    memo.insert(id.to_owned(), result.clone());
-    result
+    in_progress.remove(id);
+    memo.insert(id, result.clone());
+    (result, hit_cycle)
 }
 
 #[must_use]

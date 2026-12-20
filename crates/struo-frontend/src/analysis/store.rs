@@ -7,6 +7,7 @@ use std::process::{Command, ExitStatus, Stdio};
 use std::sync::{Arc, Mutex};
 
 use anyhow::{anyhow, Context, Result};
+use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 
 pub(super) const HOST_COMMAND_OUTPUT_LIMIT: u64 = 16 * 1024 * 1024;
@@ -694,8 +695,10 @@ pub enum CommandPolicy {
     TrustDeclaredInputs,
 }
 
+const OBSERVATION_INDEX_THRESHOLD: usize = 16;
+
 /// Everything one analysis learned from outside itself, in the order it asked.
-#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Debug, Default, Deserialize, Serialize)]
 pub struct AnalysisObservations {
     entries: Vec<Observation>,
     /// Set when analysis read something this ledger cannot describe. Such an
@@ -703,7 +706,29 @@ pub struct AnalysisObservations {
     /// later whether the answer still holds.
     #[serde(default, skip_serializing_if = "is_false")]
     incomplete: bool,
+    /// Lazy membership index for large ledgers so repeated recordings stay O(1)
+    /// without paying hash-set overhead on small or read-only ledgers.
+    #[serde(skip)]
+    index: Option<FxHashSet<Observation>>,
 }
+
+impl Clone for AnalysisObservations {
+    fn clone(&self) -> Self {
+        Self {
+            entries: self.entries.clone(),
+            incomplete: self.incomplete,
+            index: None,
+        }
+    }
+}
+
+impl PartialEq for AnalysisObservations {
+    fn eq(&self, other: &Self) -> bool {
+        self.incomplete == other.incomplete && self.entries == other.entries
+    }
+}
+
+impl Eq for AnalysisObservations {}
 
 impl AnalysisObservations {
     #[must_use]
@@ -727,6 +752,7 @@ impl AnalysisObservations {
                 .cloned()
                 .collect(),
             incomplete: self.incomplete,
+            index: None,
         }
     }
 
@@ -734,6 +760,28 @@ impl AnalysisObservations {
         // A target that asks the same question twice records it once. Order is
         // otherwise preserved, which keeps a record readable next to the impl
         // that produced it.
+        if let Some(index) = &mut self.index {
+            if !index.insert(observation.clone()) {
+                return;
+            }
+            self.entries.push(observation);
+            return;
+        }
+        if self.entries.len() >= OBSERVATION_INDEX_THRESHOLD {
+            let mut index = FxHashSet::with_capacity_and_hasher(
+                self.entries.len() + 1,
+                rustc_hash::FxBuildHasher,
+            );
+            for existing in &self.entries {
+                index.insert(existing.clone());
+            }
+            let inserted = index.insert(observation.clone());
+            self.index = Some(index);
+            if inserted {
+                self.entries.push(observation);
+            }
+            return;
+        }
         if self.entries.contains(&observation) {
             return;
         }
@@ -753,7 +801,10 @@ impl AnalysisObservations {
     /// recording each kept entry in `seen`. Returns `None` when nothing remains
     /// and the ledger is complete.
     #[must_use]
-    pub fn filter_unique(&self, seen: &mut std::collections::HashSet<Observation>) -> Option<Self> {
+    pub fn filter_unique<S: std::hash::BuildHasher>(
+        &self,
+        seen: &mut std::collections::HashSet<Observation, S>,
+    ) -> Option<Self> {
         let entries: Vec<Observation> = self
             .entries
             .iter()
@@ -763,6 +814,7 @@ impl AnalysisObservations {
         (!entries.is_empty() || self.incomplete).then_some(Self {
             entries,
             incomplete: self.incomplete,
+            index: None,
         })
     }
 
@@ -1907,5 +1959,53 @@ mod single_flight_tests {
             .is_err());
 
         assert_eq!(flight.get_or_compute("k".to_string(), || Ok(5)).unwrap(), 5);
+    }
+}
+
+#[cfg(test)]
+mod observations_tests {
+    use super::*;
+
+    fn file_obs(i: usize) -> Observation {
+        Observation::FileText {
+            path: format!("dir/file_{i}.rs"),
+            sha256: format!("{i:064x}"),
+        }
+    }
+
+    #[test]
+    fn large_ledger_deduplicates_preserves_order_and_survives_serde() {
+        let mut ledger = AnalysisObservations::default();
+        for i in 0..40 {
+            ledger.record(file_obs(i));
+        }
+        // Re-inserting entries from before and after the index threshold must be no-ops.
+        for i in [0, 5, 15, 16, 25, 39] {
+            ledger.record(file_obs(i));
+        }
+        let mut extra = AnalysisObservations::default();
+        extra.record(file_obs(10));
+        extra.record(file_obs(40));
+        extra.record(file_obs(20));
+        extra.record(file_obs(41));
+        ledger.absorb(extra);
+
+        let expected: Vec<Observation> = (0..42).map(file_obs).collect();
+        assert_eq!(ledger.entries(), expected.as_slice());
+
+        // Clone and serde round-trip drop the lazy index, yet compare equal and
+        // still deduplicate subsequent recordings in order.
+        let cloned = ledger.clone();
+        assert_eq!(ledger, cloned);
+
+        let json = serde_json::to_string(&ledger).expect("serialize");
+        let mut restored: AnalysisObservations = serde_json::from_str(&json).expect("deserialize");
+        assert_eq!(ledger, restored);
+
+        restored.record(file_obs(0));
+        restored.record(file_obs(41));
+        restored.record(file_obs(42));
+        assert_eq!(restored.entries().len(), 43);
+        assert_eq!(restored.entries().last(), Some(&file_obs(42)));
     }
 }

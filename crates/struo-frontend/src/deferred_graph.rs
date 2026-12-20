@@ -103,7 +103,7 @@ pub(crate) fn lower(
         for (reference, patterns) in std::mem::take(&mut request.read) {
             let reference = crate::normalize_manifest_target(&owner.package, &reference)
                 .map_err(|error| invalid(error.to_string()))?;
-            if !request.after.contains(&reference) {
+            if request.after.binary_search(&reference).is_err() {
                 return Err(invalid(format!(
                     "read producer `{reference}` is not in after"
                 )));

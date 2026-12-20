@@ -677,3 +677,51 @@ fn incompatibility_reaches_every_dependent_and_names_the_chain() {
         "target_compatible_with needs inactive `macos`"
     );
 }
+
+#[test]
+fn incompatible_targets_handles_shared_definition_deps_and_cycles() {
+    let make = |id: &str, deps: &[&str], def_deps: Arc<Vec<Arc<String>>>, unmet: &[&str]| {
+        let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
+            "label": {"package": "", "name": id, "id": id},
+            "kind": "fixture",
+            "capabilities": [],
+        }))
+        .unwrap();
+        target.deps = deps.iter().map(|dep| (*dep).to_owned()).collect();
+        target.definition_deps = def_deps;
+        target.unmet_compatibility = unmet.iter().map(|token| (*token).to_owned()).collect();
+        target
+    };
+    let shared_ok = Arc::new(vec![Arc::new("ok_dep".to_string())]);
+    let shared_bad = Arc::new(vec![
+        Arc::new("ok_dep".to_string()),
+        Arc::new("bad_dep".to_string()),
+    ]);
+    // Cycle where `cyc_a` shares `definition_deps` pointing back to `cyc_a`,
+    // followed by `bad_dep`; `cyc_b` shares the same slice and must still see `bad_dep`.
+    let cyclic_shared = Arc::new(vec![
+        Arc::new("cyc_a".to_string()),
+        Arc::new("bad_dep".to_string()),
+    ]);
+    let graph = [
+        make("ok_dep", &[], Arc::default(), &[]),
+        make("bad_dep", &[], Arc::default(), &["linux"]),
+        make("good_1", &[], Arc::clone(&shared_ok), &[]),
+        make("good_2", &[], Arc::clone(&shared_ok), &[]),
+        make("consumer_1", &[], Arc::clone(&shared_bad), &[]),
+        make("consumer_2", &[], Arc::clone(&shared_bad), &[]),
+        make("cyc_a", &[], Arc::clone(&cyclic_shared), &[]),
+        make("cyc_b", &[], Arc::clone(&cyclic_shared), &[]),
+    ];
+    let incompatible = incompatible_targets(&graph);
+    assert_eq!(
+        incompatible.keys().collect::<Vec<_>>(),
+        ["bad_dep", "consumer_1", "consumer_2", "cyc_a", "cyc_b"]
+    );
+    assert_eq!(incompatible["consumer_1"].through, ["bad_dep"]);
+    assert_eq!(incompatible["consumer_2"].through, ["bad_dep"]);
+    assert_eq!(incompatible["cyc_a"].through, ["bad_dep"]);
+    // `cyc_a` is already settled before `cyc_b`, so `cyc_b` must inherit via
+    // `cyc_a` rather than reusing `cyc_a`'s cycle-skipped slice result.
+    assert_eq!(incompatible["cyc_b"].through, ["cyc_a", "bad_dep"]);
+}

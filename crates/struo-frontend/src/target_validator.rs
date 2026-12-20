@@ -6,45 +6,275 @@
 //! target kind's declared contract. The check is local: it does not resolve
 //! dep references or read other manifests.
 
+use std::collections::{BTreeMap, HashMap};
+
 use serde_json::Value as JsonValue;
 
-use crate::graph::{AttrSchema, Diagnostic, TargetKindSchema};
+use crate::graph::{AttrSchema, Diagnostic, GraphTarget, TargetKindSchema};
 use crate::manifest_editor::TargetSpec;
+use crate::target::AttrValue;
 use crate::target_ref::validate_target_name;
+
+trait AttrLike: Sized {
+    fn type_name(&self) -> &'static str;
+    fn as_str(&self) -> Option<&str>;
+    fn is_bool(&self) -> bool;
+    fn is_i64(&self) -> bool;
+    fn is_f64(&self) -> bool;
+    fn as_list(&self) -> Option<&[Self]>;
+    fn for_each_map_entry(
+        &self,
+        f: &mut dyn FnMut(&str, &Self) -> Result<(), String>,
+    ) -> Option<Result<(), String>>;
+    fn select_branches(&self) -> Option<Vec<(&str, &Self)>>;
+    fn concat_parts(&self) -> Option<&[Self]>;
+}
+
+impl AttrLike for JsonValue {
+    fn type_name(&self) -> &'static str {
+        match self {
+            Self::Null => "null",
+            Self::Bool(_) => "bool",
+            Self::Number(_) => "number",
+            Self::String(_) => "string",
+            Self::Array(_) => "array",
+            Self::Object(_) => "table",
+        }
+    }
+
+    fn as_str(&self) -> Option<&str> {
+        Self::as_str(self)
+    }
+
+    fn is_bool(&self) -> bool {
+        Self::is_boolean(self)
+    }
+
+    fn is_i64(&self) -> bool {
+        matches!(self, Self::Number(n) if n.is_i64())
+    }
+
+    fn is_f64(&self) -> bool {
+        matches!(self, Self::Number(n) if n.is_f64())
+    }
+
+    fn as_list(&self) -> Option<&[Self]> {
+        Self::as_array(self).map(Vec::as_slice)
+    }
+
+    fn for_each_map_entry(
+        &self,
+        f: &mut dyn FnMut(&str, &Self) -> Result<(), String>,
+    ) -> Option<Result<(), String>> {
+        let Self::Object(entries) = self else {
+            return None;
+        };
+        for (key, value) in entries {
+            if let Err(err) = f(key, value) {
+                return Some(Err(err));
+            }
+        }
+        Some(Ok(()))
+    }
+
+    fn select_branches(&self) -> Option<Vec<(&str, &Self)>> {
+        let Self::Object(map) = self else {
+            return None;
+        };
+        if map.len() != 1 {
+            return None;
+        }
+        let Self::Object(branches) = map.get("select")? else {
+            return None;
+        };
+        Some(branches.iter().map(|(k, v)| (k.as_str(), v)).collect())
+    }
+
+    fn concat_parts(&self) -> Option<&[Self]> {
+        match self {
+            Self::Object(map) if map.len() == 1 => map.get("concat")?.as_array().map(Vec::as_slice),
+            _ => None,
+        }
+    }
+}
+
+impl AttrLike for AttrValue {
+    fn type_name(&self) -> &'static str {
+        match self {
+            Self::Bool(_) => "bool",
+            Self::Integer(_) => "number",
+            Self::Float(v) if v.is_finite() => "number",
+            Self::Float(_) => "null",
+            Self::String(_) => "string",
+            Self::List(_) => "array",
+            Self::Map(_) => "table",
+        }
+    }
+
+    fn as_str(&self) -> Option<&str> {
+        Self::as_str(self)
+    }
+
+    fn is_bool(&self) -> bool {
+        matches!(self, Self::Bool(_))
+    }
+
+    fn is_i64(&self) -> bool {
+        matches!(self, Self::Integer(_))
+    }
+
+    fn is_f64(&self) -> bool {
+        matches!(self, Self::Integer(_)) || matches!(self, Self::Float(v) if v.is_finite())
+    }
+
+    fn as_list(&self) -> Option<&[Self]> {
+        match self {
+            Self::List(items) => Some(items.as_slice()),
+            _ => None,
+        }
+    }
+
+    fn for_each_map_entry(
+        &self,
+        f: &mut dyn FnMut(&str, &Self) -> Result<(), String>,
+    ) -> Option<Result<(), String>> {
+        let Self::Map(entries) = self else {
+            return None;
+        };
+        for (key, value) in entries {
+            if let Err(err) = f(key, value) {
+                return Some(Err(err));
+            }
+        }
+        Some(Ok(()))
+    }
+
+    fn select_branches(&self) -> Option<Vec<(&str, &Self)>> {
+        let Self::Map(map) = self else {
+            return None;
+        };
+        if map.len() != 1 {
+            return None;
+        }
+        let Self::Map(branches) = map.get("select")? else {
+            return None;
+        };
+        Some(branches.iter().map(|(k, v)| (k.as_str(), v)).collect())
+    }
+
+    fn concat_parts(&self) -> Option<&[Self]> {
+        match self {
+            Self::Map(map) if map.len() == 1 => match map.get("concat")? {
+                Self::List(parts) => Some(parts.as_slice()),
+                _ => None,
+            },
+            _ => None,
+        }
+    }
+}
+
+struct TargetView<'a> {
+    name: &'a str,
+    target_id: &'a str,
+    kind: &'a str,
+    deps_len: usize,
+    dependencies: &'a BTreeMap<String, Vec<String>>,
+    visibility: &'a [String],
+}
 
 /// Validate `target` against `schemas`. Returns an empty `Vec` if the
 /// target's shape is acceptable to its target kind.
 #[must_use]
 pub fn validate_target(target: &TargetSpec, schemas: &[TargetKindSchema]) -> Vec<Diagnostic> {
+    let view = TargetView {
+        name: &target.name,
+        target_id: &target.name,
+        kind: &target.kind,
+        deps_len: target.deps.len(),
+        dependencies: &target.dependencies,
+        visibility: &target.visibility,
+    };
+    let schema = schemas.iter().find(|s| s.kind == target.kind);
     let mut diagnostics = Vec::new();
+    validate_target_view(
+        &view,
+        schema,
+        schemas,
+        target.attrs.iter().map(|(k, v)| (k.as_str(), v)),
+        |name| target.attrs.contains_key(name),
+        &mut diagnostics,
+    );
+    diagnostics
+}
 
-    if !validate_target_identity(target, &mut diagnostics) {
-        return diagnostics;
+/// Validate a loaded [`GraphTarget`] directly without cloning it into a
+/// [`TargetSpec`] or serializing its attributes to JSON.
+pub(crate) fn validate_graph_target(
+    target: &GraphTarget,
+    schema_index: &HashMap<&str, &TargetKindSchema>,
+    schemas: &[TargetKindSchema],
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    let start = diagnostics.len();
+    let view = TargetView {
+        name: &target.label.name,
+        target_id: &target.label.id,
+        kind: &target.kind,
+        deps_len: target.deps.len(),
+        dependencies: &target.dependency_edges,
+        visibility: &target.visibility,
+    };
+    let schema = schema_index.get(target.kind.as_str()).copied();
+    validate_target_view(
+        &view,
+        schema,
+        schemas,
+        target.attrs.iter().map(|(k, v)| (k.as_str(), v)),
+        |name| target.attrs.contains_key(name),
+        diagnostics,
+    );
+    for diagnostic in &mut diagnostics[start..] {
+        if diagnostic.target.is_none() {
+            diagnostic.target = Some(target.label.id.clone());
+        }
     }
-    validate_target_visibility(target, &mut diagnostics);
+}
 
-    let Some(schema) = schemas.iter().find(|s| s.kind == target.kind) else {
+fn validate_target_view<'a, V: AttrLike + 'a>(
+    target: &TargetView<'_>,
+    schema: Option<&TargetKindSchema>,
+    schemas: &[TargetKindSchema],
+    attrs: impl Iterator<Item = (&'a str, &'a V)>,
+    has_attr: impl Fn(&str) -> bool,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    if !validate_target_identity(target, diagnostics) {
+        return;
+    }
+    validate_target_visibility(target, diagnostics);
+
+    let Some(schema) = schema else {
         diagnostics.push(
             Diagnostic::new(
                 "unknown_target_kind",
                 format!("target kind `{}` is not registered", target.kind),
             )
-            .with_target(target.name.as_str())
+            .with_target(target.target_id)
             .with_attribute("kind")
             .with_repair(suggest_known_kinds(schemas)),
         );
-        return diagnostics;
+        return;
     };
 
-    validate_dependency_roles(target, schema, &mut diagnostics);
-    validate_dependency_counts(target, schema, &mut diagnostics);
-    validate_required_attrs(target, schema, &mut diagnostics);
+    validate_dependency_roles(target, schema, diagnostics);
+    validate_dependency_counts(target, schema, diagnostics);
+    validate_required_attrs(target, &has_attr, schema, diagnostics);
 
-    for (attr_name, attr_value) in &target.attrs {
+    for (attr_name, attr_value) in attrs {
         if attr_name == crate::SOURCES_ORDER_ATTR || attr_name == crate::COMPATIBILITY_REPAIR_ATTR {
             continue;
         }
-        let Some(attr_schema) = schema.attrs.iter().find(|a| &a.name == attr_name) else {
+        let Some(attr_schema) = schema.attrs.iter().find(|a| a.name == attr_name) else {
             diagnostics.push(
                 Diagnostic::new(
                     "unknown_attr",
@@ -53,28 +283,26 @@ pub fn validate_target(target: &TargetSpec, schemas: &[TargetKindSchema]) -> Vec
                         schema.kind, attr_name
                     ),
                 )
-                .with_target(target.name.as_str())
-                .with_attribute(attr_name.as_str())
+                .with_target(target.target_id)
+                .with_attribute(attr_name)
                 .with_repair(suggest_known_attrs(schema)),
             );
             continue;
         };
-        validate_attr(target, attr_name, attr_value, attr_schema, &mut diagnostics);
+        validate_attr(target, attr_name, attr_value, attr_schema, diagnostics);
     }
-
-    diagnostics
 }
 
-fn validate_target_identity(target: &TargetSpec, diagnostics: &mut Vec<Diagnostic>) -> bool {
+fn validate_target_identity(target: &TargetView<'_>, diagnostics: &mut Vec<Diagnostic>) -> bool {
     if target.name.trim().is_empty() {
         diagnostics.push(
             Diagnostic::new("target_name_required", "target `name` must not be empty")
                 .with_attribute("name"),
         );
-    } else if let Err(err) = validate_target_name(&target.name) {
+    } else if let Err(err) = validate_target_name(target.name) {
         diagnostics.push(
             Diagnostic::new("invalid_target_name", err.to_string())
-                .with_target(target.name.as_str())
+                .with_target(target.target_id)
                 .with_attribute("name"),
         );
     }
@@ -82,7 +310,7 @@ fn validate_target_identity(target: &TargetSpec, diagnostics: &mut Vec<Diagnosti
     if target.kind.trim().is_empty() {
         diagnostics.push(
             Diagnostic::new("target_kind_required", "target `kind` must not be empty")
-                .with_target(target.name.as_str())
+                .with_target(target.target_id)
                 .with_attribute("kind"),
         );
         return false;
@@ -90,8 +318,8 @@ fn validate_target_identity(target: &TargetSpec, diagnostics: &mut Vec<Diagnosti
     true
 }
 
-fn validate_target_visibility(target: &TargetSpec, diagnostics: &mut Vec<Diagnostic>) {
-    for entry in &target.visibility {
+fn validate_target_visibility(target: &TargetView<'_>, diagnostics: &mut Vec<Diagnostic>) {
+    for entry in target.visibility {
         if crate::workspace_validator::visibility_entry_is_valid("", entry) {
             continue;
         }
@@ -100,7 +328,7 @@ fn validate_target_visibility(target: &TargetSpec, diagnostics: &mut Vec<Diagnos
                 "invalid_visibility",
                 format!("target `{}` has invalid visibility entry `{entry}`", target.name),
             )
-            .with_target(target.name.as_str())
+            .with_target(target.target_id)
             .with_attribute("visibility")
             .with_repair(
                 "Use `public`, `private`, an exact target such as `tools/Generator`, a package entry such as `package:apps`, or a subtree entry such as `subtree:apps`",
@@ -110,7 +338,7 @@ fn validate_target_visibility(target: &TargetSpec, diagnostics: &mut Vec<Diagnos
 }
 
 fn validate_dependency_roles(
-    target: &TargetSpec,
+    target: &TargetView<'_>,
     schema: &TargetKindSchema,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
@@ -129,7 +357,7 @@ fn validate_dependency_roles(
                         schema.kind
                     ),
                 )
-                .with_target(target.name.as_str())
+                .with_target(target.target_id)
                 .with_attribute(format!("dependencies.{role}"))
                 .with_repair(suggest_known_dependency_roles(schema)),
             );
@@ -138,22 +366,24 @@ fn validate_dependency_roles(
 }
 
 fn validate_dependency_counts(
-    target: &TargetSpec,
+    target: &TargetView<'_>,
     schema: &TargetKindSchema,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for edge in &schema.deps {
-        let (attribute, count) = if edge.name == "deps" {
-            ("deps".to_string(), target.deps.len())
+        let count = if edge.name == "deps" {
+            target.deps_len
         } else {
-            (
-                format!("dependencies.{}", edge.name),
-                target.dependencies.get(&edge.name).map_or(0, Vec::len),
-            )
+            target.dependencies.get(&edge.name).map_or(0, Vec::len)
         };
         if count >= edge.min_count && edge.max_count.is_none_or(|maximum| count <= maximum) {
             continue;
         }
+        let attribute = if edge.name == "deps" {
+            "deps".to_string()
+        } else {
+            format!("dependencies.{}", edge.name)
+        };
         let expected = dependency_count_expectation(edge.min_count, edge.max_count);
         diagnostics.push(
             Diagnostic::new(
@@ -163,7 +393,7 @@ fn validate_dependency_counts(
                     edge.name
                 ),
             )
-            .with_target(target.name.as_str())
+            .with_target(target.target_id)
             .with_attribute(&attribute)
             .with_repair(format!("Set `target.{attribute}` to contain {expected}")),
         );
@@ -192,16 +422,17 @@ fn dependency_unit(count: usize) -> &'static str {
 }
 
 fn validate_required_attrs(
-    target: &TargetSpec,
+    target: &TargetView<'_>,
+    has_attr: &dyn Fn(&str) -> bool,
     schema: &TargetKindSchema,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     for attr_schema in &schema.attrs {
-        if target.attrs.contains_key(&attr_schema.name) {
+        if has_attr(&attr_schema.name) {
             continue;
         }
         if let Some(other) = &attr_schema.required_unless {
-            if !target.attrs.contains_key(other) {
+            if !has_attr(other) {
                 diagnostics.push(
                     Diagnostic::new(
                         "missing_required_attr",
@@ -210,7 +441,7 @@ fn validate_required_attrs(
                             schema.kind, attr_schema.name
                         ),
                     )
-                    .with_target(target.name.as_str())
+                    .with_target(target.target_id)
                     .with_attribute(attr_schema.name.as_str())
                     .with_repair(format!("Set `{}` or `{other}`", attr_schema.name)),
                 );
@@ -224,7 +455,7 @@ fn validate_required_attrs(
                         schema.kind, attr_schema.name
                     ),
                 )
-                .with_target(target.name.as_str())
+                .with_target(target.target_id)
                 .with_attribute(attr_schema.name.as_str())
                 .with_repair(format!(
                     "Set `target.attrs.{}` to a value of type `{}`",
@@ -248,10 +479,10 @@ fn suggest_known_dependency_roles(schema: &TargetKindSchema) -> String {
     format!("Use one of: {}", roles.join(", "))
 }
 
-fn validate_attr(
-    target: &TargetSpec,
+fn validate_attr<V: AttrLike>(
+    target: &TargetView<'_>,
     attr_name: &str,
-    attr_value: &JsonValue,
+    attr_value: &V,
     attr_schema: &AttrSchema,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
@@ -264,7 +495,7 @@ fn validate_attr(
                     target.kind
                 ),
             )
-            .with_target(target.name.as_str())
+            .with_target(target.target_id)
             .with_attribute(attr_name)
             .with_repair(format!(
                 "Remove `target.attrs.{attr_name}` until the target kind implements it"
@@ -272,19 +503,19 @@ fn validate_attr(
         );
         return;
     }
-    if let Some(parts) = concat_parts(attr_value) {
+    if let Some(parts) = attr_value.concat_parts() {
         for part in parts {
-            match select_branches(part) {
+            match part.select_branches() {
                 Some(branches) => {
-                    validate_select_attr(target, attr_name, attr_schema, branches, diagnostics);
+                    validate_select_attr(target, attr_name, attr_schema, &branches, diagnostics);
                 }
                 None => {
                     validate_attr_value(target, attr_name, part, attr_schema, None, diagnostics);
                 }
             }
         }
-    } else if let Some(branches) = select_branches(attr_value) {
-        validate_select_attr(target, attr_name, attr_schema, branches, diagnostics);
+    } else if let Some(branches) = attr_value.select_branches() {
+        validate_select_attr(target, attr_name, attr_schema, &branches, diagnostics);
     } else {
         validate_attr_value(
             target,
@@ -297,11 +528,11 @@ fn validate_attr(
     }
 }
 
-fn validate_select_attr(
-    target: &TargetSpec,
+fn validate_select_attr<V: AttrLike>(
+    target: &TargetView<'_>,
     attr_name: &str,
     attr_schema: &AttrSchema,
-    branches: &serde_json::Map<String, JsonValue>,
+    branches: &[(&str, &V)],
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     if !attr_schema.configurable {
@@ -310,7 +541,7 @@ fn validate_select_attr(
                 "select_on_non_configurable_attr",
                 format!("attribute `{attr_name}` is not configurable but uses `select()`"),
             )
-            .with_target(target.name.as_str())
+            .with_target(target.target_id)
             .with_attribute(attr_name)
             .with_repair(format!(
                 "Replace the select value with one `{}` value",
@@ -319,7 +550,7 @@ fn validate_select_attr(
         );
         return;
     }
-    for (branch, branch_value) in branches {
+    for &(branch, branch_value) in branches {
         validate_attr_value(
             target,
             attr_name,
@@ -331,10 +562,10 @@ fn validate_select_attr(
     }
 }
 
-fn validate_attr_value(
-    target: &TargetSpec,
+fn validate_attr_value<V: AttrLike>(
+    target: &TargetView<'_>,
     attr_name: &str,
-    value: &JsonValue,
+    value: &V,
     attr_schema: &AttrSchema,
     select_branch: Option<&str>,
     diagnostics: &mut Vec<Diagnostic>,
@@ -365,7 +596,7 @@ fn validate_attr_value(
                     attr_schema.allowed_values.join(", ")
                 ),
             )
-            .with_target(target.name.as_str())
+            .with_target(target.target_id)
             .with_attribute(attr_name)
             .with_repair(format!(
                 "Set `target.attrs.{attr_name}` to one of: {}",
@@ -389,7 +620,7 @@ fn validate_attr_value(
                     describe_disallowed_values(&attr_schema.disallowed_values)
                 ),
             )
-            .with_target(target.name.as_str())
+            .with_target(target.target_id)
             .with_attribute(attr_name)
             .with_repair(format!(
                 "Set `target.attrs.{attr_name}` to a value other than {}",
@@ -413,44 +644,23 @@ fn describe_disallowed_values(values: &[String]) -> String {
         .join(" or ")
 }
 
-fn type_mismatch(target: &TargetSpec, attr_name: &str, ty: &str, err: &str) -> Diagnostic {
+fn type_mismatch(target: &TargetView<'_>, attr_name: &str, ty: &str, err: &str) -> Diagnostic {
     Diagnostic::new(
         "attr_type_mismatch",
         format!("attribute `{attr_name}` expects type `{ty}`: {err}"),
     )
-    .with_target(target.name.as_str())
+    .with_target(target.target_id)
     .with_attribute(attr_name)
     .with_repair(format!(
         "Set `target.attrs.{attr_name}` to a value of type `{ty}`"
     ))
 }
 
-fn select_branches(value: &JsonValue) -> Option<&serde_json::Map<String, JsonValue>> {
-    let JsonValue::Object(map) = value else {
-        return None;
-    };
-    if map.len() != 1 {
-        return None;
-    }
-    let Some(JsonValue::Object(branches)) = map.get("select") else {
-        return None;
-    };
-    Some(branches)
-}
-
-/// The lists and selects of a `{ "concat": [...] }` value.
-fn concat_parts(value: &JsonValue) -> Option<&Vec<JsonValue>> {
-    match value {
-        JsonValue::Object(map) if map.len() == 1 => map.get("concat")?.as_array(),
-        _ => None,
-    }
-}
-
-fn check_type(value: &JsonValue, ty: &str) -> Result<(), String> {
+fn check_type<V: AttrLike>(value: &V, ty: &str) -> Result<(), String> {
     let ty = ty.trim();
     if let Some(inner) = strip_wrapper(ty, "list<") {
-        let JsonValue::Array(items) = value else {
-            return Err(format!("expected an array, got {}", json_type(value)));
+        let Some(items) = value.as_list() else {
+            return Err(format!("expected an array, got {}", value.type_name()));
         };
         for (index, item) in items.iter().enumerate() {
             check_type(item, inner).map_err(|err| format!("element [{index}]: {err}"))?;
@@ -458,26 +668,30 @@ fn check_type(value: &JsonValue, ty: &str) -> Result<(), String> {
         return Ok(());
     }
     if let Some(inner) = strip_wrapper(ty, "map<") {
-        let JsonValue::Object(entries) = value else {
-            return Err(format!("expected a table, got {}", json_type(value)));
-        };
+        if value.type_name() != "table" {
+            return Err(format!("expected a table, got {}", value.type_name()));
+        }
         let (key_ty, value_ty) = split_map_params(inner)?;
         if key_ty != "string" {
             return Err(format!(
                 "map key type `{key_ty}` is not supported; TOML keys are always strings",
             ));
         }
-        for (key, sub) in entries {
-            check_type(sub, value_ty).map_err(|err| format!("entry `{key}`: {err}"))?;
-        }
-        return Ok(());
+        return value
+            .for_each_map_entry(&mut |key, sub| {
+                check_type(sub, value_ty).map_err(|err| format!("entry `{key}`: {err}"))
+            })
+            .unwrap_or(Ok(()));
     }
     match ty {
         "any" => Ok(()),
-        "string" | "target" => match value {
-            JsonValue::String(_) => Ok(()),
-            _ => Err(format!("expected a string, got {}", json_type(value))),
-        },
+        "string" | "target" => {
+            if value.as_str().is_some() {
+                Ok(())
+            } else {
+                Err(format!("expected a string, got {}", value.type_name()))
+            }
+        }
         "package_relative_path" => match value.as_str() {
             Some(path)
                 if !path.contains(['\\', ':', '\0'])
@@ -489,21 +703,30 @@ fn check_type(value: &JsonValue, ty: &str) -> Result<(), String> {
                 Err("expected a literal package-relative path without `.` or `..` segments".into())
             }
         },
-        "bool" => match value {
-            JsonValue::Bool(_) => Ok(()),
-            _ => Err(format!("expected a bool, got {}", json_type(value))),
-        },
-        "int" | "integer" => match value {
-            JsonValue::Number(n) if n.is_i64() => Ok(()),
-            _ => Err(format!("expected an integer, got {}", json_type(value))),
-        },
-        "float" => match value {
-            JsonValue::Number(n) if n.is_f64() => Ok(()),
-            _ => Err(format!(
-                "expected a floating-point number, got {}",
-                json_type(value)
-            )),
-        },
+        "bool" => {
+            if value.is_bool() {
+                Ok(())
+            } else {
+                Err(format!("expected a bool, got {}", value.type_name()))
+            }
+        }
+        "int" | "integer" => {
+            if value.is_i64() {
+                Ok(())
+            } else {
+                Err(format!("expected an integer, got {}", value.type_name()))
+            }
+        }
+        "float" => {
+            if value.is_f64() {
+                Ok(())
+            } else {
+                Err(format!(
+                    "expected a floating-point number, got {}",
+                    value.type_name()
+                ))
+            }
+        }
         other => Err(format!(
             "unknown attribute type `{other}` declared by target kind schema"
         )),
@@ -526,17 +749,6 @@ fn split_map_params(inner: &str) -> Result<(&str, &str), String> {
         .ok_or_else(|| format!("map type `map<{inner}>` is missing the value type"))?
         .trim();
     Ok((key, value))
-}
-
-fn json_type(value: &JsonValue) -> &'static str {
-    match value {
-        JsonValue::Null => "null",
-        JsonValue::Bool(_) => "bool",
-        JsonValue::Number(_) => "number",
-        JsonValue::String(_) => "string",
-        JsonValue::Array(_) => "array",
-        JsonValue::Object(_) => "table",
-    }
 }
 
 fn suggest_known_kinds(schemas: &[TargetKindSchema]) -> String {

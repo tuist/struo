@@ -7,7 +7,7 @@ use rustc_hash::FxHashSet;
 
 use crate::{
     load_graph_workspace, target_kind_schemas_for_workspace, AttrValue, Diagnostic, GraphTarget,
-    TargetKindSchema, TargetSpec,
+    TargetKindSchema,
 };
 
 /// Read-only target lookup table accepted by graph validators so callers that
@@ -238,7 +238,7 @@ fn validate_targets_awaiting(
         .collect::<HashMap<_, _>>();
 
     validate_unique_ids(direct, &mut diagnostics);
-    validate_target_schemas(direct, schemas, &mut diagnostics);
+    validate_target_schemas(direct, &schema_index, schemas, &mut diagnostics);
     validate_target_attributes(direct, &schema_index, targets, &mut diagnostics);
     validate_dependencies(direct, &schema_index, targets, &mut diagnostics);
     validate_visibility(direct, &schema_index, targets, &mut diagnostics);
@@ -351,6 +351,7 @@ fn target_attribute_values(value: &AttrValue) -> Vec<&str> {
 
 fn validate_target_schemas(
     graph: &[&GraphTarget],
+    schema_index: &HashMap<&str, &TargetKindSchema>,
     schemas: &[TargetKindSchema],
     diagnostics: &mut Vec<Diagnostic>,
 ) {
@@ -364,7 +365,7 @@ fn validate_target_schemas(
             .min(graph.len() / TARGETS_PER_WORKER)
     };
     if workers <= 1 {
-        validate_target_schema_slice(graph, schemas, diagnostics);
+        validate_target_schema_slice(graph, schema_index, schemas, diagnostics);
         return;
     }
     let chunk_size = graph.len().div_ceil(workers);
@@ -374,7 +375,7 @@ fn validate_target_schemas(
             .map(|chunk| {
                 scope.spawn(move || {
                     let mut local = Vec::new();
-                    validate_target_schema_slice(chunk, schemas, &mut local);
+                    validate_target_schema_slice(chunk, schema_index, schemas, &mut local);
                     local
                 })
             })
@@ -391,6 +392,7 @@ fn validate_target_schemas(
 
 fn validate_target_schema_slice(
     graph: &[&GraphTarget],
+    schema_index: &HashMap<&str, &TargetKindSchema>,
     schemas: &[TargetKindSchema],
     diagnostics: &mut Vec<Diagnostic>,
 ) {
@@ -398,34 +400,7 @@ fn validate_target_schema_slice(
         if target.deferred.is_some() {
             continue;
         }
-        let attrs = match serde_json::to_value(&target.attrs) {
-            Ok(serde_json::Value::Object(attrs)) => attrs,
-            Ok(_) => unreachable!("target attributes always serialize as an object"),
-            Err(error) => {
-                diagnostics.push(
-                    Diagnostic::new("invalid_attributes", error.to_string())
-                        .with_target(&target.label.id)
-                        .with_attribute("attrs"),
-                );
-                continue;
-            }
-        };
-        let spec = TargetSpec {
-            name: target.label.name.clone(),
-            kind: target.kind.clone(),
-            deps: target.deps.clone(),
-            dependencies: target.dependency_edges.clone(),
-            srcs: target.srcs.clone(),
-            visibility: target.visibility.clone(),
-            target_compatible_with: Vec::new(),
-            attrs,
-        };
-        diagnostics.extend(crate::validate_target(&spec, schemas).into_iter().map(
-            |mut diagnostic| {
-                diagnostic.target = Some(target.label.id.clone());
-                diagnostic
-            },
-        ));
+        crate::target_validator::validate_graph_target(target, schema_index, schemas, diagnostics);
     }
 }
 
@@ -944,6 +919,11 @@ fn validate_cycles<'a>(
             .min(graph.len().saturating_mul(8).max(64)),
         rustc_hash::FxBuildHasher,
     );
+    // Shared `definition_deps` `Arc`s whose members have all been visited
+    // without encountering any active cycle on the DFS stack. Because
+    // `complete`, `known_acyclic`, and missing-target status are monotonic
+    // during one validation pass, revisiting the same `Arc` is a no-op.
+    let mut complete_def_deps = FxHashSet::<usize>::default();
     let mut stack = Vec::<&'a str>::new();
     let mut on_stack = FxHashSet::<&'a str>::default();
     for target in graph {
@@ -954,11 +934,13 @@ fn validate_cycles<'a>(
             &mut stack,
             &mut on_stack,
             &mut complete,
+            &mut complete_def_deps,
             diagnostics,
         );
     }
 }
 
+#[allow(clippy::too_many_arguments)]
 fn visit_target<'a>(
     target_id: &'a str,
     targets: &'a impl TargetIndex,
@@ -966,6 +948,7 @@ fn visit_target<'a>(
     stack: &mut Vec<&'a str>,
     on_stack: &mut FxHashSet<&'a str>,
     complete: &mut FxHashSet<&'a str>,
+    complete_def_deps: &mut FxHashSet<usize>,
     diagnostics: &mut Vec<Diagnostic>,
 ) {
     if complete.contains(target_id) || known_acyclic(target_id) {
@@ -997,7 +980,11 @@ fn visit_target<'a>(
     };
     stack.push(target_id);
     on_stack.insert(target_id);
-    for dependency in target.dependency_ids() {
+    for dependency in target
+        .deps
+        .iter()
+        .chain(target.dependency_edges.values().flatten())
+    {
         visit_target(
             dependency.as_str(),
             targets,
@@ -1005,8 +992,30 @@ fn visit_target<'a>(
             stack,
             on_stack,
             complete,
+            complete_def_deps,
             diagnostics,
         );
+    }
+    if !target.definition_deps.is_empty() {
+        let def_ptr = Arc::as_ptr(&target.definition_deps) as usize;
+        if !complete_def_deps.contains(&def_ptr) {
+            let diagnostics_before = diagnostics.len();
+            for dependency in target.definition_deps.iter() {
+                visit_target(
+                    dependency.as_str(),
+                    targets,
+                    known_acyclic,
+                    stack,
+                    on_stack,
+                    complete,
+                    complete_def_deps,
+                    diagnostics,
+                );
+            }
+            if diagnostics.len() == diagnostics_before {
+                complete_def_deps.insert(def_ptr);
+            }
+        }
     }
     stack.pop();
     on_stack.remove(target_id);
@@ -1667,6 +1676,54 @@ consumer = target_kind(
         assert!(
             !codes.contains(&"missing_source"),
             "unchanged dependent sources should not be re-checked: {codes:?}"
+        );
+    }
+
+    #[test]
+    fn validate_cycles_handles_shared_definition_deps_acyclic_and_cyclic() {
+        let make = |id: &str, deps: &[&str], def_deps: Arc<Vec<Arc<String>>>| -> GraphTarget {
+            let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
+                "label": {"package": "", "name": id, "id": id},
+                "kind": "lib",
+                "deps": deps,
+                "capabilities": []
+            }))
+            .unwrap();
+            target.definition_deps = def_deps;
+            target
+        };
+
+        // Shared acyclic definition_deps across multiple consumers emits no cycle diagnostic.
+        let acyclic_defs = Arc::new(vec![Arc::new("leaf".to_string())]);
+        let leaf = make("leaf", &[], Arc::default());
+        let first = make("first", &[], Arc::clone(&acyclic_defs));
+        let second = make("second", &[], Arc::clone(&acyclic_defs));
+        let acyclic_map = BTreeMap::from([("leaf", &leaf), ("first", &first), ("second", &second)]);
+        let mut acyclic_diags = Vec::new();
+        validate_cycles(
+            &[&leaf, &first, &second],
+            &acyclic_map,
+            &|_| false,
+            &mut acyclic_diags,
+        );
+        assert!(acyclic_diags.is_empty(), "{acyclic_diags:?}");
+
+        // Shared definition_deps participating in a cycle still reports dependency_cycle.
+        let cyclic_defs = Arc::new(vec![Arc::new("root".to_string())]);
+        let root = make("root", &["mid"], Arc::default());
+        let mid = make("mid", &[], Arc::clone(&cyclic_defs));
+        let peer = make("peer", &[], Arc::clone(&cyclic_defs));
+        let cyclic_map = BTreeMap::from([("root", &root), ("mid", &mid), ("peer", &peer)]);
+        let mut cyclic_diags = Vec::new();
+        validate_cycles(
+            &[&root, &mid, &peer],
+            &cyclic_map,
+            &|_| false,
+            &mut cyclic_diags,
+        );
+        assert!(
+            cyclic_diags.iter().any(|d| d.code == "dependency_cycle"),
+            "expected dependency_cycle diagnostic, got {cyclic_diags:?}"
         );
     }
 }
