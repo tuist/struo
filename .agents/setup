@@ -75,6 +75,8 @@ EOF
 
 step "apt packages" install_apt_packages
 step "mise tools" install_mise_tools
-step "cargo fetch" mise exec -- cargo fetch --locked
+# Cargo's built-in git client fails on GitHub's HTTP 103 Early Hints response
+# ("unexpected http status code: 103") when cloning git dependencies; the git CLI handles it.
+step "cargo fetch" env CARGO_NET_GIT_FETCH_WITH_CLI=true mise exec -- cargo fetch --locked
 step "elixir deps" fetch_elixir_deps
 step "shell environment" persist_shell_env
