@@ -89,13 +89,13 @@ impl<'a> BuildScheduler<'a> {
         // Only graph expansion consumes replay observations. Other roots in
         // this session may still be deferred, so clear just this build's copy.
         self.context.replay = None;
-        let mut state = BuildState::new(
+        let mut state = Box::new(BuildState::new(
             self.targets,
             self.reachable,
             self.retained,
             std::mem::take(&mut self.completed),
             state::Waits::new(self.context.analyzer.roles_without_waiting()),
-        )?;
+        )?);
         if let Some(changed) = self.context.changes.sources() {
             state.prioritize_changed_sources(self.targets, self.reachable, changed);
         }
@@ -106,12 +106,10 @@ impl<'a> BuildScheduler<'a> {
             .filter(|(_, target)| self.accepts_ready_dependencies(target))
             .map(|(id, _)| id.clone())
             .collect::<HashSet<_>>();
-        let completed_producers = eligible
-            .iter()
-            .filter(|id| self.reachable.contains(*id))
-            .flat_map(|id| self.targets[id].dependency_ids())
-            .cloned()
-            .collect();
+        let completed_producers = collect_completed_producers(
+            self.targets,
+            eligible.iter().filter(|id| self.reachable.contains(*id)),
+        );
         let (pipeline, mut ready_outputs) =
             super::pipeline::Pipeline::new(self.reachable.len(), completed_producers);
         self.context.pipeline = Some(Arc::new(pipeline));
@@ -244,6 +242,36 @@ impl<'a> BuildScheduler<'a> {
         }
         Ok(())
     }
+}
+
+fn collect_completed_producers<'a>(
+    targets: &HashMap<String, Arc<GraphTarget>>,
+    eligible_ids: impl IntoIterator<Item = &'a String>,
+) -> HashSet<String> {
+    let mut producers = HashSet::new();
+    let mut seen_def_deps = rustc_hash::FxHashSet::default();
+    for id in eligible_ids {
+        let target = &targets[id];
+        for dep in target
+            .deps
+            .iter()
+            .chain(target.dependency_edges.values().flatten())
+        {
+            if !producers.contains(dep) {
+                producers.insert(dep.clone());
+            }
+        }
+        if !target.definition_deps.is_empty()
+            && seen_def_deps.insert(Arc::as_ptr(&target.definition_deps) as usize)
+        {
+            for dep in target.definition_ids() {
+                if !producers.contains(dep) {
+                    producers.insert(dep.clone());
+                }
+            }
+        }
+    }
+    producers
 }
 
 async fn materialize_completed(

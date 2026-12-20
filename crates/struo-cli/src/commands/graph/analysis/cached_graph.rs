@@ -54,25 +54,45 @@ struct CachedExpansion {
 /// Stores each distinct list once. Resolvers can give every target the same
 /// long dependency list and every request the same producers to wait on and read.
 #[derive(Default)]
-struct ListTables {
-    string_lists: Vec<Vec<usize>>,
-    read_maps: Vec<Vec<(usize, usize)>>,
+pub(super) struct ListTables {
+    pub(super) string_lists: Vec<Vec<usize>>,
+    pub(super) read_maps: Vec<Vec<(usize, usize)>>,
     string_list_ids: HashMap<Vec<usize>, usize>,
     read_map_ids: HashMap<Vec<(usize, usize)>, usize>,
 }
 
 impl ListTables {
-    fn list(&mut self, pool: &mut PoolEncoder, values: &[String]) -> usize {
-        let interned = values.iter().map(|value| pool.intern_str(value)).collect();
+    pub(super) fn list_with(
+        &mut self,
+        values: &[String],
+        mut intern_str: impl FnMut(&str) -> usize,
+    ) -> usize {
+        let interned = values.iter().map(|value| intern_str(value)).collect();
         intern(&mut self.string_lists, &mut self.string_list_ids, interned)
     }
 
-    fn read_map(&mut self, pool: &mut PoolEncoder, read: &BTreeMap<String, Vec<String>>) -> usize {
+    pub(super) fn read_map_with(
+        &mut self,
+        read: &BTreeMap<String, Vec<String>>,
+        mut intern_str: impl FnMut(&str) -> usize,
+    ) -> usize {
         let entries = read
             .iter()
-            .map(|(producer, patterns)| (pool.intern_str(producer), self.list(pool, patterns)))
+            .map(|(producer, patterns)| {
+                let key = intern_str(producer);
+                let list = self.list_with(patterns, &mut intern_str);
+                (key, list)
+            })
             .collect();
         intern(&mut self.read_maps, &mut self.read_map_ids, entries)
+    }
+
+    fn list(&mut self, pool: &mut PoolEncoder, values: &[String]) -> usize {
+        self.list_with(values, |value| pool.intern_str(value))
+    }
+
+    fn read_map(&mut self, pool: &mut PoolEncoder, read: &BTreeMap<String, Vec<String>>) -> usize {
+        self.read_map_with(read, |value| pool.intern_str(value))
     }
 }
 
@@ -87,10 +107,23 @@ fn intern<T: Clone + Eq + Hash>(
     })
 }
 
-fn string_list(lists: &[Vec<usize>], strings: &[String], index: usize) -> Vec<String> {
+pub(super) fn string_list(lists: &[Vec<usize>], strings: &[String], index: usize) -> Vec<String> {
     lists[index]
         .iter()
         .map(|&value| strings[value].clone())
+        .collect()
+}
+
+pub(super) fn string_list_bytes(lists: &[Vec<usize>], strings: &[String]) -> Option<Vec<u64>> {
+    lists
+        .iter()
+        .map(|list| {
+            list.iter().try_fold(0_u64, |bytes, &index| {
+                bytes
+                    .checked_add(size_of::<String>() as u64)?
+                    .checked_add(strings.get(index)?.len() as u64)
+            })
+        })
         .collect()
 }
 
@@ -304,17 +337,7 @@ impl CachedGraph {
     // Each reference to a shared list materializes its own copy, so count
     // every reference against the budget.
     fn validate_lists(&self) -> Option<()> {
-        let list_bytes = self
-            .string_lists
-            .iter()
-            .map(|list| {
-                list.iter().try_fold(0_u64, |bytes, &index| {
-                    bytes
-                        .checked_add(size_of::<String>() as u64)?
-                        .checked_add(self.pool.strings.get(index)?.len() as u64)
-                })
-            })
-            .collect::<Option<Vec<_>>>()?;
+        let list_bytes = string_list_bytes(&self.string_lists, &self.pool.strings)?;
         let mut materialized = 0_u64;
         let mut charge = |index: usize| -> Option<()> {
             materialized = materialized.checked_add(*list_bytes.get(index)?)?;

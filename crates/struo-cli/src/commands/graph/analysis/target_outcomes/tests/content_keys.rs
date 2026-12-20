@@ -1,6 +1,7 @@
 use super::*;
 use crate::commands::graph::analysis::actions::{legacy_outputs::FingerprintKind, Producers};
 use crate::commands::graph::analysis::input_layers::InputLayers;
+use crate::commands::graph::analysis::target_outcomes::{key_borrowed, key_borrowed_split};
 use crate::commands::graph::analysis::AvailableInput;
 
 fn available(bytes: &[u8]) -> AvailableInput {
@@ -391,4 +392,56 @@ async fn borrowed_reuse_without_removals_skips_populating_available_inputs() {
         Digest::of_bytes(b"out-lib")
     );
     assert!(flat.values().all(|input| !input.materialized));
+}
+
+#[test]
+fn key_borrowed_split_matches_key_borrowed_across_order_and_duplicates() {
+    let d1 = Digest::of_bytes(b"a1");
+    let d2 = Digest::of_bytes(b"a2");
+    let d3 = Digest::of_bytes(b"a3");
+    let d4 = Digest::of_bytes(b"a4");
+    let inputs = [(
+        "out/lib.rlib",
+        AvailableInput {
+            blob_digest: Digest::of_bytes(b"lib"),
+            same_target: false,
+            materialized: false,
+        },
+    )];
+
+    // Unsorted direct + overlapping duplicate in sorted definition_deps.
+    let direct = vec![
+        ("z_dep".to_string(), d3),
+        ("m_dep".to_string(), d2),
+        ("a_dep".to_string(), d1),
+    ];
+    let defs_sorted = vec![
+        ("b_dep".to_string(), d4),
+        ("m_dep".to_string(), d2),
+        ("y_dep".to_string(), d1),
+    ];
+    let mut defs_unsorted = defs_sorted.clone();
+    defs_unsorted.reverse();
+
+    let mut combined = direct.clone();
+    combined.extend(defs_sorted.iter().cloned());
+
+    let expected = key_borrowed("analysis-key", &combined, &inputs);
+    assert_eq!(
+        key_borrowed_split("analysis-key", &direct, &defs_sorted, true, &inputs),
+        expected
+    );
+    assert_eq!(
+        key_borrowed_split("analysis-key", &direct, &defs_unsorted, false, &inputs),
+        expected
+    );
+    // Empty halves also match.
+    assert_eq!(
+        key_borrowed_split("analysis-key", &[], &defs_sorted, true, &inputs),
+        key_borrowed("analysis-key", &defs_sorted, &inputs)
+    );
+    assert_eq!(
+        key_borrowed_split("analysis-key", &direct, &[], true, &inputs),
+        key_borrowed("analysis-key", &direct, &inputs)
+    );
 }

@@ -334,6 +334,7 @@ async fn adopt_settled_graph(
     prefetch_roots: &[String],
     unchanged: &struo_frontend::analysis::UnchangedWorkspace,
     expected_position: Option<&crate::commands::change_tracker::ChangePosition>,
+    skip_local_key: Option<&str>,
 ) -> AdoptedGraph {
     if !allow {
         return AdoptedGraph {
@@ -354,6 +355,7 @@ async fn adopt_settled_graph(
         prefetch_roots,
         unchanged,
         expected_position,
+        skip_local_key,
     ))
     .await;
     match loaded.graph {
@@ -554,6 +556,7 @@ impl BuildSession {
             }
             _ => struo_frontend::analysis::UnchangedWorkspace::Unknown,
         };
+        let mut tried_local_seed_key = None;
         let direct_settled = if selection.is_none() {
             resolution_key.as_deref().and_then(|key| {
                 let (record, seed_key, validated_meta) =
@@ -561,13 +564,16 @@ impl BuildSession {
                 if record.loading.is_none() || !record.bare_builds.is_empty() {
                     return None;
                 }
-                let direct = deferred_replay::settled_or_partial_by_key(
+                let Some(direct) = deferred_replay::settled_or_partial_by_key(
                     &analyzer,
                     workspace,
                     &seed_key,
                     &settled_unchanged,
                     changes.position(),
-                )?;
+                ) else {
+                    tried_local_seed_key = Some(seed_key);
+                    return None;
+                };
                 tracing::debug!(
                     targets = direct.graph.len(),
                     complete = direct.complete,
@@ -669,6 +675,7 @@ impl BuildSession {
                 prefetch_roots,
                 &settled_unchanged,
                 changes.position(),
+                tried_local_seed_key.as_deref(),
             )
             .await;
             (
@@ -812,6 +819,7 @@ impl BuildSession {
             discovery_outcomes.is_none(),
             &[],
             &struo_frontend::analysis::UnchangedWorkspace::Unknown,
+            None,
             None,
         )
         .await;
@@ -2288,7 +2296,7 @@ fn analyze_with_memo(
             "stored analysis no longer describes the host"
         );
     }
-    let analysis = analyzer
+    let mut analysis = analyzer
         .analyze_target_capability_with_shared_dependency_roles(
             target,
             workspace,
@@ -2298,7 +2306,7 @@ fn analyze_with_memo(
         )
         .with_context(|| format!("analysing {}", target.label.id))?;
     if let Some(key) = key.as_deref() {
-        memo.write(key, &analysis);
+        memo.write(key, &mut analysis);
     }
     Ok(analysis)
 }
@@ -2340,6 +2348,7 @@ async fn build_one(
         providers,
         providers_by_role,
         action_digests,
+        definition_action_digests,
         input_layers,
         early_dependencies,
     } = inputs;
@@ -2378,8 +2387,18 @@ async fn build_one(
     let outcome_key = analysis_key
         .as_deref()
         .filter(|_| reuse_target_outcomes && !early_dependencies)
-        .map(|key| target_outcomes::key_borrowed(key, &action_digests, &borrowed_inputs));
+        .map(|key| match &definition_action_digests {
+            Some((defs, sorted)) => target_outcomes::key_borrowed_split(
+                key,
+                &action_digests,
+                defs,
+                *sorted,
+                &borrowed_inputs,
+            ),
+            None => target_outcomes::key_borrowed(key, &action_digests, &borrowed_inputs),
+        });
     drop(action_digests);
+    drop(definition_action_digests);
     if let Some(key) = &outcome_key {
         let populate_available_inputs = retained_targets
             .as_ref()

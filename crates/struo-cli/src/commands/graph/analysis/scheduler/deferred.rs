@@ -16,6 +16,7 @@ use super::{
 };
 
 mod partial_readiness;
+mod reverse_deps;
 
 #[cfg(test)]
 mod publication_tests;
@@ -24,6 +25,7 @@ mod publication_tests;
 mod readiness_tests;
 
 use partial_readiness::PartialReadiness;
+use reverse_deps::ReverseDepIndex;
 
 const DEFERRED_PRIORITY_BIAS: usize = 1 << 20;
 
@@ -129,125 +131,18 @@ struct DeferredState {
     eligible: HashSet<String>,
     /// Whether every reachable target has passed validation against `targets`.
     validated: bool,
-    /// Compact interned reverse dependency index (`dep_id -> [dependent_id]`)
-    /// used to find already-validated dependents of an expansion without
-    /// scanning the whole graph.
-    reverse_deps: ReverseDepIndex,
+    /// Compact bipartite reverse dependency index (`dep_id -> dependent_ids`),
+    /// built lazily after the first expansion succeeds so builds that settle in
+    /// zero or one expansion never allocate it.
+    reverse_deps: Option<ReverseDepIndex>,
     /// Completed targets whose transitive dependency closure is already
     /// completed and immutable, so cycle validation stops at them.
     completed_acyclic: FxHashSet<String>,
+    /// Shared `definition_deps` lists already proven acyclic (every member in
+    /// `completed_acyclic`), keeping their `Arc`s alive so addresses stay unique.
+    acyclic_def_deps: FxHashSet<usize>,
+    acyclic_def_keep_alive: Vec<Arc<Vec<Arc<String>>>>,
     scan_cache: Arc<super::deferred_inputs::RootScanCache>,
-}
-
-#[derive(Default)]
-struct ReverseDepIndex {
-    names: Vec<Arc<str>>,
-    ids: FxHashMap<Arc<str>, u32>,
-    dependents: Vec<Vec<u32>>,
-}
-
-impl ReverseDepIndex {
-    fn from_targets(targets: &HashMap<String, Arc<GraphTarget>>) -> Self {
-        let mut index = Self::default();
-        index.names.reserve(targets.len());
-        index.ids.reserve(targets.len());
-        index.dependents.reserve(targets.len());
-        let mut scratch = Vec::new();
-        for (id, target) in targets {
-            index.record_target_with_scratch(id, target, None, &mut scratch, &mut Vec::new());
-        }
-        index
-    }
-
-    fn intern(&mut self, id: &str) -> u32 {
-        if let Some(&idx) = self.ids.get(id) {
-            return idx;
-        }
-        let idx = u32::try_from(self.names.len()).expect("target count exceeds u32");
-        let name: Arc<str> = Arc::from(id);
-        self.names.push(Arc::clone(&name));
-        self.dependents.push(Vec::new());
-        self.ids.insert(name, idx);
-        idx
-    }
-
-    fn collect_unique_dep_ids(&mut self, target: &GraphTarget, out: &mut Vec<u32>) {
-        out.clear();
-        for dep in target.dependency_ids() {
-            out.push(self.intern(dep));
-        }
-        out.sort_unstable();
-        out.dedup();
-    }
-
-    fn record_target_with_scratch(
-        &mut self,
-        id: &str,
-        target: &GraphTarget,
-        previous: Option<&GraphTarget>,
-        new_deps: &mut Vec<u32>,
-        old_deps: &mut Vec<u32>,
-    ) {
-        let owner = self.intern(id);
-        self.collect_unique_dep_ids(target, new_deps);
-        let Some(previous) = previous else {
-            for &dep in new_deps.iter() {
-                self.dependents[dep as usize].push(owner);
-            }
-            return;
-        };
-        old_deps.clear();
-        for dep in previous.dependency_ids() {
-            if let Some(&idx) = self.ids.get(dep.as_str()) {
-                old_deps.push(idx);
-            }
-        }
-        old_deps.sort_unstable();
-        old_deps.dedup();
-
-        // Two-pointer diff over sorted dep lists avoids touching unchanged
-        // high-fanout edges when a promise is replaced by its lowered target.
-        let mut i = 0;
-        let mut j = 0;
-        while i < old_deps.len() && j < new_deps.len() {
-            match old_deps[i].cmp(&new_deps[j]) {
-                std::cmp::Ordering::Equal => {
-                    i += 1;
-                    j += 1;
-                }
-                std::cmp::Ordering::Less => {
-                    let list = &mut self.dependents[old_deps[i] as usize];
-                    if let Some(pos) = list.iter().position(|&entry| entry == owner) {
-                        list.swap_remove(pos);
-                    }
-                    i += 1;
-                }
-                std::cmp::Ordering::Greater => {
-                    self.dependents[new_deps[j] as usize].push(owner);
-                    j += 1;
-                }
-            }
-        }
-        for &dep in &old_deps[i..] {
-            let list = &mut self.dependents[dep as usize];
-            if let Some(pos) = list.iter().position(|&entry| entry == owner) {
-                list.swap_remove(pos);
-            }
-        }
-        for &dep in &new_deps[j..] {
-            self.dependents[dep as usize].push(owner);
-        }
-    }
-
-    fn dependents_of(&self, dep_id: &str) -> &[u32] {
-        self.ids
-            .get(dep_id)
-            .map_or(&[], |&idx| self.dependents[idx as usize].as_slice())
-    }
-
-    fn name(&self, idx: u32) -> &str {
-        &self.names[idx as usize]
-    }
 }
 
 impl BuildScheduler<'_> {
@@ -279,16 +174,13 @@ impl BuildScheduler<'_> {
             .filter(|(_, target)| self.accepts_ready_dependencies(target))
             .map(|(id, _)| id.clone())
             .collect::<HashSet<_>>();
-        let completed_producers = eligible
-            .iter()
-            .filter(|id| reachable.contains(*id))
-            .flat_map(|id| targets[id].dependency_ids())
-            .cloned()
-            .collect();
+        let completed_producers = super::collect_completed_producers(
+            &targets,
+            eligible.iter().filter(|id| reachable.contains(*id)),
+        );
         let (pipeline, ready_outputs) =
             super::super::pipeline::Pipeline::new(targets.len(), completed_producers);
         self.context.pipeline = Some(Arc::new(pipeline));
-        let reverse_deps = ReverseDepIndex::from_targets(&targets);
         let state = DeferredState {
             partial_requests: PartialReadiness::new(&targets, &reachable, &builds.outcomes),
             targets,
@@ -306,8 +198,10 @@ impl BuildScheduler<'_> {
             waiting_on_expansion: Vec::new(),
             eligible,
             validated: false,
-            reverse_deps,
+            reverse_deps: None,
             completed_acyclic: FxHashSet::default(),
+            acyclic_def_deps: FxHashSet::default(),
+            acyclic_def_keep_alive: Vec::new(),
             scan_cache: Arc::default(),
         };
         validate_keys(&state.targets)?;
@@ -460,11 +354,33 @@ impl DeferredState {
     fn record_completion(&mut self, id: &str, outcome: BuildOutcome) -> Result<()> {
         self.builds.record_completion(id, outcome)?;
         self.partial_requests.complete(id);
-        if self.targets.get(id).is_some_and(|target| {
-            target
-                .dependency_ids()
-                .all(|dep| self.completed_acyclic.contains(dep))
-        }) {
+        let acyclic = self.targets.get(id).is_some_and(|target| {
+            let direct_acyclic = target
+                .deps
+                .iter()
+                .chain(target.dependency_edges.values().flatten())
+                .all(|dep| self.completed_acyclic.contains(dep));
+            if !direct_acyclic {
+                return false;
+            }
+            if target.definition_deps.is_empty() {
+                return true;
+            }
+            let ptr = Arc::as_ptr(&target.definition_deps) as usize;
+            if self.acyclic_def_deps.contains(&ptr) {
+                return true;
+            }
+            let defs_acyclic = target
+                .definition_ids()
+                .all(|dep| self.completed_acyclic.contains(dep));
+            if defs_acyclic {
+                self.acyclic_def_deps.insert(ptr);
+                self.acyclic_def_keep_alive
+                    .push(Arc::clone(&target.definition_deps));
+            }
+            defs_acyclic
+        });
+        if acyclic {
             self.completed_acyclic.insert(id.to_owned());
         }
         Ok(())
@@ -705,7 +621,7 @@ impl DeferredState {
         if let Some(replay) = &scheduler.context.replay {
             replay.expanded(
                 producers,
-                result.observations,
+                &result.observations,
                 &self.targets,
                 &self.builds.outcomes,
             );
@@ -779,10 +695,30 @@ impl DeferredState {
             &replaced,
         )?;
         let mut producers = Vec::new();
+        let mut seen_producers = FxHashSet::default();
+        let mut seen_def_deps = FxHashSet::default();
         for id in &changed {
-            if scheduler.accepts_ready_dependencies(&self.targets[id]) {
+            let target = &self.targets[id];
+            if scheduler.accepts_ready_dependencies(target) {
                 self.eligible.insert(id.clone());
-                producers.extend(self.targets[id].dependency_ids().cloned());
+                for dep in target
+                    .deps
+                    .iter()
+                    .chain(target.dependency_edges.values().flatten())
+                {
+                    if seen_producers.insert(dep.as_str()) {
+                        producers.push(dep.clone());
+                    }
+                }
+                if !target.definition_deps.is_empty()
+                    && seen_def_deps.insert(Arc::as_ptr(&target.definition_deps) as usize)
+                {
+                    for dep in target.definition_ids() {
+                        if seen_producers.insert(dep.as_str()) {
+                            producers.push(dep.clone());
+                        }
+                    }
+                }
             } else {
                 self.eligible.remove(id);
             }
@@ -800,17 +736,25 @@ impl DeferredState {
             self.partial_requests =
                 PartialReadiness::new(&self.targets, &self.reachable, &self.builds.outcomes);
         }
-        let mut new_deps = Vec::new();
-        let mut old_deps = Vec::new();
-        for (id, added) in &additions {
-            let previous = previous_targets.get(id.as_str()).map(Arc::as_ref);
-            self.reverse_deps.record_target_with_scratch(
-                id,
-                added,
-                previous,
-                &mut new_deps,
-                &mut old_deps,
-            );
+        if let Some(reverse_deps) = &mut self.reverse_deps {
+            let mut new_deps = Vec::new();
+            let mut old_deps = Vec::new();
+            for (id, added) in &additions {
+                let previous = previous_targets.get(id.as_str()).map(Arc::as_ref);
+                reverse_deps.record_target_with_scratch(
+                    id,
+                    added,
+                    previous,
+                    &mut new_deps,
+                    &mut old_deps,
+                );
+            }
+        } else if self
+            .targets
+            .values()
+            .any(|target| target.deferred.is_some())
+        {
+            self.reverse_deps = Some(ReverseDepIndex::from_targets(&self.targets));
         }
         scheduler
             .context
@@ -841,7 +785,17 @@ impl DeferredState {
         // visibility, and target-typed attributes), not schema or source checks.
         let mut direct = Vec::new();
         let mut dependents = Vec::new();
-        if self.validated {
+        let full_validation = !self.validated || self.reverse_deps.is_none();
+        if full_validation {
+            direct.reserve(self.targets.len());
+            for target in self.targets.values() {
+                direct.push(target.as_ref());
+            }
+        } else {
+            let reverse_deps = self
+                .reverse_deps
+                .as_ref()
+                .expect("reverse_deps checked above");
             direct.reserve(additions.len() + newly_reachable.len());
             let mut direct_ids = FxHashSet::default();
             for id in additions.keys().chain(newly_reachable.iter()) {
@@ -851,31 +805,14 @@ impl DeferredState {
                     }
                 }
             }
-            let mut seen_dependents = FxHashSet::default();
-            for added_id in additions.keys() {
-                for &owner_idx in self.reverse_deps.dependents_of(added_id.as_str()) {
-                    if !seen_dependents.insert(owner_idx) {
-                        continue;
-                    }
-                    let owner_id = self.reverse_deps.name(owner_idx);
-                    if direct_ids.contains(owner_id) {
-                        continue;
-                    }
-                    if let Some(target) = self.targets.get(owner_id) {
-                        if target
-                            .dependency_ids()
-                            .any(|dependency| additions.contains_key(dependency))
-                        {
-                            dependents.push(target.as_ref());
-                        }
-                    }
+            reverse_deps.visit_dependents_of(additions.keys().map(String::as_str), |owner_id| {
+                if direct_ids.contains(owner_id) {
+                    return;
                 }
-            }
-        } else {
-            direct.reserve(self.targets.len());
-            for target in self.targets.values() {
-                direct.push(target.as_ref());
-            }
+                if let Some(target) = self.targets.get(owner_id) {
+                    dependents.push(target.as_ref());
+                }
+            });
         }
         direct.sort_unstable_by(|left, right| left.label.id.cmp(&right.label.id));
         let validated = self.validated;
@@ -1152,6 +1089,7 @@ fn extend_reachable<S: std::hash::BuildHasher>(
     analyzer: &struo_frontend::analysis::AnalysisEngine,
     include_build_deps: bool,
 ) -> Result<()> {
+    let mut seen_def_deps = FxHashSet::default();
     while let Some(id) = pending.pop() {
         let target = targets
             .get(&id)
@@ -1164,7 +1102,20 @@ fn extend_reachable<S: std::hash::BuildHasher>(
             .and_then(|expansion| expansion.request.build_deps.get(&target.label.name))
             .into_iter()
             .flatten();
-        for dependency in target.dependency_ids().chain(build_deps) {
+        let def_deps = if !target.definition_deps.is_empty()
+            && seen_def_deps.insert(Arc::as_ptr(&target.definition_deps) as usize)
+        {
+            Some(target.definition_ids())
+        } else {
+            None
+        };
+        for dependency in target
+            .deps
+            .iter()
+            .chain(target.dependency_edges.values().flatten())
+            .chain(def_deps.into_iter().flatten())
+            .chain(build_deps)
+        {
             let target = targets.get(dependency).with_context(|| {
                 format!("unresolved promised target `{dependency}` required by `{id}`")
             })?;
@@ -1254,8 +1205,10 @@ project = target_kind(resolver = _seed)
             expanding: HashSet::new(),
             eligible: HashSet::new(),
             validated: false,
-            reverse_deps: ReverseDepIndex::from_targets(&targets),
+            reverse_deps: None,
             completed_acyclic: FxHashSet::default(),
+            acyclic_def_deps: FxHashSet::default(),
+            acyclic_def_keep_alive: Vec::new(),
             pending_expansions: std::collections::BinaryHeap::new(),
             waiting_on_expansion: Vec::new(),
             scan_cache: Arc::default(),
@@ -1573,8 +1526,10 @@ project = target_kind(resolver = _seed)
             expanding: HashSet::new(),
             eligible: HashSet::new(),
             validated: false,
-            reverse_deps: ReverseDepIndex::from_targets(&targets),
+            reverse_deps: None,
             completed_acyclic: FxHashSet::default(),
+            acyclic_def_deps: FxHashSet::default(),
+            acyclic_def_keep_alive: Vec::new(),
             pending_expansions: std::collections::BinaryHeap::new(),
             waiting_on_expansion: Vec::new(),
             scan_cache: Arc::default(),
@@ -1643,15 +1598,7 @@ project = target_kind(resolver = _seed)
         let targets = HashMap::from([("a".to_string(), Arc::clone(&a)), ("b".to_string(), b)]);
         let mut index = ReverseDepIndex::from_targets(&targets);
 
-        let names_of = |index: &ReverseDepIndex, dep: &str| {
-            let mut names = index
-                .dependents_of(dep)
-                .iter()
-                .map(|&idx| index.name(idx).to_string())
-                .collect::<Vec<_>>();
-            names.sort();
-            names
-        };
+        let names_of = |index: &ReverseDepIndex, dep: &str| index.dependents_of_names(dep);
         // Duplicate `shared` across `deps` and `definition_deps` is recorded once.
         assert_eq!(names_of(&index, "shared"), vec!["a", "b"]);
         assert_eq!(names_of(&index, "old_dep"), vec!["a"]);
@@ -1739,8 +1686,10 @@ project = target_kind(resolver = _seed)
             expanding: HashSet::new(),
             eligible: HashSet::new(),
             validated: true,
-            reverse_deps: ReverseDepIndex::from_targets(&targets),
+            reverse_deps: Some(ReverseDepIndex::from_targets(&targets)),
             completed_acyclic: FxHashSet::default(),
+            acyclic_def_deps: FxHashSet::default(),
+            acyclic_def_keep_alive: Vec::new(),
             pending_expansions: std::collections::BinaryHeap::new(),
             waiting_on_expansion: Vec::new(),
             scan_cache: Arc::default(),
@@ -1791,8 +1740,10 @@ project = target_kind(resolver = _seed)
             expanding: HashSet::new(),
             eligible: HashSet::new(),
             validated: true,
-            reverse_deps: ReverseDepIndex::from_targets(targets),
+            reverse_deps: Some(ReverseDepIndex::from_targets(targets)),
             completed_acyclic: FxHashSet::default(),
+            acyclic_def_deps: FxHashSet::default(),
+            acyclic_def_keep_alive: Vec::new(),
             pending_expansions: std::collections::BinaryHeap::new(),
             waiting_on_expansion: Vec::new(),
             scan_cache: Arc::default(),
@@ -1958,8 +1909,10 @@ project = target_kind(resolver = _seed)
             expanding: HashSet::new(),
             eligible: HashSet::new(),
             validated: true,
-            reverse_deps: ReverseDepIndex::from_targets(&targets),
+            reverse_deps: Some(ReverseDepIndex::from_targets(&targets)),
             completed_acyclic: FxHashSet::default(),
+            acyclic_def_deps: FxHashSet::default(),
+            acyclic_def_keep_alive: Vec::new(),
             pending_expansions: std::collections::BinaryHeap::new(),
             waiting_on_expansion: Vec::new(),
             scan_cache: Arc::default(),

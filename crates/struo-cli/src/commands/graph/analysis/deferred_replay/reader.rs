@@ -82,26 +82,43 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
     prefetch_roots: &[String],
     unchanged: &UnchangedWorkspace,
     expected_position: Option<&ChangePosition>,
+    skip_local_key: Option<&str>,
 ) -> SettledGraphLoad {
     if !seed.iter().any(|target| target.deferred.is_some()) {
         return SettledGraphLoad::none(None, 0);
     }
-    let complete_reason = match read_settled(engine, workspace, seed, unchanged, expected_position)
-    {
-        Ok((targets, validated)) => {
-            return SettledGraphLoad {
-                graph: Some(targets),
-                complete: true,
-                partial_evidence: None,
-                validated_snapshot: Some(validated),
-                slot_remote_key: None,
-                prefetched_bundle: 0,
-                replay_parts: None,
-            };
-        }
-        Err(reason) => reason,
-    };
     let local_key = key(engine, workspace, seed);
+    let skip_local = local_key
+        .as_deref()
+        .is_some_and(|key| skip_local_key == Some(key));
+    let complete_reason = if skip_local {
+        "local settled graph already failed validation"
+    } else if let Some(local_key) = local_key.as_deref() {
+        match read(
+            engine,
+            workspace,
+            super::SETTLED,
+            local_key,
+            false,
+            unchanged,
+            expected_position,
+        ) {
+            Ok((targets, _, validated)) => {
+                return SettledGraphLoad {
+                    graph: Some(targets),
+                    complete: true,
+                    partial_evidence: None,
+                    validated_snapshot: Some(validated),
+                    slot_remote_key: None,
+                    prefetched_bundle: 0,
+                    replay_parts: None,
+                };
+            }
+            Err(reason) => reason,
+        }
+    } else {
+        "stored graph settled another derivation"
+    };
     let mut slot = shared::Slot::open(engine, workspace, cache.root(), seed);
     let slot_remote_key = slot
         .as_ref()
@@ -183,33 +200,35 @@ pub(in crate::commands::graph::analysis) async fn settled_with_cache(
         }
     }
 
-    if let Some(local_key) = local_key.as_deref() {
-        if let Ok((targets, evidence, validated)) = read(
-            engine,
-            workspace,
-            super::PARTIAL,
-            local_key,
-            true,
-            unchanged,
-            expected_position,
-        ) {
-            tracing::debug!(
-                reason = complete_reason,
-                targets = targets.len(),
-                "reused the workspace's partially settled graph"
-            );
-            return SettledGraphLoad {
-                graph: Some(targets),
-                complete: false,
-                partial_evidence: Some(evidence),
-                validated_snapshot: Some(validated),
-                slot_remote_key,
-                prefetched_bundle,
-                replay_parts: Some(ReplayParts {
-                    key: local_key.to_owned(),
-                    slot: slot.take(),
-                }),
-            };
+    if !skip_local {
+        if let Some(local_key) = local_key.as_deref() {
+            if let Ok((targets, evidence, validated)) = read(
+                engine,
+                workspace,
+                super::PARTIAL,
+                local_key,
+                true,
+                unchanged,
+                expected_position,
+            ) {
+                tracing::debug!(
+                    reason = complete_reason,
+                    targets = targets.len(),
+                    "reused the workspace's partially settled graph"
+                );
+                return SettledGraphLoad {
+                    graph: Some(targets),
+                    complete: false,
+                    partial_evidence: Some(evidence),
+                    validated_snapshot: Some(validated),
+                    slot_remote_key,
+                    prefetched_bundle,
+                    replay_parts: Some(ReplayParts {
+                        key: local_key.to_owned(),
+                        slot: slot.take(),
+                    }),
+                };
+            }
         }
     }
 

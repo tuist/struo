@@ -917,9 +917,11 @@ pub(super) fn key(
     dependency_action_digests: &[(String, Digest)],
     dependency_inputs: &BTreeMap<String, AvailableInput>,
 ) -> String {
-    key_with_inputs(
+    key_with_inputs_split(
         analysis_key,
         dependency_action_digests,
+        &[],
+        true,
         dependency_inputs
             .iter()
             .map(|(path, input)| (path.as_str(), input.blob_digest)),
@@ -933,33 +935,89 @@ pub(super) fn key_borrowed(
     dependency_action_digests: &[(String, Digest)],
     dependency_inputs: &[(&str, AvailableInput)],
 ) -> String {
-    key_with_inputs(
+    key_borrowed_split(
         analysis_key,
         dependency_action_digests,
+        &[],
+        true,
+        dependency_inputs,
+    )
+}
+
+/// Split variant of [`key_borrowed`] that avoids copying and re-sorting a
+/// shared `definition_deps` digest slice on every target that references it.
+pub(super) fn key_borrowed_split(
+    analysis_key: &str,
+    direct_action_digests: &[(String, Digest)],
+    definition_action_digests: &[(String, Digest)],
+    definitions_sorted: bool,
+    dependency_inputs: &[(&str, AvailableInput)],
+) -> String {
+    key_with_inputs_split(
+        analysis_key,
+        direct_action_digests,
+        definition_action_digests,
+        definitions_sorted,
         dependency_inputs
             .iter()
             .map(|(path, input)| (*path, input.blob_digest)),
     )
 }
 
-fn key_with_inputs<'a>(
+fn cmp_action_digest(left: &(String, Digest), right: &(String, Digest)) -> std::cmp::Ordering {
+    left.0
+        .cmp(&right.0)
+        .then_with(|| left.1.as_bytes().cmp(right.1.as_bytes()))
+}
+
+fn key_with_inputs_split<'a>(
     analysis_key: &str,
-    dependency_action_digests: &[(String, Digest)],
+    direct_action_digests: &[(String, Digest)],
+    definition_action_digests: &[(String, Digest)],
+    definitions_sorted: bool,
     dependency_inputs: impl ExactSizeIterator<Item = (&'a str, Digest)>,
 ) -> String {
     let mut hasher = blake3::Hasher::new();
     hasher.update(b"struo.target.outcomes.key.v2\0");
     hash_field(&mut hasher, analysis_key.as_bytes());
-    let mut ordered = dependency_action_digests.iter().collect::<Vec<_>>();
-    ordered.sort_by(|left, right| {
-        left.0
-            .cmp(&right.0)
-            .then_with(|| left.1.as_bytes().cmp(right.1.as_bytes()))
-    });
-    hasher.update(&(ordered.len() as u64).to_le_bytes());
-    for (label, digest) in ordered {
-        hash_field(&mut hasher, label.as_bytes());
-        hasher.update(digest.as_bytes());
+    let total = direct_action_digests.len() + definition_action_digests.len();
+    hasher.update(&(total as u64).to_le_bytes());
+    if definition_action_digests.is_empty() || !definitions_sorted {
+        let mut ordered = direct_action_digests
+            .iter()
+            .chain(definition_action_digests.iter())
+            .collect::<Vec<_>>();
+        ordered.sort_by(|left, right| cmp_action_digest(left, right));
+        for (label, digest) in ordered {
+            hash_field(&mut hasher, label.as_bytes());
+            hasher.update(digest.as_bytes());
+        }
+    } else {
+        let mut direct = direct_action_digests.iter().collect::<Vec<_>>();
+        direct.sort_by(|left, right| cmp_action_digest(left, right));
+        let mut i = 0;
+        let mut j = 0;
+        while i < direct.len() && j < definition_action_digests.len() {
+            let next = if cmp_action_digest(direct[i], &definition_action_digests[j]).is_le() {
+                let item = direct[i];
+                i += 1;
+                item
+            } else {
+                let item = &definition_action_digests[j];
+                j += 1;
+                item
+            };
+            hash_field(&mut hasher, next.0.as_bytes());
+            hasher.update(next.1.as_bytes());
+        }
+        for (label, digest) in &direct[i..] {
+            hash_field(&mut hasher, label.as_bytes());
+            hasher.update(digest.as_bytes());
+        }
+        for (label, digest) in &definition_action_digests[j..] {
+            hash_field(&mut hasher, label.as_bytes());
+            hasher.update(digest.as_bytes());
+        }
     }
     hasher.update(&(dependency_inputs.len() as u64).to_le_bytes());
     for (path, digest) in dependency_inputs {

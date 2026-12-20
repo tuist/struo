@@ -238,7 +238,7 @@ fn overlapping_dependency_inputs_preserve_edge_precedence() {
         }
         assert_eq!(inputs.providers.len(), 1);
         assert_eq!(inputs.providers_by_role["tools"].len(), 1);
-        assert_eq!(inputs.action_digests.len(), 3);
+        assert_eq!(inputs.all_action_digests().len(), 3);
         if retain {
             assert!(state.outcomes["normal"].available_inputs["shared"].same_target);
         }
@@ -431,7 +431,7 @@ fn repeated_input_sets_preserve_order_and_subsets() {
                 .into_iter()
                 .map(|id| (id.to_string(), Digest::of_bytes(id.as_bytes())))
                 .collect();
-            assert_eq!(inputs.action_digests, expected_digests);
+            assert_eq!(inputs.all_action_digests(), expected_digests);
             for id in selected {
                 let input = &available_inputs[id];
                 assert_eq!(input.blob_digest, Digest::of_bytes(id.as_bytes()));
@@ -862,4 +862,139 @@ fn record_completion_drops_flat_available_inputs_when_input_layer_is_present() {
     assert_eq!(owned["out"].blob_digest, flattened["out"].blob_digest);
     assert_eq!(owned["out"].same_target, flattened["out"].same_target);
     assert_eq!(owned["out"].materialized, flattened["out"].materialized);
+}
+
+fn target_with_defs(
+    name: &str,
+    deps: &[&str],
+    def_deps: Arc<Vec<Arc<String>>>,
+) -> Arc<GraphTarget> {
+    let mut t = (*target(name, deps, &[])).clone();
+    t.definition_deps = def_deps;
+    Arc::new(t)
+}
+
+fn outcome_for(label: &str) -> BuildOutcome {
+    let digest = Digest::of_bytes(label.as_bytes());
+    let out_path = format!("out/{label}");
+    let available = BTreeMap::from([(
+        out_path.clone(),
+        AvailableInput {
+            blob_digest: digest,
+            same_target: true,
+            materialized: false,
+        },
+    )]);
+    let mut o = outcome();
+    o.action_digest = Digest::of_bytes(format!("act:{label}").as_bytes());
+    o.available_inputs = available.clone();
+    o.input_layer = Some(InputLayer::whole(&available));
+    o.outputs = vec![out_path.clone()];
+    o.result.outputs = BTreeMap::from([(out_path, digest)]);
+    o
+}
+
+#[test]
+fn shared_definition_deps_match_uncompressed_readiness_inputs_and_expansion() {
+    let shared_defs = Arc::new(vec![
+        Arc::new("def_a".to_string()),
+        Arc::new("def_b".to_string()),
+    ]);
+    let def_a = target("def_a", &[], &[]);
+    let def_b = target("def_b", &["def_a"], &[]);
+    let c1 = target_with_defs("c1", &["def_a"], Arc::clone(&shared_defs));
+    let c2 = target_with_defs("c2", &[], Arc::clone(&shared_defs));
+    let c3 = target_with_defs("c3", &[], Arc::clone(&shared_defs));
+    let root = target("root", &["c1", "c2", "c3"], &[]);
+
+    let targets: HashMap<String, Arc<GraphTarget>> =
+        [def_a, def_b, c1.clone(), c2.clone(), c3.clone(), root]
+            .into_iter()
+            .map(|t| (t.label.id.clone(), t))
+            .collect();
+    let reachable: HashSet<String> = targets.keys().cloned().collect();
+    let retained: HashSet<String> = ["root".to_string()].into_iter().collect();
+
+    let mut state = BuildState::new(
+        &targets,
+        &reachable,
+        &retained,
+        HashMap::new(),
+        Waits::default(),
+    )
+    .unwrap();
+
+    assert_eq!(state.critical_depths["root"], 1);
+    assert_eq!(state.critical_depths["c1"], 2);
+    assert_eq!(state.critical_depths["c2"], 2);
+    assert_eq!(state.critical_depths["c3"], 2);
+    assert_eq!(state.critical_depths["def_b"], 3);
+    assert_eq!(state.critical_depths["def_a"], 4);
+
+    let pop_ready = |state: &mut BuildState| -> Option<String> {
+        state.ready.pop().map(|(_, _, Reverse(id))| id)
+    };
+
+    assert_eq!(pop_ready(&mut state).as_deref(), Some("def_a"));
+    assert_eq!(pop_ready(&mut state), None);
+    state
+        .record_completion("def_a", outcome_for("def_a"))
+        .unwrap();
+
+    assert_eq!(pop_ready(&mut state).as_deref(), Some("def_b"));
+    assert_eq!(pop_ready(&mut state), None);
+    state
+        .record_completion("def_b", outcome_for("def_b"))
+        .unwrap();
+
+    let mut released = vec![
+        pop_ready(&mut state).unwrap(),
+        pop_ready(&mut state).unwrap(),
+        pop_ready(&mut state).unwrap(),
+    ];
+    released.sort();
+    assert_eq!(released, vec!["c1", "c2", "c3"]);
+
+    for consumer in [&c1, &c2] {
+        let inputs = state.dependency_inputs(consumer, &reachable).unwrap();
+        let flat = inputs.input_layers.flatten();
+        assert!(flat.contains_key("out/def_a"));
+        assert!(flat.contains_key("out/def_b"));
+        let ids: BTreeSet<String> = inputs
+            .all_action_digests()
+            .into_iter()
+            .map(|(id, _)| id)
+            .collect();
+        assert_eq!(
+            ids,
+            BTreeSet::from(["def_a".to_string(), "def_b".to_string()])
+        );
+    }
+
+    let def_c = target("def_c", &[], &[]);
+    let c3_new = target_with_defs("c3", &[], Arc::new(vec![Arc::new("def_c".to_string())]));
+    let mut updated_targets = targets.clone();
+    updated_targets.insert("def_c".to_string(), def_c);
+    updated_targets.insert("c3".to_string(), c3_new.clone());
+    let mut updated_reachable = reachable.clone();
+    updated_reachable.insert("def_c".to_string());
+    let newly_reachable: FxHashSet<String> = ["def_c".to_string()].into_iter().collect();
+    state
+        .apply_expansion(
+            &updated_targets,
+            &updated_reachable,
+            &newly_reachable,
+            &["c3".to_string(), "def_c".to_string()],
+            &[Arc::clone(&c3)],
+        )
+        .unwrap();
+    assert_eq!(pop_ready(&mut state).as_deref(), Some("def_c"));
+    state
+        .record_completion("def_c", outcome_for("def_c"))
+        .unwrap();
+    assert_eq!(pop_ready(&mut state).as_deref(), Some("c3"));
+    let c3_inputs = state
+        .dependency_inputs(&c3_new, &updated_reachable)
+        .unwrap();
+    assert!(c3_inputs.input_layers.flatten().contains_key("out/def_c"));
 }

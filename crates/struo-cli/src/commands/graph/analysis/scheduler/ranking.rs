@@ -1,9 +1,18 @@
+use std::sync::Arc;
+
 use anyhow::Result;
 use rustc_hash::FxHashMap;
 
+pub(super) struct DefGroupRank<'a> {
+    pub(super) deps: &'a Arc<Vec<Arc<String>>>,
+    pub(super) consumers: usize,
+}
+
 pub(super) fn critical_depths<'a, I: Iterator<Item = &'a String>>(
     readers: &'a FxHashMap<String, usize>,
-    dependencies: impl Fn(&str) -> I,
+    direct_dependencies: impl Fn(&str) -> I,
+    target_def_group: impl Fn(&str) -> Option<usize>,
+    def_groups: &[DefGroupRank<'a>],
 ) -> Result<FxHashMap<String, usize>> {
     let mut remaining = readers
         .iter()
@@ -13,19 +22,39 @@ pub(super) fn critical_depths<'a, I: Iterator<Item = &'a String>>(
         .iter()
         .filter_map(|(&id, &n)| (n == 0).then_some(id))
         .collect::<Vec<_>>();
+    let mut group_remaining: Vec<usize> = def_groups.iter().map(|g| g.consumers).collect();
+    let mut group_max_depth: Vec<usize> = vec![1; def_groups.len()];
 
-    let mut depths = FxHashMap::default();
+    let mut depths = FxHashMap::with_capacity_and_hasher(readers.len(), rustc_hash::FxBuildHasher);
     let mut pending_depths: FxHashMap<&str, usize> = FxHashMap::default();
     while let Some(target_id) = ready.pop() {
         let depth = pending_depths.remove(target_id).unwrap_or(1);
         depths.insert(target_id.to_string(), depth);
-        for previous in dependencies(target_id) {
+        let next_depth = depth.saturating_add(1);
+        for previous in direct_dependencies(target_id) {
             if let Some(count) = remaining.get_mut(previous.as_str()) {
                 let previous_depth = pending_depths.entry(previous).or_insert(1);
-                *previous_depth = (*previous_depth).max(depth.saturating_add(1));
+                *previous_depth = (*previous_depth).max(next_depth);
                 *count -= 1;
                 if *count == 0 {
                     ready.push(previous);
+                }
+            }
+        }
+        if let Some(group_id) = target_def_group(target_id) {
+            group_max_depth[group_id] = group_max_depth[group_id].max(next_depth);
+            group_remaining[group_id] -= 1;
+            if group_remaining[group_id] == 0 {
+                let propagated = group_max_depth[group_id];
+                for previous in def_groups[group_id].deps.iter() {
+                    if let Some(count) = remaining.get_mut(previous.as_str()) {
+                        let previous_depth = pending_depths.entry(previous.as_str()).or_insert(1);
+                        *previous_depth = (*previous_depth).max(propagated);
+                        *count -= 1;
+                        if *count == 0 {
+                            ready.push(previous.as_str());
+                        }
+                    }
                 }
             }
         }
@@ -66,7 +95,12 @@ mod tests {
             }
             readers.insert(id.clone(), count);
         }
-        critical_depths(&readers, |id| dependencies.get(id).into_iter().flatten())
+        critical_depths(
+            &readers,
+            |id| dependencies.get(id).into_iter().flatten(),
+            |_| None,
+            &[],
+        )
     }
 
     #[test]

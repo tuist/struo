@@ -50,11 +50,11 @@ fn a_stored_analysis_survives_a_fresh_checkout_with_its_recorded_answers() {
 
     let mut original = analysis(observations.clone());
     original.provider = json!({"binary": "app", "metadata": "λ\n\"".repeat(3_000)});
-    memo.write("abcdef", &original);
+    memo.write("abcdef", &mut original);
     std::fs::remove_dir_all(workspace.path()).unwrap();
     std::fs::create_dir(workspace.path()).unwrap();
     let fresh = AnalysisMemo::open(workspace.path(), TransitiveSets::default(), cache.path());
-    let result = fresh
+    let mut result = fresh
         .read("abcdef")
         .expect("the cache outlives the checkout");
     let empty_cache = TempDir::new().unwrap();
@@ -72,7 +72,7 @@ fn a_stored_analysis_survives_a_fresh_checkout_with_its_recorded_answers() {
     );
     assert_eq!(result.provider, original.provider);
     assert_eq!(result.observations, observations);
-    memo.write("abcdef", &result);
+    memo.write("abcdef", &mut result);
     assert_eq!(memo.read("abcdef").unwrap().observations, observations);
 }
 
@@ -115,12 +115,12 @@ custom = {"_struo_target_kind": True, "kind": "custom", "impl": _impl}
         memo
     };
     for corrupt in [false, true] {
-        let result = AnalysisEngine::from_source(source)
+        let mut result = AnalysisEngine::from_source(source)
             .unwrap()
             .analyze_target(&target, workspace.path(), &[])
             .unwrap();
         assert!(result.actions.is_empty());
-        open().write("abcdef", &result);
+        open().write("abcdef", &mut result);
         assert!(open().read("abcdef").is_some());
         let hex = result.provider["set"]["$struo_transitive_set"]
             .as_str()
@@ -164,7 +164,7 @@ fn an_analysis_that_read_something_undescribable_is_not_stored() {
     let mut observations = AnalysisObservations::default();
     observations.mark_incomplete_for_test();
 
-    memo.write("abcdef", &analysis(observations));
+    memo.write("abcdef", &mut analysis(observations));
 
     assert!(
         memo.read("abcdef").is_none(),
@@ -181,7 +181,7 @@ fn a_record_written_by_another_schema_is_ignored() {
         TransitiveSets::default(),
         &workspace.path().join("cache"),
     );
-    memo.write("abcdef", &analysis(AnalysisObservations::default()));
+    memo.write("abcdef", &mut analysis(AnalysisObservations::default()));
     let path = memo.path("abcdef");
     let raw = std::fs::read_to_string(&path).unwrap();
     std::fs::write(
@@ -205,8 +205,8 @@ fn records_are_kept_apart_by_name() {
     let mut other = analysis(AnalysisObservations::default());
     other.declared_outputs = vec![".struo/out/other/other".to_string()];
 
-    memo.write("aaaaaa", &analysis(AnalysisObservations::default()));
-    memo.write("bbbbbb", &other);
+    memo.write("aaaaaa", &mut analysis(AnalysisObservations::default()));
+    memo.write("bbbbbb", &mut other);
 
     assert_eq!(
         memo.read("aaaaaa").unwrap().declared_outputs,
@@ -216,4 +216,62 @@ fn records_are_kept_apart_by_name() {
         memo.read("bbbbbb").unwrap().declared_outputs,
         vec![".struo/out/other/other".to_string()]
     );
+}
+
+#[cfg(unix)]
+#[test]
+fn write_file_actions_roundtrip_via_binary_payload_framing() {
+    use struo_frontend::analysis::{DeclaredAction, DeclaredActionOperation};
+
+    let workspace = TempDir::new().unwrap();
+    let memo = AnalysisMemo::open(
+        workspace.path(),
+        TransitiveSets::default(),
+        &workspace.path().join("cache"),
+    );
+    let payload: Vec<u8> = (0..65_536u32).map(|i| (i % 251) as u8).collect();
+    let mut action: DeclaredAction = serde_json::from_value(json!({
+        "outputs": [".struo/out/blob.bin"]
+    }))
+    .unwrap();
+    action.operation = Some(DeclaredActionOperation::WriteFile {
+        path: ".struo/out/blob.bin".to_string(),
+        bytes: payload.clone(),
+    });
+    let mut record = analysis(AnalysisObservations::default());
+    record.actions = vec![action];
+
+    memo.write("binrec", &mut record);
+    // Caller's in-memory action must keep its original bytes intact.
+    let Some(DeclaredActionOperation::WriteFile { bytes, .. }) = &record.actions[0].operation
+    else {
+        panic!("expected WriteFile action");
+    };
+    assert_eq!(bytes, &payload);
+
+    // Stored file must be close to raw payload size (not 3-4x JSON integer array).
+    let path = memo.path("binrec");
+    let raw = std::fs::read(&path).unwrap();
+    assert!(raw.starts_with(super::BINARY_MAGIC));
+    assert!(
+        raw.len() < payload.len() + 2048,
+        "binary framing should avoid JSON byte-array expansion: {} bytes for {} payload",
+        raw.len(),
+        payload.len()
+    );
+
+    let loaded = memo.read("binrec").expect("binary memo roundtrips");
+    let Some(DeclaredActionOperation::WriteFile {
+        path: loaded_path,
+        bytes: loaded_bytes,
+    }) = &loaded.actions[0].operation
+    else {
+        panic!("expected WriteFile action");
+    };
+    assert_eq!(loaded_path, ".struo/out/blob.bin");
+    assert_eq!(loaded_bytes, &payload);
+
+    // Truncated binary memo must safely return None.
+    std::fs::write(&path, &raw[..raw.len() - 10]).unwrap();
+    assert!(memo.read("binrec").is_none());
 }

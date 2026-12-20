@@ -270,14 +270,14 @@ async fn run_command(
                 let targets =
                     resolve_capability_targets(workspace, target, all, "build", &resolved)?;
                 for target in targets {
-                    let status = commands::graph::verify_build(
+                    let status = Box::pin(commands::graph::verify_build(
                         workspace,
                         &target,
                         sandbox,
                         resource_limits.clone(),
                         &resolved,
                         output,
-                    )
+                    ))
                     .await?;
                     if status != ExitCode::SUCCESS {
                         return Ok(status);

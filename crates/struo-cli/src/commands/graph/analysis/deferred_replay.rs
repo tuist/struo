@@ -3,10 +3,11 @@ use std::io::{BufWriter, Read, Write};
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
+use rustc_hash::FxHashSet;
 use serde::{Deserialize, Serialize};
 use struo_cas::{ActionResult, CacheProvider, Digest};
 use struo_frontend::analysis::{
-    AnalysisEngine, AnalysisObservations, DeclaredAction, DeclaredActionOperation,
+    AnalysisEngine, AnalysisObservations, DeclaredAction, DeclaredActionOperation, Observation,
 };
 use struo_frontend::GraphTarget;
 
@@ -232,6 +233,10 @@ pub(super) struct Evidence {
     #[serde(default)]
     outputs: BTreeSet<String>,
     extractions: Vec<DeclaredActionOperation>,
+    /// Incremental dedupe index so repeated observations across dozens of
+    /// expansions never accumulate tens of thousands of duplicate entries in RAM.
+    #[serde(skip)]
+    seen_observations: FxHashSet<Observation>,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -327,10 +332,12 @@ impl ReplayState {
     /// evidence from the already-settled portion.
     pub(super) fn seed_evidence(&self, prior: Evidence) {
         let mut slot = self.evidence.lock().expect("definition evidence lock");
-        *slot = Some(match slot.take() {
+        let mut seeded = match slot.take() {
             Some(current) => current.joined(&prior).unwrap_or(prior),
             None => prior,
-        });
+        };
+        seeded.rebuild_seen();
+        *slot = Some(seeded);
     }
 
     pub(super) fn record_resolution(&self, observations: &AnalysisObservations) {
@@ -340,7 +347,7 @@ impl ReplayState {
             .expect("definition evidence lock")
             .as_mut()
         {
-            evidence.resolution = Some(observations.clone());
+            evidence.set_resolution(observations.clone());
         }
     }
 
@@ -358,22 +365,31 @@ impl ReplayState {
                 )
         }) {
             *self.evidence.lock().expect("definition evidence lock") = None;
+            return;
         }
-        self.extractions
+        if self
+            .evidence
             .lock()
-            .expect("definition extractions lock")
-            .insert(
-                id.to_owned(),
-                actions
-                    .iter()
-                    .filter_map(|action| match &action.operation {
-                        Some(operation @ DeclaredActionOperation::ExtractArchive { .. }) => {
-                            Some(operation.clone())
-                        }
-                        _ => None,
-                    })
-                    .collect(),
-            );
+            .expect("definition evidence lock")
+            .is_none()
+        {
+            return;
+        }
+        let extracted: Vec<_> = actions
+            .iter()
+            .filter_map(|action| match &action.operation {
+                Some(operation @ DeclaredActionOperation::ExtractArchive { .. }) => {
+                    Some(operation.clone())
+                }
+                _ => None,
+            })
+            .collect();
+        if !extracted.is_empty() {
+            self.extractions
+                .lock()
+                .expect("definition extractions lock")
+                .insert(id.to_owned(), extracted);
+        }
         self.observations
             .lock()
             .expect("definition observations lock")
@@ -383,7 +399,7 @@ impl ReplayState {
     pub(super) fn expanded(
         &self,
         producers: &[String],
-        observations: AnalysisObservations,
+        observations: &AnalysisObservations,
         targets: &HashMap<String, Arc<GraphTarget>>,
         outcomes: &HashMap<String, BuildOutcome>,
     ) {
@@ -393,16 +409,17 @@ impl ReplayState {
         let Some(record) = evidence.as_mut() else {
             return;
         };
-        let observed = self
+        let mut observed = self
             .observations
             .lock()
             .expect("definition observations lock");
-        let extractions = self
+        let mut extractions = self
             .extractions
             .lock()
             .expect("definition extractions lock");
         let mut pending = producers.to_vec();
-        record.observations.push(observations);
+        let mut seen_def_groups = rustc_hash::FxHashSet::default();
+        record.push_observations(observations);
         while let Some(id) = pending.pop() {
             if !record.producers.insert(id.clone()) {
                 continue;
@@ -410,8 +427,9 @@ impl ReplayState {
             let Some((producer, outcome, observations)) = targets
                 .get(&id)
                 .zip(outcomes.get(&id))
-                .zip(observed.get(&id))
-                .map(|((a, b), c)| (a, b, c))
+                .and_then(|(producer, outcome)| {
+                    observed.remove(&id).map(|obs| (producer, outcome, obs))
+                })
             else {
                 *evidence = None;
                 return;
@@ -428,7 +446,7 @@ impl ReplayState {
                         *evidence = None;
                         return;
                     };
-                    Some(reads.clone())
+                    Some(reads)
                 } else {
                     None
                 };
@@ -446,13 +464,32 @@ impl ReplayState {
                     return;
                 }
             }
-            record.observations.push(observations.clone());
-            record.observations.extend(tracked);
+            record.push_observations(&observations);
+            if let Some(tracked) = tracked {
+                record.push_observations(tracked);
+            }
             record.outputs.extend(outcome.outputs.iter().cloned());
-            record
-                .extractions
-                .extend(extractions.get(&id).into_iter().flatten().cloned());
-            pending.extend(producer.dependency_ids().cloned());
+            if let Some(ops) = extractions.remove(&id) {
+                record.push_extractions(ops.iter());
+            }
+            for dep in producer
+                .deps
+                .iter()
+                .chain(producer.dependency_edges.values().flatten())
+            {
+                if !record.producers.contains(dep) {
+                    pending.push(dep.clone());
+                }
+            }
+            if !producer.definition_deps.is_empty()
+                && seen_def_groups.insert(Arc::as_ptr(&producer.definition_deps) as usize)
+            {
+                for dep in producer.definition_ids() {
+                    if !record.producers.contains(dep) {
+                        pending.push(dep.clone());
+                    }
+                }
+            }
         }
     }
 
@@ -629,32 +666,52 @@ pub(super) async fn publish_remote(cache: CacheProvider, key: Digest, folded: Ve
 }
 
 impl Evidence {
+    fn set_resolution(&mut self, resolution: AnalysisObservations) {
+        self.seen_observations
+            .extend(resolution.entries().iter().cloned());
+        self.resolution = Some(resolution);
+    }
+
+    fn rebuild_seen(&mut self) {
+        self.seen_observations.clear();
+        for ledger in self.resolution.iter().chain(&self.observations) {
+            self.seen_observations
+                .extend(ledger.entries().iter().cloned());
+        }
+    }
+
+    fn push_observations(&mut self, observations: &AnalysisObservations) {
+        if let Some(unique) = observations.filter_unique(&mut self.seen_observations) {
+            self.observations.push(unique);
+        }
+    }
+
+    fn push_extractions<'a>(
+        &mut self,
+        operations: impl IntoIterator<Item = &'a DeclaredActionOperation>,
+    ) {
+        for operation in operations {
+            if !self.extractions.contains(operation) {
+                self.extractions.push(operation.clone());
+            }
+        }
+    }
+
     fn deduplicated(&self) -> Self {
-        let mut seen = HashSet::new();
-        if let Some(resolution) = &self.resolution {
-            for entry in resolution.entries() {
-                seen.insert(entry.clone());
-            }
-        }
-        let observations = self
-            .observations
-            .iter()
-            .filter_map(|ledger| ledger.filter_unique(&mut seen))
-            .collect();
-        let mut extractions = Vec::new();
-        for operation in &self.extractions {
-            if !extractions.contains(operation) {
-                extractions.push(operation.clone());
-            }
-        }
-        Self {
-            resolution: self.resolution.clone(),
+        let mut compacted = Self {
             sources: self.sources.clone(),
-            observations,
             producers: self.producers.clone(),
             outputs: self.outputs.clone(),
-            extractions,
+            ..Self::default()
+        };
+        if let Some(resolution) = &self.resolution {
+            compacted.set_resolution(resolution.clone());
         }
+        for ledger in &self.observations {
+            compacted.push_observations(ledger);
+        }
+        compacted.push_extractions(&self.extractions);
+        compacted
     }
 
     /// This build's evidence with an earlier build's added, or `None` when
@@ -673,39 +730,31 @@ impl Evidence {
         producers.extend(self.producers.iter().cloned());
         let mut outputs = earlier.outputs.clone();
         outputs.extend(self.outputs.iter().cloned());
+        let mut merged = Self {
+            sources,
+            producers,
+            outputs,
+            ..Self::default()
+        };
         // Repeated builds bring the same answers again; each is kept once so
         // the record does not grow with every build.
-        let resolution = self
+        if let Some(resolution) = self
             .resolution
             .clone()
-            .or_else(|| earlier.resolution.clone());
-        let mut seen = HashSet::new();
-        if let Some(res) = &resolution {
-            for entry in res.entries() {
-                seen.insert(entry.clone());
-            }
+            .or_else(|| earlier.resolution.clone())
+        {
+            merged.set_resolution(resolution);
         }
-        let observations = earlier
+        for ledger in earlier
             .observations
             .iter()
             .chain(earlier.resolution.as_ref())
             .chain(&self.observations)
-            .filter_map(|entry| entry.filter_unique(&mut seen))
-            .collect();
-        let mut extractions = Vec::new();
-        for operation in earlier.extractions.iter().chain(&self.extractions) {
-            if !extractions.contains(operation) {
-                extractions.push(operation.clone());
-            }
+        {
+            merged.push_observations(ledger);
         }
-        Some(Self {
-            resolution,
-            sources,
-            observations,
-            producers,
-            outputs,
-            extractions,
-        })
+        merged.push_extractions(earlier.extractions.iter().chain(&self.extractions));
+        Some(merged)
     }
 }
 
