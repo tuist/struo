@@ -7100,3 +7100,94 @@ result = _json_encode([app["deps"], app["attrs"].get("_xcode_unlinked_frameworks
     assert!(linked.contains(&"BridgeKit"), "{argv:?}");
     assert!(!linked.contains(&"LeafKit"), "{argv:?}");
 }
+
+#[test]
+fn xcode_application_compiles_its_alternate_app_icons() {
+    let project = include_str!(
+        "../../../../fixtures/xcode_alternate_app_icons/App.xcodeproj/project.pbxproj"
+    );
+    let include_all = project.replace(
+        "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = (AmberIcon);",
+        "ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS = \"$(ALL_ICONS)\"; ALL_ICONS = YES;",
+    );
+    let selected = project.replace(
+        "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = (AmberIcon);",
+        "ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = (\"$(EXTRA_ICONS)\", AmberIcon); EXTRA_ICONS = \"TealIcon MissingIcon\";",
+    );
+    assert_ne!(include_all, project);
+    assert_ne!(selected, project);
+    for (pbxproj, expected) in [
+        (
+            project,
+            serde_json::json!(["--alternate-app-icon", "AmberIcon"]),
+        ),
+        (
+            selected.as_str(),
+            serde_json::json!([
+                "--alternate-app-icon",
+                "TealIcon",
+                "--alternate-app-icon",
+                "AmberIcon"
+            ]),
+        ),
+        (
+            include_all.as_str(),
+            serde_json::json!(["--include-all-app-icons"]),
+        ),
+    ] {
+        let workspace = TempDir::new().unwrap();
+        std::fs::write(workspace.path().join("main.swift"), "").unwrap();
+        for icon in ["AppIcon", "AmberIcon", "TealIcon"] {
+            let set = workspace
+                .path()
+                .join(format!("Assets.xcassets/{icon}.appiconset"));
+            std::fs::create_dir_all(&set).unwrap();
+            std::fs::write(set.join("Contents.json"), "{}").unwrap();
+        }
+        let source = format!(
+            r#"{}
+def workspace_root():
+    return {workspace_root:?}
+def host_which(name):
+    return "/tools/" + name
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    if "--find" in argv:
+        return "/tools/" + argv[-1]
+    if "--show-sdk-path" in argv:
+        return "/sdk"
+    if argv == ["xcrun", "xcodebuild", "-version"]:
+        return "Xcode 16.2\nBuild version 16C5032a"
+    if "--version" in argv:
+        return "Swift version test"
+    if "-print-resource-dir" in argv:
+        return "/tools/resource"
+    fail("unexpected host_command: " + str(argv))
+ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "App.xcodeproj"}}}}
+app = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "App"][0]
+app["attrs"]["xcode_developer_dir"] = "/opt/Xcode/Developer"
+_apple_application_impl({{"label": {{"package": "", "name": "App", "id": "App"}}, "attr": app["attrs"], "srcs": app["srcs"], "deps": [], "build_dir": ".struo/out/App", "capability": "build"}})
+result = repr(True)
+"#,
+            xcode_prelude_source(),
+            workspace_root = workspace.path().to_str().unwrap(),
+        );
+        let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
+            eval_prelude_source_to_repr(source)
+        });
+        result.unwrap();
+        let argv = &action_by_identifier(&store, "apple_application_assets_App").argv;
+        let alternates: Vec<&str> = argv
+            .iter()
+            .enumerate()
+            .filter(|(index, arg)| {
+                *arg == "--include-all-app-icons"
+                    || *arg == "--alternate-app-icon"
+                    || (*index > 0 && argv[index - 1] == "--alternate-app-icon")
+            })
+            .map(|(_, arg)| arg.as_str())
+            .collect();
+        assert_eq!(serde_json::json!(alternates), expected, "{argv:?}");
+    }
+}

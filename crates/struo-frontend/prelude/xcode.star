@@ -6729,6 +6729,12 @@ def _xcode_application_attrs(ctx, target, settings, subs, platform, files):
         # error and fails the build.
         if app_icon and _xcode_app_icon_exists(files["asset_catalogs"], app_icon):
             attrs["app_icon"] = app_icon
+        alternate_icons = [name for value in _xcode_setting_to_list(settings.get("ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES")) for name in _xcode_resolve_vars(value, subs).split(" ")]
+        alternate_icons = [name for name in alternate_icons if name and _xcode_app_icon_exists(files["asset_catalogs"], name)]
+        if alternate_icons:
+            attrs["alternate_app_icons"] = alternate_icons
+        if _xcode_resolve_vars(_xcode_scalar(settings.get("ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS")), subs).upper() in ["YES", "1", "TRUE"]:
+            attrs["include_all_app_icons"] = True
         accent_color = _xcode_scalar(settings.get("ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME"))
         if accent_color and _xcode_asset_set_exists(files["asset_catalogs"], accent_color, [".colorset"]):
             attrs["accent_color"] = accent_color

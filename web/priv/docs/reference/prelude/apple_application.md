@@ -14,7 +14,10 @@ contain `sdk` configure the
 used for the build.
 
 Asset catalogs compile for the platform and the device families in `families`,
-with the `app_icon` and `accent_color` sets when they are named.
+with the `app_icon` and `accent_color` sets when they are named. The sets in
+`alternate_app_icons`, or every app-icon set when `include_all_app_icons` is
+set, compile as alternate icons, and the `Info.plist` lists them under
+`CFBundleAlternateIcons` so the app can switch to them at runtime.
 
 Framework dependencies are transitive at runtime. Declare the framework the
 application imports directly. Struo links the direct dynamic boundary, embeds
@@ -152,6 +155,8 @@ import inference and should not be authored manually.
 | `watch_applications` | list&lt;string&gt; | no | `[]` | Direct watchOS app dependencies to embed in the iOS application's `Watch` directory |
 | `app_icon` | string | no |  | Asset catalog app-icon set name compiled into the application icon |
 | `accent_color` | string | no |  | Asset catalog color set name used as the application's global accent color |
+| `alternate_app_icons` | list&lt;string&gt; | no | `[]` | Asset catalog app-icon set names compiled as alternate application icons |
+| `include_all_app_icons` | bool | no | `false` | Compile every app-icon set in the asset catalogs, using the sets other than `app_icon` as alternate icons |
 | `asset_symbols` | bool | no | `true` | Generate Swift asset symbols for the application's asset catalogs |
 | `asset_symbol_extensions` | bool | no |  | Generate framework extensions for Swift asset symbols. Omission preserves the asset compiler's default; native Xcode projects resolve their own setting, disabled by default |
 | `enable_testing` | bool | no | `false` | Compile Swift with testability enabled so hosted test bundles can use `@testable import` |

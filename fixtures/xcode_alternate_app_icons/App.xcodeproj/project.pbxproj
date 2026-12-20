@@ -1,0 +1,34 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ objectVersion = 56;
+ objects = {
+  ROOT = {isa = PBXProject; mainGroup = GROUP; productRefGroup = PRODUCTS; buildConfigurationList = PROJECT_CONFIGS; targets = (APP); };
+  GROUP = {isa = PBXGroup; sourceTree = "<group>"; children = (MAIN, CATALOG, PRODUCTS); };
+  PRODUCTS = {isa = PBXGroup; name = Products; sourceTree = "<group>"; children = (PRODUCT); };
+  MAIN = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = main.swift; sourceTree = "<group>"; };
+  CATALOG = {isa = PBXFileReference; lastKnownFileType = folder.assetcatalog; path = Assets.xcassets; sourceTree = "<group>"; };
+  PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.application; path = App.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  SOURCE = {isa = PBXBuildFile; fileRef = MAIN; };
+  RESOURCE = {isa = PBXBuildFile; fileRef = CATALOG; };
+  SOURCES = {isa = PBXSourcesBuildPhase; files = (SOURCE); };
+  RESOURCES = {isa = PBXResourcesBuildPhase; files = (RESOURCE); };
+  PROJECT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (PROJECT_DEBUG); defaultConfigurationName = Debug; };
+  PROJECT_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {}; };
+  APP_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (APP_DEBUG); defaultConfigurationName = Debug; };
+  APP_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {
+    ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+    ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES = (AmberIcon);
+    CODE_SIGNING_ALLOWED = NO;
+    GENERATE_INFOPLIST_FILE = YES;
+    IPHONEOS_DEPLOYMENT_TARGET = 18.0;
+    PRODUCT_BUNDLE_IDENTIFIER = com.example.demo;
+    PRODUCT_NAME = App;
+    SDKROOT = iphoneos;
+    SWIFT_VERSION = 5.0;
+    TARGETED_DEVICE_FAMILY = "1,2";
+  }; };
+  APP = {isa = PBXNativeTarget; name = App; productName = App; productReference = PRODUCT; productType = "com.apple.product-type.application"; buildConfigurationList = APP_CONFIGS; buildPhases = (SOURCES, RESOURCES); dependencies = (); };
+ };
+ rootObject = ROOT;
+}

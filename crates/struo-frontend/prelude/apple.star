@@ -6921,6 +6921,10 @@ def _apple_application_impl(ctx):
             # ahead of time; the system reads the icon from `Assets.car`
             # through `CFBundleIconName`, so keep the bundle to declared files.
             car_argv.extend(["--app-icon", app_icon, "--standalone-icon-behavior", "none"])
+        for alternate in attrs.get("alternate_app_icons") or []:
+            car_argv.extend(["--alternate-app-icon", alternate])
+        if attrs.get("include_all_app_icons"):
+            car_argv.append("--include-all-app-icons")
         if accent_color:
             car_argv.extend(["--accent-color", accent_color])
         run_action(
@@ -10398,6 +10402,8 @@ apple_application = target_kind(
         attr("asset_catalogs", "list<string>", default = "[]", docs = "Asset catalogs (`.xcassets`) compiled into the bundle's `Assets.car` and used to generate type-safe `ImageResource`/`ColorResource` accessors"),
         attr("app_icon", "string", docs = "Asset catalog app-icon set name (`ASSETCATALOG_COMPILER_APPICON_NAME`) compiled into the app icon"),
         attr("accent_color", "string", docs = "Asset catalog color set name (`ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME`) used as the app's global accent color"),
+        attr("alternate_app_icons", "list<string>", default = "[]", docs = "Asset catalog app-icon set names (`ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`) compiled as alternate app icons"),
+        attr("include_all_app_icons", "bool", default = "false", docs = "Compile every app-icon set in the asset catalogs, with those other than `app_icon` as alternate icons (`ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS`)"),
         attr("asset_symbols", "bool", default = "true", docs = "Generate Swift asset symbols from `asset_catalogs` (`ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS`)"),
         attr("asset_symbol_extensions", "bool", docs = "Generate framework extensions for Swift asset symbols; when omitted, preserve the asset compiler's default"),
         attr("enable_testing", "bool", default = "false", docs = "Compile Swift with testability enabled so hosted test bundles can `@testable import` the application module"),
