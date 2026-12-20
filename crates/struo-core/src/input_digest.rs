@@ -58,16 +58,29 @@ pub fn digest_source_path<P: AsRef<Path>>(
     workspace_root: P,
     ws_rel: &str,
 ) -> std::io::Result<Digest> {
-    let abs = workspace_root.as_ref().join(ws_rel);
-    let metadata = std::fs::symlink_metadata(&abs)?;
+    let workspace_root = workspace_root.as_ref();
+    digest_source_abs(workspace_root, &workspace_root.join(ws_rel))
+}
+
+fn digest_source_abs(workspace_root: &Path, abs: &Path) -> std::io::Result<Digest> {
+    let metadata = std::fs::symlink_metadata(abs)?;
     if metadata.file_type().is_symlink() {
-        let target = std::fs::read_link(&abs)?;
+        let target = std::fs::read_link(abs)?;
         let mut bytes = b"struo.symlink.input.v1\0".to_vec();
         bytes.extend_from_slice(target.to_string_lossy().as_bytes());
+        // An action that follows the link reads what it resolves to, and the
+        // same link text resolves to different bytes in another checkout.
+        // Inside the workspace those bytes are the graph's own sources and
+        // outputs, which it tracks by their paths, possibly before they are
+        // restored, so only a link that leaves the workspace is followed.
+        if let Some(resolved) = external_link_digest(workspace_root, abs)? {
+            bytes.extend_from_slice(b"\0resolved\0");
+            bytes.extend_from_slice(resolved.as_bytes());
+        }
         Ok(Digest::of_bytes(&bytes))
     } else if metadata.is_dir() {
-        let blob = digest_directory_blob(&abs, OutputSymlinkMode::Preserve)?;
-        let special = special_permission_entries(&abs)?;
+        let blob = digest_directory_blob(abs, OutputSymlinkMode::Preserve)?;
+        let special = special_permission_entries(abs)?;
         if special.is_empty() {
             return Ok(blob);
         }
@@ -84,7 +97,59 @@ pub fn digest_source_path<P: AsRef<Path>>(
         // copied into its workspace, so they belong in the digest. Without
         // them, making a script executable would keep serving a result built
         // from the non-executable file.
-        crate::file_blob::digest_source_file(&abs, &metadata)
+        crate::file_blob::digest_source_file(abs, &metadata)
+    }
+}
+
+/// Whether the symbolic link at `abs` resolves to a path inside
+/// `workspace_root`. A link that dangles or loops resolves nowhere.
+#[must_use]
+pub fn symlink_resolves_inside(workspace_root: &Path, abs: &Path) -> bool {
+    match (
+        std::fs::canonicalize(workspace_root),
+        std::fs::canonicalize(abs),
+    ) {
+        (Ok(root), Ok(resolved)) => resolved.starts_with(root),
+        _ => false,
+    }
+}
+
+/// The digest of the file or directory a symbolic link resolves to outside
+/// the workspace, or `None` when it resolves inside it, dangles, loops,
+/// cannot be read, or resolves to something that is not a regular file or
+/// directory, such as a FIFO or device that reading would never finish.
+/// Those keep the digest of the link text alone.
+fn external_link_digest(workspace_root: &Path, link: &Path) -> std::io::Result<Option<Digest>> {
+    let unresolvable = |error: &std::io::Error| {
+        matches!(
+            error.kind(),
+            std::io::ErrorKind::NotFound | std::io::ErrorKind::PermissionDenied
+        ) || {
+            #[cfg(unix)]
+            let looped = error.raw_os_error() == Some(libc::ELOOP);
+            // ERROR_CANT_RESOLVE_FILENAME
+            #[cfg(windows)]
+            let looped = error.raw_os_error() == Some(1921);
+            #[cfg(not(any(unix, windows)))]
+            let looped = false;
+            looped
+        }
+    };
+    if symlink_resolves_inside(workspace_root, link) {
+        return Ok(None);
+    }
+    let resolved = match std::fs::canonicalize(link)
+        .and_then(|resolved| std::fs::metadata(&resolved).map(|metadata| (resolved, metadata)))
+    {
+        Ok((resolved, metadata)) if metadata.is_file() || metadata.is_dir() => resolved,
+        Ok(_) => return Ok(None),
+        Err(error) if unresolvable(&error) => return Ok(None),
+        Err(error) => return Err(error),
+    };
+    match digest_source_abs(workspace_root, &resolved) {
+        Ok(digest) => Ok(Some(digest)),
+        Err(error) if unresolvable(&error) => Ok(None),
+        Err(error) => Err(error),
     }
 }
 
@@ -217,8 +282,9 @@ impl InputDigestBuilder {
     /// Hash a workspace-relative source file, symbolic link, or
     /// directory and append the result keyed by the workspace-relative
     /// path. Files stream through [`Digest::of_reader`], symbolic links
-    /// hash their target without following it, and directories use the
-    /// same stable encoding as cached directory outputs.
+    /// hash their link text and, when they leave the workspace, what they
+    /// resolve to, and directories use the same stable encoding as cached
+    /// directory outputs.
     pub fn push_source<P: AsRef<Path>>(
         &mut self,
         workspace_root: P,
@@ -437,35 +503,107 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn push_source_hashes_direct_symbolic_link_targets_without_following_them() {
+    fn push_source_hashes_direct_symbolic_links_and_what_they_resolve_to() {
         use std::os::unix::fs::symlink;
 
         let workspace = TempDir::new().unwrap();
         let external = TempDir::new().unwrap();
         std::fs::write(external.path().join("one.txt"), b"one").unwrap();
-        std::fs::write(external.path().join("two.txt"), b"two").unwrap();
+        std::fs::write(external.path().join("two.txt"), b"one").unwrap();
         let link = workspace.path().join("current.txt");
         symlink(external.path().join("one.txt"), &link).unwrap();
 
-        let digest = || {
-            let mut builder = InputDigestBuilder::new(b"test.symlink.v1");
-            builder
-                .push_source(workspace.path(), "current.txt")
-                .unwrap();
-            builder.finish()
-        };
+        let digest = || digest_source_path(workspace.path(), "current.txt").unwrap();
         let first = digest();
 
         std::fs::write(external.path().join("one.txt"), b"changed").unwrap();
-        assert_eq!(first, digest());
+        let edited = digest();
+        assert_ne!(first, edited, "editing the linked file changes the digest");
 
         std::fs::remove_file(&link).unwrap();
         symlink(external.path().join("two.txt"), &link).unwrap();
-        assert_ne!(first, digest());
+        assert_ne!(first, digest(), "retargeting changes the link text");
 
         std::fs::remove_file(&link).unwrap();
         symlink(external.path().join("missing.txt"), &link).unwrap();
-        assert_ne!(digest(), first);
+        let mut dangling = b"struo.symlink.input.v1\0".to_vec();
+        dangling.extend_from_slice(
+            external
+                .path()
+                .join("missing.txt")
+                .to_str()
+                .unwrap()
+                .as_bytes(),
+        );
+        assert_eq!(
+            digest(),
+            Digest::of_bytes(&dangling),
+            "a dangling link hashes its text"
+        );
+
+        std::fs::remove_file(&link).unwrap();
+        symlink("current.txt", &link).unwrap();
+        digest_source_path(workspace.path(), "current.txt").unwrap();
+
+        let fifo = external.path().join("fifo");
+        assert!(std::process::Command::new("mkfifo")
+            .arg(&fifo)
+            .status()
+            .unwrap()
+            .success());
+        std::fs::remove_file(&link).unwrap();
+        symlink(&fifo, &link).unwrap();
+        let mut unread = b"struo.symlink.input.v1\0".to_vec();
+        unread.extend_from_slice(fifo.to_str().unwrap().as_bytes());
+        assert_eq!(
+            digest(),
+            Digest::of_bytes(&unread),
+            "a link to a FIFO is not read"
+        );
+
+        std::fs::create_dir(workspace.path().join("package")).unwrap();
+        std::fs::write(workspace.path().join("package/dist.js"), b"one").unwrap();
+        std::fs::remove_file(&link).unwrap();
+        symlink("package", &link).unwrap();
+        let inside = digest();
+        std::fs::write(workspace.path().join("package/dist.js"), b"two").unwrap();
+        assert_eq!(
+            inside,
+            digest(),
+            "a link inside the workspace leaves its target to the graph"
+        );
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn equal_relative_links_to_different_bytes_differ_across_checkouts() {
+        use std::os::unix::fs::symlink;
+
+        let digests = ["red", "green"].map(|content| {
+            let root = TempDir::new().unwrap();
+            std::fs::create_dir_all(root.path().join("checkout/Resources")).unwrap();
+            std::fs::create_dir_all(root.path().join("external/data")).unwrap();
+            std::fs::write(root.path().join("external/Demo.txt"), content).unwrap();
+            std::fs::write(root.path().join("external/data/Demo.txt"), content).unwrap();
+            symlink(
+                "../../external/Demo.txt",
+                root.path().join("checkout/Resources/Demo.txt"),
+            )
+            .unwrap();
+            symlink(
+                "../../external/data",
+                root.path().join("checkout/Resources/data"),
+            )
+            .unwrap();
+            let checkout = root.path().join("checkout");
+            (
+                digest_source_path(&checkout, "Resources/Demo.txt").unwrap(),
+                digest_source_path(&checkout, "Resources/data").unwrap(),
+            )
+        });
+
+        assert_ne!(digests[0].0, digests[1].0, "linked file");
+        assert_ne!(digests[0].1, digests[1].1, "linked directory");
     }
 
     #[test]

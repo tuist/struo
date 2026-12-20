@@ -166,6 +166,65 @@ fn a_target_nothing_touched_is_reused() {
     }
 }
 
+/// The watcher does not follow links, so it cannot say that the file a linked
+/// input resolves to, possibly outside the workspace, is unchanged.
+#[cfg(unix)]
+#[test]
+fn a_target_reading_a_linked_file_is_checked_again_instead_of_on_the_watchers_word() {
+    let workspace = TempDir::new().unwrap();
+    let elsewhere = TempDir::new().unwrap();
+    std::fs::write(elsewhere.path().join("Demo.txt"), "red").unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "one").unwrap();
+    std::os::unix::fs::symlink(
+        elsewhere.path().join("Demo.txt"),
+        workspace.path().join("Demo.txt"),
+    )
+    .unwrap();
+    let cache = super::super::SourceDigestCache::open(workspace.path());
+    let lost = super::super::SourceDigestCache::open(workspace.path());
+    let linked = target("", "linked");
+    let plain = target("", "plain");
+    let reopened = round_trip(&workspace, |outcomes| {
+        for (target, input) in [(&linked, "Demo.txt"), (&plain, "lib.rs")] {
+            let mut built = outcome(&[]);
+            built.source_digests = Some(BTreeMap::from([(
+                input.to_string(),
+                cache.digest(workspace.path(), input).unwrap(),
+            )]));
+            outcomes.record(
+                target,
+                "key".to_string(),
+                &AnalysisObservations::default(),
+                &inputs(&[input]),
+                &built,
+            );
+        }
+    });
+    let nothing = changed(&[], &[]);
+    assert!(reopened
+        .reusable(&linked, "key", &nothing, Some(&cache))
+        .is_some());
+
+    std::fs::write(elsewhere.path().join("Demo.txt"), "blue").unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "two").unwrap();
+
+    assert!(reopened
+        .reusable(&linked, "key", &nothing, Some(&cache))
+        .is_none());
+    assert!(
+        reopened
+            .reusable(&plain, "key", &nothing, Some(&lost))
+            .is_none(),
+        "a source the cache has no entry for is checked too"
+    );
+    assert!(
+        reopened
+            .reusable(&plain, "key", &nothing, Some(&cache))
+            .is_some(),
+        "the watcher still vouches for a plain file it knows"
+    );
+}
+
 /// Reusing an outcome must count every action behind it as used, including
 /// Struo's own file plumbing that the reported per-action outcomes omit, or
 /// cache collection evicts the outputs a later reuse needs.

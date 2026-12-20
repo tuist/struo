@@ -465,6 +465,30 @@ impl TargetOutcomes {
             tracing::trace!(target = %target.label.id, "a file this target reads moved");
             return None;
         }
+        // The watcher does not follow links, so a linked source, or one the
+        // cache has lost, is hashed again and compared with what was recorded.
+        if let Some(cache) = source_digest_cache {
+            let moved = record
+                .sources
+                .iter()
+                .filter(|path| !path.starts_with(".struo/out/"))
+                .filter(|path| cache.watcher_cannot_vouch(path))
+                .any(|path| {
+                    let recorded = record
+                        .source_digests
+                        .as_ref()
+                        .and_then(|digests| digests.get(path));
+                    recorded.is_none_or(|recorded| {
+                        cache
+                            .digest(&self.workspace, path)
+                            .map_or(true, |digest| digest != *recorded)
+                    })
+                });
+            if moved {
+                tracing::trace!(target = %target.label.id, "a linked file this target reads moved");
+                return None;
+            }
+        }
         if touches_any_of(outputs, &record.outputs) {
             let still_matches = source_digest_cache.is_some_and(|cache| {
                 record.outputs.iter().all(|known| {

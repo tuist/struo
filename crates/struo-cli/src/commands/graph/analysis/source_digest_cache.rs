@@ -13,7 +13,7 @@ mod persistence;
 pub(crate) use persistence::stored_position;
 use persistence::CacheFileRef;
 
-const SCHEMA: &str = "struo.source-digests.v5";
+const SCHEMA: &str = "struo.source-digests.v6";
 
 /// What a filesystem watcher can say about the window since this cache was
 /// written.
@@ -180,8 +180,9 @@ struct Entry {
     /// of `lstat` calls rather than a read of every byte.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     tree: Option<String>,
-    /// The path reaches its content through a symbolic link to a directory.
-    /// The watcher does not follow links, so it cannot vouch for this path.
+    /// The path is a symbolic link out of the workspace or reaches its content
+    /// through a linked directory. The watcher does not follow links, so it
+    /// cannot vouch for this path.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     linked: bool,
 }
@@ -280,6 +281,34 @@ impl SourceDigestCache {
             .expect("known change lock poisoned")
     }
 
+    /// Whether the watcher cannot speak for this path: it was last seen to be
+    /// a link or behind one, or this cache has no record of it at all.
+    pub(super) fn watcher_cannot_vouch(&self, relative: &str) -> bool {
+        self.inner
+            .entries
+            .read()
+            .expect("source digest cache lock poisoned")
+            .get(relative)
+            .is_none_or(|entry| entry.linked)
+    }
+
+    /// Paths this invocation hashed that are links or behind one.
+    pub(super) fn observed_linked_paths(&self) -> Vec<String> {
+        let entries = self
+            .inner
+            .entries
+            .read()
+            .expect("source digest cache lock poisoned");
+        self.inner
+            .observed_digests
+            .read()
+            .expect("source digest observation lock poisoned")
+            .keys()
+            .filter(|path| entries.get(*path).is_some_and(|entry| entry.linked))
+            .cloned()
+            .collect()
+    }
+
     pub(super) fn digest(&self, workspace: &Path, relative: &str) -> std::io::Result<Digest> {
         // Nothing wrote here since the entry was recorded, so the entry is the
         // answer and the filesystem has nothing to add. This is where a watcher
@@ -306,8 +335,17 @@ impl SourceDigestCache {
         // reads every byte under it, and a graph derived from a package manifest
         // declares whole unpacked dependency trees as inputs. Describe the tree
         // by metadata instead, and read it only when that description moves.
-        let tree = if metadata.is_dir() && Fingerprint::can_reuse() {
-            Some(struo_core::tree_stat_fingerprint(&absolute)?)
+        // A link that leaves the workspace contributes what it resolves to,
+        // which its own metadata does not describe and the watcher does not
+        // see, so it is described by its resolution too.
+        let external_link = metadata.file_type().is_symlink()
+            && !struo_core::symlink_resolves_inside(workspace, &absolute);
+        let tree = if (metadata.is_dir() || external_link) && Fingerprint::can_reuse() {
+            match struo_core::tree_stat_fingerprint(&absolute) {
+                Ok(tree) => Some(tree),
+                Err(_) if external_link => None,
+                Err(error) => return Err(error),
+            }
         } else {
             None
         };
@@ -326,7 +364,7 @@ impl SourceDigestCache {
             return Ok(digest);
         }
         let digest = struo_core::digest_source_path(workspace, relative)?;
-        let linked = reached_through_link(workspace, relative);
+        let linked = external_link || reached_through_link(workspace, relative);
         let unsettled = fingerprint.unsettled.is_some();
         let previous = self
             .inner

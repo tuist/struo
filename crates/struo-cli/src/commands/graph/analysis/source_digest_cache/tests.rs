@@ -292,6 +292,38 @@ fn watcher_cannot_vouch_for_sources_behind_linked_directories() {
     assert_eq!(cache.digest(workspace.path(), "local.js").unwrap(), local);
 }
 
+#[cfg(unix)]
+#[test]
+fn a_linked_source_changes_when_the_file_it_points_to_changes() {
+    for watched in [false, true] {
+        let workspace = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        std::fs::write(elsewhere.path().join("Demo.txt"), "red").unwrap();
+        std::os::unix::fs::symlink(
+            elsewhere.path().join("Demo.txt"),
+            workspace.path().join("Demo.txt"),
+        )
+        .unwrap();
+        let cache = SourceDigestCache::open(workspace.path());
+        let first = cache.digest(workspace.path(), "Demo.txt").unwrap();
+        if watched {
+            cache.with_known_changes(KnownChanges::Since {
+                position: None,
+                sources: Some(BTreeSet::new()),
+                outputs: Some(BTreeSet::new()),
+            });
+        }
+
+        std::fs::write(elsewhere.path().join("Demo.txt"), "blue").unwrap();
+
+        assert_ne!(
+            cache.digest(workspace.path(), "Demo.txt").unwrap(),
+            first,
+            "watched={watched}"
+        );
+    }
+}
+
 #[test]
 fn malformed_cache_files_are_ignored() {
     let workspace = tempfile::tempdir().unwrap();

@@ -120,8 +120,8 @@ pub use fingerprint_store::{
     decode_fingerprint, encode_fingerprint, fingerprint_components_digest, FingerprintStore,
 };
 pub use input_digest::{
-    digest_source_path, InputDigestBuilder, InputFingerprintComponent, InputFingerprintManifest,
-    INPUT_FINGERPRINT_SCHEMA,
+    digest_source_path, symlink_resolves_inside, InputDigestBuilder, InputFingerprintComponent,
+    InputFingerprintManifest, INPUT_FINGERPRINT_SCHEMA,
 };
 pub use lint_results::{
     read_sarif_results, LintArtifacts, LintFinding, LintLocation, LintResults, LintSeverity,
