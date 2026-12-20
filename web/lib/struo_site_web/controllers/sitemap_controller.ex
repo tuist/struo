@@ -1,12 +1,14 @@
 defmodule StruoSiteWeb.SitemapController do
   @moduledoc """
   Serves `/sitemap.xml`: the home page, the productivity guide, the privacy policy, every
-  documentation page, the blog and its posts, and the changelog and its entries.
+  documentation page, the blog and its posts, the comparison pages, and the changelog and
+  its entries.
   """
   use StruoSiteWeb, :controller
 
   alias StruoSite.Blog
   alias StruoSite.Changelog
+  alias StruoSite.Comparisons
   alias StruoSiteWeb.Docs
   alias StruoSiteWeb.Endpoint
 
@@ -22,6 +24,8 @@ defmodule StruoSiteWeb.SitemapController do
       Enum.map(Docs.paths(), &{&1, nil}) ++
       [{"/blog", Blog.last_updated()}] ++
       Enum.map(Blog.all_posts(), &{"/blog/" <> &1.slug, &1.date}) ++
+      [{"/compare", Comparisons.last_reviewed()}] ++
+      Enum.map(Comparisons.all(), &{"/compare/" <> &1.slug, &1.reviewed}) ++
       [{"/changelog", Changelog.last_updated()}] ++
       Enum.map(Changelog.entries(), &{"/changelog/" <> &1.slug, &1.date})
   end

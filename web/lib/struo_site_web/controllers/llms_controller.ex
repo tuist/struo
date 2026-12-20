@@ -6,6 +6,7 @@ defmodule StruoSiteWeb.LlmsController do
   """
   use StruoSiteWeb, :controller
 
+  alias StruoSite.Comparisons
   alias StruoSiteWeb.Docs
   alias StruoSiteWeb.Docs.OgImage
   alias StruoSiteWeb.Docs.Sidebar
@@ -39,8 +40,19 @@ defmodule StruoSiteWeb.LlmsController do
     project, or toolchain. Use the reference for exact commands, manifest
     fields, and target kinds.
 
-    #{sections}\
+    #{sections}
+    #{comparisons()}\
     """
+  end
+
+  defp comparisons do
+    links =
+      Enum.map_join(Comparisons.all(), "\n", fn comparison ->
+        "- [#{comparison.title}](#{Endpoint.url()}/compare-markdown/#{comparison.slug}): " <>
+          comparison.description
+      end)
+
+    "## Comparisons\n\n#{links}\n"
   end
 
   defp link(%{slug: "/docs/" <> path, label: label}) do

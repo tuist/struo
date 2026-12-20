@@ -25,6 +25,8 @@ defmodule StruoSiteWeb.SitemapControllerTest do
           "/docs/reference/manifest",
           "/blog",
           "/blog/keep-your-graph-own-your-build",
+          "/compare",
+          "/compare/mr-boxington",
           "/changelog",
           "/changelog/2026-09-21-rule-neutral-runtime"
         ] do

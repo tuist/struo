@@ -2479,6 +2479,23 @@ A tube that has cut out takes the lamps on the dial down with it.
   font-size: 15px;
 }
 
+[data-part="post-footer"] a {
+  color: var(--struo-primary);
+  text-underline-offset: 3px;
+}
+
+[data-part="blog-list"] + [data-part="blog-prose"] {
+  margin-top: 56px;
+}
+
+/* Tables with several columns of prose scroll sideways on narrow screens. */
+@media (max-width: 700px) {
+  [data-part="blog-prose"] table {
+    display: block;
+    overflow-x: auto;
+  }
+}
+
 @media (max-width: 700px) {
   [data-part="blog-entry-link"] {
     grid-template-columns: minmax(0, 1fr);

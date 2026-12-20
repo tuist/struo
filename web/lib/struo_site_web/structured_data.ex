@@ -18,7 +18,8 @@ defmodule StruoSiteWeb.StructuredData do
 
     graph =
       [organization(), website(site), software(site)] ++
-        article(assigns, site) ++ docs_page(assigns, site)
+        article(assigns, site) ++
+        docs_page(assigns, site) ++ breadcrumbs(assigns, site) ++ faq_page(assigns, site)
 
     Jason.encode!(%{"@context" => "https://schema.org", "@graph" => graph}, escape: :html_safe)
   end
@@ -78,10 +79,48 @@ defmodule StruoSiteWeb.StructuredData do
         "publisher" => %{"@id" => @organization_id},
         "isPartOf" => %{"@id" => site <> "/#website"}
       }
+      |> put_present("dateModified", assigns[:modified_time])
     ]
   end
 
   defp article(_assigns, _site), do: []
+
+  defp put_present(map, _key, nil), do: map
+  defp put_present(map, key, value), do: Map.put(map, key, value)
+
+  # Marketing pages that sit in a section, such as a comparison under /compare,
+  # list their trail as `{name, path}` pairs.
+  defp breadcrumbs(%{breadcrumbs: [_ | _] = trail, conn: conn} = assigns, site) do
+    url = assigns[:canonical_url] || site <> conn.request_path
+
+    crumbs =
+      trail
+      |> Enum.with_index(1)
+      |> Enum.map(fn {{name, path}, position} ->
+        %{"@type" => "ListItem", "position" => position, "name" => name, "item" => site <> path}
+      end)
+
+    [%{"@type" => "BreadcrumbList", "@id" => url <> "#breadcrumb", "itemListElement" => crumbs}]
+  end
+
+  defp breadcrumbs(_assigns, _site), do: []
+
+  defp faq_page(%{faq: [_ | _] = faq, conn: conn} = assigns, site) do
+    url = assigns[:canonical_url] || site <> conn.request_path
+
+    questions =
+      Enum.map(faq, fn %{question: question, answer: answer} ->
+        %{
+          "@type" => "Question",
+          "name" => question,
+          "acceptedAnswer" => %{"@type" => "Answer", "text" => answer}
+        }
+      end)
+
+    [%{"@type" => "FAQPage", "@id" => url <> "#faq", "url" => url, "mainEntity" => questions}]
+  end
+
+  defp faq_page(_assigns, _site), do: []
 
   # A documentation page is a technical article placed in the docs hierarchy, so
   # search engines and answer engines can show where it sits.

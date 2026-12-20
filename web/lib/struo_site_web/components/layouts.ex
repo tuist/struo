@@ -158,6 +158,7 @@ defmodule StruoSiteWeb.Layouts do
               <li><a href="/docs">Documentation</a></li>
               <li><a href={~p"/blog"}>Blog</a></li>
               <li><a href={~p"/changelog"}>Changelog</a></li>
+              <li><a href={~p"/compare"}>Compare</a></li>
               <li><a href={~p"/productivity"}>Productivity guide</a></li>
             </ul>
           </section>

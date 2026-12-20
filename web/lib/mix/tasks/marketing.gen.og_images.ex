@@ -11,6 +11,7 @@ defmodule Mix.Tasks.Marketing.Gen.OgImages do
 
   alias StruoSite.Blog
   alias StruoSite.Changelog
+  alias StruoSite.Comparisons
   alias StruoSiteWeb.ChangelogHTML
   alias StruoSiteWeb.Docs.OgImage
   alias StruoSiteWeb.Docs.OgImageRenderer
@@ -104,6 +105,17 @@ defmodule Mix.Tasks.Marketing.Gen.OgImages do
         }
       end)
 
-    @static_pages ++ changelog_pages ++ blog_pages
+    compare_pages =
+      [%{file: "compare.jpg", title: "Compare Struo", subtitle: "Compare"}] ++
+        Enum.map(Comparisons.all(), fn comparison ->
+          %{
+            file: "compare-#{comparison.slug}.jpg",
+            title: "Struo vs #{comparison.tool}",
+            description: comparison.description,
+            subtitle: "Compare"
+          }
+        end)
+
+    @static_pages ++ changelog_pages ++ blog_pages ++ compare_pages
   end
 end

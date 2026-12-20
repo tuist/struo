@@ -1,0 +1,24 @@
+<Layouts.app flash={@flash}>
+  <article data-part="blog-detail">
+    <a data-part="back-link" href={~p"/compare"}>← All comparisons</a>
+
+    <header data-part="post-header">
+      <div data-part="blog-entry-meta">
+        <span>Reviewed</span>
+        <time datetime={Date.to_iso8601(@comparison.reviewed)}>
+          {format_date(@comparison.reviewed)}
+        </time>
+      </div>
+      <h1>{@comparison.title}</h1>
+      <p data-part="post-description">{@comparison.description}</p>
+    </header>
+
+    <div data-part="blog-prose">{raw(@comparison.body)}</div>
+
+    <footer data-part="post-footer">
+      <p>
+        <a href={~p"/compare"}>All comparisons</a> · <a href={@markdown_path}>View as Markdown</a>
+      </p>
+    </footer>
+  </article>
+</Layouts.app>

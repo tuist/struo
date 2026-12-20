@@ -1,0 +1,46 @@
+<Layouts.app flash={@flash}>
+  <section data-part="blog">
+    <header data-part="blog-header">
+      <h1>Compare</h1>
+      <p data-part="page-copy">
+        Struo builds the projects you already have, caches each action, and can share
+        results across laptops, CI, and coding agents or run work remotely. These pages
+        compare it with the tools teams evaluate alongside it: what each does well,
+        where each is faster, and how to test them on your own project.
+      </p>
+    </header>
+
+    <ol data-part="blog-list">
+      <li :for={comparison <- @comparisons} data-part="blog-entry">
+        <a data-part="blog-entry-link" href={~p"/compare/#{comparison.slug}"}>
+          <div data-part="blog-entry-copy">
+            <div data-part="blog-entry-meta">
+              <span>Reviewed</span>
+              <time datetime={Date.to_iso8601(comparison.reviewed)}>
+                {format_date(comparison.reviewed)}
+              </time>
+            </div>
+            <h2>Struo vs {comparison.tool}</h2>
+            <p>{comparison.description}</p>
+          </div>
+        </a>
+      </li>
+    </ol>
+
+    <div data-part="blog-prose" id="how-comparisons-are-written">
+      <h2>How these comparisons are written</h2>
+      <p>
+        The Struo team writes these pages, so they are not an independent ranking. Claims
+        about other tools come from their own documentation, linked on each page. Numbers
+        come from benchmark runs kept in the <a href="https://github.com/tuist/struo/tree/main/benchmarks">Struo repository</a>,
+        with the tool versions, machine, and commands used, so anyone can check and rerun
+        them. Each page says where the other tool is faster or does something Struo does not.
+      </p>
+      <p>
+        Looking at build systems that replace Bazel across languages? See
+        <a href="/docs/guide/bazel-alternatives">Bazel alternatives, compared</a>
+        in the documentation.
+      </p>
+    </div>
+  </section>
+</Layouts.app>

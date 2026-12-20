@@ -38,6 +38,8 @@ defmodule StruoSiteWeb.Router do
     get "/blog/feed.atom", BlogController, :atom
     get "/sitemap.xml", SitemapController, :index
     get "/llms.txt", LlmsController, :index
+    get "/compare-markdown", CompareController, :markdown
+    get "/compare-markdown/:slug", CompareController, :markdown
   end
 
   scope "/", StruoSiteWeb do
@@ -51,6 +53,8 @@ defmodule StruoSiteWeb.Router do
     get "/changelog/:slug", ChangelogController, :show
     get "/blog", BlogController, :index
     get "/blog/:slug", BlogController, :show
+    get "/compare", CompareController, :index
+    get "/compare/:slug", CompareController, :show
 
     get "/docs-markdown/*path", DocsMarkdownController, :show
 
