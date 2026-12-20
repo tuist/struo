@@ -547,6 +547,123 @@ async fn a_blob_evicted_after_the_probe_reruns_its_producer_once() {
     );
 }
 
+/// `seed` writes `y`, `produce` reads it into `x`, `replace` writes `y`
+/// again, `evict` removes whatever blob `evict.txt` names, and `consume`
+/// reads `x`.
+fn replacing(replace_cacheable: bool) -> AnalysisResult {
+    AnalysisResult {
+        actions: vec![
+            action(serde_json::json!({
+                "identifier": "seed",
+                "argv": ["/bin/sh", "-c", "printf old > .struo/out/y.txt"],
+                "inputs": ["seed.txt"],
+                "outputs": [".struo/out/y.txt"],
+                "create_dirs": [".struo/out"],
+                "cacheable": true,
+            })),
+            action(serde_json::json!({
+                "identifier": "produce",
+                "argv": ["/bin/sh", "-c", "printf x: > .struo/out/x.txt; cat .struo/out/y.txt >> .struo/out/x.txt"],
+                "inputs": [".struo/out/y.txt"],
+                "outputs": [".struo/out/x.txt"],
+                "cacheable": true,
+            })),
+            action(serde_json::json!({
+                "identifier": "replace",
+                "argv": ["/bin/sh", "-c", "printf new > .struo/out/y.txt"],
+                "outputs": [".struo/out/y.txt"],
+                "cacheable": replace_cacheable,
+            })),
+            action(serde_json::json!({
+                "identifier": "evict",
+                "argv": ["/bin/sh", "-c", "if [ -f evict.txt ]; then rm -- \"$(cat evict.txt)\"; fi; : > .struo/out/evicted.txt"],
+                "outputs": [".struo/out/evicted.txt"],
+                "cacheable": false,
+                "sandbox": "off",
+            })),
+            action(serde_json::json!({
+                "identifier": "consume",
+                "argv": ["/bin/cp", ".struo/out/x.txt", ".struo/out/z.txt"],
+                "inputs": [".struo/out/x.txt"],
+                "outputs": [".struo/out/z.txt"],
+                "cacheable": false,
+            })),
+        ],
+        provider: serde_json::json!({}),
+        declared_outputs: Vec::new(),
+        observations: AnalysisObservations::default(),
+    }
+}
+
+/// Prime the cache, then change `seed`'s input so it runs again while
+/// `produce` stays a hit whose blob `evict` will remove mid-build.
+async fn prime_replacing(workspace: &Workspace, replace_cacheable: bool) {
+    std::fs::write(workspace.path().join("seed.txt"), "first").unwrap();
+    let first = workspace.build(replacing(replace_cacheable)).await.unwrap();
+    assert_eq!(workspace.read(".struo/out/z.txt"), "x:old");
+    std::fs::write(workspace.path().join("seed.txt"), "second").unwrap();
+    let blob = workspace.blob_path(first.result.outputs[".struo/out/x.txt"]);
+    std::fs::write(workspace.path().join("evict.txt"), blob.to_str().unwrap()).unwrap();
+    std::fs::remove_file(workspace.path().join(".struo/out/x.txt")).unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_repair_fails_instead_of_overwriting_an_input_a_later_action_replaced() {
+    let workspace = Workspace::new();
+    prime_replacing(&workspace, false).await;
+
+    let error = workspace.build(replacing(false)).await.unwrap_err();
+
+    assert!(
+        format!("{error:#}").contains("which a later action in this build replaced"),
+        "{error:#}"
+    );
+    assert_eq!(
+        workspace.read(".struo/out/y.txt"),
+        "new",
+        "the repair kept the later action's bytes"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_repair_succeeds_when_the_later_writer_is_a_pending_cache_hit() {
+    let workspace = Workspace::new();
+    prime_replacing(&workspace, true).await;
+
+    let second = workspace.build(replacing(true)).await.unwrap();
+
+    let states = second
+        .per_action_outcomes
+        .iter()
+        .map(|outcome| outcome.cache_state)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        states,
+        [
+            EvidenceCacheState::Miss,
+            EvidenceCacheState::Hit,
+            EvidenceCacheState::Hit,
+            EvidenceCacheState::Bypass,
+            EvidenceCacheState::Bypass,
+        ]
+    );
+    assert_eq!(workspace.read(".struo/out/z.txt"), "x:old");
+    let producers = Producers::default();
+    Repair {
+        workspace: workspace.path(),
+        cache: &workspace.cache,
+        source_digest_cache: Some(&workspace.digests),
+        resources: &workspace.resources,
+        producers: &producers,
+    }
+    .restore(&second.result)
+    .await
+    .unwrap();
+    assert_eq!(workspace.read(".struo/out/y.txt"), "new");
+}
+
 #[cfg(unix)]
 #[tokio::test]
 async fn a_corrupt_blob_is_not_mistaken_for_a_missing_one() {

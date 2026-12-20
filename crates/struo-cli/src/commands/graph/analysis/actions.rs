@@ -1336,6 +1336,11 @@ async fn run_cacheable_declared_action(
         }
         .into());
     }
+    // A hit's outputs stay pending, and the ordered restore writes them back
+    // after any repair, so only an execution's writes can be overwritten.
+    if matches!(outcome.cache, struo_core::CacheState::Miss) {
+        context.producers.note_written(&outcome.result.outputs);
+    }
     record_producer(&context, &action, outcome.action, declared, &outcome.result);
     let cache_tag = crate::commands::util::cache_tag(outcome.cache);
     let cache_state = EvidenceCacheState::from(outcome.cache);
@@ -2163,6 +2168,7 @@ async fn run_uncacheable_declared_action(
         action_digest = %action_digest,
         "completed uncached declared graph action"
     );
+    context.producers.note_written(&result.outputs);
     let evidence_record = context
         .record_success_evidence
         .then(|| {

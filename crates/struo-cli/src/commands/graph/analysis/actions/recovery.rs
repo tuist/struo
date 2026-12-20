@@ -167,6 +167,10 @@ struct ProducersInner {
     workspace_outputs: Mutex<HashSet<String>>,
     state_owners: Mutex<HashMap<String, (String, usize)>>,
     by_output: Mutex<HashMap<(String, Digest), Arc<Producer>>>,
+    /// The bytes each output path was last written with in this invocation,
+    /// by cached and uncached actions alike, so a repair never puts back
+    /// bytes a later action replaced.
+    written: Mutex<HashMap<String, Digest>>,
     verified_outputs: Mutex<HashMap<String, Digest>>,
     fingerprints: Mutex<HashMap<(String, Digest), FingerprintEvidence>>,
     /// One repair per producer action, kept after it finishes so its answer
@@ -234,6 +238,7 @@ impl Producers {
                 workspace_outputs: Mutex::new(HashSet::new()),
                 state_owners: Mutex::new(HashMap::new()),
                 by_output: Mutex::new(HashMap::new()),
+                written: Mutex::new(HashMap::new()),
                 verified_outputs: Mutex::new(HashMap::new()),
                 fingerprints: Mutex::new(HashMap::new()),
                 repairs: Mutex::new(HashMap::new()),
@@ -448,6 +453,28 @@ impl Producers {
         for (path, digest) in &producer.outputs {
             by_output.insert((path.clone(), *digest), Arc::clone(&producer));
         }
+    }
+
+    pub(in crate::commands::graph::analysis) fn note_written(
+        &self,
+        outputs: &BTreeMap<String, Digest>,
+    ) {
+        let mut written = lock(&self.inner.written);
+        for (path, digest) in outputs {
+            written.insert(path.clone(), *digest);
+        }
+    }
+
+    /// A path the producer would write again, as an input it restores or an
+    /// output it produces, that a later action replaced with other bytes.
+    fn superseded_path<'p>(&self, producer: &'p Producer) -> Option<&'p str> {
+        let written = lock(&self.inner.written);
+        producer
+            .inputs
+            .iter()
+            .chain(&producer.outputs)
+            .find(|(path, digest)| written.get(*path).is_some_and(|latest| latest != *digest))
+            .map(|(path, _)| path.as_str())
     }
 
     pub(in crate::commands::graph::analysis) fn log_paths(&self) -> Vec<String> {
@@ -928,6 +955,12 @@ impl Repair<'_> {
             "workspace output for {} was evicted; run the build again to regenerate it under its managed state lease",
             producer.target_id
         );
+        if let Some(path) = self.producers.superseded_path(producer) {
+            anyhow::bail!(
+                "running it again would overwrite `{path}`, which a later action in this build \
+                 replaced; run the build again to produce the missing output"
+            );
+        }
         if !producer.inputs.is_empty() {
             self.restore_at(
                 &ActionResult {
