@@ -4201,6 +4201,62 @@ def _xcode_collect_swift_source_imports(contents, modules, public_only = False):
             if module and module not in modules:
                 modules.append(module)
 
+def _xcode_swift_identifier(value):
+    if not value or not (value[0].isalpha() or value[0] == "_"):
+        return False
+    return all([char.isalnum() or char == "_" for char in value.elems()])
+
+def xcode_export_manifest(path, source, markers, manifests):
+    # A graph reproduction keeps only the modules the resolver's import scans
+    # read from a Swift source, so import-inferred edges survive without the
+    # code. Each module keeps the form the scans see it in: `import` when
+    # public, `internal import` when only compiled, and a comment otherwise.
+    # Tokens that cannot name a module are dropped so no other text leaks.
+    if type(path) == "list" or source == None:
+        return None
+    name = _basename(path)
+    if name == "Package.swift" or (name.startswith("Package@swift-") and name.endswith(".swift")):
+        return source
+    if "import" not in source:
+        return ""
+    raw = []
+    _xcode_collect_swift_source_imports(source, raw)
+    public = []
+    _xcode_collect_swift_source_imports(_xcode_swift_import_source(source), public, public_only = True)
+    compiled = []
+    _xcode_collect_swift_source_imports(_xcode_swift_import_source(source, strip_inline_strings = True).replace(";", "\n"), compiled)
+    lines = []
+    covered = []
+    for module in raw:
+        base = module.split(";")[0]
+        if not _xcode_swift_identifier(base):
+            continue
+        token = base + ";" if ";" in module else base
+        if module in public:
+            lines.append("import " + token)
+            covered.append(base)
+        elif base in compiled:
+            lines.append("internal import " + token)
+            covered.append(base)
+        else:
+            lines.append("// import " + token)
+    for module in public:
+        if module not in covered and _xcode_swift_identifier(module):
+            # The raw scan reads the commented placeholder; the public and
+            # compiled scans skip the comment and read the module.
+            lines.append("/* import - */ import " + module)
+            covered.append(module)
+    for module in compiled:
+        if module not in covered and _xcode_swift_identifier(module):
+            # Only the compiled scan splits on `;`.
+            lines.append(";import " + module)
+    output = "\n".join(lines) + "\n" if lines else ""
+    if "import Testing" in source and "import Testing" not in output:
+        output += "//_import Testing\n"
+    elif "import Testing" not in source:
+        output = output.replace("import Testing", "import\tTesting")
+    return output
+
 def _xcode_swift_package_minimum_os(package, platform, fallback):
     wanted = "macos" if platform == "macosx" else platform
     for declaration in package["info"].get("platforms") or []:
@@ -8314,7 +8370,9 @@ xcode = native_project(
     docs = "Recognizes a native Xcode project from a checked-in `*.xcodeproj/project.pbxproj`.",
     markers = ["*.xcodeproj/project.pbxproj"],
     inputs = ["*.xcodeproj/**/*.xcscheme", "*.xcworkspace/contents.xcworkspacedata", "**/*.xcconfig", "**/Local Podspecs/*.podspec.json"],
-    manifests = ["**/*.xcodeproj/project.pbxproj", "**/*.xcodeproj/project.xcproj", "**/*.xcscheme", "**/*.xctestplan", "**/*.xcworkspace/contents.xcworkspacedata", "**/Package.resolved", "**/Package.swift", "**/*.xcconfig", "**/*.xcdatamodeld/.xccurrentversion", "**/*.xcframework/Info.plist", "**/*.modulemap", "**/*.entitlements", "**/*.xcfilelist", "**/Local Podspecs/*.podspec.json"],
+    manifests = ["**/*.xcodeproj/project.pbxproj", "**/*.xcodeproj/project.xcproj", "**/*.xcscheme", "**/*.xctestplan", "**/*.xcworkspace/contents.xcworkspacedata", "**/Package.resolved", "**/Package.swift", "**/*.xcconfig", "**/*.xcdatamodeld/.xccurrentversion", "**/*.xcframework/Info.plist", "**/*.modulemap", "**/*.entitlements", "**/*.xcfilelist", "**/Local Podspecs/*.podspec.json", "**/*.swift"],
+    export_manifest_filter = "xcode_export_manifest",
+    export_filtered_manifests = ["**/*.swift"],
     exclude = _native_project_generated_dirs() + ["Pods", "Carthage", "DerivedData", "node_modules"],
     input_exclude = ["DerivedData", ".build", ".git"],
     export_roots = ["Tuist/.build/tuist-derived", "Tuist/.build/checkouts"],
@@ -8335,7 +8393,9 @@ xcode_workspace_file = native_project(
     docs = "Recognizes a native Xcode workspace from a checked-in `*.xcworkspace/contents.xcworkspacedata`, including one whose projects all live in subdirectories.",
     markers = ["*.xcworkspace/contents.xcworkspacedata"],
     inputs = ["*.xcodeproj/**/*.xcscheme", "**/*.xcconfig", "**/Local Podspecs/*.podspec.json"],
-    manifests = ["**/*.xcodeproj/project.pbxproj", "**/*.xcodeproj/project.xcproj", "**/*.xcscheme", "**/*.xctestplan", "**/*.xcworkspace/contents.xcworkspacedata", "**/Package.resolved", "**/Package.swift", "**/*.xcconfig", "**/*.xcdatamodeld/.xccurrentversion", "**/*.xcframework/Info.plist", "**/*.modulemap", "**/*.entitlements", "**/*.xcfilelist", "**/Local Podspecs/*.podspec.json"],
+    manifests = ["**/*.xcodeproj/project.pbxproj", "**/*.xcodeproj/project.xcproj", "**/*.xcscheme", "**/*.xctestplan", "**/*.xcworkspace/contents.xcworkspacedata", "**/Package.resolved", "**/Package.swift", "**/*.xcconfig", "**/*.xcdatamodeld/.xccurrentversion", "**/*.xcframework/Info.plist", "**/*.modulemap", "**/*.entitlements", "**/*.xcfilelist", "**/Local Podspecs/*.podspec.json", "**/*.swift"],
+    export_manifest_filter = "xcode_export_manifest",
+    export_filtered_manifests = ["**/*.swift"],
     exclude = _native_project_generated_dirs() + ["Pods", "Carthage", "DerivedData", "node_modules"],
     input_exclude = ["DerivedData", ".build", ".git"],
     export_roots = ["Tuist/.build/tuist-derived", "Tuist/.build/checkouts"],
@@ -8352,7 +8412,9 @@ xcode_new_format = native_project(
     docs = "Recognizes a native Xcode project from the Xcode 27.2 JSON `*.xcodeproj/project.xcproj` manifest.",
     markers = ["*.xcodeproj/project.xcproj"],
     inputs = ["*.xcodeproj/**/*.xcscheme", "*.xcworkspace/contents.xcworkspacedata", "**/*.xcconfig", "**/Local Podspecs/*.podspec.json"],
-    manifests = ["**/*.xcodeproj/project.pbxproj", "**/*.xcodeproj/project.xcproj", "**/*.xcscheme", "**/*.xctestplan", "**/*.xcworkspace/contents.xcworkspacedata", "**/Package.resolved", "**/Package.swift", "**/*.xcconfig", "**/*.xcdatamodeld/.xccurrentversion", "**/*.xcframework/Info.plist", "**/*.modulemap", "**/*.entitlements", "**/*.xcfilelist", "**/Local Podspecs/*.podspec.json"],
+    manifests = ["**/*.xcodeproj/project.pbxproj", "**/*.xcodeproj/project.xcproj", "**/*.xcscheme", "**/*.xctestplan", "**/*.xcworkspace/contents.xcworkspacedata", "**/Package.resolved", "**/Package.swift", "**/*.xcconfig", "**/*.xcdatamodeld/.xccurrentversion", "**/*.xcframework/Info.plist", "**/*.modulemap", "**/*.entitlements", "**/*.xcfilelist", "**/Local Podspecs/*.podspec.json", "**/*.swift"],
+    export_manifest_filter = "xcode_export_manifest",
+    export_filtered_manifests = ["**/*.swift"],
     exclude = _native_project_generated_dirs() + ["Pods", "Carthage", "DerivedData", "node_modules"],
     input_exclude = ["DerivedData", ".build", ".git"],
     export_roots = ["Tuist/.build/tuist-derived", "Tuist/.build/checkouts"],

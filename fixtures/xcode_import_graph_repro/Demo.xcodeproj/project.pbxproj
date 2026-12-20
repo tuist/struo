@@ -1,0 +1,27 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1;
+ objectVersion = 56;
+ objects = {
+  ROOT = {isa = PBXProject; mainGroup = GROUP; productRefGroup = PRODUCTS; buildConfigurationList = PROJECT_CONFIGS; targets = (CONSUMER, SHARED); };
+  GROUP = {isa = PBXGroup; sourceTree = "<group>"; children = (CONSUMER_SWIFT, SHARED_SWIFT, PRODUCTS); };
+  PRODUCTS = {isa = PBXGroup; name = Products; sourceTree = "<group>"; children = (CONSUMER_PRODUCT, SHARED_PRODUCT); };
+  CONSUMER_SWIFT = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Consumer.swift; sourceTree = "<group>"; };
+  SHARED_SWIFT = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Shared.swift; sourceTree = "<group>"; };
+  CONSUMER_PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = Consumer.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+  SHARED_PRODUCT = {isa = PBXFileReference; explicitFileType = wrapper.framework; path = Shared.framework; sourceTree = BUILT_PRODUCTS_DIR; };
+  PROJECT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (PROJECT_DEBUG); defaultConfigurationName = Debug; };
+  PROJECT_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = iphoneos; }; };
+  CONSUMER_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (CONSUMER_DEBUG); defaultConfigurationName = Debug; };
+  CONSUMER_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {}; };
+  SHARED_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (SHARED_DEBUG); defaultConfigurationName = Debug; };
+  SHARED_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {}; };
+  CONSUMER = {isa = PBXNativeTarget; name = Consumer; productType = "com.apple.product-type.framework"; productReference = CONSUMER_PRODUCT; buildConfigurationList = CONSUMER_CONFIGS; buildPhases = (CONSUMER_SOURCES); dependencies = (); };
+  SHARED = {isa = PBXNativeTarget; name = Shared; productType = "com.apple.product-type.framework"; productReference = SHARED_PRODUCT; buildConfigurationList = SHARED_CONFIGS; buildPhases = (SHARED_SOURCES); dependencies = (); };
+  CONSUMER_SOURCES = {isa = PBXSourcesBuildPhase; files = (CONSUMER_SOURCE); };
+  SHARED_SOURCES = {isa = PBXSourcesBuildPhase; files = (SHARED_SOURCE); };
+  CONSUMER_SOURCE = {isa = PBXBuildFile; fileRef = CONSUMER_SWIFT; };
+  SHARED_SOURCE = {isa = PBXBuildFile; fileRef = SHARED_SWIFT; };
+ };
+ rootObject = ROOT;
+}

@@ -180,7 +180,9 @@ struo query graph-repro
 The export lands in `.struo/graph-repro`:
 
 - `workspace/` mirrors every discovered native project. Manifests and
-  lockfiles keep their contents; every other file is empty at the same path.
+  lockfiles keep their contents; Swift sources in Xcode projects keep only
+  their import lines, so dependencies inferred from imports still load; every
+  other file is empty at the same path.
   Credentials in URLs are replaced with `<redacted>`.
 - `repro.json` records the Struo version, host platform, and the loaded graph
   or loading error, with workspace and home paths and environment attribute

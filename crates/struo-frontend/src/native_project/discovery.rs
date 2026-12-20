@@ -461,6 +461,7 @@ mod tests {
             export_roots: Vec::new(),
             export_workspace: false,
             export_manifest_filter: None,
+            export_filtered_manifests: Vec::new(),
             on_match: "descend".to_string(),
             max_depth: 16,
             requires_tools: Vec::new(),

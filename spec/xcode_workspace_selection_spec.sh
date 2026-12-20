@@ -106,7 +106,7 @@ SH
     tar -xzf "$WORKSPACE/.struo/graph-repro/graph-repro.tar.gz" -C "$SPEC_ROOT/replay" || return
     mirror="$SPEC_ROOT/replay/workspace"
     [ -f "$mirror/app/Tuist/.build/checkouts/Mid/Sources/MidKit/Mid.swift" ] || return 1
-    [ ! -s "$mirror/app/Tuist/.build/checkouts/Mid/Sources/MidKit/Mid.swift" ] || return 1
+    [ "$(cat "$mirror/app/Tuist/.build/checkouts/Mid/Sources/MidKit/Mid.swift")" = "import BaseKit" ] || return 1
     [ ! -e "$mirror/app/Tuist/.build/repositories" ] || return 1
     [ ! -e "$mirror/app/Tuist/.build/artifacts" ] || return 1
     [ ! -e "$mirror/app/Tuist/.build/debug" ] || return 1

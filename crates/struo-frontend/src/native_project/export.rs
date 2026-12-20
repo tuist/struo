@@ -47,6 +47,9 @@ pub struct ExportedNativeProject {
     pub export_workspace: bool,
     #[serde(skip)]
     pub export_manifest_filter: Option<String>,
+    /// Manifest globs the filter rewrites; empty means every manifest.
+    #[serde(skip)]
+    pub export_filtered_manifests: Vec<String>,
     #[serde(skip)]
     pub export_markers: Vec<String>,
     /// Directory names the export walk skips, because they cannot hold a
@@ -134,6 +137,7 @@ pub fn export_native_projects(directory: &Path, output: &Path) -> Result<NativeP
                 &project.export_roots,
                 &project.skipped_dirs,
                 &project.export_manifest_filter,
+                &project.export_filtered_manifests,
             ))
         {
             continue;
@@ -238,6 +242,21 @@ fn export_files(
 
 /// Record every file of one project: `true` to copy it, `false` to write it
 /// empty. Symbolic links are recorded separately and left out.
+fn manifest_patterns(
+    project: &ExportedNativeProject,
+    globs: &[String],
+) -> Result<Vec<glob::Pattern>> {
+    globs
+        .iter()
+        .map(|pattern| {
+            glob::Pattern::new(pattern).map_err(|source| Error::Eval {
+                path: project.native_project.clone(),
+                message: format!("invalid native project manifest glob `{pattern}`: {source}"),
+            })
+        })
+        .collect()
+}
+
 fn walk_project(
     workspace: &Path,
     project: &ExportedNativeProject,
@@ -247,16 +266,8 @@ fn walk_project(
     filters: &mut BTreeMap<String, String>,
     directories: &mut BTreeSet<String>,
 ) -> Result<()> {
-    let patterns = project
-        .manifests
-        .iter()
-        .map(|pattern| {
-            glob::Pattern::new(pattern).map_err(|source| Error::Eval {
-                path: project.native_project.clone(),
-                message: format!("invalid native project manifest glob `{pattern}`: {source}"),
-            })
-        })
-        .collect::<Result<Vec<_>>>()?;
+    let patterns = manifest_patterns(project, &project.manifests)?;
+    let filtered_patterns = manifest_patterns(project, &project.export_filtered_manifests)?;
     let package_root = if project.export_workspace {
         workspace.to_path_buf()
     } else {
@@ -321,7 +332,15 @@ fn walk_project(
             let copy = patterns
                 .iter()
                 .any(|pattern| pattern.matches_with(&relative, MATCH_OPTIONS));
-            if let Some(filter) = project.export_manifest_filter.as_ref().filter(|_| copy) {
+            let filtered = filtered_patterns.is_empty()
+                || filtered_patterns
+                    .iter()
+                    .any(|pattern| pattern.matches_with(&relative, MATCH_OPTIONS));
+            if let Some(filter) = project
+                .export_manifest_filter
+                .as_ref()
+                .filter(|_| copy && filtered)
+            {
                 filters.insert(workspace_relative.clone(), filter.clone());
             }
             if entry.file_type().is_symlink() {
@@ -667,6 +686,10 @@ fn exported_projects(directory: &Path) -> Result<Discovered> {
                     export_manifest_filter: matching
                         .iter()
                         .find_map(|schema| schema.export_manifest_filter.clone()),
+                    export_filtered_manifests: matching
+                        .iter()
+                        .find(|schema| schema.export_manifest_filter.is_some())
+                        .map_or_default(|schema| schema.export_filtered_manifests.clone()),
                     export_markers: if matching.iter().any(|schema| schema.export_workspace) {
                         target.srcs.clone()
                     } else {
@@ -698,6 +721,7 @@ fn exported_projects(directory: &Path) -> Result<Discovered> {
                 export_roots: schema.export_roots.clone(),
                 export_workspace: schema.export_workspace,
                 export_manifest_filter: schema.export_manifest_filter.clone(),
+                export_filtered_manifests: schema.export_filtered_manifests.clone(),
                 export_markers: if schema.export_workspace {
                     matched.markers
                 } else {

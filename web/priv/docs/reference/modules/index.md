@@ -1447,6 +1447,11 @@ native = native_project(
   synthetic relative links instead of disclosing their original destinations.
   Use the filter to retain only graph inputs
   from manifests that may also contain credentials or unrelated configuration.
+- `export_filtered_manifests` optionally lists package-relative globs of the
+  manifests that `export_manifest_filter` rewrites. It defaults to `[]`, which
+  passes every manifest through the filter. Other manifests are copied
+  unchanged. Use it when only some manifests, such as source files reduced to
+  the declarations a resolver reads, need rewriting.
 - `on_match = "stop"` keeps the shallowest matching root, which suits native
   workspaces that own nested package manifests. `"descend"` recognizes every
   nested file marker. `"all"` recognizes every matching directory, including

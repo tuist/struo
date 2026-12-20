@@ -336,7 +336,7 @@ impl Issue {
         }
         let _ = write!(
             body,
-            "\n## Reproduction\n\nAttached `{ARCHIVE_NAME}`, written by `struo query graph-repro`. It holds the native manifests with every other file emptied, and `repro.json` with the graph Struo loaded or the error that stopped it.\n"
+            "\n## Reproduction\n\nAttached `{ARCHIVE_NAME}`, written by `struo query graph-repro`. It holds the native manifests with every other file emptied or reduced to what the resolver reads, and `repro.json` with the graph Struo loaded or the error that stopped it.\n"
         );
         Self { title, body }
     }
@@ -397,16 +397,18 @@ This directory reproduces how Struo loads the graph of a native project, without
 the project's source code.
 
 - `workspace/` mirrors every native project Struo discovered. Native manifests
-  and lockfiles keep their contents. Every other file is empty, at the same
-  path, so globs and resolvers see the same tree.
+  and lockfiles keep their contents. Some sources keep only the lines a
+  resolver reads, such as their import declarations. Every other file is
+  empty, at the same path, so globs and resolvers see the same tree.
 - `repro.json` records the Struo version, the host platform, the files copied
   and redacted, and the graph Struo loaded, or the error that stopped it.
   Absolute workspace and home directory paths read `$WORKSPACE` and `$HOME`.
 - `ISSUE.md` is the issue to open on https://github.com/tuist/struo, and
   `graph-repro.tar.gz` packs everything here to attach to it.
 
-Review the copied files before sharing this directory: manifests can name
-private registries, hosts, or credentials.
+Review the copied and reduced files before sharing this directory:
+manifests can name private registries, hosts, or credentials, and reduced
+sources keep their import lines and nearby comments that mention imports.
 
 To reproduce, run Struo queries, such as `struo query targets --format json`, in
 the directory `repro.json` names as `invocation_directory` under `workspace/`.
@@ -515,6 +517,7 @@ mod tests {
             export_roots: Vec::new(),
             export_workspace: false,
             export_manifest_filter: None,
+            export_filtered_manifests: Vec::new(),
             export_markers: Vec::new(),
             skipped_dirs: Vec::new(),
         }];

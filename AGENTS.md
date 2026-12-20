@@ -156,7 +156,9 @@ wiring a new toolchain.
 ## Native Graph Reproductions
 
 `struo query graph-repro` (MCP `struo_export_graph_repro`) exports a
-native project with its `manifests` copied and every other file empty,
+native project with its `manifests` copied (files listed in
+`export_filtered_manifests` reduced by its `export_manifest` filter, such
+as Swift sources to their imports) and every other file empty,
 plus `repro.json` with the loaded graph or loading error, a drafted
 `ISSUE.md`, and `graph-repro.tar.gz` to attach to it. When a user
 reports a native graph that fails to load or disagrees with the native

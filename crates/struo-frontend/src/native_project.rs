@@ -80,6 +80,10 @@ pub(crate) struct NativeProjectSchema {
     pub(crate) export_workspace: bool,
     #[serde(default)]
     pub(crate) export_manifest_filter: Option<String>,
+    /// Package-relative globs of the manifests `export_manifest_filter`
+    /// rewrites. Empty means every manifest.
+    #[serde(default)]
+    pub(crate) export_filtered_manifests: Vec<String>,
     pub(crate) on_match: String,
     pub(crate) max_depth: usize,
     #[serde(deserialize_with = "crate::loading::bounded_strings")]
@@ -384,6 +388,7 @@ fn native_project_schema(name: String, dict: &DictRef<'_>) -> Result<NativeProje
             .transpose()?
             .unwrap_or_default(),
         export_manifest_filter: optional_string(dict, "export_manifest_filter")?,
+        export_filtered_manifests: export_filtered_manifests(&name, dict)?,
         name,
         docs: required_string(dict, "docs")?,
         markers,
@@ -457,6 +462,17 @@ fn export_roots(name: &str, dict: &DictRef<'_>) -> Result<Vec<String>> {
         }
     }
     Ok(roots)
+}
+
+fn export_filtered_manifests(name: &str, dict: &DictRef<'_>) -> Result<Vec<String>> {
+    if dict.get_str("export_filtered_manifests").is_none() {
+        return Ok(Vec::new());
+    }
+    let patterns = string_list(dict, "export_filtered_manifests")?;
+    for pattern in &patterns {
+        validate_source_pattern(name, pattern)?;
+    }
+    Ok(patterns)
 }
 
 fn owned_descendant_dirs(name: &str, dict: &DictRef<'_>) -> Result<Vec<String>> {

@@ -118,8 +118,9 @@ pub enum QueryCmd {
 
     /// Export a redacted copy of the workspace's native projects for reproducing graph problems.
     ///
-    /// Copies native manifests, lockfiles and committed toolchain facts, writes
-    /// every other project file as an empty placeholder at the same path,
+    /// Copies native manifests, lockfiles and committed toolchain facts, reduces
+    /// sources a resolver reads to those lines, writes every other project
+    /// file as an empty placeholder at the same path,
     /// records the loaded graph or its loading error, and drafts an issue for
     /// the Struo repository with an archive to attach. Nothing is shared.
     /// Review the copied files before opening the issue.

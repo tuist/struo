@@ -7191,3 +7191,53 @@ result = repr(True)
         assert_eq!(serde_json::json!(alternates), expected, "{argv:?}");
     }
 }
+
+#[test]
+fn xcode_graph_reproductions_keep_only_the_swift_imports_the_resolver_reads() {
+    let sources = [
+        "// import Commented\n@testable import Tested\ninternal import Hidden\nimport struct Shapes.Circle\npublic import Exposed\n@_exported import Reexported\nimport Plain\nlet text = \"import Quoted\"\nfunc work() {}\n",
+        "/// We import data from Plaid\nprint(\"Could not import \\(path): \\(error)\")\n// we import\nlet password = \"hunter2\"\nimport Foo;print(x)\n",
+        "import XCTest; import Testing\n/* import Ghost */ import Real\n",
+        "import  Testing\nimport struct Testing.Test\n",
+        "let marker = \"import Testing\"\nimport UIKit\n",
+    ];
+    let package = "// swift-tools-version: 6.0\nimport PackageDescription\nlet package = Package(name: \"Demo\")\n";
+    let source = format!(
+        r#"{}
+def scan(text, public_only = False, compiled = False):
+    modules = []
+    if compiled:
+        text = _xcode_swift_import_source(text, strip_inline_strings = True).replace(";", "\n")
+    elif public_only:
+        text = _xcode_swift_import_source(text)
+    _xcode_collect_swift_source_imports(text, modules, public_only = public_only)
+    return modules
+def reads(text):
+    modules = lambda found: [module for module in found if _xcode_swift_identifier(module)]
+    return [modules(scan(text)), sorted(modules(scan(text, public_only = True))), sorted(modules(scan(text, compiled = True))), "import Testing" in text]
+def export(text):
+    exported = xcode_export_manifest("App/Sources/App.swift", text, [], None)
+    return {{"exported": exported, "original": reads(text), "export": reads(exported)}}
+exports = [export(text) for text in {sources:?}]
+result = _json_encode({{
+    "exports": exports,
+    "packages": [xcode_export_manifest(name, {package:?}, [], None) == {package:?} for name in ["Package.swift", "Pkg/Package@swift-5.9.swift"]],
+    "empty": xcode_export_manifest("App/Sources/Model.swift", "struct Model {{}}\n", [], None),
+    "outside": xcode_export_manifest("App/Sources/Linked.swift", None, [], None),
+}})
+"#,
+        xcode_prelude_source(),
+    );
+    let result: serde_json::Value =
+        serde_json::from_str(&eval_prelude_source_to_repr(source).unwrap()).unwrap();
+    for export in result["exports"].as_array().unwrap() {
+        let exported = export["exported"].as_str().unwrap();
+        for leaked in ["work", "Quoted", "Plaid", "path", "print", "hunter2"] {
+            assert!(!exported.contains(leaked), "{leaked} leaked: {exported}");
+        }
+        assert_eq!(export["original"], export["export"], "{exported}");
+    }
+    assert_eq!(result["packages"], serde_json::json!([true, true]));
+    assert_eq!(result["empty"], "");
+    assert_eq!(result["outside"], serde_json::Value::Null);
+}
