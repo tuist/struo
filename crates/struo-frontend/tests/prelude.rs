@@ -18516,10 +18516,10 @@ fn prelude_apple_application_merges_the_asset_catalog_info_plist() {
     }
     let merged_with = |args: serde_json::Value| {
         let source = format!(
-            r#"{}
+            r"{}
 apple_info_plist_merge_plan(json_decode({args:?}))
 result = repr(None)
-"#,
+",
             apple_prelude_source(),
             args = serde_json::json!({ "args": args }).to_string()
         );
