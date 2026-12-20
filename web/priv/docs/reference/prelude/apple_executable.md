@@ -8,7 +8,7 @@ Linux builds use Swift, xtool's Darwin SDK, and `rcodesign`. The existing
 `xcode_developer_dir` attribute selects the SDK bundle's `Developer` directory
 on Linux, defaulting to the registered `darwin` Swift SDK. See
 [Build iOS Applications on Linux](/guide/graph/apple/linux) for setup.
-The `run` capability requires macOS; Apple binaries do not execute on Linux.
+The `run` verb requires macOS; Apple binaries do not execute on Linux.
 
 ## Sources and dependencies
 
@@ -31,7 +31,7 @@ dependencies that already target macOS. The `build_tools` role builds an
 If the host target declares `SWIFT_IMPLEMENTS_MACROS_FOR_MODULE_NAMES`, Struo
 passes it to the dependent target's Swift compiler as a plug-in.
 
-## Capabilities
+## Verbs
 
 The target exposes `build` and `run` with the `default` output group. Running
 requires the built executable and its staged runtime dependencies.

@@ -41,13 +41,13 @@ package = target_kind(
         attr("sha256", "string", required = True),
     ],
     providers = ["package"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _package_impl,
 )
 
 consumer = target_kind(
     deps = [dep("packages", ["package"])],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _consumer_impl,
 )
 "#;

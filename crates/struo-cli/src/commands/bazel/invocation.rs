@@ -59,7 +59,7 @@ impl Invocation {
                     .get("bazel_label")
                     .and_then(AttrValue::as_str)
                     .is_some_and(|value| value == self.label)
-                    && required_capability(target, self.command)
+                    && required_verb(target, self.command)
             })
             .map(|target| target.label.id.clone())
             .collect::<Vec<_>>();
@@ -70,15 +70,12 @@ impl Invocation {
     }
 }
 
-fn required_capability(target: &GraphTarget, command: Command) -> bool {
-    let capability = match command {
+fn required_verb(target: &GraphTarget, command: Command) -> bool {
+    let verb = match command {
         Command::Build => "build",
         Command::Test => "test",
     };
-    target
-        .capabilities
-        .iter()
-        .any(|candidate| candidate.name == capability)
+    target.verbs.iter().any(|candidate| candidate.name == verb)
 }
 
 fn is_single_label(value: &str) -> bool {
@@ -100,9 +97,9 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    use struo_frontend::{AttrValue, Capability, TargetLabel};
+    use struo_frontend::{AttrValue, TargetLabel, Verb};
 
-    fn target(id: &str, kind: &str, label: &str, capabilities: &[&str]) -> GraphTarget {
+    fn target(id: &str, kind: &str, label: &str, verbs: &[&str]) -> GraphTarget {
         GraphTarget {
             deferred: None,
             definition_deps: std::sync::Arc::default(),
@@ -122,9 +119,9 @@ mod tests {
                 "bazel_label".to_string(),
                 AttrValue::String(label.to_string()),
             )]),
-            capabilities: capabilities
+            verbs: verbs
                 .iter()
-                .map(|name| Capability {
+                .map(|name| Verb {
                     name: (*name).to_string(),
                     output_groups: Vec::new(),
                     requires_outputs: Vec::new(),
@@ -196,7 +193,7 @@ mod tests {
     }
 
     #[test]
-    fn returns_no_target_when_the_capability_is_missing() {
+    fn returns_no_target_when_the_verb_is_missing() {
         // A non-test rule advertises only `build`, so `bazel test` on it
         // falls through to the system `bazel` unchanged.
         let graph = vec![target("bz_lib", "bazel_target", "//:lib", &["build"])];

@@ -58,7 +58,7 @@ def host_command(argv, env = None, merge_stderr = None):
 ctx = {{
     "label": {{"package": "Pkg", "name": "Native", "id": "Pkg/Native"}},
     "attr": {{"platform": "ios", "sdk_variant": "simulator", "xcode_developer_dir": "/opt/Xcode/Developer"}},
-    "deps": [], "srcs": ["Value.swift"], "build_dir": ".struo/out/Pkg/Native", "capability": "build",
+    "deps": [], "srcs": ["Value.swift"], "build_dir": ".struo/out/Pkg/Native", "verb": "build",
 }}
 ctx["attr"].update(_xcode_lowered_attrs(ctx, {{"modulemap": "Pkg/Headers/Native.modulemap"}}, "apple_library"))
 native = _apple_library_impl(ctx)
@@ -118,7 +118,7 @@ ctx = {{
         "exported_headers": {}, "private_header_dirs": ["Sources", "."],
     }},
     "deps": [], "srcs": ["Sources/*.swift", "Sources/*.c"],
-    "build_dir": ".struo/out/Pkg/Base", "capability": "build",
+    "build_dir": ".struo/out/Pkg/Base", "verb": "build",
 }}
 result = repr(_apple_library_impl(ctx))
 "#,
@@ -341,7 +341,7 @@ result = repr(_apple_application_impl({{
     "deps": [],
     "srcs": ["Sources/*.swift", "Sources/*.m"],
     "build_dir": ".struo/out/App",
-    "capability": "build",
+    "verb": "build",
 }}))
 "#,
         prelude = macos_prelude_source(),
@@ -492,7 +492,7 @@ def context(name, srcs, deps, attrs = {{}}):
     settings.update(attrs)
     return {{
         "label": {{"package": "", "name": name, "id": name}}, "attr": settings,
-        "deps": deps, "srcs": srcs, "build_dir": ".struo/out/" + name, "capability": "build",
+        "deps": deps, "srcs": srcs, "build_dir": ".struo/out/" + name, "verb": "build",
     }}
 seed = _apple_library_impl(context("Seed", ["Seed.swift"], [], {{"xctest_support": {}, "swift_testing": {}}}))
 facade = _apple_framework_impl(context("Facade", {}, [seed]))
@@ -628,7 +628,7 @@ def context(name, srcs, deps, attrs = {{}}):
     return {{
         "label": {{"package": "", "name": name, "id": name}},
         "attr": settings,
-        "deps": deps, "srcs": srcs, "build_dir": ".struo/out/fixture", "capability": "build",
+        "deps": deps, "srcs": srcs, "build_dir": ".struo/out/fixture", "verb": "build",
     }}
 seed = _apple_framework_impl(context("Seed", ["Seed.swift", "Seed.c"], [], {{
     "exported_headers": ["Seed.h"], "enable_modules": True,
@@ -816,7 +816,7 @@ def link(name, options, extra_sources = 0, testing = False, shadowed = False, al
         "deps": [earlier, archive_dep] if shadowed else [archive_dep],
         "srcs": ["Consumer.swift"] + ["Part_" + str(index) + ".swift" for index in range(extra_sources)],
         "build_dir": ".struo/out/" + name,
-        "capability": "build",
+        "verb": "build",
     }})
 
 named = ["-framework", "Twin"]

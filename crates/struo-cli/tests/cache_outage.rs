@@ -33,12 +33,12 @@ def _repair_impl(ctx):
     return {}
 
 repair_outage_test = target_kind(
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _repair_impl,
 )
 
 outage_test = target_kind(
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _impl,
 )
 "#;

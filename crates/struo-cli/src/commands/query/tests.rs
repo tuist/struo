@@ -1,10 +1,10 @@
 use std::collections::BTreeMap;
 
-use struo_frontend::{Capability, GraphTarget, TargetLabel};
+use struo_frontend::{GraphTarget, TargetLabel, Verb};
 
 use super::*;
 
-fn target(id: &str, kind: &str, capabilities: &[&str]) -> GraphTarget {
+fn target(id: &str, kind: &str, verbs: &[&str]) -> GraphTarget {
     let (package, name) = id.rsplit_once('/').unwrap_or(("", id));
     GraphTarget {
         deferred: None,
@@ -22,9 +22,9 @@ fn target(id: &str, kind: &str, capabilities: &[&str]) -> GraphTarget {
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
-        capabilities: capabilities
+        verbs: verbs
             .iter()
-            .map(|name| Capability {
+            .map(|name| Verb {
                 name: (*name).to_string(),
                 output_groups: Vec::new(),
                 requires_outputs: Vec::new(),
@@ -88,7 +88,7 @@ fn render_targets_human_reports_empty_and_populated() {
         deps: Vec::new(),
         dependency_edges: std::collections::BTreeMap::new(),
         visibility: Vec::new(),
-        capabilities: vec!["build".to_string(), "run".to_string()],
+        verbs: vec!["build".to_string(), "run".to_string()],
         tools: Vec::new(),
         diagnostics: Vec::new(),
         incompatible: None,
@@ -97,25 +97,25 @@ fn render_targets_human_reports_empty_and_populated() {
 }
 
 #[test]
-fn render_capabilities_human_lists_outputs_and_requires() {
+fn render_verbs_human_lists_outputs_and_requires() {
     let mut target = target("apps/ios/App", "apple_application", &["build", "run"]);
-    target.capabilities[1].output_groups = vec!["default".to_string()];
-    target.capabilities[1].requires_outputs = vec!["bundle".to_string()];
+    target.verbs[1].output_groups = vec!["default".to_string()];
+    target.verbs[1].requires_outputs = vec!["bundle".to_string()];
 
-    let rendered = render_capabilities_human(&target);
+    let rendered = render_verbs_human(&target);
 
     assert!(rendered.contains("apps/ios/App (apple_application)"));
     assert!(rendered.contains("  run\n    outputs: default\n    requires: bundle"));
 }
 
 #[test]
-fn render_capabilities_human_reports_none() {
+fn render_verbs_human_reports_none() {
     let target = target("apps/ios/App", "mystery", &[]);
-    assert!(render_capabilities_human(&target).contains("capabilities: none"));
+    assert!(render_verbs_human(&target).contains("verbs: none"));
 }
 
 #[test]
-fn render_schema_human_includes_attrs_and_capabilities() {
+fn render_schema_human_includes_attrs_and_verbs() {
     let schema = struo_frontend::built_in_target_kind_schema("apple_application").unwrap();
     let rendered = render_schema_human(&schema);
     assert!(rendered.starts_with("apple_application: "));
@@ -153,7 +153,7 @@ fn target_records_filters_by_kind() {
             deps: Vec::new(),
             dependency_edges: std::collections::BTreeMap::new(),
             visibility: Vec::new(),
-            capabilities: vec!["build".to_string(), "run".to_string()],
+            verbs: vec!["build".to_string(), "run".to_string()],
             tools: Vec::new(),
             diagnostics: Vec::new(),
             incompatible: None,

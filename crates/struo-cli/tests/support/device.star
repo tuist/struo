@@ -14,7 +14,7 @@ def _impl(ctx):
         "execution": {"cacheable": False, "run_from_workspace_root": True},
         "labels": [], "metadata": {},
     }
-    if ctx["capability"] == "test":
+    if ctx["verb"] == "test":
         case = {"id": target + "::device", "name": "device", "suite": "Device", "status": "passed", "runner_metadata": {}, "attempts": [{"status": "passed"}]}
         payload = {"schema": "struo.test_results.v1", "target": target, "runner": {"type": "fixture", "metadata": {}}, "status": "passed", "summary": {"total": 1, "passed": 1, "failed": 0, "flaky": 0, "skipped": 0}, "cases": [case], "artifacts": {"logs": [], "native_results": []}}
         template = out + "/payload.json"
@@ -30,4 +30,4 @@ def _impl(ctx):
         )
     return {"test_info": info}
 
-device_test = target_kind(providers = ["struo_test_info"], capabilities = [capability("test", ["default", "test_results"])], impl = _impl)
+device_test = target_kind(providers = ["struo_test_info"], verbs = [verb("test", ["default", "test_results"])], impl = _impl)

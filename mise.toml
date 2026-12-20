@@ -181,7 +181,7 @@ mise run swift:install-android-sdk
 '''
 
 [tasks."examples:verify-portable"]
-description = "Build the release binary, materialize the portable starter examples, and execute their primary capability."
+description = "Build the release binary, materialize the portable starter examples, and execute their primary verb."
 run = '''
 mise exec -- cargo build --release --package struo-cli
 mise exec -- shellspec spec/starter_examples_spec.sh

@@ -38,9 +38,9 @@ unknown keys fail validation.
 
 The target emits `zig_module`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none |
 

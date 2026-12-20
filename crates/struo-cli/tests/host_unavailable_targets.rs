@@ -18,11 +18,11 @@ def _needs_missing_tool(ctx):
 def _fails_for_another_reason(ctx):
     fail("this resolver is broken")
 
-plain = target_kind(providers = ["plain"], capabilities = [capability("build", ["default"])], impl = _noop)
+plain = target_kind(providers = ["plain"], verbs = [verb("build", ["default"])], impl = _noop)
 project = target_kind(deps = [dep("deps", ["plain"])], resolver = _resolves)
-host_bound = target_kind(capabilities = [capability("build", ["default"])], resolver = _needs_missing_tool, impl = _noop)
-broken = target_kind(capabilities = [capability("build", ["default"])], resolver = _fails_for_another_reason, impl = _noop)
-unimplemented = target_kind(capabilities = [capability("build", ["default"])], resolver = _needs_missing_tool)
+host_bound = target_kind(verbs = [verb("build", ["default"])], resolver = _needs_missing_tool, impl = _noop)
+broken = target_kind(verbs = [verb("build", ["default"])], resolver = _fails_for_another_reason, impl = _noop)
+unimplemented = target_kind(verbs = [verb("build", ["default"])], resolver = _needs_missing_tool)
 "#;
 
 fn workspace(extra: &str) -> tempfile::TempDir {

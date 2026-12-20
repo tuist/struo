@@ -393,7 +393,7 @@ def _javascript_lockfile_impl(ctx):
 javascript_runtime_metadata = target_kind(
     docs = "The selected Node.js runtime version observed as a cacheable graph input to npm engine selection.",
     providers = ["javascript_resolution"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     tools = [_JS_DEPS_NODE_TOOL],
     examples = [example("javascript-resolution-npm", name = "npm runtime metadata", use_when = "Resolve npm engine constraints using a declared runtime observation.")],
     impl = _javascript_runtime_metadata_impl,
@@ -403,7 +403,7 @@ javascript_registry_metadata = target_kind(
     docs = "One bounded registry metadata response, acquired as a cacheable graph action under an explicit refresh identity. Does not select versions.",
     attrs = [attr("url", "string", required = True, configurable = False), attr("generation", "string", required = True, configurable = False)],
     providers = ["javascript_resolution"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     tools = [_JS_DEPS_NODE_TOOL],
     examples = [example("javascript-resolution-pnpm", name = "Registry metadata", use_when = "Acquire registry metadata for a Starlark dependency selection round.")],
     impl = _javascript_registry_metadata_impl,
@@ -420,7 +420,7 @@ javascript_lockfile = target_kind(
     ],
     deps = [dep("deps", ["javascript_resolution"], "Registry observations or converged member locks retained as explicit resolution provenance.")],
     providers = ["javascript_resolution"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [example("javascript-resolution-pnpm", name = "Proposed native lock", use_when = "Inspect native-compatible dependency resolution without mutating source locks.", entrypoint = "javascript_dependencies")],
     impl = _javascript_lockfile_impl,
 )

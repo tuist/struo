@@ -27,6 +27,6 @@ def _complete(ctx):
 registry_example = target_kind(
     resolver = _resolve,
     deps = [dep("deps", ["rust_crate"])],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     impl = _complete,
 )

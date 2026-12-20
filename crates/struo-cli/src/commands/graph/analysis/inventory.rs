@@ -8,7 +8,7 @@ use struo_core::ResourcePermit;
 use struo_frontend::AttrValue;
 
 use super::BuildSession;
-use crate::commands::graph::capability::CapabilityRunRecord;
+use crate::commands::graph::verb::VerbRunRecord;
 use crate::commands::graph::InventoryProjection;
 
 const IO_BYTES: usize = 64 * 1024;
@@ -50,7 +50,7 @@ impl Serialize for SelectedAttrs<'_> {
 #[derive(Serialize)]
 struct BuildRecord<'a> {
     #[serde(flatten)]
-    record: &'a CapabilityRunRecord,
+    record: &'a VerbRunRecord,
     graph_inventory: GraphInventory<'a>,
 }
 
@@ -76,7 +76,7 @@ impl PreparedInventory {
 impl BuildSession {
     pub(in crate::commands::graph) fn prepare_build_inventory(
         &self,
-        record: &CapabilityRunRecord,
+        record: &VerbRunRecord,
         projection: &InventoryProjection,
     ) -> Result<PreparedInventory> {
         let resolved = self.resolved_targets.lock().expect("resolved graph lock");

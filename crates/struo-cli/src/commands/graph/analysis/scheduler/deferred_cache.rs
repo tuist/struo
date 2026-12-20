@@ -519,7 +519,7 @@ fn blank_graph_target() -> GraphTarget {
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
-        capabilities: Vec::new(),
+        verbs: Vec::new(),
         providers: Vec::new(),
         tools: Vec::new(),
         diagnostics: Vec::new(),
@@ -876,7 +876,7 @@ mod tests {
         serde_json::from_value(serde_json::json!({
             "label": {"package": "", "name": id, "id": id},
             "kind": "product",
-            "capabilities": [],
+            "verbs": [],
         }))
         .expect("graph target")
     }
@@ -1073,7 +1073,7 @@ mod tests {
         let mut canonical: GraphTarget = serde_json::from_value(serde_json::json!({
             "label": {"id": "", "name": "", "package": ""},
             "kind": "",
-            "capabilities": [],
+            "verbs": [],
         }))
         .unwrap();
         canonical.deferred = Some(Arc::clone(&shared));

@@ -119,9 +119,9 @@ test registration unchanged. See [coverage selection](/guide/graph/testing#cover
 
 The target emits `cargo_workspace`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none |
 

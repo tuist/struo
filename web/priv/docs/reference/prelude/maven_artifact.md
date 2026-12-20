@@ -22,4 +22,4 @@ Resource entries or symbols, manifest declarations needing merging, consumer rul
 | `_aar_archive` | bool | no | Resolver-owned AAR extraction producer marker |
 | `_aar_contents` | map&lt;string,any&gt; | no | Resolver-owned validated extraction root and sorted archive entries |
 
-The `build` capability exposes `default` and `jar` output groups. Downloads use the configured action cache and CAS, with integrity and relative output location in their identity, not mirror URLs. Native lockfiles remain unchanged.
+The `build` verb exposes `default` and `jar` output groups. Downloads use the configured action cache and CAS, with integrity and relative output location in their identity, not mirror URLs. Native lockfiles remain unchanged.

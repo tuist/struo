@@ -7,7 +7,7 @@ use struo_cas::CacheProvider;
 use struo_core::artifacts::{export_artifacts, ArtifactExport, ArtifactInfo};
 use struo_core::{ResourceLimits, ResourcePool, ResourceRequest, SandboxMode};
 
-use super::{analysis, capability, ResolvedConfiguration};
+use super::{analysis, verb, ResolvedConfiguration};
 
 /// Fail unless `target` provides an artifact root a script tool can use.
 pub(super) fn ensure_artifact_root(target: &struo_frontend::GraphTarget) -> Result<()> {
@@ -41,11 +41,11 @@ pub async fn export(
     .await?
     .with_resource_limits(resource_limits.clone());
     let target = session.target(target_id)?;
-    capability::ensure_capability(target, "artifact")?;
+    verb::ensure_verb(target, "artifact")?;
     let outcome = session
         .run_with_analysis_and_provider_validation(target, "artifact", validate_provider)
         .await?
-        .context("artifact capability requires a Starlark implementation")?;
+        .context("artifact verb requires a Starlark implementation")?;
     let info = parse_provider(target, &outcome.provider)?;
     let pool = Arc::new(ResourcePool::new(resource_limits));
     let permit = pool
@@ -102,9 +102,9 @@ pub fn query(workspace: &Path, target_id: &str) -> Result<Value> {
     Ok(json!({
         "schema": "struo.artifact_contract.v1",
         "target": target.label.id,
-        "supported": target.capabilities.iter().any(|capability| capability.name == "artifact"),
+        "supported": target.verbs.iter().any(|verb| verb.name == "artifact"),
         "provider": "struo_artifact_info",
-        "capability": "artifact",
+        "verb": "artifact",
         "declaration": {
             "artifact_info": {
                 "schema": "struo.artifact_info.v1",

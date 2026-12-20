@@ -5,7 +5,7 @@ Zig test target.
 ## Description
 
 Compiles a Zig test binary with `zig test --test-no-exec`, then runs that
-binary through Struo's generic test capability. Struo writes a normalized test
+binary through Struo's generic test verb. Struo writes a normalized test
 result file with one suite-level case and stores the native Zig test output as
 a log artifact.
 
@@ -98,9 +98,9 @@ work. Ordinary test execution remains unchanged without the flag.
 
 The target emits `zig_test` and `struo_test_info`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups | Requires |
+| Verb | Output groups | Requires |
 | --- | --- | --- |
 | `build` | `binary`, `asm`, `llvm_ir`, `llvm_bc`, `zig_docs` |  |
 | `test` | `default`, `test_results`, `logs` | `binary` |

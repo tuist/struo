@@ -173,7 +173,7 @@ RS
 
     When call struo --format json query evidence crates/failing/failing:build
     The status should be success
-    The stdout should include '"subject":{"kind":"target","id":"crates/failing/failing","capability":"build"}'
+    The stdout should include '"subject":{"kind":"target","id":"crates/failing/failing","verb":"build"}'
     The stdout should include '"status":"failed"'
     The stdout should include '"cache":"miss"'
     The stdout should include '"exit_code":7'

@@ -16,7 +16,7 @@ See [`swift_package_workspace`](/reference/prelude/swift_package_workspace) for 
 | --- | --- | --- |
 | `deps` | `apple_application`, `apple_executable`, `apple_linkable`, `apple_test_bundle`, `native_linkable` |  |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `swift_package_catalog`.
 

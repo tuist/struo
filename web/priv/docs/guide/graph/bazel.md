@@ -107,13 +107,13 @@ native extension lock writeback. See the [module reference](/reference/modules/)
 
 The compatibility command has two distinct routes. A build or test with one
 fully qualified label and no extra flags first loads the Struo graph. If it
-finds one matching target advertising that capability, it invokes that target.
+finds one matching target advertising that verb, it invokes that target.
 A graph loading or execution error does not trigger native fallback. In
 particular, a matched graph-owned test request fails as unsupported.
 
 Other argument shapes, such as wildcards, multiple labels, extra flags,
 queries, and `run`, pass through to the system Bazel executable. A missing or
-nonmatching capability also passes through after graph loading succeeds.
+nonmatching verb also passes through after graph loading succeeds.
 The wrapper does not expand deferred targets to find a match, so a fresh
 MODULE graph can take that passthrough route even for a single build label.
 Those commands use native Bazel dependency resolution and caches outside

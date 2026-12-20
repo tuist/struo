@@ -6,7 +6,7 @@ Android local test target.
 
 Compiles Android Java and Kotlin test sources, then runs them on the host
 [Java virtual machine](https://docs.oracle.com/javase/specs/jvms/se21/html/index.html)
-through Struo's generic test capability. This target is for local unit tests,
+through Struo's generic test verb. This target is for local unit tests,
 not device or emulator instrumentation tests.
 
 The runner scans compiled test classes and invokes zero-argument methods whose
@@ -113,9 +113,9 @@ Tool override attrs are also available for `javac`, `java`, `java_home`,
 
 The target emits `android_local_test` and `struo_test_info`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `classes` |
 | `test` | `default`, `test_results`, `logs` |

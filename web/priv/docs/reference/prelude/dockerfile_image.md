@@ -53,8 +53,8 @@ The `images` role accepts `container_image` providers as named contexts;
 `programs` accepts native `struo_executable` providers. `caches` accepts
 `dockerfile_image` targets that export declared layer caches.
 
-The `build` capability exposes `archive`, `metadata`, `layer_cache`, `layout`,
-and `plan`. The `lint` capability exposes `sarif` and normalized `results`.
+The `build` verb exposes `archive`, `metadata`, `layer_cache`, `layout`,
+and `plan`. The `lint` verb exposes `sarif` and normalized `results`.
 
 ```sh
 struo query schema dockerfile_image

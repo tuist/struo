@@ -82,11 +82,11 @@ mod tests {
     use std::collections::BTreeMap;
 
     use serde_json::json;
-    use struo_frontend::{Capability, TargetLabel};
+    use struo_frontend::{TargetLabel, Verb};
 
     use super::*;
 
-    fn target(id: &str, kind: &str, deps: &[&str], capabilities: &[&str]) -> GraphTarget {
+    fn target(id: &str, kind: &str, deps: &[&str], verbs: &[&str]) -> GraphTarget {
         let (package, name) = id.rsplit_once('/').unwrap_or(("", id));
         GraphTarget {
             deferred: None,
@@ -104,9 +104,9 @@ mod tests {
             visibility: Vec::new(),
             unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
-            capabilities: capabilities
+            verbs: verbs
                 .iter()
-                .map(|name| Capability {
+                .map(|name| Verb {
                     name: (*name).to_string(),
                     output_groups: vec!["default".to_string()],
                     requires_outputs: Vec::new(),
@@ -143,7 +143,7 @@ mod tests {
     }
 
     #[test]
-    fn evaluates_capability_query_with_where() {
+    fn evaluates_verb_query_with_where() {
         let graph = vec![
             target("apps/App", "apple_application", &[], &["build", "run"]),
             target(
@@ -155,7 +155,7 @@ mod tests {
         ];
 
         let result = evaluate(
-            r#"MATCH (t:Target)-[:EXPOSES]->(c:Capability) WHERE c.name = "test" RETURN t.id AS target"#,
+            r#"MATCH (t:Target)-[:EXPOSES]->(c:Verb) WHERE c.name = "test" RETURN t.id AS target"#,
             &graph,
         )
         .unwrap();

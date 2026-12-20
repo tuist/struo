@@ -440,9 +440,9 @@ fn check_example_graph(root: &Path, slug: &str, kind: &str, entrypoint: Option<&
             graph.iter().any(|target| target.kind == entrypoint
                 && target.deferred.is_none()
                 && target
-                    .capabilities
+                    .verbs
                     .iter()
-                    .any(|capability| capability.name == "build")
+                    .any(|verb| verb.name == "build")
                 && (graph.iter().any(|promised| promised
                     .deferred
                     .as_ref()

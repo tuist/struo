@@ -701,7 +701,7 @@ async fn authenticated_shutdown_drains_individual_actions_and_metadata() {
         bus.publish(RunEvent::ActionAttemptStarted {
             at_epoch_ms: 180 + i64::from(index),
             target_id: "target".into(),
-            capability: "build".into(),
+            verb: "build".into(),
             action_index: index,
             attempt: 1,
             worker_id: format!("worker-{index}"),
@@ -709,7 +709,7 @@ async fn authenticated_shutdown_drains_individual_actions_and_metadata() {
         bus.publish(RunEvent::ActionAttemptCompleted {
             at_epoch_ms: 200 + i64::from(index),
             target_id: "target".into(),
-            capability: "build".into(),
+            verb: "build".into(),
             action_index: index,
             attempt: 1,
             result: struo_core::TargetResult::Succeeded,
@@ -720,7 +720,7 @@ async fn authenticated_shutdown_drains_individual_actions_and_metadata() {
         bus.publish(RunEvent::ActionCompleted {
             at_epoch_ms: 200 + i64::from(index),
             target_id: "target".into(),
-            capability: "build".into(),
+            verb: "build".into(),
             action_index: index,
             identifier: Some(format!("action-{index}")),
             history: Some(Box::new(struo_core::ActionHistoryKey {
@@ -1076,7 +1076,7 @@ async fn shutdown_drains_cached_action_burst_beyond_two_seconds() {
             bus.publish(RunEvent::ActionCompleted {
                 at_epoch_ms: 2,
                 target_id: "cached-target".into(),
-                capability: "build".into(),
+                verb: "build".into(),
                 action_index: index,
                 identifier: Some(format!("action-{index}")),
                 display_name: None,

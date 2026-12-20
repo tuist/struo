@@ -17,7 +17,7 @@ See [`swift_package_workspace`](/reference/prelude/swift_package_workspace) for 
 | --- | --- | --- |
 | `deps` | `swift_package_metadata` |  |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `artifact`.
 

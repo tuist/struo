@@ -9,7 +9,7 @@ const SOURCE: &str = r#"
 [[trigger]]
 id = "core-checks"
 on = { event = "vcs.ref_changed", refs = ["refs/heads/main"] }
-invoke = [{ target = "checks/core", capability = "test", configuration = { os = "linux", arch = "x86_64", tokens = [] } }]
+invoke = [{ target = "checks/core", verb = "test", configuration = { os = "linux", arch = "x86_64", tokens = [] } }]
 "#;
 
 fn trigger() -> TriggerSpec {
@@ -22,7 +22,7 @@ fn trigger() -> TriggerSpec {
         invoke: vec![TriggerInvocation {
             target: "checks/core".to_string(),
             affected: false,
-            capability: "test".to_string(),
+            verb: "test".to_string(),
             configuration: TriggerConfiguration {
                 os: "linux".to_string(),
                 arch: "x86_64".to_string(),
@@ -152,7 +152,7 @@ id = "core-checks"
 on = { event = "vcs.ref_changed", refs = ["refs/heads/main"] }
 [[trigger.invoke]]
 target = "checks/core"
-capability = "test"
+verb = "test"
 configuration = { os = "linux", arch = "x86_64", tokens = [] }
 "#;
     assert_eq!(

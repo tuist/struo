@@ -41,7 +41,7 @@ def _impl(ctx):
     })
     run_action(**action)
     return {}
-native_swift_fixture = target_kind(capabilities = [capability("build", ["default"])], impl = _impl)
+native_swift_fixture = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
 '''.replace("SWIFTC", json.dumps(str(swiftc)))
 (root / "fixture.star").write_text(module)
 (root / "struo.toml").write_text("[modules]\npaths = ['fixture.star']\n[local_execution_state]\nenabled = true\nmax_size = '512MiB'\n[[target]]\nname = 'app'\nkind = 'native_swift_fixture'\n")

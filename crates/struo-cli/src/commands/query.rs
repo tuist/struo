@@ -35,7 +35,7 @@ struct TargetRecord {
     deps: Vec<String>,
     dependency_edges: std::collections::BTreeMap<String, Vec<String>>,
     visibility: Vec<String>,
-    capabilities: Vec<String>,
+    verbs: Vec<String>,
     tools: Vec<struo_frontend::ToolRequirement>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     diagnostics: Vec<struo_frontend::Diagnostic>,
@@ -316,15 +316,14 @@ pub async fn validate_actions(
     workspace: &Path,
     output: Output,
     target: &str,
-    capability: &str,
+    verb: &str,
     action: Option<usize>,
 ) -> Result<()> {
     let xdg = struo_core::Xdg::from_env();
     let cache = crate::cache_provider::resolve(workspace, &xdg)?;
-    let validation = crate::commands::graph::validate_action_contracts(
-        workspace, &cache, target, capability, action,
-    )
-    .await?;
+    let validation =
+        crate::commands::graph::validate_action_contracts(workspace, &cache, target, verb, action)
+            .await?;
     write_body(
         output,
         || render_action_validation_human(&validation),
@@ -339,7 +338,7 @@ fn render_action_validation_human(
     let mut text = format!(
         "{} {}: {} ({} actions)\n",
         validation.target,
-        validation.capability,
+        validation.verb,
         if validation.valid { "valid" } else { "invalid" },
         validation.actions_run
     );
@@ -521,18 +520,14 @@ fn target_records(
             deps: target.deps,
             dependency_edges: target.dependency_edges,
             visibility: target.visibility,
-            capabilities: target
-                .capabilities
-                .into_iter()
-                .map(|capability| capability.name)
-                .collect(),
+            verbs: target.verbs.into_iter().map(|verb| verb.name).collect(),
             tools: target.tools,
             diagnostics: target.diagnostics,
         })
         .collect::<Vec<_>>()
 }
 
-pub async fn capabilities(workspace: &Path, output: Output, target_id: &str) -> Result<()> {
+pub async fn verbs(workspace: &Path, output: Output, target_id: &str) -> Result<()> {
     let (_, graph) = crate::native_invocation::query_graph(workspace).context("loading graph")?;
     ensure_graph_discoverable(&graph)?;
     let target = graph
@@ -540,7 +535,7 @@ pub async fn capabilities(workspace: &Path, output: Output, target_id: &str) -> 
         .find(|target| target.label.id == target_id)
         .with_context(|| format!("no target matches `{target_id}`"))?;
     ensure_graph_resolved(std::slice::from_ref(&target))?;
-    write_body(output, || render_capabilities_human(&target), &target).await
+    write_body(output, || render_verbs_human(&target), &target).await
 }
 
 pub async fn schema(workspace: &Path, output: Output, kind: &str) -> Result<()> {
@@ -1156,8 +1151,8 @@ fn derive_test_manifest_for_target(
     target: &struo_frontend::GraphTarget,
 ) -> Result<TestManifest> {
     let target_id = &target.label.id;
-    if !has_capability(target, "test") {
-        anyhow::bail!("target `{target_id}` does not expose the test capability");
+    if !has_verb(target, "test") {
+        anyhow::bail!("target `{target_id}` does not expose the test verb");
     }
     let provider = metadata_provider(workspace, target);
     let test_info = provider
@@ -1434,24 +1429,20 @@ pub(crate) fn read_json_input(file: Option<PathBuf>) -> Result<String> {
     }
 }
 
-fn render_capabilities_human(target: &struo_frontend::GraphTarget) -> String {
+fn render_verbs_human(target: &struo_frontend::GraphTarget) -> String {
     let mut out = format!("{} ({})\n", target.label.id, target.kind);
-    if target.capabilities.is_empty() {
-        out.push_str("capabilities: none\n");
+    if target.verbs.is_empty() {
+        out.push_str("verbs: none\n");
         return out;
     }
-    out.push_str("capabilities:\n");
-    for capability in &target.capabilities {
-        writeln!(out, "  {}", capability.name).expect("writing to string cannot fail");
-        writeln!(out, "    outputs: {}", capability.output_groups.join(", "))
+    out.push_str("verbs:\n");
+    for verb in &target.verbs {
+        writeln!(out, "  {}", verb.name).expect("writing to string cannot fail");
+        writeln!(out, "    outputs: {}", verb.output_groups.join(", "))
             .expect("writing to string cannot fail");
-        if !capability.requires_outputs.is_empty() {
-            writeln!(
-                out,
-                "    requires: {}",
-                capability.requires_outputs.join(", ")
-            )
-            .expect("writing to string cannot fail");
+        if !verb.requires_outputs.is_empty() {
+            writeln!(out, "    requires: {}", verb.requires_outputs.join(", "))
+                .expect("writing to string cannot fail");
         }
     }
     out
@@ -1489,19 +1480,19 @@ fn render_schema_human(schema: &struo_frontend::TargetKindSchema) -> String {
             }
         }
     }
-    if !schema.capabilities.is_empty() {
-        out.push_str("capabilities:\n");
-        for capability in &schema.capabilities {
-            let requires = if capability.requires_outputs.is_empty() {
+    if !schema.verbs.is_empty() {
+        out.push_str("verbs:\n");
+        for verb in &schema.verbs {
+            let requires = if verb.requires_outputs.is_empty() {
                 String::new()
             } else {
-                format!(" (requires: {})", capability.requires_outputs.join(", "))
+                format!(" (requires: {})", verb.requires_outputs.join(", "))
             };
             writeln!(
                 out,
                 "  {}: {}{}",
-                capability.name,
-                capability.output_groups.join(", "),
+                verb.name,
+                verb.output_groups.join(", "),
                 requires
             )
             .expect("writing to string cannot fail");
@@ -1607,7 +1598,7 @@ fn evidence_cache(record: &EvidenceRecord) -> &'static str {
 fn test_records(workspace: &Path, graph: &[struo_frontend::GraphTarget]) -> Vec<TestTargetRecord> {
     graph
         .iter()
-        .filter(|target| has_capability(target, "test"))
+        .filter(|target| has_verb(target, "test"))
         .map(|target| {
             let test_info = metadata_test_info(workspace, target);
             TestTargetRecord {
@@ -1668,7 +1659,7 @@ fn metadata_provider(
     )
     .ok()?;
     let analysis = analyzer
-        .analyze_target_capability(target, workspace, &[], "metadata")
+        .analyze_target_verb(target, workspace, &[], "metadata")
         .ok()?;
     Some(analysis.provider)
 }
@@ -1710,11 +1701,8 @@ fn is_safe_target_id_segment(segment: &str) -> bool {
             .all(|ch| ch.is_ascii_alphanumeric() || matches!(ch, '.' | '_' | '-'))
 }
 
-fn has_capability(target: &struo_frontend::GraphTarget, name: &str) -> bool {
-    target
-        .capabilities
-        .iter()
-        .any(|capability| capability.name == name)
+fn has_verb(target: &struo_frontend::GraphTarget, name: &str) -> bool {
+    target.verbs.iter().any(|verb| verb.name == name)
 }
 
 fn render_tests_human(records: &[TestTargetRecord]) -> String {
@@ -1831,13 +1819,9 @@ fn render_target_human(target: &struo_frontend::GraphTarget) -> String {
             writeln!(out, "  {key} = {value:?}").expect("writing to string cannot fail");
         }
     }
-    if !target.capabilities.is_empty() {
-        out.push_str("capabilities: ");
-        let names: Vec<&str> = target
-            .capabilities
-            .iter()
-            .map(|c| c.name.as_str())
-            .collect();
+    if !target.verbs.is_empty() {
+        out.push_str("verbs: ");
+        let names: Vec<&str> = target.verbs.iter().map(|c| c.name.as_str()).collect();
         out.push_str(&names.join(", "));
         out.push('\n');
     }
@@ -1887,12 +1871,12 @@ fn render_targets_human(records: &[TargetRecord]) -> String {
     }
     let mut out = String::from("targets:\n");
     for target in records {
-        let capabilities = if target.capabilities.is_empty() {
+        let verbs = if target.verbs.is_empty() {
             "none".to_string()
         } else {
-            target.capabilities.join(", ")
+            target.verbs.join(", ")
         };
-        writeln!(out, "  {} ({}) [{}]", target.id, target.kind, capabilities)
+        writeln!(out, "  {} ({}) [{}]", target.id, target.kind, verbs)
             .expect("writing to string cannot fail");
         for tool in &target.tools {
             writeln!(

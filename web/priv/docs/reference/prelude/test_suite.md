@@ -9,7 +9,7 @@ suites it lists. A target that depends on the suite depends on those tests.
 The tests run as one schedule, as with `struo test --all`.
 
 Without `tests`, the suite holds every test of its package, that is every
-target whose kind has a `test` capability, except tests whose `labels`
+target whose kind has a `test` verb, except tests whose `labels`
 include `manual`. `tags` then keeps only the tests whose `labels` hold every
 plain or `+` entry and none of the `-` entries, as Bazel's `test_suite` does
 with tags. The filter applies to the tests the suite holds directly: a suite
@@ -35,7 +35,7 @@ counts as `medium`. You don't need to repeat it in `labels`.
 | --- | --- | --- |
 | `tests` | any target | The targets named in `tests`, or the package's tests when it is empty, after the `tags` filter |
 
-## Providers and capabilities
+## Providers and verbs
 
 The suite emits no providers and exposes `build` with the `default` output
 group.

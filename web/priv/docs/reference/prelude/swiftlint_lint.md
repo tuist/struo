@@ -11,7 +11,7 @@ srcs = ["Sources/**/*.swift"]
 ```
 
 Optional attributes are `swiftlint`, `config`, `data`, and `args`. The target
-emits `struo_lint_info` and exposes the `lint` capability.
+emits `struo_lint_info` and exposes the `lint` verb.
 
 Use `struo query schema swiftlint_lint` for the complete contract and
 `struo query example swiftlint_lint swiftlint-lint-minimal` for the starter

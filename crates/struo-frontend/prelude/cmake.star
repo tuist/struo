@@ -714,7 +714,7 @@ def _cmake_test_impl(ctx):
     }
     provider = {"label_id": ctx["label"]["id"], "target_kind": "cmake_test", "default_output": build_root, "test_info": info}
     coverage = _cmake_coverage_configuration(ctx, provider, cmake, ctest, action_env) if _cmake_attr(ctx, "coverage_per_test", False) else None
-    if ctx["capability"] == "metadata":
+    if ctx["verb"] == "metadata":
         return provider
 
     build_type = _cmake_attr(ctx, "build_type", "Debug")
@@ -744,7 +744,7 @@ def _cmake_test_impl(ctx):
             identifier = ctx["label"]["id"] + ":cmake-test-build",
             display_name = "Build CMake test suite · " + ctx["label"]["name"],
         )
-    if coverage and ctx["capability"] in ["test", "test-discovery"]:
+    if coverage and ctx["verb"] in ["test", "test-discovery"]:
         _cmake_coverage_actions(ctx, provider, coverage, ctest, action_env, inputs, build_root, build_type)
         return provider
     config = ["--build-config", build_type] if build_type else []
@@ -803,7 +803,7 @@ if(NOT code EQUAL 0)
   message(FATAL_ERROR "CMake test runner failed: ${code}")
 endif()
 """)
-    if ctx["capability"] == "test":
+    if ctx["verb"] == "test":
         run_action(
             argv = argv,
             inputs = _unique((shared_markers if shared_tree else [build_root]) + [driver] + inputs),
@@ -1606,7 +1606,7 @@ cmake_project = target_kind(
     ],
     deps = [dep("deps", ["c_provider"], "Native dependency files included in the CMake action input tree. A cmake_project with export_build_tree among them supplies the build tree this target copies its products from instead of building.")],
     providers = ["cmake_project", "c_provider", "native_linkable", "apple_linkable"],
-    capabilities = [capability("build", ["default", "products", "library"])],
+    verbs = [verb("build", ["default", "products", "library"])],
     tools = [tool("cmake")],
     examples = _CMAKE_EXAMPLES,
     source_references = _CMAKE_SOURCE_REFERENCES,
@@ -1640,7 +1640,7 @@ cmake_test = target_kind(
     ],
     deps = [dep("deps", ["cmake_project"], "A cmake_project with export_build_tree whose generated build directory CTest runs in, instead of configuring and building a tree for this target.")],
     providers = ["struo_test_info"],
-    capabilities = [capability("build", ["default"]), capability("test", ["default"]), capability("test-discovery", ["test_inventory"])],
+    verbs = [verb("build", ["default"]), verb("test", ["default"]), verb("test-discovery", ["test_inventory"])],
     tools = [tool("cmake"), tool("ctest")],
     examples = [example("cmake-test-minimal", name = "CTest suite", use_when = "Keep an existing CMake test suite authoritative and report one normalized suite with native JUnit.")],
     source_references = _CMAKE_SOURCE_REFERENCES,
@@ -1701,7 +1701,7 @@ cmake_native_workspace = target_kind(
     ],
     deps = [dep("deps", ["cmake_project"], "Resolver-generated CMake products.")],
     providers = ["cmake_native_workspace"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = [tool("cmake"), tool("ctest")],
     examples = [example("cmake-native-project", name = "CMake project without a Struo manifest", use_when = "Use this when an existing CMake project should be built and tested through Struo without declaring targets.")],
     source_references = _CMAKE_SOURCE_REFERENCES,

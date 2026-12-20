@@ -19,7 +19,7 @@ def _impl(ctx):
         argv = ["/bin/sh", "-c", 'set -eu; previous=$(cat "$1/result" 2>/dev/null || printf empty); value=$(cat source); printf "%s/%s" "$previous" "$value" > "$1/result"; if [ "$value" = missing ]; then rm "$1/result"; fi; [ "$value" != fail ]', "sh", state["path"]],
         inputs = ["source"], outputs = [out], local_state = state)
     return {}
-timestamp_fixture = target_kind(capabilities = [capability("build", ["default"])], impl = _impl)
+timestamp_fixture = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
 "#).unwrap();
     std::fs::write(root.path().join("struo.toml"),
         "[modules]\npaths = ['fixture.star']\n[local_execution_state]\nenabled = true\nmax_size = '8MiB'\n[[target]]\nname = 'app'\nkind = 'timestamp_fixture'\n").unwrap();
@@ -104,7 +104,7 @@ def _impl(ctx):
 history_fixture = target_kind(
     accepts_ready_dependencies = True,
     attrs = [attr("wait_for_consumer", "bool"), attr("replace_parent", "bool"), attr("directory_output", "bool")],
-    capabilities = [capability("build", ["default"])], impl = _impl,
+    verbs = [verb("build", ["default"])], impl = _impl,
 )
 "#;
 
@@ -644,7 +644,7 @@ def _impl(ctx):
         input_discovery = {"depfile": depfile, "record": ctx["build_dir"] + "/reads.json", "candidates": ["source"]},
     )
     return {}
-race_fixture = target_kind(capabilities = [capability("build", ["default"])], impl = _impl)
+race_fixture = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
 "#).unwrap();
     std::fs::write(root.path().join("struo.toml"),
         "[modules]\npaths = ['fixture.star']\n[local_execution_state]\nenabled = true\nmax_size = '8MiB'\n[[target]]\nname = 'app'\nkind = 'race_fixture'\n").unwrap();

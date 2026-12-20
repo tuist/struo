@@ -69,7 +69,7 @@ async fn independent_miss_resolves_aliases_only_after_resource_admission() {
                 intermediate: &[],
             },
             target_id: "admission",
-            capability: "build",
+            verb: "build",
             index: 1,
             identifier: "write",
             argv: &[],

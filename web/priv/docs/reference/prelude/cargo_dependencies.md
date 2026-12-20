@@ -87,9 +87,9 @@ They are produced by Struo and should not be set in `struo.toml`.
 
 The target emits `rust_dependency_set`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none |
 

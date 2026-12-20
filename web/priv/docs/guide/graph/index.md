@@ -5,7 +5,7 @@ run, test, and lint with caching. Start from an existing native project or
 declare targets yourself in `struo.toml` or in Starlark `struo.star` files.
 
 Each target has a kind that defines its attributes, dependencies, outputs, and
-capabilities. Start small, inspect what Struo sees, and add dependencies or
+verbs. Start small, inspect what Struo sees, and add dependencies or
 specialized target kinds only when the project needs them.
 
 If a target needs a tool or library from outside the project, declare a
@@ -140,12 +140,12 @@ Query it before running any work:
 
 ```sh
 struo query targets
-struo query capabilities apps/ios/AppCore
+struo query verbs apps/ios/AppCore
 struo query schema apple_library
 ```
 
 The first command lists the workspace. The second shows what `AppCore` can do.
-The third explains which attributes, dependencies, outputs, and capabilities
+The third explains which attributes, dependencies, outputs, and verbs
 an `apple_library` accepts.
 
 Build the target:
@@ -213,7 +213,7 @@ it.
 
 ## Build, run, test, and lint
 
-A capability is an operation a target exposes. The command is the same in
+A verb is an operation a target exposes. The command is the same in
 every ecosystem:
 
 ```sh
@@ -231,7 +231,7 @@ struo lint quality/swift
 - [`lint`](/reference/cli/lint) runs an analyzer and reports normalized
   findings.
 
-Ask `struo query capabilities <target>` which operations a target supports
+Ask `struo query verbs <target>` which operations a target supports
 instead of guessing from its kind. Build actions replay from cache when their
 declared inputs match; launch and device-test actions can opt out of replay
 when each invocation must happen again.
@@ -317,7 +317,7 @@ paths = ["modules/*.star"]
 ```
 
 Public symbols in those files become target kinds with the same schema,
-dependency, capability, and validation surfaces as built-in kinds. Only the
+dependency, verb, and validation surfaces as built-in kinds. Only the
 root manifest can declare `[modules]`; paths resolve from the workspace root.
 Confirm that a local kind loaded before declaring targets that use it:
 

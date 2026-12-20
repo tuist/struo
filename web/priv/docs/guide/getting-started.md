@@ -155,7 +155,7 @@ struo build
 ```
 
 Run `struo test` or `struo lint` when the discovered graph supports those
-capabilities. A project without a lint target reports that none are available
+verbs. A project without a lint target reports that none are available
 rather than silently skipping analysis. The experimental
 [Bazel adapter](/guide/graph/bazel) needs a pinned analysis bridge and does not
 support graph-owned test or run execution; it is not a drop-in Bazel build.
@@ -260,7 +260,7 @@ guide does not establish a performance win over Bazel or Buck2.
 - [Scripted automation](/guide/scripted/): cache existing repository scripts
   with minimal changes.
 - [Build Graph guide](/guide/graph/): add targets, dependencies, and
-  capabilities that Struo and coding agents can query.
+  verbs that Struo and coding agents can query.
 - [Infrastructure](/guide/infrastructure/): share cache entries with your team
   or run actions on another machine.
 - [Software development kits](/guide/sdk/): give application code direct

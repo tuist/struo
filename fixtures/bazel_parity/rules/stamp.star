@@ -7,6 +7,6 @@ stamp = target_kind(
     docs = "Writes `text` to <name>.txt.",
     attrs = [attr("text", "string", required = True, docs = "Text to write.")],
     providers = ["default_output"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _stamp_impl,
 )

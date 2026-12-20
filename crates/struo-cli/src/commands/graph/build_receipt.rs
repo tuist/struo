@@ -13,7 +13,7 @@ use struo_frontend::analysis::{
     AnalysisObservations, Observation, ReceiptHostObservations,
 };
 
-use super::capability::CapabilityRunRecord;
+use super::verb::VerbRunRecord;
 use crate::commands::change_tracker::{ChangePosition, ChangeSnapshot};
 
 use self::path_fingerprint::PathFingerprint;
@@ -70,7 +70,7 @@ pub(super) struct BuildReceipt {
     actions_marked_unix_ms: u64,
     executable_fingerprint: PathFingerprint,
     position: ChangePosition,
-    record: CapabilityRunRecord,
+    record: VerbRunRecord,
 }
 
 pub(super) struct Observations<'a> {
@@ -128,7 +128,7 @@ pub(super) async fn load(
     configuration_path_suffix: &str,
     snapshot: Option<&ChangeSnapshot>,
     receipt: Option<BuildReceipt>,
-) -> Option<CapabilityRunRecord> {
+) -> Option<VerbRunRecord> {
     // Receipt host-path fingerprints require a reliable inode change marker.
     if !cfg!(unix) {
         return None;
@@ -222,7 +222,7 @@ pub(super) fn store_blocking(
     configuration_digest: Digest,
     snapshot: &ChangeSnapshot,
     observations: Observations<'_>,
-    record: &CapabilityRunRecord,
+    record: &VerbRunRecord,
 ) {
     if !cfg!(unix) {
         return;
@@ -634,7 +634,7 @@ mod tests {
         configuration_digest: Digest,
         snapshot: &ChangeSnapshot,
         observations: Observations<'_>,
-        record: &CapabilityRunRecord,
+        record: &VerbRunRecord,
     ) {
         store_blocking(
             workspace,
@@ -652,11 +652,11 @@ mod tests {
         Digest::of_bytes(b"test-configuration")
     }
 
-    fn record() -> CapabilityRunRecord {
-        CapabilityRunRecord {
+    fn record() -> VerbRunRecord {
+        VerbRunRecord {
             target: "app".to_string(),
             kind: "test".to_string(),
-            capability: "build".to_string(),
+            verb: "build".to_string(),
             status: "completed".to_string(),
             action_digest: "abc".to_string(),
             cache: "miss".to_string(),

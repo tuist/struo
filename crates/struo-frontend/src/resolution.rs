@@ -418,8 +418,7 @@ fn lower_bare_build(
         .iter()
         .filter(|target| {
             schemas.iter().any(|schema| {
-                schema.kind == target.kind
-                    && schema.capabilities.iter().any(|cap| cap.name == "build")
+                schema.kind == target.kind && schema.verbs.iter().any(|cap| cap.name == "build")
             })
         })
         .map(|target| (target.name.as_str(), target))

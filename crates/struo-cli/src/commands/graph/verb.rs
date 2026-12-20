@@ -1,6 +1,6 @@
-//! Running one capability against one graph target, and reporting it.
+//! Running one verb against one graph target, and reporting it.
 //!
-//! Holds the record shape a capability run produces plus the helpers that
+//! Holds the record shape a verb run produces plus the helpers that
 //! resolve, execute, and render it. Split out of the graph command
 //! dispatch so `mod.rs` stays a table of contents.
 
@@ -22,10 +22,10 @@ use crate::commands::util::cache_tag;
 use crate::render;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
-pub(super) struct CapabilityRunRecord {
+pub(super) struct VerbRunRecord {
     pub target: String,
     pub kind: String,
-    pub capability: String,
+    pub verb: String,
     pub status: String,
     pub action_digest: String,
     pub cache: String,
@@ -65,7 +65,7 @@ pub(super) async fn build_target(
     target: &GraphTarget,
     session: &analysis::BuildSession,
     sandbox: SandboxMode,
-) -> Result<CapabilityRunRecord> {
+) -> Result<VerbRunRecord> {
     build_target_deferring(workspace, cache, target, session, sandbox)
         .await
         .map(|(record, _, _)| record)
@@ -80,8 +80,8 @@ pub(super) async fn build_target_deferring(
     target: &GraphTarget,
     session: &analysis::BuildSession,
     sandbox: SandboxMode,
-) -> Result<(CapabilityRunRecord, BTreeSet<String>, Vec<String>)> {
-    let capability = ensure_capability(target, "build")?;
+) -> Result<(VerbRunRecord, BTreeSet<String>, Vec<String>)> {
+    let verb = ensure_verb(target, "build")?;
     let outcome = match session.build_with_analysis(target).await {
         Ok(outcome) => outcome,
         Err(error) => {
@@ -99,11 +99,10 @@ pub(super) async fn build_target_deferring(
         } else {
             Vec::new()
         };
-        let (record, deferred) = build_outcome_record(target, capability, outcome);
+        let (record, deferred) = build_outcome_record(target, verb, outcome);
         (record, deferred, selected)
     } else {
-        let record =
-            run_target_capability(workspace, cache, target, "build", sandbox, session).await?;
+        let record = run_target_verb(workspace, cache, target, "build", sandbox, session).await?;
         (record, BTreeSet::new(), Vec::new())
     };
     session.report_dependencies(&mut record).await;
@@ -112,18 +111,18 @@ pub(super) async fn build_target_deferring(
 
 pub(super) fn build_outcome_record(
     target: &GraphTarget,
-    capability: &struo_frontend::Capability,
+    verb: &struo_frontend::Verb,
     outcome: analysis::BuildOutcome,
-) -> (CapabilityRunRecord, BTreeSet<String>) {
-    let record = CapabilityRunRecord {
+) -> (VerbRunRecord, BTreeSet<String>) {
+    let record = VerbRunRecord {
         target: target.label.id.clone(),
         kind: target.kind.clone(),
-        capability: capability.name.clone(),
+        verb: verb.name.clone(),
         status: "completed".to_string(),
         action_digest: outcome.action_digest.to_string(),
         cache: outcome.cache_tag.to_string(),
-        output_groups: capability.output_groups.clone(),
-        required_outputs: capability.requires_outputs.clone(),
+        output_groups: verb.output_groups.clone(),
+        required_outputs: verb.requires_outputs.clone(),
         outputs: outcome.outputs,
         test_results: None,
         dependency_inventory: None,
@@ -135,10 +134,10 @@ pub(super) fn build_outcome_record(
     (record, outcome.intermediate_outputs)
 }
 
-pub fn load_graph_for_capability_with_configuration(
+pub fn load_graph_for_verb_with_configuration(
     workspace: &Path,
     target_id: &str,
-    capability: &str,
+    verb: &str,
     resolved: &super::ResolvedConfiguration,
 ) -> Result<Option<(Vec<GraphTarget>, struo_frontend::LoadingInputs)>> {
     let (graph, loading) = resolved
@@ -153,50 +152,45 @@ pub fn load_graph_for_capability_with_configuration(
         )?
         .is_some()
     };
-    Ok((claimed || graph_supports(&graph, target_id, capability)).then_some((graph, loading)))
+    Ok((claimed || graph_supports(&graph, target_id, verb)).then_some((graph, loading)))
 }
 
-pub(super) fn graph_supports(graph: &[GraphTarget], target_id: &str, capability: &str) -> bool {
+pub(super) fn graph_supports(graph: &[GraphTarget], target_id: &str, verb: &str) -> bool {
     graph
         .iter()
         .find(|target| target.label.id == target_id)
-        .is_some_and(|target| {
-            target
-                .capabilities
-                .iter()
-                .any(|candidate| candidate.name == capability)
-        })
+        .is_some_and(|target| target.verbs.iter().any(|candidate| candidate.name == verb))
 }
 
-pub(super) async fn run_target_capability(
+pub(super) async fn run_target_verb(
     workspace: &Path,
     cache: &CacheProvider,
     target: &GraphTarget,
-    capability_name: &str,
+    verb_name: &str,
     sandbox: SandboxMode,
     session: &analysis::BuildSession,
-) -> Result<CapabilityRunRecord> {
+) -> Result<VerbRunRecord> {
     analysis::ensure_graph_target_valid(target)?;
-    let capability = ensure_capability(target, capability_name)?;
-    let outputs = action::output_paths(target, capability_name)?;
-    let mut action = action::action_for(target, capability_name, &outputs)?;
+    let verb = ensure_verb(target, verb_name)?;
+    let outputs = action::output_paths(target, verb_name)?;
+    let mut action = action::action_for(target, verb_name, &outputs)?;
     set_sandbox(&mut action, sandbox);
     let outcome = struo_core::Runner::with_cache(cache.clone(), workspace, RunOpts::default())
         .with_executor_resources(session.executor_resources()?.clone())
         .run(&action)
         .await
-        .with_context(|| format!("executing {capability_name} for {}", target.label.id))?;
+        .with_context(|| format!("executing {verb_name} for {}", target.label.id))?;
     if outcome.result.exit_code != 0 {
         crate::commands::evidence::record_outcome(
             workspace,
-            EvidenceSubject::target(target.label.id.as_str(), capability_name),
+            EvidenceSubject::target(target.label.id.as_str(), verb_name),
             &action,
             &outcome,
         )
         .await;
         anyhow::bail!(
             "{} failed for {} with exit code {}",
-            capability_name,
+            verb_name,
             target.label.id,
             outcome.result.exit_code
         );
@@ -204,15 +198,15 @@ pub(super) async fn run_target_capability(
     let cache = cache_tag(outcome.cache).to_string();
     let cache_state = EvidenceCacheState::from(outcome.cache);
     let result = outcome.result;
-    Ok(CapabilityRunRecord {
+    Ok(VerbRunRecord {
         target: target.label.id.clone(),
         kind: target.kind.clone(),
-        capability: capability.name.clone(),
+        verb: verb.name.clone(),
         status: "completed".to_string(),
         action_digest: outcome.action.to_string(),
         cache,
-        output_groups: capability.output_groups.clone(),
-        required_outputs: capability.requires_outputs.clone(),
+        output_groups: verb.output_groups.clone(),
+        required_outputs: verb.requires_outputs.clone(),
         outputs: outputs
             .into_iter()
             .map(|output| output.as_str().to_string())
@@ -232,11 +226,11 @@ pub(super) fn set_sandbox(action: &mut struo_core::Action, sandbox_mode: Sandbox
     }
 }
 
-pub(super) async fn record_capability_run(workspace: &Path, record: &CapabilityRunRecord) {
+pub(super) async fn record_verb_run(workspace: &Path, record: &VerbRunRecord) {
     let Some(action_digest) = Digest::from_hex(&record.action_digest) else {
         tracing::warn!(
             target = %record.target,
-            capability = %record.capability,
+            verb = %record.verb,
             action_digest = %record.action_digest,
             "skipping evidence for invalid action digest"
         );
@@ -244,7 +238,7 @@ pub(super) async fn record_capability_run(workspace: &Path, record: &CapabilityR
     };
     crate::commands::evidence::record_action_result(
         workspace,
-        EvidenceSubject::target(record.target.as_str(), record.capability.as_str()),
+        EvidenceSubject::target(record.target.as_str(), record.verb.as_str()),
         action_digest,
         record.input_digest,
         record.input_fingerprint.clone(),
@@ -254,40 +248,40 @@ pub(super) async fn record_capability_run(workspace: &Path, record: &CapabilityR
     .await;
 }
 
-pub(super) fn ensure_capability<'a>(
+pub(super) fn ensure_verb<'a>(
     target: &'a GraphTarget,
-    capability: &str,
-) -> Result<&'a struo_frontend::Capability> {
+    verb: &str,
+) -> Result<&'a struo_frontend::Verb> {
     target
-        .capabilities
+        .verbs
         .iter()
-        .find(|candidate| candidate.name == capability)
-        .ok_or_else(|| unsupported_capability(target, capability))
+        .find(|candidate| candidate.name == verb)
+        .ok_or_else(|| unsupported_verb(target, verb))
 }
 
-pub(super) fn unsupported_capability(target: &GraphTarget, capability: &str) -> anyhow::Error {
+pub(super) fn unsupported_verb(target: &GraphTarget, verb: &str) -> anyhow::Error {
     let available = target
-        .capabilities
+        .verbs
         .iter()
-        .map(|capability| capability.name.as_str())
+        .map(|verb| verb.name.as_str())
         .collect::<Vec<_>>();
     if available.is_empty() {
         return anyhow!(
-            "{} ({}) does not expose any capabilities",
+            "{} ({}) does not expose any verbs",
             target.label.id,
             target.kind
         );
     }
     anyhow!(
-        "{} ({}) does not expose `{}`. Available capabilities: {}",
+        "{} ({}) does not expose `{}`. Available verbs: {}",
         target.label.id,
         target.kind,
-        capability,
+        verb,
         available.join(", ")
     )
 }
 
-pub(super) async fn write_record(output: Output, record: &CapabilityRunRecord) -> Result<()> {
+pub(super) async fn write_record(output: Output, record: &VerbRunRecord) -> Result<()> {
     let body = match output.format {
         Format::Human => render_human(record),
         Format::Json | Format::Toon => render::structured(output.format, record)?,
@@ -298,7 +292,7 @@ pub(super) async fn write_record(output: Output, record: &CapabilityRunRecord) -
     Ok(())
 }
 
-pub(super) fn render_human(record: &CapabilityRunRecord) -> String {
+pub(super) fn render_human(record: &VerbRunRecord) -> String {
     let groups = if record.output_groups.is_empty() {
         "none".to_string()
     } else {
@@ -306,12 +300,7 @@ pub(super) fn render_human(record: &CapabilityRunRecord) -> String {
     };
     let mut out = format!(
         "struo: {} {} ({}) cache {}, exit={}\noutputs: {}\n",
-        record.capability,
-        record.target,
-        record.kind,
-        record.cache,
-        record.result.exit_code,
-        groups
+        record.verb, record.target, record.kind, record.cache, record.result.exit_code, groups
     );
     if !record.required_outputs.is_empty() {
         out.push_str("requires: ");

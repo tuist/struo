@@ -106,12 +106,8 @@ pub(super) fn validate_test_targets(workspace: &std::path::Path, targets: &[Stri
             .iter()
             .find(|target| target.label.id == *target_id)
             .with_context(|| format!("no target matches `{target_id}`"))?;
-        if !target
-            .capabilities
-            .iter()
-            .any(|capability| capability.name == "test")
-        {
-            anyhow::bail!("target `{target_id}` does not expose the test capability");
+        if !target.verbs.iter().any(|verb| verb.name == "test") {
+            anyhow::bail!("target `{target_id}` does not expose the test verb");
         }
     }
     Ok(())
@@ -119,7 +115,7 @@ pub(super) fn validate_test_targets(workspace: &std::path::Path, targets: &[Stri
 
 pub(super) fn run_graph_target(
     workspace: &std::path::Path,
-    capability: &str,
+    verb: &str,
     target: &str,
     visible: bool,
     arguments: &[String],
@@ -129,7 +125,7 @@ pub(super) fn run_graph_target(
     run_graph_target_with_exe_and_memory_limit(
         &exe,
         workspace,
-        capability,
+        verb,
         target,
         visible,
         arguments,
@@ -141,20 +137,18 @@ pub(super) fn run_graph_target(
 pub(super) fn run_graph_target_with_exe(
     exe: &std::path::Path,
     workspace: &std::path::Path,
-    capability: &str,
+    verb: &str,
     target: &str,
     visible: bool,
     arguments: &[String],
 ) -> Result<Value> {
-    run_graph_target_with_exe_and_memory_limit(
-        exe, workspace, capability, target, visible, arguments, 0,
-    )
+    run_graph_target_with_exe_and_memory_limit(exe, workspace, verb, target, visible, arguments, 0)
 }
 
 pub(super) fn run_graph_target_with_exe_and_memory_limit(
     exe: &std::path::Path,
     workspace: &std::path::Path,
-    capability: &str,
+    verb: &str,
     target: &str,
     visible: bool,
     arguments: &[String],
@@ -172,7 +166,7 @@ pub(super) fn run_graph_target_with_exe_and_memory_limit(
             .arg("--memory-limit")
             .arg(memory_limit_bytes.to_string());
     }
-    command.arg(capability);
+    command.arg(verb);
     if visible {
         command.arg("--visible");
     }
@@ -181,7 +175,7 @@ pub(super) fn run_graph_target_with_exe_and_memory_limit(
         command.arg("--").args(arguments);
     }
     let output = crate::commands::util::capture_command_output(&mut command)
-        .with_context(|| format!("running `{}` {capability} `{target}`", exe.display()))?;
+        .with_context(|| format!("running `{}` {verb} `{target}`", exe.display()))?;
     let stdout = String::from_utf8_lossy(&output.stdout).trim().to_string();
     let stderr = String::from_utf8_lossy(&output.stderr).trim().to_string();
     let (record, record_parse_error) = parse_json_record(&stdout);
@@ -192,7 +186,7 @@ pub(super) fn run_graph_target_with_exe_and_memory_limit(
     let captured_stderr = captured_action_log(workspace, &record, "stderr.log");
     Ok(json!({
         "target": target,
-        "capability": capability,
+        "verb": verb,
         "exit_code": output.status.code().unwrap_or(-1),
         "success": output.status.success(),
         "record": record,

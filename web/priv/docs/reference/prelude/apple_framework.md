@@ -171,9 +171,9 @@ Swift symbols.
 Source-built bundle records may include `binary`, the exact separately
 declared framework binary. Opaque imports omit this field.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `framework`, `dsyms`, `swiftmodule` |
 

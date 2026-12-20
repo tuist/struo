@@ -33,9 +33,9 @@ This target accepts the complete attribute set documented by
 
 The target emits `zig_binary`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups | Requires |
+| Verb | Output groups | Requires |
 | --- | --- | --- |
 | `build` | `binary`, `asm`, `llvm_ir`, `llvm_bc`, `zig_docs` |  |
 | `run` | `default` | `binary` |

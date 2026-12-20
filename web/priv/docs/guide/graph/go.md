@@ -151,12 +151,12 @@ Inspect the graph before executing it:
 struo query target-kinds
 struo query schema go_binary
 struo query targets --kind go_module
-struo query capabilities Hello
+struo query verbs Hello
 ```
 
 ### Build, run, and test
 
-Use the shared capability commands:
+Use the shared verb commands:
 
 ```sh
 struo build Hello

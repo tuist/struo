@@ -269,7 +269,7 @@ stamp = target_kind(
     docs = "Writes `text` to <name>.txt.",
     attrs = [attr("text", "string", required = True, docs = "Text to write.")],
     providers = ["default_output"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _stamp_impl,
 )
 ```
@@ -289,7 +289,7 @@ a workspace whose root is still a `struo.toml`, list the file in `[modules]
 paths` there instead. Keep target kinds and
 macros in separate files, because only target kinds can be loaded from a file
 that defines them. The [Modules reference](/reference/modules/) covers
-attributes, actions, providers, and capabilities.
+attributes, actions, providers, and verbs.
 
 ## Configure the workspace
 

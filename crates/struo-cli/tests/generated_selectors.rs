@@ -26,11 +26,11 @@ def _metadata(ctx):
     return {}
 
 def _product(ctx):
-    write_path(declare_output(ctx["capability"] + ".txt"), ctx["label"]["name"])
+    write_path(declare_output(ctx["verb"] + ".txt"), ctx["label"]["name"])
     return {}
 
-metadata = target_kind(capabilities = [capability("build", ["default"])], impl = _metadata)
-product = target_kind(capabilities = [capability("build", ["default"]), capability("run", ["default"]), capability("test", ["default"])], impl = _product)
+metadata = target_kind(verbs = [verb("build", ["default"])], impl = _metadata)
+product = target_kind(verbs = [verb("build", ["default"]), verb("run", ["default"]), verb("test", ["default"])], impl = _product)
 project = target_kind(resolver = _seed)
 "#;
 

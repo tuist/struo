@@ -31,7 +31,7 @@ def _use(ctx):
 consumer = target_kind(
     attrs = [attr("marker", "string", required = True)],
     deps = [dep("artifact_tools", ["artifact"])],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _use,
 )
 "#;
@@ -190,7 +190,7 @@ async fn unrelated_consumers_skip_the_workspace_compiler() {
         &["build", "--remote", "worker_report"],
         &["build", "cargo_report"],
         &["query", "targets"],
-        &["query", "capabilities", "report"],
+        &["query", "verbs", "report"],
         &["query", "target", "report"],
         &["exec", "--", "/bin/sh", "check.sh"],
     ] {
@@ -616,7 +616,7 @@ fn a_target_that_reaches_both_toolchains_is_rejected() {
     fs::write(project.join("host/struo.toml"), seed).unwrap();
     fs::write(
         project.join("bundle.star"),
-        "bundle = target_kind(deps = [dep('deps', [])], capabilities = [capability('build', ['default'])])\n",
+        "bundle = target_kind(deps = [dep('deps', [])], verbs = [verb('build', ['default'])])\n",
     )
     .unwrap();
     fs::write(
@@ -1553,7 +1553,7 @@ id = "report-main"
 on = { event = "vcs.ref_changed", refs = ["refs/heads/main"] }
 [[trigger.invoke]]
 target = "report"
-capability = "build"
+verb = "build"
 configuration = { os = "linux", arch = "x86_64", tokens = [] }
 "#,
         )

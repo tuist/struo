@@ -5,7 +5,7 @@ Apple test bundle.
 ## Description
 
 Builds Apple test targets and runs XCTest or Swift Testing tests through the
-generic Struo test capability. Attributes whose names contain `sdk` configure
+generic Struo test verb. Attributes whose names contain `sdk` configure
 the
 [Apple software development kit (SDK)](https://developer.apple.com/documentation/xcode)
 used for the build.
@@ -150,7 +150,7 @@ import inference and should not be authored manually.
 | `bridging_header` | string | no |  | Objective-C bridging header imported into Swift test sources |
 | `prefix_header` | string | no |  | Prefix header included before every C-family test source |
 | `prebuild_actions` | list&lt;string&gt; | no | `[]` | Adapter-owned serialized build preparation actions that run before compilation. Records may opt into caching when they declare complete inputs and outputs; always-run records remain uncached |
-| `swift_testing` | bool | no | `false` | Run sources that use Swift Testing (`import Testing`) through the generic Struo test capability |
+| `swift_testing` | bool | no | `false` | Run sources that use Swift Testing (`import Testing`) through the generic Struo test verb |
 | `ui_testing` | bool | no | `false` | Package the bundle inside the platform test runner and launch an application under test |
 | `labels` | list&lt;string&gt; | no | `[]` | Agent-readable labels used for filtering or policy |
 
@@ -177,9 +177,9 @@ for mapped build settings and file-list variables.
 
 The target emits `apple_test_bundle`, `apple_bundle`, and `struo_test_info`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups | Requires |
+| Verb | Output groups | Requires |
 | --- | --- | --- |
 | `build` | `default`, `bundle`, `dsyms` |  |
 | `test` | `default`, `test_results`, `coverage` |  |

@@ -19,7 +19,7 @@ def advance(ctx):
     return {"deferred": [defer_graph(key = "published", after = ["./left", "./right"], after_any = True, implementation = "finish", promises = {"product": "product"})]}
 def finish(ctx):
     return {"targets": [{"name": "product", "kind": "product", "attrs": {"seen": ",".join(sorted(ctx["inputs"].keys()))}}]}
-record = target_kind(capabilities = [capability("build", [])], impl = _record)
+record = target_kind(verbs = [verb("build", [])], impl = _record)
 product = target_kind(attrs = [attr("seen", "string")])
 project = target_kind(resolver = _seed)
 "#).unwrap();

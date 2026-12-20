@@ -14,7 +14,7 @@ See [`mix_dependencies`](/reference/prelude/mix_dependencies) for the workspace 
 | `checksum` | string | yes |  |  |
 | `outer_checksum` | string | yes |  |  |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `mix_source`.
 

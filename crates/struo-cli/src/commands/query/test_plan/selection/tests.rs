@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-use struo_frontend::{Capability, TargetLabel};
+use struo_frontend::{TargetLabel, Verb};
 use tempfile::TempDir;
 
 use super::*;
@@ -480,7 +480,7 @@ fn explicit_empty_catalogs_do_not_fall_back_to_all_tests() {
         ],
         vec![catalog("seed", "workspace", &["empty"]), {
             let mut empty = catalog("empty", "catalog", &[]);
-            empty.capabilities = target("test", "check", &[], &[], true).capabilities;
+            empty.verbs = target("test", "check", &[], &[], true).verbs;
             empty
         }],
     ] {
@@ -846,7 +846,7 @@ fn provider_inputs_remain_additive_with_workspace_catalogs_and_direct_owners() {
         r#"
 def _metadata(ctx):
     return {"affected_inputs": ["shared/config"]}
-reported = target_kind(providers = ["struo_test_info"], capabilities = [capability("metadata", [])], impl = _metadata)
+reported = target_kind(providers = ["struo_test_info"], verbs = [verb("metadata", [])], impl = _metadata)
 "#,
     )
     .unwrap();
@@ -1123,8 +1123,8 @@ fn target(id: &str, kind: &str, srcs: &[&str], deps: &[&str], test: bool) -> Gra
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
-        capabilities: test
-            .then(|| Capability {
+        verbs: test
+            .then(|| Verb {
                 name: "test".to_string(),
                 output_groups: Vec::new(),
                 requires_outputs: Vec::new(),

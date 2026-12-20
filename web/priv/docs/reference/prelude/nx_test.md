@@ -6,7 +6,7 @@ A cacheable test suite from an [Nx](https://nx.dev) workspace.
 
 The native Nx resolver emits `nx_test` for tasks named `test`. Other tasks
 remain [`nx_task`](/docs/reference/prelude/nx_task) targets and do not advertise
-the test capability. The workspace seed reports both application and library
+the test verb. The workspace seed reports both application and library
 suites as first-party test roots, so `struo test` runs all of them.
 
 Commands and plugin executors use the same action contract as `nx_task`.
@@ -24,7 +24,7 @@ All attributes are shared with [`nx_task`](/docs/reference/prelude/nx_task),
 including `project`, `task`, `commands`, `command_cwd`, `command_env`, `outputs`,
 `executor_graph`, and `workspace_outputs`.
 
-The `affected-inputs` capability uses declared graph inputs for ordinary
+The `affected-inputs` verb uses declared graph inputs for ordinary
 suites without loading execution metadata. Suites with per-test coverage
 also report inputs from their coverage provider.
 
@@ -44,9 +44,9 @@ execution remains unchanged when coverage is disabled.
 
 The target emits `nx_task` and `struo_test_info`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none, executes when used as a prerequisite |
 | `test` | `default`, `test_results`, `logs` |

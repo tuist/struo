@@ -10,7 +10,7 @@ use super::lowering::{
 use super::*;
 
 #[test]
-fn capability_outputs_are_sorted_and_deduplicated() {
+fn verb_outputs_are_sorted_and_deduplicated() {
     let mut outputs = vec![
         ".struo/out/Root/run".to_string(),
         ".struo/out/Root/run/stdout.log".to_string(),
@@ -977,7 +977,7 @@ async fn capture_uncached_outputs_records_top_level_symlink_without_following_it
 #[cfg(unix)]
 #[tokio::test]
 #[allow(clippy::too_many_lines)]
-async fn single_action_outcome_preserves_streams_for_capability_evidence() {
+async fn single_action_outcome_preserves_streams_for_verb_evidence() {
     let workspace = tempfile::tempdir().unwrap();
     let cache = CacheProvider::Local(struo_cas::Cas::open(workspace.path().join("cas")));
     let target = GraphTarget {
@@ -996,7 +996,7 @@ async fn single_action_outcome_preserves_streams_for_capability_evidence() {
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
-        capabilities: Vec::new(),
+        verbs: Vec::new(),
         providers: Vec::new(),
         tools: Vec::new(),
         diagnostics: Vec::new(),
@@ -1123,7 +1123,7 @@ fn cached_test_target() -> GraphTarget {
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
-        capabilities: Vec::new(),
+        verbs: Vec::new(),
         providers: Vec::new(),
         tools: Vec::new(),
         diagnostics: Vec::new(),
@@ -2656,7 +2656,7 @@ async fn declared_actions_record_success_evidence_per_action() {
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
-        capabilities: Vec::new(),
+        verbs: Vec::new(),
         providers: Vec::new(),
         tools: Vec::new(),
         diagnostics: Vec::new(),
@@ -2775,7 +2775,7 @@ async fn declared_action_can_skip_prior_same_target_digests() {
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
-        capabilities: Vec::new(),
+        verbs: Vec::new(),
         providers: Vec::new(),
         tools: Vec::new(),
         diagnostics: Vec::new(),
@@ -4353,7 +4353,7 @@ fn remote_actions_are_labelled_by_the_identifier_kind() {
         action_mnemonic("atlas/app", "atlas/app:elixir-stage-apps:noora", "build"),
         "elixir-stage-apps"
     );
-    // A target whose label is a prefix of another's falls back to the capability.
+    // A target whose label is a prefix of another's falls back to the verb.
     assert_eq!(
         action_mnemonic("atlas/app", "atlas/application:x", "build"),
         "build"

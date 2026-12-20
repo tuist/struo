@@ -37,9 +37,9 @@ apply.
 
 The target emits `kotlin_jvm_binary`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups | Required output groups |
+| Verb | Output groups | Required output groups |
 | --- | --- | --- |
 | `build` | `default`, `jar` | none |
 | `run` | `default` | `jar` |

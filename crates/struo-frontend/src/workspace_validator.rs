@@ -1393,7 +1393,7 @@ plugins = ["./Plugin"]
     attrs = [],
     deps = [],
     providers = ["normal_provider"],
-    capabilities = [],
+    verbs = [],
 )
 
 consumer = target_kind(
@@ -1404,7 +1404,7 @@ consumer = target_kind(
         dep("plugins", ["plugin_provider"], "Compiler plugins"),
     ],
     providers = [],
-    capabilities = [],
+    verbs = [],
 )
 "#,
         )
@@ -1495,7 +1495,7 @@ plugins = ["./Library"]
     attrs = [],
     deps = [],
     providers = ["normal_provider"],
-    capabilities = [],
+    verbs = [],
 )
 
 consumer = target_kind(
@@ -1503,7 +1503,7 @@ consumer = target_kind(
     attrs = [],
     deps = [dep("deps", ["normal_provider"], "Normal dependencies")],
     providers = [],
-    capabilities = [],
+    verbs = [],
 )
 "#,
         )
@@ -1556,7 +1556,7 @@ peer = "./Missing"
     attrs = [],
     deps = [],
     providers = [],
-    capabilities = [],
+    verbs = [],
 )
 
 consumer = target_kind(
@@ -1564,7 +1564,7 @@ consumer = target_kind(
     attrs = [attr("peer", "target", required = True, docs = "Referenced peer")],
     deps = [],
     providers = [],
-    capabilities = [],
+    verbs = [],
 )
 "#,
         )
@@ -1608,11 +1608,11 @@ consumer = target_kind(
                     forwards: false,
                     inherits: false,
                     host: false,
-                    default_capability: None,
+                    default_verb: None,
                     label_filter: None,
                 }],
                 providers: vec!["good".into()],
-                capabilities: Vec::new(),
+                verbs: Vec::new(),
                 tools: Vec::new(),
                 source_references: Vec::new(),
                 examples: Vec::new(),
@@ -1627,7 +1627,7 @@ consumer = target_kind(
                 accepts_ready_dependencies: false,
                 deps: Vec::new(),
                 providers: vec!["wrong".into()],
-                capabilities: Vec::new(),
+                verbs: Vec::new(),
                 tools: Vec::new(),
                 source_references: Vec::new(),
                 examples: Vec::new(),
@@ -1638,7 +1638,7 @@ consumer = target_kind(
             "kind": "other",
             "providers": ["wrong"],
             "visibility": ["private"],
-            "capabilities": []
+            "verbs": []
         }))
         .unwrap();
         dep.deps = vec!["app/consumer".into()];
@@ -1648,7 +1648,7 @@ consumer = target_kind(
             "deps": ["pkg/dep"],
             "srcs": ["does-not-exist.rs"],
             "providers": ["good"],
-            "capabilities": []
+            "verbs": []
         }))
         .unwrap();
         let targets = BTreeMap::from([
@@ -1686,7 +1686,7 @@ consumer = target_kind(
                 "label": {"package": "", "name": id, "id": id},
                 "kind": "lib",
                 "deps": deps,
-                "capabilities": []
+                "verbs": []
             }))
             .unwrap();
             target.definition_deps = def_deps;

@@ -23,11 +23,8 @@ pub(super) fn validate_plan_targets(
             .get(batch.target.as_str())
             .with_context(|| format!("no target matches `{}`", batch.target))?;
         ensure!(
-            target
-                .capabilities
-                .iter()
-                .any(|capability| capability.name == "test"),
-            "target `{}` does not expose the test capability",
+            target.verbs.iter().any(|verb| verb.name == "test"),
+            "target `{}` does not expose the test verb",
             batch.target
         );
         if !batch.test_filters.is_empty() {

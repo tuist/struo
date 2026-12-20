@@ -70,9 +70,9 @@ unknown keys fail validation.
 The target emits `zig_static_library`, `c_provider`, `native_linkable`, and
 `apple_linkable`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `static_library`, `asm`, `llvm_ir`, `llvm_bc`, `zig_docs` |
 

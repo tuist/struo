@@ -69,10 +69,7 @@ impl Invocation {
             .filter(|target| {
                 reachable.contains(&target.label.id)
                     && target.label.name == self.scheme
-                    && target
-                        .capabilities
-                        .iter()
-                        .any(|capability| capability.name == "build")
+                    && target.verbs.iter().any(|verb| verb.name == "build")
             })
             .map(|target| target.label.id.clone())
             .collect::<Vec<_>>();
@@ -241,9 +238,9 @@ fn reachable_target_ids(workspace: &GraphTarget, graph: &[GraphTarget]) -> BTree
 #[cfg(test)]
 mod tests {
     use super::*;
-    use struo_frontend::{Capability, TargetLabel};
+    use struo_frontend::{TargetLabel, Verb};
 
-    fn target(id: &str, kind: &str, deps: &[&str], capabilities: &[&str]) -> GraphTarget {
+    fn target(id: &str, kind: &str, deps: &[&str], verbs: &[&str]) -> GraphTarget {
         let attrs = if kind == "xcode_workspace" {
             BTreeMap::from([(
                 "_default_test_roots".to_string(),
@@ -268,9 +265,9 @@ mod tests {
             visibility: Vec::new(),
             unmet_compatibility: Vec::new(),
             attrs,
-            capabilities: capabilities
+            verbs: verbs
                 .iter()
-                .map(|name| Capability {
+                .map(|name| Verb {
                     name: (*name).to_string(),
                     output_groups: Vec::new(),
                     requires_outputs: Vec::new(),
@@ -413,7 +410,7 @@ mod tests {
             .request
             .build_deps
             .insert("catalog".into(), vec!["App/Client".into()]);
-        graph[2].capabilities.clear();
+        graph[2].verbs.clear();
         assert_eq!(invocation.target(&graph).unwrap(), None);
     }
 

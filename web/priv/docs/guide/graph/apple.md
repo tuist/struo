@@ -83,13 +83,13 @@ Inspect the targets declared above:
 
 ```sh
 struo query targets
-struo query capabilities apps/Hello/AppCore
-struo query capabilities apps/Hello/Hello
+struo query verbs apps/Hello/AppCore
+struo query verbs apps/Hello/Hello
 struo query schema apple_application
 ```
 
 `AppCore` exposes `build`. `Hello` exposes `build` and `run`. The schema query
-shows the application attributes, accepted dependencies, capabilities, and
+shows the application attributes, accepted dependencies, verbs, and
 outputs without starting a compiler.
 
 ### Build and run
@@ -137,10 +137,10 @@ labels = ["unit"]
 ```
 
 Place tests that use Swift Testing under `Tests/AppCoreTests/`, then inspect
-and run the new capability:
+and run the new verb:
 
 ```sh
-struo query capabilities apps/Hello/AppCoreTests
+struo query verbs apps/Hello/AppCoreTests
 struo test apps/Hello/AppCoreTests
 ```
 

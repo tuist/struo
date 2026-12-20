@@ -2,7 +2,7 @@
 
 Struo ships target kinds for supported languages and platforms. Each target
 kind defines its accepted attributes and dependencies, the providers it emits,
-and the capabilities it exposes. Its reference page also lists known
+and the verbs it exposes. Its reference page also lists known
 limitations and a copyable declaration when one is available.
 
 Use [`struo query schema`](/reference/cli/query/schema) to inspect the same
@@ -90,7 +90,7 @@ existing Dockerfile and typed image composition.
 ## Shell test target kinds
 
 [`shellspec_test`](/reference/prelude/shellspec_test) runs shell-based tests
-through the generic test capability with normalized results.
+through the generic test verb with normalized results.
 
 ## Apple target kinds
 
@@ -255,9 +255,9 @@ you already have.
   native library materialized by Apple and Android consumers under one
   target label
 - [`rust_binary`](/reference/prelude/rust_binary): Rust executable built
-  from a main crate and Rust deps, with build and run capabilities
+  from a main crate and Rust deps, with build and run verbs
 - [`rust_test`](/reference/prelude/rust_test): Rust test crate compiled
-  with `rustc --test` and run through Struo's test capability
+  with `rustc --test` and run through Struo's test verb
 - [`rust_crate`](/reference/prelude/rust_crate): resolved third-party
   Cargo package lowered into a Rust library target
 - [`rust_proc_macro`](/reference/prelude/rust_proc_macro): Rust
@@ -340,7 +340,7 @@ cache because response files can name additional options and inputs. See the
 - [`zig_shared_library`](/reference/prelude/zig_shared_library): Zig
   shared library exposed to native linkers and Android packaging
 - [`zig_test`](/reference/prelude/zig_test): Zig test target compiled
-  and run through Struo's test capability
+  and run through Struo's test verb
 - [`zig_configure`](/reference/prelude/zig_configure): configured Zig
   library target using Struo-native target attributes
 - [`zig_configure_binary`](/reference/prelude/zig_configure_binary):

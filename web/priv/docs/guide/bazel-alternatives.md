@@ -52,7 +52,7 @@ can be an HTTP server, your own object storage bucket, or Tuist, and
 [remote execution](/guide/infrastructure/remote-execution) runs declared
 actions on single-use Tuist workers. The
 [provider list](/guide/infrastructure/#available-providers) shows which provider
-supports which capability.
+supports which verb.
 
 Support differs by ecosystem, and several paths are experimental, including
 [Bazel workspaces](/guide/graph/bazel), the

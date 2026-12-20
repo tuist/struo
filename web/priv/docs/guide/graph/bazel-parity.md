@@ -100,7 +100,7 @@ aspects and configuration transitions.
 
 ## What each approach can express
 
-| Capability | Bazel | Struo, `struo.star` | Struo, Bazel files |
+| Verb | Bazel | Struo, `struo.star` | Struo, Bazel files |
 | --- | --- | --- | --- |
 | Per-package build files | `BUILD.bazel` | `struo.star`. Same result | Reads `BUILD.bazel`. Same result |
 | Targets from built-in rules | `cc_library`, `rust_*` | Built-in kinds, keyword arguments. Same result | Built-in Starlark versions of common rule sets. Same result |

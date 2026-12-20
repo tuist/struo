@@ -238,7 +238,7 @@ cargo_source_set = target_kind(
     docs = "Sources a Cargo lockfile pins for one workspace package's compile units, acquired while dependency selection is still being solved.",
     deps = [dep("deps", ["cargo_source", "cargo_source_set"], "The locked source producers and child source sets.")],
     providers = ["cargo_source_set"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = [example("cargo-registry-package", name = "Cargo registry package graph", use_when = "Acquire the sources a lockfile pins before their consumers are defined.")],
     impl = _cargo_graph_definitions_impl,
 )

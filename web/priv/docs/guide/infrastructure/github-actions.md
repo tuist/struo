@@ -25,7 +25,7 @@ trigger(
     on = {"event": "vcs.change_proposed", "refs": ["refs/heads/main"]},
     invoke = [{
         "affected": True,
-        "capability": "test",
+        "verb": "test",
         "configuration": {"os": "linux", "arch": "x86_64", "tokens": []},
     }],
 )

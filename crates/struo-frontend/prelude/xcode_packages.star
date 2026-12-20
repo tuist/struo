@@ -236,7 +236,7 @@ xcode_package_catalog = target_kind(
     docs = "Settled Xcode native products whose package dependencies were selected by Struo.",
     attrs = [attr("_default_test_roots", "list<string>", default = "[]", configurable = False)],
     deps = [dep("deps", ["apple_application", "apple_executable", "apple_linkable", "apple_test_bundle", "native_linkable"])],
-    providers = ["xcode_workspace"], capabilities = [capability("build", ["default"])],
+    providers = ["xcode_workspace"], verbs = [verb("build", ["default"])],
     examples = [example("xcode-package-catalog", name = "Settled Xcode product catalog", use_when = "Build a concrete Apple library through the settled Xcode catalog.", platforms = ["macos"])],
     impl = _xcode_package_catalog_impl,
 )

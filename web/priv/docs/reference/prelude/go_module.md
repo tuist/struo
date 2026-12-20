@@ -28,7 +28,7 @@ dependency, and schema queries, but should not be declared manually.
 | `_go_checksums` | list&lt;string&gt; | resolver-owned | Authenticated checksum records acquired by an update operation before native files are published |
 | `_go_source_files` | list&lt;string&gt; | resolver-owned | Workspace-relative files of a workspace member, vendored or locally replaced module found by native discovery |
 
-## Providers and Capabilities
+## Providers and Verbs
 
 The target emits `go_module` and exposes `build` with no output group. Its
 provider includes the complete source tree as transitive build inputs. A

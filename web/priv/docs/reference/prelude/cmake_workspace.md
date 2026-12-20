@@ -41,9 +41,9 @@ be set in `struo.toml`.
 The target emits `cmake_workspace` with the snapshot fingerprint, selected
 exports, and imported target provider records.
 
-## Capabilities
+## Verbs
 
-This target has no executable capability.
+This target has no executable verb.
 
 ## Example
 

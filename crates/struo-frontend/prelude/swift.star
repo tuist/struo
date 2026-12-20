@@ -407,7 +407,7 @@ swift_android_library = target_kind(
         dep("deps", ["swift_module", "android_native_library"], "Swift modules and Android native libraries linked or packaged with this library."),
     ],
     providers = ["swift_module", "android_native_library", "native_linkable"],
-    capabilities = [capability("build", ["default", "native_library", "swiftmodule"])],
+    verbs = [verb("build", ["default", "native_library", "swiftmodule"])],
     examples = [
         example(
             "swift-android-library-minimal",

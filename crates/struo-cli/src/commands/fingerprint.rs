@@ -265,7 +265,7 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::*;
-    use struo_frontend::{AttrValue, Capability, TargetLabel};
+    use struo_frontend::{AttrValue, TargetLabel, Verb};
 
     fn target(id: &str, package: &str, name: &str, kind: &str, srcs: &[&str]) -> GraphTarget {
         GraphTarget {
@@ -284,7 +284,7 @@ mod tests {
             visibility: Vec::new(),
             unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
-            capabilities: vec![Capability {
+            verbs: vec![Verb {
                 name: "build".to_string(),
                 output_groups: vec!["default".to_string()],
                 requires_outputs: Vec::new(),

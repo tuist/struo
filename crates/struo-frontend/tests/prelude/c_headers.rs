@@ -19,7 +19,7 @@ ctx = {{
     "srcs": ["src/*.c"],
     "build_dir": ".struo/out/pkg/answer",
     "scratch_dir": ".struo/tmp/analysis/pkg/answer",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_c_library_impl(ctx))
 "#,

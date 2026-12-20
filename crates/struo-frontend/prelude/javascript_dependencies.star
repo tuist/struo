@@ -1545,7 +1545,7 @@ javascript_dependencies = target_kind(
         attr("_optional_resolution", "bool", default = "false", docs = "Keep discovery available when this auxiliary resolver fails. Workspace validation still reports its diagnostics.", configurable = False),
     ] + [attr(name, value_type, docs = "Unsupported native-installer attribute. Remove it from javascript_dependencies; the graph reads the root manifest, native lockfile and supported configuration directly. No native-install fallback is used.", configurable = False) for name, value_type in _JS_NATIVE_INSTALL_ATTRS.items()],
     deps = [dep("deps", ["javascript_dependency_set", "javascript_resolution"], "Per-member node_modules targets and proposed lock emitted by the resolver.")],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     tools = [_JS_DEPS_NODE_TOOL],
     examples = [
         example("javascript-locked-package", name = "Locked JavaScript package", use_when = "Build a CLI or library from a package script using its graph-generated dependency layout."),
@@ -1571,7 +1571,7 @@ javascript_package = target_kind(
         attr("strip_components", "int", default = "1", docs = "Leading archive path components removed when unpacking.", configurable = False),
     ],
     providers = ["javascript_package"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [example("javascript-dependencies-pnpm", name = "Locked package fetch", use_when = "Fetch one immutable registry package as a graph target.")],
     impl = _javascript_package_impl,
 )
@@ -1592,7 +1592,7 @@ javascript_node_modules = target_kind(
     ],
     deps = [dep("deps", ["javascript_package"], "Fetched packages in this member's closure."), dep("builds", ["javascript_built_packages"], "Dependency-context build outputs."), dep("resolution", ["javascript_resolution"], "Metadata provenance and selected native lock for this member.")],
     providers = ["javascript_dependency_set"],
-    capabilities = [capability("build", ["default", "node_modules"])],
+    verbs = [verb("build", ["default", "node_modules"])],
     tools = [_JS_DEPS_NODE_TOOL],
     examples = [example("javascript-dependencies-pnpm", name = "Per-member node_modules", use_when = "Assemble a workspace member's locked dependency closure.")],
     impl = _javascript_node_modules_impl,

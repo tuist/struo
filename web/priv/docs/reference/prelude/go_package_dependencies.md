@@ -24,7 +24,7 @@ These per-consumer views are graph outputs, not shared mutable global caches.
 | `state` | string | required | Resolver-produced JSON describing selected sources, native manifests, checksum files and cache metadata |
 | `local_sources` | list&lt;string&gt; | `[]` | Workspace-relative local dependency files selected for this consumer |
 
-## Provider and capability
+## Provider and verb
 
 The `deps` role accepts `go_module` providers. The target emits
 `go_dependency_set` with the module root, native manifest/workspace/checksum

@@ -42,9 +42,9 @@ settings, and auxiliary output settings. It also accepts:
 The target emits the same native provider fields as `zig_static_library` or
 `zig_shared_library`, depending on `output`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `static_library`, `shared_library`, `asm`, `llvm_ir`, `llvm_bc`, `zig_docs` |
 

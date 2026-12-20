@@ -315,10 +315,10 @@ def _python_pytest_impl(ctx):
             "platform": platform,
             "configuration": {"instrumentation": coverage_sources, "runtime": provider["portable_test_configuration"]},
         }
-    discovery = ctx["capability"] == "test-discovery"
+    discovery = ctx["verb"] == "test-discovery"
     inventory = test_dir + "/inventory.json"
     provider["test_inventory"] = inventory
-    if ctx["capability"] != "test" and not discovery:
+    if ctx["verb"] != "test" and not discovery:
         return provider
     write_path(adapter, _python_pytest_adapter())
     paths = test_dir + "/pytest-paths.json"
@@ -378,7 +378,7 @@ pytest_test = target_kind(
     ],
     deps = [dep("deps", [], "Targets whose inputs should affect this test suite.")],
     providers = ["struo_test_info"],
-    capabilities = [capability("test", ["default", "test_results", "logs"]), capability("test-discovery", ["test_inventory"])],
+    verbs = [verb("test", ["default", "test_results", "logs"]), verb("test-discovery", ["test_inventory"])],
     tools = [_PYTHON_TOOL, _PYTEST_TOOL],
     examples = [example("pytest-test-minimal", name = "Minimal pytest suite", use_when = "You want Python tests with exact case execution and automatic file batching.")],
     impl = _python_pytest_impl,

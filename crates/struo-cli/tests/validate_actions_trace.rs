@@ -18,7 +18,7 @@ def _impl(ctx):
     )
     return {}
 
-probe = target_kind(capabilities = [capability("build", ["default"])], impl = _impl)
+probe = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
 "#;
 
 /// The trace reports every undeclared read in one validation: reads the

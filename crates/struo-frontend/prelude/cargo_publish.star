@@ -80,7 +80,7 @@ cargo_lock_output = target_kind(
     docs = "Immutable native Cargo lockfile and guarded source-publication proposal.",
     attrs = [attr("content", "string", required = True, configurable = False), attr("proposal", "string", required = True, configurable = False)],
     providers = ["cargo_lock_output"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = [example("cargo-native-lockfile", name = "Native Cargo lockfile proposal", use_when = "Materialize the immutable native lockfile and guarded proposal produced by Cargo resolution.")],
     impl = _cargo_lock_output_impl,
 )
@@ -109,7 +109,7 @@ cargo_lockfile = target_kind(
     resolver = _cargo_lockfile_resolver,
     deps = [dep("deps", ["cargo_lock_output"], "Immutable lockfile proposal.")],
     providers = ["cargo_lockfile"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = [example("cargo-native-lockfile", name = "Native Cargo lockfile proposal", use_when = "Generate and explicitly apply a native lockfile for a Cargo workspace.")],
     impl = _cargo_lockfile_impl,
 )

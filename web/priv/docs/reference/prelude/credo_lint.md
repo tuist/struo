@@ -11,7 +11,7 @@ srcs = ["lib/**/*.ex"]
 ```
 
 Optional attributes are `mix`, `config`, `data`, `args`, and `cwd`. The target
-emits `struo_lint_info` and exposes the `lint` capability.
+emits `struo_lint_info` and exposes the `lint` verb.
 
 Use `struo query schema credo_lint` for the complete contract and
 `struo query example credo_lint credo-lint-minimal` for the starter files.

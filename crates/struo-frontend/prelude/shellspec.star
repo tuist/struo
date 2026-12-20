@@ -79,7 +79,7 @@ def _shellspec_test_impl(ctx):
             "metadata": {},
         },
     }
-    if ctx["capability"] != "test":
+    if ctx["verb"] != "test":
         return provider
 
     shellspec_exec = shellspec
@@ -161,7 +161,7 @@ END {
 """
 
 shellspec_test = target_kind(
-    docs = "Runs ShellSpec files through the generic Struo test capability and emits normalized struo.test_results.v1 results.",
+    docs = "Runs ShellSpec files through the generic Struo test verb and emits normalized struo.test_results.v1 results.",
     attrs = [
         attr("coverage_per_test", "bool", default = "false", docs = "Measure the complete Bash invocation as one atomic coverage unit on Linux. External child executions retain graph selection.", configurable = False),
         attr("coverage_sources", "list<string>", default = "[]", docs = "Product shell source globs to instrument, required for coverage_per_test.", configurable = False),
@@ -177,15 +177,15 @@ shellspec_test = target_kind(
         dep("deps", ["script_action", "apple_linkable", "apple_application", "struo_test_info"], "Targets whose outputs or source changes should affect this ShellSpec test target"),
     ],
     providers = ["struo_test_info"],
-    capabilities = [
-        capability("test", ["default", "test_results", "logs"]),
-        capability("test-discovery", ["default"]),
+    verbs = [
+        verb("test", ["default", "test_results", "logs"]),
+        verb("test-discovery", ["default"]),
     ],
     examples = [
         example(
             "shellspec-test-minimal",
             name = "Minimal ShellSpec test",
-            use_when = "Use when modeling shell-based e2e tests that should run through Struo's generic test capability.",
+            use_when = "Use when modeling shell-based e2e tests that should run through Struo's generic test verb.",
         ),
     ],
     impl = _shellspec_test_impl,

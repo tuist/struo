@@ -93,7 +93,7 @@ def import_bundle(bundle, platform = "macos", arch = "arm64"):
         "deps": [],
         "srcs": [],
         "build_dir": ".struo/out/CHegel",
-        "capability": "build",
+        "verb": "build",
     }})
     return [
         provider["framework_module_name"],
@@ -135,7 +135,7 @@ _apple_artifact_bundle_import_impl({{
     "deps": [],
     "srcs": [],
     "build_dir": ".struo/out/CHegel",
-    "capability": "build",
+    "verb": "build",
 }})
 result = ""
 "#,

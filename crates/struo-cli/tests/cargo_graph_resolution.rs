@@ -748,7 +748,7 @@ def _impl(ctx):
     root = declare_output("root")
     write_path(root + "/proof", "from graph")
     return {"label_id": ctx["label"]["id"], "artifact_root": root, "default_output": root}
-support_files = target_kind(providers = ["artifact"], capabilities = [capability("build", ["default"])], impl = _impl)
+support_files = target_kind(providers = ["artifact"], verbs = [verb("build", ["default"])], impl = _impl)
 "#,
         );
         write_file(

@@ -44,9 +44,9 @@ contents, preserving explicit Swift Package Manager `copy` rules.
 The target emits `apple_resource`. Its provider contains a deterministic list
 of bundle paths and files that downstream applications embed and sign.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `bundle` |
 

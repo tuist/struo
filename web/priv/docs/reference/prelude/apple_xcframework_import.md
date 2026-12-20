@@ -41,9 +41,9 @@ or downloads a checksum-pinned remote archive through `archive_download` before
 the import reads the bundle. Native discovery does not infer module imports
 from local ZIP contents; consumers must declare those module dependencies.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `framework` |
 

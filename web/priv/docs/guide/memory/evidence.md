@@ -61,7 +61,7 @@ struo query evidence
 ```
 
 Graph actions have stable target subjects, so you can filter them by target or
-by target and capability:
+by target and verb:
 
 ```sh
 struo query evidence cli
@@ -78,7 +78,7 @@ Tools can request the same record shape through
 
 An action evidence record contains:
 
-- **Subject**: The command action, target, or target capability.
+- **Subject**: The command action, target, or target verb.
 - **Status**: Whether the action passed or failed.
 - **Action digest**: The identity of the complete action.
 - **Input digest**: The identity of declared inputs when available.
@@ -117,6 +117,6 @@ you can see which variable changed without exposing its value.
 
 - [Memory reference](/reference/memory/): the record and storage contract.
 - [Build Graph guide](/guide/graph/): give scripted work stable target subjects
-  and named capabilities such as build, run, or test.
+  and named verbs such as build, run, or test.
 - [Coding harnesses](/guide/harness#use-project-memory-safely): how agents
   should use evidence.

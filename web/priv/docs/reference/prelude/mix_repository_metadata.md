@@ -4,7 +4,7 @@ Observes the host Hex repository policy when a Mix dependency graph needs extern
 
 See [`mix_dependencies`](/reference/prelude/mix_dependencies) for the workspace entry point.
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: None.
 

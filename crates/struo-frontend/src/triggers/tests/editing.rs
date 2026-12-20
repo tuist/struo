@@ -16,7 +16,7 @@ custom = { nested = [1, 2, 3] }
     let mut replacement = trigger();
     replacement.id = "renamed-checks".to_string();
     replacement.on.refs = vec!["refs/tags/v1".to_string()];
-    replacement.invoke[0].capability = "build".to_string();
+    replacement.invoke[0].verb = "build".to_string();
     let edited = apply_trigger_operations(
         &src,
         &[
@@ -52,7 +52,7 @@ event = 'vcs.ref_changed'
 refs = ['refs/heads/other']
 [[trigger.invoke]]
 target = 'checks/other'
-capability = 'test'
+verb = 'test'
 [trigger.invoke.configuration]
 os = 'linux'
 arch = 'x86_64'
@@ -60,7 +60,7 @@ tokens = []
 ";
     let src = format!("{SOURCE}{untouched}");
     let mut replacement = trigger();
-    replacement.invoke[0].capability = "run".to_string();
+    replacement.invoke[0].verb = "run".to_string();
     let edited = apply_trigger_operations(
         &src,
         &[TriggerEditOperation::Update {

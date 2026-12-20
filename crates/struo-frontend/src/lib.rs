@@ -95,10 +95,10 @@ pub use graph::{
     built_in_target_kind_schema, built_in_target_kind_schemas, built_in_target_kind_schemas_result,
     graph_from_targets, graph_from_targets_result, incompatible_targets, load_graph_workspace,
     load_graph_workspace_with_configuration, load_graph_workspace_with_native_seeds,
-    target_kind_schemas_for_workspace, validate_module_source, AttrSchema, Capability, DepSchema,
-    Diagnostic, GraphTarget, Incompatibility, SourceReference, TargetKindExample,
-    TargetKindExampleBundle, TargetKindExampleFile, TargetKindExampleRoot, TargetKindExampleSource,
-    TargetKindSchema, TargetLabel, ToolRequirement, COMPATIBILITY_REPAIR_ATTR,
+    target_kind_schemas_for_workspace, validate_module_source, AttrSchema, DepSchema, Diagnostic,
+    GraphTarget, Incompatibility, SourceReference, TargetKindExample, TargetKindExampleBundle,
+    TargetKindExampleFile, TargetKindExampleRoot, TargetKindExampleSource, TargetKindSchema,
+    TargetLabel, ToolRequirement, Verb, COMPATIBILITY_REPAIR_ATTR,
 };
 pub use infrastructure_editor::{apply_infrastructure_binding, InfrastructureBinding};
 pub use infrastructure_snapshot::InfrastructureSnapshot;

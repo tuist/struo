@@ -98,8 +98,8 @@ demo_kind = target_kind(
     ],
     deps = [],
     providers = ["demo_provider"],
-    capabilities = [
-        capability("build", ["default"]),
+    verbs = [
+        verb("build", ["default"]),
     ],
 )
 "#,
@@ -198,7 +198,7 @@ fn tools_list_advertises_the_full_tool_surface() {
             "struo_validate_trigger".to_string(),
             "struo_plan_trigger".to_string(),
             "struo_query_targets".to_string(),
-            "struo_query_capabilities".to_string(),
+            "struo_query_verbs".to_string(),
             "struo_query_schema".to_string(),
             "struo_query_example".to_string(),
             "struo_list_target_kinds".to_string(),
@@ -243,7 +243,7 @@ generated_file = target_kind(
         attr("content", "string", required = True),
     ],
     providers = ["generated_file"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     source_references = [
         source_reference(
             "Example Build",
@@ -383,7 +383,7 @@ fn query_evidence_returns_filtered_records() {
     assert_eq!(records.len(), 1);
     assert_eq!(records[0]["schema"], "struo.evidence.v1");
     assert_eq!(records[0]["subject"]["id"], "cli");
-    assert_eq!(records[0]["subject"]["capability"], "test");
+    assert_eq!(records[0]["subject"]["verb"], "test");
     assert_eq!(records[0]["status"], "passed");
     assert_eq!(
         result["structuredContent"]["result"][0]["subject"]["id"],
@@ -559,7 +559,7 @@ fn trigger_inspection_and_validation_do_not_evaluate_project_modules() {
                 "on": { "event": "vcs.ref_changed", "refs": ["refs/heads/main"] },
                 "invoke": [{
                     "target": "checks/core",
-                    "capability": "test",
+                    "verb": "test",
                     "configuration": { "os": "linux", "arch": "x86_64", "tokens": [] }
                 }]
             }}
@@ -584,7 +584,7 @@ paths = ["missing.star"]
 [[trigger]]
 id = "verify-main"
 on = { event = "vcs.ref_changed", refs = ["refs/heads/main"] }
-invoke = [{ target = "checks/core", capability = "test", configuration = { os = "linux", arch = "x86_64", tokens = [] } }]
+invoke = [{ target = "checks/core", verb = "test", configuration = { os = "linux", arch = "x86_64", tokens = [] } }]
 "#,
         )
         .unwrap();
@@ -939,7 +939,7 @@ fn graph_target_runner_invokes_cli_and_parses_json_record() {
     let args_file = shell_literal(args_path.to_str().unwrap());
     let cwd_file = shell_literal(cwd_path.to_str().unwrap());
     let script = format!(
-            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {args_file}\npwd > {cwd_file}\ncapability=''\ntarget=''\nnext_is_target=false\nfor arg do\n  case \"$arg\" in\n    build|run|test) capability=\"$arg\"; next_is_target=true ;;\n    --visible|--) ;;\n    *) if \"$next_is_target\"; then target=\"$arg\"; next_is_target=false; fi ;;\n  esac\ndone\nmkdir -p .struo/out/mock/run\nprintf 'hello from target\\n' > .struo/out/mock/run/stdout.log\nprintf '{{\"target\":\"%s\",\"capability\":\"%s\",\"status\":\"completed\",\"outputs\":[\".struo/out/mock/run/stdout.log\"]}}\\n' \"$target\" \"$capability\"\n",
+            "#!/bin/sh\nprintf '%s\\n' \"$@\" > {args_file}\npwd > {cwd_file}\nverb=''\ntarget=''\nnext_is_target=false\nfor arg do\n  case \"$arg\" in\n    build|run|test) verb=\"$arg\"; next_is_target=true ;;\n    --visible|--) ;;\n    *) if \"$next_is_target\"; then target=\"$arg\"; next_is_target=false; fi ;;\n  esac\ndone\nmkdir -p .struo/out/mock/run\nprintf 'hello from target\\n' > .struo/out/mock/run/stdout.log\nprintf '{{\"target\":\"%s\",\"verb\":\"%s\",\"status\":\"completed\",\"outputs\":[\".struo/out/mock/run/stdout.log\"]}}\\n' \"$target\" \"$verb\"\n",
         );
     std::fs::write(&exe, script).unwrap();
     let mut permissions = std::fs::metadata(&exe).unwrap().permissions();
@@ -948,10 +948,10 @@ fn graph_target_runner_invokes_cli_and_parses_json_record() {
 
     let build =
         run_graph_target_with_exe(&exe, tmp.path(), "build", "apps/App", false, &[]).unwrap();
-    assert_eq!(build["capability"], "build");
+    assert_eq!(build["verb"], "build");
     assert_eq!(build["success"], true);
     assert_eq!(build["record"]["target"], "apps/App");
-    assert_eq!(build["record"]["capability"], "build");
+    assert_eq!(build["record"]["verb"], "build");
 
     let arguments = vec![
         "serve".to_string(),
@@ -960,10 +960,10 @@ fn graph_target_runner_invokes_cli_and_parses_json_record() {
     ];
     let run =
         run_graph_target_with_exe(&exe, tmp.path(), "run", "apps/App", true, &arguments).unwrap();
-    assert_eq!(run["capability"], "run");
+    assert_eq!(run["verb"], "run");
     assert_eq!(run["success"], true);
     assert_eq!(run["record"]["target"], "apps/App");
-    assert_eq!(run["record"]["capability"], "run");
+    assert_eq!(run["record"]["verb"], "run");
     assert_eq!(run["captured_stdout"]["text"], "hello from target\n");
 
     let args = std::fs::read_to_string(args_path).unwrap();
@@ -1015,10 +1015,10 @@ fn unknown_method_returns_method_not_found_error() {
 #[test]
 fn tools_call_missing_required_argument_lands_in_is_error_payload() {
     let tmp = TempDir::new().unwrap();
-    // `struo_query_capabilities` requires `target`; omit it.
+    // `struo_query_verbs` requires `target`; omit it.
     let response = server(tmp.path().to_path_buf()).dispatch(request(
         "tools/call",
-        json!({ "name": "struo_query_capabilities", "arguments": {} }),
+        json!({ "name": "struo_query_verbs", "arguments": {} }),
     ));
     let result = response.result.expect("result");
     // Tool-level failures surface inside the result envelope so
@@ -1438,7 +1438,7 @@ fn graph_queries_enforce_the_servers_memory_budget() {
         );
         for name in [
             "struo_query_targets",
-            "struo_query_capabilities",
+            "struo_query_verbs",
             "struo_get_target",
         ] {
             let response = server
@@ -1455,7 +1455,7 @@ fn graph_queries_enforce_the_servers_memory_budget() {
                 let result = &response["structuredContent"]["result"];
                 let id = match name {
                     "struo_query_targets" => &result[0]["id"],
-                    "struo_query_capabilities" => &result["id"],
+                    "struo_query_verbs" => &result["id"],
                     _ => &result["label"]["id"],
                 };
                 assert_eq!(id, "library", "{name}: {response}");

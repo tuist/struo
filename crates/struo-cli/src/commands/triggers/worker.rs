@@ -72,7 +72,7 @@ pub(crate) async fn run(
             let diagnostic = struo_frontend::analysis::AnalysisFailure::find(&error).map_or_else(
                 || Diagnostic::new("trigger_preparation_failed", format!("{error:#}"))
                     .with_attribute("invoke")
-                    .with_repair("Inspect the selected targets with struo query target and struo query capabilities; repair missing targets or capabilities without narrowing the active registration"),
+                    .with_repair("Inspect the selected targets with struo query target and struo query verbs; repair missing targets or verbs without narrowing the active registration"),
                 |failure| failure.diagnostic.clone(),
             );
             record["diagnostics"] = json!([diagnostic]);

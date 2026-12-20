@@ -40,7 +40,7 @@ ctx = {{
     "deps": [],
     "srcs": ["custom.rs"],
     "build_dir": ".struo/out/custom",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _rust_test_impl(ctx)
 result = "ok"

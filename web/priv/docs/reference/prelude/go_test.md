@@ -29,11 +29,11 @@ The target accepts the normal `deps`, `embed`, and `cdeps` roles. Its
 `target_under_test` role accepts `go_package` and composes the Buck2-compatible
 library or binary sources into the test package.
 
-## Providers, Capabilities, and Outputs
+## Providers, Verbs, and Outputs
 
 The target emits `go_package` and `struo_test_info`.
 
-| Capability | Output groups | Requires |
+| Verb | Output groups | Requires |
 | --- | --- | --- |
 | `build` | `binary` | none |
 | `test` | `default`, `test_results`, `logs`, `coverage` | `binary` |

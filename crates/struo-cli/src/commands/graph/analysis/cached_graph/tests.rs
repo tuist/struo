@@ -9,7 +9,7 @@ fn target(name: &str) -> GraphTarget {
         "definition_deps": ["producer-b", "producer-a", "producer-b"],
         "srcs": ["src/**"], "visibility": ["public"],
         "attrs": {"settings": {"items": [true, -7, "λ\n\""]}},
-        "capabilities": [{"name": "build", "output_groups": ["default"]}],
+        "verbs": [{"name": "build", "output_groups": ["default"]}],
         "providers": ["library"],
         "tools": [{"name": "compiler", "executables": ["compile"]}],
         "diagnostics": [{"code": "test", "message": "retained", "repairs": []}],

@@ -262,8 +262,8 @@ Inspect the declared targets and their contracts:
 
 ```sh
 struo query targets --kind elixir_library
-struo query capabilities apps/greeting/greeting
-struo query capabilities apps/greeting/greeting_test
+struo query verbs apps/greeting/greeting
+struo query verbs apps/greeting/greeting_test
 struo query schema elixir_library
 struo query schema elixir_test
 ```

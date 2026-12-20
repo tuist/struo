@@ -6,4 +6,4 @@ the pnpm lockfile. The action caches the products declared in the parent
 `build_outputs` map. Products are restored under the target output directory,
 not into the source checkout, and are staged for dependent actions.
 
-The `build` capability exposes the `default` and `products` output groups.
+The `build` verb exposes the `default` and `products` output groups.

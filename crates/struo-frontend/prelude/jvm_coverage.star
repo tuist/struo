@@ -85,7 +85,7 @@ _JVM_COVERAGE_ATTRS = [
 ]
 
 def _jvm_check_coverage_dependencies(ctx, deps, classfiles):
-    if ctx["capability"] in ["test", "test-discovery"] and any([jar in classfiles for jar in _collect_transitive(deps, "transitive_multi_release_jars", [])]):
+    if ctx["verb"] in ["test", "test-discovery"] and any([jar in classfiles for jar in _collect_transitive(deps, "transitive_multi_release_jars", [])]):
         _diagnostic_fail("jvm_coverage_multi_release_jar", "coverage_per_test", "coverage_per_test does not support first-party multi-release JARs", "Disable per-test coverage for this target")
 
 def _jvm_coverage_configuration(ctx, provider, argv, env, inputs, classfiles, runner):
@@ -122,7 +122,7 @@ def _jvm_coverage_actions(ctx, configuration, inputs, env):
         resources = {"memory_bytes": 1024 * 1024 * 1024},
         env = env, cacheable = False, toolchain_identity = "struo.jvm.coverage.discovery.v1\x00" + configuration["version"], identifier = ctx["label"]["id"] + ":coverage-discovery",
     )
-    if ctx["capability"] == "test-discovery":
+    if ctx["verb"] == "test-discovery":
         return
     expand_actions(
         implementation = "isolated_test_coverage_plan", inputs = [inventory], outputs = [directory + "/test_results.json"],

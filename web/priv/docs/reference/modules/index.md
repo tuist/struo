@@ -1161,7 +1161,7 @@ copy_generated = target_kind(
     docs = "Copy one declared source file into the target output directory.",
     attrs = [],
     providers = ["copied_file"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _copy_impl,
 )
 ```
@@ -1222,7 +1222,7 @@ discovery.
   completion barrier. Deferred action expansion excludes this optimization.
   Cache hits restore outputs before releasing consumers; a later producer
   failure still fails the build. This field does not change action identity.
-- `capabilities`: command surfaces this target kind supports, such as
+- `verbs`: command surfaces this target kind supports, such as
   `build`, `lint`, `run`, `test`, or `metadata`.
 - `tools`: `tool(...)` declarations for workspace tools the implementation
   needs during analysis or execution.
@@ -1263,9 +1263,9 @@ before analysis.
 Use `required_unless = "cmd_bash"` on `cmd` to require at least one of
 the two attributes. Both may be present. The target kind chooses which to use.
 
-A non-configurable `bool` attribute can turn on a capability or provider.
+A non-configurable `bool` attribute can turn on a verb or provider.
 For example, `genrule` declares `run` and `struo_executable` on the kind,
-then sets `enables_capability = "run"` and `enables_provider = "struo_executable"`
+then sets `enables_verb = "run"` and `enables_provider = "struo_executable"`
 on `executable`. The schema lists both, but the graph exposes them only for
 targets where `executable` is true. An omitted attribute uses its default,
 or false if it has no default.
@@ -1302,9 +1302,9 @@ role's targets and their dependencies build for the host's operating system
 and architecture, without the platform's tokens but with its flags and
 `--config token=` values. A target in that closure that a resolver generated,
 or that does not load for the host, keeps the configured platform.
-Set `default_capability = "<capability>"` on an attribute role to fill it,
+Set `default_verb = "<verb>"` on an attribute role to fill it,
 when the attribute is empty, with every other target of the same package
-whose kind has that capability, except targets whose `labels` include
+whose kind has that verb, except targets whose `labels` include
 `manual`. Set `label_filter = "<attribute>"` to filter the role by an
 attribute of the same kind that lists labels: a target stays when its
 `labels` hold every plain or `+` entry and none of the `-` entries. If the
@@ -1595,7 +1595,7 @@ The compiler's file digest supplies acquisition identity without a host command,
 allowing settled definitions to participate in read-only graph replay.
 
 Generated `zig_package` targets expose complete producer-enumerated sources
-through `_source_files` and their dependency-free `metadata` capability. They
+through `_source_files` and their dependency-free `metadata` verb. They
 declare package-relative `_affected_srcs` ownership separately, without making
 generated files graph-loading inputs. Settled affected-test queries retain this
 ownership even when fetched outputs have been removed, without restoring them.
@@ -2062,7 +2062,7 @@ Swift package builds use `swift_package_workspace`, whose Starlark resolver owns
 dependency selection and lowers settled packages into graph actions. The legacy
 `swift_package_dependencies` kind accepts explicitly supplied, input-bound graph
 snapshots for read-only inspection only. It never invokes native graph discovery.
-Its build capability and lazy-native-resolution mode fail with
+Its build verb and lazy-native-resolution mode fail with
 `swift_package_native_solver_removed`, including when a vendor tree or network
 permission is configured. Migrate to the workspace kind instead of relying on
 native build flags or a delegated linker provider.
@@ -2100,12 +2100,12 @@ other owners, and the nearest-package fallback then skips targets that set
 directory for staging or input discovery but only some of its files can change
 the target's tests. The Cargo resolver sets them for workspace packages.
 
-A target kind can declare `capability("affected-inputs", [])` to answer
+A target kind can declare `verb("affected-inputs", [])` to answer
 affected test selection separately from execution metadata. For kinds that
-declare it, this capability replaces the metadata provider for affected test
+declare it, this verb replaces the metadata provider for affected test
 selection. Return additional workspace-relative `affected_inputs` or
 `affected_input_patterns`, or `{}` if the graph declarations cover all
-affected paths. This capability does not produce actions or change test
+affected paths. This verb does not produce actions or change test
 discovery. Kinds without it can still supply those fields in metadata.
 
 A resolver can also declare `_affected_extra_srcs`, a non-configurable map
@@ -2135,7 +2135,7 @@ Workspace inputs conservatively cover shared sources, with declared generated
 outputs excluded and declared environment inputs inherited into action hashes.
 Dependency output snapshots, including transitive snapshots, are explicit action
 inputs so generated content changes invalidate consumers. Test targets also
-execute through the build capability when used as prerequisites.
+execute through the build verb when used as prerequisites.
 
 The Turborepo resolver loads workspace manifests and Turbo configuration in
 Struo to emit `turbo_task` and `turbo_test`. Explicit graph snapshots remain
@@ -2813,7 +2813,7 @@ invoke and defaults to the tool name.
 rust_binary = target_kind(
     docs = "Builds a Rust executable.",
     tools = [tool("rust", executables = ["rustc"])],
-    capabilities = [capability("build", ["binary"])],
+    verbs = [verb("build", ["binary"])],
     impl = _rust_binary_impl,
 )
 ```
@@ -2859,7 +2859,7 @@ apple_library = target_kind(
         attr("platform", "string", required = True, docs = "Apple platform"),
     ],
     providers = ["apple_linkable", "apple_module"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [
         example(
             "apple-library-minimal",
@@ -2982,7 +2982,7 @@ generated_text = target_kind(
         attr("lines", "list<string>", required = True),
     ],
     providers = ["generated_file"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     source_references = [
         source_reference(
             "Example Build",
@@ -3003,10 +3003,10 @@ update. Set `content_digest` only after a complete, untruncated fetch. Omit it
 for documentation-only references.
 
 Translate only the dependency closure necessary for the user's requested
-capability. Keep everything else in the source build. Invoke tools directly
+verb. Keep everything else in the source build. Invoke tools directly
 with argument lists, declare inputs and outputs, and use portable setup
 primitives instead of hiding graph work in a shell command. Then validate the
-module, target tables, and complete workspace before executing the capability
+module, target tables, and complete workspace before executing the verb
 and checking fresh evidence.
 
 ## Implementation Context
@@ -3026,11 +3026,11 @@ An implementation receives `ctx` with generic graph data:
 - `ctx["scratch_dir"]`: workspace-relative scratch directory for
   action-private helper files that are materialized before an action
   runs but are not durable target outputs.
-- `ctx["capability"]`: active capability being analyzed.
+- `ctx["verb"]`: active verb being analyzed.
 - `ctx["run"]`: run request options. `ctx["run"]["visible"]` is true when
   the caller requested a visible runtime interface. `ctx["run"]["args"]`
-  contains caller arguments for the run capability and is empty for other
-  capabilities. Their interpretation is target-kind-specific.
+  contains caller arguments for the run verb and is empty for other
+  verbs. Their interpretation is target-kind-specific.
 - `ctx["test"]`: test request options. `ctx["test"]["filters"]` contains
   stable semantic unit identifiers selected for this test execution. Target
   kinds that declare case filtering translate these identifiers into native
@@ -4030,7 +4030,7 @@ occurrences; parsing reserves 64 MiB from the analysis memory budget.
 preamble = "", module_preamble = "", capture_errors = False, recording = False, api = "",
 limits = {...}, keyword_only_arguments = False, top_level_statements = False)`
 evaluates supplied Starlark text without ambient file, process, network or action
-capabilities. Bindings and exported values must be JSON-compatible. Every load
+verbs. Bindings and exported values must be JSON-compatible. Every load
 must be supplied explicitly in `modules`, keyed by its load identifier. Root
 bindings and `preamble` remain root-local; `module_preamble` supplies source-defined
 APIs to loaded modules. Outer functions cannot be injected into this evaluator.
@@ -4055,7 +4055,7 @@ module returns empty root exports and prior invocation records; the root does
 not run. Parse, load, scope, stack, resource, invalid-recording
 and output-conversion failures remain fatal.
 
-Three capabilities are available only inside the isolated evaluator:
+Three verbs are available only inside the isolated evaluator:
 
 - `opaque_record(fields)` copies a string-keyed field map into a record with
   readonly named attributes and identity equality. Equal-looking records remain
@@ -4095,7 +4095,7 @@ accepts `def f(*, name)` parameters in every supplied module, and
 `top_level_statements = True` accepts top-level `if` and `for` statements.
 Supplied modules also have `json` (`encode`, `decode`) and `set(...)`.
 
-These capabilities are also available inside the isolated evaluator:
+These verbs are also available inside the isolated evaluator:
 
 - `api_callable(handler, data = None, on_export = None)` returns a callable value.
   Calls run the source-defined `handler(args, kwargs)`. Module-level assignment
@@ -4243,7 +4243,7 @@ and includes its identity in the action's cache key.
   unsupported hosts fail closed. Ubuntu hosts enforcing unprivileged user
   namespace restrictions also require the packaged `bwrap-userns-restrict`
   AppArmor profile to be loaded. That profile grants bubblewrap namespace
-  setup capabilities and denies capabilities to its executed children;
+  setup verbs and denies verbs to its executed children;
   host-wide namespace restrictions need not be disabled.
   The macOS implementation uses Seatbelt.
   This policy also denies external IPC that could delegate writes, so tools
@@ -4629,8 +4629,8 @@ and Zig target kinds provide these groups as
 ## Local execution state
 
 Use `local_execution_state_enabled()` to check the invocation's managed-state
-capability. It defaults to `False`, including outside active analysis. Gate
-stateful declarations on this capability, preserving the stateless command
+verb. It defaults to `False`, including outside active analysis. Gate
+stateful declarations on this verb, preserving the stateless command
 when disabled.
 
 `local_execution_state(namespace, key, compatibility, estimated_growth_bytes, *, compatibility_inputs = [], timestamp_inputs = [], outputs = {}, portable = False)`
@@ -4700,7 +4700,7 @@ run_action(argv, inputs = ["source"], outputs = [output], local_state = state)
 ```
 
 `run_action(local_state = None)` preserves ordinary action semantics. A
-descriptor requires the enabled capability, a safe managed family path, a
+descriptor requires the enabled verb, a safe managed family path, a
 compatibility digest and a positive growth estimate. Malformed declarations
 fail analysis. One action owns each family. State must not overlap declared
 inputs, outputs, redirected streams, response files, input-discovery records,
@@ -5117,7 +5117,7 @@ The `dockerfile_image` target kind defaults to `execution_mode = "auto"`, which
 translates instructions into separate actions and runs one whole-file BuildKit
 action when the Dockerfile uses syntax that cannot be translated or an option
 that needs whole-file execution. The provider records the resolved
-`execution_mode` and any `fallback_reason`, and the `lint` capability reports a
+`execution_mode` and any `fallback_reason`, and the `lint` verb reports a
 `whole_file_execution` note naming the reason.
 Struo owns Dockerfile instruction, dependency and context-input loading without
 running Docker or Buildx. Literal Compose and Bake paths can supply context
@@ -5187,7 +5187,7 @@ input set conservatively. Empty directories in the context are inputs, so a
 copied tree keeps them. Generated definitions always exclude
 Struo runtime state from the context.
 
-The `lint` capability uses the shared lint provider and emits warnings with
+The `lint` verb uses the shared lint provider and emits warnings with
 `code`, `target`, `attribute`, source line, and suggested `repairs`. Checks cover
 mutable base references and syntax frontends, copy sources missing from the context, package repositories, downloaded pipelines, and
 authentication mounts. Findings are advisory, can have false positives, and
@@ -5328,11 +5328,11 @@ memory budget.
 ## Lint Target Kinds
 
 A lint target declares the reserved `struo_lint_info` provider and generic
-lint capability:
+lint verb:
 
 ```python
 providers = ["struo_lint_info"]
-capabilities = [capability("lint", ["default", "lint_results"])]
+verbs = [verb("lint", ["default", "lint_results"])]
 ```
 
 Its `lint_info` record names the analyzer, requested source scope, command,
@@ -5352,7 +5352,7 @@ verification workflow.
 
 ### Fresh Inventory and Coverage Selection
 
-A target kind can declare `capability("test-discovery", ["test_inventory"])`
+A target kind can declare `verb("test-discovery", ["test_inventory"])`
 and return a `test_inventory` provider containing a workspace-relative JSON
 output path. Its discovery action must collect the current native inventory,
 without relying on a previous test report. The bounded output has this shape:
@@ -5427,11 +5427,11 @@ all inputs and outputs, and passes exact unit filters from
 `ctx["test"]["filters"]`.
 
 A test target declares the `struo_test_info` provider and the generic test
-capability:
+verb:
 
 ```python
 providers = ["struo_test_info"]
-capabilities = [capability("test", ["default", "test_results", "logs"])]
+verbs = [verb("test", ["default", "test_results", "logs"])]
 ```
 
 Its implementation returns `test_info` with this shape:
@@ -5486,8 +5486,8 @@ Normalized results may set the optional boolean `selection_supported` to
 `false` when the observed inventory cannot be selected exactly. Manifest
 derivation then restricts listing and sharding to unsupported, filtering to
 `unsupported`, and granularity to `target`. The scheduler keeps the entire
-target as one batch. Omission preserves the provider's declared capabilities;
-`true` cannot enable capabilities the provider does not declare. This
+target as one batch. Omission preserves the provider's declared verbs;
+`true` cannot enable verbs the provider does not declare. This
 restriction is retained with cached results and participates in manifest
 identity, without changing action identity based on test output.
 
@@ -5711,7 +5711,7 @@ metadata. Avoid making consumers branch on a dependency target kind.
 
 ### Artifact providers
 
-Expose `capability("artifact", ["default", "artifact"])` and declare the
+Expose `verb("artifact", ["default", "artifact"])` and declare the
 `struo_artifact_info` provider to support export and publication. Return:
 
 ```python
@@ -5762,7 +5762,7 @@ interfaces are retained without executing anything. The producer validates
 contract semantics, including runtime closure and platform compatibility.
 Selectors are explicit variant facts, not inferred from names or workers.
 
-Declare packaging actions only for `ctx["capability"] == "artifact"` when
+Declare packaging actions only for `ctx["verb"] == "artifact"` when
 ordinary builds should not create distributable packages. Publication runs
 outside the cached action graph, including when packaging is a cache hit.
 Build publication starts only after all requested builds succeed. A remote

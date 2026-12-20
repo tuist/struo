@@ -23,11 +23,11 @@ An alias can point at another alias; a cycle fails graph loading.
 | --- | --- | --- |
 | `actual` | any target | The target named in `actual`, at most one |
 
-## Providers and capabilities
+## Providers and verbs
 
 Analysis of the alias itself returns the providers of `actual`. It exposes
 `build` with the `default` output group; commands run on the alias reach the
-capabilities of `actual`.
+verbs of `actual`.
 
 ## Example
 

@@ -46,7 +46,7 @@ impl Invocation {
         let workspaces = graph
             .iter()
             .filter(|target| {
-                has_capability(target, "build")
+                has_verb(target, "build")
                     && uses_executable(target, "rustc")
                     && target.attrs.contains_key("_default_test_roots")
             })
@@ -58,7 +58,7 @@ impl Invocation {
             graph
                 .iter()
                 .filter(|target| {
-                    has_capability(target, "test") && is_first_party_target(target, workspace)
+                    has_verb(target, "test") && is_first_party_target(target, workspace)
                 })
                 .map(|target| target.label.id.clone())
                 .collect()
@@ -101,11 +101,8 @@ impl Parser {
     }
 }
 
-fn has_capability(target: &GraphTarget, capability: &str) -> bool {
-    target
-        .capabilities
-        .iter()
-        .any(|candidate| candidate.name == capability)
+fn has_verb(target: &GraphTarget, verb: &str) -> bool {
+    target.verbs.iter().any(|candidate| candidate.name == verb)
 }
 
 fn uses_executable(target: &GraphTarget, executable: &str) -> bool {
@@ -147,15 +144,9 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
 
-    use struo_frontend::{Capability, TargetLabel};
+    use struo_frontend::{TargetLabel, Verb};
 
-    fn target(
-        id: &str,
-        package: &str,
-        kind: &str,
-        srcs: &[&str],
-        capabilities: &[&str],
-    ) -> GraphTarget {
+    fn target(id: &str, package: &str, kind: &str, srcs: &[&str], verbs: &[&str]) -> GraphTarget {
         let attrs = if kind == "cargo_workspace" {
             BTreeMap::from([(
                 "_default_test_roots".to_string(),
@@ -180,9 +171,9 @@ mod tests {
             visibility: Vec::new(),
             unmet_compatibility: Vec::new(),
             attrs,
-            capabilities: capabilities
+            verbs: verbs
                 .iter()
-                .map(|name| Capability {
+                .map(|name| Verb {
                     name: (*name).to_string(),
                     output_groups: Vec::new(),
                     requires_outputs: Vec::new(),

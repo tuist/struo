@@ -98,9 +98,9 @@ The target emits `elixir_app`.
 | `transitive_elixir_apps` | list&lt;record&gt; | This package plus reachable package applications |
 | `transitive_sources` | list&lt;string&gt; | Vendored sources for this package and its dependencies |
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `bytecode` |
 

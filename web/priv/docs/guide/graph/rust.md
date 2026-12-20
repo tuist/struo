@@ -130,7 +130,7 @@ struo test cargo_hello_bin_hello_unit_tests
 Ask Struo what a target supports when its role is not obvious:
 
 ```sh
-struo query capabilities cargo_hello_bin_hello
+struo query verbs cargo_hello_bin_hello
 ```
 
 Outputs are materialized under `.struo/out/<target>/`. Generated tests run
@@ -569,13 +569,13 @@ The binary and test refer to the library as `greeting` in Rust source; their
 
 ### Query before building
 
-Inspect the targets and their capabilities:
+Inspect the targets and their verbs:
 
 ```sh
 struo query targets --kind rust_library
-struo query capabilities apps/hello/greeting
-struo query capabilities apps/hello/hello
-struo query capabilities apps/hello/greeting_tests
+struo query verbs apps/hello/greeting
+struo query verbs apps/hello/hello
+struo query verbs apps/hello/greeting_tests
 struo query schema rust_binary
 ```
 

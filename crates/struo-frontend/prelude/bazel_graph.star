@@ -410,9 +410,9 @@ def _bazel_graph_runfiles(actions, paths):
 
 def _bazel_graph_actions_impl(ctx, providers):
     actions = _bazel_required_actions(_bazel_parse_aquery(ctx["attr"]["_graph_actions"]), ctx["attr"]["_graph_outputs"], selected_outputs_only = True)
-    if ctx["capability"] not in ["build", "metadata"]:
-        _diagnostic_fail("bazel_graph_capability_pending", None, "Graph-owned Bazel test and run lowering is not implemented", "Build the target without invoking native dependency selection")
-    if ctx["capability"] == "metadata":
+    if ctx["verb"] not in ["build", "metadata"]:
+        _diagnostic_fail("bazel_graph_verb_pending", None, "Graph-owned Bazel test and run lowering is not implemented", "Build the target without invoking native dependency selection")
+    if ctx["verb"] == "metadata":
         return {"label_id": ctx["label"]["id"], providers[0]: True}
     classes = [_bazel_classify_action(action) for action in actions]
     repositories = ctx["attr"]["_graph_repositories"]
@@ -490,6 +490,6 @@ bazel_resolved_graph = target_kind(
     docs = "Graph-resolved Bazel workspace build roots. Native tools do not select its module versions.",
     attrs = [attr("_default_test_roots", "list<string>", default = "[]", docs = "Resolver-owned test roots.", configurable = False)],
     deps = [dep("deps", ["bazel_target"])], providers = ["bazel_workspace", "bazel_target"],
-    capabilities = [capability("build", [])], impl = _bazel_resolved_graph_impl,
+    verbs = [verb("build", [])], impl = _bazel_resolved_graph_impl,
     examples = _BAZEL_GENERATED_EXAMPLES,
 )

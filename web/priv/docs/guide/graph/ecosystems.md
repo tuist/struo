@@ -13,7 +13,7 @@ what a target can do, and cache work from declared inputs and outputs.
 Use an ecosystem target kind when Struo should understand the artifact and its
 relationships. This is a good fit when you want to:
 
-- query targets and capabilities before doing work;
+- query targets and verbs before doing work;
 - validate dependencies and attributes early;
 - reuse build outputs across targets or machines;
 - expose focused build, run, and test operations to coding agents.
@@ -79,7 +79,7 @@ starters, and first-run commands:
   and the [built-in Node.js runner](/reference/prelude/node_test) for JavaScript and TypeScript.
 
 The [target kind index](/reference/prelude/) lists the schema, dependencies,
-capabilities, outputs, and limitations of every kind.
+verbs, outputs, and limitations of every kind.
 
 ## Resolve third-party dependencies in the graph
 
@@ -121,7 +121,7 @@ only. Use `swift_package_workspace` for selection and compilation; see
 
 1. Pick the smallest artifact that has stable inputs and outputs.
 2. Declare one target and run `struo query schema <kind>`.
-3. Run `struo query capabilities <target>` and build that same target.
+3. Run `struo query verbs <target>` and build that same target.
 4. Connect one consumer through `deps` and query the resulting graph.
 5. Add run or test targets only after the artifact build is reliable.
 6. Keep unsupported edges behind scripts until a typed target kind covers

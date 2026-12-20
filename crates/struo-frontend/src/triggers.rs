@@ -47,7 +47,7 @@ pub struct TriggerInvocation {
     /// Run the tests the observed change affects instead of one target.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub affected: bool,
-    pub capability: String,
+    pub verb: String,
     pub configuration: TriggerConfiguration,
 }
 
@@ -148,7 +148,7 @@ fn parse_diagnostic(path: &str, error: impl std::fmt::Display) -> Diagnostic {
         format!("could not parse trigger declarations in `{path}`: {error}"),
     )
     .with_attribute("trigger")
-    .with_repair("Use [[trigger]] with id, on = { event, refs }, and invoke entries containing target (or affected = true), capability, and explicit configuration = { os, arch, tokens }")
+    .with_repair("Use [[trigger]] with id, on = { event, refs }, and invoke entries containing target (or affected = true), verb, and explicit configuration = { os, arch, tokens }")
 }
 
 pub(crate) fn root_only_diagnostic() -> Diagnostic {

@@ -172,7 +172,7 @@ javascript_berry_package = target_kind(
     docs = "An integrity-pinned npm archive converted to Yarn 4.19.0's deterministic cache ZIP without native dependency selection. Generated for Berry graph updates.",
     attrs = _DEPENDENCY_INVENTORY_ATTRS + [attr(name, "string", required = True, configurable = False) for name in ["name", "version", "url", "integrity", "locator", "berry_yarn"]],
     providers = ["javascript_package", "javascript_resolution"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     tools = [_JS_DEPS_NODE_TOOL],
     examples = [example("javascript-resolution-berry", name = "Berry native cache", use_when = "Acquire a selected npm archive and encode its native Yarn cache checksum.")],
     impl = _javascript_berry_package_impl,

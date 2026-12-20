@@ -3,7 +3,7 @@
 Packages explicitly selected files as an immutable artifact.
 
 `srcs` selects package-relative source globs. Output is a deterministic ZIP,
-exposed through both `build` and `artifact` capabilities with `default` and
+exposed through both `build` and `artifact` verbs with `default` and
 `artifact` output groups. The target emits `struo_artifact_info` with one member
 named `product`, independently of the native target name. Selected file and
 directory symlinks retain their link targets rather than being dereferenced.

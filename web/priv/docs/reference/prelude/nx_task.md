@@ -51,7 +51,7 @@ fallback expressions with their resolved paths or patterns in an offline graph
 snapshot.
 
 Tasks named `test` are emitted as [`nx_test`](/docs/reference/prelude/nx_test)
-targets with the same attributes and both build and test capabilities, so test
+targets with the same attributes and both build and test verbs, so test
 prerequisites also execute during builds. Each project produces one normalized,
 cacheable suite batch.
 
@@ -91,9 +91,9 @@ Generated Vite caches under `node_modules/.vite` are not source inputs.
 
 The target emits `nx_task`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none |
 

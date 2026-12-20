@@ -12,7 +12,7 @@ variant. `annotations` records index metadata; `tag` and `tags` name the result.
 
 ## Outputs
 
-The target emits `container_image`. Its `build` capability exposes `archive`,
+The target emits `container_image`. Its `build` verb exposes `archive`,
 `layout`, and `descriptor`. Connect the index to
 [`oci_push`](/reference/prelude/oci_push) to publish the same manifest bytes.
 

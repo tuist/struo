@@ -5,7 +5,7 @@ use usage_rs::Subcommands;
 
 #[derive(Subcommands)]
 pub enum ArtifactCmd {
-    /// Build an artifact capability and export a self-contained content-addressed package.
+    /// Build an artifact verb and export a self-contained content-addressed package.
     Export {
         target: String,
         /// Parent directory for immutable packages. Defaults to .struo/artifacts.

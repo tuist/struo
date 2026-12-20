@@ -1923,13 +1923,13 @@ def _bazel_engine_materialize_execroot(ctx, plan, shadow):
 def _bazel_engine_actions_impl(ctx, providers):
     """Executes pure-Starlark Bazel actions for `build`, `test`, `test-discovery`, `run`, and `metadata`."""
     plan = json_decode(ctx["attr"]["_engine_plan"])
-    capability = ctx["capability"]
+    verb = ctx["verb"]
     label = ctx["attr"]["bazel_label"]
     rule_kind = ctx["attr"]["bazel_rule_kind"]
     target_summary = plan["target"]
     tools = plan.get("tools") or {}
 
-    if capability == "metadata":
+    if verb == "metadata":
         return {
             "label_id": ctx["label"]["id"],
             "bazel_label": label,
@@ -1937,7 +1937,7 @@ def _bazel_engine_actions_impl(ctx, providers):
             providers[0]: True,
         }
 
-    if capability == "test-discovery":
+    if verb == "test-discovery":
         test_dir = _test_output_dir(ctx)
         inventory = test_dir + "/inventory.json"
         write_path(inventory, _json_encode({
@@ -1968,7 +1968,7 @@ def _bazel_engine_actions_impl(ctx, providers):
     out_paths = [shadow + "/" + o for o in (target_summary.get("outputs") or [])]
     default_out = (shadow + "/" + exe_rel) if exe_rel else (out_paths[0] if out_paths else shadow)
 
-    if capability == "build":
+    if verb == "build":
         res = {
             "label_id": ctx["label"]["id"],
             "bazel_label": label,
@@ -2000,7 +2000,7 @@ def _bazel_engine_actions_impl(ctx, providers):
         if val != None:
             base_env[inherited] = val
 
-    if capability == "run":
+    if verb == "run":
         if not exe_rel:
             fail(ctx["label"]["id"] + ": Bazel target `" + label + "` has no executable output")
         run_dir = ctx["build_dir"] + "/run"
@@ -2052,7 +2052,7 @@ def _bazel_engine_actions_impl(ctx, providers):
         ))
         return res
 
-    if capability == "test":
+    if verb == "test":
         if not exe_rel:
             fail(ctx["label"]["id"] + ": Bazel test target `" + label + "` has no executable output")
         test_meta = target_summary.get("test") or {}
@@ -2224,4 +2224,4 @@ def _bazel_engine_actions_impl(ctx, providers):
         res["struo_test_info"] = True
         return res
 
-    fail(ctx["label"]["id"] + ": unsupported capability `" + capability + "`")
+    fail(ctx["label"]["id"] + ": unsupported verb `" + verb + "`")

@@ -33,8 +33,8 @@ def _manifest(ctx):
         write_path(declare_output("manifest.json"), _json_encode({"name": "Logging", "toolsVersion": {"_version": "6.4.0"}, "dependencies": [], "targets": [], "products": []}))
     return {}
 
-fixture_manifest = target_kind(attrs = [attr("operation", "string", required = True)], deps = [dep("deps", ["swift_package_metadata"])], providers = ["swift_package_metadata"], capabilities = [capability("build", ["default"])], impl = _manifest)
-registry_project = target_kind(attrs = [attr("state", "string", required = True)], capabilities = [capability("build", ["default"])], resolver = _seed)
+fixture_manifest = target_kind(attrs = [attr("operation", "string", required = True)], deps = [dep("deps", ["swift_package_metadata"])], providers = ["swift_package_metadata"], verbs = [verb("build", ["default"])], impl = _manifest)
+registry_project = target_kind(attrs = [attr("state", "string", required = True)], verbs = [verb("build", ["default"])], resolver = _seed)
 "#;
 
 #[test]
@@ -304,8 +304,8 @@ def _write(ctx):
     write_path(declare_output("configuration.json"), ctx["attr"]["contents"])
     return {}
 
-configuration_capture = target_kind(attrs = [attr("contents", "string", required = True)], capabilities = [capability("build", ["default"])], impl = _write)
-configuration_project = target_kind(capabilities = [capability("build", ["default"])], resolver = _capture)
+configuration_capture = target_kind(attrs = [attr("contents", "string", required = True)], verbs = [verb("build", ["default"])], impl = _write)
+configuration_project = target_kind(verbs = [verb("build", ["default"])], resolver = _capture)
 "#).unwrap();
     std::fs::write(root.join("struo.toml"), "[modules]\npaths = [\"fixture.star\"]\n[[target]]\nname = \"project\"\nkind = \"configuration_project\"\n").unwrap();
     let build = |mirror: Option<&std::path::Path>| {

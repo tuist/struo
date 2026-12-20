@@ -104,7 +104,7 @@ mod tests {
             .map(|name| {
                 let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
                     "label": {"package": "", "name": name, "id": name},
-                    "kind": "product", "capabilities": []
+                    "kind": "product", "verbs": []
                 }))
                 .unwrap();
                 target.deferred = Some(Arc::clone(&request));

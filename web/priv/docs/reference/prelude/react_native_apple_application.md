@@ -6,7 +6,7 @@ React Native application for Apple platforms.
 
 Stages a checked-in native project, installs its locked Ruby dependencies,
 runs [CocoaPods](https://cocoapods.org/) in deployment mode, and builds the
-workspace with [Xcode](https://developer.apple.com/xcode/). The run capability
+workspace with [Xcode](https://developer.apple.com/xcode/). The run verb
 installs and launches the product on a booted
 [iOS Simulator](https://developer.apple.com/documentation/xcode/running-your-app-in-simulator-or-on-a-device).
 
@@ -32,9 +32,9 @@ generation, autolinking, and release-bundle providers. Non-debug configurations
 stage the JavaScript sources from the matching Apple bundle provider before the
 checked-in Xcode bundling phase runs.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups | Requires |
+| Verb | Output groups | Requires |
 | --- | --- | --- |
 | `build` | `default`, `app`, `logs` |  |
 | `run` | `default` | `app` |

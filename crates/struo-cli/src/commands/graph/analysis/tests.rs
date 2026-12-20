@@ -5,14 +5,14 @@ use super::graph_tools::{
 use super::source_digest_cache::KnownChanges;
 use super::*;
 
-use struo_frontend::{AttrValue, Capability, TargetLabel};
+use struo_frontend::{AttrValue, TargetLabel, Verb};
 
 static GRAPH_TEST_PRELUDE: &str = r#"
 def target_kind(kind = None, impl = None):
     return {"_struo_target_kind": True, "kind": kind, "impl": impl}
 
 def _impl(ctx):
-    out = declare_output(ctx["label"]["name"] + "-" + ctx["capability"] + ".txt")
+    out = declare_output(ctx["label"]["name"] + "-" + ctx["verb"] + ".txt")
     srcs = glob(ctx["srcs"])
     if "script" in ctx["attr"]:
         run_action(
@@ -20,7 +20,7 @@ def _impl(ctx):
             inputs = srcs,
             outputs = [out],
             cacheable = not ("uncacheable" in ctx["attr"]),
-            identifier = ctx["label"]["name"] + "-" + ctx["capability"],
+            identifier = ctx["label"]["name"] + "-" + ctx["verb"],
         )
         return {"target": ctx["label"]["name"], "out": out}
 
@@ -31,7 +31,7 @@ def _impl(ctx):
             outputs = [out],
             identifier = ctx["label"]["name"] + "-dependency-output",
         )
-    elif ctx["capability"] == "test":
+    elif ctx["verb"] == "test":
         run_action(
             argv = ["/bin/sh", "-c", "printf test > \"$1\"", "sh", out],
             outputs = [out],
@@ -123,7 +123,7 @@ async fn dependency_inventory_is_selected_root_scoped_and_survives_cache_hits() 
             SandboxMode::default(),
         )
         .with_dependency_reporting(true);
-        let (record, _, _) = crate::commands::graph::capability::build_target_deferring(
+        let (record, _, _) = crate::commands::graph::verb::build_target_deferring(
             workspace.path(),
             &cache,
             &graph[0],
@@ -168,7 +168,7 @@ async fn dependency_inventory_is_selected_root_scoped_and_survives_cache_hits() 
             1
         );
         inventories.push(inventory.dependencies);
-        let (record, _, _) = crate::commands::graph::capability::build_target_deferring(
+        let (record, _, _) = crate::commands::graph::verb::build_target_deferring(
             workspace.path(),
             &cache,
             &graph[1],
@@ -200,7 +200,7 @@ async fn dependency_inventory_is_selected_root_scoped_and_survives_cache_hits() 
                 SandboxMode::default(),
             )
             .with_dependency_reporting(true);
-            let (record, _, _) = crate::commands::graph::capability::build_target_deferring(
+            let (record, _, _) = crate::commands::graph::verb::build_target_deferring(
                 workspace.path(),
                 &cache,
                 &targets[0],
@@ -247,7 +247,7 @@ async fn dependency_inventory_is_selected_root_scoped_and_survives_cache_hits() 
 }
 
 fn test_target(name: &str, deps: &[&str], script: impl Into<String>) -> GraphTarget {
-    target_with_capabilities(
+    target_with_verbs(
         name,
         deps,
         &[],
@@ -261,19 +261,19 @@ fn target_of_kind(
     name: &str,
     deps: &[&str],
     srcs: &[&str],
-    capabilities: &[&str],
+    verbs: &[&str],
     attrs: impl IntoIterator<Item = (String, AttrValue)>,
 ) -> GraphTarget {
-    let mut target = target_with_capabilities(name, deps, srcs, capabilities, attrs);
+    let mut target = target_with_verbs(name, deps, srcs, verbs, attrs);
     target.kind = kind.to_string();
     target
 }
 
-fn target_with_capabilities(
+fn target_with_verbs(
     name: &str,
     deps: &[&str],
     srcs: &[&str],
-    capabilities: &[&str],
+    verbs: &[&str],
     attrs: impl IntoIterator<Item = (String, AttrValue)>,
 ) -> GraphTarget {
     GraphTarget {
@@ -292,10 +292,10 @@ fn target_with_capabilities(
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
         attrs: attrs.into_iter().collect(),
-        capabilities: capabilities
+        verbs: verbs
             .iter()
-            .map(|capability| Capability {
-                name: (*capability).to_string(),
+            .map(|verb| Verb {
+                name: (*verb).to_string(),
                 output_groups: Vec::new(),
                 requires_outputs: Vec::new(),
             })
@@ -308,7 +308,7 @@ fn target_with_capabilities(
 
 #[test]
 fn graph_targets_with_loading_diagnostics_cannot_execute() {
-    let mut target = target_with_capabilities("Unavailable", &[], &[], &["build"], []);
+    let mut target = target_with_verbs("Unavailable", &[], &[], &["build"], []);
     target.diagnostics.push(
         struo_frontend::Diagnostic::new(
             "required_tool_not_found",
@@ -330,7 +330,7 @@ fn graph_targets_with_loading_diagnostics_cannot_execute() {
 #[tokio::test]
 async fn graph_tool_resolution_defers_to_host_path_without_mise_config() {
     let workspace = tempfile::tempdir().unwrap();
-    let mut target = target_with_capabilities("Tool", &[], &[], &["build"], []);
+    let mut target = target_with_verbs("Tool", &[], &[], &["build"], []);
     target.tools.push(struo_frontend::ToolRequirement {
         name: "rust".to_string(),
         executables: vec!["rustc".to_string(), "cargo".to_string()],
@@ -456,21 +456,21 @@ fn reachable_analysis_deps_walks_only_analysis_backed_direct_deps() {
     let workspace = tempfile::tempdir().unwrap();
     let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
     let graph = vec![
-        target_with_capabilities(
+        target_with_verbs(
             "Root",
             &["DirectAnalysis", "DirectMetadata"],
             &[],
             &["test"],
             [],
         ),
-        target_with_capabilities(
+        target_with_verbs(
             "DirectAnalysis",
             &["TransitiveAnalysis"],
             &[],
             &["build"],
             [],
         ),
-        target_with_capabilities("TransitiveAnalysis", &[], &[], &["build"], []),
+        target_with_verbs("TransitiveAnalysis", &[], &[], &["build"], []),
         target_of_kind(
             "metadata_kind",
             "DirectMetadata",
@@ -479,7 +479,7 @@ fn reachable_analysis_deps_walks_only_analysis_backed_direct_deps() {
             &["build"],
             [],
         ),
-        target_with_capabilities("HiddenAnalysis", &[], &[], &["build"], []),
+        target_with_verbs("HiddenAnalysis", &[], &[], &["build"], []),
     ];
     let analyzer = AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap();
     let session = BuildSession::new_with_analyzer(
@@ -499,7 +499,7 @@ fn reachable_analysis_deps_walks_only_analysis_backed_direct_deps() {
 }
 
 #[tokio::test]
-async fn legacy_capability_uses_the_sessions_invocation_budget() {
+async fn legacy_verb_uses_the_sessions_invocation_budget() {
     let workspace = tempfile::tempdir().unwrap();
     let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
     let graph = vec![target_of_kind(
@@ -536,7 +536,7 @@ async fn legacy_capability_uses_the_sessions_invocation_budget() {
         .resources
         .acquire(struo_core::ResourceRequest::default())
         .await;
-    let mut run = Box::pin(super::super::capability::run_target_capability(
+    let mut run = Box::pin(super::super::verb::run_target_verb(
         workspace.path(),
         &cache,
         &graph[0],
@@ -548,7 +548,7 @@ async fn legacy_capability_uses_the_sessions_invocation_budget() {
         tokio::time::timeout(std::time::Duration::from_millis(100), &mut run)
             .await
             .is_err(),
-        "legacy capability bypassed shared admission"
+        "legacy verb bypassed shared admission"
     );
     drop(reservation);
     tokio::time::timeout(std::time::Duration::from_secs(10), run)
@@ -563,7 +563,7 @@ async fn run_with_analysis_returns_none_for_target_kinds_without_implementation(
     let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
     let graph = vec![
         target_of_kind("metadata_kind", "Root", &["Dep"], &[], &["test"], []),
-        target_with_capabilities("Dep", &[], &[], &["build"], []),
+        target_with_verbs("Dep", &[], &[], &["build"], []),
     ];
     let analyzer = AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap();
     let session = BuildSession::new_with_analyzer(
@@ -710,15 +710,15 @@ async fn cached_dependency_outputs_are_materialized_before_dependents_run() {
     let workspace = tempfile::tempdir().unwrap();
     let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
     let graph = vec![
-        target_with_capabilities("Root", &["ConsumerA", "ConsumerB"], &[], &["build"], []),
-        target_with_capabilities(
+        target_with_verbs("Root", &["ConsumerA", "ConsumerB"], &[], &["build"], []),
+        target_with_verbs(
             "ConsumerA",
             &["Dependency"],
             &[],
             &["build"],
             [("read_dependency_output".to_string(), AttrValue::Bool(true))],
         ),
-        target_with_capabilities(
+        target_with_verbs(
             "ConsumerB",
             &["Dependency"],
             &[],
@@ -772,7 +772,7 @@ async fn cached_dependency_outputs_are_materialized_before_dependents_run() {
 async fn uncacheable_declared_actions_bypass_action_cache() {
     let workspace = tempfile::tempdir().unwrap();
     let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
-    let graph = vec![target_with_capabilities(
+    let graph = vec![target_with_verbs(
         "Root",
         &[],
         &[],
@@ -819,11 +819,11 @@ async fn build_direct_analysis_deps_returns_only_direct_deps_in_declared_order()
     let workspace = tempfile::tempdir().unwrap();
     let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
     let graph = vec![
-        target_with_capabilities("Root", &["Second", "Metadata", "First"], &[], &["test"], []),
-        target_with_capabilities("Second", &["Shared"], &[], &["build"], []),
+        target_with_verbs("Root", &["Second", "Metadata", "First"], &[], &["test"], []),
+        target_with_verbs("Second", &["Shared"], &[], &["build"], []),
         target_of_kind("metadata_kind", "Metadata", &[], &[], &["build"], []),
-        target_with_capabilities("First", &["Shared"], &[], &["build"], []),
-        target_with_capabilities("Shared", &[], &[], &["build"], []),
+        target_with_verbs("First", &["Shared"], &[], &["build"], []),
+        target_with_verbs("Shared", &[], &[], &["build"], []),
     ];
     let analyzer = AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap();
     let session = BuildSession::new_with_analyzer(
@@ -863,7 +863,7 @@ async fn run_arguments_do_not_invalidate_dependency_build_actions() {
     let workspace = tempfile::tempdir().unwrap();
     let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
     let graph = vec![
-        target_with_capabilities("Root", &["Dep"], &[], &["run"], []),
+        target_with_verbs("Root", &["Dep"], &[], &["run"], []),
         test_target("Dep", &[], "printf dependency > \"$1\""),
     ];
     let first_analyzer = AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap();
@@ -905,7 +905,7 @@ async fn run_arguments_do_not_invalidate_dependency_build_actions() {
 }
 
 #[tokio::test]
-async fn capability_options_preserve_the_build_analysis_module_identity() {
+async fn verb_options_preserve_the_build_analysis_module_identity() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(
         workspace.path().join("module.star"),
@@ -915,9 +915,9 @@ def _impl(ctx):
 
 custom = target_kind(
     kind = "custom",
-    capabilities = [
-        capability("build", []),
-        capability("run", []),
+    verbs = [
+        verb("build", []),
+        verb("run", []),
     ],
     impl = _impl,
 )
@@ -994,7 +994,7 @@ def _resolve(ctx):
     return {{"attrs": {{"answer": host_command([{probe:?}]), "state": host_file_read({state:?})}}}}
 def _impl(ctx):
     return {{"answer": ctx["attr"]["answer"], "probe": host_command([{probe:?}]), "state": ctx["attr"]["state"]}}
-custom = target_kind(resolver = _resolve, impl = _impl, attrs = [attr("answer", "string"), attr("state", "string")], capabilities = [capability("build", [])])
+custom = target_kind(resolver = _resolve, impl = _impl, attrs = [attr("answer", "string"), attr("state", "string")], verbs = [verb("build", [])])
 "#, probe = probe.display().to_string(), state = state.display().to_string())).unwrap();
     std::fs::write(
         workspace.path().join("struo.toml"),
@@ -1078,7 +1078,7 @@ def _resolve(ctx):
     return {{"attrs": {{"state": host_file_read({state:?})}}}}
 def _impl(ctx):
     return {{"state": ctx["attr"]["state"]}}
-custom = target_kind(resolver = _resolve, impl = _impl, attrs = [attr("state", "string")], capabilities = [capability("build", [])])
+custom = target_kind(resolver = _resolve, impl = _impl, attrs = [attr("state", "string")], verbs = [verb("build", [])])
 "#, state = state.display().to_string())).unwrap();
     std::fs::write(
         workspace.path().join("struo.toml"),
@@ -1126,16 +1126,16 @@ custom = target_kind(resolver = _resolve, impl = _impl, attrs = [attr("state", "
 async fn named_dependency_roles_reach_starlark_in_declared_order() {
     let workspace = tempfile::tempdir().unwrap();
     let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
-    let mut root = target_with_capabilities("Root", &["Library"], &[], &["build"], []);
+    let mut root = target_with_verbs("Root", &["Library"], &[], &["build"], []);
     root.dependency_edges.insert(
         "plugins".to_string(),
         vec!["PluginB".to_string(), "PluginA".to_string()],
     );
     let graph = vec![
         root,
-        target_with_capabilities("Library", &[], &[], &["build"], []),
-        target_with_capabilities("PluginA", &[], &[], &["build"], []),
-        target_with_capabilities("PluginB", &[], &[], &["build"], []),
+        target_with_verbs("Library", &[], &[], &["build"], []),
+        target_with_verbs("PluginA", &[], &[], &["build"], []),
+        target_with_verbs("PluginB", &[], &[], &["build"], []),
     ];
     let analyzer = AnalysisEngine::from_source(GRAPH_TEST_PRELUDE).unwrap();
     let session = BuildSession::new_with_analyzer(
@@ -1164,13 +1164,13 @@ async fn named_dependency_roles_reach_starlark_in_declared_order() {
 
 #[cfg(unix)]
 #[tokio::test]
-async fn capability_runs_are_salted_by_dependency_action_digests() {
+async fn verb_runs_are_salted_by_dependency_action_digests() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("dep.txt"), b"one").unwrap();
     let cache = CacheProvider::open_local(workspace.path().join(".struo/cache"));
     let graph = vec![
-        target_with_capabilities("Dep", &[], &["dep.txt"], &["build"], []),
-        target_with_capabilities(
+        target_with_verbs("Dep", &[], &["dep.txt"], &["build"], []),
+        target_with_verbs(
             "Root",
             &["Dep"],
             &[],

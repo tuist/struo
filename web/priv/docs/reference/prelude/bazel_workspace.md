@@ -32,7 +32,7 @@ runfiles-tree actions remain unsupported.
 Unsupported required action contracts fail explicitly, without native fallback.
 
 Graph-owned test, run, and coverage execution remain unsupported, including
-when `coverage_per_test` is enabled. Declared capabilities and test selection
+when `coverage_per_test` is enabled. Declared verbs and test selection
 metadata do not certify execution support. Native analysis remains uncached,
 affected selection remains conservative, and builds never write the native
 source lockfile. These contracts do not provide hermetic remote execution,
@@ -73,7 +73,7 @@ as Bazel's fetch command does. This does not enable graph-owned test execution.
 Entries within a section retain file order. Imports, named configs, startup
 options, and other options are rejected. System and home rc files are not read.
 
-## Providers and capabilities
+## Providers and verbs
 
 The seed emits `bazel_workspace` and exposes `build`. Deferred resolution
 materializes library-style `bazel_target`, binary `bazel_binary`, and test

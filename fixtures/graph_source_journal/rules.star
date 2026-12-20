@@ -16,6 +16,6 @@ def _build(ctx):
 journal_seed = target_kind(resolver = _resolve)
 journal_summary = target_kind(
     attrs = [attr("message", "string", required = True)],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _build,
 )

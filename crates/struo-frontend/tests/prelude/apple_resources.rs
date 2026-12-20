@@ -65,7 +65,7 @@ def check():
         files = {{"sources": ["App.swift"], "headers": [], "resources": [], "structured_resources": [], "asset_catalogs": ["Assets.xcassets"], "frameworks": [], "source_flags": {{}}, "project_header_dirs": []}}
         attrs, product = _xcode_application_attrs({{"attr": {{}}}}, {{"name": "App"}}, settings, {{}}, "ios", files)
     attrs.update({{"platform": "ios", "bundle_id": "dev.struo.App", "sdk_variant": "simulator", "asset_catalogs": ["Assets.xcassets"]}})
-    ctx = {{"label": {{"package": "", "name": "App", "id": "App"}}, "attr": attrs, "deps": [], "srcs": ["App.swift"], "build_dir": ".struo/out/App", "capability": "build"}}
+    ctx = {{"label": {{"package": "", "name": "App", "id": "App"}}, "attr": attrs, "deps": [], "srcs": ["App.swift"], "build_dir": ".struo/out/App", "verb": "build"}}
     return _apple_application_impl(ctx)["app_path"]
 result = repr(check())
 "#,

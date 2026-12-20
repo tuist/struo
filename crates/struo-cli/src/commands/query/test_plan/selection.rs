@@ -127,7 +127,7 @@ pub(super) fn selection_report(
 
     let tests = graph
         .iter()
-        .filter(|target| has_capability(target, "test"))
+        .filter(|target| has_verb(target, "test"))
         .filter_map(|target| {
             reasons
                 .remove(&target.label.id)
@@ -206,7 +206,7 @@ pub(super) fn default_selection_report(
             tests: graph
                 .iter()
                 .filter(|target| declared_test_roots.contains(&target.label.id))
-                .filter(|target| has_capability(target, "test"))
+                .filter(|target| has_verb(target, "test"))
                 .map(|target| AffectedTestRecord {
                     id: target.label.id.clone(),
                     kind: target.kind.clone(),
@@ -226,7 +226,7 @@ pub(super) fn default_selection_report(
         .collect::<BTreeSet<_>>();
     let mut tests = graph
         .iter()
-        .filter(|target| has_capability(target, "test"))
+        .filter(|target| has_verb(target, "test"))
         .filter(|target| {
             resolver_kinds.contains(&target.kind) || depends_on_any_root(target, &targets, &roots)
         })
@@ -337,7 +337,7 @@ fn expand_test_catalog(
         if let Some(roots) = catalog_roots(target)? {
             active.insert(id);
             pending.push((target, roots.into_iter()));
-        } else if has_capability(target, "test") {
+        } else if has_verb(target, "test") {
             tests.insert(id.clone());
             visited.insert(id);
         } else {
@@ -345,10 +345,10 @@ fn expand_test_catalog(
                 owner,
                 "non_test_default_test_root",
                 format!(
-                    "catalog `{}` references target `{id}` without test capability or `_default_test_roots`",
+                    "catalog `{}` references target `{id}` without test verb or `_default_test_roots`",
                     owner.label.id
                 ),
-                "Reference a target with test capability, or declare `_default_test_roots` on the catalog target (use [] when empty).",
+                "Reference a target with test verb, or declare `_default_test_roots` on the catalog target (use [] when empty).",
             ));
         }
     }
@@ -433,7 +433,7 @@ fn normalize_changed_paths(paths: &[String]) -> Vec<String> {
 fn all_tests(graph: &[GraphTarget], reason: &str) -> Vec<AffectedTestRecord> {
     graph
         .iter()
-        .filter(|target| has_capability(target, "test"))
+        .filter(|target| has_verb(target, "test"))
         .map(|target| AffectedTestRecord {
             id: target.label.id.clone(),
             kind: target.kind.clone(),
@@ -447,7 +447,7 @@ fn add_full_test_scope(
     reason: &str,
     reasons: &mut BTreeMap<String, BTreeSet<String>>,
 ) {
-    for test in graph.iter().filter(|target| has_capability(target, "test")) {
+    for test in graph.iter().filter(|target| has_verb(target, "test")) {
         reasons
             .entry(test.label.id.clone())
             .or_default()
@@ -612,7 +612,7 @@ fn add_affected_tests(
             continue;
         }
         if let Some(target) = targets.get(target_id) {
-            if has_capability(target, "test") {
+            if has_verb(target, "test") {
                 let reason = if target_id == owner {
                     format!("changed test input `{path}`")
                 } else {
@@ -663,11 +663,8 @@ fn reverse_dependencies(graph: &[GraphTarget]) -> BTreeMap<String, Vec<&str>> {
     reverse
 }
 
-fn has_capability(target: &GraphTarget, name: &str) -> bool {
-    target
-        .capabilities
-        .iter()
-        .any(|capability| capability.name == name)
+fn has_verb(target: &GraphTarget, name: &str) -> bool {
+    target.verbs.iter().any(|verb| verb.name == name)
 }
 
 #[cfg(test)]

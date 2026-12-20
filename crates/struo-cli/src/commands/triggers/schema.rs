@@ -33,9 +33,9 @@ pub(crate) fn declaration() -> Value {
                         },
                         "affected": {
                             "type": "boolean",
-                            "description": "Run the tests the change from the observation's base to its revision affects, instead of one target. Requires capability test. Without a base, every test runs."
+                            "description": "Run the tests the change from the observation's base to its revision affects, instead of one target. Requires verb test. Without a base, every test runs."
                         },
-                        "capability": { "type": "string", "enum": ["build", "test", "run"] },
+                        "verb": { "type": "string", "enum": ["build", "test", "run"] },
                         "configuration": {
                             "type": "object",
                             "additionalProperties": false,
@@ -60,7 +60,7 @@ pub(crate) fn declaration() -> Value {
                             "required": ["os", "arch", "tokens"]
                         }
                     },
-                    "required": ["capability", "configuration"]
+                    "required": ["verb", "configuration"]
                 }
             }
         },

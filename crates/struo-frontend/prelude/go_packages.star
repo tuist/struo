@@ -813,7 +813,7 @@ go_package_probe = target_kind(
     attrs = [attr("state", "string", required = True), attr("pattern", "string", required = True), attr("tests", "bool", default = "false"), attr("all_tags", "bool", default = "false", docs = "Resolver-owned import inventory mode for update proposals. Scans main roots and explicitly requested package directories under native AnyTags rules, without native version selection."), attr("go", "string"), attr("cgo", "bool", default = "false"), attr("_go_toolchain", "map<string,string>", default = "{}"), attr("_affected_srcs", "list<string>", default = "[]", docs = "Resolver-owned manifest inputs for conservative graph-wide test selection. Generated package targets own precise source, embed and runtime-data selection.")],
     deps = [dep("deps", ["go_module"])],
     providers = ["go_metadata"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     tools = [_GO_TOOL],
     examples = _GO_GRAPH_EXAMPLES,
     impl = _go_package_probe_impl,
@@ -824,7 +824,7 @@ go_package_dependencies = target_kind(
     attrs = _DEPENDENCY_INVENTORY_ATTRS + [attr("state", "string", required = True), attr("local_sources", "list<string>", default = "[]")],
     deps = [dep("deps", ["go_module"])],
     providers = ["go_dependency_set"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = _GO_GRAPH_EXAMPLES,
     impl = _go_package_dependencies_impl,
 )

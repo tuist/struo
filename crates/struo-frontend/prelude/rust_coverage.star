@@ -127,7 +127,7 @@ def _rust_coverage_actions(ctx, provider, tools, sources, binary, reporter, inpu
         env = _rust_test_env(ctx, directory), cacheable = False,
         toolchain_identity = "struo.rust.coverage.discovery.v1\x00" + tools["version"], identifier = ctx["label"]["id"] + ":coverage-discovery",
     )
-    if ctx["capability"] == "test-discovery":
+    if ctx["verb"] == "test-discovery":
         return
     expand_actions(
         implementation = "isolated_test_coverage_plan", inputs = [inventory, functions], outputs = [directory + "/test_results.json"],

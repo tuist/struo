@@ -137,9 +137,9 @@ The target emits `c_provider`, `native_linkable`, `apple_linkable`, and
 | `affected_inputs` | list&lt;string&gt; | Source, header, and runtime inputs associated with this provider |
 | `default_output` | string | Static library output when sources are present |
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `library` |
 

@@ -972,7 +972,7 @@ def _zig_options_impl(ctx):
     return provider
 
 def _zig_binary_impl(ctx):
-    if ctx["capability"] == "run":
+    if ctx["verb"] == "run":
         binary = ctx["build_dir"] + "/" + _zig_output_name(ctx, "binary")
         run_dir = ctx["build_dir"] + "/run"
         marker = run_dir + "/run.json"
@@ -1179,9 +1179,9 @@ def _zig_test_impl(ctx):
     results = test_dir + "/test_results.json"
     log = test_dir + "/zig-test.log"
     native_results = test_dir + "/native_results.txt"
-    if ctx["capability"] == "test-discovery" and not _zig_attr(ctx, "coverage_per_test", False):
+    if ctx["verb"] == "test-discovery" and not _zig_attr(ctx, "coverage_per_test", False):
         fail("Zig test discovery requires coverage_per_test")
-    if ctx["capability"] == "metadata":
+    if ctx["verb"] == "metadata":
         test_binary = ctx["build_dir"] + "/" + _zig_output_name(ctx, "test")
         provider = {
             "label_id": ctx["label"]["id"],
@@ -1195,17 +1195,17 @@ def _zig_test_impl(ctx):
         return provider
 
     target = _zig_attr(ctx, "target", "")
-    if ctx["capability"] == "test" and target:
+    if ctx["verb"] == "test" and target:
         fail(ctx["label"]["id"] + ": zig_test execution supports the host target only; remove `target` or run the cross-compiled test binary with a platform runner")
 
     provider = _zig_compile(ctx, "test", "", "test", "zig_test")
     provider["test_info"] = _zig_test_info(ctx, provider["test_binary"], results, log, native_results, test_dir)
     if _zig_attr(ctx, "coverage_per_test", False):
         tools = _zig_coverage_configuration(ctx, provider)
-        if ctx["capability"] in ["test", "test-discovery"]:
+        if ctx["verb"] in ["test", "test-discovery"]:
             _zig_coverage_actions(ctx, provider, tools)
         return provider
-    if ctx["capability"] != "test":
+    if ctx["verb"] != "test":
         return provider
 
     # The test runner writes result artifacts (with pass/fail derived from
@@ -1305,7 +1305,7 @@ zig_library = target_kind(
     attrs = _ZIG_MODULE_ATTRS,
     deps = _ZIG_DEP_EDGE,
     providers = ["zig_module"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = [
         example(
             "zig-library-minimal",
@@ -1325,7 +1325,7 @@ zig_generated_library = target_kind(
     ],
     deps = _ZIG_DEP_EDGE + [dep("generator", ["struo_executable"], "Host executable that writes the generated module.", min_count = 1, max_count = 1)],
     providers = ["zig_module"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [example("zig-generated-library", name = "Generated Zig module", use_when = "Use this when a compiled host tool generates a Zig module imported by another target.")],
     impl = _zig_generated_library_impl,
 )
@@ -1340,7 +1340,7 @@ zig_options = target_kind(
     ],
     deps = [],
     providers = ["zig_module"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [example("zig-options-minimal", name = "Zig build options module", use_when = "Use this when Zig code imports constants that build.zig declares with addOptions.")],
     source_references = [
         source_reference(
@@ -1380,7 +1380,7 @@ zig_c_library = target_kind(
     ],
     deps = [dep("deps", ["c_provider"], "C provider dependencies whose headers are translated and whose link inputs are propagated.")],
     providers = ["zig_module"],
-    capabilities = [capability("build", ["source"])],
+    verbs = [verb("build", ["source"])],
     examples = [
         example(
             "zig-c-library-with-c-provider",
@@ -1399,9 +1399,9 @@ zig_binary = target_kind(
     ],
     deps = _ZIG_DEP_EDGE,
     providers = ["zig_binary", "struo_executable"],
-    capabilities = [
-        capability("build", ["binary", "asm", "llvm_ir", "llvm_bc", "zig_docs"]),
-        capability("run", ["default"], ["binary"]),
+    verbs = [
+        verb("build", ["binary", "asm", "llvm_ir", "llvm_bc", "zig_docs"]),
+        verb("run", ["default"], ["binary"]),
     ],
     examples = [
         example(
@@ -1420,7 +1420,7 @@ zig_static_library = target_kind(
     ],
     deps = _ZIG_DEP_EDGE,
     providers = ["zig_static_library", "c_provider", "native_linkable", "apple_linkable"],
-    capabilities = [capability("build", ["static_library", "asm", "llvm_ir", "llvm_bc", "zig_docs"])],
+    verbs = [verb("build", ["static_library", "asm", "llvm_ir", "llvm_bc", "zig_docs"])],
     examples = [
         example(
             "zig-static-library-minimal",
@@ -1439,7 +1439,7 @@ zig_shared_library = target_kind(
     ],
     deps = _ZIG_DEP_EDGE,
     providers = ["zig_shared_library", "c_provider", "native_linkable", "android_native_library"],
-    capabilities = [capability("build", ["shared_library", "asm", "llvm_ir", "llvm_bc", "zig_docs"])],
+    verbs = [verb("build", ["shared_library", "asm", "llvm_ir", "llvm_bc", "zig_docs"])],
     examples = [
         example(
             "zig-shared-library-minimal",
@@ -1460,7 +1460,7 @@ zig_configure = target_kind(
     ],
     deps = _ZIG_DEP_EDGE,
     providers = ["zig_static_library", "zig_shared_library", "c_provider", "native_linkable", "apple_linkable", "android_native_library"],
-    capabilities = [capability("build", ["static_library", "shared_library", "asm", "llvm_ir", "llvm_bc", "zig_docs"])],
+    verbs = [verb("build", ["static_library", "shared_library", "asm", "llvm_ir", "llvm_bc", "zig_docs"])],
     examples = [
         example(
             "zig-configure-library-minimal",
@@ -1479,9 +1479,9 @@ zig_configure_binary = target_kind(
     ],
     deps = _ZIG_DEP_EDGE,
     providers = ["zig_binary"],
-    capabilities = [
-        capability("build", ["binary", "asm", "llvm_ir", "llvm_bc", "zig_docs"]),
-        capability("run", ["default"], ["binary"]),
+    verbs = [
+        verb("build", ["binary", "asm", "llvm_ir", "llvm_bc", "zig_docs"]),
+        verb("run", ["default"], ["binary"]),
     ],
     examples = [
         example(
@@ -1494,7 +1494,7 @@ zig_configure_binary = target_kind(
 )
 
 zig_test = target_kind(
-    docs = "Zig test target compiled with `zig test --test-no-exec` and run through Struo's generic test capability.",
+    docs = "Zig test target compiled with `zig test --test-no-exec` and run through Struo's generic test verb.",
     attrs = _ZIG_BUILD_ATTRS + [
         attr("coverage_per_test", "bool", default = "false", docs = "Measure the complete native invocation as one atomic coverage unit.", configurable = False),
         attr("coverage_sources", "list<string>", default = "[]", docs = "Product source globs required in the native coverage report.", configurable = False),
@@ -1509,16 +1509,16 @@ zig_test = target_kind(
     ],
     deps = _ZIG_DEP_EDGE,
     providers = ["zig_test", "struo_test_info"],
-    capabilities = [
-        capability("build", ["binary", "asm", "llvm_ir", "llvm_bc"]),
-        capability("test", ["default", "test_results", "logs"], ["binary"]),
-        capability("test-discovery", ["test_inventory"]),
+    verbs = [
+        verb("build", ["binary", "asm", "llvm_ir", "llvm_bc"]),
+        verb("test", ["default", "test_results", "logs"], ["binary"]),
+        verb("test-discovery", ["test_inventory"]),
     ],
     examples = [
         example(
             "zig-test-minimal",
             name = "Minimal Zig test",
-            use_when = "Use this when a Zig module should run tests through Struo's generic test capability.",
+            use_when = "Use this when a Zig module should run tests through Struo's generic test verb.",
         ),
     ],
     impl = _zig_test_impl,
@@ -1540,10 +1540,10 @@ zig_configure_test = target_kind(
     ],
     deps = _ZIG_DEP_EDGE,
     providers = ["zig_test", "struo_test_info"],
-    capabilities = [
-        capability("build", ["binary", "asm", "llvm_ir", "llvm_bc"]),
-        capability("test", ["default", "test_results", "logs"], ["binary"]),
-        capability("test-discovery", ["test_inventory"]),
+    verbs = [
+        verb("build", ["binary", "asm", "llvm_ir", "llvm_bc"]),
+        verb("test", ["default", "test_results", "logs"], ["binary"]),
+        verb("test-discovery", ["test_inventory"]),
     ],
     examples = [
         example(

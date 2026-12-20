@@ -23,11 +23,11 @@ Describe 'build configuration in struo.star'
     mkdir -p "$WORKSPACE/modules" "$WORKSPACE/app/src"
     cat > "$WORKSPACE/modules/probe.star" <<'EOF'
 def _probe_impl(ctx):
-    out = declare_output(ctx["capability"] + ".txt")
+    out = declare_output(ctx["verb"] + ".txt")
     run_action(
         argv = [host_which("sh"), "-c", "printf ok > \"$1\"", "sh", out],
         outputs = [out],
-        identifier = ctx["label"]["id"] + ":" + ctx["capability"],
+        identifier = ctx["label"]["id"] + ":" + ctx["verb"],
     )
     return {"out": out}
 
@@ -36,7 +36,7 @@ probe_test = target_kind(
     attrs = [],
     deps = [dep("deps", [], "Targets the test needs.")],
     providers = [],
-    capabilities = [capability("build", ["default"]), capability("test", ["default"])],
+    verbs = [verb("build", ["default"]), verb("test", ["default"])],
     impl = _probe_impl,
 )
 EOF

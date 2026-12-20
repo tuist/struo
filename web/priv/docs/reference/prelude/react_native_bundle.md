@@ -43,6 +43,6 @@ isolated dependency layouts. React Native 0.83 and later pair with a locked
 the bundle uses that compiler, as React Native's Gradle plugin does. Other
 hosts fail during analysis with a clear unsupported-host message.
 
-## Capabilities
+## Verbs
 
-The `build` capability exposes `default`, `bundle`, `source_map`, and `assets`.
+The `build` verb exposes `default`, `bundle`, `source_map`, and `assets`.

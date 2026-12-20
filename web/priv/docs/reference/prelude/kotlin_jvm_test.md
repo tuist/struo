@@ -120,9 +120,9 @@ apply.
 
 The target emits `kotlin_jvm_test` and `struo_test_info`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `test` | `default`, `test_results`, `logs` |
 

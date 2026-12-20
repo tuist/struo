@@ -14,7 +14,7 @@ def _impl(ctx):
     )
     return {}
 
-managed_tool = target_kind(capabilities = [capability("build", ["default"])], impl = _impl)
+managed_tool = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
 "#;
 
 fn build_digest(home: &Path) -> String {

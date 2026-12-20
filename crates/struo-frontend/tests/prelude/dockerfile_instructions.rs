@@ -29,7 +29,7 @@ fn native_dockerfile_contexts_require_resolvable_compose_and_bake_hints() {
         assert_eq!(graph[0].label.id, "recipes/build_image");
         let engine = AnalysisEngine::for_target_kinds(root, AnalysisOptions::default(), &["dockerfile_image".into()].into()).unwrap()
             .with_tool_paths(BTreeMap::from([("docker".into(), "/forbidden/native-docker-loader".into())]));
-        let result = engine.analyze_target_capability(&graph[0], root, &[], "metadata");
+        let result = engine.analyze_target_verb(&graph[0], root, &[], "metadata");
         if supported {
             let result = result.unwrap();
             assert!(result.actions.is_empty());
@@ -42,7 +42,7 @@ fn native_dockerfile_contexts_require_resolvable_compose_and_bake_hints() {
             std::fs::write(root.join("struo.toml"), "[[target]]\nname = \"chosen\"\nkind = \"dockerfile_image\"\n[target.attrs]\ndockerfile = \"recipes/build.Dockerfile\"\ncontext = \"payload\"\n").unwrap();
             let repaired = struo_frontend::load_graph_workspace(root).unwrap();
             let chosen = repaired.iter().find(|t| t.label.id == "chosen").unwrap();
-            let result = engine.analyze_target_capability(chosen, root, &[], "metadata").unwrap();
+            let result = engine.analyze_target_verb(chosen, root, &[], "metadata").unwrap();
             assert!(result.provider["affected_inputs"].as_array().unwrap().contains(&serde_json::json!("payload/data.txt")));
             std::fs::remove_file(root.join("struo.toml")).unwrap();
         }
@@ -90,20 +90,16 @@ result = repr(_dockerfile_toolchain(ctx, auto_builder = True))
     assert!(result.contains("struo-images-"), "{result}");
 }
 
-fn analyze(recipe: &str, capability: &str) -> (AnalysisStore, String) {
+fn analyze(recipe: &str, verb: &str) -> (AnalysisStore, String) {
     analyze_with(
         recipe,
-        capability,
+        verb,
         r#"{"platform": "linux/arm64", "pull": False, "cacheable": True}"#,
     )
     .unwrap()
 }
 
-fn analyze_with(
-    recipe: &str,
-    capability: &str,
-    attrs: &str,
-) -> Result<(AnalysisStore, String), String> {
+fn analyze_with(recipe: &str, verb: &str, attrs: &str) -> Result<(AnalysisStore, String), String> {
     let workspace = TempDir::new().unwrap();
     std::fs::write(workspace.path().join("Dockerfile"), recipe).unwrap();
     std::fs::write(workspace.path().join("early.txt"), "early").unwrap();
@@ -111,7 +107,7 @@ fn analyze_with(
     let source = format!(
         r#"{}
 def _dockerfile_toolchain(ctx, auto_builder = False):
-    if {capability:?} == "metadata":
+    if {verb:?} == "metadata":
         fail("metadata must not acquire the toolchain or base configuration")
     return ("/tools/docker", "docker-test", "remote", "remote-builder")
 def host_which_optional(name):
@@ -121,7 +117,7 @@ def host_which(name):
 def host_cached_command(argv, inputs, env = None, cwd = None, check = True, identity = None, files = None, merge_stderr = False):
     return host_command(argv, merge_stderr = merge_stderr, check = check)
 def host_command(argv, merge_stderr = False, check = True):
-    if {capability:?} == "metadata":
+    if {verb:?} == "metadata":
         fail("metadata must not execute native commands")
     if argv[1:2] == ["manifest"]:
         return '{{"mediaType":"application/vnd.oci.image.manifest.v1+json"}}'
@@ -134,7 +130,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/image",
     "scratch_dir": ".struo/tmp/image",
-    "capability": {capability:?},
+    "verb": {verb:?},
 }}
 result = repr(_dockerfile_image_impl(ctx))
 "#,
@@ -678,7 +674,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/image",
     "scratch_dir": ".struo/tmp/image",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_dockerfile_image_impl(ctx))
 "#,
@@ -805,7 +801,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/image",
     "scratch_dir": ".struo/tmp/image",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_dockerfile_image_impl(ctx))
 "#,
@@ -877,7 +873,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/image",
     "scratch_dir": ".struo/tmp/image",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_dockerfile_image_impl(ctx))
 "#,
@@ -961,7 +957,7 @@ def host_command(argv, merge_stderr = False, check = True):
     return "Python 3.14"
 ctx = {{"label": {{"package": "", "name": "image", "id": "image"}},
     "attr": {{"execution_mode": {mode:?}, "platform": {platform:?}}},
-    "srcs": [], "build_dir": ".struo/out/image", "scratch_dir": ".struo/tmp/image", "capability": "build"}}
+    "srcs": [], "build_dir": ".struo/out/image", "scratch_dir": ".struo/tmp/image", "verb": "build"}}
 result = repr(_dockerfile_image_impl(ctx))
 "#,
                 dockerfile_prelude_source()
@@ -1058,7 +1054,7 @@ ctx = {{
     "attr": {{"execution_mode": {mode:?}, "platform": "linux/amd64"}},
     "deps_by_role": {deps},
     "srcs": [], "build_dir": ".struo/out/image", "scratch_dir": ".struo/tmp/image",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_dockerfile_image_impl(ctx))
 "#,
@@ -1141,7 +1137,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/image",
     "scratch_dir": ".struo/tmp/image",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_dockerfile_image_impl(ctx))
 "#,
@@ -1187,7 +1183,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/image",
     "scratch_dir": ".struo/tmp/image",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_dockerfile_image_impl(ctx))
 "#,
@@ -1233,7 +1229,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/image",
     "scratch_dir": ".struo/tmp/image",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_dockerfile_image_impl(ctx))
 "#,
@@ -1392,7 +1388,7 @@ def _resolve_host_executable(name):
     return {crane:?} if name == "crane" else "/tools/" + name
 ctx = {{"label": {{"package": "", "name": "image", "id": "image"}},
     "attr": {{"execution_mode": "instructions", "platform": "linux/amd64"}},
-    "srcs": [], "build_dir": ".struo/out/image", "scratch_dir": ".struo/tmp/image", "capability": "build"}}
+    "srcs": [], "build_dir": ".struo/out/image", "scratch_dir": ".struo/tmp/image", "verb": "build"}}
 result = repr(_dockerfile_image_impl(ctx))
 "#,
         dockerfile_prelude_source(),

@@ -320,9 +320,9 @@ The target emits `mix_dependency_set` and `elixir_app`. The `elixir_app`
 provider aggregates every reachable package so first-party Elixir targets can
 consume one dependency edge.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none |
 

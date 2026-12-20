@@ -16,7 +16,7 @@ embedded binary migrations.
 | `embed` | `go_package` | Sources compiled into the same package |
 | `cdeps` | `c_provider` | Native dependencies consumed through cgo |
 
-## Providers, Capabilities, and Outputs
+## Providers, Verbs, and Outputs
 
 The target emits `go_package`. `build` exposes the `library` output group and
 writes `.struo/out/<target>/lib<target>.a`, or the destination platform archive

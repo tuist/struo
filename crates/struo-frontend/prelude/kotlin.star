@@ -163,7 +163,7 @@ kotlin_apple_framework = target_kind(
     ],
     deps = [],
     providers = ["kotlin_native_framework", "apple_framework", "apple_bundle", "native_linkable"],
-    capabilities = [capability("build", ["default", "framework"])],
+    verbs = [verb("build", ["default", "framework"])],
     examples = [
         example(
             "kotlin-apple-framework-minimal",
@@ -312,7 +312,7 @@ def _kotlin_jvm_tools(ctx, include_java, include_javac = False, include_kotlinc 
         java = _kotlin_jvm_host_tool(ctx, "java")
         tools["java"] = java
         tools["identity"] = tools["identity"] + "\x00java\x00" + java + "\x00" + _kotlin_jvm_version(ctx, java)
-    if include_javac or ctx.get("capability") == "test":
+    if include_javac or ctx.get("verb") == "test":
         javac = _kotlin_jvm_host_tool(ctx, "javac")
         tools["javac"] = javac
         tools["identity"] = tools["identity"] + "\x00javac\x00" + javac + "\x00" + _kotlin_jvm_version(ctx, javac)
@@ -437,7 +437,7 @@ def _kotlin_jvm_literal_glob(path):
 def _kotlin_jvm_incremental_supported(ctx, sources, fragments, java_sources):
     if not local_execution_state_enabled() or host_os() != "linux":
         return False
-    if ctx.get("capability") not in [None, "build", "metadata"]:
+    if ctx.get("verb") not in [None, "build", "metadata"]:
         return False
     if java_sources or fragments or any([not source.endswith(".kt") for source in sources]):
         return False
@@ -705,7 +705,7 @@ def _kotlin_jvm_compile(ctx, target_kind):
         packaging_patterns.append(_kotlin_jvm_literal_glob(directory) + "/**")
     plugin_jars = [_package_relative(ctx, path) for path in _kotlin_jvm_attr(ctx, "compiler_plugin_jars", [])]
     all_sources = sources + java_sources
-    if ctx["capability"] == "metadata":
+    if ctx["verb"] == "metadata":
         versioned_inputs = []
         for patterns in versioned.values():
             versioned_inputs.extend(_filter_by_extensions(glob(patterns), [".java"]))
@@ -831,7 +831,7 @@ def _kotlin_jvm_library_impl(ctx):
     return _kotlin_jvm_compile(ctx, "kotlin_jvm_library")
 
 def _kotlin_jvm_binary_impl(ctx):
-    if ctx["capability"] != "run":
+    if ctx["verb"] != "run":
         return _kotlin_jvm_compile(ctx, "kotlin_jvm_binary")
     tools = _kotlin_jvm_tools(ctx, True)
     binary_jar = ctx["build_dir"] + "/" + _kotlin_jvm_output_name(ctx)
@@ -1034,9 +1034,9 @@ def _kotlin_jvm_test_impl(ctx):
     if measured:
         prefix = command_argv[:command_argv.index("StruoJvmTestRunner") + 2]
         configuration = _jvm_coverage_configuration(ctx, provider, prefix, command_env, _unique(all_sources + _kotlin_jvm_data(ctx)), _kotlin_jvm_coverage_classfiles(ctx, tools, classes, runtime_jars), "kotlin_jvm")
-    discovery = ctx["capability"] == "test-discovery"
+    discovery = ctx["verb"] == "test-discovery"
     provider["test_inventory"] = test_dir + "/inventory.json"
-    if ctx["capability"] != "test" and not discovery:
+    if ctx["verb"] != "test" and not discovery:
         return provider
     runtime_file_inputs = []
     for entry in runtime_classpath:
@@ -1109,7 +1109,7 @@ kotlin_jvm_library = target_kind(
     ],
     deps = _KOTLIN_JVM_DEP_EDGES + [dep("java_module_deps", _KOTLIN_JVM_DEP_PROVIDERS, "Compile-only libraries whose own JARs go on the versioned Java module path. Also declare a runtime dependency for modules needed at runtime.")],
     providers = ["kotlin_jvm_library", "java_library"],
-    capabilities = [capability("build", ["default", "jar"]), capability("metadata", [])],
+    verbs = [verb("build", ["default", "jar"]), verb("metadata", [])],
     tools = [_KOTLIN_TOOL, _JAVA_COMPILER_TOOL],
     source_references = [
         source_reference("Buck2", "kotlin_library", "https://buck2.build/docs/prelude/rules/kotlin/kotlin_library/", "Use when adopting a Buck2 Kotlin library and its classpath roles."),
@@ -1134,10 +1134,10 @@ kotlin_jvm_binary = target_kind(
     ],
     deps = _KOTLIN_JVM_DEP_EDGES,
     providers = ["kotlin_jvm_binary"],
-    capabilities = [
-        capability("build", ["default", "jar"]),
-        capability("run", ["default"], ["jar"]),
-        capability("metadata", []),
+    verbs = [
+        verb("build", ["default", "jar"]),
+        verb("run", ["default"], ["jar"]),
+        verb("metadata", []),
     ],
     tools = [_KOTLIN_TOOL, _JAVA_RUNTIME_TOOL, _JAVA_COMPILER_TOOL],
     source_references = [
@@ -1165,7 +1165,7 @@ kotlin_jvm_test = target_kind(
     ],
     deps = _KOTLIN_JVM_DEP_EDGES,
     providers = ["kotlin_jvm_test", "struo_test_info"],
-    capabilities = [capability("test", ["default", "test_results", "logs"]), capability("test-discovery", ["test_inventory"]), capability("metadata", [])],
+    verbs = [verb("test", ["default", "test_results", "logs"]), verb("test-discovery", ["test_inventory"]), verb("metadata", [])],
     tools = [_KOTLIN_TOOL, _JAVA_RUNTIME_TOOL, _JAVA_COMPILER_TOOL],
     source_references = [
         source_reference("Buck2", "kotlin_test", "https://buck2.build/docs/prelude/rules/kotlin/kotlin_test/", "Use when adopting a Buck2 host-side Kotlin test and its test runner settings."),
@@ -1220,7 +1220,7 @@ java_import = target_kind(
         dep("runtime_deps", _KOTLIN_JVM_DEP_PROVIDERS, "Libraries propagated only to consumers' runtime classpaths."),
     ],
     providers = ["java_library"],
-    capabilities = [capability("build", ["default", "jar"])],
+    verbs = [verb("build", ["default", "jar"])],
     source_references = [
         source_reference("Bazel", "java_import", "https://bazel.build/reference/be/java#java_import", "Use when adopting a Bazel java_import of prebuilt jars."),
         source_reference("Buck2", "prebuilt_jar", "https://buck2.build/docs/prelude/rules/java/prebuilt_jar/", "Use when adopting a Buck2 prebuilt_jar."),

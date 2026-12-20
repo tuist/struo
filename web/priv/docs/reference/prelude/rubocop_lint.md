@@ -11,7 +11,7 @@ srcs = ["lib/**/*.rb"]
 ```
 
 Optional attributes are `rubocop`, `ruby`, `config`, `data`, and `args`. The
-target emits `struo_lint_info` and exposes the `lint` capability.
+target emits `struo_lint_info` and exposes the `lint` verb.
 Struo prepares both RuboCop and Ruby because the portable report adapter runs
 with Ruby after RuboCop writes its native result.
 

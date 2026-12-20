@@ -15,8 +15,8 @@ use starlark::values::Value;
 use crate::error::{Error, Result};
 
 use super::{
-    AttrSchema, Capability, DepSchema, SourceReference, TargetKindExample, TargetKindExampleRoot,
-    TargetKindExampleSource, TargetKindSchema, ToolRequirement,
+    AttrSchema, DepSchema, SourceReference, TargetKindExample, TargetKindExampleRoot,
+    TargetKindExampleSource, TargetKindSchema, ToolRequirement, Verb,
 };
 
 mod cache;
@@ -271,12 +271,10 @@ pub(super) fn target_kind_schema_from_value(
             .map(|(index, dep)| dep_schema_from_value(dep, &format!("{path}.deps[{index}]")))
             .collect::<std::result::Result<Vec<_>, _>>()?,
         providers: field_string_list(value, path, "providers")?,
-        capabilities: field_list(value, path, "capabilities")?
+        verbs: field_list(value, path, "verbs")?
             .iter()
             .enumerate()
-            .map(|(index, capability)| {
-                capability_from_value(capability, &format!("{path}.capabilities[{index}]"))
-            })
+            .map(|(index, verb)| verb_from_value(verb, &format!("{path}.verbs[{index}]")))
             .collect::<std::result::Result<Vec<_>, _>>()?,
         tools: field_list(value, path, "tools")?
             .iter()
@@ -340,14 +338,14 @@ pub(super) fn attr_schema_from_value(
         implemented: field_bool(value, path, "implemented")?,
         allowed_values: field_string_list(value, path, "allowed_values")?,
         disallowed_values: field_string_list(value, path, "disallowed_values")?,
-        enables_capability: optional_present_string(value, path, "enables_capability")?,
+        enables_verb: optional_present_string(value, path, "enables_verb")?,
         enables_provider: optional_present_string(value, path, "enables_provider")?,
     };
-    if (schema.enables_capability.is_some() || schema.enables_provider.is_some())
+    if (schema.enables_verb.is_some() || schema.enables_provider.is_some())
         && (schema.ty != "bool" || schema.configurable)
     {
         return Err(format!(
-            "{path}: enabling a capability or provider requires a non-configurable bool"
+            "{path}: enabling a verb or provider requires a non-configurable bool"
         ));
     }
     if !schema.allowed_values.is_empty() && schema.ty != "string" && schema.ty != "target" {
@@ -380,7 +378,7 @@ pub(super) fn dep_schema_from_value(
         forwards: optional_field_bool(value, path, "forwards")?,
         inherits: optional_field_bool(value, path, "inherits")?,
         host: optional_field_bool(value, path, "host")?,
-        default_capability: optional_present_string(value, path, "default_capability")?,
+        default_verb: optional_present_string(value, path, "default_verb")?,
         label_filter: optional_present_string(value, path, "label_filter")?,
     };
     if schema
@@ -392,11 +390,8 @@ pub(super) fn dep_schema_from_value(
     Ok(schema)
 }
 
-pub(super) fn capability_from_value(
-    value: Value<'_>,
-    path: &str,
-) -> std::result::Result<Capability, String> {
-    Ok(Capability {
+pub(super) fn verb_from_value(value: Value<'_>, path: &str) -> std::result::Result<Verb, String> {
+    Ok(Verb {
         name: field_string(value, path, "name")?,
         output_groups: field_string_list(value, path, "output_groups")?,
         requires_outputs: field_string_list(value, path, "requires_outputs")?,
@@ -659,7 +654,7 @@ pub(super) fn script_schema() -> TargetKindSchema {
         ],
         deps: Vec::new(),
         providers: vec!["script_action".to_string()],
-        capabilities: vec![capability("run", &["default"], &[])],
+        verbs: vec![verb("run", &["default"], &[])],
         tools: Vec::new(),
         source_references: Vec::new(),
         examples: Vec::new(),
@@ -685,17 +680,13 @@ pub(super) fn attr(
         implemented: true,
         allowed_values: Vec::new(),
         disallowed_values: Vec::new(),
-        enables_capability: None,
+        enables_verb: None,
         enables_provider: None,
     }
 }
 
-pub(super) fn capability(
-    name: &str,
-    output_groups: &[&str],
-    requires_outputs: &[&str],
-) -> Capability {
-    Capability {
+pub(super) fn verb(name: &str, output_groups: &[&str], requires_outputs: &[&str]) -> Verb {
+    Verb {
         name: name.to_string(),
         output_groups: output_groups
             .iter()

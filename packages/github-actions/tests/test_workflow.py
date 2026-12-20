@@ -21,13 +21,13 @@ STRUO = os.environ.get("STRUO_BIN", "struo")
 
 CHECK_KIND = """\
 def _impl(ctx):
-    out = declare_output(ctx["capability"] + ".txt")
+    out = declare_output(ctx["verb"] + ".txt")
     write_path(out, ctx["label"]["id"])
     return {"out": out}
 
 check = target_kind(
     attrs = [],
-    capabilities = [capability("build", ["default"]), capability("test", ["default"])],
+    verbs = [verb("build", ["default"]), verb("test", ["default"])],
     impl = _impl,
 )
 """
@@ -40,19 +40,19 @@ LINUX = {"os": "linux", "arch": "x86_64", "tokens": []}
 trigger(
     id = "verify-changes",
     on = {"event": "vcs.change_proposed", "refs": ["refs/heads/main"]},
-    invoke = [{"affected": True, "capability": "test", "configuration": LINUX}],
+    invoke = [{"affected": True, "verb": "test", "configuration": LINUX}],
 )
 
 trigger(
     id = "release",
     on = {"event": "vcs.ref_changed", "refs": ["refs/heads/release/*"]},
-    invoke = [{"target": "beta/beta_test", "capability": "test", "configuration": LINUX}],
+    invoke = [{"target": "beta/beta_test", "verb": "test", "configuration": LINUX}],
 )
 
 trigger(
     id = "nightly",
     on = {"event": "schedule", "refs": ["refs/heads/main"]},
-    invoke = [{"affected": True, "capability": "test", "configuration": {"os": "macos", "arch": "arm64", "tokens": []}}],
+    invoke = [{"affected": True, "verb": "test", "configuration": {"os": "macos", "arch": "arm64", "tokens": []}}],
 )
 """
 

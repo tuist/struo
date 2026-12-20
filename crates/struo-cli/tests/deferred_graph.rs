@@ -46,9 +46,9 @@ def _root(ctx):
     write_path(out, ",".join([dep["value"] for dep in ctx["deps"]]))
     return {}
 
-metadata = target_kind(attrs = [attr("slow", "bool", required = True)], providers = ["metadata"], capabilities = [capability("build", ["default"])], impl = _metadata)
-compiled = target_kind(attrs = [attr("value", "string", required = True)], deps = [dep("deps", ["metadata"])], providers = ["compiled"], capabilities = [capability("build", ["default"])], impl = _compile)
-project = target_kind(deps = [dep("deps", ["compiled"])], capabilities = [capability("build", ["default"])], resolver = _resolve, impl = _root)
+metadata = target_kind(attrs = [attr("slow", "bool", required = True)], providers = ["metadata"], verbs = [verb("build", ["default"])], impl = _metadata)
+compiled = target_kind(attrs = [attr("value", "string", required = True)], deps = [dep("deps", ["metadata"])], providers = ["compiled"], verbs = [verb("build", ["default"])], impl = _compile)
+project = target_kind(deps = [dep("deps", ["compiled"])], verbs = [verb("build", ["default"])], resolver = _resolve, impl = _root)
 "#;
 
 const CONVERGENCE: &str = r#"
@@ -79,7 +79,7 @@ def _record(ctx):
     return {}
 
 def _product(ctx):
-    out = declare_output(ctx["capability"] + ".txt")
+    out = declare_output(ctx["verb"] + ".txt")
     write_path(out, ctx["attr"]["value"])
     return {"value": ctx["attr"]["value"]}
 
@@ -88,9 +88,9 @@ def _project(ctx):
     write_path(out, ctx["deps"][0]["value"])
     return {}
 
-record = target_kind(attrs = [attr("source", "string", required = True)], providers = ["metadata"], capabilities = [capability("build", ["default"])], impl = _record)
-product = target_kind(attrs = [attr("value", "string", required = True)], deps = [dep("deps", ["metadata"])], providers = ["product"], capabilities = [capability("build", ["default"]), capability("run", ["default"])], impl = _product)
-project = target_kind(deps = [dep("deps", ["product"])], capabilities = [capability("build", ["default"])], resolver = _seed, impl = _project)
+record = target_kind(attrs = [attr("source", "string", required = True)], providers = ["metadata"], verbs = [verb("build", ["default"])], impl = _record)
+product = target_kind(attrs = [attr("value", "string", required = True)], deps = [dep("deps", ["metadata"])], providers = ["product"], verbs = [verb("build", ["default"]), verb("run", ["default"])], impl = _product)
+project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", ["default"])], resolver = _seed, impl = _project)
 "#;
 
 struct Workspace {
@@ -204,9 +204,9 @@ def _product(ctx):
     write_path(declare_output("result"), value + ":" + ",".join([dep["value"] for dep in ctx["deps"]]))
     return {"value": value}
 
-metadata = target_kind(attrs = [attr("gate", "bool", required = True)], capabilities = [capability("build", ["default"])], impl = _metadata)
-product = target_kind(attrs = [attr("value", "string", required = True)], deps = [dep("deps", ["product"])], providers = ["product"], capabilities = [capability("build", ["default"])], impl = _product)
-project = target_kind(deps = [dep("deps", ["product"])], capabilities = [capability("build", ["default"])], resolver = _seed, impl = _product)
+metadata = target_kind(attrs = [attr("gate", "bool", required = True)], verbs = [verb("build", ["default"])], impl = _metadata)
+product = target_kind(attrs = [attr("value", "string", required = True)], deps = [dep("deps", ["product"])], providers = ["product"], verbs = [verb("build", ["default"])], impl = _product)
+project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", ["default"])], resolver = _seed, impl = _product)
 "#;
 
 #[test]
@@ -453,7 +453,7 @@ fn build_inventory_rejects_invalid_unrelated_targets_without_partial_output() {
     let module = r#"
 def _noop(ctx):
     return {}
-project = target_kind(deps = [dep("deps", ["project"])], capabilities = [capability("build", ["default"])], impl = _noop)
+project = target_kind(deps = [dep("deps", ["project"])], verbs = [verb("build", ["default"])], impl = _noop)
 "#;
     for invalid in ["deps = [\"missing\"]", "kind = \"unknown\""] {
         let workspace = Workspace::new(module);
@@ -483,7 +483,7 @@ project = target_kind(deps = [dep("deps", ["project"])], capabilities = [capabil
 #[test]
 fn build_inventory_output_failure_reports_failed_progress() {
     let workspace = Workspace::new(
-        "def _noop(ctx):\n    return {}\nproject = target_kind(capabilities = [capability(\"build\", [\"default\"])], impl = _noop)\n",
+        "def _noop(ctx):\n    return {}\nproject = target_kind(verbs = [verb(\"build\", [\"default\"])], impl = _noop)\n",
     );
     let progress = workspace.root.path().join("progress.jsonl");
     let output = Command::new(env!("CARGO_BIN_EXE_struo"))
@@ -526,7 +526,7 @@ fn build_demand_children_do_not_become_definition_prerequisites() {
 def _marker(ctx):
     run_action(argv = ["/bin/sh", "-c", "touch definition-ready"], cacheable = False)
     return {}
-marker = target_kind(providers = ["marker"], capabilities = [capability("build", ["default"])], impl = _marker)
+marker = target_kind(providers = ["marker"], verbs = [verb("build", ["default"])], impl = _marker)
 "#;
     let workspace = Workspace::new(&module);
     succeeds(workspace.invoke(&["--cpu-limit", "4", "build", "selected"]));
@@ -678,9 +678,9 @@ def _compile(ctx):
     run_action(argv = ["/bin/sh", "-c", "touch compiled; exit 19"], cacheable = False)
     return {}
 
-product = target_kind(providers = ["product"], capabilities = [capability("build", ["default"])], impl = _compile)
-metadata = target_kind(capabilities = [capability("build", ["default"])], impl = _metadata)
-suite = target_kind(capabilities = [capability("test", ["default"])])
+product = target_kind(providers = ["product"], verbs = [verb("build", ["default"])], impl = _compile)
+metadata = target_kind(verbs = [verb("build", ["default"])], impl = _metadata)
+suite = target_kind(verbs = [verb("test", ["default"])])
 catalog = target_kind(attrs = [attr("_default_test_roots", "list<string>", configurable = False)], deps = [dep("deps", ["product"])])
 project = target_kind(attrs = [attr("_default_test_roots", "list<string>", configurable = False)], resolver = _seed)
 "#;
@@ -720,7 +720,7 @@ fn git_cache_only_reuses_online_graph_acquisition_without_its_origin() {
 def build(ctx):
     git_acquire(url = "file://{origin}", revision = "{revision}", destination = declare_output("source"), submodules = "reject", cache_only = ctx["attr"]["cache_only"])
     return {{}}
-project = target_kind(attrs = [attr("cache_only", "bool", required = True)], capabilities = [capability("build", ["default"])], impl = build)
+project = target_kind(attrs = [attr("cache_only", "bool", required = True)], verbs = [verb("build", ["default"])], impl = build)
 "#,
         origin = origin.path().display()
     );
@@ -786,7 +786,7 @@ def build(ctx):
         {revision}
         cache_only = ctx["attr"].get("offline", False))
     return {{}}
-project = target_kind(attrs = [attr("offline", "bool", default = "false")], capabilities = [capability("build", ["default"])], impl = build)
+project = target_kind(attrs = [attr("offline", "bool", default = "false")], verbs = [verb("build", ["default"])], impl = build)
 "#,
             origin = origin.path().display()
         );
@@ -823,7 +823,7 @@ def build(ctx):
     run_action(argv = ["/bin/sh", "-c", "sleep 0.3; printf late > late"],
         outputs = ["late"], timeout_ms = int(ctx["attr"].get("deadline", "50")), cacheable = {cacheable})
     return {{}}
-project = target_kind(attrs = [attr("deadline", "string", default = "50")], capabilities = [capability("build", ["default"])], impl = build)
+project = target_kind(attrs = [attr("deadline", "string", default = "50")], verbs = [verb("build", ["default"])], impl = build)
 "#,
             cacheable = if cacheable { "True" } else { "False" },
         );
@@ -869,7 +869,7 @@ def build(ctx):
     run_action(argv = ["/bin/sh", "-c", "touch executed"], cacheable = False,
         inherit_parent_env = True, create_dirs = ["scratch"])
     return {}
-project = target_kind(capabilities = [capability("build", ["default"])], impl = build)
+project = target_kind(verbs = [verb("build", ["default"])], impl = build)
 "#,
     );
     for sandbox in ["inputs", "copied-inputs"] {
@@ -894,7 +894,7 @@ def build(ctx):
         inputs = ["scratch"], clean_paths = ["scratch"], create_dirs = ["scratch/empty"])
     run_action(argv = ["/bin/sh", "-c", "true"])
     return {}
-project = target_kind(capabilities = [capability("build", ["default"])], impl = build)
+project = target_kind(verbs = [verb("build", ["default"])], impl = build)
 "#,
     );
     let source = tempfile::tempdir().unwrap();
@@ -932,7 +932,7 @@ def build(ctx):
         inputs = ["scratch"], outputs = [out], clean_paths = ["scratch"], create_dirs = ["scratch"],
         sandbox = "{sandbox}", cacheable = {cacheable}, intermediate = {intermediate})
     return {{}}
-project = target_kind(capabilities = [capability("build", ["default"])], impl = build)
+project = target_kind(verbs = [verb("build", ["default"])], impl = build)
 "#,
                     cacheable = if cacheable { "True" } else { "False" },
                     intermediate = if intermediate { "True" } else { "False" }
@@ -974,7 +974,7 @@ def build(ctx):
         inputs = ["scratch"], outputs = [out], clean_paths = ["scratch"], create_dirs = ["scratch/empty"],
         sandbox = "{sandbox}", cacheable = {cacheable}, intermediate = {intermediate})
     return {{}}
-project = target_kind(capabilities = [capability("build", ["default"])], impl = build)
+project = target_kind(verbs = [verb("build", ["default"])], impl = build)
 "#,
                 cacheable = if cacheable { "True" } else { "False" },
                 intermediate = if intermediate { "True" } else { "False" }
@@ -1082,7 +1082,7 @@ fn an_early_finalized_consumer_invalidates_cached_metadata_and_remains_affected(
         .replace(r#"write_path(out, "fast")"#, r#"copy_path("left.json", out)"#)
         .replace("test -f fast-compiled", "test -f .struo/out/fast/compiled.txt")
         .replace("cacheable = False", "cacheable = True")
-        .replace(r#"capability("build", ["default"])], impl = _compile"#, r#"capability("build", ["default"]), capability("test", ["default"])], impl = _compile"#)
+        .replace(r#"verb("build", ["default"])], impl = _compile"#, r#"verb("build", ["default"]), verb("test", ["default"])], impl = _compile"#)
         .replace(
             r#"defer_graph(key = "fast", after = ["./fast-metadata"], implementation = "expand", promises = {"fast": "compiled"}, args = {"name": "fast"}),"#,
             r#"defer_graph(key = "batch", after = ["./fast-metadata", "./slow-metadata"], after_any = True, implementation = "expand_early", promises = {"fast": "compiled", "slow": "compiled"}, read = {"./fast-metadata": ["manifest.txt"]}),"#,
@@ -1222,7 +1222,7 @@ fn targetless_tests_settle_catalogs_before_selecting_discovered_tests() {
         .replace("product = target_kind(attrs = [", "product = target_kind(attrs = [attr(\"_default_test_roots\", \"list<string>\", configurable = False), ")
         .replace("project = target_kind(deps =", "project = target_kind(attrs = [attr(\"_default_test_roots\", \"list<string>\", configurable = False)], deps =");
     let workspace = Workspace::new(&format!(
-        "{module}\nsuite = target_kind(capabilities = [capability(\"test\", [\"default\"])])\n"
+        "{module}\nsuite = target_kind(verbs = [verb(\"test\", [\"default\"])])\n"
     ));
     std::fs::write(workspace.root.path().join("unit.txt"), "test source").unwrap();
     succeeds(workspace.invoke(&["test"]));
@@ -1243,8 +1243,8 @@ fn targetless_tests_settle_catalogs_before_selecting_discovered_tests() {
 #[test]
 fn explicit_tests_preserve_initial_resolution_evidence_for_read_only_replay() {
     let module = CONVERGENCE.replace(
-        "capability(\"run\", [\"default\"])",
-        "capability(\"run\", [\"default\"]), capability(\"test\", [\"default\"])",
+        "verb(\"run\", [\"default\"])",
+        "verb(\"run\", [\"default\"]), verb(\"test\", [\"default\"])",
     ).replace("def _seed(ctx):", "def _seed(ctx):\n    observed = host_file_read(workspace_root() + \"/resolver-input\")");
     let workspace = Workspace::new(&module);
     std::fs::write(workspace.root.path().join("resolver-input"), "first").unwrap();
@@ -1291,7 +1291,7 @@ def _archive(ctx):
     out = declare_output("metadata.tar")
     copy_path(ctx["attr"]["source"], out)
     return {"archive": out}
-archive = target_kind(attrs = [attr("source", "string", required = True)], providers = ["archive"], capabilities = [capability("build", ["default"])], impl = _archive)
+archive = target_kind(attrs = [attr("source", "string", required = True)], providers = ["archive"], verbs = [verb("build", ["default"])], impl = _archive)
 "#);
         } else if mode == "uncached" {
             module = module.replace(
@@ -1443,8 +1443,8 @@ fn another_checkout_takes_a_settled_graph_only_while_it_describes_its_sources() 
 #[test]
 fn settled_definitions_replay_without_running_metadata_actions() {
     let module = CONVERGENCE.replace(
-        "capability(\"run\", [\"default\"])",
-        "capability(\"run\", [\"default\"]), capability(\"test\", [\"default\"])",
+        "verb(\"run\", [\"default\"])",
+        "verb(\"run\", [\"default\"]), verb(\"test\", [\"default\"])",
     );
     for partial in [false, true] {
         let module = if partial {
@@ -1482,7 +1482,7 @@ def converge_ready(ctx):
             vec!["query", "test-plan"],
             vec!["query", "MATCH (t:Target) RETURN t.id"],
             vec!["query", "target", "shared"],
-            vec!["query", "capabilities", "shared"],
+            vec!["query", "verbs", "shared"],
             vec!["query", "graph-fingerprint"],
         ];
         for args in &queries {
@@ -1655,7 +1655,7 @@ fn deferred_targets_are_validated_before_they_execute() {
 }
 
 #[test]
-fn a_promised_capability_reuses_the_exact_discovery_outcomes() {
+fn a_promised_verb_reuses_the_exact_discovery_outcomes() {
     let workspace = Workspace::new(&CONVERGENCE.replace(
         "copy_path(ctx[\"attr\"][\"source\"], out)",
         r#"run_action(argv = ["/bin/sh", "-c", "n=$(cat count-$1 2>/dev/null || printf 0); n=$((n+1)); printf '%s' \"$n\" > count-$1; printf '[\"call-%s\"]' \"$n\" > \"$2\"", "sh", ctx["attr"]["source"], out], outputs = [out], cacheable = False)"#,
@@ -1756,7 +1756,7 @@ def _product(ctx):
     return {"value": ctx["attr"]["value"]}
 
 project = target_kind(resolver = _seed)
-product = target_kind(attrs = [attr("value", "string", required = True)], deps = [dep("deps", ["value"])], providers = ["value"], capabilities = [capability("build", ["default"])], impl = _product)
+product = target_kind(attrs = [attr("value", "string", required = True)], deps = [dep("deps", ["value"])], providers = ["value"], verbs = [verb("build", ["default"])], impl = _product)
 "#;
     let workspace = Workspace::new(module);
     succeeds(workspace.invoke(&["build", "a"]));
@@ -1855,10 +1855,10 @@ def _product(ctx):
 def _root(ctx):
     return {}
 
-metadata = target_kind(capabilities = [capability("build", ["default"])], impl = _metadata)
-barrier = target_kind(attrs = [attr("source", "string", required = True)], providers = ["barrier"], capabilities = [capability("build", ["default"])], impl = _barrier)
-product = target_kind(attrs = [attr("source", "string", required = True)], deps = [dep("barrier", ["barrier"])], providers = ["artifact"], capabilities = [capability("build", ["default"])], impl = _product)
-project = target_kind(deps = [dep("deps", ["artifact"])], capabilities = [capability("build", ["default"])], resolver = _seed, impl = _root)
+metadata = target_kind(verbs = [verb("build", ["default"])], impl = _metadata)
+barrier = target_kind(attrs = [attr("source", "string", required = True)], providers = ["barrier"], verbs = [verb("build", ["default"])], impl = _barrier)
+product = target_kind(attrs = [attr("source", "string", required = True)], deps = [dep("barrier", ["barrier"])], providers = ["artifact"], verbs = [verb("build", ["default"])], impl = _product)
+project = target_kind(deps = [dep("deps", ["artifact"])], verbs = [verb("build", ["default"])], resolver = _seed, impl = _root)
 "#;
     let workspace = Workspace::new(module);
     for value in ["first", "first", "changed"] {
@@ -1899,8 +1899,8 @@ def _record(ctx):
     run_action(argv = ["/bin/sh", "-c", "cat left.json > \"$1\"; printf x >> discovery-count", "sh", out], inputs = ["left.json"], outputs = [out], cacheable = False)
     return {}
 
-record = target_kind(capabilities = [capability("build", ["default"])], impl = _record)
-suite = target_kind(capabilities = [capability("test", ["default"])])
+record = target_kind(verbs = [verb("build", ["default"])], impl = _record)
+suite = target_kind(verbs = [verb("test", ["default"])])
 catalog = target_kind(attrs = [attr("_default_test_roots", "list<string>", configurable = False)])
 project = target_kind(attrs = [attr("_default_test_roots", "list<string>", configurable = False)], resolver = _seed)
 "#;
@@ -2071,7 +2071,7 @@ def helper(ctx):
 def unrelated(ctx):
     fail("unrelated discovery must not run")
 
-suite = target_kind(capabilities = [capability("test", ["default"])])
+suite = target_kind(verbs = [verb("test", ["default"])])
 catalog = target_kind(attrs = [attr("_default_test_roots", "list<string>", configurable = False)], deps = [dep("deps", ["catalog"])], providers = ["catalog"])
 project = target_kind(attrs = [attr("_default_test_roots", "list<string>", configurable = False)], resolver = _seed)
 "#;
@@ -2135,7 +2135,7 @@ def _product(ctx):
     write_path(declare_output("result.txt"), ctx["label"]["name"])
     return {}
 
-product = target_kind(capabilities = [capability("build", ["default"])], impl = _product)
+product = target_kind(verbs = [verb("build", ["default"])], impl = _product)
 project = target_kind(resolver = _seed)
 "#;
     let workspace = Workspace::new(module);
@@ -2175,7 +2175,7 @@ def _test(ctx):
     run_action(argv = ["/bin/sh", "-c", "printf ran >> executed"], cacheable = False, resources = {"memory_bytes": 512 * 1024 * 1024})
     return {}
 
-suite = target_kind(attrs = [attr("payload", "string")], capabilities = [capability("test", ["default"])], impl = _test)
+suite = target_kind(attrs = [attr("payload", "string")], verbs = [verb("test", ["default"])], impl = _test)
 catalog = target_kind(attrs = [attr("_default_test_roots", "list<string>", configurable = False)])
 project = target_kind(attrs = [attr("_default_test_roots", "list<string>", configurable = False)], resolver = _seed)
 "#;
@@ -2329,9 +2329,9 @@ def _project(ctx):
     write_path(declare_output("result.txt"), ",".join([dep["value"] for dep in ctx["deps"]]))
     return {{}}
 
-record = target_kind(attrs = [attr("source", "string", required = True)], providers = ["metadata"], capabilities = [capability("build", ["default"])], impl = _record)
-product = target_kind(attrs = [attr("value", "string", required = True)], deps = [dep("deps", ["metadata"])], providers = ["product"], capabilities = [capability("build", ["default"])], impl = _product)
-project = target_kind(deps = [dep("deps", ["product"])], capabilities = [capability("build", ["default"])], resolver = _seed, impl = _project)
+record = target_kind(attrs = [attr("source", "string", required = True)], providers = ["metadata"], verbs = [verb("build", ["default"])], impl = _record)
+product = target_kind(attrs = [attr("value", "string", required = True)], deps = [dep("deps", ["metadata"])], providers = ["product"], verbs = [verb("build", ["default"])], impl = _product)
+project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", ["default"])], resolver = _seed, impl = _project)
 "#
     );
     let workspace = Workspace::new(&module);
@@ -2430,9 +2430,9 @@ def _project(ctx):
     write_path(declare_output("result.txt"), ",".join([dep["value"] for dep in ctx["deps"]]))
     return {}
 
-record = target_kind(attrs = [attr("source", "string", required = True)], providers = ["metadata"], capabilities = [capability("build", ["default"])], impl = _record)
-product = target_kind(attrs = [attr("value", "string", required = True)], providers = ["product"], capabilities = [capability("build", ["default"])], impl = _product)
-project = target_kind(deps = [dep("deps", ["product"])], capabilities = [capability("build", ["default"])], resolver = _seed, impl = _project)
+record = target_kind(attrs = [attr("source", "string", required = True)], providers = ["metadata"], verbs = [verb("build", ["default"])], impl = _record)
+product = target_kind(attrs = [attr("value", "string", required = True)], providers = ["product"], verbs = [verb("build", ["default"])], impl = _product)
+project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", ["default"])], resolver = _seed, impl = _project)
 "#;
     let store = tempfile::tempdir().unwrap();
     let first = Workspace::new(module);
@@ -2547,10 +2547,10 @@ def _extra(ctx):
     write_path(declare_output("extra.txt"), "ok")
     return {}
 
-record = target_kind(attrs = [attr("source", "string", required = True)], providers = ["metadata"], capabilities = [capability("build", ["default"])], impl = _record)
-product = target_kind(attrs = [attr("value", "string", required = True)], providers = ["product"], capabilities = [capability("build", ["default"])], impl = _product)
-project = target_kind(deps = [dep("deps", ["product"])], capabilities = [capability("build", ["default"])], resolver = _seed, impl = _project)
-extra_kind = target_kind(capabilities = [capability("build", ["default"])], impl = _extra)
+record = target_kind(attrs = [attr("source", "string", required = True)], providers = ["metadata"], verbs = [verb("build", ["default"])], impl = _record)
+product = target_kind(attrs = [attr("value", "string", required = True)], providers = ["product"], verbs = [verb("build", ["default"])], impl = _product)
+project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", ["default"])], resolver = _seed, impl = _project)
+extra_kind = target_kind(verbs = [verb("build", ["default"])], impl = _extra)
 "#;
     let store = tempfile::tempdir().unwrap();
     let first = Workspace::new(module);
@@ -2639,9 +2639,9 @@ def _project(ctx):
     write_path(declare_output("result.txt"), "|".join([dep["value"] for dep in ctx["deps"]]))
     return {}
 
-record = target_kind(attrs = [attr("source", "string", required = True)], providers = ["metadata"], capabilities = [capability("build", ["default"])], impl = _record)
-product = target_kind(attrs = [attr("value", "string", required = True)], providers = ["product"], capabilities = [capability("build", ["default"])], impl = _product)
-project = target_kind(deps = [dep("deps", ["product"])], capabilities = [capability("build", ["default"])], resolver = _seed, impl = _project)
+record = target_kind(attrs = [attr("source", "string", required = True)], providers = ["metadata"], verbs = [verb("build", ["default"])], impl = _record)
+product = target_kind(attrs = [attr("value", "string", required = True)], providers = ["product"], verbs = [verb("build", ["default"])], impl = _product)
+project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", ["default"])], resolver = _seed, impl = _project)
 "#;
     let workspace = Workspace::new(module);
     std::fs::create_dir_all(workspace.root.path().join("items")).unwrap();

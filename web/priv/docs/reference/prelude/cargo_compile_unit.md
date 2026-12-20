@@ -11,7 +11,7 @@ See [`cargo_workspace`](/reference/prelude/cargo_workspace) for the workspace en
 | `deps` | `rust_crate`, `rust_proc_macro` | The exact selected compile unit. |
 | `readiness_deps` | `cargo_compile_unit` | Selected Cargo compile units reachable before this compile unit's definition settles. |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `cargo_compile_unit`.
 

@@ -49,7 +49,7 @@ automation workflow to one provider.
 Struo is the [narrow waist](https://en.wikipedia.org/wiki/Hourglass_model)
 between automation needs and the infrastructure that can make those
 workflows faster. Above Struo, developers and agents describe targets,
-capabilities, and actions. Each action declares its inputs, outputs,
+verbs, and actions. Each action declares its inputs, outputs,
 environment, working directory, runtime needs, and required provider
 capabilities. Providers can supply local cache storage, shared cache storage,
 or remote compute.
@@ -61,7 +61,7 @@ already have.
 
 Scripts and typed targets share the same action model. Scripts already encode
 real repository knowledge, so Struo lets them enter that model immediately.
-When that work needs richer dependencies, multiple capabilities,
+When that work needs richer dependencies, multiple verbs,
 structured diagnostics, or agent-driven edits, it can move into build
 targets while keeping the same cache, build, run, and test workflow.
 

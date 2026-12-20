@@ -337,7 +337,7 @@ SH
   It 'exposes runnable Apple application artifacts'
     copy_apple_graph_fixture
 
-    When call struo --format json query capabilities apps/ios/App
+    When call struo --format json query verbs apps/ios/App
     The status should be success
     The stdout should include '"kind":"apple_application"'
     The stdout should include '"name":"build"'
@@ -354,7 +354,7 @@ SH
     When call struo --format json build apps/ios/App
     The status should be success
     The stdout should include '"target":"apps/ios/App"'
-    The stdout should include '"capability":"build"'
+    The stdout should include '"verb":"build"'
     The stdout should include '"status":"completed"'
     The stdout should include '"output_groups":["default","bundle","dsyms"]'
     The stdout should include '.struo/out/apps/ios/App/App.app/Info.plist'
@@ -1086,7 +1086,7 @@ TOML
     When call env PATH="$WORKSPACE/bin:$PATH" "$STRUO_BIN" -C "$WORKSPACE" --format json run apps/ios/App
     The status should be success
     The stdout should include '"target":"apps/ios/App"'
-    The stdout should include '"capability":"run"'
+    The stdout should include '"verb":"run"'
     The stdout should include '"cache":"bypass"'
     The path "$WORKSPACE/.struo/out/apps/ios/App/run/run.json" should be file
     The contents of file "$WORKSPACE/.struo/out/apps/ios/App/run/run.json" should include '"status":"launched"'
@@ -1098,7 +1098,7 @@ TOML
   It 'exposes testable Apple test bundle artifacts'
     copy_apple_graph_fixture
 
-    When call struo --format json query capabilities apps/ios/AppTests
+    When call struo --format json query verbs apps/ios/AppTests
     The status should be success
     The stdout should include '"kind":"apple_test_bundle"'
     The stdout should include '"name":"build"'
@@ -1116,7 +1116,7 @@ TOML
 printf "spawn_count=%s\n" "$(grep -c "simctl spawn" "$2/xcrun.log")"' sh "$STRUO_BIN" "$WORKSPACE"
     The status should be success
     The stdout should include '"target":"apps/ios/AppTests"'
-    The stdout should include '"capability":"test"'
+    The stdout should include '"verb":"test"'
     The stdout should include '"cache":"bypass"'
     The stdout should include 'spawn_count=2'
   End
@@ -1245,7 +1245,7 @@ SWIFT
     When call struo --format json test apps/ios/AppTests
     The status should be success
     The stdout should include '"target":"apps/ios/AppTests"'
-    The stdout should include '"capability":"test"'
+    The stdout should include '"verb":"test"'
     The stdout should include '"status":"completed"'
     The stdout should include '"output_groups":["default","test_results","coverage"]'
     The stdout should include '"required_outputs":[]'
@@ -1412,14 +1412,14 @@ PLIST
     The stdout should include '_duplicate'
   End
 
-  It 'runs Swift Testing Apple tests through the generic test capability'
+  It 'runs Swift Testing Apple tests through the generic test verb'
     Skip if 'apple toolchain unavailable on this host' apple_toolchain_unavailable
     copy_apple_swift_testing_fixture
 
     When call struo --format json test apps/macos/AppTests
     The status should be success
     The stdout should include '"target":"apps/macos/AppTests"'
-    The stdout should include '"capability":"test"'
+    The stdout should include '"verb":"test"'
     The stdout should include '"status":"completed"'
     The path "$WORKSPACE/.struo/out/apps/macos/AppTests/test/test_results.json" should be file
     The contents of file "$WORKSPACE/.struo/out/apps/macos/AppTests/test/test_results.json" should include '"runner":{"type":"swift_testing"'
@@ -1466,7 +1466,7 @@ PLIST
     The stderr should include 'no target matches'
   End
 
-  It 'errors when a capability is not exposed by the target'
+  It 'errors when a verb is not exposed by the target'
     copy_apple_graph_fixture
 
     When call struo test apps/ios/App

@@ -58,7 +58,7 @@ executes SwiftPM.
 The importer populates `deps` with direct `swift_package_pin` targets.
 Manifest authors do not populate this edge. Legacy provider declarations
 remain in the schema for compatibility; they do not imply that builds or
-Apple linking are supported. The `build` capability remains addressable only
+Apple linking are supported. The `build` verb remains addressable only
 to return its structured migration diagnostic.
 
 ## Inspection example

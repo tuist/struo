@@ -23,7 +23,7 @@ swift_package_workspace = target_kind(
     ],
     resolver = _swift_package_workspace_resolver,
     deps = [dep("deps", ["apple_application", "apple_executable", "apple_linkable", "apple_test_bundle", "native_linkable", "swift_package_catalog"], "First-party Swift package products emitted by native integration discovery, including command-line tool executables lowered as `apple_executable`.")],
-    providers = ["swift_package_workspace"], capabilities = [capability("build", [])],
+    providers = ["swift_package_workspace"], verbs = [verb("build", [])],
     tools = [tool("swift", ["swift", "swiftc"])],
     examples = [example("swift-package-workspace-native-project", name = "Swift Package Manager native integration seed", use_when = "Use this when a Swift Package Manager workspace should derive first-party build and test targets from Package.swift.", platforms = ["macos"])],
     impl = _swift_package_workspace_impl,

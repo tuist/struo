@@ -40,9 +40,9 @@ does not build independently; use the paired
 The target emits `cmake_target` with its logical metadata and dependency
 identifiers.
 
-## Capabilities
+## Verbs
 
-This target has no executable capability.
+This target has no executable verb.
 
 ## Query Example
 

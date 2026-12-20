@@ -12,7 +12,7 @@ use super::analysis::BuildSession;
 pub struct ActionContractValidation {
     pub valid: bool,
     pub target: String,
-    pub capability: String,
+    pub verb: String,
     pub actions_run: usize,
     pub actions: Vec<ActionValidationSummary>,
     pub diagnostics: Vec<struo_frontend::Diagnostic>,
@@ -34,15 +34,15 @@ pub async fn validate_action_contracts(
     workspace: &Path,
     cache: &CacheProvider,
     target_id: &str,
-    capability: &str,
+    verb: &str,
     selected_index: Option<usize>,
 ) -> Result<ActionContractValidation> {
     let graph = struo_frontend::load_graph_workspace(workspace).context("loading graph")?;
     let session = BuildSession::new(workspace, cache, graph, SandboxMode::Off).await?;
     let target = session.target(target_id)?;
-    super::capability::ensure_capability(target, capability)?;
+    super::verb::ensure_verb(target, verb)?;
     let validations = session
-        .validate_actions(target, capability, selected_index)
+        .validate_actions(target, verb, selected_index)
         .await?;
     let mut diagnostics = Vec::new();
     let mut limitations = BTreeSet::new();
@@ -67,7 +67,7 @@ pub async fn validate_action_contracts(
     Ok(ActionContractValidation {
         valid: diagnostics.is_empty() && actions.iter().all(|action| action.valid),
         target: target.label.id.clone(),
-        capability: capability.to_string(),
+        verb: verb.to_string(),
         actions_run: actions.len(),
         actions,
         diagnostics,

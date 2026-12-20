@@ -25,7 +25,7 @@ logs, or build evidence.
 
 None of these attributes are configurable by platform select.
 
-## Providers and capabilities
+## Providers and verbs
 
 The target emits `artifact` and exposes `build` with `default` and `artifact`
 output groups. Consumers such as `apple_xcframework_import` can depend on the

@@ -334,7 +334,7 @@ gradle_dependencies = target_kind(
     ],
     deps = [dep("deps", ["gradle_classpath"], "Classpath targets emitted from the lockfile.")],
     providers = ["gradle_dependencies"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     source_references = [
         source_reference("Gradle", "Dependency locking", "https://docs.gradle.org/current/userguide/dependency_locking.html", "Use this for the gradle.lockfile format and how Gradle writes it."),
         source_reference("Gradle", "Dependency verification", "https://docs.gradle.org/current/userguide/dependency_verification.html", "Use this for verification-metadata.xml, the source of each artifact's checksum."),
@@ -361,7 +361,7 @@ maven_artifact = target_kind(
         attr("_affected_srcs", "list<string>", default = "[]", docs = "Resolver-owned lock and verification paths for direct consumers' affected-test selection. These are not fetch action inputs.", configurable = False),
     ],
     providers = ["maven_artifact", "java_library"],
-    capabilities = [capability("build", ["default", "jar"])],
+    verbs = [verb("build", ["default", "jar"])],
     examples = [example("gradle-dependencies-minimal", name = "Fetch Gradle-locked Maven artifacts", use_when = "Acquire verified JUnit and Hamcrest archives as independent graph targets.")],
     impl = _maven_artifact_impl,
 )
@@ -375,7 +375,7 @@ gradle_classpath = target_kind(
     ],
     deps = [dep("deps", ["maven_artifact"], "Locked modules of the configuration.")],
     providers = ["gradle_classpath", "java_library"],
-    capabilities = [capability("build", ["default", "jar"])],
+    verbs = [verb("build", ["default", "jar"])],
     examples = [example("gradle-dependencies-minimal", name = "Expose a Gradle-locked configuration", use_when = "Provide a settled Java classpath to Kotlin, Java or Android consumers.")],
     impl = _gradle_classpath_impl,
 )

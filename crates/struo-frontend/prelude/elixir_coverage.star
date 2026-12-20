@@ -188,7 +188,7 @@ def _elixir_coverage_actions(ctx, provider, tools, apps, srcs, env, inputs, mix_
     inputs = _unique(inputs + tools["sources"] + [app["compile_metadata"] for app in apps if app.get("compile_metadata")] + [hook, adapter, config])
     base = [tools["python"], adapter, "--struo-config", config]
     run_action(argv = base + ["--struo-results",inventory,"--struo-native-results",directory + "/listing.log","--struo-inventory"], inputs = inputs, outputs = [inventory,directory + "/listing.log"], clean_paths = [inventory], create_dirs = [directory], env = env, cacheable = False, identifier = ctx["label"]["id"] + ":coverage-discovery", resources = {"memory_bytes":1024 * 1024 * 1024})
-    if ctx["capability"] == "test-discovery":
+    if ctx["verb"] == "test-discovery":
         return
     expand_actions(implementation = "isolated_test_coverage_plan", inputs = [inventory], outputs = [directory + "/test_results.json"], args = {
         "target":ctx["label"]["id"],"inventory":inventory,"directory":directory,"argv":base,"inputs":inputs,"env":env,"runner_args":[],

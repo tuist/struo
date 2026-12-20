@@ -123,7 +123,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_query_artifacts",
             description: "Inspect a target's portable artifact export contract without building.",
-            long_description: "Matches `struo query artifacts <target>`. Returns capability support, provider declaration shape, metadata bounds, and publication commands. Unknown versioned interfaces are preserved as data, never executed automatically.",
+            long_description: "Matches `struo query artifacts <target>`. Returns verb support, provider declaration shape, metadata bounds, and publication commands. Unknown versioned interfaces are preserved as data, never executed automatically.",
             input_schema: json!({"type": "object", "properties": {"target": {"type": "string"}}, "required": ["target"]}),
             example_return: r#"{"schema":"struo.artifact_contract.v1","target":"site","supported":true}"#,
         },
@@ -161,7 +161,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_validate_trigger",
             description: "Validate one data-only trigger declaration: its event, refs or ref patterns, and configured invocations.",
-            long_description: "Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target | affected, capability, configuration: { os, arch, tokens, platform?, flags? } }] } }` without graph loading or project-module evaluation. Platform configuration is explicit, including an empty tokens list when no additional tokens are needed. Optional `platform` names a platform and `flags` maps flag names to values, both declared in the root manifest and applied as `--config` values; they are checked when the trigger runs, not here. An invocation names one `target`, or sets `affected: true` with capability `test` to run the tests the change affects. This does not prove that a configured target exists or executes successfully. Matches `struo query validate-trigger --file <path>`; the CLI also accepts stdin.",
+            long_description: "Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target | affected, verb, configuration: { os, arch, tokens, platform?, flags? } }] } }` without graph loading or project-module evaluation. Platform configuration is explicit, including an empty tokens list when no additional tokens are needed. Optional `platform` names a platform and `flags` maps flag names to values, both declared in the root manifest and applied as `--config` values; they are checked when the trigger runs, not here. An invocation names one `target`, or sets `affected: true` with verb `test` to run the tests the change affects. This does not prove that a configured target exists or executes successfully. Matches `struo query validate-trigger --file <path>`; the CLI also accepts stdin.",
             input_schema: json!({
                 "type": "object",
                 "properties": { "trigger": trigger_schema() },
@@ -229,7 +229,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_plan_trigger",
             description: "Simulate an event against one activated trigger without executing work.",
-            long_description: "Matches the event and ref against the activated declaration's event and ref patterns and returns its target or affected-test, capability, and explicit configuration selections. This is data-only simulation, not authenticated source-host provenance, graph analysis, or status publication. Does not evaluate project modules. Matches `struo query trigger-plan <id> --file <event-path>`.",
+            long_description: "Matches the event and ref against the activated declaration's event and ref patterns and returns its target or affected-test, verb, and explicit configuration selections. This is data-only simulation, not authenticated source-host provenance, graph analysis, or status publication. Does not evaluate project modules. Matches `struo query trigger-plan <id> --file <event-path>`.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -238,7 +238,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 },
                 "required": ["id", "event"]
             }),
-            example_return: "{\"schema\":\"struo.trigger_selection.v1\",\"mode\":\"simulation\",\"contract_generation\":\"019b0000-0000-7000-8000-000000000000\",\"definition_revision\":\"0123456789012345678901234567890123456789\",\"observation\":{\"event\":\"vcs.ref_changed\",\"ref\":\"refs/heads/main\",\"revision\":\"0123456789012345678901234567890123456789\"},\"trigger\":{\"id\":\"verify-main\",\"on\":{\"event\":\"vcs.ref_changed\",\"refs\":[\"refs/heads/main\"]},\"invoke\":[{\"target\":\"checks/core\",\"capability\":\"test\",\"configuration\":{\"os\":\"linux\",\"arch\":\"x86_64\",\"tokens\":[]}}]}}",
+            example_return: "{\"schema\":\"struo.trigger_selection.v1\",\"mode\":\"simulation\",\"contract_generation\":\"019b0000-0000-7000-8000-000000000000\",\"definition_revision\":\"0123456789012345678901234567890123456789\",\"observation\":{\"event\":\"vcs.ref_changed\",\"ref\":\"refs/heads/main\",\"revision\":\"0123456789012345678901234567890123456789\"},\"trigger\":{\"id\":\"verify-main\",\"on\":{\"event\":\"vcs.ref_changed\",\"refs\":[\"refs/heads/main\"]},\"invoke\":[{\"target\":\"checks/core\",\"verb\":\"test\",\"configuration\":{\"os\":\"linux\",\"arch\":\"x86_64\",\"tokens\":[]}}]}}",
         },
         ToolDefinition {
             name: "struo_run_trigger",
@@ -257,7 +257,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_query_targets",
             description: "List every declared target in the workspace, optionally filtered by target kind.",
-            long_description: "Returns the same record shape as `struo query targets --format json`: one entry per declared target with its canonical id, package, name, target kind, visibility rules, default dependencies, named dependency roles, and exposed capabilities. The optional `kind` argument narrows results to one target kind. A target whose resolver needs a tool this host lacks, such as a platform SDK, stays listed with its `diagnostics` instead of failing the listing; any other loading failure still fails it. A target whose `target_compatible_with` tokens are inactive in the workspace configuration, or that depends on such a target, carries `incompatible` with the `unmet` tokens and, when inherited, the dependency chain `through` which it is incompatible.",
+            long_description: "Returns the same record shape as `struo query targets --format json`: one entry per declared target with its canonical id, package, name, target kind, visibility rules, default dependencies, named dependency roles, and exposed verbs. The optional `kind` argument narrows results to one target kind. A target whose resolver needs a tool this host lacks, such as a platform SDK, stays listed with its `diagnostics` instead of failing the listing; any other loading failure still fails it. A target whose `target_compatible_with` tokens are inactive in the workspace configuration, or that depends on such a target, carries `incompatible` with the `unmet` tokens and, when inherited, the dependency chain `through` which it is incompatible.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -267,12 +267,12 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                     }
                 }
             }),
-            example_return: "[\n  { \"id\": \"packages/core/Core\", \"package\": \"packages/core\", \"name\": \"Core\",\n    \"kind\": \"library\", \"visibility\": [\"subtree:apps\"], \"deps\": [],\n    \"dependency_edges\": {}, \"capabilities\": [\"build\"] },\n  { \"id\": \"apps/service/Service\", \"package\": \"apps/service\", \"name\": \"Service\",\n    \"kind\": \"application\", \"visibility\": [], \"deps\": [\"packages/core/Core\"],\n    \"dependency_edges\": { \"plugins\": [\"tools/compiler/Plugin\"] },\n    \"capabilities\": [\"build\", \"run\"] }\n]",
+            example_return: "[\n  { \"id\": \"packages/core/Core\", \"package\": \"packages/core\", \"name\": \"Core\",\n    \"kind\": \"library\", \"visibility\": [\"subtree:apps\"], \"deps\": [],\n    \"dependency_edges\": {}, \"verbs\": [\"build\"] },\n  { \"id\": \"apps/service/Service\", \"package\": \"apps/service\", \"name\": \"Service\",\n    \"kind\": \"application\", \"visibility\": [], \"deps\": [\"packages/core/Core\"],\n    \"dependency_edges\": { \"plugins\": [\"tools/compiler/Plugin\"] },\n    \"verbs\": [\"build\", \"run\"] }\n]",
         },
         ToolDefinition {
-            name: "struo_query_capabilities",
-            description: "Return the capabilities (`build`, `lint`, `run`, `test`) a target exposes, with their output groups and required inputs.",
-            long_description: "Returns the same record `struo query capabilities <target> --format json` emits: the target's id and kind plus one entry per capability with its output groups (what running the capability produces) and required outputs (what it depends on having built).",
+            name: "struo_query_verbs",
+            description: "Return the verbs (`build`, `lint`, `run`, `test`) a target exposes, with their output groups and required inputs.",
+            long_description: "Returns the same record `struo query verbs <target> --format json` emits: the target's id and kind plus one entry per verb with its output groups (what running the verb produces) and required outputs (what it depends on having built).",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -283,12 +283,12 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 },
                 "required": ["target"]
             }),
-            example_return: "{\n  \"id\": \"apps/service/Service\",\n  \"kind\": \"application\",\n  \"capabilities\": [\n    { \"name\": \"build\", \"output_groups\": [\"default\", \"package\"],\n      \"requires_outputs\": [] },\n    { \"name\": \"run\", \"output_groups\": [\"default\"],\n      \"requires_outputs\": [\"package\"] }\n  ]\n}",
+            example_return: "{\n  \"id\": \"apps/service/Service\",\n  \"kind\": \"application\",\n  \"verbs\": [\n    { \"name\": \"build\", \"output_groups\": [\"default\", \"package\"],\n      \"requires_outputs\": [] },\n    { \"name\": \"run\", \"output_groups\": [\"default\"],\n      \"requires_outputs\": [\"package\"] }\n  ]\n}",
         },
         ToolDefinition {
             name: "struo_query_schema",
-            description: "Return the typed contract for a target kind: attributes, dep edges, providers, capabilities, source references, and runnable starters.",
-            long_description: "Returns the target kind schema (the typed contract a target of that kind must match) as `struo query schema <kind> --format json` would. The record carries the target kind's documentation, attribute list with types and required, configurable, implemented, and allowed-value fields, expected dep providers, emitted providers, exposed capabilities, required tools, external source concepts that can guide partial adoption, and a lightweight list of runnable starter examples. Attributes marked `implemented: false` are discoverable compatibility fields that validation rejects until their target kind gives them behavior. Use `struo_materialize_example` to create an unchanged starter without loading its contents into model context, or `struo_query_example` when the caller needs to inspect and adapt the files.",
+            description: "Return the typed contract for a target kind: attributes, dep edges, providers, verbs, source references, and runnable starters.",
+            long_description: "Returns the target kind schema (the typed contract a target of that kind must match) as `struo query schema <kind> --format json` would. The record carries the target kind's documentation, attribute list with types and required, configurable, implemented, and allowed-value fields, expected dep providers, emitted providers, exposed verbs, required tools, external source concepts that can guide partial adoption, and a lightweight list of runnable starter examples. Attributes marked `implemented: false` are discoverable compatibility fields that validation rejects until their target kind gives them behavior. Use `struo_materialize_example` to create an unchanged starter without loading its contents into model context, or `struo_query_example` when the caller needs to inspect and adapt the files.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -299,7 +299,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 },
                 "required": ["kind"]
             }),
-            example_return: "{\n  \"kind\": \"library\",\n  \"docs\": \"Reusable library target...\",\n  \"attrs\": [\n    { \"name\": \"mode\", \"ty\": \"string\", \"required\": false,\n      \"configurable\": true, \"implemented\": true }\n  ],\n  \"capabilities\": [ { \"name\": \"build\", \"output_groups\": [\"default\"], \"requires_outputs\": [] } ],\n  \"providers\": [\"linkable\", \"module\"],\n  \"source_references\": [\n    { \"system\": \"Example Build\", \"symbol\": \"example_library\",\n      \"url\": \"https://example.com/example_library\", \"use_when\": \"...\",\n      \"content_digest\": \"...\" }\n  ],\n  \"examples\": [\n    {\n      \"slug\": \"library-minimal\",\n      \"name\": \"Minimal library\",\n      \"use_when\": \"...\"\n    }\n  ]\n}",
+            example_return: "{\n  \"kind\": \"library\",\n  \"docs\": \"Reusable library target...\",\n  \"attrs\": [\n    { \"name\": \"mode\", \"ty\": \"string\", \"required\": false,\n      \"configurable\": true, \"implemented\": true }\n  ],\n  \"verbs\": [ { \"name\": \"build\", \"output_groups\": [\"default\"], \"requires_outputs\": [] } ],\n  \"providers\": [\"linkable\", \"module\"],\n  \"source_references\": [\n    { \"system\": \"Example Build\", \"symbol\": \"example_library\",\n      \"url\": \"https://example.com/example_library\", \"use_when\": \"...\",\n      \"content_digest\": \"...\" }\n  ],\n  \"examples\": [\n    {\n      \"slug\": \"library-minimal\",\n      \"name\": \"Minimal library\",\n      \"use_when\": \"...\"\n    }\n  ]\n}",
         },
         ToolDefinition {
             name: "struo_query_example",
@@ -354,7 +354,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 },
                 "required": ["kind", "slug"]
             }),
-            example_return: "{\n  \"materialized\": true,\n  \"kind\": \"library\",\n  \"slug\": \"library-minimal\",\n  \"destination\": \"\",\n  \"created_files\": [\"packages/core/struo.toml\", \"packages/core/src/core.txt\"],\n  \"unchanged_files\": [],\n  \"conflicts\": [],\n  \"targets\": [\n    { \"id\": \"packages/core/Core\", \"kind\": \"library\", \"capabilities\": [\"build\"] }\n  ],\n  \"workspace_validation\": { \"valid\": true, \"target_count\": 1, \"diagnostics\": [] },\n  \"suggested_calls\": [\n    { \"tool\": \"struo_validate_workspace\", \"arguments\": {}, \"reason\": \"Confirm the complete workspace after any customization.\" },\n    { \"tool\": \"struo_build_target\", \"arguments\": { \"target\": \"packages/core/Core\" }, \"reason\": \"Build the materialized `library` target.\" }\n  ]\n}",
+            example_return: "{\n  \"materialized\": true,\n  \"kind\": \"library\",\n  \"slug\": \"library-minimal\",\n  \"destination\": \"\",\n  \"created_files\": [\"packages/core/struo.toml\", \"packages/core/src/core.txt\"],\n  \"unchanged_files\": [],\n  \"conflicts\": [],\n  \"targets\": [\n    { \"id\": \"packages/core/Core\", \"kind\": \"library\", \"verbs\": [\"build\"] }\n  ],\n  \"workspace_validation\": { \"valid\": true, \"target_count\": 1, \"diagnostics\": [] },\n  \"suggested_calls\": [\n    { \"tool\": \"struo_validate_workspace\", \"arguments\": {}, \"reason\": \"Confirm the complete workspace after any customization.\" },\n    { \"tool\": \"struo_build_target\", \"arguments\": { \"target\": \"packages/core/Core\" }, \"reason\": \"Build the materialized `library` target.\" }\n  ]\n}",
         },
         ToolDefinition {
             name: "struo_list_target_kinds",
@@ -373,7 +373,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "struo_query_module_contract",
-            description: "Return the complete project-module authoring contract, primitives, invariants, capability starters, and normalized result examples.",
+            description: "Return the complete project-module authoring contract, primitives, invariants, verb starters, and normalized result examples.",
             long_description: "Use this when no discovered target kind covers an external rule or plugin. The result contains the exact Starlark declaration helpers, schema invariants, implementation context fields, generic host-analysis and action primitives, module registration snippet, maintenance loop, and runnable generic, lint, and test starters with normalized result examples. A coding harness can use it to author and maintain a project-local target kind without waiting for a built-in integration. The matching command-line operation is `struo query module-contract --format json`.",
             input_schema: json!({
                 "type": "object",
@@ -418,12 +418,12 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 },
                 "required": ["path"]
             }),
-            example_return: "{\n  \"valid\": true,\n  \"path\": \"modules/generated_text.star\",\n  \"target_kinds\": [\n    { \"kind\": \"generated_text\", \"providers\": [\"generated_file\"], \"capabilities\": [ { \"name\": \"build\", \"output_groups\": [\"default\"] } ] }\n  ],\n  \"diagnostics\": []\n}",
+            example_return: "{\n  \"valid\": true,\n  \"path\": \"modules/generated_text.star\",\n  \"target_kinds\": [\n    { \"kind\": \"generated_text\", \"providers\": [\"generated_file\"], \"verbs\": [ { \"name\": \"build\", \"output_groups\": [\"default\"] } ] }\n  ],\n  \"diagnostics\": []\n}",
         },
         ToolDefinition {
             name: "struo_get_target",
-            description: "Return one resolved target with its sources, dependency roles, typed attributes, capabilities, and providers.",
-            long_description: "Returns the same `GraphTarget` record `struo_query_targets` emits, scoped to one target id. Includes default dependencies in `deps`, named roles in `dependency_edges`, typed attribute values, exposed capabilities, emitted providers, and manifest diagnostics. Use this before editing a target to learn its current shape.",
+            description: "Return one resolved target with its sources, dependency roles, typed attributes, verbs, and providers.",
+            long_description: "Returns the same `GraphTarget` record `struo_query_targets` emits, scoped to one target id. Includes default dependencies in `deps`, named roles in `dependency_edges`, typed attribute values, exposed verbs, emitted providers, and manifest diagnostics. Use this before editing a target to learn its current shape.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -434,12 +434,12 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 },
                 "required": ["target"]
             }),
-            example_return: "{\n  \"label\": { \"package\": \"packages/core\", \"name\": \"Core\", \"id\": \"packages/core/Core\" },\n  \"kind\": \"library\",\n  \"srcs\": [\"src/**/*.src\"],\n  \"visibility\": [\"subtree:apps\"],\n  \"deps\": [],\n  \"dependency_edges\": { \"plugins\": [\"tools/compiler/Plugin\"] },\n  \"attrs\": {},\n  \"capabilities\": [ { \"name\": \"build\", \"output_groups\": [\"default\"], \"requires_outputs\": [] } ],\n  \"providers\": [\"linkable\", \"module\"]\n}",
+            example_return: "{\n  \"label\": { \"package\": \"packages/core\", \"name\": \"Core\", \"id\": \"packages/core/Core\" },\n  \"kind\": \"library\",\n  \"srcs\": [\"src/**/*.src\"],\n  \"visibility\": [\"subtree:apps\"],\n  \"deps\": [],\n  \"dependency_edges\": { \"plugins\": [\"tools/compiler/Plugin\"] },\n  \"attrs\": {},\n  \"verbs\": [ { \"name\": \"build\", \"output_groups\": [\"default\"], \"requires_outputs\": [] } ],\n  \"providers\": [\"linkable\", \"module\"]\n}",
         },
         ToolDefinition {
             name: "struo_query_tests",
-            description: "List targets that expose Struo's generic test capability.",
-            long_description: "Returns every target with a `test` capability, including its target kind, dependencies, runner type when the target kind exposes `struo_test_info`, labels, and normalized result path. Use this as the agent test discovery entry point before running or filtering tests.",
+            description: "List targets that expose Struo's generic test verb.",
+            long_description: "Returns every target with a `test` verb, including its target kind, dependencies, runner type when the target kind exposes `struo_test_info`, labels, and normalized result path. Use this as the agent test discovery entry point before running or filtering tests.",
             input_schema: json!({
                 "type": "object",
                 "properties": {}
@@ -529,7 +529,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                     }
                 }
             }),
-            example_return: "{\n  \"plan\": { \"schema\": \"struo.test_plan.v1\", \"id\": \"<executed plan digest>\", \"selection\": {}, \"batches\": [] },\n  \"next_plan\": { \"schema\": \"struo.test_plan.v1\", \"id\": \"<next plan digest>\", \"selection\": {}, \"batches\": [] },\n  \"schedule\": {\n    \"schema\": \"struo.test_schedule.v1\",\n    \"id\": \"<attempt-specific digest>\",\n    \"plan_id\": \"<executed plan digest>\",\n    \"strategy\": \"longest_estimated_duration_first_dynamic\",\n    \"workers\": 2,\n    \"attempts\": [{ \"batch_id\": \"<stable batch digest>\", \"placement\": \"local\", \"worker\": \"local-1\", \"status\": \"passed\" }]\n  },\n  \"runs\": [\n    {\n      \"batch_id\": \"<stable batch digest>\",\n      \"target\": \"tests/unit\",\n      \"exit_code\": 0,\n      \"success\": true,\n      \"record\": { \"target\": \"tests/unit\", \"capability\": \"test\" },\n      \"results\": { \"schema\": \"struo.test_results.v1\", \"status\": \"passed\" },\n      \"stderr\": \"\"\n    }\n  ]\n}",
+            example_return: "{\n  \"plan\": { \"schema\": \"struo.test_plan.v1\", \"id\": \"<executed plan digest>\", \"selection\": {}, \"batches\": [] },\n  \"next_plan\": { \"schema\": \"struo.test_plan.v1\", \"id\": \"<next plan digest>\", \"selection\": {}, \"batches\": [] },\n  \"schedule\": {\n    \"schema\": \"struo.test_schedule.v1\",\n    \"id\": \"<attempt-specific digest>\",\n    \"plan_id\": \"<executed plan digest>\",\n    \"strategy\": \"longest_estimated_duration_first_dynamic\",\n    \"workers\": 2,\n    \"attempts\": [{ \"batch_id\": \"<stable batch digest>\", \"placement\": \"local\", \"worker\": \"local-1\", \"status\": \"passed\" }]\n  },\n  \"runs\": [\n    {\n      \"batch_id\": \"<stable batch digest>\",\n      \"target\": \"tests/unit\",\n      \"exit_code\": 0,\n      \"success\": true,\n      \"record\": { \"target\": \"tests/unit\", \"verb\": \"test\" },\n      \"results\": { \"schema\": \"struo.test_results.v1\", \"status\": \"passed\" },\n      \"stderr\": \"\"\n    }\n  ]\n}",
         },
         ToolDefinition {
             name: "struo_query_test_results",
@@ -609,13 +609,13 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_query_evidence",
             description: "List durable evidence records, optionally filtered by subject.",
-            long_description: "Returns the same record shape as `struo query evidence --format json`: durable action evidence captured after `struo exec`, `struo run`, `struo build`, `struo lint`, or `struo test`. Declared graph actions include an input fingerprint manifest whose categorized components explain which hashed source, dependency, toolchain, command, environment, or module input changed without exposing raw command or environment values. Other action types omit the optional manifest. Pass `subject` to filter to one command action, target, or target capability, such as `cli` or `cli:test`. The tool returns the newest five matching records by default; set `limit` from 1 through 100 when more or fewer are useful. The matching command-line option is `struo query evidence --limit <count>`. Evidence is historical provenance, not proof that inputs remain unchanged; run the relevant capability when a current result is required.",
+            long_description: "Returns the same record shape as `struo query evidence --format json`: durable action evidence captured after `struo exec`, `struo run`, `struo build`, `struo lint`, or `struo test`. Declared graph actions include an input fingerprint manifest whose categorized components explain which hashed source, dependency, toolchain, command, environment, or module input changed without exposing raw command or environment values. Other action types omit the optional manifest. Pass `subject` to filter to one command action, target, or target verb, such as `cli` or `cli:test`. The tool returns the newest five matching records by default; set `limit` from 1 through 100 when more or fewer are useful. The matching command-line option is `struo query evidence --limit <count>`. Evidence is historical provenance, not proof that inputs remain unchanged; run the relevant verb when a current result is required.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "subject": {
                         "type": "string",
-                        "description": "Optional subject id or subject-capability pair, such as `cli` or `cli:test`."
+                        "description": "Optional subject id or subject-verb pair, such as `cli` or `cli:test`."
                     },
                     "limit": {
                         "type": "integer",
@@ -626,7 +626,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                     }
                 }
             }),
-            example_return: "[\n  {\n    \"schema\": \"struo.evidence.v1\",\n    \"id\": \"8d65122cd9dcddc8d5d9a8458ff42a40fe3dd7acbd4e0563fd7f9e8fb19b0c44\",\n    \"kind\": \"action_result\",\n    \"subject\": { \"kind\": \"target\", \"id\": \"cli\", \"capability\": \"test\" },\n    \"status\": \"passed\",\n    \"action_digest\": \"0476bde2e7d8d1a64d9bd6f589ef5b443d0f60b71e2ad6f1c5bd7a2c4c41223f\",\n    \"input_digest\": \"8ed3f6ad685b959ead7022518e1af76cd816f8e8ec7ccd5f5814ccfb820e6a41\",\n    \"input_fingerprint\": {\n      \"schema\": \"struo.input_fingerprint.v1\",\n      \"input_digest\": \"8ed3f6ad685b959ead7022518e1af76cd816f8e8ec7ccd5f5814ccfb820e6a41\",\n      \"components\": [\n        {\n          \"category\": \"source\",\n          \"label\": \"src/lib.rs\",\n          \"digest\": \"1111111111111111111111111111111111111111111111111111111111111111\"\n        },\n        {\n          \"category\": \"dependency\",\n          \"label\": \"core\",\n          \"digest\": \"2222222222222222222222222222222222222222222222222222222222222222\"\n        }\n      ]\n    },\n    \"cache\": \"miss\",\n    \"exit_code\": 0,\n    \"stdout\": \"b439bb065d84034c2e7172c1709eb28797c9bd7f2c64c5d1a1d9c1118f6f9d7e\",\n    \"created_at_unix_ms\": 1812345678901\n  }\n]",
+            example_return: "[\n  {\n    \"schema\": \"struo.evidence.v1\",\n    \"id\": \"8d65122cd9dcddc8d5d9a8458ff42a40fe3dd7acbd4e0563fd7f9e8fb19b0c44\",\n    \"kind\": \"action_result\",\n    \"subject\": { \"kind\": \"target\", \"id\": \"cli\", \"verb\": \"test\" },\n    \"status\": \"passed\",\n    \"action_digest\": \"0476bde2e7d8d1a64d9bd6f589ef5b443d0f60b71e2ad6f1c5bd7a2c4c41223f\",\n    \"input_digest\": \"8ed3f6ad685b959ead7022518e1af76cd816f8e8ec7ccd5f5814ccfb820e6a41\",\n    \"input_fingerprint\": {\n      \"schema\": \"struo.input_fingerprint.v1\",\n      \"input_digest\": \"8ed3f6ad685b959ead7022518e1af76cd816f8e8ec7ccd5f5814ccfb820e6a41\",\n      \"components\": [\n        {\n          \"category\": \"source\",\n          \"label\": \"src/lib.rs\",\n          \"digest\": \"1111111111111111111111111111111111111111111111111111111111111111\"\n        },\n        {\n          \"category\": \"dependency\",\n          \"label\": \"core\",\n          \"digest\": \"2222222222222222222222222222222222222222222222222222222222222222\"\n        }\n      ]\n    },\n    \"cache\": \"miss\",\n    \"exit_code\": 0,\n    \"stdout\": \"b439bb065d84034c2e7172c1709eb28797c9bd7f2c64c5d1a1d9c1118f6f9d7e\",\n    \"created_at_unix_ms\": 1812345678901\n  }\n]",
         },
         ToolDefinition {
             name: "struo_query_graph_fingerprint",
@@ -755,7 +755,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         },
         ToolDefinition {
             name: "struo_build_target",
-            description: "Build a target by running its generic `build` capability.",
+            description: "Build a target by running its generic `build` verb.",
             long_description: "This tool is available only when the server starts with `struo mcp --allow-run`. It behaves like `struo build <target> --format json`, including dependency traversal, target actions, cache policy, and output groups. Because cache identity follows declared content rather than workspace history, a first build in a new workspace can reuse an equivalent action produced elsewhere. The result includes the exit status, command diagnostics under `stderr`, and bounded declared action logs under `captured_stdout` and `captured_stderr`. A captured field is null when the target did not declare that log. A failed build is returned as normal tool content with `success: false` so agents can inspect diagnostics. Set verify_reproducible to run `struo build --verify-reproducible <target>` instead and return struo.verification.v1 directly. It runs the dependency closure in each of two private workspace trials with initially empty local Struo caches, retains both results, compares artifacts separately from logs, and leaves workspace outputs untouched. Host tool caches, absolute paths, network services, and external side effects are not isolated.",
             input_schema: json!({
                 "type": "object",
@@ -771,43 +771,43 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 },
                 "required": ["target"]
             }),
-            example_return: "{\n  \"target\": \"apps/service/Service\",\n  \"capability\": \"build\",\n  \"exit_code\": 0,\n  \"success\": true,\n  \"record\": {\n    \"target\": \"apps/service/Service\",\n    \"kind\": \"application\",\n    \"capability\": \"build\",\n    \"cache\": \"miss\",\n    \"outputs\": [\".struo/out/apps/service/Service/package\"]\n  },\n  \"stderr\": \"\"\n}",
+            example_return: "{\n  \"target\": \"apps/service/Service\",\n  \"verb\": \"build\",\n  \"exit_code\": 0,\n  \"success\": true,\n  \"record\": {\n    \"target\": \"apps/service/Service\",\n    \"kind\": \"application\",\n    \"verb\": \"build\",\n    \"cache\": \"miss\",\n    \"outputs\": [\".struo/out/apps/service/Service/package\"]\n  },\n  \"stderr\": \"\"\n}",
         },
         ToolDefinition {
             name: "struo_lint_target",
-            description: "Run a target's lint capability and return normalized findings.",
+            description: "Run a target's lint verb and return normalized findings.",
             long_description: "This tool is available only when the server starts with `struo mcp --allow-run`. It behaves like `struo lint <target> --format json`: analyzer output is cached in Static Analysis Results Interchange Format, then projected into the tool-neutral `struo.lint_results.v1` record. The command reports failure when warning or error findings exist, while still returning the complete finding list for repair. Native analyzer configuration remains authoritative.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "target": {
                         "type": "string",
-                        "description": "Target id whose lint capability should run."
+                        "description": "Target id whose lint verb should run."
                     }
                 },
                 "required": ["target"]
             }),
-            example_return: "{\n  \"target\": \"quality/python/lint\",\n  \"capability\": \"lint\",\n  \"exit_code\": 1,\n  \"success\": false,\n  \"record\": {\n    \"schema\": \"struo.lint_results.v1\",\n    \"target\": \"quality/python/lint\",\n    \"status\": \"completed\",\n    \"complete\": true,\n    \"summary\": {\"total\": 1, \"errors\": 0, \"warnings\": 1, \"notes\": 0},\n    \"findings\": [{\"analyzer\": \"ruff\", \"rule_id\": \"F401\", \"severity\": \"warning\", \"message\": \"imported but unused\"}]\n  },\n  \"stderr\": \"\"\n}",
+            example_return: "{\n  \"target\": \"quality/python/lint\",\n  \"verb\": \"lint\",\n  \"exit_code\": 1,\n  \"success\": false,\n  \"record\": {\n    \"schema\": \"struo.lint_results.v1\",\n    \"target\": \"quality/python/lint\",\n    \"status\": \"completed\",\n    \"complete\": true,\n    \"summary\": {\"total\": 1, \"errors\": 0, \"warnings\": 1, \"notes\": 0},\n    \"findings\": [{\"analyzer\": \"ruff\", \"rule_id\": \"F401\", \"severity\": \"warning\", \"message\": \"imported but unused\"}]\n  },\n  \"stderr\": \"\"\n}",
         },
         ToolDefinition {
             name: "struo_validate_actions",
             description: "Run scripted graph actions in a private validation sandbox.",
-            long_description: "Runs the same declared action analysis used by the graph, bypasses the action cache, inventories private and real-workspace filesystem changes, and returns structured input and output repairs. The matching command-line operation is `struo query validate-actions <target> --capability <name>`. This tool requires `struo mcp --allow-run` because it executes commands. On Linux (x86-64 and arm64) and macOS the probe also traces file reads: each undeclared workspace file the action tried to read becomes an `undeclared_read` diagnostic, and the probe stages it and reruns, so one call reports every undeclared read the action makes before it succeeds. Linux observes reads with ptrace; macOS stages the workspace's undeclared files into the private workspace, denies reads of them with Seatbelt, and collects the denials from the unified log. On Linux each action lists the files it read outside the workspace as `host_reads`. On macOS the trace's Seatbelt sandbox cannot nest, so a command that applies its own sandbox fails; the report then lists a limitation that says so. When the probe cannot trace reads, the action reports a `trace_unavailable` diagnostic and is not valid, because undeclared reads may be missing. Declared inputs that were never read are not reported, and reads that another process makes on the action's behalf, such as a daemon reached over a socket, are not observed; a socket connection is reported as a limitation.",
+            long_description: "Runs the same declared action analysis used by the graph, bypasses the action cache, inventories private and real-workspace filesystem changes, and returns structured input and output repairs. The matching command-line operation is `struo query validate-actions <target> --verb <name>`. This tool requires `struo mcp --allow-run` because it executes commands. On Linux (x86-64 and arm64) and macOS the probe also traces file reads: each undeclared workspace file the action tried to read becomes an `undeclared_read` diagnostic, and the probe stages it and reruns, so one call reports every undeclared read the action makes before it succeeds. Linux observes reads with ptrace; macOS stages the workspace's undeclared files into the private workspace, denies reads of them with Seatbelt, and collects the denials from the unified log. On Linux each action lists the files it read outside the workspace as `host_reads`. On macOS the trace's Seatbelt sandbox cannot nest, so a command that applies its own sandbox fails; the report then lists a limitation that says so. When the probe cannot trace reads, the action reports a `trace_unavailable` diagnostic and is not valid, because undeclared reads may be missing. Declared inputs that were never read are not reported, and reads that another process makes on the action's behalf, such as a daemon reached over a socket, are not observed; a socket connection is reported as a limitation.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
                     "target": { "type": "string", "description": "Canonical target id." },
-                    "capability": { "type": "string", "default": "build", "description": "Capability to validate." },
+                    "verb": { "type": "string", "default": "build", "description": "Verb to validate." },
                     "action": { "type": "integer", "minimum": 0, "description": "Optional zero-based action index." }
                 },
                 "required": ["target"]
             }),
-            example_return: "{\"valid\":false,\"target\":\"pkg/tool\",\"capability\":\"build\",\"actions_run\":1,\"diagnostics\":[{\"code\":\"undeclared_write\",\"target\":\"pkg/tool\",\"attribute\":\"outputs\",\"repairs\":[\"Declare this path as an output or stop writing it\"]}]}"
+            example_return: "{\"valid\":false,\"target\":\"pkg/tool\",\"verb\":\"build\",\"actions_run\":1,\"diagnostics\":[{\"code\":\"undeclared_write\",\"target\":\"pkg/tool\",\"attribute\":\"outputs\",\"repairs\":[\"Declare this path as an output or stop writing it\"]}]}"
         },
         ToolDefinition {
             name: "struo_run_target",
-            description: "Run a target by executing its generic `run` capability.",
-            long_description: "This tool is available only when the server starts with `struo mcp --allow-run`. It behaves like `struo run <target> --format json`, including prerequisite build outputs declared by the target's `run` capability. Argument interpretation is target-kind-specific, so inspect the target-kind schema before supplying `arguments`. Set `visible` to request a visible interface when the target kind supports one. Uncacheable actions run again instead of replaying an action-cache hit. The result includes command diagnostics under `stderr` and up to 64 kibibytes of each declared `stdout.log` or `stderr.log` output under `captured_stdout` and `captured_stderr`, so an agent can verify ordinary command output without a separate filesystem read. A captured field is null when the target did not declare that log.",
+            description: "Run a target by executing its generic `run` verb.",
+            long_description: "This tool is available only when the server starts with `struo mcp --allow-run`. It behaves like `struo run <target> --format json`, including prerequisite build outputs declared by the target's `run` verb. Argument interpretation is target-kind-specific, so inspect the target-kind schema before supplying `arguments`. Set `visible` to request a visible interface when the target kind supports one. Uncacheable actions run again instead of replaying an action-cache hit. The result includes command diagnostics under `stderr` and up to 64 kibibytes of each declared `stdout.log` or `stderr.log` output under `captured_stdout` and `captured_stderr`, so an agent can verify ordinary command output without a separate filesystem read. A captured field is null when the target did not declare that log.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -822,12 +822,12 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                     "arguments": {
                         "type": "array",
                         "items": { "type": "string" },
-                        "description": "Target-kind-specific arguments supplied to the generic run capability. Inspect the target-kind schema before setting this field."
+                        "description": "Target-kind-specific arguments supplied to the generic run verb. Inspect the target-kind schema before setting this field."
                     }
                 },
                 "required": ["target"]
             }),
-            example_return: "{\n  \"target\": \"apps/service/Service\",\n  \"capability\": \"run\",\n  \"exit_code\": 0,\n  \"success\": true,\n  \"record\": {\n    \"target\": \"apps/service/Service\",\n    \"kind\": \"application\",\n    \"capability\": \"run\",\n    \"cache\": \"bypass\",\n    \"outputs\": []\n  },\n  \"stderr\": \"\"\n}",
+            example_return: "{\n  \"target\": \"apps/service/Service\",\n  \"verb\": \"run\",\n  \"exit_code\": 0,\n  \"success\": true,\n  \"record\": {\n    \"target\": \"apps/service/Service\",\n    \"kind\": \"application\",\n    \"verb\": \"run\",\n    \"cache\": \"bypass\",\n    \"outputs\": []\n  },\n  \"stderr\": \"\"\n}",
         },
         ToolDefinition {
             name: "struo_start_target",
@@ -1117,7 +1117,7 @@ mod tests {
         let declaration = trigger_schema();
         let invocation = &declaration["properties"]["invoke"]["items"];
         assert_eq!(
-            invocation["properties"]["capability"]["enum"],
+            invocation["properties"]["verb"]["enum"],
             json!(["build", "test", "run"])
         );
         assert_eq!(

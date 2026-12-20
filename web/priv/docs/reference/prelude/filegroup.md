@@ -21,7 +21,7 @@ A filegroup has no attributes beyond `srcs` and `visibility`.
 | --- | --- | --- |
 | `srcs` | `files` | Targets named in `srcs` whose files join the group |
 
-## Providers and capabilities
+## Providers and verbs
 
 The target emits `files`, the group's paths, and exposes `build` with the
 `default` output group.

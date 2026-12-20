@@ -2602,7 +2602,7 @@ def _rust_mobile_variant_ctx(ctx, provider, target_attr, variant, materialized =
         "_action_suffix": variant,
         "_history_consumer": (ctx.get("label") or {}).get("id") or "",
     }
-    for key in ["build_deps", "capability", "run"]:
+    for key in ["build_deps", "verb", "run"]:
         value = ctx.get(key)
         if value != None:
             variant_ctx[key] = value
@@ -2720,7 +2720,7 @@ def _rust_binary_run_env(ctx, run_dir):
     return env
 
 def _rust_binary_impl(ctx):
-    if ctx["capability"] == "run":
+    if ctx["verb"] == "run":
         binary = ctx["build_dir"] + "/" + _rust_output_name(ctx, "bin")
         runtime_data = _rust_runtime_data(ctx)
         run_dir = ctx["build_dir"] + "/run"
@@ -3327,9 +3327,9 @@ def _rust_doctest_impl(ctx):
     linker_args, linker_identity = _rust_linker(ctx, "bin", "", host_triple)
     cwd = _rust_test_cwd(ctx)
     library = [dep for dep in deps if (dep.get("rlib") or dep.get("proc_macro")) and _rust_dep_crate_name(dep, aliases) == crate_name]
-    # The metadata capability analyzes the target without its dependencies'
+    # The metadata verb analyzes the target without its dependencies'
     # providers, so only building and running need the library.
-    if not library and ctx["capability"] != "metadata":
+    if not library and ctx["verb"] != "metadata":
         fail(ctx["label"]["id"] + ": doctests link against the library they document; add the rust_library or rust_proc_macro named `" + crate_name + "` to `deps`")
     library = library[0] if library else {}
     crate_type = "proc-macro" if library.get("proc_macro") else "lib"
@@ -3366,8 +3366,8 @@ def _rust_doctest_impl(ctx):
         "test_info": info,
         "test_inventory": test_dir + "/inventory.json",
     }
-    discovery = ctx["capability"] == "test-discovery"
-    if ctx["capability"] != "test" and not discovery:
+    discovery = ctx["verb"] == "test-discovery"
+    if ctx["verb"] != "test" and not discovery:
         return provider
     if (ctx.get("test") or {}).get("filters"):
         fail(ctx["label"]["id"] + ": doctests run as one unit and cannot select individual examples")
@@ -3469,9 +3469,9 @@ def _rust_test_impl(ctx):
     if measured:
         coverage_rustc, _, coverage_triple = _rustc_toolchain("")
         coverage_tools, coverage_sources = _rust_coverage_configuration(ctx, provider, coverage_rustc, coverage_triple)
-    discovery = ctx["capability"] == "test-discovery"
+    discovery = ctx["verb"] == "test-discovery"
     provider["test_inventory"] = test_dir + "/inventory.json"
-    if ctx["capability"] != "test" and not discovery:
+    if ctx["verb"] != "test" and not discovery:
         return provider
 
     target = _rust_target(ctx)
@@ -5184,7 +5184,7 @@ def _cargo_workspace_target_kind(target):
     # benches, so lowering them as rust_test targets makes `struo cargo -- test`
     # fail on projects that plain `cargo test` handles cleanly (ripgrep is the
     # canonical example). Skip them until Struo grows a dedicated bench
-    # capability.
+    # verb.
     if "bench" in kinds:
         return ""
     if "test" in kinds:
@@ -5971,7 +5971,7 @@ cargo_workspace = target_kind(
     resolver = _cargo_workspace_resolver,
     deps = [dep("deps", ["rust_crate", "rust_proc_macro", "rust_binary"], "Default first-party Cargo products emitted by native integration discovery.")],
     providers = ["cargo_workspace"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = [_RUST_TOOL],
     examples = [
         example(
@@ -6039,7 +6039,7 @@ cargo_dependencies = target_kind(
     resolver = _cargo_dependencies_resolver,
     deps = [dep("deps", ["rust_crate", "rust_proc_macro"], "Resolver-generated locked packages aggregated into the Rust dependency set.")],
     providers = ["rust_dependency_set"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = [_RUST_TOOL],
     examples = [
         example(
@@ -6059,7 +6059,7 @@ rust_library = target_kind(
     ],
     deps = [dep("deps", _RUST_DEP_PROVIDERS, "Rust crate dependencies consumed through --extern and C providers linked into final artifacts.")] + _RUST_CARGO_DEP_ROLES,
     providers = ["rust_crate", "native_linkable", "apple_linkable", "android_native_library"],
-    capabilities = [capability("build", ["library"])],
+    verbs = [verb("build", ["library"])],
     tools = [_RUST_TOOL],
     examples = [
         example(
@@ -6076,7 +6076,7 @@ rust_mobile_library = target_kind(
     attrs = _RUST_MOBILE_ATTRS,
     deps = [dep("deps", ["rust_mobile_crate"], "Rust mobile crate dependencies materialized recursively for the consuming Apple or Android platform.")],
     providers = ["rust_mobile_crate", "native_linkable", "apple_linkable", "android_native_library"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = [_RUST_TOOL],
     examples = [
         example(
@@ -6103,9 +6103,9 @@ rust_binary = target_kind(
     ],
     deps = [dep("deps", _RUST_DEP_PROVIDERS, "Rust crate dependencies consumed through --extern and C providers linked into the executable.")] + _RUST_CARGO_DEP_ROLES,
     providers = ["rust_binary", "struo_executable"],
-    capabilities = [
-        capability("build", ["binary"]),
-        capability("run", ["default"], ["binary"]),
+    verbs = [
+        verb("build", ["binary"]),
+        verb("run", ["default"], ["binary"]),
     ],
     tools = [_RUST_TOOL],
     examples = [
@@ -6126,14 +6126,14 @@ rust_binary = target_kind(
 )
 
 rust_test = target_kind(
-    docs = "Rust test crate using libtest or a compatible custom harness, run through the generic Struo test capability.",
+    docs = "Rust test crate using libtest or a compatible custom harness, run through the generic Struo test verb.",
     attrs = _RUST_COMMON_ATTRS + [
         attr("coverage_per_test", "bool", default = "false", docs = "Measure each exact libtest case with LLVM coverage and process-tree validation. Currently requires Linux strace.", configurable = False),
         attr("coverage_sources", "list<string>", default = "[]", docs = "Product Rust source globs expected in the instrumented binary. Instrument dependency crates with coverage = true.", configurable = False),
         attr("_coverage_tracked_inputs", "list<string>", default = "[]", docs = "Resolver-owned package-relative workspace files, such as the lockfile and toolchain pins, whose change can affect any test.", configurable = False),
         attr("llvm_cov", "string", docs = "llvm-cov executable matching the compiler, defaults to the compiler llvm-tools component.", configurable = False),
         attr("llvm_profdata", "string", docs = "llvm-profdata executable matching the compiler, defaults to the compiler llvm-tools component.", configurable = False),
-        attr("args", "list<string>", default = "[]", docs = "Arguments passed to the compiled libtest binary when running the test capability.", configurable = False),
+        attr("args", "list<string>", default = "[]", docs = "Arguments passed to the compiled libtest binary when running the test verb.", configurable = False),
         attr("test_env", "map<string, string>", default = "{}", docs = "Environment variables passed to the test runner.", configurable = False),
         attr("test_cwd", "string", docs = "Package-relative working directory for the test process. Targets derived from Cargo metadata set it to the package root, matching where Cargo runs a test binary; leave it unset to run from the workspace root.", configurable = False),
         attr("env_inherit", "list<string>", default = "[]", docs = "Host environment variable names inherited by the test runner before `test_env` overrides.", configurable = False),
@@ -6152,17 +6152,17 @@ rust_test = target_kind(
         dep("crate", ["rust_crate"], "The `rust_library` named in `crate`, whose crate this test compiles as a test harness. The test also depends on the library's dependencies, in every role this kind declares.", max_count = 1, attribute = True, inherits = True),
     ] + _RUST_CARGO_DEP_ROLES,
     providers = ["rust_test", "struo_test_info"],
-    capabilities = [
-        capability("build", ["binary"]),
-        capability("test", ["default", "test_results", "logs"]),
-        capability("test-discovery", ["test_inventory"]),
+    verbs = [
+        verb("build", ["binary"]),
+        verb("test", ["default", "test_results", "logs"]),
+        verb("test-discovery", ["test_inventory"]),
     ],
     tools = [_RUST_TOOL],
     examples = [
         example(
             "rust-test-minimal",
             name = "Minimal Rust test",
-            use_when = "Use this when a Rust crate should run unit or integration tests through Struo's generic test capability.",
+            use_when = "Use this when a Rust crate should run unit or integration tests through Struo's generic test verb.",
         ),
         example(
             "rust-test-crate-minimal",
@@ -6184,7 +6184,7 @@ rust_crate = target_kind(
     ],
     deps = [dep("deps", _RUST_DEP_PROVIDERS, "Resolved Cargo package dependencies and C providers linked into final artifacts.")] + _RUST_CARGO_DEP_ROLES,
     providers = ["rust_crate"],
-    capabilities = [capability("build", ["rlib"])],
+    verbs = [verb("build", ["rlib"])],
     tools = [_RUST_TOOL],
     examples = [
         example(
@@ -6207,7 +6207,7 @@ rust_build_script = target_kind(
         dep("links_deps", ["rust_build_script"], "Build scripts of dependencies that declare `links`. Each runs first, and its metadata reaches this script as DEP_* variables."),
     ],
     providers = ["rust_build_script"],
-    capabilities = [capability("build", ["build_script"])],
+    verbs = [verb("build", ["build_script"])],
     tools = [_RUST_TOOL],
     examples = [
         example(
@@ -6229,7 +6229,7 @@ rust_proc_macro = target_kind(
     ],
     deps = [dep("deps", _RUST_DEP_PROVIDERS, "Rust crate dependencies consumed by the procedural macro and C providers linked into the host plugin.")] + _RUST_CARGO_DEP_ROLES,
     providers = ["rust_proc_macro"],
-    capabilities = [capability("build", ["proc_macro"])],
+    verbs = [verb("build", ["proc_macro"])],
     tools = [_RUST_TOOL],
     examples = [
         example(

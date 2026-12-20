@@ -378,7 +378,7 @@ javascript_build = target_kind(
     attrs = _javascript_build_attrs(),
     deps = [dep("deps", ["javascript_dependency_set", "javascript_build"], "One locked workspace installation, optionally followed by builds in that workspace whose products are staged.", min_count = 1)],
     providers = ["javascript_build"],
-    capabilities = [capability("build", ["default", "products"])],
+    verbs = [verb("build", ["default", "products"])],
     tools = [_JAVASCRIPT_TOOL],
     examples = [
         example("javascript-locked-package", name = "Locked JavaScript package", use_when = "Build a CLI or library from a package script without React Native."),
@@ -748,10 +748,10 @@ def _javascript_test_impl(ctx, runner_type, display_name, default_runner, cwd = 
             "platform": host_command([node, "-p", "process.platform + '/' + process.arch"]).strip(),
             "configuration": {"instrumentation": coverage_sources, "runtime": provider["portable_test_configuration"]},
         }
-    discovery = ctx["capability"] == "test-discovery"
+    discovery = ctx["verb"] == "test-discovery"
     inventory = test_dir + "/inventory.json"
     provider["test_inventory"] = inventory
-    if ctx["capability"] != "test" and not discovery:
+    if ctx["verb"] != "test" and not discovery:
         return provider
     write_path(adapter, _javascript_test_adapter())
     base = [node, adapter, "--struo-runner-type", runner_type, "--struo-runner", runner, "--struo-runner-via-node", "true" if runner_via_node else "false", "--struo-unit", _javascript_attr(ctx, "unit", "case"), "--struo-target", ctx["label"]["id"]]
@@ -833,7 +833,7 @@ vitest_test = target_kind(
     attrs = _javascript_test_attrs("node_modules/vitest/vitest.mjs", "Vitest"),
     deps = [dep("deps", [], "Targets whose inputs should affect this test suite.")],
     providers = ["struo_test_info"],
-    capabilities = [capability("test", ["default", "test_results", "logs"]), capability("test-discovery", ["test_inventory"])],
+    verbs = [verb("test", ["default", "test_results", "logs"]), verb("test-discovery", ["test_inventory"])],
     tools = [_JAVASCRIPT_TOOL, _VITEST_TOOL],
     examples = [example("vitest-test-minimal", name = "Minimal Vitest suite", use_when = "You want JavaScript or TypeScript tests scheduled by file through Struo.")],
     impl = _vitest_impl,
@@ -848,7 +848,7 @@ jest_test = target_kind(
     ],
     deps = [dep("deps", [], "Targets whose inputs should affect this test suite.")],
     providers = ["struo_test_info"],
-    capabilities = [capability("test", ["default", "test_results", "logs"]), capability("test-discovery", ["test_inventory"])],
+    verbs = [verb("test", ["default", "test_results", "logs"]), verb("test-discovery", ["test_inventory"])],
     tools = [_JAVASCRIPT_TOOL, _JEST_TOOL],
     examples = [example("jest-test-minimal", name = "Minimal Jest suite", use_when = "You want JavaScript or TypeScript Jest tests scheduled by file through Struo.")],
     impl = _jest_impl,
@@ -902,7 +902,7 @@ def _node_test_impl(ctx):
         prefixes.extend(["../" * depth for depth in range(1, len(package.split("/")) + 1)])
     patterns = [prefix + pattern for prefix in prefixes for pattern in _JAVASCRIPT_TEST_CONFIG + _JAVASCRIPT_TEST_DEPENDENCIES]
     patterns.extend(_javascript_attr(ctx, "data", []))
-    executing = ctx["capability"] == "test"
+    executing = ctx["verb"] == "test"
     node = _javascript_node(ctx) if executing else _javascript_attr(ctx, "node", "node")
     info = _javascript_test_info(ctx, "node", "Node.js test runner", node, node, adapter, results, log, report, test_dir)
     info["listing"] = {"supported": False, "strategy": "unsupported"}
@@ -962,7 +962,7 @@ node_test = target_kind(
     ],
     deps = [dep("deps", [], "Targets whose inputs should affect this test file.")],
     providers = ["struo_test_info"],
-    capabilities = [capability("test", ["default", "test_results", "logs"])],
+    verbs = [verb("test", ["default", "test_results", "logs"])],
     tools = [_JAVASCRIPT_TOOL],
     examples = [example("node-test-minimal", name = "Minimal Node test file", use_when = "You want to schedule a file with Node's built-in test runner.")],
     impl = _node_test_impl,

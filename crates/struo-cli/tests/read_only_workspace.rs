@@ -37,7 +37,7 @@ def _run(ctx):
     errors = declare_output("errors")
     run_action(argv = ["/bin/sh", "-c", {}, "sh", private_path(""), private_path(tree), private_path(file)], env = {{"PATH": "/usr/bin:/bin", "PRIVATE_ROOT": private_path(""), "SOURCE_ROOT": workspace_root()}}, cwd = private_path("work"), outputs = [tree, file, log, errors], stdout = log, stderr = errors, sandbox = "read-only-workspace", network = "deny", cacheable = False, success_exit_codes = [2])
     return {{}}
-probe = target_kind(capabilities = [capability("build", ["default"])], impl = _run)
+probe = target_kind(verbs = [verb("build", ["default"])], impl = _run)
 "#, serde_json::to_string(&script).unwrap())).unwrap();
         std::fs::write(
             root.path().join("struo.toml"),
@@ -200,7 +200,7 @@ sys.exit(result.returncode)
 def _run(ctx):
     {implementation}
     return {{}}
-probe = target_kind(attrs = [], capabilities = [capability("build", ["default"])], impl = _run)
+probe = target_kind(attrs = [], verbs = [verb("build", ["default"])], impl = _run)
 "#
         );
         std::fs::write(root.path().join("probe.star"), module).unwrap();
@@ -249,7 +249,7 @@ def _run(ctx):
     result = host_command(["/bin/sh", "-c", {}, "sh", workspace_root()], env = {{"PATH": "/usr/bin:/bin"}}, cwd = workspace_root(), read_only_workspace = True)
     write_path(path = declare_output("metadata"), content = result)
     return {{}}
-probe = target_kind(attrs = [], capabilities = [capability("build", ["default"])], impl = _run)
+probe = target_kind(attrs = [], verbs = [verb("build", ["default"])], impl = _run)
 "#,
         serde_json::to_string(script).unwrap()
     );
@@ -337,7 +337,7 @@ def _run(ctx):
         sandbox = "read-only-workspace", network = "deny", cacheable = False,
     )
     return {{}}
-probe = target_kind(attrs = [attr("root", "string", required = True)], capabilities = [capability("build", ["default"])], impl = _run)
+probe = target_kind(attrs = [attr("root", "string", required = True)], verbs = [verb("build", ["default"])], impl = _run)
 "#,
         serde_json::to_string(script).unwrap()
     );
@@ -516,7 +516,7 @@ def _run(ctx):
     result = host_command(["/usr/bin/python3", "-c", {}, host_env("STRUO_PROC_GUARDS"), private_path("proof")], cwd = workspace_root(), read_only_workspace = True, allow_network_bind = {})
     write_path(declare_output("proof"), result)
     return {{}}
-probe = target_kind(capabilities = [capability("build", ["default"])], impl = _run)
+probe = target_kind(verbs = [verb("build", ["default"])], impl = _run)
 "#,
             serde_json::to_string(payload).unwrap(),
             if allow_bind { "True" } else { "False" },

@@ -32,7 +32,7 @@ starter_run() {
 verify_starter_example() {
   kind="$1"
   slug="$2"
-  capability="$3"
+  verb="$3"
   root="$WORKSPACE/starters/$kind-$slug"
   mkdir -p "$root"
 
@@ -56,18 +56,18 @@ verify_starter_example() {
 
   while IFS= read -r target_id; do
     [ -n "$target_id" ] || continue
-    starter_run "$kind $slug $capability $target_id" "$STRUO_BIN" -C "$root" "$capability" "$target_id" --quiet || return
+    starter_run "$kind $slug $verb $target_id" "$STRUO_BIN" -C "$root" "$verb" "$target_id" --quiet || return
   done <<EOF
 $target_ids
 EOF
 
-  printf 'verified %s %s with %s\n' "$kind" "$slug" "$capability"
+  printf 'verified %s %s with %s\n' "$kind" "$slug" "$verb"
 }
 
 verify_portable_starter_examples() {
-  while IFS='|' read -r kind slug capability; do
+  while IFS='|' read -r kind slug verb; do
     [ -n "$kind" ] || continue
-    verify_starter_example "$kind" "$slug" "$capability" || return
+    verify_starter_example "$kind" "$slug" "$verb" || return
   done <<'EOF'
 archive_extract|archive-extract-minimal|build
 c_library|c-library-minimal|build

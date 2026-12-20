@@ -53,7 +53,7 @@ authoring this synthetic target directly.
 | --- | --- | --- |
 | `deps` | `swift_package_plugin` | Compiled build-tool plugins the target applies |
 
-## Providers and capabilities
+## Providers and verbs
 
 The target exposes `build` and provides
 [`apple_generated_files`](/reference/modules#apple-generated-files).

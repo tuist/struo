@@ -14,7 +14,7 @@
 #   ctx["srcs"]       -> raw glob patterns declared on the target (impl calls glob() to expand)
 #   ctx["deps"]       -> list of provider records returned by analyzed deps
 #   ctx["build_dir"]  -> workspace-relative output directory for this target
-#   ctx["capability"] -> active capability requested by the executor ("build", "test", "metadata")
+#   ctx["verb"] -> active verb requested by the executor ("build", "test", "metadata")
 #
 # The impl returns a provider dict. Conventional keys downstream target kinds read:
 #   "swiftmodule_dir" -> directory holding the .swiftmodule (added to -I by consumers)
@@ -6413,7 +6413,7 @@ def _apple_link_option_inputs(options, driver_flags = [], driver_flags_first = F
     return _unique(inputs)
 
 def _apple_run_prebuild_actions(ctx, attrs):
-    if ctx.get("capability") == "run":
+    if ctx.get("verb") == "run":
         return []
     if attrs.get("prebuild_actions") or attrs.get("prepackage_actions") or attrs.get("postbuild_actions"):
         _apple_script_dependency_products(ctx)
@@ -6903,7 +6903,7 @@ def _apple_application_impl(ctx):
     resources_dir = contents_dir + "/Resources" if is_macos else app_dir
     executable_dir = contents_dir + "/MacOS" if is_macos else app_dir
     # Legacy flat products leave unsealed files beside the native Contents tree.
-    if is_macos and ctx["capability"] != "run" and host_path_exists(_apple_workspace_absolute(app_path + "/Info.plist")):
+    if is_macos and ctx["verb"] != "run" and host_path_exists(_apple_workspace_absolute(app_path + "/Info.plist")):
         prepare_path(app_path, kind = "remove", identifier = "apple_application_remove_flat_bundle_" + product_name)
 
     generated_srcs = _apple_run_prebuild_actions(ctx, attrs)
@@ -7025,7 +7025,7 @@ def _apple_application_impl(ctx):
     compiler = swiftc or clang
     triple = _apple_triple(platform, target_sdk_version, sdk_variant, arch, False)
 
-    if ctx["capability"] == "run":
+    if ctx["verb"] == "run":
         if _apple_execution_os() == "linux":
             fail(ctx["label"]["id"] + ": Linux builds produce an ad-hoc signed application; provision, re-sign, install and launch it with xtool or omarchy-apple-dev's device-run.sh. Simulator execution requires macOS")
         run_dir = ctx["build_dir"] + "/run"
@@ -7905,7 +7905,7 @@ def _apple_application_impl(ctx):
         "non_clang_framework_files": list(_apple_non_clang_framework_files(deps)),
         "transitive_vfs_overlays": dep_vfs_overlays,
     }
-    if ctx["capability"] == "artifact":
+    if ctx["verb"] == "artifact":
         provider["app_icon_files"] = _apple_app_icon_files(asset_catalogs, app_icon) if host_os() == "macos" else []
         return _apple_export_artifact(ctx, provider, info_plist, minimum_os, arch)
     return provider
@@ -8173,7 +8173,7 @@ def _apple_test_bundle_impl(ctx):
     if coverage:
         swift_flags = swift_flags + ["-profile-generate", "-profile-coverage-mapping"]
         clang_flags = clang_flags + ["-fprofile-instr-generate", "-fcoverage-mapping"]
-    if ctx["capability"] == "test-discovery" and not coverage:
+    if ctx["verb"] == "test-discovery" and not coverage:
         fail("Apple test discovery requires coverage_per_test")
     defines = attrs.get("defines") or []
     swift_defines = _unique(defines + (attrs.get("swift_defines") or []))
@@ -8243,7 +8243,7 @@ def _apple_test_bundle_impl(ctx):
         inserted = ((test_env.get("DYLD_INSERT_LIBRARIES") + ":") if test_env.get("DYLD_INSERT_LIBRARIES") else "") + workspace_root() + "/" + coverage_hook
         test_env.update({"LLVM_PROFILE_FILE":coverage_dir + "/%p.profraw", "DYLD_INSERT_LIBRARIES":inserted,
             "STRUO_COVERAGE_LOADED":coverage_dir + "/loaded", "STRUO_COVERAGE_CHILD":coverage_dir + "/children"})
-        if ctx["capability"] == "test":
+        if ctx["verb"] == "test":
             _apple_coverage_hook_action(ctx, _resolve_clang(platform, sdk_variant, xcode_developer_dir), _resolve_codesign(xcode_developer_dir), triple)
 
     # XCTest lives in the platform's developer-frameworks tree, not the
@@ -8276,7 +8276,7 @@ def _apple_test_bundle_impl(ctx):
     runner_type = "xcuitest" if ui_testing else ("swift_testing" if swift_testing else "xctest")
     # `xctest` and `simctl` are macOS-only runtime tools. Resolve
     # `xcrun` here so the provider's `command_argv` always carries an
-    # absolute path. Outside the test capability the value is
+    # absolute path. Outside the test verb the value is
     # informational, but we still emit a resolved path rather than the
     # literal string `xcrun` so consumers don't have to special-case
     # the placeholder.
@@ -8355,10 +8355,10 @@ def _apple_test_bundle_impl(ctx):
     if ui_testing and (platform == "macos" or platform == "macosx" or sdk_variant != "simulator"):
         fail(ctx["label"]["id"] + ": user-interface test execution currently supports simulator targets")
     runner_application_path = ctx["build_dir"] + "/" + runner_bundle_dir if ui_testing else ""
-    if ctx["capability"] == "test" and host_application and not ui_testing and platform in ["macos", "macosx"]:
+    if ctx["verb"] == "test" and host_application and not ui_testing and platform in ["macos", "macosx"]:
         host_application = _apple_sandboxed_test_host(ctx, host_application, xcode_developer_dir)
     native_macos_xctest = platform in ["macos", "macosx"] and (not swift_testing or _apple_sources_import_xctest(swift_srcs + objc_srcs))
-    if ctx["capability"] == "test" and (host_application or native_macos_xctest) and (platform in ["macos", "macosx"] or sdk_variant == "simulator"):
+    if ctx["verb"] == "test" and (host_application or native_macos_xctest) and (platform in ["macos", "macosx"] or sdk_variant == "simulator"):
         runner_xcodebuild = xcode_developer_dir + "/usr/bin/xcodebuild" if xcode_developer_dir else host_command([runner_xcrun, "--find", "xcodebuild"], env = swiftc["env"]).strip()
         xctestrun_file = declare_output("runner/tests.xctestrun")
         write_path(
@@ -8805,11 +8805,11 @@ def _apple_test_bundle_impl(ctx):
         )
         runner_files.append(runner_cs_stamp)
 
-    if coverage and ctx["capability"] in ["test", "test-discovery"]:
+    if coverage and ctx["verb"] in ["test", "test-discovery"]:
         inventory = provider["test_inventory"]
         run_action(argv = [coverage_tools["python"], "-c", "import json,pathlib,sys;pathlib.Path(sys.argv[1]).resolve(strict=True);pathlib.Path(sys.argv[2]).write_text(json.dumps({'schema':'struo.test_inventory.v1','target':sys.argv[3],'units':[sys.argv[3]+'::invocation']}))", test_binary, inventory, ctx["label"]["id"]],
             inputs = [test_binary], outputs = [inventory], create_dirs = [test_dir], cacheable = False, identifier = ctx["label"]["id"] + ":coverage-discovery")
-    if ctx["capability"] == "test":
+    if ctx["verb"] == "test":
         cases_file = test_dir + "/cases.jsonl"
         case_filters = (ctx.get("test") or {}).get("filters") or []
         if coverage and case_filters:
@@ -9575,8 +9575,8 @@ swift_macro = target_kind(
         dep("deps", ["apple_linkable", "apple_generated_files"], "Libraries and generated sources used to compile the plugin"),
     ],
     providers = ["apple_swift_plugin"],
-    capabilities = [
-        capability("build", ["default", "plugin_executable", "swiftmodule"]),
+    verbs = [
+        verb("build", ["default", "plugin_executable", "swiftmodule"]),
     ],
     examples = [
         example(
@@ -9619,7 +9619,7 @@ swift_package_dependencies = target_kind(
         dep("deps", ["swift_package_pin"], "Locked direct package dependencies emitted by the resolver."),
     ],
     providers = ["swift_package_dependencies", "apple_linkable", "apple_module"],
-    capabilities = [capability("build", ["default", "binary", "swiftmodule"])],
+    verbs = [verb("build", ["default", "binary", "swiftmodule"])],
     resolver = _swift_package_dependencies_resolver,
     impl = _swift_package_dependencies_impl,
     source_references = [
@@ -9660,7 +9660,7 @@ swift_package_pin = target_kind(
     ],
     deps = [dep("deps", ["swift_package_pin"], "Locked transitive Swift package dependencies.")],
     providers = ["swift_package_pin"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     impl = _swift_package_pin_impl,
     source_references = [
         source_reference(
@@ -9704,7 +9704,7 @@ apple_resource_bundle = target_kind(
         _ARTIFACT_TOOL_ROLE,
     ],
     providers = ["apple_resource"],
-    capabilities = [capability("build", ["default", "bundle"])],
+    verbs = [verb("build", ["default", "bundle"])],
     source_references = [
         source_reference(
             "rules-apple",
@@ -9797,8 +9797,8 @@ apple_library = target_kind(
         _ARTIFACT_TOOL_ROLE,
     ],
     providers = ["apple_linkable", "apple_module"],
-    capabilities = [
-        capability("build", ["default", "binary", "swiftmodule", "generated_sources"]),
+    verbs = [
+        verb("build", ["default", "binary", "swiftmodule", "generated_sources"]),
     ],
     examples = [
         example(
@@ -9825,7 +9825,7 @@ apple_system_module = target_kind(
         attr("linkopts", "list<string>", default = "[]", docs = "Additional linker flags propagated to dependent Apple binaries"),
     ],
     providers = ["apple_linkable", "apple_module"],
-    capabilities = [capability("build", ["default", "modulemap"])],
+    verbs = [verb("build", ["default", "modulemap"])],
     examples = [
         example(
             "apple-system-module-minimal",
@@ -9858,7 +9858,7 @@ apple_xcframework_import = target_kind(
     ],
     deps = [dep("deps", ["artifact"], "Optional archive artifact that materializes the XCFramework before this target is analysed.", max_count = 1)],
     providers = ["apple_linkable", "apple_framework", "apple_bundle"],
-    capabilities = [capability("build", ["default", "framework"])],
+    verbs = [verb("build", ["default", "framework"])],
     examples = [
         example(
             "apple-xcframework-import-minimal",
@@ -9882,7 +9882,7 @@ apple_artifact_bundle_import = target_kind(
     ],
     deps = [dep("deps", ["artifact"], "Optional checksum-pinned archive artifact that materializes the artifact bundle before this target is analysed.", max_count = 1)],
     providers = ["apple_linkable", "apple_framework", "apple_bundle"],
-    capabilities = [capability("build", ["default", "framework"])],
+    verbs = [verb("build", ["default", "framework"])],
     examples = [
         example(
             "apple-artifact-bundle-import-minimal",
@@ -9970,8 +9970,8 @@ apple_framework = target_kind(
         _ARTIFACT_TOOL_ROLE,
     ],
     providers = ["apple_linkable", "apple_framework", "apple_bundle"],
-    capabilities = [
-        capability("build", ["default", "framework", "dsyms", "swiftmodule"]),
+    verbs = [
+        verb("build", ["default", "framework", "dsyms", "swiftmodule"]),
     ],
     examples = [
         example(
@@ -10050,7 +10050,7 @@ def _apple_executable_impl(ctx):
     executable = declare_output(product_name)
     compile_module_cache = ctx["build_dir"] + "/ModuleCache/Compile"
 
-    if ctx["capability"] == "run":
+    if ctx["verb"] == "run":
         if _apple_execution_os() == "linux":
             fail(ctx["label"]["id"] + ": Apple executables cannot run on Linux; build the target and run it on its destination platform")
         run_dir = ctx["build_dir"] + "/run"
@@ -10388,9 +10388,9 @@ apple_executable = target_kind(
         _ARTIFACT_TOOL_ROLE,
     ],
     providers = ["apple_executable"],
-    capabilities = [
-        capability("build", ["default"]),
-        capability("run", ["default"], ["default"]),
+    verbs = [
+        verb("build", ["default"]),
+        verb("run", ["default"], ["default"]),
     ],
     examples = [
         example(
@@ -10489,10 +10489,10 @@ apple_application = target_kind(
         _ARTIFACT_TOOL_ROLE,
     ],
     providers = ["apple_application", "apple_bundle", "struo_artifact_info"],
-    capabilities = [
-        capability("build", ["default", "bundle", "dsyms"]),
-        capability("run", ["default"], ["bundle"]),
-        capability("artifact", ["default", "artifact"]),
+    verbs = [
+        verb("build", ["default", "bundle", "dsyms"]),
+        verb("run", ["default"], ["bundle"]),
+        verb("artifact", ["default", "artifact"]),
     ],
     examples = [
         example(
@@ -10543,8 +10543,8 @@ apple_thinned_package = target_kind(
         ),
     ],
     providers = ["apple_thinned_package"],
-    capabilities = [
-        capability("build", ["default", "ipas", "manifest"]),
+    verbs = [
+        verb("build", ["default", "ipas", "manifest"]),
     ],
     source_references = [
         source_reference(
@@ -10570,7 +10570,7 @@ apple_thinned_package = target_kind(
 )
 
 apple_test_bundle = target_kind(
-    docs = "Builds Apple test targets and can run Swift Testing tests through the generic Struo test capability.",
+    docs = "Builds Apple test targets and can run Swift Testing tests through the generic Struo test verb.",
     impl = _apple_test_bundle_impl,
     attrs = _APPLE_XCODE_COMPILER_ATTRS + [
         attr("coverage_per_test", "bool", default = "false", docs = "Measure the complete bundle invocation as one atomic LLVM coverage unit.", configurable = False),
@@ -10627,7 +10627,7 @@ apple_test_bundle = target_kind(
         attr("bridging_header", "string", docs = "Objective-C bridging header imported into Swift test sources"),
         attr("prefix_header", "string", docs = "Prefix header included before every C-family test source"),
         attr("prebuild_actions", "list<string>", default = "[]", docs = "Ordered serialized build preparation actions that run before compilation.", configurable = False),
-        attr("swift_testing", "bool", default = "false", docs = "Run sources that use Swift Testing (`import Testing`) through the generic Struo test capability"),
+        attr("swift_testing", "bool", default = "false", docs = "Run sources that use Swift Testing (`import Testing`) through the generic Struo test verb"),
         attr("ui_testing", "bool", default = "false", docs = "Package the test bundle in the platform test runner and launch an application under test", configurable = False),
         attr("labels", "list<string>", default = "[]", docs = "Agent-readable labels used for filtering or policy"),
     ],
@@ -10639,10 +10639,10 @@ apple_test_bundle = target_kind(
         dep("test_tools", ["apple_application", "apple_executable"], "Runtime command-line tools staged beside the test bundle, without linking or selecting a test host"),
     ],
     providers = ["apple_test_bundle", "apple_bundle", "struo_test_info"],
-    capabilities = [
-        capability("build", ["default", "bundle", "dsyms"]),
-        capability("test", ["default", "test_results", "coverage"]),
-        capability("test-discovery", ["test_inventory"]),
+    verbs = [
+        verb("build", ["default", "bundle", "dsyms"]),
+        verb("test", ["default", "test_results", "coverage"]),
+        verb("test-discovery", ["test_inventory"]),
     ],
     examples = [
         example(
@@ -10668,7 +10668,7 @@ swift_package_plugin = target_kind(
         dep("deps", ["apple_application", "apple_executable", "artifact"], "Host tools the plugin's commands run and extracted artifact bundles"),
     ],
     providers = ["swift_package_plugin"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     source_references = [
         source_reference("swift-package-manager", "DefaultPluginScriptRunner", "https://github.com/swiftlang/swift-package-manager/blob/main/Sources/SPMBuildCore/Plugins/DefaultPluginScriptRunner.swift", "Compiles a plugin against the plugin library and exchanges framed messages with it."),
     ],
@@ -10697,7 +10697,7 @@ swift_package_build_tools = target_kind(
         dep("deps", ["swift_package_plugin"], "Compiled build-tool plugins the target applies"),
     ],
     providers = ["apple_generated_files"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     source_references = [
         source_reference("swift-build", "CustomTaskProducer", "https://github.com/swiftlang/swift-build/blob/main/Sources/SWBTaskConstruction/TaskProducers/OtherTaskProducers/CustomTaskProducer.swift", "Models build-tool commands with explicit inputs, outputs, environment, and working directory."),
     ],

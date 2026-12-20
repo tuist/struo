@@ -11,7 +11,7 @@ Extract a local ZIP archive into a cacheable directory.
 `source` is not configurable by platform select. Declare the archive as a source
 input so changing its contents invalidates extraction.
 
-## Providers and capabilities
+## Providers and verbs
 
 The target emits the `artifact` provider with an `artifact_root` directory and
 exposes `build` with `default` and `artifact` output groups. Dependencies can use

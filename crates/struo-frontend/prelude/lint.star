@@ -80,7 +80,7 @@ def _ruff_lint_impl(ctx):
     sources = glob(ctx["srcs"])
     argv = [executable, "check", "--output-format", "sarif", "--output-file", paths["sarif"]] + _lint_attr(ctx, "args", []) + sources
     provider = _lint_provider(ctx, "ruff", paths, inputs, {"argv": argv, "env": {}, "cwd": "."})
-    if ctx["capability"] == "lint":
+    if ctx["verb"] == "lint":
         run_action(
             display_name = "Lint Python with Ruff · " + ctx["label"]["name"],
             source_files = _action_source_files(inputs),
@@ -103,7 +103,7 @@ def _golangci_lint_impl(ctx):
     argv = [executable, "run", "--output.sarif.path=" + execution_path(paths["sarif"]), "--issues-exit-code=1"] + _lint_attr(ctx, "args", []) + packages
     cwd = _lint_attr(ctx, "cwd", ctx["label"]["package"] or ".")
     provider = _lint_provider(ctx, "golangci-lint", paths, inputs, {"argv": argv, "env": {}, "cwd": cwd}, target_kind = "golangci_lint")
-    if ctx["capability"] == "lint":
+    if ctx["verb"] == "lint":
         run_action(
             display_name = "Lint Go with golangci-lint · " + ctx["label"]["name"],
             source_files = _action_source_files(inputs),
@@ -125,7 +125,7 @@ def _swiftlint_impl(ctx):
     inputs = _lint_sources(ctx)
     argv = [executable, "lint", "--reporter", "sarif"] + _lint_attr(ctx, "args", []) + glob(ctx["srcs"])
     provider = _lint_provider(ctx, "swiftlint", paths, inputs, {"argv": argv, "env": {}, "cwd": "."})
-    if ctx["capability"] == "lint":
+    if ctx["verb"] == "lint":
         run_action(
             display_name = "Lint Swift with SwiftLint · " + ctx["label"]["name"],
             source_files = _action_source_files(inputs),
@@ -148,7 +148,7 @@ def _detekt_impl(ctx):
     sources = glob(ctx["srcs"])
     argv = [executable, "--input", ",".join(sources), "--report", "sarif:" + paths["sarif"]] + _lint_attr(ctx, "args", [])
     provider = _lint_provider(ctx, "detekt", paths, inputs, {"argv": argv, "env": {}, "cwd": "."})
-    if ctx["capability"] == "lint":
+    if ctx["verb"] == "lint":
         run_action(
             display_name = "Lint Kotlin with Detekt · " + ctx["label"]["name"],
             source_files = _action_source_files(inputs),
@@ -171,7 +171,7 @@ def _credo_impl(ctx):
     argv = [executable, "credo", "--format", "sarif", "--mute-exit-status"] + _lint_attr(ctx, "args", []) + [execution_path(source) for source in sources]
     cwd = _lint_attr(ctx, "cwd", ctx["label"]["package"] or ".")
     provider = _lint_provider(ctx, "credo", paths, inputs, {"argv": argv, "env": {}, "cwd": cwd})
-    if ctx["capability"] == "lint":
+    if ctx["verb"] == "lint":
         run_action(
             display_name = "Lint Elixir with Credo · " + ctx["label"]["name"],
             source_files = _action_source_files(inputs),
@@ -226,7 +226,7 @@ def _eslint_impl(ctx):
     sources = glob(ctx["srcs"])
     argv = [executable, "--format", "json", "--output-file", paths["native"]] + _lint_attr(ctx, "args", []) + sources
     provider = _lint_provider(ctx, "eslint", paths, inputs, {"argv": argv, "env": {}, "cwd": "."}, [paths["native"]])
-    if ctx["capability"] == "lint":
+    if ctx["verb"] == "lint":
         write_path(adapter, _eslint_adapter())
         run_action(
             display_name = "Lint JavaScript with ESLint · " + ctx["label"]["name"],
@@ -293,7 +293,7 @@ def _rubocop_impl(ctx):
     sources = glob(ctx["srcs"])
     argv = [executable, "--format", "json", "--out", paths["native"]] + _lint_attr(ctx, "args", []) + sources
     provider = _lint_provider(ctx, "rubocop", paths, inputs, {"argv": argv, "env": {}, "cwd": "."}, [paths["native"]])
-    if ctx["capability"] == "lint":
+    if ctx["verb"] == "lint":
         write_path(adapter, _rubocop_adapter())
         run_action(
             display_name = "Lint Ruby with RuboCop · " + ctx["label"]["name"],
@@ -331,7 +331,7 @@ ruff_lint = target_kind(
     docs = "Runs Ruff and exposes normalized Python lint findings.",
     attrs = _lint_common_attrs("ruff", "[\"pyproject.toml\", \"ruff.toml\", \".ruff.toml\"]"),
     providers = ["struo_lint_info"],
-    capabilities = [capability("lint", ["default", "lint_results"])],
+    verbs = [verb("lint", ["default", "lint_results"])],
     tools = [_RUFF_TOOL],
     source_references = [source_reference("Ruff", "output-format", "https://docs.astral.sh/ruff/settings/#output-format", "Confirm native report and command-line behavior.")],
     examples = [example("ruff-lint-minimal", name = "Minimal Ruff lint target", use_when = "You want cacheable Python lint findings.")],
@@ -345,7 +345,7 @@ golangci_lint = target_kind(
         attr("cwd", "string", default = "\".\"", docs = "Workspace-relative Go module directory.", configurable = False),
     ],
     providers = ["struo_lint_info"],
-    capabilities = [capability("lint", ["default", "lint_results"])],
+    verbs = [verb("lint", ["default", "lint_results"])],
     tools = [_GOLANGCI_LINT_TOOL],
     source_references = [source_reference("golangci-lint", "output-configuration", "https://golangci-lint.run/docs/configuration/file/#output-configuration", "Confirm portable report output and issue exit-code behavior.")],
     examples = [example("golangci-lint-minimal", name = "Minimal Go lint target", use_when = "You want cacheable Go lint findings.")],
@@ -356,7 +356,7 @@ swiftlint_lint = target_kind(
     docs = "Runs SwiftLint and exposes normalized Swift lint findings.",
     attrs = _lint_common_attrs("swiftlint", "[\".swiftlint.yml\", \".swiftlint.yaml\"]"),
     providers = ["struo_lint_info"],
-    capabilities = [capability("lint", ["default", "lint_results"])],
+    verbs = [verb("lint", ["default", "lint_results"])],
     tools = [_SWIFTLINT_TOOL],
     source_references = [source_reference("SwiftLint", "command-line-usage", "https://github.com/realm/SwiftLint#command-line-usage", "Confirm reporter and command-line behavior.")],
     examples = [example("swiftlint-lint-minimal", name = "Minimal Swift lint target", use_when = "You want cacheable Swift lint findings.")],
@@ -367,7 +367,7 @@ detekt_lint = target_kind(
     docs = "Runs detekt and exposes normalized Kotlin lint findings.",
     attrs = _lint_common_attrs("detekt", "[\"detekt.yml\", \"detekt.yaml\"]"),
     providers = ["struo_lint_info"],
-    capabilities = [capability("lint", ["default", "lint_results"])],
+    verbs = [verb("lint", ["default", "lint_results"])],
     tools = [_DETEKT_TOOL],
     source_references = [source_reference("detekt", "reporting", "https://detekt.dev/docs/introduction/reporting/", "Confirm portable report output and findings exit-code behavior.")],
     examples = [example("detekt-lint-minimal", name = "Minimal Kotlin lint target", use_when = "You want cacheable Kotlin lint findings.")],
@@ -380,7 +380,7 @@ credo_lint = target_kind(
         attr("cwd", "string", default = "\".\"", docs = "Workspace-relative Mix project directory.", configurable = False),
     ],
     providers = ["struo_lint_info"],
-    capabilities = [capability("lint", ["default", "lint_results"])],
+    verbs = [verb("lint", ["default", "lint_results"])],
     tools = [_CREDO_TOOL],
     source_references = [source_reference("Credo", "command-line-switches", "https://hexdocs.pm/credo/cli_switches.html", "Confirm reporter and muted exit-status behavior.")],
     examples = [example("credo-lint-minimal", name = "Minimal Credo lint target", use_when = "You want cacheable Elixir lint findings.")],
@@ -393,7 +393,7 @@ eslint_lint = target_kind(
         attr("node", "string", docs = "Node.js executable name, absolute path, or workspace-relative path.", configurable = False),
     ],
     providers = ["struo_lint_info"],
-    capabilities = [capability("lint", ["default", "lint_results"])],
+    verbs = [verb("lint", ["default", "lint_results"])],
     tools = [_ESLINT_TOOL, _LINT_NODE_TOOL],
     source_references = [source_reference("ESLint", "formatters", "https://eslint.org/docs/latest/extend/custom-formatters", "Confirm machine-readable formatter behavior.")],
     examples = [example("eslint-lint-minimal", name = "Minimal ESLint target", use_when = "You want cacheable JavaScript or TypeScript lint findings.")],
@@ -406,7 +406,7 @@ rubocop_lint = target_kind(
         attr("ruby", "string", docs = "Ruby executable name, absolute path, or workspace-relative path.", configurable = False),
     ],
     providers = ["struo_lint_info"],
-    capabilities = [capability("lint", ["default", "lint_results"])],
+    verbs = [verb("lint", ["default", "lint_results"])],
     tools = [_RUBOCOP_TOOL, _LINT_RUBY_TOOL],
     source_references = [source_reference("RuboCop", "formatters", "https://docs.rubocop.org/rubocop/formatters.html", "Confirm machine-readable formatter behavior.")],
     examples = [example("rubocop-lint-minimal", name = "Minimal RuboCop target", use_when = "You want cacheable Ruby lint findings.")],

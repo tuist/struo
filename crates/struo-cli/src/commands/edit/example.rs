@@ -38,7 +38,7 @@ struct FileConflict {
 struct MaterializedTarget {
     id: String,
     kind: String,
-    capabilities: Vec<String>,
+    verbs: Vec<String>,
 }
 
 #[derive(Debug, Serialize)]
@@ -136,11 +136,7 @@ pub(super) fn materialize_example_value(
         .map(|target| MaterializedTarget {
             id: target.label.id.clone(),
             kind: target.kind.clone(),
-            capabilities: target
-                .capabilities
-                .iter()
-                .map(|capability| capability.name.clone())
-                .collect(),
+            verbs: target.verbs.iter().map(|verb| verb.name.clone()).collect(),
         })
         .collect::<Vec<_>>();
     targets.sort_by(|left, right| left.id.cmp(&right.id));
@@ -263,21 +259,21 @@ fn suggested_calls(kind: &str, targets: &[MaterializedTarget]) -> Vec<SuggestedC
         reason: "Confirm the complete workspace after any customization.".to_string(),
     }];
     for target in targets.iter().filter(|target| target.kind == kind) {
-        if target.capabilities.iter().any(|name| name == "build") {
+        if target.verbs.iter().any(|name| name == "build") {
             suggested_calls.push(SuggestedCall {
                 tool: "struo_build_target",
                 arguments: json!({ "target": target.id }),
                 reason: format!("Build the materialized `{}` target.", target.kind),
             });
         }
-        if target.capabilities.iter().any(|name| name == "run") {
+        if target.verbs.iter().any(|name| name == "run") {
             suggested_calls.push(SuggestedCall {
                 tool: "struo_run_target",
                 arguments: json!({ "target": target.id }),
                 reason: format!("Run the materialized `{}` target.", target.kind),
             });
         }
-        if target.capabilities.iter().any(|name| name == "test") {
+        if target.verbs.iter().any(|name| name == "test") {
             suggested_calls.push(SuggestedCall {
                 tool: "struo_run_tests",
                 arguments: json!({ "target": target.id }),

@@ -267,8 +267,7 @@ async fn run_command(
             ))
             .await?;
             if verify_reproducible {
-                let targets =
-                    resolve_capability_targets(workspace, target, all, "build", &resolved)?;
+                let targets = resolve_verb_targets(workspace, target, all, "build", &resolved)?;
                 for target in targets {
                     let status = Box::pin(commands::graph::verify_build(
                         workspace,
@@ -600,7 +599,7 @@ async fn dispatch_build(
             tracing::debug!(%error, "selection could not retain its graph; using normal loading");
         }
     }
-    let targets = resolve_capability_targets(workspace, target, all, "build", &resolved)?;
+    let targets = resolve_verb_targets(workspace, target, all, "build", &resolved)?;
     let roots = without_targets_built_by_selected_resolvers(workspace, targets.clone(), &resolved);
     resolved.finish_build_selection();
     let cache = crate::cache_provider::resolve(workspace, xdg)?;
@@ -686,7 +685,7 @@ async fn dispatch_lint(
     resource_limits: &ResourceLimits,
     resolved: commands::graph::ResolvedConfiguration,
 ) -> Result<ExitCode> {
-    let targets = resolve_capability_targets(workspace, target, all, "lint", &resolved)?;
+    let targets = resolve_verb_targets(workspace, target, all, "lint", &resolved)?;
     let cache = crate::cache_provider::resolve(workspace, xdg)?;
     let mut any_failed = false;
     for target in &targets {
@@ -1034,11 +1033,9 @@ async fn run_query_command(
                 .await
                 .map(|()| ExitCode::SUCCESS)
         }
-        Some(cli::QueryCmd::Capabilities { target }) => {
-            commands::query::capabilities(workspace, output, &target)
-                .await
-                .map(|()| ExitCode::SUCCESS)
-        }
+        Some(cli::QueryCmd::Verbs { target }) => commands::query::verbs(workspace, output, &target)
+            .await
+            .map(|()| ExitCode::SUCCESS),
         Some(cli::QueryCmd::Artifacts { target }) => {
             let target = resolve_target_arg(workspace, &target)?;
             let value = commands::graph::artifacts::query(workspace, &target)?;
@@ -1194,9 +1191,9 @@ async fn run_query_command(
         }
         Some(cli::QueryCmd::ValidateActions {
             target,
-            capability,
+            verb,
             action,
-        }) => commands::query::validate_actions(workspace, output, &target, &capability, action)
+        }) => commands::query::validate_actions(workspace, output, &target, &verb, action)
             .await
             .map(|()| ExitCode::SUCCESS),
         Some(cli::QueryCmd::ValidateModule { path }) => {
@@ -1521,7 +1518,7 @@ async fn dispatch_run(workspace: &Path, xdg: &Xdg, args: RunDispatchArgs) -> Res
         mut resolved,
     } = args;
     let resolved_target = resolve_required_target(workspace, target.clone())?;
-    if let Some((graph, loading)) = commands::graph::load_graph_for_capability_with_configuration(
+    if let Some((graph, loading)) = commands::graph::load_graph_for_verb_with_configuration(
         workspace,
         &resolved_target,
         "run",
@@ -1688,11 +1685,11 @@ fn without_targets_built_by_selected_resolvers(
         .collect()
 }
 
-fn resolve_capability_targets(
+fn resolve_verb_targets(
     workspace: &Path,
     target: Option<String>,
     all: bool,
-    capability: &str,
+    verb: &str,
     resolved: &commands::graph::ResolvedConfiguration,
 ) -> Result<Vec<String>> {
     if let Some(target) = target {
@@ -1704,29 +1701,29 @@ fn resolve_capability_targets(
         return Ok(commands::query::without_incompatible(&graph, targets));
     }
     if all {
-        let targets = all_targets_with_capability(workspace, capability, resolved)?;
+        let targets = all_targets_with_verb(workspace, verb, resolved)?;
         if targets.is_empty() {
             anyhow::bail!(
-                "no {capability}-capable target was found in the graph; \
-                 pass `struo {capability} <target>` using an id from `struo query targets`",
+                "no {verb}-capable target was found in the graph; \
+                 pass `struo {verb} <target>` using an id from `struo query targets`",
             );
         }
         return Ok(targets);
     }
-    let selection = select_workspace_owned(workspace, capability, resolved)?;
+    let selection = select_workspace_owned(workspace, verb, resolved)?;
     if !selection.targets.is_empty() {
         return Ok(selection.targets);
     }
     match selection.resolver_candidates.as_slice() {
         [] => anyhow::bail!(
-            "no workspace-owned {capability} target was discovered; \
-             pass `struo {capability} <target>` using an id from `struo query targets`, \
-             or `struo {capability} --all` to include every {capability}-capable target in the graph",
+            "no workspace-owned {verb} target was discovered; \
+             pass `struo {verb} <target>` using an id from `struo query targets`, \
+             or `struo {verb} --all` to include every {verb}-capable target in the graph",
         ),
         candidates => anyhow::bail!(
-            "multiple workspace-owned {capability} candidates were discovered; \
-             pass `struo {capability} <target>` using one of: {list}, \
-             or `struo {capability} --all` to build every {capability}-capable target in the graph",
+            "multiple workspace-owned {verb} candidates were discovered; \
+             pass `struo {verb} <target>` using one of: {list}, \
+             or `struo {verb} --all` to build every {verb}-capable target in the graph",
             list = candidates.join(", "),
         ),
     }
@@ -1735,13 +1732,10 @@ fn resolve_capability_targets(
 /// Targetless selection leaves out targets this host cannot load while other
 /// targets remain to build, so name each one it skipped. When nothing else
 /// remains, selection keeps them so the build reports why they cannot load.
-fn warn_unavailable_on_host(graph: &[struo_frontend::GraphTarget], capability: &str) {
+fn warn_unavailable_on_host(graph: &[struo_frontend::GraphTarget], verb: &str) {
     for target in graph.iter().filter(|target| {
         commands::query::unavailable_on_host(target)
-            && target
-                .capabilities
-                .iter()
-                .any(|declared| declared.name == capability)
+            && target.verbs.iter().any(|declared| declared.name == verb)
     }) {
         eprintln!(
             "struo: warning: skipping `{}`, which cannot load on this host: {}; run `struo query validate-workspace` for details",
@@ -1751,18 +1745,18 @@ fn warn_unavailable_on_host(graph: &[struo_frontend::GraphTarget], capability: &
     }
 }
 
-/// Selection produced for a capability's targetless fan-out.
+/// Selection produced for a verb's targetless fan-out.
 struct WorkspaceOwnedSelection {
     /// Targets to fan out over. Empty when the heuristic anchored nothing.
     targets: Vec<String>,
-    /// Resolver-kind targets that expose the capability at the kind level.
+    /// Resolver-kind targets that expose the verb at the kind level.
     /// The caller uses this to build an actionable error when `targets` is
     /// empty and more than one candidate exists (single-candidate graphs are
     /// promoted into `targets` here).
     resolver_candidates: Vec<String>,
 }
 
-/// Targets that count as workspace-owned for the given capability, plus any
+/// Targets that count as workspace-owned for the given verb, plus any
 /// resolver-kind candidates the caller can surface in an error.
 ///
 /// Standalone seeds admitted by native discovery are workspace-owned directly.
@@ -1771,7 +1765,7 @@ struct WorkspaceOwnedSelection {
 /// points are the direct dependencies of every
 /// resolver-kind root plus the entries the resolver lists under its
 /// `_default_test_roots` attribute (filtered to ones that actually expose the
-/// `test` capability, to reduce the risk of a vendored id sneaking through
+/// `test` verb, to reduce the risk of a vendored id sneaking through
 /// the seed). Vendored packages typically do not depend on the workspace that
 /// consumes them, so the walk terminates without a hit and they stay out. The
 /// heuristic still leaks when an anchor id itself points at vendored code;
@@ -1780,13 +1774,13 @@ struct WorkspaceOwnedSelection {
 /// The single-resolver fallback kicks in when primary selection finds nothing,
 /// or when the resolver itself refuses to load: if exactly one
 /// manifest-declared target is of a resolver kind whose schema exposes the
-/// capability, that target is added to the selection. This preserves
+/// verb, that target is added to the selection. This preserves
 /// the bare-native-project shape where the resolver itself is the buildable
 /// thing. Multi-candidate graphs are returned via `resolver_candidates` for
 /// the caller to render as an actionable error.
 fn select_workspace_owned(
     workspace: &Path,
-    capability: &str,
+    verb: &str,
     resolved: &commands::graph::ResolvedConfiguration,
 ) -> Result<WorkspaceOwnedSelection> {
     let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)?;
@@ -1798,26 +1792,19 @@ fn select_workspace_owned(
     let capable_resolver_kinds = schemas
         .iter()
         .filter(|schema| {
-            schema.expands_graph()
-                && schema
-                    .capabilities
-                    .iter()
-                    .any(|declared| declared.name == capability)
+            schema.expands_graph() && schema.verbs.iter().any(|declared| declared.name == verb)
         })
         .map(|schema| schema.kind.clone())
         .collect::<std::collections::BTreeSet<_>>();
     let eligible = |target: &struo_frontend::GraphTarget| {
-        capability != "build"
+        verb != "build"
             || target.attrs.get("_default_build") != Some(&struo_frontend::AttrValue::Bool(false))
     };
     let graph_result = resolved.load_graph_with_native_seeds(workspace);
     if let Ok((graph, native_seeds)) = graph_result.as_ref() {
         let mut selected = std::collections::BTreeSet::new();
-        let has_capability = |target: &struo_frontend::GraphTarget| {
-            target
-                .capabilities
-                .iter()
-                .any(|declared| declared.name == capability)
+        let has_verb = |target: &struo_frontend::GraphTarget| {
+            target.verbs.iter().any(|declared| declared.name == verb)
         };
         let by_id = graph
             .iter()
@@ -1830,9 +1817,7 @@ fn select_workspace_owned(
             .collect::<std::collections::BTreeSet<_>>();
         enrich_seed_with_declared_roots(graph, &resolver_kinds, &by_id, &mut root_seed);
         for target in graph.iter().filter(|target| {
-            has_capability(target)
-                && eligible(target)
-                && !commands::query::unavailable_on_host(target)
+            has_verb(target) && eligible(target) && !commands::query::unavailable_on_host(target)
         }) {
             let id = &target.label.id;
             if reaches_any_root(target, &by_id, &root_seed)
@@ -1842,7 +1827,7 @@ fn select_workspace_owned(
             }
         }
         if !selected.is_empty() {
-            warn_unavailable_on_host(graph, capability);
+            warn_unavailable_on_host(graph, verb);
             return Ok(WorkspaceOwnedSelection {
                 targets: commands::query::without_incompatible(
                     graph,
@@ -1897,7 +1882,7 @@ fn enrich_seed_with_declared_roots<'graph>(
         .iter()
         .filter(|target| resolver_kinds.contains(&target.kind))
     {
-        for (attribute, capability) in [
+        for (attribute, verb) in [
             ("_default_test_roots", "test"),
             ("_workspace_owned_roots", "build"),
         ] {
@@ -1916,11 +1901,7 @@ fn enrich_seed_with_declared_roots<'graph>(
                 let Some(target) = by_id.get(qualified.as_str()) else {
                     continue;
                 };
-                if target
-                    .capabilities
-                    .iter()
-                    .any(|declared| declared.name == capability)
-                {
+                if target.verbs.iter().any(|declared| declared.name == verb) {
                     root_seed.insert(target.label.id.as_str());
                 }
             }
@@ -1958,17 +1939,14 @@ fn reaches_any_root(
     false
 }
 
-fn all_targets_with_capability(
+fn all_targets_with_verb(
     workspace: &Path,
-    capability: &str,
+    verb: &str,
     resolved: &commands::graph::ResolvedConfiguration,
 ) -> Result<Vec<String>> {
     let graph = resolved.load_graph(workspace).context("loading graph")?;
     let capable = |target: &&struo_frontend::GraphTarget| {
-        target
-            .capabilities
-            .iter()
-            .any(|declared| declared.name == capability)
+        target.verbs.iter().any(|declared| declared.name == verb)
     };
     let mut selected = graph
         .iter()
@@ -1983,7 +1961,7 @@ fn all_targets_with_capability(
             .map(|target| target.label.id.clone())
             .collect();
     } else {
-        warn_unavailable_on_host(&graph, capability);
+        warn_unavailable_on_host(&graph, verb);
     }
     selected.sort();
     selected.dedup();

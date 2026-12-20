@@ -60,7 +60,7 @@ shell.
 | `srcs` | `files` | Targets named in `srcs` whose files the command reads |
 | `tools` | any target | Targets named in `tools`, built for the host before the command runs |
 
-## Providers and capabilities
+## Providers and verbs
 
 The target emits `files`, the paths of its `outs` in order, and exposes
 `build` with the `default` output group. With `executable = True`, it also

@@ -1,15 +1,14 @@
-//! Graph capability commands for build, lint, run, and test.
+//! Graph verb commands for build, lint, run, and test.
 //!
 //! This module owns command orchestration: resolving a target from the
-//! workspace graph, checking the requested capability, executing actions
+//! workspace graph, checking the requested verb, executing actions
 //! declared by target kinds or generic fallback actions, and rendering the result. The legacy
-//! capability fallback lives in [`action`].
+//! verb fallback lives in [`action`].
 
 mod action;
 mod analysis;
 pub(crate) mod artifacts;
 mod build_receipt;
-mod capability;
 mod configuration;
 mod contract;
 mod definitions;
@@ -17,6 +16,7 @@ mod discovery;
 mod lint;
 mod roots;
 mod trigger;
+mod verb;
 mod verification;
 
 pub(crate) use analysis::prepare_graph_tools;
@@ -37,13 +37,13 @@ use struo_core::{EvidenceCacheState, LintSeverity, ResourceLimits, RunEventBus, 
 use struo_frontend::analysis::AnalysisOptions;
 use struo_frontend::GraphTarget;
 
-pub use self::capability::load_graph_for_capability_with_configuration;
-use self::capability::{
-    build_target, build_target_deferring, ensure_capability, record_capability_run,
-    run_target_capability, write_record, CapabilityRunRecord,
-};
 use self::lint::{
     lint_provider_output_path, persist_lint_results, validate_lint_provider, write_lint_results,
+};
+pub use self::verb::load_graph_for_verb_with_configuration;
+use self::verb::{
+    build_target, build_target_deferring, ensure_verb, record_verb_run, run_target_verb,
+    write_record, VerbRunRecord,
 };
 use crate::bus_events::{self, BusOutputObserver};
 use crate::cli::{ColorChoice, Format, Output};
@@ -185,7 +185,7 @@ pub(super) async fn build_script_tools(
         .collect::<Result<Vec<_>>>()?;
     for package in &packages {
         artifacts::ensure_artifact_root(package)?;
-        ensure_capability(package, "build")?;
+        ensure_verb(package, "build")?;
     }
     let outcomes = session.build_bare_roots(&targets[0], &targets).await?;
     let requested = targets
@@ -326,11 +326,11 @@ pub(crate) async fn build_bare(
     let result = async {
         let outcomes = session.build_bare_roots(run_id, roots).await?;
         for (target, outcome) in outcomes {
-            let capability = ensure_capability(&target, "build")?;
+            let verb = ensure_verb(&target, "build")?;
             let mut record = if let Some(outcome) = outcome {
-                capability::build_outcome_record(&target, capability, outcome).0
+                verb::build_outcome_record(&target, verb, outcome).0
             } else {
-                run_target_capability(workspace, cache, &target, "build", sandbox, &session).await?
+                run_target_verb(workspace, cache, &target, "build", sandbox, &session).await?
             };
             session.report_dependencies(&mut record).await;
             if let Some(projection) = projection {
@@ -341,7 +341,7 @@ pub(crate) async fn build_bare(
             } else {
                 write_record(output, &record).await?;
             }
-            record_capability_run(workspace, &record).await;
+            record_verb_run(workspace, &record).await;
         }
         Ok::<_, anyhow::Error>(true)
     }
@@ -520,7 +520,7 @@ pub async fn build(
     } else {
         None
     };
-    record_capability_run(workspace, &record).await;
+    record_verb_run(workspace, &record).await;
     // Dependencies can perform mandatory uncached work even when the root's
     // own actions are cache hits. A receipt must never skip that work.
     if record.cache_state == EvidenceCacheState::Bypass || session.performed_uncached_work() {
@@ -629,7 +629,7 @@ pub async fn build(
     };
     if written.is_ok() {
         bus_events::run_completed(&bus, record.result.exit_code);
-        emit_capability_completion_sounds(&record);
+        emit_verb_completion_sounds(&record);
     } else {
         bus_events::run_completed(&bus, 1);
     }
@@ -656,7 +656,7 @@ async fn finish_live_reporter(reporter: crate::live_run_reporter::LiveRunReporte
     reporter.finish().await;
 }
 
-fn emit_capability_completion_sounds(record: &CapabilityRunRecord) {
+fn emit_verb_completion_sounds(record: &VerbRunRecord) {
     let action_event = if record.result.exit_code != 0 {
         crate::sound::Event::ActionFailed
     } else if record.cache_state == EvidenceCacheState::Hit {
@@ -705,24 +705,24 @@ pub async fn lint_returning_fails(
     .with_resource_limits(resource_limits);
     let target = session.select_compatible_target(target_id).await?;
     let target = target.as_ref();
-    let capability = ensure_capability(target, "lint")?;
+    let verb = ensure_verb(target, "lint")?;
     let outcome = session
         .run_with_analysis_and_provider_validation(target, "lint", validate_lint_provider)
         .await?
-        .ok_or_else(|| anyhow!("{} does not implement its lint capability", target.label.id))?;
+        .ok_or_else(|| anyhow!("{} does not implement its lint verb", target.label.id))?;
     let report_path = lint_provider_output_path(target, &outcome.provider, "sarif")?;
     let results_path = lint_provider_output_path(target, &outcome.provider, "results")?;
     let results = struo_core::read_sarif_results(target.label.id.as_str(), report_path, workspace)?;
     persist_lint_results(workspace, results_path, &results).await?;
-    let record = CapabilityRunRecord {
+    let record = VerbRunRecord {
         target: target.label.id.clone(),
         kind: target.kind.clone(),
-        capability: capability.name.clone(),
+        verb: verb.name.clone(),
         status: "completed".to_string(),
         action_digest: outcome.action_digest.to_string(),
         cache: outcome.cache_tag.to_string(),
-        output_groups: capability.output_groups.clone(),
-        required_outputs: capability.requires_outputs.clone(),
+        output_groups: verb.output_groups.clone(),
+        required_outputs: verb.requires_outputs.clone(),
         outputs: outcome.outputs,
         test_results: None,
         dependency_inventory: None,
@@ -731,7 +731,7 @@ pub async fn lint_returning_fails(
         cache_state: outcome.cache_state,
         result: outcome.result,
     };
-    record_capability_run(workspace, &record).await;
+    record_verb_run(workspace, &record).await;
     write_lint_results(output, &results).await?;
     let fails = results.fails_at(fail_on);
     let action_event = if fails {
@@ -896,11 +896,7 @@ pub async fn test_with_filters(
         bus_events::targets_planned(&bus, 1);
         let target = session.select_compatible_target(target_id).await?;
         let target = target.as_ref();
-        if !target
-            .capabilities
-            .iter()
-            .any(|capability| capability.name == "test")
-        {
+        if !target.verbs.iter().any(|verb| verb.name == "test") {
             let schemas = struo_frontend::target_kind_schemas_for_workspace(workspace)?;
             let graph = session.graph_target_list();
             let forwarded = struo_frontend::forwarded_in_graph(
@@ -912,15 +908,12 @@ pub async fn test_with_filters(
                 return Err(ForwardsTo(forwarded).into());
             }
         }
-        let test_capability = ensure_capability(target, "test")?;
-        if !test_capability.requires_outputs.is_empty()
-            && target
-                .capabilities
-                .iter()
-                .any(|capability| capability.name == "build")
+        let test_verb = ensure_verb(target, "test")?;
+        if !test_verb.requires_outputs.is_empty()
+            && target.verbs.iter().any(|verb| verb.name == "build")
         {
             let build_record = build_target(workspace, cache, target, &session, sandbox).await?;
-            record_capability_run(workspace, &build_record).await;
+            record_verb_run(workspace, &build_record).await;
         }
         let mut record = if let Some(outcome) = session.run_with_analysis(target, "test").await? {
             let analysis::BuildOutcome {
@@ -938,15 +931,15 @@ pub async fn test_with_filters(
                 .pointer("/test_info/outputs/results")
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_string);
-            CapabilityRunRecord {
+            VerbRunRecord {
                 target: target.label.id.clone(),
                 kind: target.kind.clone(),
-                capability: test_capability.name.clone(),
+                verb: test_verb.name.clone(),
                 status: "completed".to_string(),
                 action_digest: action_digest.to_string(),
                 cache: cache_tag.to_string(),
-                output_groups: test_capability.output_groups.clone(),
-                required_outputs: test_capability.requires_outputs.clone(),
+                output_groups: test_verb.output_groups.clone(),
+                required_outputs: test_verb.requires_outputs.clone(),
                 outputs,
                 test_results,
                 dependency_inventory: None,
@@ -956,7 +949,7 @@ pub async fn test_with_filters(
                 result,
             }
         } else {
-            run_target_capability(workspace, cache, target, "test", sandbox, &session).await?
+            run_target_verb(workspace, cache, target, "test", sandbox, &session).await?
         };
         session.report_dependencies(&mut record).await;
         tracing::trace!(
@@ -988,7 +981,7 @@ pub async fn test_with_filters(
         if record.result.exit_code != 0 {
             record.status = "failed".to_string();
         }
-        record_capability_run(workspace, &record).await;
+        record_verb_run(workspace, &record).await;
         // Fan the normalized test-results blob out as
         // `TestSuiteStarted` / `TestCaseCompleted` / `TestSuiteCompleted`
         // events on the bus so the server projector can persist per-case
@@ -1023,7 +1016,7 @@ pub async fn test_with_filters(
             record.result.exit_code,
         );
         write_record(output, &record).await?;
-        emit_capability_completion_sounds(&record);
+        emit_verb_completion_sounds(&record);
         Ok(if record.result.exit_code == 0 {
             ExitCode::SUCCESS
         } else {
@@ -1216,15 +1209,11 @@ pub async fn run(
     .with_resource_limits(resource_limits);
     let target = session.select_compatible_target(target_id).await?;
     let target = target.as_ref();
-    let run_capability = ensure_capability(target, "run")?;
-    if !run_capability.requires_outputs.is_empty()
-        && target
-            .capabilities
-            .iter()
-            .any(|capability| capability.name == "build")
+    let run_verb = ensure_verb(target, "run")?;
+    if !run_verb.requires_outputs.is_empty() && target.verbs.iter().any(|verb| verb.name == "build")
     {
         let build_record = build_target(workspace, cache, target, &session, sandbox).await?;
-        record_capability_run(workspace, &build_record).await;
+        record_verb_run(workspace, &build_record).await;
     }
     let record = if let Some(outcome) = session.run_with_analysis(target, "run").await? {
         let analysis::BuildOutcome {
@@ -1237,15 +1226,15 @@ pub async fn run(
             result,
             ..
         } = outcome;
-        CapabilityRunRecord {
+        VerbRunRecord {
             target: target.label.id.clone(),
             kind: target.kind.clone(),
-            capability: run_capability.name.clone(),
+            verb: run_verb.name.clone(),
             status: "completed".to_string(),
             action_digest: action_digest.to_string(),
             cache: cache_tag.to_string(),
-            output_groups: run_capability.output_groups.clone(),
-            required_outputs: run_capability.requires_outputs.clone(),
+            output_groups: run_verb.output_groups.clone(),
+            required_outputs: run_verb.requires_outputs.clone(),
             outputs,
             test_results: None,
             dependency_inventory: None,
@@ -1255,11 +1244,11 @@ pub async fn run(
             result,
         }
     } else {
-        run_target_capability(workspace, cache, target, "run", sandbox, &session).await?
+        run_target_verb(workspace, cache, target, "run", sandbox, &session).await?
     };
-    record_capability_run(workspace, &record).await;
+    record_verb_run(workspace, &record).await;
     write_record(output, &record).await?;
-    emit_capability_completion_sounds(&record);
+    emit_verb_completion_sounds(&record);
     Ok(ExitCode::SUCCESS)
 }
 
@@ -1267,10 +1256,10 @@ pub async fn run(
 mod tests {
     use std::collections::BTreeMap;
 
-    use super::capability::{graph_supports, render_human};
+    use super::verb::{graph_supports, render_human};
     use super::*;
     use struo_cas::ActionResult;
-    use struo_frontend::{Capability, TargetLabel};
+    use struo_frontend::{TargetLabel, Verb};
 
     #[tokio::test]
     async fn summary_only_results_publish_counts_without_case_events() {
@@ -1418,7 +1407,7 @@ mod tests {
         }
     }
 
-    fn graph_target(kind: &str, capabilities: &[&str]) -> GraphTarget {
+    fn graph_target(kind: &str, verbs: &[&str]) -> GraphTarget {
         GraphTarget {
             deferred: None,
             definition_deps: std::sync::Arc::default(),
@@ -1435,9 +1424,9 @@ mod tests {
             visibility: Vec::new(),
             unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
-            capabilities: capabilities
+            verbs: verbs
                 .iter()
-                .map(|name| Capability {
+                .map(|name| Verb {
                     name: (*name).to_string(),
                     output_groups: Vec::new(),
                     requires_outputs: Vec::new(),
@@ -1475,14 +1464,14 @@ mod tests {
     }
 
     #[test]
-    fn ensure_capability_returns_matching_capability() {
+    fn ensure_verb_returns_matching_verb() {
         let target = graph_target("custom_application", &["build", "run"]);
-        let capability = ensure_capability(&target, "run").unwrap();
-        assert_eq!(capability.name, "run");
+        let verb = ensure_verb(&target, "run").unwrap();
+        assert_eq!(verb.name, "run");
     }
 
     #[test]
-    fn graph_supports_finds_a_capability_in_a_preloaded_graph() {
+    fn graph_supports_finds_a_verb_in_a_preloaded_graph() {
         let graph = vec![graph_target("custom_application", &["build", "run"])];
 
         assert!(graph_supports(&graph, "apps/ios/App", "run"));
@@ -1491,26 +1480,26 @@ mod tests {
     }
 
     #[test]
-    fn unsupported_capability_lists_available_capabilities() {
+    fn unsupported_verb_lists_available_verbs() {
         let target = graph_target("custom_application", &["build", "run"]);
-        let err = ensure_capability(&target, "test").unwrap_err().to_string();
+        let err = ensure_verb(&target, "test").unwrap_err().to_string();
         assert!(err.contains("does not expose `test`"));
-        assert!(err.contains("Available capabilities: build, run"));
+        assert!(err.contains("Available verbs: build, run"));
     }
 
     #[test]
-    fn unsupported_capability_reports_when_none_declared() {
+    fn unsupported_verb_reports_when_none_declared() {
         let target = graph_target("mystery", &[]);
-        let err = ensure_capability(&target, "build").unwrap_err().to_string();
-        assert!(err.contains("does not expose any capabilities"));
+        let err = ensure_verb(&target, "build").unwrap_err().to_string();
+        assert!(err.contains("does not expose any verbs"));
     }
 
     #[test]
     fn render_human_includes_requires_and_paths() {
-        let record = CapabilityRunRecord {
+        let record = VerbRunRecord {
             target: "apps/ios/App".to_string(),
             kind: "custom_application".to_string(),
-            capability: "run".to_string(),
+            verb: "run".to_string(),
             status: "completed".to_string(),
             action_digest: "deadbeef".to_string(),
             cache: "miss".to_string(),
@@ -1537,10 +1526,10 @@ mod tests {
 
     #[test]
     fn render_human_reports_no_output_groups() {
-        let record = CapabilityRunRecord {
+        let record = VerbRunRecord {
             target: "apps/ios/App".to_string(),
             kind: "custom_application".to_string(),
-            capability: "build".to_string(),
+            verb: "build".to_string(),
             status: "completed".to_string(),
             action_digest: "deadbeef".to_string(),
             cache: "hit".to_string(),

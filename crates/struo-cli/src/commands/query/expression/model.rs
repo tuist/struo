@@ -1,5 +1,5 @@
 //! In-memory graph built from the resolved targets, plus evaluation of a
-//! [`ParsedQuery`] against it. Targets, their capabilities, and their
+//! [`ParsedQuery`] against it. Targets, their verbs, and their
 //! providers become labelled nodes; dependencies and ownership become
 //! typed edges that the relationship patterns traverse.
 
@@ -64,23 +64,20 @@ impl GraphModel {
                     });
                 }
             }
-            for capability in &target.capabilities {
-                let capability_index = nodes.len();
+            for verb in &target.verbs {
+                let verb_index = nodes.len();
                 nodes.push(Node {
-                    label: "Capability".to_string(),
+                    label: "Verb".to_string(),
                     properties: BTreeMap::from([
-                        ("name".to_string(), json!(capability.name)),
+                        ("name".to_string(), json!(verb.name)),
                         ("target".to_string(), json!(target.label.id)),
-                        ("output_groups".to_string(), json!(capability.output_groups)),
-                        (
-                            "requires_outputs".to_string(),
-                            json!(capability.requires_outputs),
-                        ),
+                        ("output_groups".to_string(), json!(verb.output_groups)),
+                        ("requires_outputs".to_string(), json!(verb.requires_outputs)),
                     ]),
                 });
                 edges.push(Edge {
                     from: target_index,
-                    to: capability_index,
+                    to: verb_index,
                     ty: "EXPOSES".to_string(),
                 });
             }
@@ -278,11 +275,11 @@ fn target_properties(target: &GraphTarget) -> BTreeMap<String, Value> {
         ("attrs".to_string(), json!(target.attrs)),
         ("providers".to_string(), json!(target.providers)),
         (
-            "capabilities".to_string(),
+            "verbs".to_string(),
             json!(target
-                .capabilities
+                .verbs
                 .iter()
-                .map(|capability| capability.name.as_str())
+                .map(|verb| verb.name.as_str())
                 .collect::<Vec<_>>()),
         ),
     ])

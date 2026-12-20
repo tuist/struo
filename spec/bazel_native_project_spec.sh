@@ -164,7 +164,7 @@ RC
 
     When call default_test_rejection
     The status should be success
-    The stdout should equal 'bazel_graph_capability_pending'
+    The stdout should equal 'bazel_graph_verb_pending'
     The stderr should be blank
     The path "$WORKSPACE/struo.toml" should not be exist
   End
@@ -244,7 +244,7 @@ BZL
 
     When call struo_bazel --format json test bz_support_test
     The status should equal 2
-    The stderr should include '"code":"bazel_graph_capability_pending"'
+    The stderr should include '"code":"bazel_graph_verb_pending"'
     The stderr should not include 'LEGACY_BAZEL_MUST_NOT_RUN'
   End
 
@@ -268,7 +268,7 @@ BZL
 
     When call struo_bazel --format json run bz_app
     The status should equal 2
-    The stderr should include '"code":"bazel_graph_capability_pending"'
+    The stderr should include '"code":"bazel_graph_verb_pending"'
     The stdout should not include 'NATIVE_BINARY_MUST_NOT_RUN'
   End
 

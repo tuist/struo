@@ -1317,7 +1317,7 @@ fn javascript_test_actions_exclude_installer_state_but_keep_package_code() {
         .find(|target| target.label.id == "test")
         .unwrap();
     let result = engine
-        .analyze_target_capability(target, workspace.path(), &[], "test")
+        .analyze_target_verb(target, workspace.path(), &[], "test")
         .unwrap();
     let action = result
         .actions
@@ -1363,7 +1363,7 @@ fn analyze_pnpm_policy_layout(
     )?;
     let engine = struo_frontend::analysis::AnalysisEngine::for_workspace(root)?;
     let graph = engine.load_graph_workspace_from_targets(root, targets)?;
-    engine.analyze_target_capability(&graph[0], root, &[], "build")
+    engine.analyze_target_verb(&graph[0], root, &[], "build")
 }
 
 #[test]

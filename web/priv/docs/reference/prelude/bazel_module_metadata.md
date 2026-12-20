@@ -33,7 +33,7 @@ See [`bazel_workspace`](/reference/prelude/bazel_workspace) for the workspace en
 | --- | --- | --- |
 | `deps` | `artifact` |  |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `artifact`, `bazel_module_metadata`.
 

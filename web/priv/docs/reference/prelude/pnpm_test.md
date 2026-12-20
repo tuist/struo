@@ -6,5 +6,5 @@ the unit of execution: individual test cases cannot be listed or filtered.
 
 Tests do not implicitly run builds. Set `test_builds` on the parent
 [`pnpm_workspace`](/docs/reference/prelude/pnpm_workspace) when a test needs a
-generated product. The `test` capability exposes the `default`, `test_results`,
+generated product. The `test` verb exposes the `default`, `test_results`,
 and `logs` output groups.

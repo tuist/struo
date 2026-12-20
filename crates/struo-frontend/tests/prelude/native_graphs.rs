@@ -46,7 +46,7 @@ def imports_ready(ctx):
     let engine = AnalysisEngine::for_workspace(workspace.path()).unwrap();
     let mut owner: GraphTarget = serde_json::from_value(serde_json::json!({
         "label": {"id": "owner", "package": "", "name": "owner"},
-        "kind": "custom", "capabilities": [],
+        "kind": "custom", "verbs": [],
     }))
     .unwrap();
     owner.deferred = Some(Arc::new(DeferredExpansion {
@@ -580,18 +580,18 @@ result = _json_encode(bazel_workspace["resolver"]({{"label": {{"id": "app/native
 }
 
 #[test]
-fn bazel_graph_coverage_cannot_bypass_graph_capability_rejection() {
+fn bazel_graph_coverage_cannot_bypass_graph_verb_rejection() {
     let source = format!(
         r#"{}
 def host_which_optional(name):
     fail("NATIVE_COVERAGE_SELECTION_MUST_NOT_RUN")
-ctx = {{"label": {{"id": "app/bz_tests", "name": "bz_tests", "package": "app"}}, "capability": "test", "attr": {{"_bazel_resolved": True, "_graph_actions": '{{"actions": []}}', "_graph_outputs": [], "coverage_per_test": True, "bazel_label": "//:tests", "bazel_rule_kind": "custom_test"}}}}
+ctx = {{"label": {{"id": "app/bz_tests", "name": "bz_tests", "package": "app"}}, "verb": "test", "attr": {{"_bazel_resolved": True, "_graph_actions": '{{"actions": []}}', "_graph_outputs": [], "coverage_per_test": True, "bazel_label": "//:tests", "bazel_rule_kind": "custom_test"}}}}
 result = repr(bazel_test["impl"](ctx))
 "#,
         all_prelude_source(),
     );
     let error = eval_prelude_source_to_repr(source).unwrap_err();
-    assert!(error.contains("bazel_graph_capability_pending"), "{error}");
+    assert!(error.contains("bazel_graph_verb_pending"), "{error}");
     assert!(
         !error.contains("NATIVE_COVERAGE_SELECTION_MUST_NOT_RUN"),
         "{error}"
@@ -723,7 +723,7 @@ def host_command(argv, cwd = None, env = None, max_output_bytes = None):
 ctx = {{
     "label": {{"id": "library", "name": "library", "package": ""}},
     "attr": {{"_bazel_resolved": True, "bazel_label": "//:library", "bazel_rule_kind": "cc_library", "env": {{"SDK_ROOT": "", "CUSTOM": "declared"}}}},
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(bazel_target["impl"](ctx))
 "#,
@@ -894,7 +894,7 @@ def host_command(argv, cwd = None, env = None, max_output_bytes = None):
 ctx = {{
     "label": {{"id": "app", "name": "app", "package": ""}},
     "attr": {{"_bazel_resolved": True, "bazel_label": "//:app", "bazel_rule_kind": "genrule"}},
-    "capability": "build",
+    "verb": "build",
 }}
 mode = bazel_target["impl"](ctx)["execution_mode"]
 result = repr([mode, len([argv for argv in calls if "--include_param_files" in argv])])
@@ -3186,11 +3186,11 @@ selected = {{spec["name"]: [spec["attrs"].get("modulemap"), spec["attrs"].get("m
 selected["consumer_deps"] = [spec["deps"] for spec in specs if spec["name"] == "Mid"][0]
 low = [spec for spec in specs if spec["name"] == "third-party-Low"][0]
 low["attrs"]["xcode_developer_dir"] = "/opt/Xcode/Developer"
-provider = _apple_library_impl({{"label": {{"package": "app", "name": low["name"], "id": "app/" + low["name"]}}, "attr": low["attrs"], "srcs": low["srcs"], "deps": [], "build_dir": ".struo/out/app", "capability": "build"}})
+provider = _apple_library_impl({{"label": {{"package": "app", "name": low["name"], "id": "app/" + low["name"]}}, "attr": low["attrs"], "srcs": low["srcs"], "deps": [], "build_dir": ".struo/out/app", "verb": "build"}})
 selected["compiled_map"] = provider["modulemap"]
 mid = [spec for spec in specs if spec["name"] == "Mid"][0]
 mid["attrs"]["xcode_developer_dir"] = "/opt/Xcode/Developer"
-_apple_library_impl({{"label": {{"package": "app", "name": "Mid", "id": "app/Mid"}}, "attr": mid["attrs"], "srcs": mid["srcs"], "deps": [provider], "build_dir": ".struo/out/app/Mid", "capability": "build"}})
+_apple_library_impl({{"label": {{"package": "app", "name": "Mid", "id": "app/Mid"}}, "attr": mid["attrs"], "srcs": mid["srcs"], "deps": [provider], "build_dir": ".struo/out/app/Mid", "verb": "build"}})
 result = _json_encode(selected)
 "#,
             xcode_prelude_source(),
@@ -3364,7 +3364,7 @@ def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True
 def build(spec, deps):
     name = spec["name"]
     ctx = {{"label": {{"package": "", "id": name, "name": name}}, "attr": spec["attrs"],
-           "srcs": spec["srcs"], "deps": deps, "build_dir": ".struo/out/" + name, "capability": "build"}}
+           "srcs": spec["srcs"], "deps": deps, "build_dir": ".struo/out/" + name, "verb": "build"}}
     if name == "Framework":
         return _apple_framework_impl(ctx)
     return _apple_library_impl(ctx) if name == "Shared" else _apple_application_impl(ctx)
@@ -3692,7 +3692,7 @@ def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True
     fail("unexpected tool probe: " + str(argv))
 seed = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "Demo.xcodeproj"}}}}
 spec = _xcode_workspace_resolver(seed)["targets"][0]
-ctx = {{"label": {{"package": "", "id": spec["name"], "name": spec["name"]}}, "attr": spec["attrs"], "srcs": spec["srcs"], "deps": [], "build_dir": ".struo/out/Native", "capability": "build"}}
+ctx = {{"label": {{"package": "", "id": spec["name"], "name": spec["name"]}}, "attr": spec["attrs"], "srcs": spec["srcs"], "deps": [], "build_dir": ".struo/out/Native", "verb": "build"}}
 provider = _apple_executable_impl(ctx) if {product:?} == "tool" else _apple_application_impl(ctx)
 result = repr(provider["product_name"])
 "#,
@@ -3946,7 +3946,7 @@ def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True
 ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "Runpaths.xcodeproj"}}}}
 def build(name, attrs, srcs):
     attrs["xcode_developer_dir"] = "/opt/Xcode/Developer"
-    _apple_application_impl({{"label": {{"package": "", "name": name, "id": name}}, "attr": attrs, "srcs": srcs, "deps": [], "build_dir": ".struo/out/" + name, "capability": "build"}})
+    _apple_application_impl({{"label": {{"package": "", "name": name, "id": name}}, "attr": attrs, "srcs": srcs, "deps": [], "build_dir": ".struo/out/" + name, "verb": "build"}})
 def build_products():
     spec = _xcode_workspace_resolver(ctx)["targets"][0]
     build("Widget", spec["attrs"], spec["srcs"])
@@ -7074,7 +7074,7 @@ def framework(name):
     return {{"label_id": name, "transitive_link_framework_bundles": [bundle], "transitive_framework_bundles": [bundle]}}
 app = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "App"][0]
 app["attrs"]["xcode_developer_dir"] = "/opt/Xcode/Developer"
-_apple_application_impl({{"label": {{"package": "", "name": "App", "id": "App"}}, "attr": app["attrs"], "srcs": app["srcs"], "deps": [framework("BridgeKit"), framework("LeafKit")], "build_dir": ".struo/out/App", "capability": "build"}})
+_apple_application_impl({{"label": {{"package": "", "name": "App", "id": "App"}}, "attr": app["attrs"], "srcs": app["srcs"], "deps": [framework("BridgeKit"), framework("LeafKit")], "build_dir": ".struo/out/App", "verb": "build"}})
 result = _json_encode([app["deps"], app["attrs"].get("_xcode_unlinked_frameworks")])
 "#,
         xcode_prelude_source(),
@@ -7167,7 +7167,7 @@ def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True
 ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "App.xcodeproj"}}}}
 app = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "App"][0]
 app["attrs"]["xcode_developer_dir"] = "/opt/Xcode/Developer"
-_apple_application_impl({{"label": {{"package": "", "name": "App", "id": "App"}}, "attr": app["attrs"], "srcs": app["srcs"], "deps": [], "build_dir": ".struo/out/App", "capability": "build"}})
+_apple_application_impl({{"label": {{"package": "", "name": "App", "id": "App"}}, "attr": app["attrs"], "srcs": app["srcs"], "deps": [], "build_dir": ".struo/out/App", "verb": "build"}})
 result = repr(True)
 "#,
             xcode_prelude_source(),
@@ -7315,7 +7315,7 @@ def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True
 ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "App.xcodeproj"}}}}
 app = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "App"][0]
 attrs = dict(app["attrs"], xcode_developer_dir = "/opt/Xcode/Developer")
-_apple_application_impl({{"label": {{"package": "", "name": "App", "id": "App"}}, "attr": attrs, "srcs": app["srcs"], "deps": [], "build_dir": ".struo/out/App", "capability": "build"}})
+_apple_application_impl({{"label": {{"package": "", "name": "App", "id": "App"}}, "attr": attrs, "srcs": app["srcs"], "deps": [], "build_dir": ".struo/out/App", "verb": "build"}})
 _apple_compile_metal_library({{"label": {{"package": "", "name": "Lib", "id": "Lib"}}}}, attrs, ["Shaders/Shaders.metal"], "ios", "simulator", "17.0", "/opt/Xcode/Developer", "Lib.framework", [], "lib_metal")
 result = _json_encode([app["srcs"], app["attrs"].get("metal_flags"), app["attrs"].get("metal_library_name"), app["attrs"].get("metal_header_dirs")])
 "#,

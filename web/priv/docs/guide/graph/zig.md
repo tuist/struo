@@ -74,13 +74,13 @@ The binary and test import the module with `@import("math")`. The
 
 ### Query before building
 
-Inspect the targets and their capabilities:
+Inspect the targets and their verbs:
 
 ```sh
 struo query targets --kind zig_library
-struo query capabilities tools/hello/math
-struo query capabilities tools/hello/hello
-struo query capabilities tools/hello/math_tests
+struo query verbs tools/hello/math
+struo query verbs tools/hello/hello
+struo query verbs tools/hello/math_tests
 struo query schema zig_binary
 struo query schema zig_test
 ```

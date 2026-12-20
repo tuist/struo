@@ -44,9 +44,9 @@ compile and must match the consuming target's.
 
 The target emits `rust_build_script`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `build_script` |
 

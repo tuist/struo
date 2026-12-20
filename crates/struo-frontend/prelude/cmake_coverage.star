@@ -118,7 +118,7 @@ def _cmake_coverage_actions(ctx, provider, tools, ctest, env, inputs, build_root
     inputs = _unique(inputs + tools["sources"] + [build_root, adapter, config])
     base = [tools["python"], adapter, "--struo-config", config]
     run_action(argv = base + ["--struo-results",inventory,"--struo-native-results",directory + "/listing.json","--struo-inventory"], inputs = inputs, outputs = [inventory,directory + "/listing.json"], clean_paths = [inventory], create_dirs = [directory], env = env, cacheable = False, identifier = ctx["label"]["id"] + ":coverage-discovery")
-    if ctx["capability"] == "test-discovery":
+    if ctx["verb"] == "test-discovery":
         return
     expand_actions(implementation = "isolated_test_coverage_plan", inputs = [inventory], outputs = [directory + "/test_results.json"], args = {
         "target":ctx["label"]["id"],"inventory":inventory,"directory":directory,"argv":base,"inputs":inputs,"env":env,"runner_args":[],

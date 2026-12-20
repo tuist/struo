@@ -66,9 +66,9 @@ its primitive example. Richer application programming interfaces should use
 the official [SwiftJava generator](https://github.com/swiftlang/swift-java),
 whose Java Native Interface mode supports Android.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `native_library`, `swiftmodule` |
 

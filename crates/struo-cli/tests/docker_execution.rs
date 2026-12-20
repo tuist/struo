@@ -27,7 +27,7 @@ def _impl(ctx):
 
 distributed = target_kind(
     attrs = [attr("cacheable", "bool", default = "true")],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _impl,
 )
 "#;
@@ -149,7 +149,7 @@ def _impl(ctx):
         cacheable = ctx["attr"].get("cacheable", True),
     )
     return {}
-setup_probe = target_kind(attrs = [attr("cacheable", "bool", default = "true")], capabilities = [capability("build", ["default"])], impl = _impl)
+setup_probe = target_kind(attrs = [attr("cacheable", "bool", default = "true")], verbs = [verb("build", ["default"])], impl = _impl)
 "#;
 
 fn setup_fixture(root: &Path, infrastructure: &str) {
@@ -244,7 +244,7 @@ def _impl(ctx):
         cacheable = ctx["attr"].get("cacheable", True),
     )
     return {}
-implicit_probe = target_kind(attrs = [attr("explicit_only", "bool", default = "false"), attr("cacheable", "bool", default = "true")], capabilities = [capability("build", ["default"])], impl = _impl)
+implicit_probe = target_kind(attrs = [attr("explicit_only", "bool", default = "false"), attr("cacheable", "bool", default = "true")], verbs = [verb("build", ["default"])], impl = _impl)
 "#).unwrap();
     std::fs::write(
         root.path().join("struo.toml"),

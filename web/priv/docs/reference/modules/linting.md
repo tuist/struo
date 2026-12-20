@@ -80,7 +80,7 @@ def _scripted_lint_impl(ctx):
         success_codes.append(findings_exit_code)
     inputs = sources + config + data + [program]
 
-    if ctx["capability"] == "lint":
+    if ctx["verb"] == "lint":
         run_action(
             argv = argv,
             inputs = inputs,
@@ -132,7 +132,7 @@ scripted_lint = target_kind(
         attr("findings_exit_code", "int", default = "1", configurable = False),
     ],
     providers = ["struo_lint_info"],
-    capabilities = [capability("lint", ["default", "lint_results"])],
+    verbs = [verb("lint", ["default", "lint_results"])],
     tools = [tool("python", executables = ["python3", "python"])],
     impl = _scripted_lint_impl,
 )
@@ -261,7 +261,7 @@ struo query schema scripted_lint
 Probe its filesystem contract in a private validation sandbox:
 
 ```sh
-struo query validate-actions lint --capability lint
+struo query validate-actions lint --verb lint
 ```
 
 Run it twice and inspect the current normalized result and durable evidence:
@@ -288,6 +288,6 @@ Before publishing or sharing a lint target kind, confirm that:
 - the analyzer version and adapter behavior participate in action identity;
 - only documented finding codes appear in `success_exit_codes`;
 - invalid or missing reports fail instead of becoming empty successful runs;
-- the target emits `struo_lint_info` and the `lint` capability;
+- the target emits `struo_lint_info` and the `lint` verb;
 - a real starter can be materialized, validated, and executed;
 - repeated unchanged execution demonstrates cache reuse.

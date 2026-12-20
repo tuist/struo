@@ -198,7 +198,7 @@ fn zig_compiles_a_ready_package_while_its_selected_set_is_still_downloading() {
         std::fs::write(root.join("readiness.star"), r#"
 def _readiness_group(ctx):
     return {}
-readiness_group = target_kind(deps = [dep("deps", ["struo_test_info", "zig_dependency_set"])], capabilities = [capability("build", [])], impl = _readiness_group)
+readiness_group = target_kind(deps = [dep("deps", ["struo_test_info", "zig_dependency_set"])], verbs = [verb("build", [])], impl = _readiness_group)
 "#).unwrap();
         std::fs::write(root.join("test.zig"), "const std = @import(\"std\"); test \"ready\" { try std.testing.expectEqual(@as(u32, 8), @import(\"fast\").value); }\n").unwrap();
         let binary = root.join(".struo/out/tests/tests");

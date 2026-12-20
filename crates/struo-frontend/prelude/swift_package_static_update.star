@@ -69,7 +69,7 @@ swift_package_lock_update = target_kind(
         attr("dependency_cache_only", "bool", default = "false", configurable = False),
     ],
     deps = [dep("deps", ["swift_package_metadata"])],
-    providers = ["artifact"], capabilities = [capability("build", ["default"])],
+    providers = ["artifact"], verbs = [verb("build", ["default"])],
     examples = [example("swift-package-static-lock-update", name = "Static Swift native lock candidate", use_when = "Inspect a native lock candidate without executing declarations or authorizing publication.")],
     resolver = _swiftpm_static_update_resolver,
     impl = _swiftpm_static_update_impl,

@@ -1,7 +1,7 @@
-//! Turns a graph target and capability into a generic cacheable [`Action`].
+//! Turns a graph target and verb into a generic cacheable [`Action`].
 //!
 //! Target kinds with Starlark `impl` functions declare their own actions and
-//! outputs. This module only covers legacy capability-only target kinds by
+//! outputs. This module only covers legacy verb-only target kinds by
 //! producing a small generic marker directory through the same action-cache
 //! substrate.
 
@@ -14,31 +14,31 @@ use struo_core::{
 };
 use struo_frontend::GraphTarget;
 
-fn unsupported_capability(capability: &str) -> anyhow::Error {
-    anyhow::anyhow!("unsupported graph capability `{capability}`")
+fn unsupported_verb(verb: &str) -> anyhow::Error {
+    anyhow::anyhow!("unsupported graph verb `{verb}`")
 }
 
 #[derive(Debug, Serialize)]
 struct GraphActionManifest<'a> {
     target: &'a str,
     kind: &'a str,
-    capability: &'a str,
+    verb: &'a str,
     deps: &'a [String],
     srcs: &'a [String],
     outputs: Vec<&'a str>,
 }
 
-/// Build the cacheable action that produces a capability's outputs.
+/// Build the cacheable action that produces a verb's outputs.
 pub(super) fn action_for(
     target: &GraphTarget,
-    capability: &str,
+    verb: &str,
     outputs: &[WorkspacePath],
 ) -> Result<Action> {
     Ok(Action::RunCommand {
         argv: vec![
             "/bin/sh".to_string(),
             "-c".to_string(),
-            action_script(target, capability, outputs)?,
+            action_script(target, verb, outputs)?,
         ],
         env: BTreeMap::new(),
         cwd: None,
@@ -77,29 +77,25 @@ fn source_inputs(target: &GraphTarget) -> Result<Vec<WorkspacePath>> {
     Ok(inputs)
 }
 
-/// Workspace-relative marker directory for a generic capability fallback.
-pub(super) fn output_paths(target: &GraphTarget, capability: &str) -> Result<Vec<WorkspacePath>> {
-    let path = match capability {
+/// Workspace-relative marker directory for a generic verb fallback.
+pub(super) fn output_paths(target: &GraphTarget, verb: &str) -> Result<Vec<WorkspacePath>> {
+    let path = match verb {
         "build" => build_root(target),
         "run" => format!("{}/run", build_root(target)),
         "test" => format!("{}/test", build_root(target)),
-        other => return Err(unsupported_capability(other)),
+        other => return Err(unsupported_verb(other)),
     };
     Ok(vec![WorkspacePath::try_from(path.as_str()).with_context(
         || format!("invalid graph output path `{path}`"),
     )?])
 }
 
-fn action_script(
-    target: &GraphTarget,
-    capability: &str,
-    outputs: &[WorkspacePath],
-) -> Result<String> {
-    let root = output_root(target, capability)?;
+fn action_script(target: &GraphTarget, verb: &str, outputs: &[WorkspacePath]) -> Result<String> {
+    let root = output_root(target, verb)?;
     let manifest = GraphActionManifest {
         target: &target.label.id,
         kind: &target.kind,
-        capability,
+        verb,
         deps: &target.deps,
         srcs: &target.srcs,
         outputs: outputs.iter().map(WorkspacePath::as_str).collect(),
@@ -112,12 +108,12 @@ fn action_script(
         .join(" ");
     let manifest_path = shell_quote(&format!("{root}/manifest.json"));
     let write_manifest = write_manifest_cmd(&manifest_path, &manifest_json);
-    let record_path = shell_quote(&format!("{root}/{capability}.json"));
+    let record_path = shell_quote(&format!("{root}/{verb}.json"));
     let record_json = shell_quote(
         &serde_json::json!({
             "target": target.label.id,
             "kind": target.kind,
-            "capability": capability,
+            "verb": verb,
             "status": "completed",
         })
         .to_string(),
@@ -133,12 +129,12 @@ fn action_script(
     ))
 }
 
-fn output_root(target: &GraphTarget, capability: &str) -> Result<String> {
-    match capability {
+fn output_root(target: &GraphTarget, verb: &str) -> Result<String> {
+    match verb {
         "build" => Ok(build_root(target)),
         "run" => Ok(format!("{}/run", build_root(target))),
         "test" => Ok(format!("{}/test", build_root(target))),
-        other => Err(unsupported_capability(other)),
+        other => Err(unsupported_verb(other)),
     }
 }
 
@@ -181,7 +177,7 @@ fn shell_quote(value: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use struo_frontend::{Capability, TargetLabel};
+    use struo_frontend::{TargetLabel, Verb};
 
     fn graph_target(kind: &str, name: &str) -> GraphTarget {
         GraphTarget {
@@ -200,7 +196,7 @@ mod tests {
             visibility: Vec::new(),
             unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
-            capabilities: vec![Capability {
+            verbs: vec![Verb {
                 name: "build".to_string(),
                 output_groups: Vec::new(),
                 requires_outputs: Vec::new(),
@@ -241,8 +237,8 @@ mod tests {
         assert!(!script.contains("dirname"));
     }
 
-    fn output_strings(target: &GraphTarget, capability: &str) -> Vec<String> {
-        output_paths(target, capability)
+    fn output_strings(target: &GraphTarget, verb: &str) -> Vec<String> {
+        output_paths(target, verb)
             .unwrap()
             .into_iter()
             .map(|path| path.as_str().to_string())
@@ -250,7 +246,7 @@ mod tests {
     }
 
     #[test]
-    fn output_paths_are_generic_capability_marker_dirs() {
+    fn output_paths_are_generic_verb_marker_dirs() {
         let target = graph_target("custom_runner", "LaunchApp");
         assert_eq!(
             output_strings(&target, "build"),
@@ -267,11 +263,11 @@ mod tests {
     }
 
     #[test]
-    fn output_paths_reject_unknown_capability() {
+    fn output_paths_reject_unknown_verb() {
         let err = output_paths(&graph_target("custom_runner", "LaunchApp"), "lint")
             .unwrap_err()
             .to_string();
-        assert!(err.contains("unsupported graph capability `lint`"));
+        assert!(err.contains("unsupported graph verb `lint`"));
     }
 
     #[test]
@@ -328,9 +324,9 @@ mod tests {
     }
 
     #[test]
-    fn action_script_rejects_unknown_capability() {
+    fn action_script_rejects_unknown_verb() {
         let target = graph_target("custom_runner", "LaunchApp");
         let err = action_script(&target, "lint", &[]).unwrap_err().to_string();
-        assert!(err.contains("unsupported graph capability `lint`"));
+        assert!(err.contains("unsupported graph verb `lint`"));
     }
 }

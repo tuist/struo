@@ -30,7 +30,7 @@ def _entries(ctx):
 
 host_entries = target_kind(
     attrs = [attr("directory", "string", required = True)],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _entries,
 )
 STAR
@@ -118,7 +118,7 @@ def _entries(ctx):
 
 host_entries = target_kind(
     attrs = [attr("directory", "string", required = True)],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _entries,
 )
 STAR
@@ -191,7 +191,7 @@ def _entry(ctx):
 
 host_entry = target_kind(
     attrs = [attr("entry", "string", required = True)],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _entry,
 )
 STAR
@@ -246,7 +246,7 @@ def _entries(ctx):
     write_path(out, status + " " + repr(entries))
     return {"out": out}
 
-host_entries = target_kind(capabilities = [capability("build", ["default"])], impl = _entries)
+host_entries = target_kind(verbs = [verb("build", ["default"])], impl = _entries)
 STAR
     struo build entries --sandbox off --quiet >/dev/null || return
     check_receipt 'unchanged' || return
@@ -288,7 +288,7 @@ def _entries(ctx):
 receipt_seed = target_kind(resolver = _resolve)
 host_entries = target_kind(
     attrs = [attr("answer", "string", required = True)],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _entries,
 )
 STAR

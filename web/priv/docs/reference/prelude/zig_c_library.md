@@ -50,9 +50,9 @@ builds.
 
 The target emits `zig_module`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `source` |
 

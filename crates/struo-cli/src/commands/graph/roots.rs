@@ -15,12 +15,11 @@ use anyhow::Result;
 use struo_cas::CacheProvider;
 use struo_core::{EvidenceCacheState, ResourceLimits, RunEventBus, SandboxMode};
 
-use super::capability::build_outcome_record;
+use super::verb::build_outcome_record;
 use super::{
-    analysis, build_receipt, bus_events, earliest_position, emit_capability_completion_sounds,
-    ensure_capability, record_capability_run, run_target_capability, write_record, BuildReporters,
-    BusOutputObserver, CapabilityRunRecord, InventoryProjection, ResolvedConfiguration,
-    EVENT_BUS_CAPACITY,
+    analysis, build_receipt, bus_events, earliest_position, emit_verb_completion_sounds,
+    ensure_verb, record_verb_run, run_target_verb, write_record, BuildReporters, BusOutputObserver,
+    InventoryProjection, ResolvedConfiguration, VerbRunRecord, EVENT_BUS_CAPACITY,
 };
 use crate::cli::Output;
 use crate::commands::change_tracker::{self, ChangePosition};
@@ -79,7 +78,7 @@ pub(crate) async fn build_roots(
         .find(|record| record.cache_state != EvidenceCacheState::Hit)
         .or(records.last())
     {
-        emit_capability_completion_sounds(record);
+        emit_verb_completion_sounds(record);
     }
     Ok(())
 }
@@ -96,7 +95,7 @@ async fn build_roots_on(
     resolved: &ResolvedConfiguration,
     graph_inventory: Option<&InventoryProjection>,
     report_dependencies: bool,
-) -> Result<Vec<CapabilityRunRecord>> {
+) -> Result<Vec<VerbRunRecord>> {
     let started_at = Instant::now();
     let run_id = &roots[0];
     let xdg = struo_core::Xdg::from_env();
@@ -189,20 +188,19 @@ async fn build_roots_on(
             }
         };
         for (target, outcome) in outcomes {
-            let capability = ensure_capability(&target, "build")?;
+            let verb = ensure_verb(&target, "build")?;
             let (record, deferred) = if let Some(outcome) = outcome {
-                build_outcome_record(&target, capability, outcome)
+                build_outcome_record(&target, verb, outcome)
             } else {
                 let record =
-                    run_target_capability(workspace, cache, &target, "build", sandbox, &session)
-                        .await?;
+                    run_target_verb(workspace, cache, &target, "build", sandbox, &session).await?;
                 (record, BTreeSet::new())
             };
             built.push((record, deferred));
         }
         for (record, _) in &mut built {
             session.report_dependencies(record).await;
-            record_capability_run(workspace, record).await;
+            record_verb_run(workspace, record).await;
         }
         // Dependencies can perform mandatory uncached work even when a root's
         // own actions are cache hits. A receipt must never skip that work.

@@ -199,7 +199,7 @@ impl CachedGraph {
                     visibility: target.visibility.clone(),
                     unmet_compatibility: target.unmet_compatibility.clone(),
                     attrs: target.attrs.clone(),
-                    capabilities: target.capabilities.clone(),
+                    verbs: target.verbs.clone(),
                     providers: target.providers.clone(),
                     tools: target.tools.clone(),
                     diagnostics: target.diagnostics.clone(),

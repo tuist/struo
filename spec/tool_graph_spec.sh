@@ -47,7 +47,7 @@ def _probe_impl(ctx):
 probe_action = target_kind(
     docs = "Runs a tool supplied by the workspace tool environment.",
     tools = [tool("http:struo-probe", executables = ["probe"])],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _probe_impl,
 )
 EOF
@@ -85,7 +85,7 @@ def _unavailable_impl(ctx):
 unavailable_tool = target_kind(
     docs = "Declares a tool mise cannot install.",
     tools = [tool("struo-spec-unavailable-tool", executables = ["struo-spec-unavailable-tool"])],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _unavailable_impl,
 )
 EOF

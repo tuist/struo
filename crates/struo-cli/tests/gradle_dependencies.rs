@@ -27,7 +27,7 @@ def _consume(ctx):
 consume = target_kind(
     deps = [dep("deps", ["java_library"])],
     providers = ["gradle_fixture_consumer"],
-    capabilities = [capability("build", ["default"]), capability("test", ["default"])],
+    verbs = [verb("build", ["default"]), verb("test", ["default"])],
     impl = _consume,
 )
 
@@ -36,12 +36,12 @@ def _aggregate(ctx):
 
 aggregate = target_kind(
     deps = [dep("deps", ["gradle_fixture_consumer"])],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _aggregate,
 )
 
 unrelated = target_kind(
-    capabilities = [capability("test", ["default"])],
+    verbs = [verb("test", ["default"])],
     impl = _aggregate,
 )
 "#;
@@ -926,7 +926,7 @@ def _inspect(ctx):
     for index, library in enumerate(dep["transitive_android_native_libraries"]):
         copy_path(library["path"], declare_output(library["abi"] + ".so"), inputs = [library["path"]])
     return {}
-consume = target_kind(deps = [dep("deps", ["java_library"])], capabilities = [capability("build", ["default"]), capability("test", ["default"])], impl = _inspect)
+consume = target_kind(deps = [dep("deps", ["java_library"])], verbs = [verb("build", ["default"]), verb("test", ["default"])], impl = _inspect)
 "#).unwrap();
     workspace
 }

@@ -46,9 +46,9 @@ The optional `deps` edge accepts one `artifact` provider. It lets a generated
 `archive_download` dependency materialize a remote bundle before this target is
 analysed.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `framework` |
 

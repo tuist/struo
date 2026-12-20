@@ -31,7 +31,7 @@ pub enum RunEvent {
         scope_id: String,
         dependency: Arc<crate::ResolvedDependency>,
     },
-    /// End of one root/capability inventory. Missing evidence stays incomplete.
+    /// End of one root/verb inventory. Missing evidence stays incomplete.
     DependencyInventoryCompleted {
         at_epoch_ms: i64,
         scope_id: String,
@@ -71,7 +71,7 @@ pub enum RunEvent {
     ActionAttemptStarted {
         at_epoch_ms: i64,
         target_id: String,
-        capability: String,
+        verb: String,
         action_index: u32,
         attempt: u32,
         worker_id: String,
@@ -80,7 +80,7 @@ pub enum RunEvent {
     ActionAttemptCompleted {
         at_epoch_ms: i64,
         target_id: String,
-        capability: String,
+        verb: String,
         action_index: u32,
         attempt: u32,
         result: TargetResult,
@@ -93,13 +93,13 @@ pub enum RunEvent {
     /// target (Bazel's actions view: "Compiling foo.cc", "Linking
     /// libfoo.a") instead of only the target rollup. `identifier` is
     /// the Starlark-declared identity of the action within its target;
-    /// `capability` names the capability the action was declared under
+    /// `verb` names the verb the action was declared under
     /// (`build`, `test`, ...). `action_index` is the position within
     /// that target's ordered action list.
     ActionCompleted {
         at_epoch_ms: i64,
         target_id: String,
-        capability: String,
+        verb: String,
         action_index: u32,
         identifier: Option<String>,
         display_name: Option<String>,

@@ -44,13 +44,13 @@ pub enum QueryCmd {
         kind: Option<String>,
     },
 
-    /// List capabilities and output groups for a target.
-    Capabilities {
+    /// List verbs and output groups for a target.
+    Verbs {
         /// Target id, such as `apps/service/Service`.
         target: String,
     },
 
-    /// Inspect a target's artifact capability and portable export contract without building.
+    /// Inspect a target's artifact verb and portable export contract without building.
     Artifacts { target: String },
 
     /// Inspect a target kind schema.
@@ -93,7 +93,7 @@ pub enum QueryCmd {
         max_bytes: usize,
     },
 
-    /// Resolve one target's kind, sources, dependency roles, attributes, and capabilities.
+    /// Resolve one target's kind, sources, dependency roles, attributes, and verbs.
     Target {
         /// Target id, such as `packages/core/Core`.
         target: String,
@@ -152,7 +152,7 @@ pub enum QueryCmd {
         executors: Vec<String>,
     },
 
-    /// List targets that expose the generic test capability.
+    /// List targets that expose the generic test verb.
     Tests,
 
     /// List test targets likely affected by changed workspace paths.
@@ -262,11 +262,11 @@ pub enum QueryCmd {
 
     /// Run scripted actions in a private validation sandbox and report filesystem contract repairs.
     ValidateActions {
-        /// Target id whose scripted capability should be probed.
+        /// Target id whose scripted verb should be probed.
         target: String,
-        /// Capability to validate.
+        /// Verb to validate.
         #[usage(long, default = "build")]
-        capability: String,
+        verb: String,
         /// Validate only one zero-based action index.
         #[usage(long)]
         action: Option<usize>,
@@ -287,7 +287,7 @@ impl QueryCmd {
             Self::ValidateTrigger { .. } => vec!["validate-trigger"],
             Self::TriggerPlan { .. } => vec!["trigger-plan"],
             Self::Targets { .. } => vec!["targets"],
-            Self::Capabilities { .. } => vec!["capabilities"],
+            Self::Verbs { .. } => vec!["verbs"],
             Self::Schema { .. } => vec!["schema"],
             Self::Example { .. } => vec!["example"],
             Self::TargetKinds { .. } => vec!["target-kinds"],

@@ -43,9 +43,9 @@ the empty list to include every task Nx reports.
 
 The target emits `nx_workspace`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none |
 

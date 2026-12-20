@@ -48,7 +48,7 @@ async fn missing_observation_content_never_reobserves_or_replaces_retained_ident
         .unwrap();
     let producer = Producer {
         target_id: "metadata".into(),
-        capability: "build".into(),
+        verb: "build".into(),
         index: 0,
         identifier: "observe".into(),
         report: ProducerReport::default(),
@@ -186,7 +186,7 @@ fn target() -> GraphTarget {
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
-        capabilities: Vec::new(),
+        verbs: Vec::new(),
         providers: Vec::new(),
         tools: Vec::new(),
         diagnostics: Vec::new(),
@@ -943,7 +943,7 @@ async fn producers_that_need_each_other_fail_instead_of_waiting_forever() {
         }));
         Producer {
             target_id: "tools/recovering".to_string(),
-            capability: "build".to_string(),
+            verb: "build".to_string(),
             index: 0,
             identifier: name.to_string(),
             report: ProducerReport::default(),
@@ -1029,7 +1029,7 @@ async fn ordered_pending_inputs_reassert_current_bytes_after_producer_repair() {
         .unwrap();
         producers.record(Producer {
             target_id: "tools/recovering".into(),
-            capability: "build".into(),
+            verb: "build".into(),
             index: 0,
             identifier: "produce-a".into(),
             report: ProducerReport::default(),

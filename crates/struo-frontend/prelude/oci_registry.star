@@ -68,7 +68,7 @@ def _oci_pull_impl(ctx):
     if platform != "all":
         provider["platform"] = {"os": parts[0], "architecture": parts[1], "variant": parts[2] if len(parts) == 3 else ""}
         provider["platforms"] = [platform]
-    if ctx["capability"] == "metadata":
+    if ctx["verb"] == "metadata":
         return provider
     crane, identity = _oci_crane(ctx)
     argv = [crane, "pull", "--format", "oci"]
@@ -124,7 +124,7 @@ def _oci_import_impl(ctx):
         "tags": [],
         "default_output": archive,
     }
-    if ctx["capability"] == "metadata":
+    if ctx["verb"] == "metadata":
         return provider
     tar = _resolve_host_executable("tar")
     if not tar:
@@ -183,7 +183,7 @@ def _oci_load_impl(ctx):
         "tags": tags,
         "default_output": archives[0],
     }
-    if ctx["capability"] != "run":
+    if ctx["verb"] != "run":
         return provider
     executable = _resolve_host_executable(daemon)
     if not executable:
@@ -232,7 +232,7 @@ def _oci_push_impl(ctx):
         "image": image.get("label_id"),
         "default_output": layout,
     }
-    if ctx["capability"] != "run":
+    if ctx["verb"] != "run":
         return provider
     crane, identity = _oci_crane(ctx)
     cosign = ""
@@ -365,7 +365,7 @@ oci_pull = target_kind(
         attr("insecure", "bool", default = "False", docs = "Allow a registry without TLS.", configurable = False),
     ],
     providers = ["container_image", "oci_pull"],
-    capabilities = [capability("build", ["layout", "archive"])],
+    verbs = [verb("build", ["layout", "archive"])],
     tools = [_OCI_CRANE_TOOL],
     examples = [
         example(
@@ -384,7 +384,7 @@ oci_import = target_kind(
         attr("archive", "string", required = True, docs = "Package-relative path of the .tar, .tar.gz, or .tgz image layout archive.", configurable = False),
     ],
     providers = ["container_image", "oci_import"],
-    capabilities = [capability("build", ["layout", "archive"])],
+    verbs = [verb("build", ["layout", "archive"])],
     examples = [
         example(
             "oci-import",
@@ -403,7 +403,7 @@ oci_load = target_kind(
     ],
     deps = [dep("image", ["container_image"], "The images whose archives are loaded, in order. List several to load a bundle with one command.")],
     providers = ["oci_load"],
-    capabilities = [capability("build", []), capability("run", [])],
+    verbs = [verb("build", []), verb("run", [])],
     examples = [
         example(
             "oci-pull-and-extend",
@@ -427,7 +427,7 @@ oci_push = target_kind(
     ],
     deps = [dep("image", ["container_image"], "The image or index whose layout is pushed.")],
     providers = ["oci_push"],
-    capabilities = [capability("build", []), capability("run", [])],
+    verbs = [verb("build", []), verb("run", [])],
     tools = [_OCI_CRANE_TOOL],
     examples = [
         example(

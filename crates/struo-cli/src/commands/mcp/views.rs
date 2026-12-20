@@ -46,7 +46,7 @@ pub(super) struct TargetView {
     pub(super) deps: Vec<String>,
     pub(super) dependency_edges: std::collections::BTreeMap<String, Vec<String>>,
     pub(super) visibility: Vec<String>,
-    pub(super) capabilities: Vec<String>,
+    pub(super) verbs: Vec<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub(super) diagnostics: Vec<struo_frontend::Diagnostic>,
     /// Present when the target is incompatible with the configuration.
@@ -64,11 +64,7 @@ impl From<struo_frontend::GraphTarget> for TargetView {
             deps: target.deps,
             dependency_edges: target.dependency_edges,
             visibility: target.visibility,
-            capabilities: target
-                .capabilities
-                .into_iter()
-                .map(|capability| capability.name)
-                .collect(),
+            verbs: target.verbs.into_iter().map(|verb| verb.name).collect(),
             diagnostics: target.diagnostics,
             incompatible: None,
         }
@@ -76,31 +72,31 @@ impl From<struo_frontend::GraphTarget> for TargetView {
 }
 
 #[derive(Debug, Serialize)]
-pub(super) struct CapabilityView {
+pub(super) struct VerbView {
     pub(super) id: String,
     pub(super) kind: String,
-    pub(super) capabilities: Vec<CapabilityDetail>,
+    pub(super) verbs: Vec<VerbDetail>,
 }
 
 #[derive(Debug, Serialize)]
-pub(super) struct CapabilityDetail {
+pub(super) struct VerbDetail {
     pub(super) name: String,
     pub(super) output_groups: Vec<String>,
     pub(super) requires_outputs: Vec<String>,
 }
 
-impl From<struo_frontend::GraphTarget> for CapabilityView {
+impl From<struo_frontend::GraphTarget> for VerbView {
     fn from(target: struo_frontend::GraphTarget) -> Self {
         Self {
             id: target.label.id,
             kind: target.kind,
-            capabilities: target
-                .capabilities
+            verbs: target
+                .verbs
                 .into_iter()
-                .map(|capability| CapabilityDetail {
-                    name: capability.name,
-                    output_groups: capability.output_groups,
-                    requires_outputs: capability.requires_outputs,
+                .map(|verb| VerbDetail {
+                    name: verb.name,
+                    output_groups: verb.output_groups,
+                    requires_outputs: verb.requires_outputs,
                 })
                 .collect(),
         }

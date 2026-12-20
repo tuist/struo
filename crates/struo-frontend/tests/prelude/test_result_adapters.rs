@@ -32,7 +32,7 @@ ctx = {{
     "attr": {{"python": "python", "env": {env}}},
     "srcs": [],
     "build_dir": ".struo/out/pkg/tests",
-    "capability": "query",
+    "verb": "query",
     "test": {{"batch_id": "batch-a"}},
 }}
 result = _json_encode({kind}["impl"](ctx)["test_info"]["command"]["env"])
@@ -127,7 +127,7 @@ ctx = {{
     "attr": {{"shellspec": "./shellspec"}},
     "srcs": ["spec/**/*_spec.sh"],
     "build_dir": {build_dir},
-    "capability": "test",
+    "verb": "test",
 }}
 result = repr(_shellspec_test_impl(ctx))
 "#,
@@ -514,7 +514,7 @@ fn javascript_suite_units_declare_unsupported_case_selection() {
             r#"{}
 def _resolve_host_executable(value):
     return value
-ctx = {{"label": {{"id": "pkg/tests", "name": "tests", "package": "pkg"}}, "attr": {{"unit": "suite"}}, "srcs": [], "build_dir": ".struo/out/pkg/tests", "capability": "query"}}
+ctx = {{"label": {{"id": "pkg/tests", "name": "tests", "package": "pkg"}}, "attr": {{"unit": "suite"}}, "srcs": [], "build_dir": ".struo/out/pkg/tests", "verb": "query"}}
 result = _json_encode({runner_type}_test["impl"](ctx)["test_info"])
 "#,
             all_prelude_source()

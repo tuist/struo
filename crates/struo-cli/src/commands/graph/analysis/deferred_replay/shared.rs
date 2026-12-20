@@ -95,7 +95,7 @@ impl Slot {
         let blank: GraphTarget = serde_json::from_value(serde_json::json!({
             "label": {"id": "", "name": "", "package": ""},
             "kind": "",
-            "capabilities": [],
+            "verbs": [],
         }))
         .ok()?;
         // The engine's part of the name: prelude, options, and configuration.

@@ -20,14 +20,20 @@ async fn exec_reports_tool_build_restore_and_failed_provisioning() {
         ("mkdir", true, RunResult::Succeeded),
         ("false", false, RunResult::Failed),
     ] {
-        std::fs::write(root.join("modules/task.star"), format!(r#"
+        std::fs::write(
+            root.join("modules/task.star"),
+            format!(
+                r#"
 def _impl(ctx):
     out = declare_output("root")
     run_action(argv = [host_which("{program}"), out], outputs = [out], identifier = "provision")
     return {{"artifact_root": out}}
 
-task = target_kind(providers = ["artifact"], capabilities = [capability("build", ["default"])], impl = _impl)
-"#)).unwrap();
+task = target_kind(providers = ["artifact"], verbs = [verb("build", ["default"])], impl = _impl)
+"#
+            ),
+        )
+        .unwrap();
         let mut command = terminal::command(root, home.path());
         command
             .env("TUIST_TOKEN", "test-token")

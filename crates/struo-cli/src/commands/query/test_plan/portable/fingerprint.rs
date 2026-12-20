@@ -49,7 +49,7 @@ pub(crate) fn discovery_fingerprint_recorded(
         let started = Instant::now();
         let provider = if engine.target_kind_has_impl(&node.kind) {
             engine
-                .analyze_target_capability(node, workspace, &[], "metadata")?
+                .analyze_target_verb(node, workspace, &[], "metadata")?
                 .provider
         } else {
             Value::Null
@@ -57,10 +57,8 @@ pub(crate) fn discovery_fingerprint_recorded(
         tracing::trace!(target_id = %id, elapsed_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX), "portable discovery metadata");
         if id == target {
             ensure!(
-                node.capabilities
-                    .iter()
-                    .any(|capability| capability.name == "test"),
-                "target `{id}` does not expose the test capability"
+                node.verbs.iter().any(|verb| verb.name == "test"),
+                "target `{id}` does not expose the test verb"
             );
         }
         let configuration = if let Some(config) = provider.get("portable_test_configuration") {

@@ -92,12 +92,12 @@ def _ordinary(ctx):
         fail("ordinary analysis ran before producer completion")
     return {}
 
-ancestor = target_kind(providers = ["inherited"], capabilities = [capability("build", ["default"])], impl = _ancestor)
-producer = target_kind(attrs = [attr("mode", "string", required = True), attr("private", "bool")], deps = [dep("deps", ["inherited"])], providers = ["artifact"], capabilities = [capability("build", ["default"])], impl = _producer)
-consumer = target_kind(accepts_ready_dependencies = True, deps = [dep("deps", ["artifact"])], providers = ["leaf"], capabilities = [capability("build", ["default"])], impl = _consumer)
-link = target_kind(accepts_ready_dependencies = True, deps = [dep("deps", ["artifact"])], providers = ["leaf"], capabilities = [capability("build", ["default"])], impl = _link)
-ordinary = target_kind(deps = [dep("deps", ["artifact"])], providers = ["leaf"], capabilities = [capability("build", ["default"])], impl = _ordinary)
-gate = target_kind(accepts_ready_dependencies = True, deps = [dep("deps", ["artifact"])], providers = ["gate"], capabilities = [capability("build", ["default"])], impl = lambda ctx: {})
+ancestor = target_kind(providers = ["inherited"], verbs = [verb("build", ["default"])], impl = _ancestor)
+producer = target_kind(attrs = [attr("mode", "string", required = True), attr("private", "bool")], deps = [dep("deps", ["inherited"])], providers = ["artifact"], verbs = [verb("build", ["default"])], impl = _producer)
+consumer = target_kind(accepts_ready_dependencies = True, deps = [dep("deps", ["artifact"])], providers = ["leaf"], verbs = [verb("build", ["default"])], impl = _consumer)
+link = target_kind(accepts_ready_dependencies = True, deps = [dep("deps", ["artifact"])], providers = ["leaf"], verbs = [verb("build", ["default"])], impl = _link)
+ordinary = target_kind(deps = [dep("deps", ["artifact"])], providers = ["leaf"], verbs = [verb("build", ["default"])], impl = _ordinary)
+gate = target_kind(accepts_ready_dependencies = True, deps = [dep("deps", ["artifact"])], providers = ["gate"], verbs = [verb("build", ["default"])], impl = lambda ctx: {})
 
 def _gated(ctx):
     dep = [dep for dep in ctx["deps"] if "metadata" in dep][0]
@@ -108,8 +108,8 @@ def _gated(ctx):
     )
     return {}
 
-gated = target_kind(accepts_ready_dependencies = True, deps = [dep("deps", ["artifact", "gate"])], providers = ["leaf"], capabilities = [capability("build", ["default"])], impl = _gated)
-root = target_kind(deps = [dep("deps", ["leaf", "deferring"])], capabilities = [capability("build", ["default"])], impl = lambda ctx: {})
+gated = target_kind(accepts_ready_dependencies = True, deps = [dep("deps", ["artifact", "gate"])], providers = ["leaf"], verbs = [verb("build", ["default"])], impl = _gated)
+root = target_kind(deps = [dep("deps", ["leaf", "deferring"])], verbs = [verb("build", ["default"])], impl = lambda ctx: {})
 
 def _deferring(ctx):
     return {"roots": ["./late"], "deferred": [defer_graph(key = "late", after = [], implementation = "expand_late", promises = {"late": "late"})]}
@@ -117,8 +117,8 @@ def _deferring(ctx):
 def expand_late(ctx):
     return {"targets": [{"name": "late", "kind": "late"}]}
 
-late = target_kind(providers = ["late"], capabilities = [capability("build", ["default"])], impl = lambda ctx: {})
-deferring = target_kind(deps = [dep("deps", ["late"])], providers = ["deferring"], capabilities = [capability("build", ["default"])], resolver = _deferring, impl = lambda ctx: {})
+late = target_kind(providers = ["late"], verbs = [verb("build", ["default"])], impl = lambda ctx: {})
+deferring = target_kind(deps = [dep("deps", ["late"])], providers = ["deferring"], verbs = [verb("build", ["default"])], resolver = _deferring, impl = lambda ctx: {})
 "#;
 
 struct Workspace {

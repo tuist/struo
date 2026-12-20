@@ -7,7 +7,7 @@ React Native application for Android.
 Stages a checked-in Android project and invokes its pinned
 [Gradle](https://gradle.org/) wrapper through Java. This preserves React
 Native's New Architecture integration for Codegen, autolinking, CMake, Prefab,
-and Hermes. The run capability installs the application through the
+and Hermes. The run verb installs the application through the
 [Android Debug Bridge](https://developer.android.com/tools/adb), forwards
 Metro's port, and launches the application.
 
@@ -19,7 +19,7 @@ attributes are `native_root`, `module`, `configuration`, `architectures`,
 `android_sdk`, `android_ndk`, `allow_network`, `gradle_args`, `apk_path`, and
 `exclude_srcs`.
 
-Set `adb_serial` when more than one device is connected. The run capability
+Set `adb_serial` when more than one device is connected. The run verb
 waits for the selected device, installs the application, forwards Metro's port,
 and then launches the configured activity or the resolved launcher activity.
 
@@ -34,9 +34,9 @@ generation, autolinking, and release-bundle providers. Non-debug variants stage
 the JavaScript sources from the matching Android bundle provider before the
 checked-in Gradle bundling task runs.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups | Requires |
+| Verb | Output groups | Requires |
 | --- | --- | --- |
 | `build` | `default`, `apk`, `logs` |  |
 | `run` | `default` | `apk` |

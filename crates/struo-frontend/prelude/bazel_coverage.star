@@ -136,7 +136,7 @@ def _bazel_coverage_impl(ctx):
             "outputs":{"results":results,"logs":[],"native_results":[],"coverage":[]},"listing":{"supported":True,"strategy":"atomic-native-invocation"},
             "filtering":{"case_filtering":"unsupported"},"sharding":{"supported":False},"retries":{"supported":False,"default_attempts":1},
             "execution":{"cacheable":False,"run_from_workspace_root":True},"labels":[],"metadata":{}}}
-    if ctx["capability"] not in ["test", "test-discovery"]:
+    if ctx["verb"] not in ["test", "test-discovery"]:
         return provider
     adapter = directory + "/coverage_adapter.py"
     config = directory + "/coverage_config.json"
@@ -145,7 +145,7 @@ def _bazel_coverage_impl(ctx):
         "label":ctx["attr"]["bazel_label"],"sources":[workspace_root() + "/" + path for path in sources],"version":version,"platform":platform,"test_env":test_env}))
     base = [python, adapter, "--struo-config", config]
     run_action(argv = base + ["--struo-inventory","--struo-results",inventory,"--struo-native-results",directory + "/listing.log"], inputs = inputs + [adapter, config], outputs = [inventory, directory + "/listing.log"], clean_paths = [inventory], create_dirs = [directory], env = env, cacheable = False, resources = {"memory_bytes":2 * 1024 * 1024 * 1024}, identifier = ctx["label"]["id"] + ":coverage-discovery")
-    if ctx["capability"] == "test-discovery":
+    if ctx["verb"] == "test-discovery":
         return provider
     expand_actions(implementation = "isolated_test_coverage_plan", inputs = [inventory], outputs = [results], args = {
         "target":ctx["label"]["id"],"inventory":inventory,"directory":directory,"argv":base,"inputs":inputs + [adapter,config],"env":env,"runner_args":[],

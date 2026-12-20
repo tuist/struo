@@ -41,7 +41,7 @@ workflow.
 
 - Script or runtime features that make individual commands cacheable,
   observable, or remotely executable.
-- Build graph commands, providers, capabilities, queries, Starlark rule
+- Build graph commands, providers, verbs, queries, Starlark rule
   metadata, or Apple target modeling that align with `rfcs/0001-build-graph.md`
   and include focused Rust tests or ShellSpec coverage.
 

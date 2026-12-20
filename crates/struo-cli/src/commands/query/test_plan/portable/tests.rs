@@ -5,7 +5,7 @@ use struo_core::{
     SelectedTest, TestSelectionPolicy, TestSelectionReport, TestSharding, TestUnit,
     TEST_SELECTION_SCHEMA,
 };
-use struo_frontend::{Capability, TargetLabel};
+use struo_frontend::{TargetLabel, Verb};
 
 fn fixture() -> (tempfile::TempDir, Vec<GraphTarget>, PortableTestPlan) {
     let workspace = tempfile::tempdir().unwrap();
@@ -27,7 +27,7 @@ fn fixture() -> (tempfile::TempDir, Vec<GraphTarget>, PortableTestPlan) {
         visibility: vec![],
         unmet_compatibility: Vec::new(),
         attrs: BTreeMap::default(),
-        capabilities: vec![Capability {
+        verbs: vec![Verb {
             name: "test".into(),
             output_groups: vec![],
             requires_outputs: vec![],

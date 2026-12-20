@@ -121,7 +121,7 @@ swift_package_metadata = target_kind(
     ],
     deps = [dep("deps", ["swift_package_metadata"], "Metadata and explicit source producers retained for availability and invalidation.")],
     providers = ["swift_package_metadata"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [example("swift-package-metadata-selection", name = "Settled Swift package selection", use_when = "Materialize an immutable selection without changing a source lockfile.")],
     impl = _swiftpm_metadata_impl,
 )

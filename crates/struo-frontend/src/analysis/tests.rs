@@ -3114,7 +3114,7 @@ fn walk_files_preserves_symlinks_without_resolving_their_targets() {
 }
 
 fn target(kind: &str) -> GraphTarget {
-    use crate::graph::{Capability, TargetLabel};
+    use crate::graph::{TargetLabel, Verb};
     GraphTarget {
         deferred: None,
         definition_deps: std::sync::Arc::default(),
@@ -3131,7 +3131,7 @@ fn target(kind: &str) -> GraphTarget {
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
-        capabilities: vec![Capability {
+        verbs: vec![Verb {
             name: "build".to_string(),
             output_groups: Vec::new(),
             requires_outputs: Vec::new(),
@@ -3172,7 +3172,7 @@ custom = {
     let workspace = TempDir::new().unwrap();
 
     let result = engine
-        .analyze_target_capability_with_dependency_roles(
+        .analyze_target_verb_with_dependency_roles(
             &target,
             workspace.path(),
             &default,
@@ -3424,7 +3424,7 @@ demo_kind = {"_struo_target_kind": True, "impl": _demo_impl}
     let tmp = TempDir::new().unwrap();
 
     let result = engine
-        .analyze_target_capability(&target("demo_kind"), tmp.path(), &[], "run")
+        .analyze_target_verb(&target("demo_kind"), tmp.path(), &[], "run")
         .unwrap();
 
     assert_eq!(result.provider["visible"], true);
@@ -3434,7 +3434,7 @@ demo_kind = {"_struo_target_kind": True, "impl": _demo_impl}
     );
 
     let build_result = engine
-        .analyze_target_capability(&target("demo_kind"), tmp.path(), &[], "build")
+        .analyze_target_verb(&target("demo_kind"), tmp.path(), &[], "build")
         .unwrap();
     assert_eq!(build_result.provider["visible"], false);
     assert_eq!(build_result.provider["args"], serde_json::json!([]));
@@ -3458,7 +3458,7 @@ demo_kind = {"_struo_target_kind": True, "impl": _demo_impl}
     let tmp = TempDir::new().unwrap();
 
     let result = engine
-        .analyze_target_capability(&target("demo_kind"), tmp.path(), &[], "test")
+        .analyze_target_verb(&target("demo_kind"), tmp.path(), &[], "test")
         .unwrap();
 
     assert_eq!(
@@ -3485,7 +3485,7 @@ demo_kind = {"_struo_target_kind": True, "impl": _demo_impl}
     let tmp = TempDir::new().unwrap();
 
     let result = engine
-        .analyze_target_capability(&target("demo_kind"), tmp.path(), &[], "test")
+        .analyze_target_verb(&target("demo_kind"), tmp.path(), &[], "test")
         .unwrap();
 
     assert_eq!(result.provider["batch_id"], "batch-a");
@@ -3533,8 +3533,8 @@ demo_kind = target_kind(
     attrs = [],
     deps = [],
     providers = ["demo_provider"],
-    capabilities = [
-        capability("build", ["default"]),
+    verbs = [
+        verb("build", ["default"]),
     ],
     impl = _demo_impl,
 )

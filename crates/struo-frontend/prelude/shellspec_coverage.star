@@ -157,7 +157,7 @@ def _shellspec_coverage_impl(ctx):
             "command":{"argv":[shellspec] + args + specs,"env":env,"cwd":"."},"outputs":{"results":results,"logs":[],"native_results":[],"coverage":[]},
             "listing":{"supported":True,"strategy":"atomic-native-invocation"},"filtering":{"case_filtering":"unsupported"},"sharding":{"supported":False},
             "retries":{"supported":False,"default_attempts":1},"execution":{"cacheable":False,"run_from_workspace_root":True,"timeout_ms":attrs.get("timeout_ms")},"labels":attrs.get("labels") or [],"metadata":{}}}
-    if ctx["capability"] not in ["test", "test-discovery"]:
+    if ctx["verb"] not in ["test", "test-discovery"]:
         return provider
     adapter = directory + "/coverage_adapter.py"
     config = directory + "/coverage_config.json"
@@ -167,7 +167,7 @@ def _shellspec_coverage_impl(ctx):
     base = [python, adapter, "--struo-config", config]
     inputs = _unique(inputs + sources + [adapter, config])
     run_action(argv = base + ["--struo-inventory","--struo-results",inventory,"--struo-native-results",directory + "/listing.log"], inputs = inputs, outputs = [inventory,directory + "/listing.log"], clean_paths = [inventory], create_dirs = [directory,directory + "/home"], env = env, cacheable = False, identifier = ctx["label"]["id"] + ":coverage-discovery")
-    if ctx["capability"] == "test-discovery":
+    if ctx["verb"] == "test-discovery":
         return provider
     expand_actions(implementation = "isolated_test_coverage_plan", inputs = [inventory], outputs = [results], args = {
         "target":ctx["label"]["id"],"inventory":inventory,"directory":directory,"argv":base,"inputs":inputs,"env":env,"runner_args":[],

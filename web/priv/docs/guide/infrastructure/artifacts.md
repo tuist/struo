@@ -128,7 +128,7 @@ descriptor's digest and size before trusting content.
 
 The MCP server exposes the same operations:
 
-- `struo_query_artifacts` inspects capability support and the provider shape.
+- `struo_query_artifacts` inspects artifact verb support and the provider shape.
 - `struo_export_artifacts` mirrors local export.
 - `struo_publish_artifacts` mirrors explicit publication.
 

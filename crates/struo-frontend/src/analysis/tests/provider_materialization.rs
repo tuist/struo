@@ -46,7 +46,7 @@ demo_kind = {"_struo_target_kind": True, "impl": _impl}
     exported["flat"][5] = json!("3.25");
     let expected = json!({"mutated": mutated, "alias": mutated, "other": exported, "named": exported, "arithmetic": 13});
     let baseline = engine
-        .analyze_target_capability_with_dependency_roles(
+        .analyze_target_verb_with_dependency_roles(
             &target("demo_kind"),
             root.path(),
             &[original.clone(), original.clone()],
@@ -67,7 +67,7 @@ demo_kind = {"_struo_target_kind": True, "impl": _impl}
                 scope.spawn(|| {
                     for _ in 0..3 {
                         let result = engine
-                            .analyze_target_capability_with_shared_dependency_roles(
+                            .analyze_target_verb_with_shared_dependency_roles(
                                 &target,
                                 root.path(),
                                 &deps,
@@ -108,7 +108,7 @@ consumer = {"_struo_target_kind": True, "impl": _consume}
     let consume = |root: &std::path::Path| {
         AnalysisEngine::from_source(source)
             .unwrap()
-            .analyze_target_capability_with_shared_dependency_roles(
+            .analyze_target_verb_with_shared_dependency_roles(
                 &target("consumer"),
                 root,
                 std::slice::from_ref(&provider),
@@ -147,7 +147,7 @@ demo_kind = {"_struo_target_kind": True, "impl": _impl}
         serde_json::from_str(r#"{"nested":[["left","right"]]}"#).unwrap();
     for _ in 0..2 {
         let result = engine
-            .analyze_target_capability_with_shared_dependency_roles(
+            .analyze_target_verb_with_shared_dependency_roles(
                 &target("demo_kind"),
                 root.path(),
                 &[provider.clone(), provider.clone()],

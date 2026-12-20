@@ -1942,7 +1942,7 @@ def _zig_readiness_group_impl(ctx):
     write_path(declare_output("ready.txt"), "compiled all requested Zig closures\n")
     return {}
 
-zig_readiness_group = target_kind(deps = [dep("deps", ["struo_test_info", "zig_dependency_set"])], capabilities = [capability("build", [])], impl = _zig_readiness_group_impl)
+zig_readiness_group = target_kind(deps = [dep("deps", ["struo_test_info", "zig_dependency_set"])], verbs = [verb("build", [])], impl = _zig_readiness_group_impl)
 STAR
     struo --format json build all
     status=$?

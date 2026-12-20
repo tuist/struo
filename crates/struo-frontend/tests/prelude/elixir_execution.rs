@@ -101,7 +101,7 @@ result = repr(_mix_rebar_package_action(ctx, "deps/demo", "demo", "prod", [],
         r"
 def host_file_exists(path):
     return False
-ctx['capability'] = 'build'
+ctx['verb'] = 'build'
 result = repr(_mix_project_impl(ctx))
 ",
     )

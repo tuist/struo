@@ -67,7 +67,7 @@ the build type or configure arguments.
 | --- | --- | --- |
 | `deps` | `cmake_project` | Resolver-generated CMake products |
 
-## Providers and Capabilities
+## Providers and Verbs
 
 The target emits `cmake_native_workspace` and exposes `build`, which runs
 CMake's default build and stages the discovered products it reaches.

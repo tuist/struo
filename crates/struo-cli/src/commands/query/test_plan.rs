@@ -119,11 +119,8 @@ pub(crate) fn explicit_plan(
                 .get(target_id.as_str())
                 .with_context(|| format!("no target matches `{target_id}`"))?;
             ensure!(
-                target
-                    .capabilities
-                    .iter()
-                    .any(|capability| capability.name == "test"),
-                "target `{target_id}` does not expose the test capability"
+                target.verbs.iter().any(|verb| verb.name == "test"),
+                "target `{target_id}` does not expose the test verb"
             );
             Ok(AffectedTestRecord {
                 id: target.label.id.clone(),
@@ -298,7 +295,7 @@ mod tests {
     }
 
     #[test]
-    fn explicit_plan_rejects_target_without_test_capability() {
+    fn explicit_plan_rejects_target_without_test_verb() {
         let workspace = TempDir::new().unwrap();
         let graph = vec![GraphTarget {
             deferred: None,
@@ -316,7 +313,7 @@ mod tests {
             visibility: Vec::new(),
             unmet_compatibility: Vec::new(),
             attrs: BTreeMap::new(),
-            capabilities: Vec::new(),
+            verbs: Vec::new(),
             providers: Vec::new(),
             tools: Vec::new(),
             diagnostics: Vec::new(),
@@ -327,7 +324,7 @@ mod tests {
 
         assert!(error
             .to_string()
-            .contains("target `application` does not expose the test capability"));
+            .contains("target `application` does not expose the test verb"));
     }
 
     #[test]
@@ -346,7 +343,7 @@ mod tests {
         let graph = vec![serde_json::from_value(serde_json::json!({
             "label": {"package": "tests", "name": "unit", "id": "tests/unit"},
             "kind": "pytest_test",
-            "capabilities": []
+            "verbs": []
         }))
         .unwrap()];
         let plan = plan_from_selection_with_graph(workspace.path(), &graph, selection()).unwrap();

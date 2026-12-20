@@ -828,7 +828,7 @@ oci_layer = target_kind(
     ],
     deps = [dep("programs", ["struo_executable"], "Native executables placed in program_dir.")],
     providers = ["oci_layer"],
-    capabilities = [capability("build", ["blob", "sha256"])],
+    verbs = [verb("build", ["blob", "sha256"])],
     examples = [
         example(
             "oci-image-minimal",
@@ -866,7 +866,7 @@ oci_image = target_kind(
         dep("base", ["container_image"], "Optional base image whose layers and configuration the new layers extend. It must export an image layout."),
     ],
     providers = ["container_image", "oci_image"],
-    capabilities = [capability("build", ["archive", "layout", "descriptor", "manifest", "config"])],
+    verbs = [verb("build", ["archive", "layout", "descriptor", "manifest", "config"])],
     examples = [
         example(
             "oci-image-minimal",
@@ -887,7 +887,7 @@ oci_index = target_kind(
     ],
     deps = [dep("images", ["container_image"], "Single-platform images, one per operating system and architecture.")],
     providers = ["container_image", "oci_index"],
-    capabilities = [capability("build", ["archive", "layout", "descriptor"])],
+    verbs = [verb("build", ["archive", "layout", "descriptor"])],
     examples = [
         example(
             "oci-pull-and-extend",

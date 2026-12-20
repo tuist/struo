@@ -6,7 +6,7 @@ Every tool the [`struo mcp`](/reference/cli/mcp) [Model Context Protocol](https:
 
 Inspect a target's portable artifact export contract without building.
 
-Matches `struo query artifacts <target>`. Returns capability support, provider declaration shape, metadata bounds, and publication commands. Unknown versioned interfaces are preserved as data, never executed automatically.
+Matches `struo query artifacts <target>`. Returns verb support, provider declaration shape, metadata bounds, and publication commands. Unknown versioned interfaces are preserved as data, never executed automatically.
 
 **Input schema**
 
@@ -167,7 +167,7 @@ Reads data-only root manifest metadata and activation state without loading the 
 
 Validate one data-only trigger declaration: its event, refs or ref patterns, and configured invocations.
 
-Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target | affected, capability, configuration: { os, arch, tokens, platform?, flags? } }] } }` without graph loading or project-module evaluation. Platform configuration is explicit, including an empty tokens list when no additional tokens are needed. Optional `platform` names a platform and `flags` maps flag names to values, both declared in the root manifest and applied as `--config` values; they are checked when the trigger runs, not here. An invocation names one `target`, or sets `affected: true` with capability `test` to run the tests the change affects. This does not prove that a configured target exists or executes successfully. Matches `struo query validate-trigger --file <path>`; the CLI also accepts stdin.
+Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target | affected, verb, configuration: { os, arch, tokens, platform?, flags? } }] } }` without graph loading or project-module evaluation. Platform configuration is explicit, including an empty tokens list when no additional tokens are needed. Optional `platform` names a platform and `flags` maps flag names to values, both declared in the root manifest and applied as `--config` values; they are checked when the trigger runs, not here. An invocation names one `target`, or sets `affected: true` with verb `test` to run the tests the change affects. This does not prove that a configured target exists or executes successfully. Matches `struo query validate-trigger --file <path>`; the CLI also accepts stdin.
 
 **Input schema**
 
@@ -226,9 +226,9 @@ Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target | affected, c
               },
               "affected": {
                 "type": "boolean",
-                "description": "Run the tests the change from the observation's base to its revision affects, instead of one target. Requires capability test. Without a base, every test runs."
+                "description": "Run the tests the change from the observation's base to its revision affects, instead of one target. Requires verb test. Without a base, every test runs."
               },
-              "capability": {
+              "verb": {
                 "type": "string",
                 "enum": [
                   "build",
@@ -281,7 +281,7 @@ Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target | affected, c
               }
             },
             "required": [
-              "capability",
+              "verb",
               "configuration"
             ]
           }
@@ -381,9 +381,9 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
                         },
                         "affected": {
                           "type": "boolean",
-                          "description": "Run the tests the change from the observation's base to its revision affects, instead of one target. Requires capability test. Without a base, every test runs."
+                          "description": "Run the tests the change from the observation's base to its revision affects, instead of one target. Requires verb test. Without a base, every test runs."
                         },
-                        "capability": {
+                        "verb": {
                           "type": "string",
                           "enum": [
                             "build",
@@ -436,7 +436,7 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
                         }
                       },
                       "required": [
-                        "capability",
+                        "verb",
                         "configuration"
                       ]
                     }
@@ -516,9 +516,9 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
                         },
                         "affected": {
                           "type": "boolean",
-                          "description": "Run the tests the change from the observation's base to its revision affects, instead of one target. Requires capability test. Without a base, every test runs."
+                          "description": "Run the tests the change from the observation's base to its revision affects, instead of one target. Requires verb test. Without a base, every test runs."
                         },
-                        "capability": {
+                        "verb": {
                           "type": "string",
                           "enum": [
                             "build",
@@ -571,7 +571,7 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
                         }
                       },
                       "required": [
-                        "capability",
+                        "verb",
                         "configuration"
                       ]
                     }
@@ -656,7 +656,7 @@ Requires `struo mcp --allow-run`. Replaces the activated snapshot separately fro
 
 Simulate an event against one activated trigger without executing work.
 
-Matches the event and ref against the activated declaration's event and ref patterns and returns its target or affected-test, capability, and explicit configuration selections. This is data-only simulation, not authenticated source-host provenance, graph analysis, or status publication. Does not evaluate project modules. Matches `struo query trigger-plan <id> --file <event-path>`.
+Matches the event and ref against the activated declaration's event and ref patterns and returns its target or affected-test, verb, and explicit configuration selections. This is data-only simulation, not authenticated source-host provenance, graph analysis, or status publication. Does not evaluate project modules. Matches `struo query trigger-plan <id> --file <event-path>`.
 
 **Input schema**
 
@@ -712,7 +712,7 @@ Matches the event and ref against the activated declaration's event and ref patt
 **Example return**
 
 ```json
-{"schema":"struo.trigger_selection.v1","mode":"simulation","contract_generation":"019b0000-0000-7000-8000-000000000000","definition_revision":"0123456789012345678901234567890123456789","observation":{"event":"vcs.ref_changed","ref":"refs/heads/main","revision":"0123456789012345678901234567890123456789"},"trigger":{"id":"verify-main","on":{"event":"vcs.ref_changed","refs":["refs/heads/main"]},"invoke":[{"target":"checks/core","capability":"test","configuration":{"os":"linux","arch":"x86_64","tokens":[]}}]}}
+{"schema":"struo.trigger_selection.v1","mode":"simulation","contract_generation":"019b0000-0000-7000-8000-000000000000","definition_revision":"0123456789012345678901234567890123456789","observation":{"event":"vcs.ref_changed","ref":"refs/heads/main","revision":"0123456789012345678901234567890123456789"},"trigger":{"id":"verify-main","on":{"event":"vcs.ref_changed","refs":["refs/heads/main"]},"invoke":[{"target":"checks/core","verb":"test","configuration":{"os":"linux","arch":"x86_64","tokens":[]}}]}}
 ```
 
 ## `struo_run_trigger`
@@ -782,7 +782,7 @@ Requires `struo mcp --allow-run`. Executes the activated exact configured invoca
 
 List every declared target in the workspace, optionally filtered by target kind.
 
-Returns the same record shape as `struo query targets --format json`: one entry per declared target with its canonical id, package, name, target kind, visibility rules, default dependencies, named dependency roles, and exposed capabilities. The optional `kind` argument narrows results to one target kind. A target whose resolver needs a tool this host lacks, such as a platform SDK, stays listed with its `diagnostics` instead of failing the listing; any other loading failure still fails it. A target whose `target_compatible_with` tokens are inactive in the workspace configuration, or that depends on such a target, carries `incompatible` with the `unmet` tokens and, when inherited, the dependency chain `through` which it is incompatible.
+Returns the same record shape as `struo query targets --format json`: one entry per declared target with its canonical id, package, name, target kind, visibility rules, default dependencies, named dependency roles, and exposed verbs. The optional `kind` argument narrows results to one target kind. A target whose resolver needs a tool this host lacks, such as a platform SDK, stays listed with its `diagnostics` instead of failing the listing; any other loading failure still fails it. A target whose `target_compatible_with` tokens are inactive in the workspace configuration, or that depends on such a target, carries `incompatible` with the `unmet` tokens and, when inherited, the dependency chain `through` which it is incompatible.
 
 **Input schema**
 
@@ -804,19 +804,19 @@ Returns the same record shape as `struo query targets --format json`: one entry 
 [
   { "id": "packages/core/Core", "package": "packages/core", "name": "Core",
     "kind": "library", "visibility": ["subtree:apps"], "deps": [],
-    "dependency_edges": {}, "capabilities": ["build"] },
+    "dependency_edges": {}, "verbs": ["build"] },
   { "id": "apps/service/Service", "package": "apps/service", "name": "Service",
     "kind": "application", "visibility": [], "deps": ["packages/core/Core"],
     "dependency_edges": { "plugins": ["tools/compiler/Plugin"] },
-    "capabilities": ["build", "run"] }
+    "verbs": ["build", "run"] }
 ]
 ```
 
-## `struo_query_capabilities`
+## `struo_query_verbs`
 
-Return the capabilities (`build`, `lint`, `run`, `test`) a target exposes, with their output groups and required inputs.
+Return the verbs (`build`, `lint`, `run`, `test`) a target exposes, with their output groups and required inputs.
 
-Returns the same record `struo query capabilities <target> --format json` emits: the target's id and kind plus one entry per capability with its output groups (what running the capability produces) and required outputs (what it depends on having built).
+Returns the same record `struo query verbs <target> --format json` emits: the target's id and kind plus one entry per verb with its output groups (what running the verb produces) and required outputs (what it depends on having built).
 
 **Input schema**
 
@@ -841,7 +841,7 @@ Returns the same record `struo query capabilities <target> --format json` emits:
 {
   "id": "apps/service/Service",
   "kind": "application",
-  "capabilities": [
+  "verbs": [
     { "name": "build", "output_groups": ["default", "package"],
       "requires_outputs": [] },
     { "name": "run", "output_groups": ["default"],
@@ -852,9 +852,9 @@ Returns the same record `struo query capabilities <target> --format json` emits:
 
 ## `struo_query_schema`
 
-Return the typed contract for a target kind: attributes, dep edges, providers, capabilities, source references, and runnable starters.
+Return the typed contract for a target kind: attributes, dep edges, providers, verbs, source references, and runnable starters.
 
-Returns the target kind schema (the typed contract a target of that kind must match) as `struo query schema <kind> --format json` would. The record carries the target kind's documentation, attribute list with types and required, configurable, implemented, and allowed-value fields, expected dep providers, emitted providers, exposed capabilities, required tools, external source concepts that can guide partial adoption, and a lightweight list of runnable starter examples. Attributes marked `implemented: false` are discoverable compatibility fields that validation rejects until their target kind gives them behavior. Use `struo_materialize_example` to create an unchanged starter without loading its contents into model context, or `struo_query_example` when the caller needs to inspect and adapt the files.
+Returns the target kind schema (the typed contract a target of that kind must match) as `struo query schema <kind> --format json` would. The record carries the target kind's documentation, attribute list with types and required, configurable, implemented, and allowed-value fields, expected dep providers, emitted providers, exposed verbs, required tools, external source concepts that can guide partial adoption, and a lightweight list of runnable starter examples. Attributes marked `implemented: false` are discoverable compatibility fields that validation rejects until their target kind gives them behavior. Use `struo_materialize_example` to create an unchanged starter without loading its contents into model context, or `struo_query_example` when the caller needs to inspect and adapt the files.
 
 **Input schema**
 
@@ -883,7 +883,7 @@ Returns the target kind schema (the typed contract a target of that kind must ma
     { "name": "mode", "ty": "string", "required": false,
       "configurable": true, "implemented": true }
   ],
-  "capabilities": [ { "name": "build", "output_groups": ["default"], "requires_outputs": [] } ],
+  "verbs": [ { "name": "build", "output_groups": ["default"], "requires_outputs": [] } ],
   "providers": ["linkable", "module"],
   "source_references": [
     { "system": "Example Build", "symbol": "example_library",
@@ -996,7 +996,7 @@ This collision-safe setup tool is available only when the server starts with `st
   "unchanged_files": [],
   "conflicts": [],
   "targets": [
-    { "id": "packages/core/Core", "kind": "library", "capabilities": ["build"] }
+    { "id": "packages/core/Core", "kind": "library", "verbs": ["build"] }
   ],
   "workspace_validation": { "valid": true, "target_count": 1, "diagnostics": [] },
   "suggested_calls": [
@@ -1047,7 +1047,7 @@ Lightweight discovery entry point. Returns matching target kinds with documentat
 
 ## `struo_query_module_contract`
 
-Return the complete project-module authoring contract, primitives, invariants, capability starters, and normalized result examples.
+Return the complete project-module authoring contract, primitives, invariants, verb starters, and normalized result examples.
 
 Use this when no discovered target kind covers an external rule or plugin. The result contains the exact Starlark declaration helpers, schema invariants, implementation context fields, generic host-analysis and action primitives, module registration snippet, maintenance loop, and runnable generic, lint, and test starters with normalized result examples. A coding harness can use it to author and maintain a project-local target kind without waiting for a built-in integration. The matching command-line operation is `struo query module-contract --format json`.
 
@@ -1160,7 +1160,7 @@ Reads one workspace-relative module file, evaluates it with the public Struo dec
   "valid": true,
   "path": "modules/generated_text.star",
   "target_kinds": [
-    { "kind": "generated_text", "providers": ["generated_file"], "capabilities": [ { "name": "build", "output_groups": ["default"] } ] }
+    { "kind": "generated_text", "providers": ["generated_file"], "verbs": [ { "name": "build", "output_groups": ["default"] } ] }
   ],
   "diagnostics": []
 }
@@ -1168,9 +1168,9 @@ Reads one workspace-relative module file, evaluates it with the public Struo dec
 
 ## `struo_get_target`
 
-Return one resolved target with its sources, dependency roles, typed attributes, capabilities, and providers.
+Return one resolved target with its sources, dependency roles, typed attributes, verbs, and providers.
 
-Returns the same `GraphTarget` record `struo_query_targets` emits, scoped to one target id. Includes default dependencies in `deps`, named roles in `dependency_edges`, typed attribute values, exposed capabilities, emitted providers, and manifest diagnostics. Use this before editing a target to learn its current shape.
+Returns the same `GraphTarget` record `struo_query_targets` emits, scoped to one target id. Includes default dependencies in `deps`, named roles in `dependency_edges`, typed attribute values, exposed verbs, emitted providers, and manifest diagnostics. Use this before editing a target to learn its current shape.
 
 **Input schema**
 
@@ -1200,16 +1200,16 @@ Returns the same `GraphTarget` record `struo_query_targets` emits, scoped to one
   "deps": [],
   "dependency_edges": { "plugins": ["tools/compiler/Plugin"] },
   "attrs": {},
-  "capabilities": [ { "name": "build", "output_groups": ["default"], "requires_outputs": [] } ],
+  "verbs": [ { "name": "build", "output_groups": ["default"], "requires_outputs": [] } ],
   "providers": ["linkable", "module"]
 }
 ```
 
 ## `struo_query_tests`
 
-List targets that expose Struo's generic test capability.
+List targets that expose Struo's generic test verb.
 
-Returns every target with a `test` capability, including its target kind, dependencies, runner type when the target kind exposes `struo_test_info`, labels, and normalized result path. Use this as the agent test discovery entry point before running or filtering tests.
+Returns every target with a `test` verb, including its target kind, dependencies, runner type when the target kind exposes `struo_test_info`, labels, and normalized result path. Use this as the agent test discovery entry point before running or filtering tests.
 
 **Input schema**
 
@@ -1397,7 +1397,7 @@ Schedules selected test scopes through a shared local queue. Batches with longer
       "target": "tests/unit",
       "exit_code": 0,
       "success": true,
-      "record": { "target": "tests/unit", "capability": "test" },
+      "record": { "target": "tests/unit", "verb": "test" },
       "results": { "schema": "struo.test_results.v1", "status": "passed" },
       "stderr": ""
     }
@@ -1579,7 +1579,7 @@ Returns the same struo.verification.v1 record as `struo query verification <id> 
 
 List durable evidence records, optionally filtered by subject.
 
-Returns the same record shape as `struo query evidence --format json`: durable action evidence captured after `struo exec`, `struo run`, `struo build`, `struo lint`, or `struo test`. Declared graph actions include an input fingerprint manifest whose categorized components explain which hashed source, dependency, toolchain, command, environment, or module input changed without exposing raw command or environment values. Other action types omit the optional manifest. Pass `subject` to filter to one command action, target, or target capability, such as `cli` or `cli:test`. The tool returns the newest five matching records by default; set `limit` from 1 through 100 when more or fewer are useful. The matching command-line option is `struo query evidence --limit <count>`. Evidence is historical provenance, not proof that inputs remain unchanged; run the relevant capability when a current result is required.
+Returns the same record shape as `struo query evidence --format json`: durable action evidence captured after `struo exec`, `struo run`, `struo build`, `struo lint`, or `struo test`. Declared graph actions include an input fingerprint manifest whose categorized components explain which hashed source, dependency, toolchain, command, environment, or module input changed without exposing raw command or environment values. Other action types omit the optional manifest. Pass `subject` to filter to one command action, target, or target verb, such as `cli` or `cli:test`. The tool returns the newest five matching records by default; set `limit` from 1 through 100 when more or fewer are useful. The matching command-line option is `struo query evidence --limit <count>`. Evidence is historical provenance, not proof that inputs remain unchanged; run the relevant verb when a current result is required.
 
 **Input schema**
 
@@ -1589,7 +1589,7 @@ Returns the same record shape as `struo query evidence --format json`: durable a
   "properties": {
     "subject": {
       "type": "string",
-      "description": "Optional subject id or subject-capability pair, such as `cli` or `cli:test`."
+      "description": "Optional subject id or subject-verb pair, such as `cli` or `cli:test`."
     },
     "limit": {
       "type": "integer",
@@ -1610,7 +1610,7 @@ Returns the same record shape as `struo query evidence --format json`: durable a
     "schema": "struo.evidence.v1",
     "id": "8d65122cd9dcddc8d5d9a8458ff42a40fe3dd7acbd4e0563fd7f9e8fb19b0c44",
     "kind": "action_result",
-    "subject": { "kind": "target", "id": "cli", "capability": "test" },
+    "subject": { "kind": "target", "id": "cli", "verb": "test" },
     "status": "passed",
     "action_digest": "0476bde2e7d8d1a64d9bd6f589ef5b443d0f60b71e2ad6f1c5bd7a2c4c41223f",
     "input_digest": "8ed3f6ad685b959ead7022518e1af76cd816f8e8ec7ccd5f5814ccfb820e6a41",
@@ -1986,7 +1986,7 @@ Opt-in tool exposed only when the Model Context Protocol server starts with `str
 
 ## `struo_build_target`
 
-Build a target by running its generic `build` capability.
+Build a target by running its generic `build` verb.
 
 This tool is available only when the server starts with `struo mcp --allow-run`. It behaves like `struo build <target> --format json`, including dependency traversal, target actions, cache policy, and output groups. Because cache identity follows declared content rather than workspace history, a first build in a new workspace can reuse an equivalent action produced elsewhere. The result includes the exit status, command diagnostics under `stderr`, and bounded declared action logs under `captured_stdout` and `captured_stderr`. A captured field is null when the target did not declare that log. A failed build is returned as normal tool content with `success: false` so agents can inspect diagnostics. Set verify_reproducible to run `struo build --verify-reproducible <target>` instead and return struo.verification.v1 directly. It runs the dependency closure in each of two private workspace trials with initially empty local Struo caches, retains both results, compares artifacts separately from logs, and leaves workspace outputs untouched. Host tool caches, absolute paths, network services, and external side effects are not isolated.
 
@@ -2017,13 +2017,13 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
 ```json
 {
   "target": "apps/service/Service",
-  "capability": "build",
+  "verb": "build",
   "exit_code": 0,
   "success": true,
   "record": {
     "target": "apps/service/Service",
     "kind": "application",
-    "capability": "build",
+    "verb": "build",
     "cache": "miss",
     "outputs": [".struo/out/apps/service/Service/package"]
   },
@@ -2033,7 +2033,7 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
 
 ## `struo_lint_target`
 
-Run a target's lint capability and return normalized findings.
+Run a target's lint verb and return normalized findings.
 
 This tool is available only when the server starts with `struo mcp --allow-run`. It behaves like `struo lint <target> --format json`: analyzer output is cached in Static Analysis Results Interchange Format, then projected into the tool-neutral `struo.lint_results.v1` record. The command reports failure when warning or error findings exist, while still returning the complete finding list for repair. Native analyzer configuration remains authoritative.
 
@@ -2045,7 +2045,7 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
   "properties": {
     "target": {
       "type": "string",
-      "description": "Target id whose lint capability should run."
+      "description": "Target id whose lint verb should run."
     }
   },
   "required": [
@@ -2059,7 +2059,7 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
 ```json
 {
   "target": "quality/python/lint",
-  "capability": "lint",
+  "verb": "lint",
   "exit_code": 1,
   "success": false,
   "record": {
@@ -2078,7 +2078,7 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
 
 Run scripted graph actions in a private validation sandbox.
 
-Runs the same declared action analysis used by the graph, bypasses the action cache, inventories private and real-workspace filesystem changes, and returns structured input and output repairs. The matching command-line operation is `struo query validate-actions <target> --capability <name>`. This tool requires `struo mcp --allow-run` because it executes commands. On Linux (x86-64 and arm64) and macOS the probe also traces file reads: each undeclared workspace file the action tried to read becomes an `undeclared_read` diagnostic, and the probe stages it and reruns, so one call reports every undeclared read the action makes before it succeeds. Linux observes reads with ptrace; macOS stages the workspace's undeclared files into the private workspace, denies reads of them with Seatbelt, and collects the denials from the unified log. On Linux each action lists the files it read outside the workspace as `host_reads`. On macOS the trace's Seatbelt sandbox cannot nest, so a command that applies its own sandbox fails; the report then lists a limitation that says so. When the probe cannot trace reads, the action reports a `trace_unavailable` diagnostic and is not valid, because undeclared reads may be missing. Declared inputs that were never read are not reported, and reads that another process makes on the action's behalf, such as a daemon reached over a socket, are not observed; a socket connection is reported as a limitation.
+Runs the same declared action analysis used by the graph, bypasses the action cache, inventories private and real-workspace filesystem changes, and returns structured input and output repairs. The matching command-line operation is `struo query validate-actions <target> --verb <name>`. This tool requires `struo mcp --allow-run` because it executes commands. On Linux (x86-64 and arm64) and macOS the probe also traces file reads: each undeclared workspace file the action tried to read becomes an `undeclared_read` diagnostic, and the probe stages it and reruns, so one call reports every undeclared read the action makes before it succeeds. Linux observes reads with ptrace; macOS stages the workspace's undeclared files into the private workspace, denies reads of them with Seatbelt, and collects the denials from the unified log. On Linux each action lists the files it read outside the workspace as `host_reads`. On macOS the trace's Seatbelt sandbox cannot nest, so a command that applies its own sandbox fails; the report then lists a limitation that says so. When the probe cannot trace reads, the action reports a `trace_unavailable` diagnostic and is not valid, because undeclared reads may be missing. Declared inputs that were never read are not reported, and reads that another process makes on the action's behalf, such as a daemon reached over a socket, are not observed; a socket connection is reported as a limitation.
 
 **Input schema**
 
@@ -2090,10 +2090,10 @@ Runs the same declared action analysis used by the graph, bypasses the action ca
       "type": "string",
       "description": "Canonical target id."
     },
-    "capability": {
+    "verb": {
       "type": "string",
       "default": "build",
-      "description": "Capability to validate."
+      "description": "Verb to validate."
     },
     "action": {
       "type": "integer",
@@ -2110,14 +2110,14 @@ Runs the same declared action analysis used by the graph, bypasses the action ca
 **Example return**
 
 ```json
-{"valid":false,"target":"pkg/tool","capability":"build","actions_run":1,"diagnostics":[{"code":"undeclared_write","target":"pkg/tool","attribute":"outputs","repairs":["Declare this path as an output or stop writing it"]}]}
+{"valid":false,"target":"pkg/tool","verb":"build","actions_run":1,"diagnostics":[{"code":"undeclared_write","target":"pkg/tool","attribute":"outputs","repairs":["Declare this path as an output or stop writing it"]}]}
 ```
 
 ## `struo_run_target`
 
-Run a target by executing its generic `run` capability.
+Run a target by executing its generic `run` verb.
 
-This tool is available only when the server starts with `struo mcp --allow-run`. It behaves like `struo run <target> --format json`, including prerequisite build outputs declared by the target's `run` capability. Argument interpretation is target-kind-specific, so inspect the target-kind schema before supplying `arguments`. Set `visible` to request a visible interface when the target kind supports one. Uncacheable actions run again instead of replaying an action-cache hit. The result includes command diagnostics under `stderr` and up to 64 kibibytes of each declared `stdout.log` or `stderr.log` output under `captured_stdout` and `captured_stderr`, so an agent can verify ordinary command output without a separate filesystem read. A captured field is null when the target did not declare that log.
+This tool is available only when the server starts with `struo mcp --allow-run`. It behaves like `struo run <target> --format json`, including prerequisite build outputs declared by the target's `run` verb. Argument interpretation is target-kind-specific, so inspect the target-kind schema before supplying `arguments`. Set `visible` to request a visible interface when the target kind supports one. Uncacheable actions run again instead of replaying an action-cache hit. The result includes command diagnostics under `stderr` and up to 64 kibibytes of each declared `stdout.log` or `stderr.log` output under `captured_stdout` and `captured_stderr`, so an agent can verify ordinary command output without a separate filesystem read. A captured field is null when the target did not declare that log.
 
 **Input schema**
 
@@ -2138,7 +2138,7 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
       "items": {
         "type": "string"
       },
-      "description": "Target-kind-specific arguments supplied to the generic run capability. Inspect the target-kind schema before setting this field."
+      "description": "Target-kind-specific arguments supplied to the generic run verb. Inspect the target-kind schema before setting this field."
     }
   },
   "required": [
@@ -2152,13 +2152,13 @@ This tool is available only when the server starts with `struo mcp --allow-run`.
 ```json
 {
   "target": "apps/service/Service",
-  "capability": "run",
+  "verb": "run",
   "exit_code": 0,
   "success": true,
   "record": {
     "target": "apps/service/Service",
     "kind": "application",
-    "capability": "run",
+    "verb": "run",
     "cache": "bypass",
     "outputs": []
   },

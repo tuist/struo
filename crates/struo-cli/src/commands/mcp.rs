@@ -1,6 +1,6 @@
 //! `struo mcp` exposes Struo's graph and memory queries over the Model Context
 //! Protocol so a coding agent can call `query_targets`,
-//! `query_capabilities`, `query_schema`, and `query_evidence` as MCP tools.
+//! `query_verbs`, `query_schema`, and `query_evidence` as MCP tools.
 //!
 //! Transport is newline-delimited JSON over stdio: every request is
 //! one line of JSON-RPC 2.0 in, every response is one line out. The
@@ -49,7 +49,7 @@ use runs::{run_graph_target, run_test_plan_args, summarize_test_run_results};
 pub(crate) use tools::tool_catalog;
 use tools::{tool_definitions, tool_requires_allow_run};
 use transport::serve_blocking;
-use views::{CapabilityView, TargetKindSummary, TargetView};
+use views::{TargetKindSummary, TargetView, VerbView};
 
 /// MCP protocol version we negotiate.
 const PROTOCOL_VERSION: &str = "2025-11-25";
@@ -74,7 +74,7 @@ const SERVER_INSTRUCTIONS: &str = concat!(
     "Model only the requested dependency closure. Record upstream source_references and the ",
     "returned content digest when the source was not truncated, then re-fetch and compare the ",
     "digest before future maintenance. After custom edits, inspect canonical ids with ",
-    "struo_query_targets, call struo_validate_workspace, and use capability tools to build, run, ",
+    "struo_query_targets, call struo_validate_workspace, and use verb tools to build, run, ",
     "or test. New test targets intentionally begin with one whole-target batch. Run each target ",
     "completely once, then inspect next_plan in the completed struo_run_tests response to see the ",
     "automatic file or case batches established for later runs. The plan field always describes ",
@@ -86,7 +86,7 @@ const SERVER_INSTRUCTIONS: &str = concat!(
     "when the target kind declares filtering support. Use jobs only to cap local concurrency; it ",
     "does not change plan or batch identity. For annotated automation, call struo_validate_script ",
     "before struo_exec_script. Stateful tools require --allow-run. Evidence subjects are target ids ",
-    "with an optional capability suffix; script execution returns its evidence subject directly. ",
+    "with an optional verb suffix; script execution returns its evidence subject directly. ",
     "struo_validate_target checks one proposed table, struo_validate_workspace checks the loaded ",
     "graph, and successful execution remains the authoritative current check. Evidence is ",
     "historical provenance, so do not treat an older record as proof that inputs are unchanged. ",
@@ -265,7 +265,7 @@ impl Server {
             "struo_plan_trigger" => self.tool_plan_trigger(&call.arguments),
             "struo_run_trigger" => self.tool_run_trigger(&call.arguments),
             "struo_query_targets" => self.tool_query_targets(&call.arguments),
-            "struo_query_capabilities" => self.tool_query_capabilities(&call.arguments),
+            "struo_query_verbs" => self.tool_query_verbs(&call.arguments),
             "struo_query_artifacts" => self.tool_query_artifacts(&call.arguments),
             "struo_export_artifacts" => self.tool_artifacts(&call.arguments, false),
             "struo_publish_artifacts" => self.tool_artifacts(&call.arguments, true),
@@ -384,7 +384,7 @@ impl Server {
         Ok(serde_json::to_value(records)?)
     }
 
-    fn tool_query_capabilities(&self, args: &Value) -> Result<Value> {
+    fn tool_query_verbs(&self, args: &Value) -> Result<Value> {
         let target_id = args
             .get("target")
             .and_then(Value::as_str)
@@ -394,7 +394,7 @@ impl Server {
             .into_iter()
             .find(|target| target.label.id == target_id)
             .with_context(|| format!("no target matches `{target_id}`"))?;
-        Ok(serde_json::to_value(CapabilityView::from(target))?)
+        Ok(serde_json::to_value(VerbView::from(target))?)
     }
 
     fn tool_get_target(&self, args: &Value) -> Result<Value> {
@@ -673,15 +673,11 @@ impl Server {
         let workspace = self.workspace.clone();
         let cache = crate::cache_provider::resolve(&workspace, &struo_core::Xdg::from_env())?;
         let target = args.target;
-        let capability = args.capability;
+        let verb = args.verb;
         let action = args.action;
         let result = run_async_result(async move {
             crate::commands::graph::validate_action_contracts(
-                &workspace,
-                &cache,
-                &target,
-                &capability,
-                action,
+                &workspace, &cache, &target, &verb, action,
             )
             .await
         })?;

@@ -149,7 +149,7 @@ zig_dependency_update = target_kind(
     ],
     deps = [dep("deps", ["zig_manifest_proposal"])],
     providers = ["artifact"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [example("zig-dependency-update", name = "Native Zig dependency update", use_when = "Generate native dependency changes and a separately applicable source transaction.")],
     resolver = _zig_update_resolver,
     impl = _zig_update_impl,
@@ -159,7 +159,7 @@ zig_package_probe = target_kind(
     docs = "Acquires one specified Zig source and emits its native hash receipt. Unpinned metadata bypasses action caching and never chooses recursive dependencies.",
     attrs = [attr("url", "string", required = True, docs = "Selected source URL.", configurable = False), attr("zig", "string", docs = "Native Zig compiler used for acquisition.", configurable = False)],
     providers = ["artifact"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [example("zig-package-probe", name = "Native Zig hash receipt", use_when = "Acquire the native hash for one explicitly selected source without following its dependencies.")],
     impl = _zig_package_probe_impl,
 )
@@ -169,7 +169,7 @@ zig_manifest_proposal = target_kind(
     attrs = [attr("source", "string", required = True, docs = "Exact original native manifest text.", configurable = False), attr("proposed", "string", required = True, docs = "Proposed native manifest text.", configurable = False), attr("destination", "string", required = True, docs = "Workspace-relative manifest destination.", configurable = False), attr("reads", "list<any>", default = "[]", docs = "Semantic input file preconditions for explicit source publication.", configurable = False)],
     deps = [dep("deps", ["artifact"])],
     providers = ["zig_manifest_proposal"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [example("zig-manifest-proposal", name = "Immutable Zig source proposal", use_when = "Inspect proposed native bytes and exact source preconditions without applying changes.")],
     impl = _zig_manifest_proposal_impl,
 )

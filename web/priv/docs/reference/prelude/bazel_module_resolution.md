@@ -33,7 +33,7 @@ lookup via `REPO.bazel` are unsupported.
 | --- | --- | --- |
 | `deps` | `bazel_module_metadata` |  |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `artifact`, `bazel_module_resolution`.
 

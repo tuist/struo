@@ -39,7 +39,7 @@ pub struct GraphTarget {
     /// Canonical target label.
     pub label: TargetLabel,
     /// Target kind declared by the target manifest. Matched against exported
-    /// Starlark target kind symbols to attach schema, capabilities, and
+    /// Starlark target kind symbols to attach schema, verbs, and
     /// providers.
     pub kind: String,
     /// Canonical dependency target ids.
@@ -68,7 +68,7 @@ pub struct GraphTarget {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub attrs: BTreeMap<String, AttrValue>,
     /// Operations exposed by the target kind schema.
-    pub capabilities: Vec<Capability>,
+    pub verbs: Vec<Verb>,
     /// Providers emitted by this target.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub providers: Vec<String>,
@@ -117,7 +117,7 @@ impl GraphTarget {
             visibility,
             unmet_compatibility,
             attrs,
-            capabilities,
+            verbs,
             providers,
             tools,
             diagnostics,
@@ -132,7 +132,7 @@ impl GraphTarget {
             && *visibility == other.visibility
             && *unmet_compatibility == other.unmet_compatibility
             && *attrs == other.attrs
-            && *capabilities == other.capabilities
+            && *verbs == other.verbs
             && *providers == other.providers
             && *tools == other.tools
             && *diagnostics == other.diagnostics
@@ -150,12 +150,12 @@ impl PartialEq for GraphTarget {
 
 /// Operation exposed by a target kind, such as build, lint, run, or test.
 #[derive(Deserialize, Debug, Clone, Serialize, PartialEq, Eq)]
-pub struct Capability {
-    /// Capability name.
+pub struct Verb {
+    /// Verb name.
     pub name: String,
-    /// Output groups produced by this capability.
+    /// Output groups produced by this verb.
     pub output_groups: Vec<String>,
-    /// Output groups that must already exist before this capability runs.
+    /// Output groups that must already exist before this verb runs.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires_outputs: Vec<String>,
 }
@@ -225,7 +225,7 @@ impl Diagnostic {
 #[derive(Debug, Clone, Serialize, PartialEq, Eq)]
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "each flag describes an independent target-kind capability"
+    reason = "each flag describes an independent target-kind verb"
 )]
 pub struct TargetKindSchema {
     /// Target kind matched by `target.kind`.
@@ -247,8 +247,8 @@ pub struct TargetKindSchema {
     pub deps: Vec<DepSchema>,
     /// Providers emitted by targets of this kind.
     pub providers: Vec<String>,
-    /// Capabilities exposed by targets of this kind.
-    pub capabilities: Vec<Capability>,
+    /// Verbs exposed by targets of this kind.
+    pub verbs: Vec<Verb>,
     /// Tools required by implementations of this target kind.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub tools: Vec<ToolRequirement>,
@@ -394,9 +394,9 @@ pub struct AttrSchema {
     /// Rejected string values. Surrounding whitespace is ignored during validation.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disallowed_values: Vec<String>,
-    /// Capability exposed only when this boolean attribute is true.
+    /// Verb exposed only when this boolean attribute is true.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub enables_capability: Option<String>,
+    pub enables_verb: Option<String>,
     /// Provider exposed only when this boolean attribute is true.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub enables_provider: Option<String>,
@@ -445,10 +445,10 @@ pub struct DepSchema {
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub host: bool,
     /// When the role's attribute is empty, the role takes every target of
-    /// the same package whose kind has this capability, except those whose
+    /// the same package whose kind has this verb, except those whose
     /// `labels` include `manual`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub default_capability: Option<String>,
+    pub default_verb: Option<String>,
     /// An attribute of the same kind listing label filters, such as
     /// `["small", "-flaky"]`. The role keeps only the targets whose `labels`
     /// hold every plain or `+` entry and no `-` entry. Targets whose kind
@@ -1034,7 +1034,7 @@ pub(crate) fn graph_target_from_schema(
         schemas,
     ));
     let tools = graph_tools_from_parts(&target.kind, &attrs, schema);
-    let (capabilities, providers) = graph_exports(schema, &attrs);
+    let (verbs, providers) = graph_exports(schema, &attrs);
     GraphTarget {
         deferred: None,
         definition_deps: Arc::default(),
@@ -1051,7 +1051,7 @@ pub(crate) fn graph_target_from_schema(
         visibility: target.visibility.clone(),
         unmet_compatibility: target.unmet_compatibility.clone(),
         attrs,
-        capabilities,
+        verbs,
         providers,
         tools,
         diagnostics,
@@ -1118,7 +1118,7 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
         schemas,
     ));
     let tools = graph_tools_from_parts(&kind, &attrs, schema);
-    let (capabilities, providers) = graph_exports(schema, &attrs);
+    let (verbs, providers) = graph_exports(schema, &attrs);
     GraphTarget {
         deferred: None,
         definition_deps: Arc::default(),
@@ -1135,7 +1135,7 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
         visibility,
         unmet_compatibility,
         attrs,
-        capabilities,
+        verbs,
         providers,
         tools,
         diagnostics,
@@ -1154,26 +1154,26 @@ impl AttrSchema {
 fn graph_exports(
     schema: Option<&TargetKindSchema>,
     attrs: &BTreeMap<String, AttrValue>,
-) -> (Vec<Capability>, Vec<String>) {
+) -> (Vec<Verb>, Vec<String>) {
     let Some(schema) = schema else {
         return Default::default();
     };
-    let mut capabilities = schema.capabilities.clone();
+    let mut verbs = schema.verbs.clone();
     let mut providers = schema.providers.clone();
     for attr in &schema.attrs {
-        if attr.enables_capability.is_none() && attr.enables_provider.is_none() {
+        if attr.enables_verb.is_none() && attr.enables_provider.is_none() {
             continue;
         }
         if !attr.enabled(attrs) {
-            if let Some(name) = &attr.enables_capability {
-                capabilities.retain(|cap| cap.name != *name);
+            if let Some(name) = &attr.enables_verb {
+                verbs.retain(|cap| cap.name != *name);
             }
             if let Some(name) = &attr.enables_provider {
                 providers.retain(|provider| provider != name);
             }
         }
     }
-    (capabilities, providers)
+    (verbs, providers)
 }
 
 /// A target that names targets in `srcs` when its kind declares no `srcs`

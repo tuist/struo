@@ -25,7 +25,7 @@ fn default_build_target_falls_back_to_the_lone_native_project_resolver() {
     let resolved =
         commands::graph::resolve_invocation_configuration(temporary.path(), &[]).unwrap();
     assert_eq!(
-        resolve_capability_targets(temporary.path(), None, false, "build", &resolved).unwrap(),
+        resolve_verb_targets(temporary.path(), None, false, "build", &resolved).unwrap(),
         vec!["xcode".to_string()]
     );
 }
@@ -47,7 +47,7 @@ fn default_build_selects_all_native_seeds_with_metadata_only_resolvers() {
     expected.sort();
     assert_eq!(expected.len(), 2);
     assert_eq!(
-        resolve_capability_targets(temporary.path(), None, false, "build", &resolved).unwrap(),
+        resolve_verb_targets(temporary.path(), None, false, "build", &resolved).unwrap(),
         expected
     );
 }
@@ -74,13 +74,13 @@ fn explicit_target_bypasses_default_selection_for_build_and_lint() {
 
     let resolved =
         commands::graph::resolve_invocation_configuration(temporary.path(), &[]).unwrap();
-    for capability in ["build", "lint"] {
+    for verb in ["build", "lint"] {
         assert_eq!(
-            resolve_capability_targets(
+            resolve_verb_targets(
                 temporary.path(),
                 Some("xcode".to_string()),
                 false,
-                capability,
+                verb,
                 &resolved
             )
             .unwrap(),
@@ -102,6 +102,6 @@ fn targetless_lint_errors_when_no_lint_target_is_declared() {
     // failure. What matters is that it fails cleanly instead of panicking.
     let resolved =
         commands::graph::resolve_invocation_configuration(temporary.path(), &[]).unwrap();
-    resolve_capability_targets(temporary.path(), None, false, "lint", &resolved)
+    resolve_verb_targets(temporary.path(), None, false, "lint", &resolved)
         .expect_err("bare xcode fixture has no lint-capable target");
 }

@@ -85,7 +85,7 @@ def _invalid_lint_impl(ctx):
 
 invalid_lint = target_kind(
     providers = ["struo_lint_info"],
-    capabilities = [capability("lint", ["default", "lint_results"])],
+    verbs = [verb("lint", ["default", "lint_results"])],
     impl = _invalid_lint_impl,
 )
 "#,

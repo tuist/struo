@@ -71,9 +71,9 @@ unknown keys fail validation.
 The target emits `zig_shared_library`, `c_provider`, `native_linkable`, and
 `android_native_library`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `shared_library`, `asm`, `llvm_ir`, `llvm_bc`, `zig_docs` |
 

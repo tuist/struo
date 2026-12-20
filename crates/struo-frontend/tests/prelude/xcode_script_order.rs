@@ -19,7 +19,7 @@ result = repr([action["cacheable"], action["unresolved_file_lists"]])
     );
     let source = format!(
         r#"{}
-_apple_run_prebuild_actions({{"capability": "build", "label": {{"id": "App"}}, "attr": {{}}, "build_dir": ".struo/out/App"}}, {{"prebuild_actions": [_json_encode({{"unresolved_file_lists": ["${{PODS_ROOT}}/inputs.xcfilelist"]}})]}})
+_apple_run_prebuild_actions({{"verb": "build", "label": {{"id": "App"}}, "attr": {{}}, "build_dir": ".struo/out/App"}}, {{"prebuild_actions": [_json_encode({{"unresolved_file_lists": ["${{PODS_ROOT}}/inputs.xcfilelist"]}})]}})
 result = repr(True)
 "#,
         apple_prelude_source()
@@ -36,7 +36,7 @@ fn unresolved_script_outputs_block_execution_instead_of_renumbering_outputs() {
 def workspace_root():
     return "/workspace"
 phase = {{"isa": "PBXShellScriptBuildPhase", "shellScript": "touch \"$SCRIPT_OUTPUT_FILE_0\"", "outputPaths": ["$(WRAPPER_NAME)/config", "$(DERIVED_FILE_DIR)/stamp"]}}
-ctx = {{"capability": "build", "label": {{"package": "", "id": "App"}}, "attr": {{"project": "App.xcodeproj"}}, "build_dir": ".struo/out/App"}}
+ctx = {{"verb": "build", "label": {{"package": "", "id": "App"}}, "attr": {{"project": "App.xcodeproj"}}, "build_dir": ".struo/out/App"}}
 phases = _xcode_shell_script_phases(ctx, {{"phase": phase}}, {{"buildPhases": ["phase"]}}, {{}}, "", "App")
 _apple_run_prebuild_actions(ctx, {{"prebuild_actions": phases["actions"]}})
 result = repr(True)
@@ -55,7 +55,7 @@ fn unresolved_script_inputs_block_execution_instead_of_renumbering_inputs() {
 def workspace_root():
     return "/workspace"
 phase = {{"isa": "PBXShellScriptBuildPhase", "shellScript": "cat \"$SCRIPT_INPUT_FILE_0\"", "inputPaths": ["prefix/${{SCRIPT_INPUT_DIR}}/first.txt", "$(SRCROOT)/value.txt", "prefix/$(SCRIPT_INPUT_DIR)/second.txt"], "outputPaths": ["$(DERIVED_FILE_DIR)/stamp"]}}
-ctx = {{"capability": "build", "label": {{"package": "", "id": "App"}}, "attr": {{"project": "App.xcodeproj"}}, "build_dir": ".struo/out/App"}}
+ctx = {{"verb": "build", "label": {{"package": "", "id": "App"}}, "attr": {{"project": "App.xcodeproj"}}, "build_dir": ".struo/out/App"}}
 phases = _xcode_shell_script_phases(ctx, {{"phase": phase}}, {{"buildPhases": ["phase"]}}, {{}}, "", "App")
 _apple_run_prebuild_actions(ctx, {{"prebuild_actions": phases["actions"]}})
 result = repr(True)

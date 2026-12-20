@@ -19,7 +19,7 @@ scripts, Cargo, Xcode and Starlark examples.
 
 None of these attributes are configurable by platform select.
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `artifact`.
 

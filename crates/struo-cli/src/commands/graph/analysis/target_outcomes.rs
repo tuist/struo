@@ -172,7 +172,7 @@ struct IndexRef<'a> {
     targets: &'a BTreeMap<String, String>,
 }
 
-/// Outcomes remembered for one capability of one workspace.
+/// Outcomes remembered for one verb of one workspace.
 pub(super) struct TargetOutcomes {
     workspace: PathBuf,
     fingerprints: FingerprintStore,
@@ -203,7 +203,7 @@ pub(super) struct TargetOutcomes {
 }
 
 impl TargetOutcomes {
-    /// Open the outcomes for one capability, keeping the records only when they
+    /// Open the outcomes for one verb, keeping the records only when they
     /// describe the same moment the caller's account of the window does.
     ///
     /// Both are written at the end of the same build, so they normally agree.
@@ -213,14 +213,14 @@ impl TargetOutcomes {
     #[cfg(test)]
     pub(super) fn open(
         workspace: &Path,
-        capability: &str,
+        verb: &str,
         sandbox: SandboxMode,
         configuration_suffix: &str,
         window_from: Option<&ChangePosition>,
         sets: TransitiveSets,
     ) -> Self {
         let (mut outcomes, position) =
-            Self::open_unverified(workspace, capability, sandbox, configuration_suffix, sets);
+            Self::open_unverified(workspace, verb, sandbox, configuration_suffix, sets);
         outcomes.validate_position(position.as_ref(), window_from);
         outcomes
     }
@@ -230,13 +230,13 @@ impl TargetOutcomes {
     /// the digest position is available.
     pub(super) fn open_unverified(
         workspace: &Path,
-        capability: &str,
+        verb: &str,
         sandbox: SandboxMode,
         configuration_suffix: &str,
         sets: TransitiveSets,
     ) -> (Self, Option<ChangePosition>) {
         let name = Digest::of_bytes(
-            format!("{capability}\u{0}{sandbox:?}\u{0}{configuration_suffix}").as_bytes(),
+            format!("{verb}\u{0}{sandbox:?}\u{0}{configuration_suffix}").as_bytes(),
         );
         let directory = workspace
             .join(".struo")

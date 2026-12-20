@@ -28,4 +28,4 @@ configuration.
 | `node` | string | no | `node` | Node.js executable |
 
 The `deps` edge accepts exactly one `react_native_dependency_set`. The target
-exposes the `run` capability.
+exposes the `run` verb.

@@ -50,12 +50,12 @@ def _recovering_impl(ctx):
     return {}
 
 two_step = target_kind(
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _two_step_impl,
 )
 
 recovering = target_kind(
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _recovering_impl,
 )
 
@@ -76,14 +76,14 @@ def _mandatory_check_impl(ctx):
 
 receipt_root = target_kind(
     deps = [dep("plugins", ["check"])],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _receipt_root_impl,
 )
 
 mandatory_check = target_kind(
     attrs = [attr("cacheable", "bool", required = True)],
     providers = ["check"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _mandatory_check_impl,
 )
 
@@ -110,7 +110,7 @@ def _overlap_impl(ctx):
 
 overlap = target_kind(
     attrs = [attr("mode", "string", default = "cached")],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _overlap_impl,
 )
 
@@ -133,7 +133,7 @@ def _chain_impl(ctx):
     return {}
 
 chain = target_kind(
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _chain_impl,
 )
 
@@ -141,7 +141,7 @@ def _group_impl(ctx):
     return {}
 
 group = target_kind(
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _group_impl,
 )
 "#;

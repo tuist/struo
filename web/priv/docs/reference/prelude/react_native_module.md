@@ -9,9 +9,9 @@ metadata. It records the package version plus CocoaPods, Gradle, Fabric, CMake,
 and native-library metadata needed to inspect the native dependency graph.
 Packages should not declare this target directly.
 
-## Providers and capabilities
+## Providers and verbs
 
-The target emits `react_native_module`. Its `build` capability has no output
+The target emits `react_native_module`. Its `build` verb has no output
 groups because it represents locked metadata; the owning dependency target
 materializes package contents.
 

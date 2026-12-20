@@ -700,7 +700,7 @@ def _zig_dependency_resolver_impl(ctx):
 
 def _zig_package_impl(ctx):
     sources = _zig_attr(ctx, "_source_files", [])
-    if ctx["capability"] == "metadata":
+    if ctx["verb"] == "metadata":
         return {"affected_inputs": _unique(sources + _zig_source_inputs(ctx, _zig_main(ctx, "")))}
     provider = _zig_library_impl(ctx)
     context = provider["module_context"]
@@ -1089,7 +1089,7 @@ zig_dependencies = target_kind(
         dep("deps", ["zig_module", "artifact"], "Resolved Zig modules and source-only package artifacts emitted from the locked package graph."),
     ],
     providers = ["zig_dependency_set"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = [
         example(
             "zig-binary-with-package",
@@ -1120,7 +1120,7 @@ zig_package_source = target_kind(
     ],
     deps = [dep("sources", ["artifact"], "Verified producer trees containing a local package archive.")],
     providers = ["artifact"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = [example("zig-package-source-minimal", name = "Pinned Zig package source", use_when = "Acquire a specified native Zig package without fetching its children.")],
     impl = _zig_package_source_impl,
 )
@@ -1146,7 +1146,7 @@ zig_package = target_kind(
         dep("sources", ["artifact"], "Verified package sources required before exposing the module."),
     ],
     providers = ["zig_module"],
-    capabilities = [capability("build", []), capability("metadata", [])],
+    verbs = [verb("build", []), verb("metadata", [])],
     examples = [
         example(
             "zig-binary-with-package",

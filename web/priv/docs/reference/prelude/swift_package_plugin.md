@@ -39,7 +39,7 @@ directly.
 | --- | --- | --- |
 | `deps` | `apple_application`, `apple_executable`, `artifact` | Host tools the plugin's commands run and extracted artifact bundles |
 
-## Providers and capabilities
+## Providers and verbs
 
 The target exposes `build` and provides
 [`swift_package_plugin`](/reference/modules#swift-package-plugin).

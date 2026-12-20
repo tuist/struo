@@ -290,7 +290,7 @@ def _dockerfile_instruction_impl(ctx, dockerfile, context, auto = False):
     findings = _dockerfile_findings(ctx, instructions)
     inputs, discovery, symlinks = _dockerfile_inputs(ctx, dockerfile, context)
     unsupported = _dockerfile_first_unsupported(instructions)
-    if ctx["capability"] == "metadata":
+    if ctx["verb"] == "metadata":
         return {"container_image": True, "dockerfile_image": True, "label_id": ctx["label"]["id"], "target_kind": "dockerfile_image", "execution_mode": "instructions", "affected_inputs": inputs, "instructions": commands, "diagnostics": findings, "unsupported": _dockerfile_unsupported_message(unsupported) if unsupported else None, "input_discovery": discovery}
     if unsupported:
         _dockerfile_fail("dockerfile_unsupported_syntax", "execution_mode", ctx["label"]["id"] + ": " + _dockerfile_unsupported_message(unsupported), "Set execution_mode = \"buildkit\" (or \"auto\") on this target, or remove the unsupported construct")

@@ -17,7 +17,7 @@ producers; it does not invoke native dependency selection.
 
 Graph-owned test and coverage execution remain unsupported. Setting
 `coverage_per_test = true` does not enable `bazel coverage` delegation or bypass
-this restriction. Test-root queries and declared test capabilities do not imply
+this restriction. Test-root queries and declared test verbs do not imply
 an executable graph-owned test strategy. Required unsupported actions fail
 explicitly instead of falling back to native Bazel.
 
@@ -38,7 +38,7 @@ the integration does not certify precise coverage-based test exclusion.
 | `coverage_per_test` | bool | no | `false` | Legacy coverage setting; graph-owned coverage remains unsupported. |
 | `coverage_sources` | list&lt;string&gt; | no | `[]` | Retained coverage source configuration; does not enable graph-owned coverage. |
 
-## Providers and capabilities
+## Providers and verbs
 
 The target emits `bazel_test` and `bazel_target` and declares `build` and
 `test`. The graph-owned implementation supports build and metadata only.

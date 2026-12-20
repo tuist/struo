@@ -4,11 +4,11 @@ fn rust_test_crate_source(test_attrs: &str, crate_provider: &str) -> String {
     format!(
         r#"{prelude}
 def library(name, attrs, deps, srcs):
-    ctx = {{"label": {{"package": "", "name": name, "id": name}}, "attr": attrs, "deps": deps, "deps_by_role": {{}}, "srcs": srcs, "capability": "build"}}
+    ctx = {{"label": {{"package": "", "name": name, "id": name}}, "attr": attrs, "deps": deps, "deps_by_role": {{}}, "srcs": srcs, "verb": "build"}}
     return _rust_library_impl(ctx)
 words = library("words", {{"crate_root": "words/lib.rs"}}, [], ["words/*.rs"])
 greet = library("greet", {{"crate_name": "greeting", "crate_root": "greet/lib.rs", "edition": "2018", "features": ["fancy"], "rustc_flags": ["--cfg=library_flag"], "rustc_env": {{"GREETING": "library"}}}}, [words], ["greet/*.rs"])
-test_ctx = {{"label": {{"package": "", "name": "greet_test", "id": "greet_test"}}, "attr": {test_attrs}, "deps": [words], "deps_by_role": {{"crate": [{crate_provider}]}}, "srcs": ["extra/*.rs"], "build_dir": ".struo/out/greet_test", "scratch_dir": ".struo/tmp/analysis/greet_test", "capability": "build"}}
+test_ctx = {{"label": {{"package": "", "name": "greet_test", "id": "greet_test"}}, "attr": {test_attrs}, "deps": [words], "deps_by_role": {{"crate": [{crate_provider}]}}, "srcs": ["extra/*.rs"], "build_dir": ".struo/out/greet_test", "scratch_dir": ".struo/tmp/analysis/greet_test", "verb": "build"}}
 def check_record(record):
     if "words" in repr(record.get("attrs")) or sorted(record.keys()) != ["attrs", "build_script", "compile_data_inputs", "crate_root", "data_inputs", "env_file_inputs", "source_inputs", "sources", "staged"]:
         fail("test_crate must not copy dependency providers: " + repr(record.keys()))

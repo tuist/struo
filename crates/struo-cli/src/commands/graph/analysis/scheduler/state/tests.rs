@@ -30,7 +30,7 @@ fn target(name: &str, deps: &[&str], roles: &[(&str, Vec<&str>)]) -> Arc<GraphTa
         visibility: Vec::new(),
         unmet_compatibility: Vec::new(),
         attrs: BTreeMap::new(),
-        capabilities: Vec::new(),
+        verbs: Vec::new(),
         providers: Vec::new(),
         tools: Vec::new(),
         diagnostics: Vec::new(),
@@ -643,7 +643,7 @@ fn apply_expansion_computes_exact_diamond_depths_and_ranks_deferred_first() {
     let mut deferred_target: GraphTarget = serde_json::from_value(serde_json::json!({
         "label": {"package": "", "name": "expand", "id": "expand"},
         "kind": "test",
-        "capabilities": []
+        "verbs": []
     }))
     .unwrap();
     deferred_target.deferred = Some(Arc::new(

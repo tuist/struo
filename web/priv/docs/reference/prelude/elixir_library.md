@@ -115,9 +115,9 @@ The target emits `elixir_app`.
 | `transitive_elixir_apps` | list&lt;record&gt; | This application plus dependency applications available to downstream Elixir targets |
 | `transitive_sources` | list&lt;string&gt; | Source files from this target and Elixir dependencies |
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `bytecode` |
 

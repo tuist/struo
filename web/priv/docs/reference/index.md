@@ -14,7 +14,7 @@ protocol behavior. Start with a guide when you are learning a workflow.
   target kinds and actions.
 - The [Target-kind Reference](/reference/prelude/) enumerates every
   built-in target kind, including its attributes, dependency edges,
-  capabilities, and outputs.
+  verbs, and outputs.
 - The [Memory Reference](/reference/memory/) documents project-local
   runtime state, the evidence database, and location rules.
 - The [Model Context Protocol Reference](/reference/mcp/) documents the

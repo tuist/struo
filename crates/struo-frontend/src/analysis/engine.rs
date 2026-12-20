@@ -54,12 +54,12 @@ pub struct AnalysisOptions {
     /// Selected execution binding, independent of the coordinator platform.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub execution: Option<struo_core::RemoteExecution>,
-    /// Request a visible runtime surface for run capabilities when the target
+    /// Request a visible runtime surface for run verbs when the target
     /// kind supports one.
     pub run_visible: bool,
-    /// Arguments supplied to the target's generic run capability.
+    /// Arguments supplied to the target's generic run verb.
     pub run_arguments: Vec<String>,
-    /// Stable semantic test-unit identifiers requested for a test capability.
+    /// Stable semantic test-unit identifiers requested for a test verb.
     pub test_filters: Vec<String>,
     /// Stable batch identifier used to isolate outputs for parallel test runs.
     pub test_batch_id: Option<String>,
@@ -811,56 +811,56 @@ impl AnalysisEngine {
         workspace_root: &Path,
         dep_providers: &[JsonValue],
     ) -> Result<AnalysisResult> {
-        self.analyze_target_capability(target, workspace_root, dep_providers, "build")
+        self.analyze_target_verb(target, workspace_root, dep_providers, "build")
     }
 
-    pub fn analyze_target_capability(
+    pub fn analyze_target_verb(
         &self,
         target: &GraphTarget,
         workspace_root: &Path,
         dep_providers: &[JsonValue],
-        capability: &str,
+        verb: &str,
     ) -> Result<AnalysisResult> {
-        self.analyze_target_capability_with_dependency_roles(
+        self.analyze_target_verb_with_dependency_roles(
             target,
             workspace_root,
             dep_providers,
             &BTreeMap::new(),
-            capability,
+            verb,
         )
     }
 
-    pub fn analyze_target_capability_with_dependency_roles(
+    pub fn analyze_target_verb_with_dependency_roles(
         &self,
         target: &GraphTarget,
         workspace_root: &Path,
         dep_providers: &[JsonValue],
         dependency_providers: &BTreeMap<String, Vec<JsonValue>>,
-        capability: &str,
+        verb: &str,
     ) -> Result<AnalysisResult> {
-        self.analyze_target_capability_with_providers(
+        self.analyze_target_verb_with_providers(
             target,
             workspace_root,
             dep_providers,
             dependency_providers,
-            capability,
+            verb,
         )
     }
 
-    pub fn analyze_target_capability_with_shared_dependency_roles(
+    pub fn analyze_target_verb_with_shared_dependency_roles(
         &self,
         target: &GraphTarget,
         workspace_root: &Path,
         dep_providers: &[SharedProvider],
         dependency_providers: &BTreeMap<String, Vec<SharedProvider>>,
-        capability: &str,
+        verb: &str,
     ) -> Result<AnalysisResult> {
-        self.analyze_target_capability_with_providers(
+        self.analyze_target_verb_with_providers(
             target,
             workspace_root,
             dep_providers,
             dependency_providers,
-            capability,
+            verb,
         )
     }
 
@@ -869,7 +869,7 @@ impl AnalysisEngine {
     ///
     /// Everything that reaches the impl has to be in here. The target
     /// definition and its dependencies' providers are the arguments; the
-    /// capability, the options, and the configuration select which branch it
+    /// verb, the options, and the configuration select which branch it
     /// takes; the workspace root and the module source say which code runs
     /// against which tree. The running executable is in it too, because the
     /// globals the impl calls are implemented here, in Rust, and their
@@ -884,7 +884,7 @@ impl AnalysisEngine {
         workspace_root: &Path,
         dep_providers: &[SharedProvider],
         dependency_providers: &BTreeMap<String, Vec<SharedProvider>>,
-        capability: &str,
+        verb: &str,
         executable_identity: &str,
     ) -> Option<String> {
         let make_prefix = || {
@@ -911,7 +911,7 @@ impl AnalysisEngine {
             hasher.update(bytes);
         };
         part(canonical_root(workspace_root).to_string_lossy().as_bytes());
-        part(capability.as_bytes());
+        part(verb.as_bytes());
         let mut buffer = serde_json::to_vec(target).ok()?;
         part(&buffer);
         part(json_bytes(&self.options, &mut buffer)?);
@@ -1011,13 +1011,13 @@ impl AnalysisEngine {
         }
     }
 
-    fn analyze_target_capability_with_providers<P: ProviderValue>(
+    fn analyze_target_verb_with_providers<P: ProviderValue>(
         &self,
         target: &GraphTarget,
         workspace_root: &Path,
         dep_providers: &[P],
         dependency_providers: &BTreeMap<String, Vec<P>>,
-        capability: &str,
+        verb: &str,
     ) -> Result<AnalysisResult> {
         self.validate_loading_resource_pool()?;
         let analysis = TargetAnalysis {
@@ -1025,7 +1025,7 @@ impl AnalysisEngine {
             workspace_root,
             dep_providers,
             dependency_providers,
-            capability,
+            verb,
             options: &self.options,
             configuration: &self.target_configuration(target),
             configuration_path_suffix: &self.configuration_path_suffix,
@@ -1092,7 +1092,7 @@ struct TargetAnalysis<'a, P> {
     workspace_root: &'a Path,
     dep_providers: &'a [P],
     dependency_providers: &'a BTreeMap<String, Vec<P>>,
-    capability: &'a str,
+    verb: &'a str,
     options: &'a AnalysisOptions,
     configuration: &'a crate::manifest::BuildConfiguration,
     configuration_path_suffix: &'a str,
@@ -1142,7 +1142,7 @@ fn analyze_target_with_host_cache<P: ProviderValue>(
 
 /// Returns true if the target kind declares an `impl` callable in the
 /// prelude. The driver consults this before walking deps so
-/// capability-only target kinds don't trigger analysis of their deps.
+/// verb-only target kinds don't trigger analysis of their deps.
 pub fn target_kind_has_impl(kind: &str) -> Result<bool> {
     Ok(AnalysisEngine::new()?.target_kind_has_impl(kind))
 }
@@ -1693,7 +1693,7 @@ fn build_ctx<'v, P: ProviderValue>(
     }
     let srcs_value = heap.alloc(AllocList(&srcs));
     let deps_by_role = heap.alloc(AllocDict(providers_by_role));
-    let is_run = analysis.capability == "run";
+    let is_run = analysis.verb == "run";
     let run = heap.alloc(AllocDict([
         (
             "visible",
@@ -1731,7 +1731,7 @@ fn build_ctx<'v, P: ProviderValue>(
         ("deps_by_role", deps_by_role),
         ("build_dir", heap.alloc(build_dir)),
         ("scratch_dir", heap.alloc(scratch_dir)),
-        ("capability", heap.alloc(analysis.capability)),
+        ("verb", heap.alloc(analysis.verb)),
         ("run", run),
         ("test", test),
         ("configuration", configuration),
@@ -1847,11 +1847,11 @@ mod tests {
         let target: GraphTarget = serde_json::from_value(serde_json::json!({
             "label": {"id": "app", "name": "app", "package": ""},
             "kind": "example",
-            "capabilities": [],
+            "verbs": [],
         }))
         .unwrap();
         for identity in ["binary-a", "binary-b", "binary-a"] {
-            for capability in ["build", "run"] {
+            for verb in ["build", "run"] {
                 let parts = [
                     ANALYSIS_KEY_SCHEMA.as_bytes().to_vec(),
                     identity.as_bytes().to_vec(),
@@ -1863,7 +1863,7 @@ mod tests {
                         .to_string_lossy()
                         .as_bytes()
                         .to_vec(),
-                    capability.as_bytes().to_vec(),
+                    verb.as_bytes().to_vec(),
                     serde_json::to_vec(&target).unwrap(),
                     serde_json::to_vec(&AnalysisOptions::default()).unwrap(),
                     serde_json::to_vec(&crate::BuildConfiguration::default()).unwrap(),
@@ -1883,7 +1883,7 @@ mod tests {
                         root.path(),
                         &[],
                         &BTreeMap::new(),
-                        capability,
+                        verb,
                         identity
                     ),
                     Some(expected)

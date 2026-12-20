@@ -17,7 +17,7 @@ use super::scan::{
     strip_trailing_semicolon, top_level_char,
 };
 
-const SUPPORTED_LABELS: &[&str] = &["Target", "Capability", "Provider"];
+const SUPPORTED_LABELS: &[&str] = &["Target", "Verb", "Provider"];
 const SUPPORTED_RELATIONSHIPS: &[&str] = &["DEPENDS_ON", "EXPOSES", "EMITS"];
 const UNSUPPORTED_STATEMENT_PREFIXES: &[&str] = &["DROP"];
 const UNSUPPORTED_CLAUSE_NODES: &[(&str, &str)] = &[

@@ -11,7 +11,7 @@ then emits ordinary `mix_dependencies`, `mix_project`, `elixir_test`, and
 tests when that application's `mix.exs` changes. A change to an umbrella's root
 `mix.exs` selects the tests of the detected children that share its lockfile.
 
-For a leaf project, the seed's build capability follows `mix_env`, then
+For a leaf project, the seed's build verb follows `mix_env`, then
 `MIX_ENV`, defaulting to the development application. For an umbrella root, it selects the detected child
 `mix_workspace` seeds and emits one `mix_dependencies` set per environment from
 the root lockfile. A child whose `lockfile` lies in the umbrella root depends on
@@ -82,9 +82,9 @@ or updating the lockfile.
 
 The target emits `mix_workspace`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none |
 

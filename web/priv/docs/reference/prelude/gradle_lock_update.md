@@ -14,4 +14,4 @@ The selected configurations replace their previous entries. Unselected configura
 | `verification_update` | map&lt;string,any&gt; | no | Resolver-owned destination, original bytes or absence, and proposed native verification XML |
 | `reads` | list&lt;any&gt; | yes | Original semantic input preconditions |
 
-The `deps` role consumes `gradle_classpath` providers with settled coordinates. The `build` capability exposes the default output group. Use the dependency owner's generated target rather than constructing this target manually.
+The `deps` role consumes `gradle_classpath` providers with settled coordinates. The `build` verb exposes the default output group. Use the dependency owner's generated target rather than constructing this target manually.

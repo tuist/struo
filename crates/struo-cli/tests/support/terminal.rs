@@ -133,7 +133,10 @@ pub fn graph_workspace(workspace: &std::path::Path, sleep: bool) {
     } else {
         "write_path(out, \"built\")"
     };
-    std::fs::write(workspace.join("modules/task.star"), format!(r#"
+    std::fs::write(
+        workspace.join("modules/task.star"),
+        format!(
+            r#"
 def _impl(ctx):
     out = declare_output("result.txt")
     {implementation}
@@ -141,10 +144,13 @@ def _impl(ctx):
 
 task = target_kind(
     providers = ["task_output"],
-    capabilities = [capability("build", ["default"]), capability("run", ["default"]), capability("test", ["default"])],
+    verbs = [verb("build", ["default"]), verb("run", ["default"]), verb("test", ["default"])],
     impl = _impl,
 )
-"#)).unwrap();
+"#
+        ),
+    )
+    .unwrap();
     let path = workspace.join("struo.toml");
     writeln!(
         std::fs::OpenOptions::new()

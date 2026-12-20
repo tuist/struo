@@ -5,7 +5,7 @@ use anyhow::Result;
 use struo_cas::Digest;
 use struo_core::{ReproducibilityTrial, ResourceLimits, SandboxMode};
 
-use super::{analysis, capability, ResolvedConfiguration};
+use super::{analysis, verb, ResolvedConfiguration};
 use crate::cli::Output;
 
 pub async fn verify_build(
@@ -43,7 +43,7 @@ pub async fn verify_build(
                 .with_resource_limits(limits);
                 let target = session.target(&target_id)?;
                 let record =
-                    capability::build_target(&workspace, &cache, target, &session, sandbox).await?;
+                    verb::build_target(&workspace, &cache, target, &session, sandbox).await?;
                 Ok(ReproducibilityTrial {
                     action_digest: Digest::from_hex(&record.action_digest),
                     result: Some(record.result),

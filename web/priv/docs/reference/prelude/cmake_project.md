@@ -99,9 +99,9 @@ The provider includes `products`, direct and transitive headers, include
 directories, definitions, static libraries, dynamic libraries, link options,
 data, affected inputs, and `default_output`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `products`, `library` |
 

@@ -19,7 +19,7 @@ remain separately cached targets and are linked into consumer layouts.
 Declared source, configuration, data, private, include, and tool inputs
 participate in the cache key.
 
-The optional `run` capability consumes the existing build output. Set
+The optional `run` verb consumes the existing build output. Set
 `run_task` for one task, use `run_tasks` for an ordered list of exact task
 argument vectors, or supply an unconfigured task with
 `struo run <target> -- <task>`. Server and interactive runs are uncached by default.
@@ -69,9 +69,9 @@ The target emits `elixir_app` and `mix_project`. Its provider includes
 `compile_metadata`, `compile_warnings`, `transitive_elixir_apps`, and
 `transitive_sources`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `bytecode` |
 | `run` | `default`; requires `bytecode` |

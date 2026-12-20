@@ -6,7 +6,7 @@ can query, edit, validate, build, test, and run your project with cached actions
 The agent harness connects to the
 [Model Context Protocol](https://modelcontextprotocol.io/) (MCP) server,
 discovers the available target kinds and examples, creates or edits workspace
-files, validates the loaded graph, runs a capability, and checks the resulting
+files, validates the loaded graph, runs a verb, and checks the resulting
 evidence. It does not need Struo-specific prompt templates.
 
 ## Connect Struo
@@ -143,7 +143,7 @@ Rust command-line tool with Struo”:
    target-kind family, include it in `query` so it takes priority over generic
    intent words and unrelated target kinds do not consume harness context.
 3. Call `struo_query_schema` for its complete attribute, dependency, provider,
-   capability, and example contract. When several starters match, prefer the
+   verb, and example contract. When several starters match, prefer the
    narrowest `use_when` description that satisfies the request. Minimal
    starters avoid unrelated targets and dependencies.
 4. For an unchanged starter, call `struo_materialize_example`. It copies the
@@ -157,12 +157,12 @@ Rust command-line tool with Struo”:
    loaded workspace.
 6. Call `struo_validate_workspace`. Repair every structured diagnostic and
    repeat until `valid` is `true`.
-7. Call `struo_query_capabilities` for the chosen target and invoke
+7. Call `struo_query_verbs` for the chosen target and invoke
    `struo_build_target`, `struo_run_target`, or the testing tools as appropriate.
 8. Check `success`, `exit_code`, and the structured output record. Run calls
    include bounded `captured_stdout` and `captured_stderr` records when the
    target declares those logs.
-9. Call `struo_query_evidence` with the returned target or capability subject to
+9. Call `struo_query_evidence` with the returned target or verb subject to
    retain and inspect the durable result.
 
 Use `struo_validate_target` before creating a proposed target table from
@@ -257,7 +257,7 @@ The same path works with a rule from the
 [Gradle plugin](https://plugins.gradle.org/), or another public ecosystem. Struo
 does not claim that an arbitrary fetched rule is compatible. The harness must
 interpret the source, validate the generated module, and prove the requested
-capability by executing it and checking its outputs.
+verb by executing it and checking its outputs.
 
 ## Run an annotated script
 
@@ -317,7 +317,7 @@ subject, status, digests, cache decision, and exit code.
 
 Evidence is historical. A prior passing record does not prove that current
 inputs are unchanged. Use it to understand what ran and to correlate results,
-then invoke the relevant build, run, test, or script capability when the user
+then invoke the relevant build, run, test, or script verb when the user
 needs a current result. The action cache decides whether that invocation can be
 reused safely.
 
@@ -359,7 +359,7 @@ A harness should report success only after all of these are true:
 - the harness wrote them under the root returned by `struo_query_workspace`;
 - every project-local module validates against the live authoring contract;
 - complete-workspace validation succeeds;
-- the requested capability returns `success: true` and exit code `0`;
+- the requested verb returns `success: true` and exit code `0`;
 - important declared outputs exist and have the expected content or type; and
 - matching evidence can be queried for the completed action.
 

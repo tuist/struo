@@ -22,7 +22,7 @@ def _action_context(key, value, label = ""):
 def _action_package(ecosystem, name, version = "", revision = "", digest = "", origin = ""):
     return {"ecosystem": ecosystem, "name": name, "version": version, "revision": revision, "digest": digest, "origin": origin}
 
-def attr(name, ty, required = False, default = None, docs = "", configurable = True, implemented = True, allowed_values = [], disallowed_values = [], enables_capability = None, enables_provider = None, required_unless = None):
+def attr(name, ty, required = False, default = None, docs = "", configurable = True, implemented = True, allowed_values = [], disallowed_values = [], enables_verb = None, enables_provider = None, required_unless = None):
     return {
         "name": name,
         "ty": ty,
@@ -34,11 +34,11 @@ def attr(name, ty, required = False, default = None, docs = "", configurable = T
         "implemented": implemented,
         "allowed_values": allowed_values,
         "disallowed_values": disallowed_values,
-        "enables_capability": enables_capability,
+        "enables_verb": enables_verb,
         "enables_provider": enables_provider,
     }
 
-def dep(name, expected_providers, docs = "", min_count = 0, max_count = None, waits = True, attribute = False, forwards = False, inherits = False, default_capability = None, label_filter = None, host = False):
+def dep(name, expected_providers, docs = "", min_count = 0, max_count = None, waits = True, attribute = False, forwards = False, inherits = False, default_verb = None, label_filter = None, host = False):
     if type(waits) != "bool":
         fail("dep waits must be a bool")
     if type(attribute) != "bool":
@@ -58,11 +58,11 @@ def dep(name, expected_providers, docs = "", min_count = 0, max_count = None, wa
         "forwards": forwards,
         "inherits": inherits,
         "host": host,
-        "default_capability": default_capability,
+        "default_verb": default_verb,
         "label_filter": label_filter,
     }
 
-def capability(name, output_groups, requires_outputs = []):
+def verb(name, output_groups, requires_outputs = []):
     return {
         "name": name,
         "output_groups": output_groups,
@@ -175,7 +175,7 @@ def _version_manager_tool(name, path):
 def _native_project_generated_dirs():
     return ["_build", "deps", "target", "third_party", "vendor"]
 
-def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], capabilities = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False):
+def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False):
     if type(accepts_ready_dependencies) != "bool":
         fail("accepts_ready_dependencies must be a bool")
     if type(resolver_metadata_only) != "bool":
@@ -187,7 +187,7 @@ def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], c
         "attrs": attrs,
         "deps": deps,
         "providers": providers,
-        "capabilities": capabilities,
+        "verbs": verbs,
         "tools": tools,
         "examples": examples,
         "source_references": source_references,
@@ -197,14 +197,14 @@ def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], c
         "accepts_ready_dependencies": accepts_ready_dependencies,
     }
 
-def rule(kind = None, docs = "", attrs = [], deps = [], providers = [], capabilities = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False):
+def rule(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False):
     return target_kind(
         kind = kind,
         docs = docs,
         attrs = attrs,
         deps = deps,
         providers = providers,
-        capabilities = capabilities,
+        verbs = verbs,
         examples = examples,
         impl = impl,
         resolver = resolver,

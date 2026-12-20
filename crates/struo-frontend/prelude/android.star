@@ -2088,9 +2088,9 @@ def _android_local_test_impl(ctx):
         prefix = command_argv[:command_argv.index("StruoJvmTestRunner") + 2]
         configuration = _jvm_coverage_configuration(ctx, provider, prefix, command_env, _unique(_android_source_inputs(ctx, attrs, False) + _android_kotlin_sources(ctx)), _android_local_test_coverage_classfiles(ctx, attrs, tools, classes_dir, runtime_jars), "android_local")
         provider["test_info"]["execution"]["cacheable"] = False
-    discovery = ctx["capability"] == "test-discovery"
+    discovery = ctx["verb"] == "test-discovery"
     provider["test_inventory"] = test_dir + "/inventory.json"
-    if ctx["capability"] != "test" and not discovery:
+    if ctx["verb"] != "test" and not discovery:
         return provider
     runtime_file_inputs = []
     for entry in runtime_classpath:
@@ -2119,7 +2119,7 @@ def _android_local_test_impl(ctx):
 def _android_instrumentation_test_impl(ctx):
     attrs = _android_resolve_attrs(ctx, ["test_app", "android_sdk", "adb", "adb_serial", "javac", "java", "java_home", "instrumentation_runner", "instrumentation_args", "test_class"])
     _android_reject_unsupported_attrs(attrs, ctx["label"]["id"], ["target_device"])
-    if ctx["capability"] == "metadata":
+    if ctx["verb"] == "metadata":
         return _android_instrumentation_metadata_provider(ctx, attrs)
     target_app, test_app = _android_find_instrumentation_apps(ctx, attrs)
     target_package = target_app.get("application_id") or ""
@@ -2167,7 +2167,7 @@ def _android_instrumentation_test_impl(ctx):
         "affected_inputs": support_apks,
         "test_info": _android_instrumentation_test_info(ctx, attrs, command_argv, command_env, results, log, native_results, target_app, test_app, component),
     }
-    if ctx["capability"] != "test":
+    if ctx["verb"] != "test":
         return provider
     run_action(
         display_name = "Run Android instrumentation tests · " + ctx["label"]["name"],
@@ -2186,7 +2186,7 @@ def _android_instrumentation_test_impl(ctx):
 def _android_binary_impl(ctx):
     attrs = _android_resolve_attrs(ctx, ["manifest", "resource_dirs", "asset_dirs", "assets_dir", "android_sdk", "build_tools_version", "compile_sdk", "application_id", "custom_package", "namespace", "javac", "jar", "java", "java_home", "kotlinc", "kotlin_home", "kotlin_stdlib", "aapt2", "d8", "apksigner", "zipalign", "debug_keystore", "adb", "adb_serial", "emulator", "emulator_device", "launch_activity", "instruments"])
     _android_reject_unsupported_attrs(attrs, ctx["label"]["id"], ["enable_data_binding", "manifest_values", "proguard_specs", "resource_configuration_filters", "densities", "nocompress_extensions", "startup_profiles", "native_target"])
-    if ctx["capability"] == "run":
+    if ctx["verb"] == "run":
         tools = _android_adb_tools(ctx, attrs)
         return _android_run_app(ctx, attrs, tools)
     java_sources = _android_java_sources(ctx)
@@ -2234,7 +2234,7 @@ def _android_binary_impl(ctx):
         "android_native_libraries": native_libraries,
         "affected_inputs": _unique(_android_source_inputs(ctx, attrs, True) + _android_kotlin_sources(ctx) + [_android_manifest_source(ctx, attrs)]),
     }
-    if ctx["capability"] == "artifact":
+    if ctx["verb"] == "artifact":
         metadata = declare_output("artifact/metadata.json")
         icon = declare_output("artifact/icon.png")
         signing = _android_attr(attrs, "signing", "debug")
@@ -2504,7 +2504,7 @@ android_resource = target_kind(
         dep("deps", ["android_resource"], "Android resources merged into this resource package."),
     ],
     providers = ["android_resource"],
-    capabilities = [capability("build", ["default", "resources"])],
+    verbs = [verb("build", ["default", "resources"])],
     source_references = _ANDROID_RESOURCE_SOURCE_REFERENCES,
     examples = [
         example(
@@ -2535,7 +2535,7 @@ android_library = target_kind(
         dep("deps", ["android_library", "android_resource", "android_native_library", "java_library"], "Android and Java libraries, resources, and native libraries consumed by this library."),
     ],
     providers = ["android_library", "android_archive", "java_library"],
-    capabilities = [capability("build", ["default", "jar", "aar", "resources"])],
+    verbs = [verb("build", ["default", "jar", "aar", "resources"])],
     source_references = _ANDROID_LIBRARY_SOURCE_REFERENCES,
     examples = [
         example(
@@ -2548,17 +2548,17 @@ android_library = target_kind(
 )
 
 android_local_test = target_kind(
-    docs = "Compiles Android Java and Kotlin local test sources and runs them on the host Java virtual machine through the generic Struo test capability.",
+    docs = "Compiles Android Java and Kotlin local test sources and runs them on the host Java virtual machine through the generic Struo test verb.",
     attrs = _ANDROID_LOCAL_TEST_ATTRS,
     deps = [
         dep("deps", ["android_library", "java_library"], "Android or Java libraries under test."),
         dep("runtime_deps", ["android_library", "java_library"], "Android or Java libraries added only to the host test runtime classpath."),
     ],
     providers = ["android_local_test", "struo_test_info"],
-    capabilities = [
-        capability("build", ["classes"]),
-        capability("test", ["default", "test_results", "logs"]),
-        capability("test-discovery", ["test_inventory"]),
+    verbs = [
+        verb("build", ["classes"]),
+        verb("test", ["default", "test_results", "logs"]),
+        verb("test-discovery", ["test_inventory"]),
     ],
     examples = [
         example(
@@ -2571,14 +2571,14 @@ android_local_test = target_kind(
 )
 
 android_instrumentation_test = target_kind(
-    docs = "Installs an Android app APK and instrumentation test APK, then runs `am instrument` through the generic Struo test capability.",
+    docs = "Installs an Android app APK and instrumentation test APK, then runs `am instrument` through the generic Struo test verb.",
     attrs = _ANDROID_INSTRUMENTATION_TEST_ATTRS,
     deps = [
         dep("deps", ["android_apk"], "The app under test and an android_binary test APK whose `instruments` attribute points at that app."),
     ],
     providers = ["android_instrumentation_test", "struo_test_info"],
-    capabilities = [
-        capability("test", ["default", "test_results", "logs"]),
+    verbs = [
+        verb("test", ["default", "test_results", "logs"]),
     ],
     examples = [
         example(
@@ -2602,8 +2602,8 @@ android_binary = target_kind(
         attr("debug_keystore", "string", docs = "Optional package-relative debug keystore. When omitted, Struo uses ANDROID_DEBUG_KEYSTORE or ~/.android/debug.keystore.", configurable = False),
         attr("debug_keystore_password", "string", default = "\"android\"", docs = "Fixed public debug signing password.", configurable = False),
         attr("debug_key_alias", "string", default = "\"androiddebugkey\"", docs = "Key alias for debug signing only.", configurable = False),
-        attr("adb", "string", docs = "Override adb path for the run capability.", configurable = False),
-        attr("adb_serial", "string", docs = "Optional adb device serial for the run capability.", configurable = False),
+        attr("adb", "string", docs = "Override adb path for the run verb.", configurable = False),
+        attr("adb_serial", "string", docs = "Optional adb device serial for the run verb.", configurable = False),
         attr("emulator", "string", docs = "Override Android emulator path used by visible runs.", configurable = False),
         attr("emulator_device", "string", docs = "Android Virtual Device name started by `struo run --visible` before installing the app.", configurable = False),
         attr("launch_activity", "string", docs = "Optional Android activity component launched by struo run. Defaults to the launcher intent for application_id.", configurable = False),
@@ -2621,10 +2621,10 @@ android_binary = target_kind(
         dep("deps", ["android_library", "android_resource", "android_native_library", "java_library"], "Android and Java libraries, resources, and native shared libraries packaged into the APK."),
     ],
     providers = ["android_application", "android_apk", "struo_artifact_info"],
-    capabilities = [
-        capability("build", ["default", "apk", "dex", "resources"]),
-        capability("run", ["default"], ["apk"]),
-        capability("artifact", ["default"]),
+    verbs = [
+        verb("build", ["default", "apk", "dex", "resources"]),
+        verb("run", ["default"], ["apk"]),
+        verb("artifact", ["default"]),
     ],
     source_references = _ANDROID_BINARY_SOURCE_REFERENCES,
     examples = [

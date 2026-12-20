@@ -131,7 +131,7 @@ fn trigger_table(trigger: &TriggerSpec) -> Table {
         } else {
             member.insert("target", Value::from(invocation.target.as_str()));
         }
-        member.insert("capability", Value::from(invocation.capability.as_str()));
+        member.insert("verb", Value::from(invocation.verb.as_str()));
         member.insert("configuration", Value::InlineTable(configuration));
         invoke.push(Value::InlineTable(member));
     }

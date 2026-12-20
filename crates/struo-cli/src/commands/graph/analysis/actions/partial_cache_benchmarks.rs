@@ -105,7 +105,7 @@ async fn measure(ordered: bool) -> f64 {
                 intermediate: &[],
             },
             target_id: "partial-cache",
-            capability: "build",
+            verb: "build",
             index: 9,
             identifier: "copy",
             argv: &[],

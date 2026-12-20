@@ -16,7 +16,7 @@ substitute: a registry can change its contents without a manifest edit.
 
 ## Outputs and composition
 
-The target emits `container_image`. Its `build` capability exposes `layout`
+The target emits `container_image`. Its `build` verb exposes `layout`
 and `archive`. Use it as the `base` of [`oci_image`](/reference/prelude/oci_image)
 or as an `images` dependency of [`dockerfile_image`](/reference/prelude/dockerfile_image).
 

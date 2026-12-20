@@ -220,7 +220,7 @@ def _gradle_java_options(document, requested):
 
 def _gradle_java_compile_impl(ctx):
     sources = glob(ctx["srcs"])
-    if ctx["capability"] == "metadata":
+    if ctx["verb"] == "metadata":
         return {"affected_inputs": sources}
     jars = _collect_transitive(ctx["deps"], "transitive_compile_jars", [])
     java_home = ctx["attr"].get("java_home") or host_env("JAVA_HOME") or _parent_dir(_parent_dir(host_path_canonicalize(_version_manager_tool("javac", host_which("javac")))))
@@ -253,7 +253,7 @@ gradle_java_compile = target_kind(
     ],
     deps = [dep("deps", ["gradle_classpath"], "Only the source set's compile classpath. Runtime configurations do not block compilation.")],
     providers = ["gradle_compilation"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [example("gradle-java-compile-minimal", name = "Compile Java without Kotlin or Gradle execution", use_when = "Compile Java sources into a classes-only archive with an explicitly declared classpath.")],
     impl = _gradle_java_compile_impl,
 )

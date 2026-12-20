@@ -38,7 +38,7 @@ network operation and is compiled at the use site by a consuming Zig artifact
 target.
 
 The `sources` dependency role requires acquisition artifacts before this module
-is exposed. The dependency-free `metadata` capability reports additional affected
+is exposed. The dependency-free `metadata` verb reports additional affected
 inputs. Generated source ownership uses `_affected_srcs` instead of `srcs`, so
 read-only graph replay and affected-test queries do not require restoring fetched
 outputs. Complete selection over fetched graphs still requires durable deferred

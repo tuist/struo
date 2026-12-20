@@ -785,7 +785,7 @@ def _go_binary_impl(ctx):
     output, header, inputs, native, toolchain, _ = _go_declared_build(ctx, mode)
     provider = _go_base_provider(ctx, "go_binary", output, inputs, native)
     provider = _go_native_provider_fields(ctx, provider, mode, output, header, native)
-    if ctx["capability"] != "run":
+    if ctx["verb"] != "run":
         return provider
     if mode not in ["exe", "pie"]:
         fail(ctx["label"]["id"] + ": only executable and position-independent executable build modes can run")
@@ -1620,7 +1620,7 @@ def _go_test_impl(ctx):
     provider["test_inventory"] = inventory
     rundir = _go_test_run_dir(ctx, module)
     run_dirs = [rundir] if rundir else []
-    if ctx["capability"] == "test-discovery":
+    if ctx["verb"] == "test-discovery":
         runner_scratch = ctx["scratch_dir"] + "/go-test-runner"
         command = _go_test_info(ctx, toolchain, module, binary, runner, inventory, log, native, "", test_dir)["command"]
         command["env"]["STRUO_GO_DISCOVER"] = "1"
@@ -1635,7 +1635,7 @@ def _go_test_impl(ctx):
             toolchain_identity = toolchain["identity"] + "\x00struo.go.test-discovery.v1",
         )
         return provider
-    if ctx["capability"] != "test":
+    if ctx["verb"] != "test":
         return provider
     if _go_target_os(ctx) != toolchain["host_os"] or _go_target_arch(ctx) != toolchain["host_arch"]:
         fail(ctx["label"]["id"] + ": Go test execution requires the host operating system and architecture")
@@ -2409,7 +2409,7 @@ go_dependencies = target_kind(
     ],
     deps = [dep("deps", ["go_module"], "Locked vendored modules emitted by the resolver.")],
     providers = ["go_dependency_set"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = [_GO_TOOL],
     examples = _GO_EXAMPLE,
     source_references = _GO_DEPENDENCY_REFERENCES,
@@ -2437,7 +2437,7 @@ go_module = target_kind(
         attr("_go_cache_module", "string", docs = "Resolver-owned escaped `path@version` cache directory fetched and authenticated by native Go, then copied into source_root.", configurable = False),
     ],
     providers = ["go_module"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = [_GO_TOOL],
     examples = _GO_EXAMPLE,
     source_references = _GO_DEPENDENCY_REFERENCES,
@@ -2449,7 +2449,7 @@ go_source = target_kind(
     attrs = _GO_COMPILE_ATTRS,
     deps = _GO_DEP_EDGES,
     providers = ["go_package"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = _GO_EXAMPLE,
     source_references = _GO_SOURCE_REFERENCES,
     tools = [_GO_TOOL],
@@ -2463,7 +2463,7 @@ go_library = target_kind(
     ],
     deps = _GO_DEP_EDGES,
     providers = ["go_package"],
-    capabilities = [capability("build", ["library"])],
+    verbs = [verb("build", ["library"])],
     examples = _GO_EXAMPLE,
     source_references = _GO_LIBRARY_REFERENCES,
     tools = [_GO_TOOL],
@@ -2471,7 +2471,7 @@ go_library = target_kind(
 )
 
 go_binary = target_kind(
-    docs = "Go executable, position-independent executable, plugin, C archive, or C shared library with build and run capabilities.",
+    docs = "Go executable, position-independent executable, plugin, C archive, or C shared library with build and run verbs.",
     attrs = _GO_COMPILE_ATTRS + _GO_LINK_ATTRS + [
         attr("args", "list<string>", default = "[]", docs = "Arguments passed by struo run.", configurable = False),
         attr("run_env", "map<string,string>", default = "{}", docs = "Environment variables passed by struo run.", configurable = False),
@@ -2479,7 +2479,7 @@ go_binary = target_kind(
     ],
     deps = _GO_DEP_EDGES,
     providers = ["go_package", "go_binary", "struo_executable", "c_provider", "native_linkable", "apple_linkable", "android_native_library"],
-    capabilities = [capability("build", ["binary"]), capability("run", ["default"], ["binary"])],
+    verbs = [verb("build", ["binary"]), verb("run", ["default"], ["binary"])],
     examples = _GO_BINARY_EXAMPLES,
     source_references = _GO_BINARY_REFERENCES,
     tools = [_GO_TOOL],
@@ -2506,7 +2506,7 @@ go_test = target_kind(
     ],
     deps = _GO_DEP_EDGES + [dep("target_under_test", ["go_package"], "Buck-compatible library or binary sources composed into this test package.")],
     providers = ["go_package", "struo_test_info"],
-    capabilities = [capability("build", ["binary"]), capability("test", ["default", "test_results", "logs", "coverage"]), capability("test-discovery", ["test_inventory"])],
+    verbs = [verb("build", ["binary"]), verb("test", ["default", "test_results", "logs", "coverage"]), verb("test-discovery", ["test_inventory"])],
     examples = _GO_EXAMPLE,
     source_references = _GO_TEST_REFERENCES,
     tools = [_GO_TOOL],
@@ -2526,7 +2526,7 @@ go_workspace = target_kind(
     ],
     deps = [dep("deps", ["go_package", "go_resolution"], "First-party Go packages and commands emitted by native discovery.")],
     providers = ["go_workspace"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = [_GO_TOOL],
     examples = [
         example(

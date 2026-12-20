@@ -87,9 +87,9 @@ The target emits `kotlin_jvm_library` and `java_library`.
 Android payloads follow the runtime closure, including ordinary, associated,
 exported and runtime dependencies, but excluding compile-only roles.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `jar` |
 

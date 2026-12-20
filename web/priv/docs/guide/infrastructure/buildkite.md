@@ -163,7 +163,7 @@ required-check policy, or delivery to a real build. Test those in a disposable
 Buildkite pipeline before adopting the adapter.
 
 Struo requires the worker's clean `HEAD` to match `STRUO_REVISION`. A missing
-capability, failed invocation, dirty checkout, or mismatched revision fails
+verb, failed invocation, dirty checkout, or mismatched revision fails
 the job. Publish the aggregate build result through Buildkite; do not turn a
 missing job or a crashed worker into success. Retain run records from `.struo/`
 through trusted infrastructure if you need them after the worker exits.

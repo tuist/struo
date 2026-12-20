@@ -103,7 +103,7 @@ fn can_recompute_output(error: &anyhow::Error) -> bool {
 /// reported as the same action when it does.
 pub(in crate::commands::graph::analysis) struct Producer {
     pub(super) target_id: String,
-    pub(super) capability: String,
+    pub(super) verb: String,
     pub(super) index: usize,
     pub(super) identifier: String,
     pub(super) report: ProducerReport,
@@ -1117,7 +1117,7 @@ impl<'a> AttemptReport<'a> {
             reporting.bus.publish(RunEvent::ActionAttemptStarted {
                 at_epoch_ms: started_at_ms,
                 target_id: producer.target_id.clone(),
-                capability: producer.capability.clone(),
+                verb: producer.verb.clone(),
                 action_index: action_index(producer),
                 attempt: REPAIR_ATTEMPT,
                 worker_id: worker.worker_id().to_string(),
@@ -1141,7 +1141,7 @@ impl<'a> AttemptReport<'a> {
         self.bus.publish(RunEvent::ActionAttemptCompleted {
             at_epoch_ms: crate::bus_events::now_ms(),
             target_id: producer.target_id.clone(),
-            capability: producer.capability.clone(),
+            verb: producer.verb.clone(),
             action_index: action_index(producer),
             attempt: REPAIR_ATTEMPT,
             result: if exit_code == 0 {
@@ -1157,7 +1157,7 @@ impl<'a> AttemptReport<'a> {
         crate::bus_events::action_completed(
             self.bus,
             &producer.target_id,
-            &producer.capability,
+            &producer.verb,
             action_index(producer),
             report.identifier.as_deref(),
             report.display_name.as_deref(),

@@ -20,7 +20,7 @@ to constrain the image platform.
 
 ## Composition and outputs
 
-The target emits `oci_layer`. Its `build` capability exposes `blob` and `sha256`.
+The target emits `oci_layer`. Its `build` verb exposes `blob` and `sha256`.
 Connect it to the `layers` role of [`oci_image`](/reference/prelude/oci_image).
 Layer order determines which files are visible in the final filesystem.
 

@@ -41,7 +41,7 @@ def _build(ctx):
     write_path(out, "available\n")
     return {"out": out}
 
-file_action = target_kind(capabilities = [capability("build", ["default"])], impl = _build)
+file_action = target_kind(verbs = [verb("build", ["default"])], impl = _build)
 STAR
   }
 

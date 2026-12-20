@@ -14,7 +14,7 @@ application-scoped JavaScript Object Notation snapshot.
 `node` selects the Node.js executable and defaults to `node`. The `deps` edge
 accepts exactly one `react_native_dependency_set`.
 
-## Capabilities
+## Verbs
 
-The `build` capability exposes `default` and `modules_snapshot`.
+The `build` verb exposes `default` and `modules_snapshot`.
 

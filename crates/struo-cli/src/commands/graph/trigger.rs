@@ -8,8 +8,8 @@ use struo_core::SandboxMode;
 use struo_frontend::{Diagnostic, TriggerInvocation};
 
 use super::analysis::{BuildSession, KnownChanges};
-use super::capability::{ensure_capability, record_capability_run, CapabilityRunRecord};
 use super::configuration::ResolvedConfiguration;
+use super::verb::{ensure_verb, record_verb_run, VerbRunRecord};
 
 /// The configuration a trigger invocation builds, tests, or runs in.
 pub(crate) fn trigger_configuration(
@@ -71,7 +71,7 @@ impl TriggerBatch {
             };
             let session = &sessions[index];
             let target = session.target(&invocation.target)?;
-            ensure_capability(target, &invocation.capability)?;
+            ensure_verb(target, &invocation.verb)?;
             if !session.has_implementation(target) {
                 bail!(
                     "trigger target `{}` needs an analysis-backed target kind",
@@ -107,8 +107,8 @@ impl TriggerBatch {
                 Err(error) => json!({
                     "invocation": invocation, "status": "failed", "error": format!("{error:#}"),
                     "diagnostics": [Diagnostic::new("trigger_invocation_failed", format!("{error:#}"))
-                        .with_target(&invocation.target).with_attribute("capability")
-                        .with_repair(format!("Inspect struo query capabilities {} and repair the failing {} capability", invocation.target, invocation.capability))],
+                        .with_target(&invocation.target).with_attribute("verb")
+                        .with_repair(format!("Inspect struo query verbs {} and repair the failing {} verb", invocation.target, invocation.verb))],
                 }),
             });
         }
@@ -120,46 +120,41 @@ async fn execute_member(
     workspace: &Path,
     session: &BuildSession,
     invocation: &TriggerInvocation,
-) -> Result<CapabilityRunRecord> {
+) -> Result<VerbRunRecord> {
     let target = session.target(&invocation.target)?;
-    let capability = ensure_capability(target, &invocation.capability)?;
-    if invocation.capability != "build"
-        && !capability.requires_outputs.is_empty()
-        && target
-            .capabilities
-            .iter()
-            .any(|entry| entry.name == "build")
+    let verb = ensure_verb(target, &invocation.verb)?;
+    if invocation.verb != "build"
+        && !verb.requires_outputs.is_empty()
+        && target.verbs.iter().any(|entry| entry.name == "build")
     {
         let outcome = session
             .build_with_analysis(target)
             .await?
             .context("trigger prerequisite has no analysis implementation")?;
         let record = record_from_outcome(target, "build", outcome)?;
-        record_capability_run(workspace, &record).await;
+        record_verb_run(workspace, &record).await;
     }
-    let outcome = if invocation.capability == "build" {
+    let outcome = if invocation.verb == "build" {
         session.build_with_analysis(target).await?
     } else {
-        session
-            .run_with_analysis(target, &invocation.capability)
-            .await?
+        session.run_with_analysis(target, &invocation.verb).await?
     }
-    .context("trigger capability has no analysis implementation")?;
-    let record = record_from_outcome(target, &invocation.capability, outcome)?;
-    record_capability_run(workspace, &record).await;
+    .context("trigger verb has no analysis implementation")?;
+    let record = record_from_outcome(target, &invocation.verb, outcome)?;
+    record_verb_run(workspace, &record).await;
     Ok(record)
 }
 
 fn record_from_outcome(
     target: &struo_frontend::GraphTarget,
-    capability: &str,
+    verb: &str,
     outcome: super::analysis::BuildOutcome,
-) -> Result<CapabilityRunRecord> {
-    let declared = ensure_capability(target, capability)?;
-    Ok(CapabilityRunRecord {
+) -> Result<VerbRunRecord> {
+    let declared = ensure_verb(target, verb)?;
+    Ok(VerbRunRecord {
         target: target.label.id.clone(),
         kind: target.kind.clone(),
-        capability: capability.to_string(),
+        verb: verb.to_string(),
         status: "completed".to_string(),
         action_digest: outcome.action_digest.to_string(),
         cache: outcome.cache_tag.to_string(),
@@ -218,7 +213,7 @@ def _impl(ctx):
 
 check = target_kind(
     attrs = [attr("memory", "string", required = True), attr("runner", "string", required = True)],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _impl,
 )
 "#,
@@ -232,7 +227,7 @@ check = target_kind(
                     .into_iter()
                     .map(|token| {
                         serde_json::from_value(json!({
-                            "target": "check", "capability": "build",
+                            "target": "check", "verb": "build",
                             "configuration": {"os": "linux", "arch": "x86_64", "tokens": [token]},
                         }))
                         .unwrap()

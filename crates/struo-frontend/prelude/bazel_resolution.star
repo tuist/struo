@@ -319,7 +319,7 @@ bazel_module_resolution = target_kind(
     impl = _bazel_module_resolution_impl,
     deps = [dep("deps", ["bazel_module_metadata"])],
     providers = ["artifact", "bazel_module_resolution"],
-    capabilities = [capability("build", ["default", "artifact"])],
+    verbs = [verb("build", ["default", "artifact"])],
     examples = [example("bazel-module-resolution", name = "Bazel module metadata resolution", use_when = "You want to inspect graph-owned registry module selection without native Bazel execution.")],
 )
 
@@ -351,6 +351,6 @@ bazel_module_metadata = target_kind(
     impl = _bazel_module_resolution_impl,
     deps = [dep("deps", ["artifact"])],
     providers = ["artifact", "bazel_module_metadata"],
-    capabilities = [capability("build", ["default", "artifact"])],
+    verbs = [verb("build", ["default", "artifact"])],
     examples = [example("bazel-module-resolution", name = "Bazel module metadata resolution", use_when = "You want to inspect graph-owned registry module selection without native Bazel execution.")],
 )

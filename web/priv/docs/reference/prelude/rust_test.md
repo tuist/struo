@@ -5,7 +5,7 @@ Rust test target.
 ## Description
 
 Compiles a Rust test crate with `rustc --test`, then runs the produced test
-binary through Struo's generic test capability. The target can model unit tests
+binary through Struo's generic test verb. The target can model unit tests
 from a library root, or integration tests by setting `crate_root` to a test
 crate entry file and depending on the library under test.
 
@@ -182,9 +182,9 @@ Use the dependency roles with the same names under `[target.dependencies]`.
 
 The target emits `rust_test` and `struo_test_info`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `binary` |
 | `test` | `default`, `test_results`, `logs` |
@@ -222,7 +222,7 @@ contents of what it finds, so a system tool upgraded in place does not
 invalidate a cached test result. Pin such a tool through a target that
 declares it instead of relying on the search path.
 
-The `test` capability runs only host-target test binaries. A cross-target
+The `test` verb runs only host-target test binaries. A cross-target
 `rust_test` can still be built, but running it needs a platform runner that is
 not part of this target kind yet.
 

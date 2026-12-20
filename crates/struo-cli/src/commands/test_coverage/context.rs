@@ -48,14 +48,12 @@ pub(super) fn configuration(
 ) -> Result<BTreeMap<String, Configuration>> {
     let engine = AnalysisEngine::for_workspace(workspace)?;
     let mut configurations = BTreeMap::new();
-    for target in graph.iter().filter(|target| {
-        target
-            .capabilities
-            .iter()
-            .any(|capability| capability.name == "test")
-    }) {
+    for target in graph
+        .iter()
+        .filter(|target| target.verbs.iter().any(|verb| verb.name == "test"))
+    {
         let provider = engine
-            .analyze_target_capability(target, workspace, &[], "metadata")?
+            .analyze_target_verb(target, workspace, &[], "metadata")?
             .provider;
         let Some(contract) = provider.get("coverage_selection") else {
             continue;

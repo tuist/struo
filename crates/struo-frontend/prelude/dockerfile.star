@@ -493,7 +493,7 @@ def _dockerfile_image_impl(ctx):
     dockerfile = _dockerfile_path(ctx)
     context = _dockerfile_context(ctx, dockerfile)
     _dockerfile_validate_context(ctx, context)
-    if ctx["capability"] == "lint":
+    if ctx["verb"] == "lint":
         return _dockerfile_lint_impl(ctx, dockerfile, context)
     mode = _dockerfile_attr(ctx, "execution_mode", "auto")
     if mode == "buildkit":
@@ -509,7 +509,7 @@ def _dockerfile_image_impl(ctx):
 
 def _dockerfile_buildkit_impl(ctx, dockerfile, context, fallback_reason = None, inherits_onbuild = False):
     inputs, input_discovery, _ = _dockerfile_inputs(ctx, dockerfile, context)
-    if ctx["capability"] == "metadata":
+    if ctx["verb"] == "metadata":
         return {
             "container_image": True,
             "dockerfile_image": True,
@@ -743,7 +743,7 @@ dockerfile_image = target_kind(
         dep("programs", ["struo_executable"], "Native executables passed to the Dockerfile as named build contexts holding the executable under its file name."),
     ],
     providers = ["container_image", "dockerfile_image"],
-    capabilities = [capability("build", ["archive", "metadata", "layer_cache", "layout", "plan"]), capability("lint", ["sarif", "results"])],
+    verbs = [verb("build", ["archive", "metadata", "layer_cache", "layout", "plan"]), verb("lint", ["sarif", "results"])],
     examples = [
         example(
             "dockerfile-image-instructions",

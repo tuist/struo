@@ -32,7 +32,7 @@ module lookup disabled.
 | --- | --- | --- |
 | `deps` | `go_module` | Generated locked modules aggregated by this dependency set |
 
-## Providers and Capabilities
+## Providers and Verbs
 
 The target emits `go_dependency_set` and exposes `build` with no output group.
 

@@ -6,7 +6,7 @@ use struo_core::{
 use struo_frontend::AttrValue;
 
 use super::BuildSession;
-use crate::commands::graph::capability::CapabilityRunRecord;
+use crate::commands::graph::verb::VerbRunRecord;
 
 impl BuildSession {
     #[allow(clippy::too_many_lines)]
@@ -176,10 +176,7 @@ impl BuildSession {
         inventory
     }
 
-    pub(in crate::commands::graph) async fn report_dependencies(
-        &self,
-        record: &mut CapabilityRunRecord,
-    ) {
+    pub(in crate::commands::graph) async fn report_dependencies(&self, record: &mut VerbRunRecord) {
         if !self.report_dependencies {
             return;
         }
@@ -204,9 +201,9 @@ impl BuildSession {
 
 pub(in crate::commands::graph) async fn report_record(
     bus: &struo_core::RunEventBus,
-    record: &CapabilityRunRecord,
+    record: &VerbRunRecord,
 ) {
-    let scope_id = format!("{}:{}", record.capability, record.target);
+    let scope_id = format!("{}:{}", record.verb, record.target);
     report_inventory(bus, scope_id, record.dependency_inventory.as_ref()).await;
 }
 

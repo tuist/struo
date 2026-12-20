@@ -14,7 +14,7 @@ See [`mix_dependencies`](/reference/prelude/mix_dependencies) for the workspace 
 | `offline` | bool | no | `false` | Reject metadata requests without network access when no replayable record exists. |
 | `refresh_identity` | string | no | `initial` | Explicit retained signed-registry observation generation. |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `mix_metadata`.
 

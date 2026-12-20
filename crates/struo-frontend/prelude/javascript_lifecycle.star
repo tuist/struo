@@ -410,7 +410,7 @@ javascript_package_build = target_kind(
     ],
     deps = [dep("deps", ["javascript_package"], "Immutable packages in this build's dependency closure."), dep("builds", ["javascript_built_packages"], "Completed dependency builds.")],
     providers = ["javascript_built_packages"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     tools = [_JS_DEPS_NODE_TOOL],
     examples = [example("javascript-dependencies-pnpm", name = "Dependency-context builds", use_when = "Materialize locked packages through graph-owned dependency builds.")],
     impl = _javascript_package_build_impl,

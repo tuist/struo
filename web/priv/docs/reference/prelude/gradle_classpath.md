@@ -14,4 +14,4 @@ Consumers declare separate compile and runtime dependency roles using the corres
 | `_selected_coordinates` | list&lt;string&gt; | no | Resolver-owned settled coordinates used by explicit native lock proposals |
 | `_affected_srcs` | list&lt;string&gt; | no | Resolver-owned lock, verification and selected catalog paths for conservative affected-test selection |
 
-The `deps` role accepts `maven_artifact` providers. The `build` capability exposes `default` and `jar` output groups. Compatibility-import classpaths are coordinate-sorted. With explicit selection requirements, Struo preserves the dependency traversal order after version and variant convergence. The lockfile alone does not supply dependency edges or native variant selections.
+The `deps` role accepts `maven_artifact` providers. The `build` verb exposes `default` and `jar` output groups. Compatibility-import classpaths are coordinate-sorted. With explicit selection requirements, Struo preserves the dependency traversal order after version and variant convergence. The lockfile alone does not supply dependency edges or native variant selections.

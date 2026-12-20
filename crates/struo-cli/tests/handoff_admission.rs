@@ -17,7 +17,7 @@ def _test(ctx):
     run_action(argv = ["/bin/sh", "-c", "printf ran >> executed"], cacheable = False)
     return {}
 
-suite = target_kind(capabilities = [capability("test", ["default"])], impl = _test)
+suite = target_kind(verbs = [verb("test", ["default"])], impl = _test)
 catalog = target_kind(attrs = [attr("_default_test_roots", "list<string>", configurable = False)])
 project = target_kind(attrs = [attr("_default_test_roots", "list<string>", configurable = False)], resolver = _seed)
 "#;
@@ -29,7 +29,7 @@ fn tiny_workspace_loads_and_replays_with_a_small_memory_budget() {
     std::fs::create_dir(root.path().join("modules")).unwrap();
     std::fs::write(
         root.path().join("modules/graph.star"),
-        "noop = target_kind(capabilities = [capability('build', ['default'])], impl = lambda ctx: {})\n",
+        "noop = target_kind(verbs = [verb('build', ['default'])], impl = lambda ctx: {})\n",
     )
     .unwrap();
     std::fs::write(

@@ -39,9 +39,9 @@ The target emits `java_library` with `jars`, `transitive_compile_jars`,
 ABI-tagged native libraries propagate from ordinary and runtime dependencies,
 so an Android consumer retains supported AAR payloads across Java imports.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `jar` |
 

@@ -22,7 +22,7 @@ exit_policy = target_kind(
         attr("code", "int", required = True),
         attr("cacheable", "bool", required = True),
     ],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     impl = _impl,
 )
 EOF

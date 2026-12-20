@@ -31,7 +31,7 @@ manifest location and target name produce the target identifier
 Inspect the target before executing it:
 
 ```sh
-struo query capabilities quality/python/lint
+struo query verbs quality/python/lint
 struo query schema ruff_lint
 ```
 

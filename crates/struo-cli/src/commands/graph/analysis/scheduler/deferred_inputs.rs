@@ -368,7 +368,7 @@ mod tests {
         let workspace = tempfile::tempdir().unwrap();
         let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
             "label": {"package": "", "name": "product", "id": "product"},
-            "kind": "product", "capabilities": []
+            "kind": "product", "verbs": []
         }))
         .unwrap();
         let mut expansion: struo_frontend::deferred_graph::DeferredExpansion =
@@ -411,7 +411,7 @@ mod tests {
 
         let mut target: struo_frontend::GraphTarget = serde_json::from_value(serde_json::json!({
             "label": {"package": "", "name": "product", "id": "product"},
-            "kind": "product", "capabilities": []
+            "kind": "product", "verbs": []
         }))
         .unwrap();
         let expansion: struo_frontend::deferred_graph::DeferredExpansion =

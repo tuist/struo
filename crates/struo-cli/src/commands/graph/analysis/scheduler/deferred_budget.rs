@@ -88,7 +88,7 @@ def complete(ctx):
     return {"targets": [{"name": "first", "kind": "product"}, {"name": "alias", "kind": "product"}]}
 def last(ctx):
     return {"targets": [{"name": "second", "kind": "product"}]}
-record = target_kind(capabilities = [capability("build", [])], impl = _record)
+record = target_kind(verbs = [verb("build", [])], impl = _record)
 product = target_kind()
 project = target_kind(resolver = _seed)
 "#).unwrap();

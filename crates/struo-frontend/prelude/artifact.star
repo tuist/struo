@@ -35,7 +35,7 @@ artifact = target_kind(
         attr("file_mode", "int", default = "420", docs = "Declared UNIX file permissions. Use 493 for executable files", configurable = False),
     ],
     providers = ["struo_artifact_info"],
-    capabilities = [capability("build", ["default", "artifact"]), capability("artifact", ["default", "artifact"])],
+    verbs = [verb("build", ["default", "artifact"]), verb("artifact", ["default", "artifact"])],
     examples = [
         example("artifact-static-site", name = "Static site artifact", use_when = "You want to publish an explicitly selected static site without starting a server."),
         example("artifact-download", name = "Downloadable artifact", use_when = "You want to distribute arbitrary data without claiming it can run."),

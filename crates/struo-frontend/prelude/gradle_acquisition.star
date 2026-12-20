@@ -132,7 +132,7 @@ gradle_metadata_response = target_kind(
         attr("cache_only", "bool", default = "False", configurable = False),
     ],
     providers = ["gradle_metadata_response"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [example("gradle-metadata-minimal", name = "Acquire a Maven POM observation", use_when = "Inspect the bounded response used by deferred Maven metadata selection.")],
     impl = _gradle_metadata_response_impl,
 )

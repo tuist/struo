@@ -30,7 +30,7 @@ fn rejects_unknown_fields_at_every_trigger_level_and_missing_explicit_fields() {
 }
 
 #[test]
-fn rejects_bad_ids_empty_members_and_unsupported_events_or_capabilities() {
+fn rejects_bad_ids_empty_members_and_unsupported_events_or_verbs() {
     for id in [
         "",
         " ",
@@ -61,17 +61,17 @@ fn rejects_bad_ids_empty_members_and_unsupported_events_or_capabilities() {
     ] {
         assert!(diagnostics.iter().any(|diagnostic| diagnostic.code == code));
     }
-    for capability in ["", "lint", "Test", "test "] {
+    for verb in ["", "lint", "Test", "test "] {
         let mut candidate = trigger();
-        candidate.invoke[0].capability = capability.to_string();
+        candidate.invoke[0].verb = verb.to_string();
         assert_eq!(
             validate_triggers(&[candidate])[0].code,
-            "unsupported_trigger_capability"
+            "unsupported_trigger_verb"
         );
     }
-    for capability in ["build", "test", "run"] {
+    for verb in ["build", "test", "run"] {
         let mut candidate = trigger();
-        candidate.invoke[0].capability = capability.to_string();
+        candidate.invoke[0].verb = verb.to_string();
         assert!(validate_triggers(&[candidate]).is_empty());
     }
 }
@@ -272,10 +272,10 @@ fn rejects_forge_events_bad_patterns_and_ambiguous_affected_invocations() {
     let mut build = trigger();
     build.invoke[0].affected = true;
     build.invoke[0].target.clear();
-    build.invoke[0].capability = "build".to_string();
+    build.invoke[0].verb = "build".to_string();
     assert_eq!(
         validate_triggers(&[build])[0].code,
-        "unsupported_trigger_capability"
+        "unsupported_trigger_verb"
     );
 }
 

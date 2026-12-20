@@ -285,7 +285,7 @@ fn declares_device_library_and_application_actions_on_an_x86_linux_host() {
 {LINUX_HOST}
 def glob(patterns):
     return ["Sources/Value.swift", "Sources/Value.c"]
-ctx = {{"label": {{"package": "test", "name": "Core", "id": "test/Core"}}, "attr": {{"platform": "ios", "sdk_variant": "device", "minimum_os": "17.0"}}, "srcs": ["Sources/*.swift"], "deps": [], "build_dir": ".struo/out/test", "scratch_dir": ".struo/tmp/test", "capability": "build"}}
+ctx = {{"label": {{"package": "test", "name": "Core", "id": "test/Core"}}, "attr": {{"platform": "ios", "sdk_variant": "device", "minimum_os": "17.0"}}, "srcs": ["Sources/*.swift"], "deps": [], "build_dir": ".struo/out/test", "scratch_dir": ".struo/tmp/test", "verb": "build"}}
 core = _apple_library_impl(ctx)
 ctx["label"] = {{"package": "test", "name": "Hello", "id": "test/Hello"}}
 ctx["attr"]["bundle_id"] = "dev.struo.hello"
@@ -345,7 +345,7 @@ fn simulator_application_without_entitlements_embeds_none_on_a_linux_host() {
 {LINUX_HOST}
 def glob(patterns):
     return ["Sources/App.swift"]
-_apple_application_impl({{"label": {{"package": "test", "name": "Hello", "id": "test/Hello"}}, "attr": {{"platform": "ios", "sdk_variant": "simulator", "minimum_os": "17.0", "bundle_id": "dev.struo.hello"}}, "srcs": ["Sources/*.swift"], "deps": [], "build_dir": ".struo/out/test", "scratch_dir": ".struo/tmp/test", "capability": "build"}})
+_apple_application_impl({{"label": {{"package": "test", "name": "Hello", "id": "test/Hello"}}, "attr": {{"platform": "ios", "sdk_variant": "simulator", "minimum_os": "17.0", "bundle_id": "dev.struo.hello"}}, "srcs": ["Sources/*.swift"], "deps": [], "build_dir": ".struo/out/test", "scratch_dir": ".struo/tmp/test", "verb": "build"}})
 result = ""
 "#,
         apple_prelude_source()
@@ -444,7 +444,7 @@ fn mac_coordinator_declares_linux_actions_with_dependency_inputs_without_host_pr
 {WORKER_TOOLCHAIN}
 def glob(patterns):
     return ["Sources/Value.swift", "Sources/Value.c"]
-ctx = {{"label": {{"package": "test", "name": "Core", "id": "test/Core"}}, "attr": {{"platform": "ios", "sdk_variant": "simulator", "minimum_os": "17.0"}}, "srcs": ["Sources/*.swift"], "deps": [], "build_dir": ".struo/out/test", "scratch_dir": ".struo/tmp/test", "capability": "build"}}
+ctx = {{"label": {{"package": "test", "name": "Core", "id": "test/Core"}}, "attr": {{"platform": "ios", "sdk_variant": "simulator", "minimum_os": "17.0"}}, "srcs": ["Sources/*.swift"], "deps": [], "build_dir": ".struo/out/test", "scratch_dir": ".struo/tmp/test", "verb": "build"}}
 core = _apple_library_impl(ctx)
 ctx["label"] = {{"package": "test", "name": "Hello", "id": "test/Hello"}}
 ctx["attr"]["bundle_id"] = "dev.struo.hello"
@@ -576,7 +576,7 @@ fn development_application_store(
 def glob(patterns):
     return ["Sources/App.swift"]
 framework = {{"label_id": "test/Fw", "target_kind": "apple_framework", "transitive_framework_bundles": [{{"path": ".struo/out/fw/Fw.framework", "files": [".struo/out/fw/Fw.framework"], "linkage": "dynamic"}}]}}
-ctx = {{"label": {{"package": "test", "name": "Hello", "id": "test/Hello"}}, "attr": {{"platform": "ios", "sdk_variant": "device", "minimum_os": "17.0", "bundle_id": "dev.struo.hello", "signing": "development", "signing_identity": "/keys/identity.p12", "signing_identity_password_file": "/keys/password", "provisioning_profile": "{profile}"}}, "srcs": ["Sources/*.swift"], "deps": [framework], "build_dir": ".struo/out/test", "scratch_dir": ".struo/tmp/test", "capability": "build"}}
+ctx = {{"label": {{"package": "test", "name": "Hello", "id": "test/Hello"}}, "attr": {{"platform": "ios", "sdk_variant": "device", "minimum_os": "17.0", "bundle_id": "dev.struo.hello", "signing": "development", "signing_identity": "/keys/identity.p12", "signing_identity_password_file": "/keys/password", "provisioning_profile": "{profile}"}}, "srcs": ["Sources/*.swift"], "deps": [framework], "build_dir": ".struo/out/test", "scratch_dir": ".struo/tmp/test", "verb": "build"}}
 {setup}
 result = _apple_application_impl(ctx)
 "#,
@@ -1048,7 +1048,7 @@ ctx = {{"label": {{"package": "", "name": "Hello", "id": "Hello"}}, "attr": {{
     "private_header_dirs": ["../shared", ".."], "private_headers": ["../shared/Greeting.h"],
     "resources": ["../shared/greeting.txt"], "asset_catalogs": ["../shared/Assets.xcassets"],
     "privacy_manifest": "../shared/PrivacyInfo.xcprivacy",
-}}, "srcs": ["Sources/main.swift", "../shared/Shared.swift", "../shared/greeting.c", "../Root.swift"], "deps": [], "build_dir": ".struo/out", "scratch_dir": ".struo/tmp", "capability": "build"}}
+}}, "srcs": ["Sources/main.swift", "../shared/Shared.swift", "../shared/greeting.c", "../Root.swift"], "deps": [], "build_dir": ".struo/out", "scratch_dir": ".struo/tmp", "verb": "build"}}
 result = {call}(ctx)
 "#,
         apple_prelude_source()

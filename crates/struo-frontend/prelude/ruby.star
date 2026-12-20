@@ -329,10 +329,10 @@ def _ruby_test_impl(ctx, runner_type, display_name, adapter_source, adapter_name
             "platform": host_command([ruby, "-e", "print RUBY_PLATFORM"]).strip(),
             "configuration": {"instrumentation": coverage_sources, "runtime": provider["portable_test_configuration"]},
         }
-    discovery = ctx["capability"] == "test-discovery"
+    discovery = ctx["verb"] == "test-discovery"
     inventory = test_dir + "/inventory.json"
     provider["test_inventory"] = inventory
-    if ctx["capability"] != "test" and not discovery:
+    if ctx["verb"] != "test" and not discovery:
         return provider
     if file_units and (discovery or measured):
         write_path(inventory, _json_encode({"schema": "struo.test_inventory.v1", "target": ctx["label"]["id"], "units": [ctx["label"]["id"] + "::" + source for source in sources]}))
@@ -452,7 +452,7 @@ rspec_test = target_kind(
     ],
     deps = [dep("deps", [], "Targets whose inputs should affect this test suite.")],
     providers = ["struo_test_info"],
-    capabilities = [capability("test", ["default", "test_results", "logs"]), capability("test-discovery", ["test_inventory"])],
+    verbs = [verb("test", ["default", "test_results", "logs"]), verb("test-discovery", ["test_inventory"])],
     tools = [_RUBY_TOOL, _RSPEC_TOOL],
     examples = [example("rspec-test-minimal", name = "Minimal Ruby Specification suite", use_when = "You want Ruby examples with normalized results and automatic batching.")],
     impl = _ruby_rspec_impl,
@@ -463,7 +463,7 @@ minitest_test = target_kind(
     attrs = _RUBY_TEST_ATTRS,
     deps = [dep("deps", [], "Targets whose inputs should affect this test suite.")],
     providers = ["struo_test_info"],
-    capabilities = [capability("test", ["default", "test_results", "logs"]), capability("test-discovery", ["test_inventory"])],
+    verbs = [verb("test", ["default", "test_results", "logs"]), verb("test-discovery", ["test_inventory"])],
     tools = [_RUBY_TOOL],
     examples = [example("minitest-test-minimal", name = "Minimal Minitest suite", use_when = "You want Ruby Minitest files scheduled independently by Struo.")],
     impl = _ruby_minitest_impl,

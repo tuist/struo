@@ -239,8 +239,8 @@ docs = "Demo kind",
 attrs = [],
 deps = [],
 providers = ["demo_provider"],
-capabilities = [
-    capability("build", ["default"]),
+verbs = [
+    verb("build", ["default"]),
 ],
 )
 "#,
@@ -252,7 +252,7 @@ capabilities = [
     assert_eq!(graph.len(), 1);
     assert_eq!(graph[0].kind, "demo_kind");
     assert_eq!(graph[0].providers, vec!["demo_provider"]);
-    assert_eq!(graph[0].capabilities[0].name, "build");
+    assert_eq!(graph[0].verbs[0].name, "build");
     assert!(graph[0].diagnostics.is_empty());
 }
 
@@ -358,7 +358,7 @@ docs = "Duplicate",
 attrs = [],
 deps = [],
 providers = [],
-capabilities = [],
+verbs = [],
 )
 "#,
     )
@@ -371,7 +371,7 @@ docs = "Duplicate",
 attrs = [],
 deps = [],
 providers = [],
-capabilities = [],
+verbs = [],
 )
 "#,
     )
@@ -393,7 +393,7 @@ capabilities = [],
 }
 
 #[test]
-fn unknown_kind_gets_diagnostic_and_no_capabilities() {
+fn unknown_kind_gets_diagnostic_and_no_verbs() {
     let target = Target {
         package: "pkg".to_string(),
         kind: "mystery_kind".to_string(),
@@ -411,7 +411,7 @@ fn unknown_kind_gets_diagnostic_and_no_capabilities() {
 
     let graph = graph_from_targets(&[target]);
     let thing = &graph[0];
-    assert!(thing.capabilities.is_empty());
+    assert!(thing.verbs.is_empty());
     assert!(thing.providers.is_empty());
     assert_eq!(thing.diagnostics.len(), 1);
     assert_eq!(thing.diagnostics[0].code, "unknown_target_kind");
@@ -497,10 +497,7 @@ fn graph_from_targets_attaches_built_in_schema_to_each_target() {
     for target in graph {
         assert!(target.diagnostics.is_empty());
         assert_eq!(target.providers, vec!["script_action"]);
-        assert!(target
-            .capabilities
-            .iter()
-            .any(|capability| capability.name == "run"));
+        assert!(target.verbs.iter().any(|verb| verb.name == "run"));
     }
 }
 
@@ -571,7 +568,7 @@ fn select_on_non_configurable_attribute_emits_a_diagnostic() {
         )],
         deps: Vec::new(),
         providers: Vec::new(),
-        capabilities: Vec::new(),
+        verbs: Vec::new(),
         tools: Vec::new(),
         source_references: Vec::new(),
         examples: Vec::new(),
@@ -645,7 +642,7 @@ fn incompatibility_reaches_every_dependent_and_names_the_chain() {
         let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
             "label": {"package": "", "name": id, "id": id},
             "kind": "fixture",
-            "capabilities": [],
+            "verbs": [],
         }))
         .unwrap();
         target.deps = deps.iter().map(|dep| (*dep).to_owned()).collect();
@@ -684,7 +681,7 @@ fn incompatible_targets_handles_shared_definition_deps_and_cycles() {
         let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
             "label": {"package": "", "name": id, "id": id},
             "kind": "fixture",
-            "capabilities": [],
+            "verbs": [],
         }))
         .unwrap();
         target.deps = deps.iter().map(|dep| (*dep).to_owned()).collect();

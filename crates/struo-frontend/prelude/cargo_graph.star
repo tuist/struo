@@ -147,7 +147,7 @@ cargo_registry_metadata = target_kind(
     docs = "Bounded registry metadata observation used by Cargo graph resolution.",
     attrs = [attr("url", "string", required = True, configurable = False), attr("directory", "string", docs = "Workspace-relative Cargo directory source, instead of a registry URL.", configurable = False), attr("package_name", "string", docs = "Package name requested from a directory source.", configurable = False), attr("refresh", "string", default = "retained-v1", configurable = False), attr("git_revision", "string", docs = "Cargo-admissible historical Git expression, resolved to an exact commit before source acquisition.", configurable = False), attr("git_object_prefix", "bool", default = "false", docs = "Resolve a hexadecimal revision base as a unique object prefix without reference-name fallback.", configurable = False), attr("cache_root", "string", configurable = False), attr("cache_pins", "map<string, string>", configurable = False)],
     providers = ["cargo_registry_metadata"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = [example("cargo-registry-package", name = "Cargo registry package graph", use_when = "Observe registry metadata and acquire a checksum-pinned crate before compiling its consumer.")],
     impl = _cargo_registry_metadata_impl,
 )
@@ -156,7 +156,7 @@ cargo_source = target_kind(
     docs = "One Cargo source acquired by its native archive checksum or exact Git commit.",
     attrs = [attr("url", "string", required = True, configurable = False), attr("checksum", "string", required = True, configurable = False), attr("directory", "string", docs = "Workspace-relative selected package directory to snapshot for deferred checksum validation.", configurable = False), attr("revision", "string", docs = "Exact Git commit instead of an archive checksum, including recursively pinned Git submodules.", configurable = False), attr("submodules", "string", default = "recursive", docs = "Submodule policy for Git acquisition: recursive, omit, or reject.", configurable = False), attr("cache_urls", "list<string>", default = "[]", configurable = False), attr("_materialize_before_dependent_analysis", "bool", default = "false", configurable = False)],
     providers = ["cargo_source"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = [example("cargo-registry-package", name = "Cargo registry package graph", use_when = "Acquire a checksum-pinned crate as an explicit compiler input.")],
     impl = _cargo_source_impl,
 )
@@ -171,7 +171,7 @@ cargo_graph_definitions = target_kind(
     docs = "Cargo graph definition completion, without compiling declared packages.",
     attrs = [attr("plan", "string", default = "", configurable = False)],
     providers = ["cargo_graph_definitions"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = [example("cargo-registry-package", name = "Cargo registry package graph", use_when = "Retain definition completion separately from crate compilation.")],
     impl = _cargo_graph_definitions_impl,
 )
@@ -187,7 +187,7 @@ cargo_compile_unit = target_kind(
         dep("readiness_deps", ["cargo_compile_unit"], "Selected Cargo compile units reachable before this compile unit's definition settles.", waits = False),
     ],
     providers = ["cargo_compile_unit"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = [example("cargo-registry-package", name = "Cargo registry package graph", use_when = "Make a selected crate build-reachable before its consumer is ready.")],
     impl = _cargo_graph_definitions_impl,
 )

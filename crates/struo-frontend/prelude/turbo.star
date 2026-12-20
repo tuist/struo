@@ -1034,7 +1034,7 @@ def _turbo_task_impl(ctx, is_test = False):
         "turbo_task_name": task,
         "outputs": outputs,
     }
-    if ctx["capability"] != "build" and not is_test:
+    if ctx["verb"] != "build" and not is_test:
         return provider
     if not command:
         fail(ctx["label"]["id"] + ": turbo task `" + task_id + "` has no script to run")
@@ -1107,7 +1107,7 @@ def _turbo_task_impl(ctx, is_test = False):
             "execution": {"cacheable": cacheable, "run_from_workspace_root": True},
             "labels": [], "metadata": {},
         }
-        if ctx["capability"] not in ["build", "test"]:
+        if ctx["verb"] not in ["build", "test"]:
             return provider
 
     run_action(
@@ -1152,7 +1152,7 @@ turbo_workspace = target_kind(
     resolver = _turbo_workspace_resolver,
     deps = [dep("deps", ["turbo_task"], "Turborepo tasks emitted by native integration discovery.")],
     providers = ["turbo_workspace"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = [_TURBO_NODE_TOOL],
     examples = [
         example(
@@ -1204,7 +1204,7 @@ turbo_task = target_kind(
     resolver_metadata_only = True,
     deps = [dep("deps", ["turbo_task"], "Upstream Turborepo tasks whose outputs this task depends on.")],
     providers = ["turbo_task"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = [_TURBO_NODE_TOOL],
     examples = [
         example(
@@ -1226,7 +1226,7 @@ turbo_test = target_kind(
     ],
     deps = [dep("deps", ["turbo_task"], "Prerequisite Turborepo tasks built before the test suite.")],
     providers = ["turbo_task", "struo_test_info"],
-    capabilities = [capability("build", []), capability("test", ["default", "test_results", "logs"]), capability("test-discovery", ["test_inventory"])],
+    verbs = [verb("build", []), verb("test", ["default", "test_results", "logs"]), verb("test-discovery", ["test_inventory"])],
     tools = [_TURBO_NODE_TOOL],
     examples = [example("turbo-test", name = "Turborepo test suite", use_when = "Run one Turborepo test script as a cacheable suite with normalized results.")],
     impl = _turbo_test_impl,

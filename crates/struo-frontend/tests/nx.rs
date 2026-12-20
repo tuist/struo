@@ -343,7 +343,7 @@ fn test_tasks_report_suite_success_and_failure_without_hashing_generated_outputs
         assert_eq!(target.kind, "nx_test");
         assert_eq!(
             target
-                .capabilities
+                .verbs
                 .iter()
                 .map(|c| c.name.as_str())
                 .collect::<Vec<_>>(),
@@ -355,7 +355,7 @@ fn test_tasks_report_suite_success_and_failure_without_hashing_generated_outputs
             json!(["app__test"])
         );
         let result = engine
-            .analyze_target_capability(target, workspace.path(), &[], "test")
+            .analyze_target_verb(target, workspace.path(), &[], "test")
             .unwrap();
         let info = &result.provider["test_info"];
         assert_eq!(info["sharding"]["granularity"], "target");

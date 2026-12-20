@@ -34,9 +34,9 @@ The target emits Go package and binary providers. `c-archive` and `c-shared`
 also emit the generic C and native-linkable providers, including the generated
 header and transitive native metadata.
 
-## Capabilities and Outputs
+## Verbs and Outputs
 
-| Capability | Output groups | Requires |
+| Verb | Output groups | Requires |
 | --- | --- | --- |
 | `build` | `binary` | none |
 | `run` | `default` | `binary` |

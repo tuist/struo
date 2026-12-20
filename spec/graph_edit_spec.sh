@@ -20,8 +20,8 @@ demo_kind = target_kind(
     ],
     deps = [],
     providers = ["demo_provider"],
-    capabilities = [
-        capability("build", ["default"]),
+    verbs = [
+        verb("build", ["default"]),
     ],
 )
 EOF
@@ -254,17 +254,17 @@ EOF
     The stdout should include 'apps/Hello/Core | apple_library'
   End
 
-  It 'emits JSON rows for capability queries'
+  It 'emits JSON rows for verb queries'
     seed_query_expression_workspace
-    When call struo --format json query 'MATCH (t:Target)-[:EXPOSES]->(c:Capability {name: "test"}) RETURN t.id AS target'
+    When call struo --format json query 'MATCH (t:Target)-[:EXPOSES]->(c:Verb {name: "test"}) RETURN t.id AS target'
     The status should be success
     The stdout should include '"columns":["target"]'
     The stdout should include '"apps/Hello/AppTests"'
   End
 
-  It 'emits Toon rows for capability queries'
+  It 'emits Toon rows for verb queries'
     seed_query_expression_workspace
-    When call struo --format toon query 'MATCH (t:Target)-[:EXPOSES]->(c:Capability {name: "test"}) RETURN t.id AS target'
+    When call struo --format toon query 'MATCH (t:Target)-[:EXPOSES]->(c:Verb {name: "test"}) RETURN t.id AS target'
     The status should be success
     The stdout should include 'columns[1]: target'
     The stdout should include 'apps/Hello/AppTests'

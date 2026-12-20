@@ -49,6 +49,6 @@ The following attributes are also accepted by `go_library`, `go_binary`, and
 | `embed` | `go_package` | Sources compiled into the same Go package |
 | `cdeps` | `c_provider` | Native dependencies consumed through cgo |
 
-## Providers and Capabilities
+## Providers and Verbs
 
 The target emits `go_package` and exposes `build` with no output group.

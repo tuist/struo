@@ -65,7 +65,7 @@ def _scripted_lint_impl(ctx):
         success_codes.append(findings_exit_code)
     inputs = sources + config + data + [program]
 
-    if ctx["capability"] == "lint":
+    if ctx["verb"] == "lint":
         run_action(
             argv = argv,
             inputs = inputs,
@@ -117,7 +117,7 @@ scripted_lint = target_kind(
         attr("findings_exit_code", "int", default = "1", configurable = False),
     ],
     providers = ["struo_lint_info"],
-    capabilities = [capability("lint", ["default", "lint_results"])],
+    verbs = [verb("lint", ["default", "lint_results"])],
     tools = [tool("python", executables = ["python3", "python"])],
     impl = _scripted_lint_impl,
 )
@@ -314,7 +314,7 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "ctx[\"scratch_dir\"]",
                 "Workspace-relative action-private directory.",
             ),
-            entry("ctx[\"capability\"]", "Capability being analyzed."),
+            entry("ctx[\"verb\"]", "Verb being analyzed."),
             entry(
                 "ctx[\"execution\"]",
                 "Selected execution binding dictionary or None, also present in deferred action planners. Matches execution_context(); it does not change the coordinator host platform.",
@@ -329,7 +329,7 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
             ),
             entry(
                 "ctx[\"run\"][\"args\"]",
-                "Arguments supplied after `--` for the active run request. Interpretation is target-kind-specific. The list is empty for other capabilities.",
+                "Arguments supplied after `--` for the active run request. Interpretation is target-kind-specific. The list is empty for other verbs.",
             ),
             entry(
                 "ctx[\"test\"][\"filters\"]",
@@ -628,8 +628,8 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Declare the reserved provider whenever a target returns a `lint_info` record for generic lint execution.",
             ),
             entry(
-                "capability(\"lint\", [\"default\", \"lint_results\"])",
-                "Expose the generic lint capability and its conventional output group.",
+                "verb(\"lint\", [\"default\", \"lint_results\"])",
+                "Expose the generic lint verb and its conventional output group.",
             ),
             entry(
                 "provider[\"lint_info\"]",
@@ -658,8 +658,8 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Declare the reserved provider whenever a target returns a `test_info` record for the generic test discovery and execution surfaces.",
             ),
             entry(
-                "capability(\"test\", [\"default\", \"test_results\", \"logs\"])",
-                "Expose the generic test capability and its conventional output groups.",
+                "verb(\"test\", [\"default\", \"test_results\", \"logs\"])",
+                "Expose the generic test verb and its conventional output groups.",
             ),
             entry(
                 "provider[\"test_info\"]",
@@ -700,7 +700,7 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
             "Record the upstream system, symbol, web address, adoption intent, and the content digest of every complete fetched source with source_reference(...). Re-fetch and compare that digest before maintaining the adaptation.",
             "Keep ecosystem interpretation in the project module; use only generic Struo primitives in the executor.",
             "Declare command arguments, inputs, outputs, cleanup, and directories explicitly instead of hiding setup in a shell command.",
-            "Validate the module, validate target tables, validate the workspace, execute the requested capability, and inspect fresh evidence.",
+            "Validate the module, validate target tables, validate the workspace, execute the requested verb, and inspect fresh evidence.",
         ],
         starter: r#"def _generated_text_impl(ctx):
     out = declare_output(ctx["attr"]["output"])
@@ -717,7 +717,7 @@ generated_text = target_kind(
         attr("lines", "list<string>", required = True),
     ],
     providers = ["generated_file"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _generated_text_impl,
 )
 "#,
@@ -776,7 +776,7 @@ def _scripted_test_impl(ctx):
         "labels": ctx["attr"].get("labels") or [],
         "metadata": {},
     }
-    if ctx["capability"] == "test":
+    if ctx["verb"] == "test":
         run_action(
             argv = argv,
             inputs = glob(ctx["srcs"]),
@@ -801,7 +801,7 @@ scripted_test = target_kind(
         attr("timeout_ms", "int", docs = "Optional test timeout in milliseconds.", configurable = False),
     ],
     providers = ["struo_test_info"],
-    capabilities = [capability("test", ["default", "test_results", "logs"])],
+    verbs = [verb("test", ["default", "test_results", "logs"])],
     impl = _scripted_test_impl,
 )
 "#,

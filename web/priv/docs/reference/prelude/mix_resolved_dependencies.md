@@ -21,7 +21,7 @@ See [`mix_dependencies`](/reference/prelude/mix_dependencies) for the workspace 
 | --- | --- | --- |
 | `deps` | `elixir_app` |  |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `elixir_app`, `mix_dependency_set`.
 

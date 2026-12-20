@@ -45,9 +45,9 @@ environment, so a changed environment reloads the graph.
 
 The target emits `turbo_workspace`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none |
 

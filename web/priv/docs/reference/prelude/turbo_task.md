@@ -79,9 +79,9 @@ any execution provider can run it with `struo build --remote`.
 
 The target emits `turbo_task`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none |
 

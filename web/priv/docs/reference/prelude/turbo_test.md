@@ -6,7 +6,7 @@ A cacheable test suite from a [Turborepo](https://turborepo.com) workspace.
 
 The native Turborepo resolver emits `turbo_test` for tasks named `test`.
 Other tasks remain [`turbo_task`](/docs/reference/prelude/turbo_task)
-targets and do not advertise the test capability. The workspace seed
+targets and do not advertise the test verb. The workspace seed
 reports every package's suite as a first-party test root, so `struo test`
 runs all of them.
 
@@ -38,9 +38,9 @@ with coverage disabled. A successful task alone is not complete case evidence.
 
 The target emits `turbo_task` and `struo_test_info`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none, executes when used as a prerequisite |
 | `test` | `default`, `test_results`, `logs` |

@@ -42,9 +42,9 @@ and binaries can depend on it through `deps`.
 
 The target emits `android_resource`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `resources` |
 

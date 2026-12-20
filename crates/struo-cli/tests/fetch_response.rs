@@ -34,9 +34,9 @@ def _product(ctx):
 response = target_kind(impl = _fetch, attrs = [
     attr("url", "string", required = True), attr("refresh", "string", required = True),
     attr("cache_only", "bool", required = True),
-], capabilities = [capability("build", ["default"])])
-project = target_kind(resolver = _resolve, capabilities = [capability("build", ["default"])])
-product = target_kind(impl = _product, attrs = [attr("value", "string", required = True)], capabilities = [capability("build", ["default"])])
+], verbs = [verb("build", ["default"])])
+project = target_kind(resolver = _resolve, verbs = [verb("build", ["default"])])
+product = target_kind(impl = _product, attrs = [attr("value", "string", required = True)], verbs = [verb("build", ["default"])])
 "#;
 
 struct Server {

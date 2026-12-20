@@ -111,7 +111,7 @@ use super::configuration::ResolvedConfiguration;
 /// Per-target outcome cached during a single command invocation.
 ///
 /// Ordinary builds move outcomes to their last reader. Discovery retains a
-/// snapshot so capability execution consumes the same metadata it expanded.
+/// snapshot so verb execution consumes the same metadata it expanded.
 #[derive(Debug, Clone, Deserialize, Serialize)]
 pub(super) struct BuildOutcome {
     pub workspace_local: bool,
@@ -233,7 +233,7 @@ pub(super) struct AvailableInput {
     pub materialized: bool,
 }
 
-pub(super) struct AnalyzedCapability {
+pub(super) struct AnalyzedVerb {
     pub analysis: struo_frontend::analysis::AnalysisResult,
     pub dep_action_digests: Vec<(String, Digest)>,
     pub available_inputs: BTreeMap<String, AvailableInput>,
@@ -1513,15 +1513,15 @@ impl BuildSession {
     pub(super) fn run_with_analysis<'a>(
         &'a self,
         target: &'a GraphTarget,
-        capability: &'a str,
+        verb: &'a str,
     ) -> Pin<Box<dyn Future<Output = Result<Option<BuildOutcome>>> + Send + 'a>> {
-        self.run_with_analysis_and_provider_validation(target, capability, |_, _| Ok(()))
+        self.run_with_analysis_and_provider_validation(target, verb, |_, _| Ok(()))
     }
 
     pub(super) fn run_with_analysis_and_provider_validation<'a>(
         &'a self,
         target: &'a GraphTarget,
-        capability: &'a str,
+        verb: &'a str,
         validate_provider: fn(&GraphTarget, &JsonValue) -> Result<()>,
     ) -> Pin<Box<dyn Future<Output = Result<Option<BuildOutcome>>> + Send + 'a>> {
         Box::pin(async move {
@@ -1530,17 +1530,17 @@ impl BuildSession {
                 tracing::debug!(
                     target = %target.label.id,
                     kind = %target.kind,
-                    capability,
-                    "graph target capability has no Starlark analysis implementation"
+                    verb,
+                    "graph target verb has no Starlark analysis implementation"
                 );
                 return Ok(None);
             }
 
-            let AnalyzedCapability {
+            let AnalyzedVerb {
                 analysis,
                 available_inputs,
                 ..
-            } = self.analyze_capability(&target, capability).await?;
+            } = self.analyze_verb(&target, verb).await?;
             validate_provider(&target, &analysis.provider)?;
             let workers = crate::bus_events::WorkerSlots::new(
                 self.producers.max_parallel_work(&self.resources),
@@ -1555,7 +1555,7 @@ impl BuildSession {
                         &self.cache,
                         self.module_source_digest,
                         &target,
-                        capability,
+                        verb,
                         analysis,
                         available_inputs,
                         &self.tool_paths,
@@ -1569,11 +1569,11 @@ impl BuildSession {
                         None,
                     )
                     .await
-                    .with_context(|| format!("executing {capability} for {}", target.label.id))?;
+                    .with_context(|| format!("executing {verb} for {}", target.label.id))?;
                     materialize_cached_outputs(&outcome, self.repair())
                         .await
                         .with_context(|| {
-                            format!("materializing {capability} outputs for {}", target.label.id)
+                            format!("materializing {verb} outputs for {}", target.label.id)
                         })?;
                     Ok::<_, anyhow::Error>(outcome)
                 },
@@ -1584,11 +1584,11 @@ impl BuildSession {
         })
     }
 
-    pub(super) async fn analyze_capability(
+    pub(super) async fn analyze_verb(
         &self,
         target: &GraphTarget,
-        capability: &str,
-    ) -> Result<AnalyzedCapability> {
+        verb: &str,
+    ) -> Result<AnalyzedVerb> {
         let target = self.resolve_definition(target).await?;
         if !self.analyzer.target_kind_has_impl(&target.kind) {
             anyhow::bail!(
@@ -1599,9 +1599,9 @@ impl BuildSession {
         let dep_outcomes = self.build_direct_analysis_deps(&target).await?;
         tracing::debug!(
             target = %target.label.id,
-            capability,
+            verb,
             direct_analysis_deps = dep_outcomes.len(),
-            "analysing graph target capability actions"
+            "analysing graph target verb actions"
         );
         let mut providers_by_id = HashMap::with_capacity(dep_outcomes.len());
         let mut dep_action_digests = Vec::with_capacity(dep_outcomes.len());
@@ -1640,7 +1640,7 @@ impl BuildSession {
         let unchanged = Arc::clone(&self.unchanged);
         let analysis_target = target.as_ref().clone();
         let workspace = self.workspace.clone();
-        let analysis_capability = capability.to_string();
+        let analysis_verb = verb.to_string();
         let analysis = tokio::task::spawn_blocking(move || {
             analyze_with_memo(
                 &analyzer,
@@ -1651,12 +1651,12 @@ impl BuildSession {
                 &workspace,
                 &dep_providers,
                 &dependency_providers,
-                &analysis_capability,
+                &analysis_verb,
             )
         })
         .await
         .context("joining graph analysis task")??;
-        Ok(AnalyzedCapability {
+        Ok(AnalyzedVerb {
             analysis,
             dep_action_digests,
             available_inputs,
@@ -1666,15 +1666,15 @@ impl BuildSession {
     pub(super) async fn validate_actions(
         &self,
         target: &GraphTarget,
-        capability: &str,
+        verb: &str,
         selected_index: Option<usize>,
     ) -> Result<Vec<DeclaredActionValidation>> {
         let target = self.resolve_definition(target).await?;
-        let AnalyzedCapability {
+        let AnalyzedVerb {
             analysis,
             dep_action_digests,
             available_inputs: _,
-        } = self.analyze_capability(&target, capability).await?;
+        } = self.analyze_verb(&target, verb).await?;
         validate_declared_actions(
             &self.workspace,
             &self.cache,
@@ -2244,7 +2244,7 @@ impl BuildContext {
 ///
 /// Reuse is decided in two steps, and both have to pass. The name says the
 /// call is the same one: same target definition, same dependency providers,
-/// same capability, options, configuration, prelude, and executable. The
+/// same verb, options, configuration, prelude, and executable. The
 /// recorded answers say the host has not moved under it. Either check failing
 /// means running the implementation, which is also what happens when there is
 /// nothing stored.
@@ -2258,7 +2258,7 @@ fn analyze_with_memo(
     workspace: &Path,
     dep_providers: &[SharedProvider],
     dependency_providers: &BTreeMap<String, Vec<SharedProvider>>,
-    capability: &str,
+    verb: &str,
 ) -> Result<struo_frontend::analysis::AnalysisResult> {
     let key = if memo.is_enabled() {
         precomputed_key.map(ToOwned::to_owned).or_else(|| {
@@ -2268,7 +2268,7 @@ fn analyze_with_memo(
                     workspace,
                     dep_providers,
                     dependency_providers,
-                    capability,
+                    verb,
                     identity,
                 )
             })
@@ -2284,25 +2284,25 @@ fn analyze_with_memo(
             unchanged,
         ) {
             Ok(()) => {
-                tracing::trace!(target = %target.label.id, capability, "reused a stored analysis");
+                tracing::trace!(target = %target.label.id, verb, "reused a stored analysis");
                 return Ok(analysis);
             }
             Err(stale) => stale,
         };
         tracing::debug!(
             target = %target.label.id,
-            capability,
+            verb,
             stale = %stale,
             "stored analysis no longer describes the host"
         );
     }
     let mut analysis = analyzer
-        .analyze_target_capability_with_shared_dependency_roles(
+        .analyze_target_verb_with_shared_dependency_roles(
             target,
             workspace,
             dep_providers,
             dependency_providers,
-            capability,
+            verb,
         )
         .with_context(|| format!("analysing {}", target.label.id))?;
     if let Some(key) = key.as_deref() {
@@ -2672,7 +2672,7 @@ mod handoff_tests {
         let graph: Vec<GraphTarget> = serde_json::from_value(serde_json::json!([{
             "label": {"package": "", "name": "discovered", "id": "discovered"},
             "kind": "artifact",
-            "capabilities": []
+            "verbs": []
         }]))
         .unwrap();
         let mut resolved = super::super::configuration::resolve(

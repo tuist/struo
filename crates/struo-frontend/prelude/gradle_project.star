@@ -39,7 +39,7 @@ gradle_workspace = target_kind(
     ],
     deps = [dep("deps", ["gradle_compilation", "java_library"], "Discovered native Java compilations.")],
     providers = ["gradle_workspace"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = [example("gradle-workspace-minimal", name = "Discover a Gradle Java-library project", use_when = "Build main Java classes directly while Struo resolves the compile classpath.")],
     resolver = _gradle_workspace_resolver,
     impl = _gradle_dependencies_impl,

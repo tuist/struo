@@ -41,9 +41,9 @@ source. Native analysis remains uncached and requires the prerequisites in the
 | `toolchain_inputs` | list&lt;string&gt; | no | `[]` | Complete implicit host toolchain inputs, forwarded from the workspace seed. Required for spawn caching. |
 | `test_env` | map&lt;string,string&gt; | no | `{}` | Test runtime environment forwarded from the workspace seed. |
 
-## Providers and capabilities
+## Providers and verbs
 
-The target emits `bazel_target` and exposes only the `build` capability. Use
+The target emits `bazel_target` and exposes only the `build` verb. Use
 [`bazel_test`](/reference/prelude/bazel_test) for test rules and
 [`bazel_binary`](/reference/prelude/bazel_binary) for binary rules.
 

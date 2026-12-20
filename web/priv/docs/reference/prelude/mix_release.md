@@ -51,9 +51,9 @@ artifact is intended for deployment.
 The target emits `mix_release` with the assembled `release_dir`, release log,
 warning log, application name, and affected inputs.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `release` |
 

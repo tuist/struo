@@ -17,13 +17,13 @@ Describe 'activated trigger simulation'
     mkdir -p "$WORKSPACE/modules" "$WORKSPACE/checks"
     cat > "$WORKSPACE/modules/check.star" <<'EOF'
 def _impl(ctx):
-    out = declare_output(ctx["capability"] + ".txt")
+    out = declare_output(ctx["verb"] + ".txt")
     write_path(out, _configured_attr(ctx, "message", "missing") + ":" + ctx["configuration"]["os"])
     return {"out": out}
 
 check = target_kind(
     attrs = [attr("message", "string", required = True)],
-    capabilities = [capability("build", ["default"]), capability("test", ["default"])],
+    verbs = [verb("build", ["default"]), verb("test", ["default"])],
     impl = _impl,
 )
 EOF
@@ -43,11 +43,11 @@ id = "verify-main"
 on = { event = "vcs.ref_changed", refs = ["refs/heads/main"] }
 [[trigger.invoke]]
 target = "checks/core"
-capability = "build"
+verb = "build"
 configuration = { os = "linux", arch = "x86_64", tokens = [] }
 [[trigger.invoke]]
 target = "checks/core"
-capability = "test"
+verb = "test"
 configuration = { os = "linux", arch = "x86_64", tokens = [] }
 EOF
     commit_trigger_workspace initial
@@ -77,7 +77,7 @@ assert run['mode'] == 'simulation' and run['status'] == 'passed', run
 assert run['memory_limit'] == 512 * 1024 * 1024, run
 assert run['selection']['definition_revision'] == sys.argv[3], run
 assert run['selection']['observation']['revision'] == sys.argv[4], run
-assert [o['result']['capability'] for o in run['outcomes']] == ['build', 'test'], run
+assert [o['result']['verb'] for o in run['outcomes']] == ['build', 'test'], run
 for outcome in run['outcomes']:
     assert outcome['result']['outputs'], outcome
     for output in outcome['result']['outputs']:
@@ -147,7 +147,7 @@ id = "verify-main"
 on = { event = "vcs.ref_changed", refs = ["refs/heads/other"] }
 [[trigger.invoke]]
 target = "checks/core"
-capability = "build"
+verb = "build"
 configuration = { os = "linux", arch = "x86_64", tokens = [] }
 EOF
     commit_trigger_workspace narrowed
@@ -191,11 +191,11 @@ EOF
     The path "$WORKSPACE/.struo/out" should not be exist
   End
 
-  It 'checks every selected capability before executing an earlier valid root'
+  It 'checks every selected verb before executing an earlier valid root'
     create_trigger_workspace
-    sed -i.bak 's/, capability("test", \["default"\])//' "$WORKSPACE/modules/check.star"
+    sed -i.bak 's/, verb("test", \["default"\])//' "$WORKSPACE/modules/check.star"
     rm "$WORKSPACE/modules/check.star.bak"
-    commit_trigger_workspace removed-capability
+    commit_trigger_workspace removed-verb
 
     When call struo --format json run --trigger verify-main --event "$SPEC_ROOT/event.json"
     The status should equal 1
@@ -208,7 +208,7 @@ EOF
     create_trigger_workspace
     cat > "$WORKSPACE/modules/check.star" <<'EOF'
 def _impl(ctx):
-    if ctx["capability"] == "test":
+    if ctx["verb"] == "test":
         run_action(argv = [host_which("false")], outputs = [])
     else:
         out = declare_output("build.txt")
@@ -217,7 +217,7 @@ def _impl(ctx):
 
 check = target_kind(
     attrs = [attr("message", "string", required = True)],
-    capabilities = [capability("build", ["default"]), capability("test", ["default"])],
+    verbs = [verb("build", ["default"]), verb("test", ["default"])],
     impl = _impl,
 )
 EOF
@@ -260,7 +260,7 @@ def main_trigger(id):
     trigger(
         id = id,
         on = {"event": "vcs.ref_changed", "refs": ["refs/heads/main"]},
-        invoke = [{"target": "checks/core", "capability": "build", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}}],
+        invoke = [{"target": "checks/core", "verb": "build", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}}],
     )
 EOF
     cat > "$WORKSPACE/struo.star" <<'EOF'
@@ -283,13 +283,13 @@ EOF
     mkdir -p "$WORKSPACE/modules" "$WORKSPACE/checks"
     cat > "$WORKSPACE/modules/check.star" <<'EOF'
 def _impl(ctx):
-    out = declare_output(ctx["capability"] + ".txt")
+    out = declare_output(ctx["verb"] + ".txt")
     write_path(out, _configured_attr(ctx, "message", "missing") + ":" + ctx["configuration"]["os"])
     return {"out": out}
 
 check = target_kind(
     attrs = [attr("message", "string", required = True)],
-    capabilities = [capability("build", ["default"]), capability("test", ["default"])],
+    verbs = [verb("build", ["default"]), verb("test", ["default"])],
     impl = _impl,
 )
 EOF
@@ -309,8 +309,8 @@ trigger(
     id = "verify-main",
     on = {"event": "vcs.ref_changed", "refs": ["refs/heads/main"]},
     invoke = [
-        {"target": "checks/core", "capability": "build", "configuration": {"os": "linux", "arch": "x86_64", "tokens": [], "platform": "linux_musl", "flags": {"mode": "opt"}}},
-        {"target": "checks/core", "capability": "test", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}},
+        {"target": "checks/core", "verb": "build", "configuration": {"os": "linux", "arch": "x86_64", "tokens": [], "platform": "linux_musl", "flags": {"mode": "opt"}}},
+        {"target": "checks/core", "verb": "test", "configuration": {"os": "linux", "arch": "x86_64", "tokens": []}},
     ],
 )
 EOF
@@ -327,7 +327,7 @@ run = json.load(open(sys.argv[1]))
 assert run['status'] == 'passed', run
 for outcome in run['outcomes']:
     for output in outcome['result']['outputs']:
-        print(outcome['result']['capability'], (pathlib.Path(sys.argv[2]) / output).read_text())
+        print(outcome['result']['verb'], (pathlib.Path(sys.argv[2]) / output).read_text())
 PY
     }
     When call run_configured_trigger
@@ -346,7 +346,7 @@ platform(name = "mac", os = "macos", arch = "aarch64")
 trigger(
     id = "verify-main",
     on = {"event": "vcs.ref_changed", "refs": ["refs/heads/main"]},
-    invoke = [{"target": "checks/core", "capability": "build", "configuration": {"os": "linux", "arch": "x86_64", "tokens": [], "platform": "mac"}}],
+    invoke = [{"target": "checks/core", "verb": "build", "configuration": {"os": "linux", "arch": "x86_64", "tokens": [], "platform": "mac"}}],
 )
 EOF
     commit_trigger_workspace mismatched-platform
@@ -405,13 +405,13 @@ EOF
     mkdir -p "$WORKSPACE/modules" "$WORKSPACE/alpha" "$WORKSPACE/beta" "$WORKSPACE/gamma"
     cat > "$WORKSPACE/modules/check.star" <<'STAR'
 def _impl(ctx):
-    out = declare_output(ctx["capability"] + ".txt")
+    out = declare_output(ctx["verb"] + ".txt")
     write_path(out, ctx["label"]["id"])
     return {"out": out}
 
 check = target_kind(
     attrs = [],
-    capabilities = [capability("build", ["default"]), capability("test", ["default"])],
+    verbs = [verb("build", ["default"]), verb("test", ["default"])],
     impl = _impl,
 )
 STAR
@@ -427,7 +427,7 @@ load("modules/check.star", "check")
 trigger(
     id = "verify-changes",
     on = {"event": "vcs.change_proposed", "refs": ["refs/heads/release/*"]},
-    invoke = [{"affected": True, "capability": "test", "configuration": {"os": "linux", "arch": "x86_64", "tokens": ["nightly"]}}],
+    invoke = [{"affected": True, "verb": "test", "configuration": {"os": "linux", "arch": "x86_64", "tokens": ["nightly"]}}],
 )
 STAR
     git -C "$WORKSPACE" add .

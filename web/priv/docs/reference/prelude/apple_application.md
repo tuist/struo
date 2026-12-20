@@ -8,7 +8,7 @@ Builds an Apple application bundle with a generated `Info.plist` property-list
 file, linked dependencies, embedded frameworks, and code signing (ad hoc by
 default, or development signing for devices). An application can use Swift,
 C, C++, Objective-C, or Objective-C++ sources. The `run`
-capability builds the required bundle and launches it. Attributes whose names
+verb builds the required bundle and launches it. Attributes whose names
 contain `sdk` configure the
 [Apple software development kit (SDK)](https://developer.apple.com/documentation/xcode)
 used for the build.
@@ -35,7 +35,7 @@ seals only declared content. Targets with `prepackage_actions` or
 `postbuild_actions` keep those leftovers, because their scripts may write
 undeclared files into the bundle.
 
-The `artifact` capability packages the completed application as a ZIP. The
+The `artifact` verb packages the completed application as a ZIP. The
 provider adds `struo_artifact_info` with one `product` member and a `bundle`
 payload. `dev.struo.apple-install.v1` describes the platform, SDK variant,
 architecture, bundle identifier and minimum operating system. Packaging records
@@ -95,7 +95,7 @@ Linux builds use Swift, xtool's Darwin SDK, and `rcodesign`. iOS device builds
 use ARM64 even on x86_64 Linux hosts. Ad-hoc signed output must be re-signed
 before installation on a physical device; use [development
 signing](#development-signing) to produce an installable build directly. The
-`run` capability requires macOS. See [Build iOS Applications on
+`run` verb requires macOS. See [Build iOS Applications on
 Linux](/guide/graph/apple/linux) for setup and a runnable starter.
 
 ## Attributes
@@ -208,9 +208,9 @@ module.
 The application provider also exposes its executable so a hosted test bundle
 can use it as the linker's bundle loader.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups | Requires |
+| Verb | Output groups | Requires |
 | --- | --- | --- |
 | `build` | `default`, `bundle`, `dsyms` |  |
 | `run` | `default` | `bundle` |

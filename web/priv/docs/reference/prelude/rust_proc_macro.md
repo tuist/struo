@@ -84,9 +84,9 @@ Use the dependency roles with the same names under `[target.dependencies]`.
 
 The target emits `rust_proc_macro`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `proc_macro` |
 

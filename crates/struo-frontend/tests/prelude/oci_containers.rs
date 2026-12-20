@@ -396,14 +396,14 @@ fn oci_index_plan_rejects_two_images_for_one_platform() {
     assert!(result.unwrap_err().contains("oci_index_duplicate_platform"));
 }
 
-fn registry_call(kind: &str, capability: &str, attrs: &str, deps: &str) -> String {
+fn registry_call(kind: &str, verb: &str, attrs: &str, deps: &str) -> String {
     format!(
         r#"{kind}({{
     "label": {{"package": "", "name": "t", "id": "t"}},
     "attr": {attrs},
     "deps_by_role": {deps},
     "srcs": [], "build_dir": ".struo/out/t", "scratch_dir": ".struo/tmp/t",
-    "capability": "{capability}",
+    "verb": "{verb}",
 }})"#
     )
 }

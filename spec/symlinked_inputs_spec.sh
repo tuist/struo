@@ -24,7 +24,7 @@ def _copy_resource(ctx):
     )
     return {}
 
-copy_resource = target_kind(attrs = [], capabilities = [capability("build", ["default"])], impl = _copy_resource)
+copy_resource = target_kind(attrs = [], verbs = [verb("build", ["default"])], impl = _copy_resource)
 STAR
     ln -s ../../external/Demo.txt "$SPEC_ROOT/$1/checkout/Resources/Demo.txt" || return
     printf '%s\n' "$2" > "$SPEC_ROOT/$1/external/Demo.txt"

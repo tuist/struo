@@ -63,7 +63,7 @@ Inspect the target and the complete `c_library` contract:
 
 ```sh
 struo query targets --kind c_library
-struo query capabilities native/math/native_math
+struo query verbs native/math/native_math
 struo query schema c_library
 ```
 

@@ -151,8 +151,9 @@ async fn run_with_digests(
     digests: Option<&SourceDigestCache>,
 ) -> BuildOutcome {
     let target: GraphTarget = serde_json::from_value(serde_json::json!({
-        "label": {"package": "", "name": "pending", "id": "pending"}, "kind": "fixture", "capabilities": []
-    })).unwrap();
+        "label": {"package": "", "name": "pending", "id": "pending"}, "kind": "fixture", "verbs": []
+    }))
+    .unwrap();
     let analysis = AnalysisResult {
         actions,
         provider: serde_json::json!({}),

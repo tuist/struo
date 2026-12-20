@@ -19,8 +19,8 @@ JSON
     set -o pipefail
     struo --format json query targets | jq -r '
       .[] | select(
-        (.id == "a__build" and (.capabilities | index("build"))) or
-        (.id == "a__test" and (.capabilities | index("test")))
+        (.id == "a__build" and (.verbs | index("build"))) or
+        (.id == "a__test" and (.verbs | index("test")))
       ) | .id' | sort
   }
 

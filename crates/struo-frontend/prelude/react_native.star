@@ -771,7 +771,7 @@ def _react_native_apple_application_impl(ctx):
         fail(ctx["label"]["id"] + ": sdk must be `iphonesimulator` or `iphoneos`")
     native_root = _react_native_attr(ctx, "native_root", "ios")
     app = ctx["build_dir"] + "/" + product_name + ".app"
-    if ctx["capability"] == "run":
+    if ctx["verb"] == "run":
         if sdk != "iphonesimulator":
             fail(ctx["label"]["id"] + ": run requires sdk `iphonesimulator`; device products must be installed through a signing and distribution workflow")
         xcrun = host_which("xcrun")
@@ -943,7 +943,7 @@ def _react_native_android_application_impl(ctx):
     module = _react_native_attr(ctx, "module", "app")
     task_suffix = configuration[0:1].upper() + configuration[1:]
     apk = ctx["build_dir"] + "/" + module + "-" + configuration + ".apk"
-    if ctx["capability"] == "run":
+    if ctx["verb"] == "run":
         adb = _resolve_host_executable(_react_native_attr(ctx, "adb", "adb"))
         if not adb:
             fail(ctx["label"]["id"] + ": Android Debug Bridge executable was not found")
@@ -1126,7 +1126,7 @@ module.exports = mergeConfig(getDefaultConfig(projectRoot), userConfig, {
 def _react_native_metro_impl(ctx):
     tools = _react_native_tools(ctx)
     dependency = _react_native_dependency(ctx)
-    if ctx["capability"] != "run":
+    if ctx["verb"] != "run":
         return {
             "label_id": ctx["label"]["id"],
             "target_kind": "react_native_metro",
@@ -1381,7 +1381,7 @@ react_native_workspace = target_kind(
         attr("_affected_srcs", "list<string>", default = "[]", docs = "Claims workspace paths no generated target reads so they do not fall back to this workspace's tests.", configurable = False),
     ],
     deps = [dep("deps", ["javascript_build"], "Native workspace build entry points.")],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = [example("react-native-library-minimal", name = "React Native library", use_when = "Build a Bob library from its native package.json without authoring Struo targets.")],
     source_references = [
         source_reference("Bob", "Build configuration", "https://callstack.github.io/react-native-builder-bob/build", "Read package.json source, output, and build script settings."),
@@ -1416,7 +1416,7 @@ react_native_dependencies = target_kind(
     ],
     deps = [dep("deps", ["react_native_module", "javascript_dependency_set"], "Locked native modules and the graph-owned root package layout emitted by the resolver.")],
     providers = ["javascript_dependency_set", "react_native_dependency_set"],
-    capabilities = [capability("build", ["node_modules"])],
+    verbs = [verb("build", ["node_modules"])],
     tools = _JAVASCRIPT_DEPENDENCY_TOOLS,
     examples = _REACT_NATIVE_EXAMPLE,
     source_references = _REACT_NATIVE_DEPENDENCY_REFERENCES,
@@ -1439,7 +1439,7 @@ react_native_module = target_kind(
         attr("_react_native_locked", "bool", default = "false", docs = "Resolver-owned locked-module marker.", configurable = False),
     ],
     providers = ["react_native_module"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = _REACT_NATIVE_EXAMPLE,
     source_references = _REACT_NATIVE_DEPENDENCY_REFERENCES,
     impl = _react_native_module_impl,
@@ -1461,7 +1461,7 @@ react_native_bundle = target_kind(
     ],
     deps = [dep("deps", ["react_native_dependency_set"], "Locked JavaScript dependencies used by Metro and Hermes.")],
     providers = ["react_native_bundle"],
-    capabilities = [capability("build", ["default", "bundle", "source_map", "assets"])],
+    verbs = [verb("build", ["default", "bundle", "source_map", "assets"])],
     tools = [_REACT_NATIVE_NODE_TOOL],
     examples = _REACT_NATIVE_EXAMPLE,
     impl = _react_native_bundle_impl,
@@ -1475,7 +1475,7 @@ react_native_codegen = target_kind(
     ],
     deps = [dep("deps", ["react_native_dependency_set"], "Locked React Native packages containing the code generator.")],
     providers = ["react_native_codegen"],
-    capabilities = [capability("build", ["default", "generated_sources"])],
+    verbs = [verb("build", ["default", "generated_sources"])],
     tools = [_REACT_NATIVE_NODE_TOOL],
     examples = _REACT_NATIVE_EXAMPLE,
     source_references = _REACT_NATIVE_DEPENDENCY_REFERENCES,
@@ -1489,7 +1489,7 @@ react_native_autolinking = target_kind(
     ],
     deps = [dep("deps", ["react_native_dependency_set"], "Locked packages inspected for native modules.")],
     providers = ["react_native_autolinking"],
-    capabilities = [capability("build", ["default", "modules_snapshot"])],
+    verbs = [verb("build", ["default", "modules_snapshot"])],
     tools = [_REACT_NATIVE_NODE_TOOL],
     examples = _REACT_NATIVE_EXAMPLE,
     source_references = _REACT_NATIVE_DEPENDENCY_REFERENCES,
@@ -1508,7 +1508,7 @@ react_native_apple_application = target_kind(
         attr("scheme", "string", docs = "Xcode scheme. Defaults to product_name.", configurable = False),
         attr("configuration", "string", default = "\"Debug\"", docs = "Xcode build configuration.", configurable = True),
         attr("sdk", "string", default = "\"iphonesimulator\"", docs = "Apple software development kit identifier.", configurable = False, allowed_values = ["iphonesimulator", "iphoneos"]),
-        attr("simulator", "string", default = "\"booted\"", docs = "Simulator identifier used by the run capability.", configurable = False),
+        attr("simulator", "string", default = "\"booted\"", docs = "Simulator identifier used by the run verb.", configurable = False),
         attr("exclude_srcs", "list<string>", default = "[]", docs = "Additional source patterns excluded while staging the native project.", configurable = False),
         attr("node", "string", default = "\"node\"", docs = "Node.js executable.", configurable = False),
         attr("bundle", "string", default = "\"bundle\"", docs = "Ruby Bundler executable.", configurable = False),
@@ -1517,9 +1517,9 @@ react_native_apple_application = target_kind(
     ],
     deps = [dep("deps", ["react_native_dependency_set", "react_native_codegen", "react_native_autolinking", "react_native_bundle"], "React Native packages, generated sources, module discovery, and optional release bundles.")],
     providers = ["react_native_apple_application"],
-    capabilities = [
-        capability("build", ["default", "app", "logs"]),
-        capability("run", ["default"], ["app"]),
+    verbs = [
+        verb("build", ["default", "app", "logs"]),
+        verb("run", ["default"], ["app"]),
     ],
     tools = [_REACT_NATIVE_NODE_TOOL, _REACT_NATIVE_XCODE_TOOL, _REACT_NATIVE_BUNDLE_TOOL],
     examples = _REACT_NATIVE_EXAMPLE,
@@ -1538,12 +1538,12 @@ react_native_android_application = target_kind(
         attr("apk_path", "string", docs = "Optional package-relative Gradle application package output path for flavors or unsigned builds.", configurable = True),
         attr("architectures", "list<string>", default = "[]", docs = "Android native architectures built by CMake.", configurable = False),
         attr("exclude_srcs", "list<string>", default = "[]", docs = "Additional source patterns excluded while staging the native project.", configurable = False),
-        attr("launch_activity", "string", docs = "Optional fully qualified activity launched by the run capability.", configurable = False),
-        attr("metro_port", "int", default = "8081", docs = "Metro server port forwarded to the Android device by the run capability.", configurable = False),
+        attr("launch_activity", "string", docs = "Optional fully qualified activity launched by the run verb.", configurable = False),
+        attr("metro_port", "int", default = "8081", docs = "Metro server port forwarded to the Android device by the run verb.", configurable = False),
         attr("node", "string", default = "\"node\"", docs = "Node.js executable.", configurable = False),
         attr("java", "string", default = "\"java\"", docs = "Java executable used to launch the pinned Gradle wrapper.", configurable = False),
         attr("adb", "string", default = "\"adb\"", docs = "Android Debug Bridge executable.", configurable = False),
-        attr("adb_serial", "string", docs = "Optional Android Debug Bridge device serial selected by the run capability.", configurable = False),
+        attr("adb_serial", "string", docs = "Optional Android Debug Bridge device serial selected by the run verb.", configurable = False),
         attr("android_sdk", "string", docs = "Android Software Development Kit root. Defaults to ANDROID_HOME.", configurable = False),
         attr("android_ndk", "string", docs = "Android Native Development Kit root. Defaults to ANDROID_NDK_HOME.", configurable = False),
         attr("allow_network", "bool", default = "false", docs = "Allow Gradle to fetch missing locked dependencies.", configurable = False),
@@ -1551,9 +1551,9 @@ react_native_android_application = target_kind(
     ],
     deps = [dep("deps", ["react_native_dependency_set", "react_native_codegen", "react_native_autolinking", "react_native_bundle"], "React Native packages, generated sources, module discovery, and optional release bundles.")],
     providers = ["react_native_android_application"],
-    capabilities = [
-        capability("build", ["default", "apk", "logs"]),
-        capability("run", ["default"], ["apk"]),
+    verbs = [
+        verb("build", ["default", "apk", "logs"]),
+        verb("run", ["default"], ["apk"]),
     ],
     tools = [_REACT_NATIVE_NODE_TOOL, _REACT_NATIVE_JAVA_TOOL, _REACT_NATIVE_ADB_TOOL],
     examples = _REACT_NATIVE_EXAMPLE,
@@ -1571,7 +1571,7 @@ react_native_metro = target_kind(
     ],
     deps = [dep("deps", ["react_native_dependency_set"], "Locked packages served by Metro.")],
     providers = ["react_native_metro"],
-    capabilities = [capability("run", ["default"])],
+    verbs = [verb("run", ["default"])],
     tools = [_REACT_NATIVE_NODE_TOOL],
     examples = _REACT_NATIVE_EXAMPLE,
     impl = _react_native_metro_impl,

@@ -27,7 +27,7 @@ def _impl(ctx):
     out = declare_output("product")
     run_action(argv = ["/bin/cp", "input.txt", out], inputs = ["input.txt"], outputs = [out], create_dirs = [ctx["build_dir"]])
     return {}
-probe = target_kind(impl = _impl, capabilities = [capability("build", ["default"])])
+probe = target_kind(impl = _impl, verbs = [verb("build", ["default"])])
 ''')
 manifest = root / 'struo.toml'
 manifest.write_text('[modules]\npaths = ["modules/*.star"]\n[[target]]\nname = "app"\nkind = "probe"\nsrcs = ["input.txt"]\n')
@@ -230,7 +230,7 @@ def _impl(ctx):
     out = declare_output("product")
     write_path(out, "constant")
     return {}
-probe = target_kind(impl = _impl, capabilities = [capability("build", ["default"])])
+probe = target_kind(impl = _impl, verbs = [verb("build", ["default"])])
 ''')
     (path / 'struo.toml').write_text('[modules]\npaths = ["modules/*.star"]\n[[target]]\nname = "app"\nkind = "probe"\n')
     return path

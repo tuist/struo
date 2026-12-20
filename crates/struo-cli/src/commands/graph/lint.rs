@@ -2,7 +2,7 @@
 //!
 //! Split out of the graph command dispatch so `mod.rs` stays a table of
 //! contents: these functions are only reachable from the `lint` verb and
-//! share no state with the other capabilities.
+//! share no state with the other verbs.
 
 use std::path::Path;
 

@@ -342,7 +342,7 @@ c_library = target_kind(
         dep("srcs", ["files"], "Targets named in `srcs`, such as a `genrule`, whose files are compiled as sources or read as private headers."),
     ],
     providers = ["c_provider", "native_linkable", "apple_linkable", "android_native_library"],
-    capabilities = [capability("build", ["library"])],
+    verbs = [verb("build", ["library"])],
     examples = [
         example(
             "c-library-minimal",

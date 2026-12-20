@@ -33,9 +33,9 @@ Simulator and desktop applications fail during graph analysis.
 
 The target emits `apple_thinned_package`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups | Requires |
+| Verb | Output groups | Requires |
 | --- | --- | --- |
 | `build` | `default`, `ipas`, `manifest` |  |
 

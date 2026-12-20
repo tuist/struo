@@ -133,7 +133,7 @@ system_dependency = target_kind(
         attr("system", "string", docs = "Nix platform for source realization, such as x86_64-linux. Must match the selected worker's Nix platform.", configurable = False),
     ],
     providers = ["artifact"],
-    capabilities = [capability("build", ["default", "artifact"])],
+    verbs = [verb("build", ["default", "artifact"])],
     examples = [example("system-dependency-minimal", name = "Restore a system library", use_when = "Use a pinned library without installing it globally.")],
     impl = _system_dependency_impl,
 )
@@ -221,7 +221,7 @@ nix_closure = target_kind(
     ],
     deps = [dep("deps", ["nix_store_export"])],
     providers = ["artifact"],
-    capabilities = [capability("build", ["default", "artifact"])],
+    verbs = [verb("build", ["default", "artifact"])],
     examples = [example("nix-closure-frozen-graph", name = "Build a frozen Nix graph remotely", use_when = "Build a package whose outputs are missing from binary caches on a remote Nix worker.")],
     resolver = _nix_closure_resolver,
     impl = _nix_closure_impl,
@@ -232,7 +232,7 @@ nix_store_derivation = target_kind(
     attrs = _NIX_DERIVATION_ATTRS,
     deps = [dep("deps", ["nix_store_export"])],
     providers = ["nix_store_export"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [example("nix-closure-frozen-graph", name = "Build a frozen Nix graph remotely", use_when = "See the per-derivation targets a nix_closure resolver generates.")],
     impl = _nix_store_derivation_impl,
 )

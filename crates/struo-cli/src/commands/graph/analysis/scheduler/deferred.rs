@@ -1154,7 +1154,7 @@ def _record(ctx):
 def complete(ctx):
     ready = ",".join(sorted(ctx["inputs"].keys()))
     return {"targets": [{"name": "first", "kind": "product", "attrs": {"ready": ready}}, {"name": "alias", "kind": "product", "attrs": {"ready": ready}}]}
-record = target_kind(capabilities = [capability("build", [])], impl = _record)
+record = target_kind(verbs = [verb("build", [])], impl = _record)
 product = target_kind(attrs = [attr("ready", "string")])
 project = target_kind(resolver = _seed)
 "#).unwrap();
@@ -1348,7 +1348,7 @@ project = target_kind(resolver = _seed)
         let target = |name: &str, request: Arc<DeferredExpansion>| {
             let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
                 "label": {"package": "", "name": name, "id": name},
-                "kind": "product", "capabilities": []
+                "kind": "product", "verbs": []
             }))
             .unwrap();
             target.deferred = Some(request);
@@ -1480,7 +1480,7 @@ project = target_kind(resolver = _seed)
             let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
                 "label": {"id": id, "name": id, "package": "."},
                 "kind": "custom",
-                "capabilities": [],
+                "verbs": [],
             }))
             .unwrap();
             target.deps = deps.iter().map(|dep| (*dep).to_string()).collect();
@@ -1580,7 +1580,7 @@ project = target_kind(resolver = _seed)
             let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
                 "label": {"id": id, "name": id, "package": "."},
                 "kind": "custom",
-                "capabilities": [],
+                "verbs": [],
             }))
             .unwrap();
             target.deps = deps.iter().map(|d| (*d).to_string()).collect();
@@ -1639,7 +1639,7 @@ project = target_kind(resolver = _seed)
             let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
                 "label": {"id": id, "name": id, "package": pkg},
                 "kind": "custom",
-                "capabilities": [],
+                "verbs": [],
                 "visibility": visibility,
             }))
             .unwrap();
@@ -1783,7 +1783,7 @@ project = target_kind(resolver = _seed)
         let make = |id: &str, deps: &[&str]| {
             let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
                 "label": {"id": id, "name": id, "package": ""},
-                "kind": "custom", "capabilities": [], "visibility": ["public"],
+                "kind": "custom", "verbs": [], "visibility": ["public"],
             }))
             .unwrap();
             target.deps = deps.iter().map(|d| (*d).to_string()).collect();
@@ -1871,7 +1871,7 @@ project = target_kind(resolver = _seed)
         let mut promise: GraphTarget = serde_json::from_value(serde_json::json!({
             "label": {"id": "loop", "name": "loop", "package": ""},
             "kind": "custom",
-            "capabilities": [],
+            "verbs": [],
             "visibility": ["public"],
         }))
         .unwrap();

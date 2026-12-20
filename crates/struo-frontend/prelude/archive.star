@@ -33,7 +33,7 @@ archive_download = target_kind(
         attr("authorization_env", "string", docs = "Optional environment-variable name that supplies a web Authorization header only while downloading", configurable = False),
     ],
     providers = ["artifact"],
-    capabilities = [capability("build", ["default", "artifact"])],
+    verbs = [verb("build", ["default", "artifact"])],
     examples = [
         example(
             "archive-download-minimal",
@@ -53,7 +53,7 @@ archive_extract = target_kind(
     impl = _archive_extract_impl,
     attrs = [attr("source", "string", required = True, docs = "Package-relative ZIP archive", configurable = False)],
     providers = ["artifact"],
-    capabilities = [capability("build", ["default", "artifact"])],
+    verbs = [verb("build", ["default", "artifact"])],
     examples = [
         example("archive-extract-minimal", name = "Local ZIP extraction", use_when = "You need the contents of a workspace ZIP as build inputs."),
     ],

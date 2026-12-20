@@ -33,7 +33,7 @@ pub fn validate_triggers(triggers: &[TriggerSpec]) -> Vec<Diagnostic> {
                 "trigger_invocations_empty",
                 "invoke",
                 "trigger invoke must contain at least one invocation",
-                "Add an invocation with target, capability, and explicit configuration",
+                "Add an invocation with target, verb, and explicit configuration",
             ));
         }
         let mut members = BTreeSet::new();
@@ -48,16 +48,18 @@ pub fn validate_triggers(triggers: &[TriggerSpec]) -> Vec<Diagnostic> {
             {
                 let key = (
                     target,
-                    &invocation.capability,
+                    &invocation.verb,
                     configuration.canonical_bytes(),
                     &invocation.configuration.platform,
                     &invocation.configuration.flags,
                 );
                 if !members.insert(key) {
                     diagnostics.push(problem(
-                        trigger, "duplicate_trigger_invocation", &format!("invoke[{index}]"),
+                        trigger,
+                        "duplicate_trigger_invocation",
+                        &format!("invoke[{index}]"),
                         "trigger contains duplicate invocations after configuration normalization",
-                        "Keep one invocation for each target, capability, and effective configuration",
+                        "Keep one invocation for each target, verb, and effective configuration",
                     ));
                 }
             }
@@ -127,13 +129,13 @@ fn validate_invocation(
                 "Remove target to run the affected tests, or remove affected to run one target",
             ));
         }
-        if invocation.capability != "test" {
+        if invocation.verb != "test" {
             diagnostics.push(problem(
                 trigger,
-                "unsupported_trigger_capability",
-                &format!("{prefix}.capability"),
+                "unsupported_trigger_verb",
+                &format!("{prefix}.verb"),
                 "affected invocations select tests",
-                "Set capability = \"test\" with affected = true",
+                "Set verb = \"test\" with affected = true",
             ));
         }
     } else if let Err(message) = canonical_target(&invocation.target) {
@@ -142,13 +144,13 @@ fn validate_invocation(
             "Use an exact canonical workspace-relative target id such as checks/core, not native query shorthand",
         ));
     }
-    if !matches!(invocation.capability.as_str(), "build" | "test" | "run") {
+    if !matches!(invocation.verb.as_str(), "build" | "test" | "run") {
         diagnostics.push(problem(
             trigger,
-            "unsupported_trigger_capability",
-            &format!("{prefix}.capability"),
-            "unsupported trigger capability",
-            "Set capability to build, test, or run",
+            "unsupported_trigger_verb",
+            &format!("{prefix}.verb"),
+            "unsupported trigger verb",
+            "Set verb to build, test, or run",
         ));
     }
     for (field, value) in [

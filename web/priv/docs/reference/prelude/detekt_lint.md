@@ -11,7 +11,7 @@ srcs = ["src/**/*.kt"]
 ```
 
 Optional attributes are `detekt`, `config`, `data`, and `args`. The target
-emits `struo_lint_info` and exposes the `lint` capability.
+emits `struo_lint_info` and exposes the `lint` verb.
 
 Use `struo query schema detekt_lint` for the complete contract and
 `struo query example detekt_lint detekt-lint-minimal` for the starter files.

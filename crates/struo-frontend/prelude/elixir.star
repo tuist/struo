@@ -1759,9 +1759,9 @@ def _elixir_test_impl(ctx):
         "test_info": _elixir_test_info_for(ctx, "elixir", mix_config, [], srcs, results, log, native_results),
     }
     coverage = _elixir_coverage_configuration(ctx, provider) if _elixir_attr(ctx, "coverage_per_test", False) else None
-    if ctx["capability"] == "test-discovery" and not coverage:
+    if ctx["verb"] == "test-discovery" and not coverage:
         fail("ExUnit discovery requires coverage_per_test")
-    if ctx["capability"] not in ["test", "test-discovery"]:
+    if ctx["verb"] not in ["test", "test-discovery"]:
         return provider
     if len(ctx["deps"]) != 1:
         fail(ctx["label"]["id"] + ": elixir_test expects exactly one elixir_app dependency compiled with mix_env = \"test\"")
@@ -3302,7 +3302,7 @@ def _mix_project_impl(ctx):
     source_inputs = _unique(sources + config + data + priv + include + tools + [mix_config] + lockfile_input)
     path_dependency_destinations = _elixir_collect_path_dependency_destinations(ctx["deps"])
     provider = _mix_project_provider(ctx, paths, apps, sources, source_inputs, mix_config, path_dependency_destinations)
-    if ctx["capability"] == "run":
+    if ctx["verb"] == "run":
         run_spec = _mix_project_run_spec(ctx)
         run_task = run_spec["task"]
         run_tasks = run_spec["tasks"]
@@ -4104,8 +4104,8 @@ _MIX_PROJECT_ATTRS = [
     attr("env_inherit", "list<string>", default = "[]", docs = "Host environment variable names inherited before explicit env values.", configurable = False),
     attr("env", "map<string, string>", default = "{}", docs = "Environment variables exported before Mix compile and run commands.", configurable = False),
     attr("compile_args", "list<string>", default = "[]", docs = "Additional arguments passed to the native Mix compiler pipeline.", configurable = False),
-    attr("run_task", "string", default = "", docs = "Mix task invoked by the run capability. Arguments after `--` are appended to this task. When omitted, the first argument after `--` selects the task.", configurable = False),
-    attr("run_tasks", "list<list<string>>", default = "[]", docs = "Ordered Mix commands invoked by the run capability. Each nested list contains the task name followed by its exact arguments. Runtime arguments after `--` are rejected because their destination would be ambiguous.", configurable = False),
+    attr("run_task", "string", default = "", docs = "Mix task invoked by the run verb. Arguments after `--` are appended to this task. When omitted, the first argument after `--` selects the task.", configurable = False),
+    attr("run_tasks", "list<list<string>>", default = "[]", docs = "Ordered Mix commands invoked by the run verb. Each nested list contains the task name followed by its exact arguments. Runtime arguments after `--` are rejected because their destination would be ambiguous.", configurable = False),
     attr("run_no_compile", "bool", default = "true", docs = "Pass `--no-compile` to the run task so it consumes the built application output.", configurable = False),
     attr("run_no_deps_check", "bool", default = "true", docs = "Pass `--no-deps-check` to the run task so it consumes the resolved dependency graph.", configurable = False),
     attr("run_args", "list<string>", default = "[]", docs = "Arguments passed to run_task before any arguments supplied after `--` on the command line.", configurable = False),
@@ -4190,7 +4190,7 @@ mix_workspace = target_kind(
     attrs = _MIX_WORKSPACE_ATTRS,
     deps = [dep("deps", ["mix_project", "mix_workspace"], "Default development application or nested workspace emitted by native integration discovery.")],
     providers = ["mix_workspace"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = _ELIXIR_TOOLS,
     examples = [
         example(
@@ -4224,7 +4224,7 @@ mix_dependencies = target_kind(
     attrs = _MIX_DEPENDENCIES_ATTRS,
     deps = [dep("deps", ["elixir_app"], "Locked package roots generated from the active Mix dependency graph.")],
     providers = ["elixir_app", "mix_dependency_set"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = _ELIXIR_TOOLS,
     examples = [
         example(
@@ -4261,7 +4261,7 @@ mix_package = target_kind(
     attrs = _MIX_PACKAGE_ATTRS,
     deps = [dep("deps", ["elixir_app"], "Locked Mix packages available on the compile path."), dep("source", ["mix_source"], "Verified immutable source tree.")],
     providers = ["elixir_app"],
-    capabilities = [capability("build", ["bytecode"])],
+    verbs = [verb("build", ["bytecode"])],
     tools = _ELIXIR_TOOLS,
     examples = [
         example(
@@ -4286,9 +4286,9 @@ mix_project = target_kind(
     attrs = _MIX_PROJECT_ATTRS,
     deps = [dep("deps", ["elixir_app"], "Compiled Mix and Elixir applications loaded before the first-party compiler pipeline runs.")],
     providers = ["elixir_app", "mix_project"],
-    capabilities = [
-        capability("build", ["bytecode"]),
-        capability("run", ["default"], ["bytecode"]),
+    verbs = [
+        verb("build", ["bytecode"]),
+        verb("run", ["default"], ["bytecode"]),
     ],
     tools = _ELIXIR_TOOLS,
     examples = [
@@ -4314,7 +4314,7 @@ mix_release = target_kind(
     attrs = _MIX_RELEASE_ATTRS,
     deps = [dep("deps", ["mix_project"], "Exactly one Mix project and its transitive compiled applications.")],
     providers = ["mix_release"],
-    capabilities = [capability("build", ["default", "release"])],
+    verbs = [verb("build", ["default", "release"])],
     tools = _ELIXIR_TOOLS,
     examples = [
         example(
@@ -4339,7 +4339,7 @@ elixir_library = target_kind(
     attrs = _ELIXIR_LIBRARY_ATTRS,
     deps = [dep("deps", ["elixir_app"], "Elixir applications available on the compile path.")],
     providers = ["elixir_app"],
-    capabilities = [capability("build", ["bytecode"])],
+    verbs = [verb("build", ["bytecode"])],
     tools = _ELIXIR_TOOLS,
     examples = [
         example(
@@ -4356,7 +4356,7 @@ elixir_test = target_kind(
     attrs = _ELIXIR_TEST_ATTRS,
     deps = [dep("deps", ["elixir_app"], "The test-environment Elixir application under test.")],
     providers = ["struo_test_info"],
-    capabilities = [capability("test", ["default", "test_results", "logs"]), capability("test-discovery", ["test_inventory"])],
+    verbs = [verb("test", ["default", "test_results", "logs"]), verb("test-discovery", ["test_inventory"])],
     tools = _ELIXIR_TOOLS,
     examples = [
         example(
@@ -4392,7 +4392,7 @@ mix_source_metadata = target_kind(
         attr("srcs_exclude", "list<string>", default = "[]", docs = "Package-relative globs that test selection and test discovery bindings leave out of `srcs`. Generated local metadata targets list the build, dependency, and `node_modules` trees inside the dependency, which manifest evaluation never reads.", configurable = False),
     ],
     providers = ["mix_metadata", "mix_source"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     tools = _ELIXIR_TOOLS,
     examples = [example("mix-acquisition-minimal", name = "Mix manifest evaluation", use_when = "Evaluate a dependency manifest without selecting or acquiring its children.")],
     impl = _mix_source_metadata_impl,
@@ -4408,7 +4408,7 @@ mix_hex_source = target_kind(
         attr("outer_checksum", "string", required = True),
     ],
     providers = ["mix_source"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     tools = _ELIXIR_TOOLS,
     examples = [example("mix-acquisition-minimal", name = "Pinned Hex acquisition", use_when = "Acquire one Hex release with native inner and outer checksum verification.")],
     impl = _mix_hex_source_impl,
@@ -4416,7 +4416,7 @@ mix_hex_source = target_kind(
 
 mix_repository_metadata = target_kind(
     docs = "Observes the host Hex repository policy when a Mix dependency graph needs external acquisition.",
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     tools = _ELIXIR_TOOLS,
     examples = [example("mix-acquisition-minimal", name = "Hex repository policy", use_when = "Inspect the configured Hex repository policy before acquiring dependencies.")],
     impl = _mix_repository_metadata_impl,
@@ -4432,7 +4432,7 @@ mix_hex_metadata = target_kind(
         attr("refresh_identity", "string", default = "initial", docs = "Explicit retained signed-registry observation generation."),
     ],
     providers = ["mix_metadata"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     tools = _ELIXIR_TOOLS,
     examples = [example("mix-acquisition-minimal", name = "Signed Hex metadata", use_when = "Acquire a registry record using an explicit repository URL and public key.")],
     impl = _mix_hex_metadata_impl,
@@ -4450,7 +4450,7 @@ mix_resolved_dependencies = target_kind(
     ],
     deps = [dep("deps", ["elixir_app"])],
     providers = ["elixir_app", "mix_dependency_set"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [example("mix-acquisition-minimal", name = "Native Mix lock proposal", use_when = "Produce proposed lock bytes without modifying a source lockfile.")],
     impl = _mix_resolved_dependencies_impl,
 )

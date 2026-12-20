@@ -2,8 +2,8 @@ use serde::ser::SerializeSeq;
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
 use crate::graph::{
-    AttrSchema, Capability, DepSchema, SourceReference, TargetKindExample, TargetKindExampleSource,
-    TargetKindSchema, ToolRequirement,
+    AttrSchema, DepSchema, SourceReference, TargetKindExample, TargetKindExampleSource,
+    TargetKindSchema, ToolRequirement, Verb,
 };
 use crate::native_project::NativeProjectSchema;
 
@@ -14,7 +14,7 @@ use super::PreludeExports;
 #[serde(remote = "TargetKindSchema")]
 #[allow(
     clippy::struct_excessive_bools,
-    reason = "the cache mirrors the independent target-kind capability flags"
+    reason = "the cache mirrors the independent target-kind verb flags"
 )]
 struct Schema {
     kind: String,
@@ -28,7 +28,7 @@ struct Schema {
     accepts_ready_dependencies: bool,
     deps: Vec<DepSchema>,
     providers: Vec<String>,
-    capabilities: Vec<Capability>,
+    verbs: Vec<Verb>,
     tools: Vec<ToolRequirement>,
     source_references: Vec<SourceReference>,
     #[serde(

@@ -16,7 +16,7 @@ See [`xcode_workspace`](/reference/prelude/xcode_workspace) for the workspace en
 | --- | --- | --- |
 | `deps` | `apple_application`, `apple_executable`, `apple_linkable`, `apple_test_bundle`, `native_linkable` |  |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `xcode_workspace`.
 

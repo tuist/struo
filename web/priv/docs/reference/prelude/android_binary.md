@@ -63,9 +63,9 @@ Tool override attrs are also available for `javac`, `jar`, `java`,
 
 The target emits `android_application`, `android_apk` and `struo_artifact_info`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups | Requires |
+| Verb | Output groups | Requires |
 | --- | --- | --- |
 | `build` | `default`, `apk`, `dex`, `resources` |  |
 | `run` | `default` | `apk` |
@@ -114,7 +114,7 @@ zipalign. Production signing is not implemented yet.
 
 ## Artifacts
 
-The `artifact` capability exports one `product` member with `apk` and `metadata`
+The `artifact` verb exports one `product` member with `apk` and `metadata`
 payloads, plus an `icon` payload when the APK has a PNG launcher icon.
 `dev.struo.android-install.v1` points to `apk`, names `metadata` through
 `spec.metadata_payload` and names `icon` through `spec.icon_payload`. The
@@ -136,7 +136,7 @@ build without the separate policy and destination authorization described in
 
 ## Running
 
-`struo run` first builds the APK because the `run` capability requires the
+`struo run` first builds the APK because the `run` verb requires the
 `apk` output group. The run action then executes direct `adb` commands:
 wait for a device, install the APK with `adb install -r -d`, and launch the
 app.

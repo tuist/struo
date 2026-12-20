@@ -375,15 +375,10 @@ fn metadata_provider(
     // Test kinds report the files their runs read, such as data and
     // configuration outside `srcs`, through the provider they emit for test
     // scheduling.
-    let has_capability = |name| {
-        target
-            .capabilities
-            .iter()
-            .any(|capability| capability.name == name)
-    };
-    let capability = if has_capability("affected-inputs") {
+    let has_verb = |name| target.verbs.iter().any(|verb| verb.name == name);
+    let verb = if has_verb("affected-inputs") {
         "affected-inputs"
-    } else if has_capability("metadata")
+    } else if has_verb("metadata")
         || target
             .providers
             .iter()
@@ -395,7 +390,7 @@ fn metadata_provider(
     };
     let analyzer = analyzer?;
     let analysis = analyzer
-        .analyze_target_capability(target, workspace, &[], capability)
+        .analyze_target_verb(target, workspace, &[], verb)
         .ok()?;
     Some(analysis.provider)
 }

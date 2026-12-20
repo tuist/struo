@@ -33,11 +33,11 @@ fallback. See the
 | `toolchain_inputs` | list&lt;string&gt; | no | `[]` | Complete implicit host toolchain inputs, forwarded from the workspace seed. Required for spawn caching. |
 | `test_env` | map&lt;string,string&gt; | no | `{}` | Test runtime environment forwarded from the workspace seed. |
 
-## Providers and capabilities
+## Providers and verbs
 
 The target emits `bazel_binary` and `bazel_target` and exposes the `build`
-and `run` capabilities. Graph-owned run execution remains unsupported despite
-the declared capability. It does not expose `test`.
+and `run` verbs. Graph-owned run execution remains unsupported despite
+the declared verb. It does not expose `test`.
 
 ## Direct use
 

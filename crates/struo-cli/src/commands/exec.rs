@@ -260,7 +260,7 @@ async fn exec_body(
     crate::bus_events::action_completed(
         bus,
         EXEC_TARGET_ID,
-        EXEC_CAPABILITY,
+        EXEC_VERB,
         0,
         None,
         None,
@@ -315,7 +315,7 @@ const EXEC_TARGET_ID: &str = "exec";
 // (see `defp project_action/… capability` in the Elixir projector).
 // Passing an explicit "exec" lets us tag these rows distinctly in a
 // future projector pass without needing a client release first.
-const EXEC_CAPABILITY: &str = "exec";
+const EXEC_VERB: &str = "exec";
 
 // Exec runs one action at a time, so there is only one worker lane.
 const EXEC_WORKER_ID: &str = "exec";

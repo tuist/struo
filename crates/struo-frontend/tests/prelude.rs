@@ -634,7 +634,7 @@ ctx = {{
     "srcs": ["*.py"],
     "build_dir": ".struo/out/quality/lint",
     "scratch_dir": ".struo/tmp/analysis/quality/lint",
-    "capability": "lint",
+    "verb": "lint",
 }}
 result = repr(_ruff_lint_impl(ctx))
 "#
@@ -680,7 +680,7 @@ ctx = {{
     "srcs": ["lib/**/*.ex"],
     "build_dir": ".struo/out/quality/elixir/lint",
     "scratch_dir": ".struo/tmp/analysis/quality/elixir/lint",
-    "capability": "lint",
+    "verb": "lint",
 }}
 result = repr(_credo_impl(ctx))
 "#
@@ -965,7 +965,7 @@ ctx = {{
     "srcs": ["package.json", "package-lock.json", "react-native-modules.json"],
     "build_dir": ".struo/out/app/Dependencies",
     "scratch_dir": ".struo/tmp/analysis/app/Dependencies",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_react_native_dependencies_impl(ctx))
 "#
@@ -1052,7 +1052,7 @@ ctx = {{
     "srcs": ["index.js"],
     "build_dir": ".struo/out/app/Bundle",
     "scratch_dir": ".struo/tmp/analysis/app/Bundle",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_react_native_bundle_impl(ctx))
 "#
@@ -1142,7 +1142,7 @@ ctx = {{
     "srcs": ["index.js", "metro.config.js", "metro.shared"],
     "build_dir": ".struo/out/app/Metro",
     "scratch_dir": ".struo/tmp/analysis/app/Metro",
-    "capability": "run",
+    "verb": "run",
 }}
 result = repr(_react_native_metro_impl(ctx))
 "#
@@ -1245,7 +1245,7 @@ ctx = {{
     "srcs": ["android/**/*"],
     "build_dir": ".struo/out/app/Android",
     "scratch_dir": ".struo/tmp/analysis/app/Android",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_react_native_android_application_impl(ctx))
 "#
@@ -1304,7 +1304,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/app/Android",
     "scratch_dir": ".struo/tmp/analysis/app/Android",
-    "capability": "run",
+    "verb": "run",
 }}
 result = repr(_react_native_android_application_impl(ctx))
 "#
@@ -1414,7 +1414,7 @@ ctx = {{
     "srcs": ["Gemfile", "Gemfile.lock", "ios/**/*"],
     "build_dir": ".struo/out/app/Apple",
     "scratch_dir": ".struo/tmp/analysis/app/Apple",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_react_native_apple_application_impl(ctx))
 "#
@@ -1647,7 +1647,7 @@ ctx = {{
     "srcs": [".dockerignore", "Dockerfile", "message.txt"],
     "build_dir": ".struo/out/containers/demo/image",
     "scratch_dir": ".struo/tmp/analysis/containers/demo/image",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx)))
 result = repr(provider)
@@ -1743,7 +1743,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/containers/demo/image",
     "scratch_dir": ".struo/tmp/analysis/containers/demo/image",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx)))
 result = repr(provider)
@@ -1815,7 +1815,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/image",
     "scratch_dir": ".struo/tmp/analysis/image",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx))))
 "#,
@@ -1863,7 +1863,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/image",
     "scratch_dir": ".struo/tmp/analysis/image",
-    "capability": "metadata",
+    "verb": "metadata",
 }}
 result = repr(_dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx))))
 "#,
@@ -1934,7 +1934,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/containers/demo/image",
     "scratch_dir": ".struo/tmp/analysis/containers/demo/image",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx))))
 "#,
@@ -2003,7 +2003,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/containers/demo/image",
     "scratch_dir": ".struo/tmp/analysis/containers/demo/image",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx))))
 "#,
@@ -2060,7 +2060,7 @@ ctx = {{
     "srcs": ["Dockerfile"],
     "build_dir": ".struo/out/containers/demo/image",
     "scratch_dir": ".struo/tmp/analysis/containers/demo/image",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx))))
 "#,
@@ -2124,7 +2124,7 @@ ctx = {{
     "attr": {{"builder": "remote-worker", "cacheable": True, "pull": False,
                "platform": "linux/arm64", "export_cache": True, "cache_from": ["registry.example.com/base:cache"]}},
     "deps_by_role": {{"caches": [{{"layer_cache": ".struo/out/base/layer-cache"}}]}},
-    "srcs": [], "capability": "build",
+    "srcs": [], "verb": "build",
 }}
 result = repr(_dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx))))
 "#,
@@ -2211,7 +2211,7 @@ def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True
     if argv[1:3] == ["buildx", "version"]:
         return "buildx v1"
     return "Driver: {driver}\nBuildKit version: v0.29.0\n"
-ctx = {{"label": {{"package": "", "name": "image", "id": "image"}}, "attr": {attrs}, "srcs": [], "capability": "build"}}
+ctx = {{"label": {{"package": "", "name": "image", "id": "image"}}, "attr": {attrs}, "srcs": [], "verb": "build"}}
 result = repr(_dockerfile_buildkit_impl(ctx, _dockerfile_path(ctx), _dockerfile_context(ctx, _dockerfile_path(ctx))))
 "#,
             dockerfile_prelude_source()
@@ -2292,7 +2292,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/hello_layer",
     "scratch_dir": ".struo/tmp/analysis/hello_layer",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _oci_layer_impl(ctx)
 result = repr(provider)
@@ -2505,7 +2505,7 @@ ctx = {{
     "srcs": ["cmd/hello/*.go"],
     "build_dir": ".struo/out/Hello",
     "scratch_dir": ".struo/tmp/analysis/Hello",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _go_binary_impl(ctx)
 result = repr(provider)
@@ -2589,7 +2589,7 @@ ctx = {{
     "srcs": ["greeting/*_test.go"],
     "build_dir": ".struo/out/GreetingTests",
     "scratch_dir": ".struo/tmp/analysis/GreetingTests",
-    "capability": "test",
+    "verb": "test",
     "test": {{"filters": ["GreetingTests::TestGreeting"], "batch_id": "batch-1"}},
 }}
 provider = _go_test_impl(ctx)
@@ -2654,9 +2654,9 @@ fn apple_application_exposes_build_run_and_artifact() {
     let app = &graph[0];
     assert_eq!(app.label.id, "apps/ios/App");
     let mut names = app
-        .capabilities
+        .verbs
         .iter()
-        .map(|capability| capability.name.as_str())
+        .map(|verb| verb.name.as_str())
         .collect::<Vec<_>>();
     names.sort_unstable();
     assert_eq!(names, vec!["artifact", "build", "run"]);
@@ -2689,10 +2689,10 @@ fn apple_thinned_package_schema_exposes_device_model_and_example() {
 fn android_binary_exposes_build_and_run() {
     let schema = built_in_target_kind_schema("android_binary").expect("android_binary schema");
     let run = schema
-        .capabilities
+        .verbs
         .iter()
-        .find(|capability| capability.name == "run")
-        .expect("android_binary run capability");
+        .find(|verb| verb.name == "run")
+        .expect("android_binary run verb");
     assert_eq!(run.output_groups, vec!["default"]);
     assert_eq!(run.requires_outputs, vec!["apk"]);
 
@@ -2746,10 +2746,7 @@ fn android_target_kind_schemas_expose_all_target_kinds() {
 
     let local_test = built_in_target_kind_schema("android_local_test").unwrap();
     assert!(local_test.providers.iter().any(|p| p == "struo_test_info"));
-    assert!(local_test
-        .capabilities
-        .iter()
-        .any(|capability| capability.name == "test"));
+    assert!(local_test.verbs.iter().any(|verb| verb.name == "test"));
     assert!(local_test.attrs.iter().any(|attr| attr.name == "classpath"));
     assert!(local_test.attrs.iter().any(|attr| attr.name == "env"));
     assert!(local_test
@@ -2775,9 +2772,9 @@ fn android_target_kind_schemas_expose_all_target_kinds() {
         .iter()
         .any(|p| p == "struo_test_info"));
     assert!(instrumentation_test
-        .capabilities
+        .verbs
         .iter()
-        .any(|capability| capability.name == "test"));
+        .any(|verb| verb.name == "test"));
     assert!(instrumentation_test
         .attrs
         .iter()
@@ -2845,10 +2842,7 @@ fn kotlin_jvm_target_kind_schemas_are_discoverable() {
     let kotlin_binary =
         built_in_target_kind_schema("kotlin_jvm_binary").expect("kotlin_jvm_binary schema");
     assert!(target_kind_has_impl("kotlin_jvm_binary").unwrap());
-    assert!(kotlin_binary
-        .capabilities
-        .iter()
-        .any(|capability| capability.name == "run"));
+    assert!(kotlin_binary.verbs.iter().any(|verb| verb.name == "run"));
     let kotlin_test =
         built_in_target_kind_schema("kotlin_jvm_test").expect("kotlin_jvm_test schema");
     assert!(target_kind_has_impl("kotlin_jvm_test").unwrap());
@@ -2856,10 +2850,7 @@ fn kotlin_jvm_target_kind_schemas_are_discoverable() {
         .providers
         .iter()
         .any(|provider| provider == "struo_test_info"));
-    assert!(kotlin_test
-        .capabilities
-        .iter()
-        .any(|capability| capability.name == "test"));
+    assert!(kotlin_test.verbs.iter().any(|verb| verb.name == "test"));
 }
 
 #[test]
@@ -2900,10 +2891,7 @@ fn rust_cross_platform_target_kind_schemas_are_discoverable() {
     let rust_test = built_in_target_kind_schema("rust_test").expect("rust_test schema");
     assert!(target_kind_has_impl("rust_test").unwrap());
     assert!(rust_test.providers.iter().any(|p| p == "struo_test_info"));
-    assert!(rust_test
-        .capabilities
-        .iter()
-        .any(|capability| capability.name == "test"));
+    assert!(rust_test.verbs.iter().any(|verb| verb.name == "test"));
     assert!(rust_test
         .attrs
         .iter()
@@ -2974,10 +2962,10 @@ fn rust_and_elixir_runtime_schemas_are_discoverable() {
     assert!(rust_binary.attrs.iter().any(|attr| attr.name == "args"));
     assert!(rust_binary.attrs.iter().any(|attr| attr.name == "run_env"));
     let rust_run = rust_binary
-        .capabilities
+        .verbs
         .iter()
-        .find(|capability| capability.name == "run")
-        .expect("rust_binary run capability");
+        .find(|verb| verb.name == "run")
+        .expect("rust_binary run verb");
     assert_eq!(rust_run.requires_outputs, vec!["binary"]);
 
     let elixir = built_in_target_kind_schema("elixir_library").expect("elixir_library schema");
@@ -3077,10 +3065,7 @@ fn mix_dependency_target_kinds_are_discoverable() {
         .attrs
         .iter()
         .any(|attr| attr.name == "run_cacheable"));
-    assert!(project
-        .capabilities
-        .iter()
-        .any(|capability| capability.name == "run"));
+    assert!(project.verbs.iter().any(|verb| verb.name == "run"));
 
     let release = built_in_target_kind_schema("mix_release").expect("mix_release schema");
     assert!(target_kind_has_impl("mix_release").unwrap());
@@ -3089,10 +3074,7 @@ fn mix_dependency_target_kinds_are_discoverable() {
         .iter()
         .any(|provider| provider == "mix_release"));
     assert!(release.attrs.iter().any(|attr| attr.name == "pre_tasks"));
-    assert!(release
-        .capabilities
-        .iter()
-        .any(|capability| capability.name == "build"));
+    assert!(release.verbs.iter().any(|verb| verb.name == "build"));
 
     let source = format!(
         "{}\nresult = repr(mix_dependencies.get(\"resolver\") != None)\n",
@@ -3647,10 +3629,7 @@ fn dynamic_language_test_schemas_are_discoverable() {
             .providers
             .iter()
             .any(|provider| provider == "struo_test_info"));
-        assert!(schema
-            .capabilities
-            .iter()
-            .any(|capability| capability.name == "test"));
+        assert!(schema.verbs.iter().any(|verb| verb.name == "test"));
         assert!(schema.attrs.iter().any(|attr| attr.name == "batching"));
         assert!(schema.attrs.iter().any(|attr| attr.name == "env_inherit"));
         assert_eq!(schema.examples.len(), 1);
@@ -3938,15 +3917,12 @@ fn c_and_zig_target_kind_schemas_are_discoverable() {
         .attrs
         .iter()
         .any(|attr| attr.name == "translate_c_identity"));
-    assert!(zig_binary
-        .capabilities
-        .iter()
-        .any(|capability| capability.name == "build"));
+    assert!(zig_binary.verbs.iter().any(|verb| verb.name == "build"));
     let zig_run = zig_binary
-        .capabilities
+        .verbs
         .iter()
-        .find(|capability| capability.name == "run")
-        .expect("zig_binary run capability");
+        .find(|verb| verb.name == "run")
+        .expect("zig_binary run verb");
     assert_eq!(zig_run.requires_outputs, vec!["binary"]);
 
     let zig_c_library = built_in_target_kind_schema("zig_c_library").expect("zig_c_library schema");
@@ -3971,10 +3947,7 @@ fn c_and_zig_target_kind_schemas_are_discoverable() {
     let zig_test = built_in_target_kind_schema("zig_test").expect("zig_test schema");
     assert!(target_kind_has_impl("zig_test").unwrap());
     assert!(zig_test.providers.iter().any(|p| p == "struo_test_info"));
-    assert!(zig_test
-        .capabilities
-        .iter()
-        .any(|capability| capability.name == "test"));
+    assert!(zig_test.verbs.iter().any(|verb| verb.name == "test"));
 }
 
 #[test]
@@ -4397,7 +4370,7 @@ ctx = {{
     "srcs": ["src/**/*.zig"],
     "build_dir": ".struo/out/pkg/hello",
     "scratch_dir": ".struo/tmp/analysis/pkg/hello",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 result = repr(_zig_binary_impl(ctx))
@@ -4474,7 +4447,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/pkg/app",
     "scratch_dir": ".struo/tmp/analysis/pkg/app",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 result = repr(_zig_library_impl(ctx))
@@ -4527,7 +4500,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/pkg/app",
     "scratch_dir": ".struo/tmp/analysis/pkg/app",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 result = repr(_zig_library_impl(ctx))
@@ -4579,7 +4552,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/pkg/app",
     "scratch_dir": ".struo/tmp/analysis/pkg/app",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 result = repr(_zig_library_impl(ctx))
@@ -4629,7 +4602,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/pkg/app",
     "scratch_dir": ".struo/tmp/analysis/pkg/app",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 result = repr(_zig_library_impl(ctx))
@@ -4689,7 +4662,7 @@ ctx = {{
     "srcs": ["src/**/*.zig"],
     "build_dir": ".struo/out/pkg/app",
     "scratch_dir": ".struo/tmp/analysis/pkg/app",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 result = repr(_zig_binary_impl(ctx))
@@ -4748,7 +4721,7 @@ ctx = {{
     "srcs": ["src/**/*.zig"],
     "build_dir": ".struo/out/pkg/release",
     "scratch_dir": ".struo/tmp/analysis/pkg/release",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 result = repr(_zig_configure_binary_impl(ctx))
@@ -4798,7 +4771,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/pkg/bad",
     "scratch_dir": ".struo/tmp/analysis/pkg/bad",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 result = repr(_zig_binary_impl(ctx))
@@ -4860,7 +4833,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/pkg/native_zig",
     "scratch_dir": ".struo/tmp/analysis/pkg/native_zig",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 result = repr(_zig_c_library_impl(ctx))
@@ -4927,7 +4900,7 @@ ctx = {{
     "srcs": ["src/**/*.zig"],
     "build_dir": ".struo/out/pkg/math_tests",
     "scratch_dir": ".struo/tmp/analysis/pkg/math_tests",
-    "capability": "metadata",
+    "verb": "metadata",
     "run": {{"visible": False}},
 }}
 result = repr(_zig_test_impl(ctx))
@@ -4971,7 +4944,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/pkg/module_tests",
     "scratch_dir": ".struo/tmp/analysis/pkg/module_tests",
-    "capability": "metadata",
+    "verb": "metadata",
     "run": {{"visible": False}},
 }}
 result = repr([_zig_test_impl(ctx), _zig_configure_test_impl(ctx)])
@@ -5038,7 +5011,7 @@ ctx = {{
     "srcs": ["src/*.c"],
     "build_dir": ".struo/out/pkg/native",
     "scratch_dir": ".struo/tmp/analysis/pkg/native",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 result = repr(_c_library_impl(ctx))
@@ -5131,7 +5104,7 @@ ctx = {{
     "srcs": ["src/*.cpp"],
     "build_dir": ".struo/out/pkg/native",
     "scratch_dir": ".struo/tmp/analysis/pkg/native",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 result = repr(_c_library_impl(ctx))
@@ -5186,7 +5159,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/pkg/native",
     "scratch_dir": ".struo/tmp/analysis/pkg/native",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 provider = _c_library_impl(ctx)
@@ -5251,7 +5224,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/pkg/native",
     "scratch_dir": ".struo/tmp/analysis/pkg/native",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 provider = _c_library_impl(ctx)
@@ -5319,7 +5292,7 @@ ctx = {{
     "srcs": ["src/**/*.zig"],
     "build_dir": ".struo/out/pkg/math",
     "scratch_dir": ".struo/tmp/analysis/pkg/math",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 result = repr(_zig_static_library_impl(ctx))
@@ -5429,7 +5402,7 @@ static_ctx = {{
     "srcs": ["src/**/*.zig"],
     "build_dir": ".struo/out/pkg/zstatic",
     "scratch_dir": ".struo/tmp/analysis/pkg/zstatic",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 
@@ -5448,7 +5421,7 @@ shared_ctx = {{
     "srcs": ["src/**/*.zig"],
     "build_dir": ".struo/out/pkg/zshared",
     "scratch_dir": ".struo/tmp/analysis/pkg/zshared",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 
@@ -5463,7 +5436,7 @@ consumer_ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/pkg/consumer",
     "scratch_dir": ".struo/tmp/analysis/pkg/consumer",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 
@@ -5530,7 +5503,7 @@ ctx = {{
     "srcs": ["src/**/*.zig"],
     "build_dir": ".struo/out/pkg/math",
     "scratch_dir": ".struo/tmp/analysis/pkg/math",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 result = repr(_zig_static_library_impl(ctx))
@@ -5587,7 +5560,7 @@ ctx = {{
     "srcs": ["src/**/*.zig"],
     "build_dir": ".struo/out/pkg/app",
     "scratch_dir": ".struo/tmp/analysis/pkg/app",
-    "capability": "run",
+    "verb": "run",
     "run": {{"visible": False}},
 }}
 result = repr(_zig_binary_impl(ctx))
@@ -5677,7 +5650,7 @@ ctx = {{
     "srcs": ["src/**/*.zig"],
     "build_dir": ".struo/out/pkg/suite",
     "scratch_dir": ".struo/tmp/analysis/pkg/suite",
-    "capability": "test",
+    "verb": "test",
     "run": {{"visible": False}},
 }}
 result = repr(_zig_test_impl(ctx))
@@ -5765,7 +5738,7 @@ ctx = {{
     "srcs": ["src/**/*.zig"],
     "build_dir": ".struo/out/pkg/math",
     "scratch_dir": ".struo/tmp/analysis/pkg/math",
-    "capability": "build",
+    "verb": "build",
     "run": {{"visible": False}},
 }}
 provider = _zig_shared_library_impl(ctx)
@@ -6536,7 +6509,7 @@ ctx = {{
     "srcs": ["src/**/*.kt"],
     "build_dir": ".struo/out/apps/hello/Greeting",
     "scratch_dir": ".struo/tmp/analysis/apps/hello/Greeting",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_kotlin_jvm_library_impl(ctx))
 "#
@@ -6618,7 +6591,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/apps/hello/Hello",
     "scratch_dir": ".struo/tmp/analysis/apps/hello/Hello",
-    "capability": "run",
+    "verb": "run",
 }}
 result = repr(_kotlin_jvm_binary_impl(ctx))
 "#
@@ -6692,7 +6665,7 @@ ctx = {{
     "srcs": ["src/test/**/*.kt"],
     "build_dir": ".struo/out/apps/hello/GreetingTests",
     "scratch_dir": ".struo/tmp/analysis/apps/hello/GreetingTests",
-    "capability": "test",
+    "verb": "test",
 }}
 result = repr(_kotlin_jvm_test_impl(ctx))
 "#
@@ -6755,7 +6728,7 @@ fn prelude_kotlin_jvm_compiles_java_sources_against_kotlin_output() {
     let stdlib = kotlin_dir.join("kotlin-stdlib.jar");
     std::fs::write(&stdlib, "stdlib").unwrap();
     let stdlib = stdlib.to_string_lossy();
-    let ctx = |name: &str, srcs: &str, capability: &str, attrs: &str| {
+    let ctx = |name: &str, srcs: &str, verb: &str, attrs: &str| {
         format!(
             r#"{{
     "label": {{"package": "apps/mixed", "name": "{name}", "id": "apps/mixed/{name}"}},
@@ -6765,7 +6738,7 @@ fn prelude_kotlin_jvm_compiles_java_sources_against_kotlin_output() {
     "srcs": [{srcs}],
     "build_dir": ".struo/out/apps/mixed/{name}",
     "scratch_dir": ".struo/tmp/analysis/apps/mixed/{name}",
-    "capability": "{capability}",
+    "verb": "{verb}",
 }}"#
         )
     };
@@ -6896,7 +6869,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/third_party/Libs",
     "scratch_dir": ".struo/tmp/analysis/third_party/Libs",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _java_import_impl(ctx)
 result = repr([provider["transitive_compile_jars"], provider["transitive_runtime_jars"]])
@@ -6918,7 +6891,7 @@ result = repr([provider["transitive_compile_jars"], provider["transitive_runtime
 
     let missing = format!(
         r#"{prelude}
-result = repr(_java_import_impl({{"label": {{"package": "third_party", "name": "Libs", "id": "third_party/Libs"}}, "attr": {{"jars": ["missing/*.jar"]}}, "deps": [], "deps_by_role": {{}}, "srcs": [], "build_dir": ".struo/out/third_party/Libs", "capability": "build"}}))
+result = repr(_java_import_impl({{"label": {{"package": "third_party", "name": "Libs", "id": "third_party/Libs"}}, "attr": {{"jars": ["missing/*.jar"]}}, "deps": [], "deps_by_role": {{}}, "srcs": [], "build_dir": ".struo/out/third_party/Libs", "verb": "build"}}))
 "#
     );
     let (_, err) = with_active_store(store_for(workspace.path(), "third_party"), || {
@@ -7662,7 +7635,7 @@ ctx = {{
     }},
     "srcs": ["src/**/*.rs"],
     "build_dir": ".struo/out/crates/app/app",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _rust_binary_impl(ctx)
 result = repr(provider)
@@ -7777,7 +7750,7 @@ ctx = {{
     "deps": [],
     "srcs": ["tests/**/*.rs"],
     "build_dir": ".struo/out/crates/app/app_tests",
-    "capability": "test",
+    "verb": "test",
 }}
 provider = _rust_test_impl(ctx)
 result = repr(provider["test_info"])
@@ -7853,7 +7826,7 @@ ctx = {{
     "deps": [{{"transitive_data": ["shared/config.json"]}}],
     "srcs": ["src/**/*.rs"],
     "build_dir": ".struo/out/crates/app/app",
-    "capability": "run",
+    "verb": "run",
 }}
 provider = _rust_binary_impl(ctx)
 result = repr(provider["transitive_data"])
@@ -8010,7 +7983,7 @@ ctx = {{
     }}],
     "srcs": ["Sources/**/*.swift", "Sources/**/*.m"],
     "build_dir": ".struo/out/app/App",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _apple_application_impl(ctx)
 result = repr([
@@ -8334,7 +8307,7 @@ result = repr([
         "application replaced an output map hidden behind its built-in runpath"
     );
     let run_source = format!(
-        "{}ctx[\"capability\"] = \"run\"\nprovider = _apple_application_impl(ctx)\nresult = repr(provider[\"app_path\"])\n",
+        "{}ctx[\"verb\"] = \"run\"\nprovider = _apple_application_impl(ctx)\nresult = repr(provider[\"app_path\"])\n",
         run_source.split("provider = _apple_application_impl(ctx)").next().unwrap()
     );
     let store = store_for(workspace.path(), "app");
@@ -8381,7 +8354,7 @@ ctx = {{
     "deps": [],
     "srcs": [],
     "build_dir": ".struo/out/Privacy",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _apple_resource_bundle_target_impl(ctx)
 result = repr(provider["transitive_resource_bundles"])
@@ -8455,7 +8428,7 @@ ctx = {{
     "deps": [],
     "srcs": ["Sources/**/*.swift"],
     "build_dir": ".struo/out/app/App",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _apple_application_impl(ctx)
 result = repr(provider["app_path"])
@@ -8511,7 +8484,7 @@ _apple_application_impl({{
     "deps": [],
     "srcs": ["*.swift"],
     "build_dir": ".struo/out/watch/WatchApp",
-    "capability": "build",
+    "verb": "build",
 }})
 result = "ok"
 "#
@@ -8706,7 +8679,7 @@ ctx = {{
     "srcs": [],
     "build_dir": ".struo/out/packages/AppThinned",
     "scratch_dir": ".struo/tmp/analysis/packages/AppThinned",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _apple_thinned_package_impl(ctx)
 result = repr(provider)
@@ -8852,7 +8825,7 @@ ctx = {{
     }}],
     "srcs": ["Sources/**/*.swift"],
     "build_dir": ".struo/out/framework/Plugin",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _apple_framework_impl(ctx)
 result = repr([
@@ -8978,7 +8951,7 @@ ctx = {{
     "deps": [],
     "srcs": ["Sources/**/*.swift"],
     "build_dir": ".struo/out/framework/Plugin",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _apple_framework_impl(ctx)
 result = repr(provider["framework_path"])
@@ -9181,7 +9154,7 @@ ctx = {{
     }}],
     "srcs": ["Sources/**/*.swift", "Sources/**/*.m"],
     "build_dir": ".struo/out/framework/Plugin",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _apple_framework_impl(ctx)
 result = repr([
@@ -9375,7 +9348,7 @@ ctx = {{
     }}],
     "srcs": ["Sources/**/*.swift", "Sources/**/*.m"],
     "build_dir": ".struo/out/tests/PluginTests",
-    "capability": "test",
+    "verb": "test",
 }}
 provider = _apple_test_bundle_impl(ctx)
 result = repr(provider["test_bundle_path"])
@@ -9641,7 +9614,7 @@ ctx = {{
     }}],
     "srcs": ["Sources/**/*.swift"],
     "build_dir": ".struo/out/tests/HostedTests",
-    "capability": "test",
+    "verb": "test",
 }}
 ctx["deps"] = ctx["deps"] if {hosted} else []
 provider = _apple_test_bundle_impl(ctx)
@@ -9819,7 +9792,7 @@ ctx = {{
     }}],
     "srcs": ["Sources/**/*.swift"],
     "build_dir": ".struo/out/tests/DataTests",
-    "capability": "test",
+    "verb": "test",
 }}
 provider = _apple_test_bundle_impl(ctx)
 result = repr(provider["test_bundle_path"])
@@ -9891,7 +9864,7 @@ result = _apple_ui_xctestrun(
     assert!(contents.contains("<string>InterfaceTests/testManual</string>"));
 }
 
-fn apple_test_bundle_source(capability: &str, test_block: &str) -> String {
+fn apple_test_bundle_source(verb: &str, test_block: &str) -> String {
     let prelude = macos_prelude_source();
     format!(
         r#"{prelude}
@@ -9927,7 +9900,7 @@ ctx = {{
     "deps": [],
     "srcs": ["Sources/**/*.swift"],
     "build_dir": ".struo/out/tests/PluginTests",
-    "capability": {capability:?},{test_block}
+    "verb": {verb:?},{test_block}
 }}
 provider = _apple_test_bundle_impl(ctx)
 result = repr(provider["test_info"])
@@ -10306,7 +10279,7 @@ ctx = {{
     }},
     "srcs": ["src/test/**/*.kt", "src/test/**/*.java"],
     "build_dir": ".struo/out/apps/hello/GreetingTests",
-    "capability": "test",
+    "verb": "test",
 }}
 provider = _android_local_test_impl(ctx)
 result = repr(provider["test_info"])
@@ -10475,7 +10448,7 @@ ctx = {{
     ],
     "srcs": [],
     "build_dir": ".struo/out/apps/hello/GreetingInstrumentationTests",
-    "capability": "test",
+    "verb": "test",
 }}
 provider = _android_instrumentation_test_impl(ctx)
 result = repr(provider["test_info"])
@@ -10545,7 +10518,7 @@ ctx = {{
     "deps": [],
     "srcs": [],
     "build_dir": ".struo/out/tests/device",
-    "capability": "metadata",
+    "verb": "metadata",
 }}
 result = repr(_android_instrumentation_test_impl(ctx))
 "#
@@ -10790,7 +10763,7 @@ provider = {lowering}({{
     "deps": [],
     "srcs": ["Split.swift", "Legacy.m"],
     "build_dir": ".struo/out/fixture",
-    "capability": "build",
+    "verb": "build",
 }})
 result = repr(provider)
 "#
@@ -15996,7 +15969,7 @@ ctx = {{
     "deps": [],
     "srcs": ["Sources/**/*.swift"],
     "build_dir": ".struo/out/ios/Lib/Lib",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _apple_library_impl(ctx)
 result = repr(provider["archive"])
@@ -16101,7 +16074,7 @@ ctx = {{
     "deps": [dependency],
     "srcs": ["Sources/**/*.swift"],
     "build_dir": ".struo/out/ios/Consumer/Consumer",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _apple_library_impl(ctx)
 result = repr(provider)
@@ -16189,7 +16162,7 @@ ctx = {{
     "deps": [],
     "srcs": ["Sources/CLib.m", "Sources/Fast.S"],
     "build_dir": ".struo/out/ios/CLib/CLib",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _apple_library_impl(ctx)
 result = repr(provider)
@@ -16308,7 +16281,7 @@ ctx = {{
     "deps": [],
     "srcs": ["ios/Logging/Sources/Logging.swift"],
     "build_dir": ".struo/out/Logging",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _apple_library_impl(ctx)
 result = repr(provider)
@@ -16436,7 +16409,7 @@ ctx = {{
     "deps": [],
     "srcs": ["Sources/cmark.c"],
     "build_dir": ".struo/out/ios/CMark/libcmark",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _apple_library_impl(ctx)
 result = repr(provider)
@@ -16516,7 +16489,7 @@ ctx = {{
     "deps": [],
     "srcs": ["Sources/**/*.swift"],
     "build_dir": ".struo/out/ios/Lib/Lib",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _apple_library_impl(ctx)
 result = repr(provider)
@@ -16749,7 +16722,7 @@ ctx = {{
     "deps": [],
     "srcs": ["Sources/**/*.swift"],
     "build_dir": ".struo/out/App/App",
-    "capability": "build",
+    "verb": "build",
 }}
 _apple_library_impl(ctx)
 result = repr(True)
@@ -18273,10 +18246,7 @@ fn prelude_xcode_workspace_declares_graph_resolver() {
         .providers
         .iter()
         .any(|provider| provider == "xcode_workspace"));
-    assert!(schema
-        .capabilities
-        .iter()
-        .any(|capability| capability.name == "build"));
+    assert!(schema.verbs.iter().any(|verb| verb.name == "build"));
 }
 
 #[test]
@@ -18366,7 +18336,7 @@ ctx = {{
     "deps": [],
     "srcs": ["Sources/**/*.swift"],
     "build_dir": ".struo/out/app/App",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_apple_application_impl(ctx)["app_path"])
 "#,
@@ -18436,7 +18406,7 @@ ctx = {{
     "deps": [],
     "srcs": ["Library.swift"],
     "build_dir": "{build_dir}",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_apple_framework_impl(ctx)["framework_files"])
 "#
@@ -18745,7 +18715,7 @@ ctx = {{
     }}],
     "srcs": [],
     "build_dir": ".struo/out/Primary",
-    "capability": "build",
+    "verb": "build",
 }}
 provider = _apple_xcframework_import_impl(ctx)
 result = repr([
@@ -18913,7 +18883,7 @@ import_ctx = {{
     "deps": [],
     "srcs": [],
     "build_dir": ".struo/out/Vendor",
-    "capability": "build",
+    "verb": "build",
 }}
 dependency = _apple_xcframework_import_impl(import_ctx)
 ctx = {{
@@ -18927,7 +18897,7 @@ ctx = {{
     "deps": [dependency],
     "srcs": ["Sources/**/*.swift"],
     "build_dir": ".struo/out/App/App",
-    "capability": "build",
+    "verb": "build",
 }}
 result = repr(_apple_library_impl(ctx))
 "#,
@@ -19676,7 +19646,7 @@ ctx = {{
     "deps": [],
     "srcs": ["Sources/**/*.swift"],
     "build_dir": ".struo/out/ios/SwiftModel/SwiftModel",
-    "capability": "build",
+    "verb": "build",
 }}
 swift_model = _apple_library_impl(ctx)
 consumer_ctx = {{
@@ -19685,7 +19655,7 @@ consumer_ctx = {{
     "deps": [swift_model],
     "srcs": ["Sources/**/*.m"],
     "build_dir": ".struo/out/ios/SwiftModel/ObjectiveCConsumer",
-    "capability": "build",
+    "verb": "build",
 }}
 _apple_library_impl(consumer_ctx)
 mixed_ctx = {{
@@ -19694,7 +19664,7 @@ mixed_ctx = {{
     "deps": [],
     "srcs": ["Sources/**/*.swift", "Sources/**/*.m"],
     "build_dir": ".struo/out/ios/SwiftModel/MixedModel",
-    "capability": "build",
+    "verb": "build",
 }}
 _apple_library_impl(mixed_ctx)
 result = repr(True)

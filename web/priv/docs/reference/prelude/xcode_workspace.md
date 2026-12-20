@@ -200,9 +200,9 @@ repositories, downloaded artifacts, and compiled-output caches.
 The target emits `xcode_workspace`. The lowered targets emit the providers of
 their own kinds, so downstream targets depend on them normally.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none |
 

@@ -82,7 +82,7 @@ uses smaller batches.
 
 `deps` names targets whose changes should select this test target.
 
-## Providers and Capabilities
+## Providers and Verbs
 
 The target emits `struo_test_info` and exposes `test` with the `default`,
 `test_results`, and `logs` output groups.

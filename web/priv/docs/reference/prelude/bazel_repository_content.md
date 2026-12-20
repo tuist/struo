@@ -13,7 +13,7 @@ See [`bazel_workspace`](/reference/prelude/bazel_workspace) for the workspace en
 | `digest` | string | yes |  | Expected hexadecimal content digest. |
 | `canonical_ids` | list&lt;string&gt; | no | `[]` | Native canonical IDs authorized to reuse these bytes; each receives an empty algorithm-hashed marker. |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `artifact`, `bazel_repository_content`.
 

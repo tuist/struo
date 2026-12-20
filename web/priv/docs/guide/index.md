@@ -19,7 +19,7 @@ is needed.
 ## Start with an existing project
 
 Struo can recognize supported native workspaces and expose their build, test,
-and run capabilities without changes to their project files. Native project
+and run verbs without changes to their project files. Native project
 descriptions and lockfiles remain authoritative. Read the
 [Build Graph guide](/guide/graph/#start-from-a-native-project) to discover and
 preview supported projects without adding Struo configuration.

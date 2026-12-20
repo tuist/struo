@@ -661,7 +661,7 @@ let package = Package(name: "CommandPluginPackage", products: [
     .plugin(name: "GenerateSource", targets: ["GenerateSource"]),
 ], targets: [
     .target(name: "Library", plugins: [.plugin(name: "GenerateSource")]),
-    .plugin(name: "Generate", capability: .command(intent: .custom(verb: "generate", description: "Generate"))),
+    .plugin(name: "Generate", verb: .command(intent: .custom(verb: "generate", description: "Generate"))),
     .plugin(name: "GenerateSource", capability: .buildTool(), dependencies: ["Generator"]),
     .executableTarget(name: "Generator"),
 ])

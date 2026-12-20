@@ -236,7 +236,7 @@ def _impl(ctx):
     metadata = declare_output("metadata.json")
     write_path(metadata, '{"example":"opaque metadata"}')
     return {"artifact_info": _artifact_info([{"name": name, "payloads": {"content": {"path": out, "media_type": "application/octet-stream"}, "metadata": {"path": metadata, "media_type": "application/json"}}, "interfaces": {"example.future.v7": {"payload": "content", "spec": {"metadata_payload": "metadata"}}}} for name in ["one", "two"]], automatic_publication = True)}
-product = target_kind(impl = _impl, providers = ["struo_artifact_info"], capabilities = [capability("build", ["default"]), capability("artifact", ["default"])])
+product = target_kind(impl = _impl, providers = ["struo_artifact_info"], verbs = [verb("build", ["default"]), verb("artifact", ["default"])])
 ''')
 payload = b'a' * (8 * 1024 * 1024) + b'final-part-123'
 (root / 'upload.bin').write_bytes(payload)
@@ -345,7 +345,7 @@ try:
     for response in responses:
         assert response['success'] is True, response
         assert response['record_parse_error'] is None, response
-        assert response['record']['target'] == 'product' and response['record']['capability'] == 'build'
+        assert response['record']['target'] == 'product' and response['record']['verb'] == 'build'
     assert len(state['calls']) == 4 and all(method == 'GET' for method, _ in state['calls'])
     state['calls'].clear()
     assert json.loads(run('build', 'product').stdout)['target'] == 'product'
@@ -406,7 +406,7 @@ try:
     module.write_text(source + '''
 def _broken(ctx):
     fail("deliberate build failure")
-broken = target_kind(impl = _broken, capabilities = [capability("build", ["default"])])
+broken = target_kind(impl = _broken, verbs = [verb("build", ["default"])])
 ''')
     (root / 'struo.toml').write_text(enabled + '\n[[target]]\nname = "zzbroken"\nkind = "broken"\n')
     failed = run('build', '--all', success=False)

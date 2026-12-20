@@ -477,7 +477,7 @@ os.execv({swift:?}, [{swift:?}] + sys.argv[1:])
     std::fs::create_dir(root.join("modules")).unwrap();
     std::fs::write(
         root.join("modules/aggregate.star"),
-        "def _aggregate(ctx):\n    return {}\naggregate = target_kind(deps = [dep(\"deps\", [\"swift_package_workspace\"])], capabilities = [capability(\"build\", [\"default\"])], impl = _aggregate)\n",
+        "def _aggregate(ctx):\n    return {}\naggregate = target_kind(deps = [dep(\"deps\", [\"swift_package_workspace\"])], verbs = [verb(\"build\", [\"default\"])], impl = _aggregate)\n",
     ).unwrap();
     std::fs::write(root.join("struo.toml"), format!("[modules]\npaths = [\"modules/*.star\"]\n{targets}\n[[target]]\nname = \"Both\"\nkind = \"aggregate\"\ndeps = [\"./Fast\", \"./Slow\"]\n")).unwrap();
     let output = struo_command(home.path())

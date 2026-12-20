@@ -75,7 +75,7 @@ contract it satisfies:
 
 ```sh
 struo query target Client
-struo query capabilities BrowserKit
+struo query verbs BrowserKit
 ```
 
 ### Build and test
@@ -98,7 +98,7 @@ struo build BrowserKit
 
 Run the same command twice. The second run is a cache hit.
 
-Test bundles carry the `test` capability and schedule like any other Struo test
+Test bundles carry the `test` verb and schedule like any other Struo test
 target:
 
 ```sh

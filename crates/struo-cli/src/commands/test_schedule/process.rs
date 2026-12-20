@@ -95,7 +95,7 @@ pub(super) fn run_test_target(
     let loaded = if !batch.test_filters.is_empty()
         && output.status.success()
         && (record["target"].as_str() != Some(batch.target.as_str())
-            || record["capability"].as_str() != Some("test")
+            || record["verb"].as_str() != Some("test")
             || record["status"].as_str() != Some("completed"))
     {
         Err(anyhow::anyhow!(

@@ -262,7 +262,7 @@ def _bundle(ctx):
 
 bundle = target_kind(
     deps = [dep("deps", ["artifact"])],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _bundle,
 )
 ```

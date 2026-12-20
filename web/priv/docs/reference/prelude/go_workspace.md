@@ -109,9 +109,9 @@ targets.
 
 The target emits `go_workspace`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none |
 

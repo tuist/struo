@@ -33,9 +33,9 @@ pub(crate) async fn test_inventories(
         .into_iter()
         .filter(|target| {
             target
-                .capabilities
+                .verbs
                 .iter()
-                .any(|capability| capability.name == "test-discovery")
+                .any(|verb| verb.name == "test-discovery")
         })
         .map(|target| async {
             let id = &target.label.id;

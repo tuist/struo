@@ -289,7 +289,7 @@ bazel_repository_content = target_kind(
         attr("canonical_ids", "list<string>", default = "[]", docs = "Native canonical IDs authorized to reuse these bytes; each receives an empty algorithm-hashed marker.", configurable = False),
     ],
     providers = ["artifact", "bazel_repository_content"],
-    capabilities = [capability("build", ["default", "artifact"])],
+    verbs = [verb("build", ["default", "artifact"])],
     impl = _bazel_repository_content_impl,
     examples = [example("bazel-repository-content", name = "Pinned Bazel repository content", use_when = "You need a verified file and canonical-ID markers for a Bazel repository-cache view.")],
 )

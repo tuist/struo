@@ -114,9 +114,9 @@ each propagated resource bundle before signing its outer bundle.
 
 The target emits `apple_linkable` and `apple_module`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `binary`, `swiftmodule`, `generated_sources` |
 

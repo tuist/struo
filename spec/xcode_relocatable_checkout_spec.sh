@@ -25,7 +25,7 @@ Describe 'Xcode projects in different checkout paths'
   <dependencies>
     <deployment identifier="macosx"/>
     <plugIn identifier="com.apple.InterfaceBuilder.CocoaPlugin" version="24765"/>
-    <capability name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
+    <verb name="documents saved in the Xcode 8 format" minToolsVersion="8.0"/>
   </dependencies>
   <objects>
     <customObject id="-2" userLabel="File's Owner" customClass="NSApplication"/>

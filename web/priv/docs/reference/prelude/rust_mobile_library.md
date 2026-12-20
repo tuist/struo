@@ -71,9 +71,9 @@ and `transitive_linkopts` while collecting their link inputs. Android consumers
 materialize `android_abi`, `dylib`, `android_native_libraries`, and
 `transitive_android_native_libraries` while collecting native libraries.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none |
 

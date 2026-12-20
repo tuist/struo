@@ -28,7 +28,7 @@ See [`mix_dependencies`](/reference/prelude/mix_dependencies) for the workspace 
 | `_mix_git_refresh` | string | no | `initial` | Resolver-owned retained Git reference observation generation. |
 | `srcs_exclude` | list&lt;string&gt; | no | `[]` | Package-relative globs that test selection and test discovery bindings leave out of `srcs`. Generated local metadata targets list the build, dependency, and `node_modules` trees inside the dependency, which manifest evaluation never reads. |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `mix_metadata`, `mix_source`.
 

@@ -75,7 +75,7 @@ gradle_lock_update = target_kind(
         attr("reads", "list<any>", required = True, configurable = False),
     ],
     deps = [dep("deps", ["gradle_classpath"])],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [example("gradle-lock-update-minimal", name = "Propose a native lock for a platform", use_when = "Stage a guarded native Gradle lockfile from declared, checksum-verified module metadata.")],
     impl = _gradle_lock_update_impl,
 )

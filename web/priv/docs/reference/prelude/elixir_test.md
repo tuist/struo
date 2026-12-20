@@ -142,9 +142,9 @@ setup_tasks = [
 
 The target emits `struo_test_info`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `test` | `default`, `test_results`, `logs` |
 

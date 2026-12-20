@@ -180,7 +180,7 @@ fn record_to_active_model(
         kind: Set(record.kind.clone()),
         subject_kind: Set(record.subject.kind.clone()),
         subject_id: Set(record.subject.id.clone()),
-        subject_capability: Set(record.subject.capability.clone()),
+        subject_capability: Set(record.subject.verb.clone()),
         status: Set(record.status.as_str().to_string()),
         action_digest: Set(record.action_digest.to_string()),
         input_digest: Set(record.input_digest.map(|digest| digest.to_string())),
@@ -215,7 +215,7 @@ fn record_from_model(
         subject: EvidenceSubject {
             kind: model.subject_kind,
             id: model.subject_id,
-            capability: model.subject_capability,
+            verb: model.subject_capability,
         },
         status: EvidenceStatus::from_storage(&model.status)?,
         action_digest: parse_digest(&model.action_digest, "action_digest")?,

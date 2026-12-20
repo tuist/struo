@@ -1,7 +1,7 @@
 #shellcheck shell=bash
-# End-to-end specs for generic test capability targets.
+# End-to-end specs for generic test verb targets.
 
-Describe 'test capability'
+Describe 'test verb'
   BeforeEach 'setup_workspace'
   AfterEach 'cleanup_workspace'
 
@@ -722,7 +722,7 @@ KOTLIN
     When call struo --format json test cli_e2e
     The status should be success
     The stdout should include '"target":"cli_e2e"'
-    The stdout should include '"capability":"test"'
+    The stdout should include '"verb":"test"'
     The path "$WORKSPACE/.struo/out/cli_e2e/test/test_results.json" should be file
   End
 
@@ -781,7 +781,7 @@ KOTLIN
     When call struo --format json test hello_tests
     The status should be success
     The stdout should include '"target":"hello_tests"'
-    The stdout should include '"capability":"test"'
+    The stdout should include '"verb":"test"'
     The path "$WORKSPACE/.struo/out/hello_tests/test/test_results.json" should be file
     The contents of file "$WORKSPACE/.struo/out/hello_tests/test/test_results.json" should include '"runner":{"type":"rust_libtest"'
     The contents of file "$WORKSPACE/.struo/out/hello_tests/test/test_results.json" should include '"status":"passed"'
@@ -1470,7 +1470,7 @@ JS
 
     When call struo --format json query test-plan --target hello
     The status should be failure
-    The stderr should include 'target `hello` does not expose the test capability'
+    The stderr should include 'target `hello` does not expose the test verb'
     The stderr should include 'session failed'
   End
 
@@ -1492,7 +1492,7 @@ JS
     When call struo --format json test libs/greeting/GreetingTests
     The status should be success
     The stdout should include '"target":"libs/greeting/GreetingTests"'
-    The stdout should include '"capability":"test"'
+    The stdout should include '"verb":"test"'
     The path "$WORKSPACE/.struo/out/libs/greeting/GreetingTests/test/test_results.json" should be file
     The contents of file "$WORKSPACE/.struo/out/libs/greeting/GreetingTests/test/test_results.json" should include '"runner":{"type":"android_local"'
     The contents of file "$WORKSPACE/.struo/out/libs/greeting/GreetingTests/test/test_results.json" should include '"status":"passed"'
@@ -1525,7 +1525,7 @@ JS
     When call struo --format json test libs/greeting/GreetingDeviceTests
     The status should be success
     The stdout should include '"target":"libs/greeting/GreetingDeviceTests"'
-    The stdout should include '"capability":"test"'
+    The stdout should include '"verb":"test"'
     The path "$WORKSPACE/.struo/out/libs/greeting/GreetingDeviceTests/test/test_results.json" should be file
     The contents of file "$WORKSPACE/.struo/out/libs/greeting/GreetingDeviceTests/test/test_results.json" should include '"runner":{"type":"android_instrumentation"'
     The contents of file "$WORKSPACE/.struo/out/libs/greeting/GreetingDeviceTests/test/test_results.json" should include '"status":"passed"'

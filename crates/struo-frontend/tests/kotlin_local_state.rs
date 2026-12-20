@@ -48,7 +48,7 @@ ctx = {{
     "srcs": ["*.kt"],
     "build_dir": ".struo/out/app",
     "configuration": {{"tokens": []}},
-    "capability": {capability:?},
+    "verb": {verb:?},
     "deps_by_role": {{"associates": {associates}}},
 }}
 provider = _kotlin_jvm_compile(ctx, "kotlin_jvm_library")
@@ -96,7 +96,7 @@ provider = _kotlin_jvm_compile(ctx, "kotlin_jvm_library")
             "[]"
         },
         attrs = serde_json::to_string(&attrs).unwrap(),
-        capability = if variant == "test" { "test" } else { "build" },
+        verb = if variant == "test" { "test" } else { "build" },
         associates = if variant == "friends" {
             "[{\"compile_jar\": \"friend.jar\"}]"
         } else {

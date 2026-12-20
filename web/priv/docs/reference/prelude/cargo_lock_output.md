@@ -11,7 +11,7 @@ See [`cargo_workspace`](/reference/prelude/cargo_workspace) for the workspace en
 | `content` | string | yes |  |  |
 | `proposal` | string | yes |  |  |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `cargo_lock_output`.
 

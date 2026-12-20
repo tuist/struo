@@ -32,9 +32,9 @@ Each pin records the package identity, source location, locked state, checkout l
 
 The target emits `swift_package_pin`. Its provider repeats the lock identity and lists the identities of its direct package dependencies.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | none |
 

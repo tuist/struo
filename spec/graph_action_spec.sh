@@ -13,12 +13,12 @@ paths = ["modules/*.star"]
 EOF
     cat > "$WORKSPACE/modules/demo.star" <<'EOF'
 def _demo_impl(ctx):
-    out = declare_output(ctx["capability"] + ".txt")
-    content = ctx["attr"]["message"] + ":" + ctx["capability"]
+    out = declare_output(ctx["verb"] + ".txt")
+    content = ctx["attr"]["message"] + ":" + ctx["verb"]
     run_action(
         argv = [host_which("sh"), "-c", "printf \"%s\" \"$1\" > \"$2\"", "sh", content, out],
         outputs = [out],
-        identifier = ctx["label"]["id"] + ":" + ctx["capability"],
+        identifier = ctx["label"]["id"] + ":" + ctx["verb"],
     )
     return {"out": out}
 
@@ -28,10 +28,10 @@ demo_action = target_kind(
         attr("message", "string", required = True, docs = "Message to emit"),
     ],
     providers = ["demo_output"],
-    capabilities = [
-        capability("build", ["default"]),
-        capability("run", ["default"]),
-        capability("test", ["default"]),
+    verbs = [
+        verb("build", ["default"]),
+        verb("run", ["default"]),
+        verb("test", ["default"]),
     ],
     impl = _demo_impl,
 )
@@ -75,7 +75,7 @@ split_action = target_kind(
         attr("message", "string", required = True, docs = "Message to emit"),
     ],
     providers = ["split_output"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _split_impl,
 )
 EOF
@@ -95,7 +95,7 @@ EOF
     When call struo --format json build tools/demo/Task
     The status should be success
     The stdout should include '"target":"tools/demo/Task"'
-    The stdout should include '"capability":"build"'
+    The stdout should include '"verb":"build"'
     The stdout should include '"status":"completed"'
     The stdout should include '.struo/out/tools/demo/Task/build.txt'
     The path "$WORKSPACE/.struo/out/tools/demo/Task/build.txt" should be file
@@ -109,7 +109,7 @@ EOF
     When call struo --format json query evidence tools/demo/Task:build
     The status should be success
     The stdout should include '"schema":"struo.evidence.v1"'
-    The stdout should include '"subject":{"kind":"target","id":"tools/demo/Task","capability":"build"}'
+    The stdout should include '"subject":{"kind":"target","id":"tools/demo/Task","verb":"build"}'
     The stdout should include '"status":"passed"'
     The stdout should include '"cache":"miss"'
     The stdout should include '"exit_code":0'
@@ -123,7 +123,7 @@ EOF
     When call struo --format json run tools/demo/Task
     The status should be success
     The stdout should include '"target":"tools/demo/Task"'
-    The stdout should include '"capability":"run"'
+    The stdout should include '"verb":"run"'
     The stdout should include '"status":"completed"'
     The stdout should include '.struo/out/tools/demo/Task/run.txt'
     The path "$WORKSPACE/.struo/out/tools/demo/Task/run.txt" should be file
@@ -136,7 +136,7 @@ EOF
     When call struo --format json test tools/demo/Task
     The status should be success
     The stdout should include '"target":"tools/demo/Task"'
-    The stdout should include '"capability":"test"'
+    The stdout should include '"verb":"test"'
     The stdout should include '"status":"completed"'
     The stdout should include '.struo/out/tools/demo/Task/test.txt'
     The path "$WORKSPACE/.struo/out/tools/demo/Task/test.txt" should be file
@@ -163,7 +163,7 @@ def _demo_impl(ctx):
 
 demo_action = target_kind(
     attrs = [attr("message", "string")],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _demo_impl,
 )
 EOF
@@ -185,7 +185,7 @@ def _demo_impl(ctx):
 
 demo_action = target_kind(
     attrs = [attr("message", "string")],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _demo_impl,
 )
 EOF
@@ -212,7 +212,7 @@ def _demo_impl(ctx):
 
 demo_action = target_kind(
     attrs = [attr("message", "string")],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _demo_impl,
 )
 EOF
@@ -263,7 +263,7 @@ def _demo_impl(ctx):
 
 demo_action = target_kind(
     attrs = [attr("message", "string")],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _demo_impl,
 )
 EOF
@@ -305,7 +305,7 @@ def _demo_impl(ctx):
 
 demo_action = target_kind(
     attrs = [attr("message", "string")],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _demo_impl,
 )
 EOF
@@ -337,7 +337,7 @@ def _demo_impl(ctx):
 
 demo_action = target_kind(
     attrs = [attr("message", "string")],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _demo_impl,
 )
 EOF

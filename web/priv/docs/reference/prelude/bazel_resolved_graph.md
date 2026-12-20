@@ -16,7 +16,7 @@ See [`bazel_workspace`](/reference/prelude/bazel_workspace) for the workspace en
 | --- | --- | --- |
 | `deps` | `bazel_target` |  |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `bazel_workspace`, `bazel_target`.
 

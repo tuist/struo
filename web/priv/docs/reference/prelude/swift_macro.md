@@ -46,9 +46,9 @@ import inference and should not be authored manually.
 
 The target emits `apple_swift_plugin`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `plugin_executable`, `swiftmodule` |
 

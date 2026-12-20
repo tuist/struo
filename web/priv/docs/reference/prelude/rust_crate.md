@@ -88,9 +88,9 @@ Use the dependency roles with the same names under `[target.dependencies]`.
 
 The target emits `rust_crate`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `rlib` |
 

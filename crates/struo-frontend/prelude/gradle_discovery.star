@@ -207,7 +207,7 @@ gradle_declarations = target_kind(
         attr("project_compilation", "bool", default = "False", docs = "Include the supported JVM compilation model.", configurable = False),
     ],
     providers = ["gradle_declarations"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     examples = [example("gradle-declarations-minimal", name = "Read Gradle declarations without Gradle", use_when = "Inspect supported literal Java project declarations without running a native loader.")],
     impl = _gradle_declarations_impl,
 )

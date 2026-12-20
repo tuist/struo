@@ -255,7 +255,7 @@ EX
     When call struo --format json test greeting_test
     The status should be success
     The stdout should include '"target":"greeting_test"'
-    The stdout should include '"capability":"test"'
+    The stdout should include '"verb":"test"'
     The stdout should include '"cache":"miss"'
     The path "$WORKSPACE/.struo/out/greeting/ebin/Elixir.Greeting.beam" should be file
     The path "$WORKSPACE/.struo/out/greeting/ebin/Elixir.Greeting.Punctuation.beam" should be file

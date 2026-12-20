@@ -84,7 +84,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions<'a>(
     cache: &'a CacheProvider,
     module_source_digest: Digest,
     target: &'a GraphTarget,
-    capability: &'a str,
+    verb: &'a str,
     analysis: AnalysisResult,
     _dep_action_digests: &'a [(String, Digest)],
     dependency_inputs: &'a BTreeMap<String, AvailableInput>,
@@ -104,7 +104,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions<'a>(
             cache,
             module_source_digest,
             target,
-            capability,
+            verb,
             analysis,
             dependency_inputs.clone(),
             tool_paths,
@@ -135,7 +135,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
     cache: &'a CacheProvider,
     module_source_digest: Digest,
     target: &'a GraphTarget,
-    capability: &'a str,
+    verb: &'a str,
     analysis: AnalysisResult,
     dependency_inputs: BTreeMap<String, AvailableInput>,
     tool_paths: &'a BTreeMap<String, String>,
@@ -219,7 +219,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
         );
         let mut state = DeclaredActionsState::new(dependency_inputs);
         // A single-action target is fully represented by the caller's
-        // capability-level record. Multi-action targets need per-action
+        // verb-level record. Multi-action targets need per-action
         // success evidence so individual streams and outputs stay visible.
         let record_success_evidence = actions.len() > 1
             || actions.iter().any(|action| {
@@ -393,7 +393,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                                     crate::bus_events::action_attempt_started(
                                         bus,
                                         &target.label.id,
-                                        capability,
+                                        verb,
                                         action_index,
                                         worker_id,
                                     );
@@ -404,7 +404,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                                 cache,
                                 module_source_digest,
                                 target_id: &target.label.id,
-                                capability,
+                                verb,
                                 index: index + offset,
                                 declared,
                                 input_action_digests,
@@ -462,7 +462,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                                     crate::bus_events::action_attempt_started(
                                         bus,
                                         &target.label.id,
-                                        capability,
+                                        verb,
                                         action_index,
                                         &worker_id,
                                     );
@@ -470,7 +470,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                                 crate::bus_events::action_attempt_completed(
                                     bus,
                                     &target.label.id,
-                                    capability,
+                                    verb,
                                     action_index,
                                     duration_ms,
                                     was_cached,
@@ -479,7 +479,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                                 crate::bus_events::action_completed(
                                     bus,
                                     &target.label.id,
-                                    capability,
+                                    verb,
                                     action_index,
                                     identifier.as_deref(),
                                     display_name.as_deref(),

@@ -104,7 +104,7 @@ def _impl(ctx):
     write_path(out, "copied")
     return {"out": out}
 
-copy_file = target_kind(capabilities = [capability("build", ["default"])], impl = _impl)
+copy_file = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
 EOF
     printf 'load("../rules/defs.star", "copy_file")\n\ncopy_file(name = "a")\n' > "$WORKSPACE/pkg/struo.star"
     register_through_modules() {
@@ -128,7 +128,7 @@ def _impl(ctx):
 
 words = target_kind(
     attrs = [attr("words", "list<string>")],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _impl,
 )
 EOF

@@ -25,7 +25,7 @@ to continue graph-owned selection.
 | `_go_toolchain` | map&lt;string,string&gt; | `{}` | Resolver-owned selected SDK identity |
 | `_go_download_policy` | map&lt;string,string&gt; | `{}` | Resolver-owned nonsecret acquisition and verification policy |
 
-## Provider and capability
+## Provider and verb
 
 The target emits `go_metadata`, including the generated manifest path, and
 exposes `build` with the `default` output group. Metadata requests are independent

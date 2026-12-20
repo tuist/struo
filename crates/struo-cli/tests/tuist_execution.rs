@@ -28,7 +28,7 @@ def _impl(ctx):
     return {}
 
 distributed = target_kind(
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _impl,
 )
 "#;
@@ -48,13 +48,13 @@ def _piece_impl(ctx):
 piece = target_kind(
     attrs = [attr("stem", "string", required = True)],
     providers = ["piece"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _piece_impl,
 )
 
 distributed = target_kind(
     deps = [dep("pieces", ["piece"])],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = lambda ctx: {},
 )
 "#;
@@ -92,7 +92,7 @@ def _impl(ctx):
     return {}
 
 distributed = target_kind(
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _impl,
 )
 "#;
@@ -180,7 +180,7 @@ def _impl(ctx):
         outputs = [out],
     )
     return {}
-distributed = target_kind(capabilities = [capability("build", ["default"])], impl = _impl)
+distributed = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
 "#,
         "",
     );
@@ -316,7 +316,7 @@ def _impl(ctx):
     return {}
 
 distributed = target_kind(
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _impl,
 )
 "#,
@@ -472,7 +472,7 @@ def _impl(ctx):
 
 distributed = target_kind(
     tools = [tool("sh", executables = ["sh"])],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     impl = _impl,
 )
 "#,

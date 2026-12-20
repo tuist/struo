@@ -20,12 +20,12 @@ provided by the operating system.
 | `sdk_dylibs` | list&lt;string&gt; | no | `[]` | System libraries linked by dependent Apple binaries |
 | `linkopts` | list&lt;string&gt; | no | `[]` | Additional linker flags propagated to dependent Apple binaries |
 
-## Providers and capabilities
+## Providers and verbs
 
 The target emits `apple_linkable` and `apple_module`, so Apple libraries,
 frameworks, applications, and test bundles can use it through their ordinary
 `deps` edges.
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `modulemap` |

@@ -21,7 +21,7 @@ def _project(ctx):
     copy_path(ctx["deps"][0]["metadata"], output)
     return {}
 
-swiftpm_fixture_project = target_kind(attrs = [attr("state", "string", required = True)], deps = [dep("deps", ["swift_package_metadata"])], capabilities = [capability("build", ["default"])], resolver = _seed, impl = _project)
+swiftpm_fixture_project = target_kind(attrs = [attr("state", "string", required = True)], deps = [dep("deps", ["swift_package_metadata"])], verbs = [verb("build", ["default"])], resolver = _seed, impl = _project)
 "#;
 
 fn run_git(repository: &Path, args: &[&str]) -> String {
@@ -66,7 +66,7 @@ def _consume(ctx):
     output = declare_output("consumed.txt")
     run_action(argv = ["/bin/sh", "-c", "cat \"$1\" \"$2\"", "sh", source, "marker.txt"], inputs = [source, "marker.txt"], outputs = [output], stdout = output, cacheable = False)
     return {}
-selected_source_consumer = target_kind(deps = [dep("deps", ["swift_package_metadata"])], capabilities = [capability("build", ["default"])], impl = _consume)
+selected_source_consumer = target_kind(deps = [dep("deps", ["swift_package_metadata"])], verbs = [verb("build", ["default"])], impl = _consume)
 "#).unwrap();
         std::fs::write(workspace.join("marker.txt"), marker).unwrap();
         let infrastructure = if remote {
@@ -606,9 +606,9 @@ def _project(ctx):
     write_path(declare_output("result.json"), _json_encode([dep["defines"] for dep in ctx["deps"]]))
     return {}
 
-swiftpm_fixture_source = target_kind(attrs = [attr("name", "string", required = True)], providers = ["source"], capabilities = [capability("build", ["default"])], impl = _source)
-swiftpm_fixture_compiled = target_kind(attrs = [attr("identity", "string", required = True), attr("defines", "list<string>")], deps = [dep("deps", ["swiftpm_fixture_compiled"])], providers = ["compiled"], capabilities = [capability("build", ["default"])], impl = _compile)
-swiftpm_fixture_project = target_kind(deps = [dep("deps", ["compiled"])], capabilities = [capability("build", ["default"])], resolver = _seed, impl = _project)
+swiftpm_fixture_source = target_kind(attrs = [attr("name", "string", required = True)], providers = ["source"], verbs = [verb("build", ["default"])], impl = _source)
+swiftpm_fixture_compiled = target_kind(attrs = [attr("identity", "string", required = True), attr("defines", "list<string>")], deps = [dep("deps", ["swiftpm_fixture_compiled"])], providers = ["compiled"], verbs = [verb("build", ["default"])], impl = _compile)
+swiftpm_fixture_project = target_kind(deps = [dep("deps", ["compiled"])], verbs = [verb("build", ["default"])], resolver = _seed, impl = _project)
 "#;
 
 #[test]
@@ -984,7 +984,7 @@ def _generate(ctx):
     run_action(argv = [workspace_root() + "/" + tool, workspace_root() + "/" + source, private_path(generated), workspace_root() + "/Package/Sources/value.txt", ctx["attr"]["mode"], private_path(""), workspace_root()], inputs = [tool, source], outputs = [generated, log], stdout = log, env = environment, cwd = private_path("generator-work"), sandbox = "read-only-workspace", network = "deny", cacheable = False, identifier = "swift-selected-generator")
     run_action(argv = [compiler, workspace_root() + "/Main.swift", workspace_root() + "/" + generated + "/Generated.swift", "-o", private_path(executable)] + flags, inputs = ["Main.swift", generated], outputs = [executable], env = environment, cwd = private_path("link-work"), sandbox = "read-only-workspace", network = "deny", cacheable = False)
     return {}
-selected_generator = target_kind(attrs = [attr("mode", "string", default = "ok"), attr("swiftc", "string", required = True), attr("sdk", "string", required = True)], deps = [dep("deps", ["swift_package_metadata"])], capabilities = [capability("build", ["default"])], impl = _generate)
+selected_generator = target_kind(attrs = [attr("mode", "string", default = "ok"), attr("swiftc", "string", required = True), attr("sdk", "string", required = True)], deps = [dep("deps", ["swift_package_metadata"])], verbs = [verb("build", ["default"])], impl = _generate)
 "#).unwrap();
     let toolchain = |arguments: &[&str]| {
         let output = Command::new("xcrun").args(arguments).output().unwrap();

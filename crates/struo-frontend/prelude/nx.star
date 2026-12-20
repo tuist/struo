@@ -778,7 +778,7 @@ def _nx_task_impl(ctx, is_test = False):
         "runnable": runnable,
         "outputs": outputs,
     }
-    if ctx["capability"] != "build" and not is_test:
+    if ctx["verb"] != "build" and not is_test:
         return provider
 
     if not runnable or (not commands and not executor_graph):
@@ -898,7 +898,7 @@ def _nx_task_impl(ctx, is_test = False):
             "execution": {"cacheable": True, "run_from_workspace_root": True},
             "labels": [], "metadata": {},
         }
-        if ctx["capability"] not in ["build", "test"]:
+        if ctx["verb"] not in ["build", "test"]:
             return provider
     write_path(runner, "const spec = JSON.parse(" + _json_encode(_json_encode(spec)) + ");\n" + _NX_SNAPSHOT_OUTPUTS)
     inputs = inputs + [runner]
@@ -932,7 +932,7 @@ def _nx_task_impl(ctx, is_test = False):
     return provider
 
 def _nx_test_impl(ctx):
-    if ctx["capability"] == "affected-inputs" and not _nx_attr(ctx, "coverage_per_test", False):
+    if ctx["verb"] == "affected-inputs" and not _nx_attr(ctx, "coverage_per_test", False):
         return {}
     return _nx_task_impl(ctx, is_test = True)
 
@@ -952,7 +952,7 @@ nx_workspace = target_kind(
     resolver = _nx_workspace_resolver,
     deps = [dep("deps", ["nx_task", "nx_test"], "Nx tasks emitted by native integration discovery.")],
     providers = ["nx_workspace"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = [_NX_NODE_TOOL, _NX_TOOL],
     examples = [
         example(
@@ -1005,7 +1005,7 @@ nx_task = target_kind(
     resolver_metadata_only = True,
     deps = [dep("deps", ["nx_task"], "Upstream Nx tasks whose outputs this task depends on.")],
     providers = ["nx_task"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = [_NX_NODE_TOOL, _NX_TOOL],
     examples = [
         example(
@@ -1027,7 +1027,7 @@ nx_test = target_kind(
     ],
     deps = [dep("deps", ["nx_task"], "Prerequisite Nx tasks built before the test suite.")],
     providers = ["nx_task", "struo_test_info"],
-    capabilities = [capability("build", []), capability("test", ["default", "test_results", "logs"]), capability("test-discovery", ["test_inventory"]), capability("affected-inputs", [])],
+    verbs = [verb("build", []), verb("test", ["default", "test_results", "logs"]), verb("test-discovery", ["test_inventory"]), verb("affected-inputs", [])],
     tools = [_NX_NODE_TOOL, _NX_TOOL],
     examples = [example("nx-test", name = "Nx test suite", use_when = "Run one Nx test command as a cacheable suite with normalized results.")],
     impl = _nx_test_impl,

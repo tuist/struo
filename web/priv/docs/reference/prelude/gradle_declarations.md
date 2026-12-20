@@ -15,7 +15,7 @@ See [`gradle_workspace`](/reference/prelude/gradle_workspace) for the workspace 
 | `configurations` | list&lt;string&gt; | yes |  |  |
 | `project_compilation` | bool | no | `False` | Include the supported JVM compilation model. |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `gradle_declarations`.
 

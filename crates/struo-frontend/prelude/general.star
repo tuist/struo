@@ -45,7 +45,7 @@ filegroup = target_kind(
     attrs = [],
     deps = [dep("srcs", ["files"], "Targets named in `srcs` whose files join the group.")],
     providers = ["files"],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     source_references = [
         source_reference(
             "Bazel",
@@ -178,7 +178,7 @@ def _genrule_impl(ctx):
     path = ":".join(_unique([_parent_dir(shell), "/usr/local/bin", "/usr/bin", "/bin"]))
     env = {"PATH": path}
     env.update(_configured_attr(ctx, "env", {}))
-    if ctx["capability"] == "run":
+    if ctx["verb"] == "run":
         binary = ctx["build_dir"] + "/" + outs_attr[0]
         run_dir = ctx["build_dir"] + "/run"
         log = run_dir + "/stdout.log"
@@ -245,7 +245,7 @@ genrule = target_kind(
         attr("outs", "list<string>", required = True, docs = "Files the command writes, relative to the target's output directory. `$@` is the only one when there is one; `$(OUTS)` lists them all.", configurable = False),
         attr("cmd", "string", required_unless = "cmd_bash", docs = "Command run by the shell from the workspace root unless `cmd_bash` is set. `$(location x)` and `$(execpath x)` give the path of one file or target `x` in `srcs`, `outs` or `tools`; `$(locations x)` gives all of a target's files; `$<` is the only source and `$@` the only output; `$(SRCS)`, `$(OUTS)`, `$(RULEDIR)` and `$(@D)` as in Bazel. Write `$$` for a literal dollar sign."),
         attr("cmd_bash", "string", docs = "Bash command. Takes precedence over `cmd` and `shell`. Supply at least one of `cmd` and `cmd_bash`."),
-        attr("executable", "bool", default = "false", configurable = False, enables_capability = "run", enables_provider = "struo_executable", docs = "Make the sole output executable for `struo run` and `tools`."),
+        attr("executable", "bool", default = "false", configurable = False, enables_verb = "run", enables_provider = "struo_executable", docs = "Make the sole output executable for `struo run` and `tools`."),
         attr("tools", "list<string>", default = "[]", docs = "Targets the command runs, such as a binary built in this workspace. `$(location x)` gives the path of its executable.", configurable = False),
         attr("shell", "string", docs = "Shell that runs `cmd`. Defaults to `bash`, then `sh`, found on PATH.", configurable = False),
         attr("env", "map<string, string>", default = "{}", docs = "Environment variables for the command. PATH defaults to the shell's directory and the system directories."),
@@ -255,7 +255,7 @@ genrule = target_kind(
         dep("tools", [], "Targets named in `tools`, built for the host before the command runs.", attribute = True, host = True),
     ],
     providers = ["files", "struo_executable"],
-    capabilities = [capability("build", ["default"]), capability("run", ["default"], ["default"])],
+    verbs = [verb("build", ["default"]), verb("run", ["default"], ["default"])],
     source_references = [
         source_reference(
             "Bazel",
@@ -287,7 +287,7 @@ alias = target_kind(
     ],
     deps = [dep("actual", [], "The target named in `actual`.", max_count = 1, attribute = True, forwards = True)],
     providers = [],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     source_references = [
         source_reference(
             "Bazel",
@@ -315,9 +315,9 @@ test_suite = target_kind(
         attr("tests", "list<string>", default = "[]", docs = "Test targets or other suites, such as `./unit_test`. Empty takes every test of the package not labeled `manual`.", configurable = False),
         attr("tags", "list<string>", default = "[]", docs = "Label filters for the tests the suite holds directly, such as `[\"small\", \"-flaky\"]`: a test needs every plain or `+` label and none of the `-` ones. Tests inside listed suites are not filtered again.", configurable = False),
     ],
-    deps = [dep("tests", [], "The targets named in `tests`, or the package's tests when it is empty, after the `tags` filter.", attribute = True, forwards = True, default_capability = "test", label_filter = "tags")],
+    deps = [dep("tests", [], "The targets named in `tests`, or the package's tests when it is empty, after the `tags` filter.", attribute = True, forwards = True, default_verb = "test", label_filter = "tags")],
     providers = [],
-    capabilities = [capability("build", ["default"])],
+    verbs = [verb("build", ["default"])],
     source_references = [
         source_reference(
             "Bazel",

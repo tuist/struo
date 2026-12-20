@@ -156,10 +156,10 @@ def _pnpm_workspace_impl(ctx):
     return {"label_id": ctx["label"]["id"], "target_kind": "pnpm_workspace"}
 
 def _pnpm_task_impl(ctx, is_test):
-    capability = ctx["capability"]
-    if is_test and capability not in ["build", "test"]:
+    verb = ctx["verb"]
+    if is_test and verb not in ["build", "test"]:
         return _javascript_suite_info(ctx, "pnpm", glob(ctx["srcs"], exclude = _javascript_attr(ctx, "srcs_exclude", []), ignore_symlinks = True))
-    if capability not in ["build", "test"] and not is_test:
+    if verb not in ["build", "test"] and not is_test:
         return {"label_id": ctx["label"]["id"], "target_kind": "pnpm_build"}
     if not is_test and not _javascript_attr(ctx, "outputs", []):
         _diagnostic_fail("pnpm.build_outputs", "outputs", "No graph-owned outputs declared for `" + ctx["label"]["id"] + "`.", ["Declare the package's output paths in `pnpm_workspace` `build_outputs` in struo.toml"])
@@ -192,7 +192,7 @@ pnpm_workspace = target_kind(
         attr("_default_test_roots", "list<string>", default = "[]", docs = "Test scripts discovered in workspace members.", configurable = False),
     ],
     deps = [dep("deps", ["javascript_build"], "Discovered build scripts.")],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = _PNPM_EXAMPLES,
     resolver = _pnpm_workspace_resolver,
     impl = _pnpm_workspace_impl,
@@ -203,7 +203,7 @@ pnpm_build = target_kind(
     attrs = _PNPM_SCRIPT_ATTRS,
     deps = _PNPM_SCRIPT_DEPS,
     providers = ["javascript_build"],
-    capabilities = [capability("build", ["default", "products"])],
+    verbs = [verb("build", ["default", "products"])],
     tools = [_JAVASCRIPT_TOOL],
     examples = _PNPM_EXAMPLES,
     impl = _pnpm_build_impl,
@@ -214,7 +214,7 @@ pnpm_test = target_kind(
     attrs = _PNPM_SCRIPT_ATTRS,
     deps = _PNPM_SCRIPT_DEPS,
     providers = ["struo_test_info"],
-    capabilities = [capability("build", []), capability("test", ["default", "test_results", "logs"])],
+    verbs = [verb("build", []), verb("test", ["default", "test_results", "logs"])],
     tools = [_JAVASCRIPT_TOOL],
     examples = _PNPM_EXAMPLES,
     impl = _pnpm_test_impl,

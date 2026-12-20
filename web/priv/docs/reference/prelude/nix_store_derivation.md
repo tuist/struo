@@ -17,7 +17,7 @@ one per missing prerequisite; you don't declare it yourself.
 | --- | --- | --- |
 | `deps` | `nix_store_export` | Prerequisite derivations. |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `nix_store_export`.
 

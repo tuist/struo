@@ -20,7 +20,7 @@ See [`cargo_workspace`](/reference/prelude/cargo_workspace) for the workspace en
 | --- | --- | --- |
 | `deps` | `cargo_lock_output` | Immutable lockfile proposal. |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `cargo_lockfile`.
 

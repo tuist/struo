@@ -1,6 +1,6 @@
 # `shellspec_test`
 
-Runs ShellSpec files through Struo's generic test capability and produces
+Runs ShellSpec files through Struo's generic test verb and produces
 normalized test results. Use it for shell-based end-to-end tests that belong
 in the same test plan as compiled or language-native tests.
 

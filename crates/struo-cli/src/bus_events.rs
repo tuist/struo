@@ -216,7 +216,7 @@ impl Drop for WorkerGuard {
 /// clock on cache-hit builds but never show up as declared actions.
 /// Rides the existing `ActionCompleted` shape so it lands on the same
 /// worker lane in the flame graph; the server projector treats a
-/// capability starting with `_phase` as a synthetic span that
+/// verb starting with `_phase` as a synthetic span that
 /// doesn't roll up into the run's action counters.
 pub fn target_phase_completed(
     bus: &RunEventBus,
@@ -231,7 +231,7 @@ pub fn target_phase_completed(
         start_at_epoch_ms,
         worker_id: worker_id.to_string(),
         target_id: target_id.to_string(),
-        capability: "_phase".to_string(),
+        verb: "_phase".to_string(),
         action_index: 0,
         identifier: Some(phase.to_string()),
         display_name: None,
@@ -461,7 +461,7 @@ pub fn target_finished(
 pub fn action_completed(
     bus: &RunEventBus,
     target_id: &str,
-    capability: &str,
+    verb: &str,
     action_index: u32,
     identifier: Option<&str>,
     display_name: Option<&str>,
@@ -506,7 +506,7 @@ pub fn action_completed(
         start_at_epoch_ms,
         worker_id: worker_id.to_string(),
         target_id: target_id.to_string(),
-        capability: capability.to_string(),
+        verb: verb.to_string(),
         action_index,
         identifier: identifier.map(str::to_string),
         display_name: display_name.map(str::to_string),
@@ -530,14 +530,14 @@ pub fn action_completed(
 pub fn action_attempt_started(
     bus: &RunEventBus,
     target_id: &str,
-    capability: &str,
+    verb: &str,
     action_index: u32,
     worker_id: &str,
 ) {
     bus.publish(RunEvent::ActionAttemptStarted {
         at_epoch_ms: now_epoch_ms(),
         target_id: target_id.to_string(),
-        capability: capability.to_string(),
+        verb: verb.to_string(),
         action_index,
         attempt: 1,
         worker_id: worker_id.to_string(),
@@ -547,7 +547,7 @@ pub fn action_attempt_started(
 pub fn action_attempt_completed(
     bus: &RunEventBus,
     target_id: &str,
-    capability: &str,
+    verb: &str,
     action_index: u32,
     duration_ms: u64,
     was_cached: bool,
@@ -556,7 +556,7 @@ pub fn action_attempt_completed(
     bus.publish(RunEvent::ActionAttemptCompleted {
         at_epoch_ms: now_epoch_ms(),
         target_id: target_id.to_string(),
-        capability: capability.to_string(),
+        verb: verb.to_string(),
         action_index,
         attempt: 1,
         result: if exit_code == 0 {

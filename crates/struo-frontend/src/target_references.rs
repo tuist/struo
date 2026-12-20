@@ -235,8 +235,8 @@ pub(crate) fn link_attribute_roles(target: &mut Target, schema: &TargetKindSchem
     }
 }
 
-/// Fill each role that declares `default_capability` and has no entries
-/// with the package's targets that have that capability, then keep the
+/// Fill each role that declares `default_verb` and has no entries
+/// with the package's targets that have that verb, then keep the
 /// entries a role's `label_filter` allows.
 fn select_role_targets(targets: &mut [Target], schemas: &HashMap<&str, &TargetKindSchema>) {
     let mut plans = Vec::new();
@@ -245,7 +245,7 @@ fn select_role_targets(targets: &mut [Target], schemas: &HashMap<&str, &TargetKi
             continue;
         };
         for role in &schema.deps {
-            if role.default_capability.is_none() && role.label_filter.is_none() {
+            if role.default_verb.is_none() && role.label_filter.is_none() {
                 continue;
             }
             let entries = target
@@ -270,8 +270,8 @@ fn select_role_targets(targets: &mut [Target], schemas: &HashMap<&str, &TargetKi
 }
 
 /// The target ids `role` of `target` holds: `entries`, or, when they and the
-/// role's attribute are empty and the role declares `default_capability`,
-/// every other target of the package in `candidates` with that capability
+/// role's attribute are empty and the role declares `default_verb`,
+/// every other target of the package in `candidates` with that verb
 /// and no `manual` label. A role with `label_filter` then keeps the entries
 /// whose labels match, and every entry whose kind forwards. `lookup` finds a
 /// listed target, which may be in another package.
@@ -284,7 +284,7 @@ fn select_entries(
     mut lookup: impl FnMut(&str) -> Result<Option<Target>>,
 ) -> Result<Vec<String>> {
     if entries.is_empty() && attribute_is_empty(target, &role.name) {
-        if let Some(capability) = &role.default_capability {
+        if let Some(verb) = &role.default_verb {
             let id = target.id();
             entries = candidates
                 .iter()
@@ -292,12 +292,9 @@ fn select_entries(
                     other.package == target.package
                         && other.id() != id
                         && schemas.get(other.kind.as_str()).is_some_and(|schema| {
-                            schema
-                                .capabilities
-                                .iter()
-                                .any(|declared| declared.name == *capability)
+                            schema.verbs.iter().any(|declared| declared.name == *verb)
                                 && schema.attrs.iter().all(|attr| {
-                                    attr.enables_capability.as_ref() != Some(capability)
+                                    attr.enables_verb.as_ref() != Some(verb)
                                         || attr.enabled(&other.typed_attrs)
                                 })
                         })
@@ -873,7 +870,7 @@ cmd = "echo > $@"
             forwards: false,
             inherits,
             host: false,
-            default_capability: None,
+            default_verb: None,
             label_filter: None,
         }
     }
@@ -889,7 +886,7 @@ cmd = "echo > $@"
             accepts_ready_dependencies: false,
             deps,
             providers: Vec::new(),
-            capabilities: Vec::new(),
+            verbs: Vec::new(),
             tools: Vec::new(),
             source_references: Vec::new(),
             examples: Vec::new(),

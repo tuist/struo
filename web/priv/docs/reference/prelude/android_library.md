@@ -53,9 +53,9 @@ Tool override attrs are also available for `javac`, `jar`, `java`,
 The target emits `android_library`, `android_archive`, and
 `java_library`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `jar`, `aar`, `resources` |
 

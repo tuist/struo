@@ -74,7 +74,7 @@ EOF
 def _impl(ctx):
     return {"label_id": ctx["label"]["id"], "jars": ["untracked.jar"]}
 
-untracked_jars = target_kind(providers = ["java_library"], capabilities = [capability("build", [])], impl = _impl)
+untracked_jars = target_kind(providers = ["java_library"], verbs = [verb("build", [])], impl = _impl)
 EOF
     printf '%s\n' 'package example.lib; public class Library {}' > "$WORKSPACE/Library.java"
     printf '%s\n' 'module example.lib { exports example.lib; }' > "$WORKSPACE/java9/module-info.java"
@@ -84,7 +84,7 @@ def _ambiguous(ctx):
     jars = ["empty:named.jar"]
     return {"jars": jars, "transitive_compile_jars": jars}
 
-untracked_jars = target_kind(providers = ["java_library"], capabilities = [capability("build", [])], impl = _ambiguous)
+untracked_jars = target_kind(providers = ["java_library"], verbs = [verb("build", [])], impl = _ambiguous)
 EOF
       touch "$WORKSPACE/empty:named.jar"
     fi

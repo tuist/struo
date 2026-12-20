@@ -35,9 +35,9 @@ This target kind currently declares no dep edges.
 The target emits `kotlin_native_framework`, `apple_framework`,
 `apple_bundle`, and `native_linkable`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `framework` |
 

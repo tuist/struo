@@ -96,9 +96,9 @@ use.
 | `android_native_libraries` | list&lt;record&gt; | Direct Android native libraries with `abi` and `path` fields |
 | `transitive_android_native_libraries` | list&lt;record&gt; | Direct and dependency Android native libraries packaged into Android applications |
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `build` | `library` |
 

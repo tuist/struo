@@ -22,7 +22,7 @@ None of these attributes are configurable by platform select.
 | --- | --- | --- |
 | `deps` | `nix_store_export` | Prerequisite derivations, emitted by this kind's resolver. |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `artifact`.
 

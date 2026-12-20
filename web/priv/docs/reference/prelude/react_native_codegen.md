@@ -16,5 +16,5 @@ entry point against application and native-module specifications.
 | `node` | string | no | `node` | Node.js executable |
 
 The `deps` edge accepts exactly one `react_native_dependency_set`. The `build`
-capability exposes `default` and `generated_sources`.
+verb exposes `default` and `generated_sources`.
 

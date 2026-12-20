@@ -65,7 +65,7 @@ mod tests {
                 };
                 let mut target: GraphTarget = serde_json::from_value(serde_json::json!({
                     "label": {"id": "target", "package": "", "name": "target"},
-                    "kind": "custom", "capabilities": []
+                    "kind": "custom", "verbs": []
                 }))
                 .unwrap();
                 target.deferred = Some(Arc::new(crate::deferred_graph::DeferredExpansion {
@@ -96,10 +96,10 @@ mod tests {
                         .analyze_target(&target, temp.path(), &[])
                         .unwrap_err(),
                     engine
-                        .analyze_target_capability(&target, temp.path(), &[], "build")
+                        .analyze_target_verb(&target, temp.path(), &[], "build")
                         .unwrap_err(),
                     engine
-                        .analyze_target_capability_with_dependency_roles(
+                        .analyze_target_verb_with_dependency_roles(
                             &target,
                             temp.path(),
                             &[],
@@ -108,7 +108,7 @@ mod tests {
                         )
                         .unwrap_err(),
                     engine
-                        .analyze_target_capability_with_shared_dependency_roles(
+                        .analyze_target_verb_with_shared_dependency_roles(
                             &target,
                             temp.path(),
                             &[],

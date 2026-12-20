@@ -69,7 +69,7 @@ struct DeclaredActionRun<'a> {
     cache: &'a CacheProvider,
     module_source_digest: Digest,
     target_id: &'a str,
-    capability: &'a str,
+    verb: &'a str,
     index: usize,
     declared: DeclaredAction,
     input_action_digests: &'a [(String, Digest)],
@@ -321,7 +321,7 @@ struct DeclaredActionContext<'a> {
     available_inputs: &'a BTreeMap<String, AvailableInput>,
     prior_cached_results: PendingResults<'a>,
     target_id: &'a str,
-    capability: &'a str,
+    verb: &'a str,
     index: usize,
     identifier: &'a str,
     argv: &'a [String],
@@ -963,7 +963,7 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<DeclaredActio
         cache,
         module_source_digest,
         target_id,
-        capability,
+        verb,
         index,
         mut declared,
         input_action_digests,
@@ -1151,7 +1151,7 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<DeclaredActio
         available_inputs,
         prior_cached_results,
         target_id,
-        capability,
+        verb,
         index,
         identifier: &identifier_for_error,
         argv: &declared.argv,
@@ -1357,7 +1357,7 @@ async fn run_cacheable_declared_action(
         .then(|| {
             declared_action_evidence_record(
                 context.target_id,
-                context.capability,
+                context.verb,
                 &action,
                 outcome.action,
                 &context.input_fingerprint,
@@ -1429,7 +1429,7 @@ fn record_producer(
     inputs.retain(|path, _| !result.outputs.contains_key(path));
     context.producers.record(recovery::Producer {
         target_id: context.target_id.to_string(),
-        capability: context.capability.to_string(),
+        verb: context.verb.to_string(),
         index: context.index,
         identifier: context.identifier.to_string(),
         report: recovery::ProducerReport {
@@ -1788,15 +1788,15 @@ async fn action_result_blobs_present(
 
 /// The kind of a declared action, as remote execution reports it: the first
 /// segment of its identifier after the target label (`elixir-compile` for
-/// `atlas/app:elixir-compile:atlas`), or the capability when the identifier
+/// `atlas/app:elixir-compile:atlas`), or the verb when the identifier
 /// does not start with the label.
-fn action_mnemonic(target_id: &str, identifier: &str, capability: &str) -> String {
+fn action_mnemonic(target_id: &str, identifier: &str, verb: &str) -> String {
     identifier
         .strip_prefix(target_id)
         .and_then(|rest| rest.strip_prefix(':'))
         .and_then(|rest| rest.split(':').next())
         .filter(|kind| !kind.is_empty())
-        .unwrap_or(capability)
+        .unwrap_or(verb)
         .to_string()
 }
 
@@ -1832,7 +1832,7 @@ async fn execute_declared_cache_miss(
     }
     let local = struo_core::Executor::resolve(action)? == struo_core::Executor::Local;
     let label = struo_cas::request_metadata::ActionLabel {
-        mnemonic: action_mnemonic(context.target_id, context.identifier, context.capability),
+        mnemonic: action_mnemonic(context.target_id, context.identifier, context.verb),
         target: context.target_id.to_string(),
     };
     let mut result = struo_cas::request_metadata::with_action(
@@ -2174,7 +2174,7 @@ async fn run_uncacheable_declared_action(
         .then(|| {
             declared_action_evidence_record(
                 context.target_id,
-                context.capability,
+                context.verb,
                 &action,
                 action_digest,
                 &context.input_fingerprint,
@@ -2249,7 +2249,7 @@ async fn record_declared_action_evidence(
 ) {
     if let Some(record) = declared_action_evidence_record(
         context.target_id,
-        context.capability,
+        context.verb,
         action,
         action_digest,
         &context.input_fingerprint,
@@ -2262,7 +2262,7 @@ async fn record_declared_action_evidence(
 
 fn declared_action_evidence_record(
     target_id: &str,
-    capability: &str,
+    verb: &str,
     action: &Action,
     action_digest: Digest,
     input_fingerprint: &InputFingerprintManifest,
@@ -2270,7 +2270,7 @@ fn declared_action_evidence_record(
     result: &ActionResult,
 ) -> Option<EvidenceRecord> {
     match EvidenceRecord::from_action_result_with_fingerprint(
-        EvidenceSubject::target(target_id, capability),
+        EvidenceSubject::target(target_id, verb),
         action_digest,
         action.input_digest(),
         Some(input_fingerprint.clone()),
@@ -2282,7 +2282,7 @@ fn declared_action_evidence_record(
             tracing::warn!(
                 %error,
                 target = target_id,
-                capability,
+                verb,
                 "failed to construct evidence record"
             );
             None

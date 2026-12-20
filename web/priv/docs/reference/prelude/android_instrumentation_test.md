@@ -6,7 +6,7 @@ Android instrumentation test target.
 
 Installs an Android application package under test and an Android application
 package that contains instrumentation tests, then runs `am instrument` on a
-connected device or emulator through Struo's generic test capability.
+connected device or emulator through Struo's generic test verb.
 
 The test package is modeled as an `android_binary` target whose `instruments`
 attribute points at the app under test. The `android_instrumentation_test`
@@ -56,9 +56,9 @@ provisioned device.
 
 The target emits `android_instrumentation_test` and `struo_test_info`.
 
-## Capabilities
+## Verbs
 
-| Capability | Output groups |
+| Verb | Output groups |
 | --- | --- |
 | `test` | `default`, `test_results`, `logs` |
 

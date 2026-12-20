@@ -10,7 +10,7 @@ See [`cargo_workspace`](/reference/prelude/cargo_workspace) for the workspace en
 | --- | --- | --- |
 | `deps` | `cargo_source`, `cargo_source_set` | The locked source producers and child source sets. |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `cargo_source_set`.
 

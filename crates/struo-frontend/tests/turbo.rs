@@ -859,7 +859,7 @@ fn tasks_run_from_declared_inputs_alone_and_snapshot_matching_outputs() {
     let analyze = |id: &str, deps: &[serde_json::Value]| {
         let target = targets.iter().find(|t| t.label.id == id).unwrap();
         let mut result = engine
-            .analyze_target_capability(target, root, deps, "build")
+            .analyze_target_verb(target, root, deps, "build")
             .unwrap();
         let provider = result.provider.clone();
         let action = result.actions.remove(

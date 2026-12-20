@@ -206,14 +206,14 @@ pub fn translate(event: CoreEvent, mono_ns: i64) -> Translated {
         CoreEvent::ActionAttemptStarted {
             at_epoch_ms,
             target_id,
-            capability,
+            verb,
             action_index,
             attempt,
             worker_id,
         } => Translated::Ordinary {
             payload: Payload::ActionAttemptStarted(ActionAttemptStarted {
                 target_execution_id: target_id,
-                capability,
+                capability: verb,
                 action_index,
                 attempt,
                 worker_id,
@@ -224,7 +224,7 @@ pub fn translate(event: CoreEvent, mono_ns: i64) -> Translated {
         CoreEvent::ActionAttemptCompleted {
             at_epoch_ms,
             target_id,
-            capability,
+            verb,
             action_index,
             attempt,
             result,
@@ -234,7 +234,7 @@ pub fn translate(event: CoreEvent, mono_ns: i64) -> Translated {
         } => Translated::Ordinary {
             payload: Payload::ActionAttemptCompleted(ActionAttemptCompleted {
                 target_execution_id: target_id,
-                capability,
+                capability: verb,
                 action_index,
                 attempt,
                 result: wire_target_result(result) as i32,
@@ -248,7 +248,7 @@ pub fn translate(event: CoreEvent, mono_ns: i64) -> Translated {
         CoreEvent::ActionCompleted {
             at_epoch_ms,
             target_id,
-            capability,
+            verb,
             action_index,
             identifier,
             display_name,
@@ -266,7 +266,7 @@ pub fn translate(event: CoreEvent, mono_ns: i64) -> Translated {
             cache_key,
             selected_attempt,
         } => Translated::Ordinary {
-            payload: if capability == "_phase" {
+            payload: if verb == "_phase" {
                 Payload::TargetPhaseCompleted(crate::proto::TargetPhaseCompleted {
                     target_execution_id: target_id,
                     phase: identifier.unwrap_or_default(),
@@ -277,7 +277,7 @@ pub fn translate(event: CoreEvent, mono_ns: i64) -> Translated {
             } else {
                 Payload::ActionCompleted(ActionCompleted {
                     target_execution_id: target_id,
-                    capability,
+                    capability: verb,
                     action_index,
                     identifier: identifier.unwrap_or_default(),
                     display_name,
@@ -550,7 +550,7 @@ mod tests {
             CoreEvent::ActionCompleted {
                 at_epoch_ms: 10,
                 target_id: "tool".into(),
-                capability: "_phase".into(),
+                verb: "_phase".into(),
                 action_index: 0,
                 identifier: Some("analysis".into()),
                 display_name: None,

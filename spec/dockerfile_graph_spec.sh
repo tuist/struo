@@ -218,7 +218,7 @@ TOML
 def _resolve(ctx):
     return {"targets": [], "roots": []}
 
-empty_workspace = target_kind(resolver = _resolve, capabilities = [capability("build", [])])
+empty_workspace = target_kind(resolver = _resolve, verbs = [verb("build", [])])
 STAR
     When call struo build
     The status should be failure

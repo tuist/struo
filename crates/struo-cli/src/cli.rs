@@ -257,7 +257,7 @@ pub enum Cmd {
     ///
     /// Resolves the target id against the workspace graph, ensures
     /// every transitive dep is built first, and executes the target's
-    /// `build` capability through the action cache. Targets that
+    /// `build` verb through the action cache. Targets that
     /// match a cached action key reuse the prior outputs; everything
     /// else runs and lands its declared outputs in
     /// `<workspace>/.struo/out/<target>/`. Use `struo query targets` to
@@ -331,7 +331,7 @@ pub enum Cmd {
 
     /// Run static analysis for a declared target.
     ///
-    /// Executes the target's `lint` capability, normalizes its report,
+    /// Executes the target's `lint` verb, normalizes its report,
     /// and returns a failing status when a finding meets `--fail-on`.
     /// With no target and no `--all`, Struo lints every workspace-owned
     /// target that exposes `lint`, runs each one to completion, and
@@ -365,7 +365,7 @@ pub enum Cmd {
     /// Run a declared target or an activated trigger on an existing CI worker.
     ///
     /// Resolves the target id against the workspace graph and executes
-    /// its `run` capability through the action cache. Use `--remote`
+    /// its `run` verb through the action cache. Use `--remote`
     /// to ask a compute provider to execute the command.
     Run {
         /// Execute an activated trigger using the supplied local event document.
@@ -423,7 +423,7 @@ pub enum Cmd {
         /// Target id, e.g. `examples/hello/hello` or `./hello`.
         target: Option<String>,
 
-        /// Target-kind-specific arguments supplied to the generic run capability.
+        /// Target-kind-specific arguments supplied to the generic run verb.
         #[usage(double_dash = "required", value_name = "ARG")]
         arguments: Vec<String>,
     },
@@ -431,8 +431,8 @@ pub enum Cmd {
     /// Test a declared target.
     ///
     /// Builds the target as needed, then executes its `test`
-    /// capability through the action cache. Output paths and result
-    /// groups are owned by the target kind that exposes the capability.
+    /// verb through the action cache. Output paths and result
+    /// groups are owned by the target kind that exposes the verb.
     /// With `--changed-path` or `--all`, stable target batches are pulled
     /// from a duration-informed dynamic queue. `--jobs` caps local workers
     /// without changing the plan or batch identities. With no target or
@@ -737,7 +737,7 @@ pub enum Cmd {
     ///
     /// Inspectable-first surface for humans and agents. `query
     /// targets` lists every declared target id with its target kind
-    /// and capabilities; `query capabilities` shows what a specific
+    /// and verbs; `query verbs` shows what a specific
     /// target exposes (`build`, `lint`, `run`, `test`); `query schema`
     /// returns the typed attribute and provider shape for a target kind;
     /// `query example` returns the files in a chosen starter; `query script` validates
@@ -758,11 +758,11 @@ pub enum Cmd {
     ///
     /// ```sh
     /// struo query 'MATCH (app:Target {id: "services/api/Api"})-[:DEPENDS_ON*]->(dep:Target) RETURN dep.id, dep.kind'
-    /// struo query 'MATCH (t:Target)-[:EXPOSES]->(c:Capability {name: "test"}) RETURN t.id'
+    /// struo query 'MATCH (t:Target)-[:EXPOSES]->(c:Verb {name: "test"}) RETURN t.id'
     /// struo query 'MATCH (t:Target) WHERE t.visibility CONTAINS "public" OR t.attrs.tier IN ["core", "shared"] RETURN t.id, t.attrs.tier'
     /// ```
     ///
-    /// Supported labels are `Target`, `Capability`, and `Provider`. Labels
+    /// Supported labels are `Target`, `Verb`, and `Provider`. Labels
     /// use the `:Label` form, for example `(t:Target)`. Bare node names
     /// without a colon are aliases, so `(Target)` binds a variable named
     /// `Target` instead of filtering by the `Target` label. Supported
@@ -866,7 +866,7 @@ pub enum Cmd {
     /// Speaks the Model Context Protocol over standard input and output so a
     /// coding harness can discover schemas and starters, validate and edit
     /// typed graphs, inspect or execute annotated scripts, run graph
-    /// capabilities, and query project evidence without scraping prose.
+    /// verbs, and query project evidence without scraping prose.
     /// Mounts inspection tools by default; pass `--allow-run` to expose
     /// manifest editing, test, build, run, and runtime session tools.
     Mcp {

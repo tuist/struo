@@ -15,7 +15,7 @@ def _impl(ctx):
         "execution": {"cacheable": True, "run_from_workspace_root": True},
         "labels": [], "metadata": {},
     }
-    if ctx["capability"] == "test":
+    if ctx["verb"] == "test":
         cases = [
             {"id": "native::a", "name": "recovers", "suite": "NativeSuite", "file": "one", "status": "flaky", "runner_metadata": {}, "attempts": [{"status": "failed", "duration_ms": 3, "failure": {"message": "first failure"}}, {"status": "passed", "duration_ms": 7}]},
             {"id": "native::b", "name": "passes", "suite": "NativeSuite", "file": "one", "status": "passed", "runner_metadata": {}, "attempts": [{"status": "passed", "duration_ms": 11}]},
@@ -33,4 +33,4 @@ def _impl(ctx):
         run_action(argv = ["/bin/sh", "runner.sh", results, template, ",".join(filters), failed_template], inputs = ["runner.sh", template, failed_template], outputs = [results], create_dirs = [out], identifier = "fixture")
     return {"test_info": info}
 
-fixture = target_kind(providers = ["struo_test_info"], capabilities = [capability("test", ["default", "test_results"])], impl = _impl)
+fixture = target_kind(providers = ["struo_test_info"], verbs = [verb("test", ["default", "test_results"])], impl = _impl)

@@ -29,7 +29,7 @@ See [`swift_package_workspace`](/reference/prelude/swift_package_workspace) for 
 | --- | --- | --- |
 | `deps` | `swift_package_metadata` | Metadata and explicit source producers retained for availability and invalidation. |
 
-## Providers and capabilities
+## Providers and verbs
 
 Providers: `swift_package_metadata`.
 

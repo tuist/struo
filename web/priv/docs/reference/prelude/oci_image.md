@@ -22,7 +22,7 @@ base configuration is unavailable during analysis.
 
 ## Outputs and next steps
 
-The target emits `container_image`. Its `build` capability exposes `archive`,
+The target emits `container_image`. Its `build` verb exposes `archive`,
 `layout`, `descriptor`, `manifest`, and `config`.
 
 Use [`oci_load`](/reference/prelude/oci_load) to load the image into a local

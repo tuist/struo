@@ -13,7 +13,7 @@ async fn zig_continuations_settle_equally_after_partial_capacity_is_exhausted() 
         r#"
 def _record(ctx):
     return {}
-record = target_kind(capabilities = [capability("build", [])], impl = _record)
+record = target_kind(verbs = [verb("build", [])], impl = _record)
 "#,
     )
     .unwrap();

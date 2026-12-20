@@ -72,7 +72,7 @@ _apple_application_impl({{
     "deps": {deps},
     "srcs": ["Sources/*.swift"],
     "build_dir": ".struo/out/app/App",
-    "capability": "build",
+    "verb": "build",
 }})
 result = ""
 "#,
@@ -463,7 +463,7 @@ result = repr(_apple_framework_impl({{
                    "binary": "Vendor/Dep.framework/Dep",
                    "files": ["Vendor/Dep.framework/Dep", "Vendor/Dep.framework/Headers", "Vendor/Dep.framework/Modules/module.modulemap"]}}]}}],
     "srcs": ["Part" + str(i) + ".swift" for i in range({count})],
-    "build_dir": ".struo/out/Kit", "capability": "build",
+    "build_dir": ".struo/out/Kit", "verb": "build",
 }})["action_completion_outputs"])
 "#,
         macos_prelude_source(),

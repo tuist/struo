@@ -29,7 +29,7 @@ pub(super) async fn action_for(
                     schema
                         .attrs
                         .into_iter()
-                        .find(|attr| attr.enables_capability.as_deref() == Some("run"))
+                        .find(|attr| attr.enables_verb.as_deref() == Some("run"))
                 })
             {
                 anyhow::bail!(

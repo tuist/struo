@@ -71,7 +71,7 @@ def _bazel_query_expression(ctx):
 
 def _bazel_kind_for_rule(rule_kind):
     # Every rule is buildable. Only rules whose Bazel class ends in `_test`
-    # get the `test` capability, and only `_binary` rules get `run`, so each
+    # get the `test` verb, and only `_binary` rules get `run`, so each
     # instance advertises exactly what Bazel will accept.
     if _ends_with(rule_kind, "_test"):
         return "bazel_test"
@@ -364,25 +364,25 @@ def _bazel_aquery(ctx, bazel, workspace_abs, payload = True):
     )
     return _bazel_required_actions(actions, [line for line in outputs.split("\n") if line])
 
-def _bazel_delegate_action(ctx, bazel, capability):
+def _bazel_delegate_action(ctx, bazel, verb):
     label = ctx["attr"]["bazel_label"]
     # A delegated build keeps the native configuration so Bazel's own caches
     # and earlier native builds apply. Struo's feature toggles change C++
     # command lines that write to the same output paths, so native and
     # delegated builds would keep rebuilding each other's actions.
     flags = _BAZEL_NATIVE_FLAGS
-    if capability == "build":
+    if verb == "build":
         argv = [bazel, "build", label, "--noshow_progress"] + flags
-    elif capability == "test":
+    elif verb == "test":
         argv = [bazel, "test", label, "--noshow_progress", "--test_output=errors"] + flags
-    elif capability == "run":
+    elif verb == "run":
         argv = [bazel, "run", label, "--noshow_progress"] + flags + ["--"]
     else:
-        fail(ctx["label"]["id"] + ": bazel target does not support capability `" + capability + "`")
+        fail(ctx["label"]["id"] + ": bazel target does not support verb `" + verb + "`")
     build_package = label[2:].split(":")[0] if label.startswith("//") else ""
     build_prefix = build_package + "/" if build_package else ""
     run_action(
-        display_name = ("Test" if capability == "test" else "Run" if capability == "run" else "Build") + " with Bazel · " + label,
+        display_name = ("Test" if verb == "test" else "Run" if verb == "run" else "Build") + " with Bazel · " + label,
         source_files = _action_source_files([_package_relative(ctx, path) for path in [build_prefix + "BUILD.bazel", build_prefix + "BUILD", "MODULE.bazel", "WORKSPACE.bazel", "WORKSPACE"]]),
         argv = argv,
         inputs = [],
@@ -394,7 +394,7 @@ def _bazel_delegate_action(ctx, bazel, capability):
         cacheable = False,
         inherit_parent_env = True,
         toolchain_identity = "struo.bazel.delegate.v1\x00" + bazel,
-        identifier = ctx["label"]["id"] + ":bazel-delegate-" + capability,
+        identifier = ctx["label"]["id"] + ":bazel-delegate-" + verb,
     )
 
 def _bazel_emit_spawn_action(ctx, action, index, shadow_rel, toolchain_identity):
@@ -688,10 +688,10 @@ def _bazel_unsupported_without_payload(actions):
         unsupported[key] = (unsupported.get(key) or 0) + 1
     return unsupported
 
-def _bazel_own_execution_or_fallback(ctx, bazel, workspace_abs, capability):
+def _bazel_own_execution_or_fallback(ctx, bazel, workspace_abs, verb):
     unsupported = _bazel_unsupported_without_payload(_bazel_aquery(ctx, bazel, workspace_abs, payload = False))
     if unsupported:
-        _bazel_delegate_action(ctx, bazel, capability)
+        _bazel_delegate_action(ctx, bazel, verb)
         return {"mode": "delegated", "unsupported": unsupported}
     actions = _bazel_aquery(ctx, bazel, workspace_abs)
     unsupported = {}
@@ -703,7 +703,7 @@ def _bazel_own_execution_or_fallback(ctx, bazel, workspace_abs, capability):
             key = action["mnemonic"] or "unknown"
             unsupported[key] = (unsupported.get(key) or 0) + 1
     if unsupported:
-        _bazel_delegate_action(ctx, bazel, capability)
+        _bazel_delegate_action(ctx, bazel, verb)
         return {"mode": "delegated", "unsupported": unsupported, "action_count": len(actions)}
     prep = _bazel_prepare_shadow(ctx, bazel, workspace_abs, actions)
     shadow_rel = _bazel_shadow_dir(ctx)
@@ -741,7 +741,7 @@ def _bazel_own_execution_or_fallback(ctx, bazel, workspace_abs, capability):
             pass
         else:
             fail(ctx["label"]["id"] + ": internal classification error for action `" + action["mnemonic"] + "`")
-    if capability == "test":
+    if verb == "test":
         emitted_tests = {}
         for action in actions:
             if action["mnemonic"] == "TestRunner":
@@ -759,8 +759,8 @@ def _bazel_common_impl(ctx, providers):
         return _bazel_engine_actions_impl(ctx, providers)
     if "_graph_actions" in ctx["attr"]:
         return _bazel_graph_actions_impl(ctx, providers)
-    capability = ctx["capability"]
-    if capability == "metadata":
+    verb = ctx["verb"]
+    if verb == "metadata":
         return {
             "label_id": ctx["label"]["id"],
             "bazel_label": ctx["attr"]["bazel_label"],
@@ -769,7 +769,7 @@ def _bazel_common_impl(ctx, providers):
         }
     bazel = _bazel_resolve_executable(ctx)
     workspace_abs = _bazel_workspace_absolute_dir(ctx)
-    outcome = _bazel_own_execution_or_fallback(ctx, bazel, workspace_abs, capability)
+    outcome = _bazel_own_execution_or_fallback(ctx, bazel, workspace_abs, verb)
     return {
         "label_id": ctx["label"]["id"],
         "bazel_label": ctx["attr"]["bazel_label"],
@@ -792,7 +792,7 @@ def _bazel_test_impl(ctx):
 
 def _bazel_binary_impl(ctx):
     result = _bazel_common_impl(ctx, ["bazel_binary", "bazel_target"])
-    if ctx["capability"] == "run":
+    if ctx["verb"] == "run":
         result["struo_executable"] = True
     return result
 
@@ -836,7 +836,7 @@ bazel_workspace = target_kind(
     resolver = _bazel_workspace_resolver,
     deps = [dep("deps", ["bazel_target"], "Resolver-generated Bazel rules materialized as graph targets.")],
     providers = ["bazel_workspace"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = [_BAZEL_TOOL],
     examples = [_bazel_workspace_example()],
     source_references = [
@@ -863,33 +863,33 @@ bazel_workspace = target_kind(
 )
 
 bazel_target = target_kind(
-    docs = "Resolver-generated Bazel rule materialized as a Struo graph target. Exposes only the `build` capability; use bazel_test for test rules and bazel_binary for binary rules.",
+    docs = "Resolver-generated Bazel rule materialized as a Struo graph target. Exposes only the `build` verb; use bazel_test for test rules and bazel_binary for binary rules.",
     attrs = _BAZEL_TARGET_ATTRS,
     deps = [dep("deps", ["bazel_module_metadata", "bazel_target"])],
     providers = ["bazel_target"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     tools = [_BAZEL_TOOL],
     examples = _BAZEL_GENERATED_EXAMPLES,
     impl = _bazel_target_impl,
 )
 
 bazel_test = target_kind(
-    docs = "Resolver-generated Bazel test rule (rule class ending in `_test`) materialized as a Struo graph target. Exposes `build` and `test` capabilities.",
+    docs = "Resolver-generated Bazel test rule (rule class ending in `_test`) materialized as a Struo graph target. Exposes `build` and `test` verbs.",
     attrs = _BAZEL_TARGET_ATTRS,
     deps = [dep("deps", ["bazel_module_metadata", "bazel_target"])],
     providers = ["bazel_test", "bazel_target", "struo_test_info"],
-    capabilities = [capability("build", []), capability("test", []), capability("test-discovery", ["test_inventory"])],
+    verbs = [verb("build", []), verb("test", []), verb("test-discovery", ["test_inventory"])],
     tools = [_BAZEL_TOOL],
     examples = _BAZEL_GENERATED_EXAMPLES,
     impl = _bazel_test_impl,
 )
 
 bazel_binary = target_kind(
-    docs = "Resolver-generated Bazel binary rule (rule class ending in `_binary`) materialized as a Struo graph target. Exposes `build` and `run` capabilities.",
+    docs = "Resolver-generated Bazel binary rule (rule class ending in `_binary`) materialized as a Struo graph target. Exposes `build` and `run` verbs.",
     attrs = _BAZEL_TARGET_ATTRS,
     deps = [dep("deps", ["bazel_module_metadata", "bazel_target"])],
     providers = ["bazel_binary", "bazel_target"],
-    capabilities = [capability("build", []), capability("run", [])],
+    verbs = [verb("build", []), verb("run", [])],
     tools = [_BAZEL_TOOL],
     examples = _BAZEL_GENERATED_EXAMPLES,
     impl = _bazel_binary_impl,

@@ -27,20 +27,20 @@ LINUX = {"os": "linux", "arch": "x86_64", "tokens": []}
 trigger(
     id = "verify-main",
     on = {"event": "vcs.ref_changed", "refs": ["refs/heads/main"]},
-    invoke = [{"target": "checks/core", "capability": "test", "configuration": LINUX}],
+    invoke = [{"target": "checks/core", "verb": "test", "configuration": LINUX}],
 )
 ```
 
-This runs the `test` capability of `checks/core` when `main` changes. Struo
+This runs the `test` verb of `checks/core` when `main` changes. Struo
 handles the target's dependencies, actions, and caching; the declaration does
 not repeat the commands used to build or test it. A root `struo.toml` declares
 the same trigger as a `[[trigger]]` table with `[[trigger.invoke]]` entries.
 
 - `id` is the trigger's stable name.
 - `event` is one of the events below, and `refs` lists the refs it applies to.
-- `target` must already exist and provide the selected capability. Triggers
+- `target` must already exist and provide the selected verb. Triggers
   support `build`, `test`, and `run` on analysis-backed target kinds. Use
-  `struo query capabilities <target>` to check a target.
+  `struo query verbs <target>` to check a target.
 - `configuration` sets the target OS, architecture, and extra configuration
   tokens. The service must provide a compatible worker. Every flag the root
   manifest declares starts at its default, and config settings apply, as in a
@@ -79,7 +79,7 @@ tests a change reaches:
 trigger(
     id = "verify-changes",
     on = {"event": "vcs.change_proposed", "refs": ["refs/heads/main"]},
-    invoke = [{"affected": True, "capability": "test", "configuration": LINUX}],
+    invoke = [{"affected": True, "verb": "test", "configuration": LINUX}],
 )
 ```
 
@@ -88,7 +88,7 @@ and selects tests the same way as `struo query affected-tests`: a test runs
 when a changed file is one of its inputs or an input of something it depends
 on. When the event has no `base`, every test runs, so a missing base never
 skips work. When no test is affected, the run passes and its record says so.
-`affected` requires the `test` capability.
+`affected` requires the `test` verb.
 
 Struo picks affected tests from the graph of the commit being tested, so a
 change that deletes a test target simply stops selecting it. Name a test that
@@ -131,7 +131,7 @@ struo run --trigger verify-main --event event.json
 The event file holds `event`, `ref`, the full `revision`, and, for affected
 tests, the full `base` commit, for example
 `{"event": "vcs.change_proposed", "ref": "refs/heads/main", "revision": "<full-commit-id>", "base": "<full-commit-id>"}`.
-The worker's clean `HEAD` must match that revision. A missing capability or a
+The worker's clean `HEAD` must match that revision. A missing verb or a
 failed invocation fails the run.
 
 ## Connect a CI service
@@ -199,7 +199,7 @@ trigger matches explicitly: an empty matrix does not reliably mean zero jobs.
 - [GitHub Actions](/guide/infrastructure/github-actions) and
   [Buildkite Dynamic Pipelines](/guide/infrastructure/buildkite), for complete
   adapters you can adapt to your CI.
-- [Testing and Scheduling](/guide/graph/testing), to define the test capability a trigger
+- [Testing and Scheduling](/guide/graph/testing), to define the test verb a trigger
   selects.
 - [`struo run` reference](/reference/cli/run), for the trigger and event
   options.

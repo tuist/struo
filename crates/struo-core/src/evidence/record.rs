@@ -15,7 +15,7 @@ pub struct EvidenceSubject {
     pub kind: String,
     pub id: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub capability: Option<String>,
+    pub verb: Option<String>,
 }
 
 impl EvidenceSubject {
@@ -23,31 +23,30 @@ impl EvidenceSubject {
         Self {
             kind: "command".to_string(),
             id: action_digest.to_string(),
-            capability: None,
+            verb: None,
         }
     }
 
-    pub fn target(target_id: impl Into<String>, capability: impl Into<String>) -> Self {
+    pub fn target(target_id: impl Into<String>, verb: impl Into<String>) -> Self {
         Self {
             kind: "target".to_string(),
             id: target_id.into(),
-            capability: Some(capability.into()),
+            verb: Some(verb.into()),
         }
     }
 
     pub fn matches(&self, raw: &str) -> bool {
         self.id == raw
             || self
-                .capability
+                .verb
                 .as_ref()
-                .is_some_and(|capability| format!("{}:{capability}", self.id) == raw)
+                .is_some_and(|verb| format!("{}:{verb}", self.id) == raw)
     }
 
     pub fn display(&self) -> String {
-        self.capability.as_ref().map_or_else(
-            || self.id.clone(),
-            |capability| format!("{}:{capability}", self.id),
-        )
+        self.verb
+            .as_ref()
+            .map_or_else(|| self.id.clone(), |verb| format!("{}:{verb}", self.id))
     }
 }
 
@@ -263,7 +262,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn target_subject_matches_id_and_capability_form() {
+    fn target_subject_matches_id_and_verb_form() {
         let subject = EvidenceSubject::target("cli", "test");
 
         assert!(subject.matches("cli"));
@@ -279,7 +278,7 @@ mod tests {
 
         assert_eq!(subject.kind, "command");
         assert_eq!(subject.id, digest.to_string());
-        assert_eq!(subject.capability, None);
+        assert_eq!(subject.verb, None);
         assert!(subject.matches(&digest.to_string()));
     }
 

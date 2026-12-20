@@ -232,7 +232,7 @@ mod tests {
             ],
             &["struo", "query", "targets"],
             &["struo", "query", "rules"],
-            &["struo", "query", "capabilities", "apps/ios/App"],
+            &["struo", "query", "verbs", "apps/ios/App"],
             &["struo", "query", "schema", "apple_application"],
             &["struo", "toolchain", "inspect"],
             &["struo", "runtime", "rpc", "/tmp/session"],

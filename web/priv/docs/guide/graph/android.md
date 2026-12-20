@@ -113,9 +113,9 @@ Inspect the target chain and the final application's contract:
 
 ```sh
 struo query targets --kind android_binary
-struo query capabilities apps/hello/HelloResources
-struo query capabilities apps/hello/Greeting
-struo query capabilities apps/hello/Hello
+struo query verbs apps/hello/HelloResources
+struo query verbs apps/hello/Greeting
+struo query verbs apps/hello/Hello
 struo query schema android_binary
 ```
 
@@ -179,7 +179,7 @@ libraries are added to `classpath` and `runtime_classpath`.
 Query and run the new target:
 
 ```sh
-struo query capabilities apps/hello/GreetingTests
+struo query verbs apps/hello/GreetingTests
 struo test apps/hello/GreetingTests
 ```
 

@@ -8396,7 +8396,7 @@ xcode_workspace = target_kind(
     resolver = _xcode_workspace_resolver,
     deps = [dep("deps", ["apple_linkable", "apple_application", "apple_executable", "apple_test_bundle", "native_linkable", "xcode_workspace"], "Native Xcode targets and their settled package catalogs lowered into Apple build targets.")],
     providers = ["xcode_workspace"],
-    capabilities = [capability("build", [])],
+    verbs = [verb("build", [])],
     examples = [
         example(
             "xcode-workspace-native-project",
