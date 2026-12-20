@@ -29,6 +29,8 @@ pub(super) struct Shared {
     pub(super) allow: Vec<AllowedHost>,
     pub(super) ledger: Ledger,
     pub(super) cancel: CancellationToken,
+    /// Connection slots shared by every listener.
+    slots: Arc<tokio::sync::Semaphore>,
 }
 
 impl Shared {
@@ -79,6 +81,7 @@ impl StepProxy {
             allow: policy.allow,
             ledger: Ledger::new(policy.budgets),
             cancel: CancellationToken::new(),
+            slots: Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS)),
         });
         tokio::spawn(accept(listener, Arc::clone(&shared)));
         Ok(Self { address, shared })
@@ -106,6 +109,17 @@ impl StepProxy {
         self.address
     }
 
+    /// Also serves the proxy on a Unix socket at `path`, for a sandbox with
+    /// its own network namespace. Requests there need the same token and
+    /// share the step's budgets and connection limit. The caller owns the
+    /// directory, which should be private to the loop host.
+    #[cfg(unix)]
+    pub fn listen_unix(&self, path: &std::path::Path) -> Result<(), ProxyError> {
+        let listener = tokio::net::UnixListener::bind(path)?;
+        tokio::spawn(accept(listener, Arc::clone(&self.shared)));
+        Ok(())
+    }
+
     /// Every request so far, refused ones included.
     #[must_use]
     pub fn audit(&self) -> Vec<ProxyAuditRecord> {
@@ -125,20 +139,40 @@ impl Drop for StepProxy {
     }
 }
 
-async fn accept(listener: TcpListener, shared: Arc<Shared>) {
-    let slots = Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS));
+/// A listener the proxy serves.
+trait Listener: Send + 'static {
+    type Stream: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin + Send + 'static;
+    fn next(&self) -> impl std::future::Future<Output = std::io::Result<Self::Stream>> + Send;
+}
+
+impl Listener for TcpListener {
+    type Stream = tokio::net::TcpStream;
+    async fn next(&self) -> std::io::Result<Self::Stream> {
+        Ok(self.accept().await?.0)
+    }
+}
+
+#[cfg(unix)]
+impl Listener for tokio::net::UnixListener {
+    type Stream = tokio::net::UnixStream;
+    async fn next(&self) -> std::io::Result<Self::Stream> {
+        Ok(self.accept().await?.0)
+    }
+}
+
+async fn accept<L: Listener>(listener: L, shared: Arc<Shared>) {
     loop {
         let slot = tokio::select! {
             () = shared.cancel.cancelled() => return,
-            slot = Arc::clone(&slots).acquire_owned() => match slot {
+            slot = Arc::clone(&shared.slots).acquire_owned() => match slot {
                 Ok(slot) => slot,
                 Err(_) => return,
             },
         };
         let stream = tokio::select! {
             () = shared.cancel.cancelled() => return,
-            accepted = listener.accept() => match accepted {
-                Ok((stream, _)) => stream,
+            accepted = listener.next() => match accepted {
+                Ok(stream) => stream,
                 Err(_) => continue,
             },
         };

@@ -4,6 +4,7 @@
 //! cancelled run stops everything the action started, and output pipes that
 //! outlive the leader are drained for a bounded time only.
 
+pub(crate) mod agent_sandbox;
 mod capture;
 pub(crate) mod isolation;
 mod private_outputs;

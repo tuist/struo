@@ -11,13 +11,43 @@ use std::os::fd::AsRawFd;
 use std::path::Path;
 use tokio::process::Command;
 
+/// Which sockets a confined process may use.
+#[derive(Clone, Copy)]
+pub(in crate::local) enum Sockets {
+    /// Connected Unix stream pairs only.
+    Pairs,
+    /// Also IP sockets that can bind but never exchange traffic.
+    BindOnly,
+    /// Unix, IP, and routing netlink sockets, for a sandbox whose own
+    /// network namespace and mount view decide what they can reach. Other
+    /// families, such as `AF_VSOCK`, cross the network namespace to the VM
+    /// host, so they stay denied.
+    Any,
+}
+
 pub(super) fn attach(
     command: &mut Command,
     scratch: &Path,
     allow_network_bind: bool,
 ) -> io::Result<()> {
+    attach_with(command, scratch, sockets(allow_network_bind))
+}
+
+fn sockets(allow_network_bind: bool) -> Sockets {
+    if allow_network_bind {
+        Sockets::BindOnly
+    } else {
+        Sockets::Pairs
+    }
+}
+
+pub(in crate::local) fn attach_with(
+    command: &mut Command,
+    scratch: &Path,
+    sockets: Sockets,
+) -> io::Result<()> {
     let mut file = tempfile::tempfile_in(scratch)?;
-    for (code, jt, jf, k) in instructions(allow_network_bind)? {
+    for (code, jt, jf, k) in program(sockets)? {
         file.write_all(&code.to_ne_bytes())?;
         file.write_all(&[jt, jf])?;
         file.write_all(&k.to_ne_bytes())?;
@@ -70,6 +100,10 @@ pub(super) fn install(allow_network_bind: bool) -> io::Result<()> {
 }
 
 fn instructions(allow_network_bind: bool) -> io::Result<Vec<(u16, u8, u8, u32)>> {
+    program(sockets(allow_network_bind))
+}
+
+fn program(sockets: Sockets) -> io::Result<Vec<(u16, u8, u8, u32)>> {
     let arch = if cfg!(all(target_arch = "x86_64", target_pointer_width = "64")) {
         0xc000_003e
     } else if cfg!(all(target_arch = "aarch64", target_endian = "little")) {
@@ -105,41 +139,8 @@ fn instructions(allow_network_bind: bool) -> io::Result<Vec<(u16, u8, u8, u32)>>
         (0x06, 0, 0, 0x7fff_0000),
         (0x06, 0, 0, 0x0005_0000 | 0x000d),
     ]);
-    result.extend([
-        (
-            0x15,
-            0,
-            7,
-            u32::try_from(libc::SYS_socketpair).expect("syscall fits u32"),
-        ),
-        (0x20, 0, 0, 16),
-        (0x15, 0, 4, 1),
-        (0x20, 0, 0, 24),
-        (0x54, 0, 0, 0xf),
-        (0x15, 0, 1, 1),
-        (0x06, 0, 0, 0x7fff_0000),
-        (0x06, 0, 0, 0x0005_0000 | 0x000d),
-    ]);
-    if allow_network_bind {
-        result.extend([
-            (
-                0x15,
-                0,
-                9,
-                u32::try_from(libc::SYS_socket).expect("syscall fits u32"),
-            ),
-            (0x20, 0, 0, 16),
-            (0x15, 1, 0, 2),
-            (0x15, 0, 5, 10),
-            (0x20, 0, 0, 24),
-            (0x54, 0, 0, 0xf),
-            (0x15, 1, 0, 2),
-            (0x15, 0, 1, 1),
-            (0x06, 0, 0, 0x7fff_0000),
-            (0x06, 0, 0, 0x0005_0000 | 0x000d),
-        ]);
-    }
-    for syscall in denied_syscalls(allow_network_bind) {
+    result.extend(socket_rules(sockets));
+    for syscall in denied_syscalls(sockets) {
         result.extend([
             (
                 0x15,
@@ -172,12 +173,103 @@ fn instructions(allow_network_bind: bool) -> io::Result<Vec<(u16, u8, u8, u32)>>
     Ok(result)
 }
 
-fn denied_syscalls(allow_network_bind: bool) -> Vec<libc::c_long> {
-    let mut denied = vec![
-        libc::SYS_connect,
-        libc::SYS_sendto,
-        libc::SYS_sendmmsg,
-        libc::SYS_recvmmsg,
+/// Rules that admit the sockets `sockets` permits and deny other socket kinds.
+fn socket_rules(sockets: Sockets) -> Vec<(u16, u8, u8, u32)> {
+    let mut result = Vec::new();
+    if matches!(sockets, Sockets::Any) {
+        const ALLOW: (u16, u8, u8, u32) = (0x06, 0, 0, 0x7fff_0000);
+        const DENY: (u16, u8, u8, u32) = (0x06, 0, 0, 0x0005_0000 | 0x000d);
+        let (unix, inet, inet6, netlink) = (1, 2, 10, 16);
+        result.extend([
+            (
+                0x15,
+                0,
+                9,
+                u32::try_from(libc::SYS_socket).expect("syscall fits u32"),
+            ),
+            (0x20, 0, 0, 16),
+            (0x15, 6, 0, unix),
+            (0x15, 5, 0, inet),
+            (0x15, 4, 0, inet6),
+            (0x15, 0, 2, netlink),
+            (0x20, 0, 0, 32),
+            // NETLINK_ROUTE only, which the network namespace scopes.
+            (0x15, 1, 0, 0),
+            DENY,
+            ALLOW,
+            (
+                0x15,
+                0,
+                4,
+                u32::try_from(libc::SYS_socketpair).expect("syscall fits u32"),
+            ),
+            (0x20, 0, 0, 16),
+            (0x15, 0, 1, unix),
+            ALLOW,
+            DENY,
+        ]);
+    } else {
+        result.extend([
+            (
+                0x15,
+                0,
+                7,
+                u32::try_from(libc::SYS_socketpair).expect("syscall fits u32"),
+            ),
+            (0x20, 0, 0, 16),
+            (0x15, 0, 4, 1),
+            (0x20, 0, 0, 24),
+            (0x54, 0, 0, 0xf),
+            (0x15, 0, 1, 1),
+            (0x06, 0, 0, 0x7fff_0000),
+            (0x06, 0, 0, 0x0005_0000 | 0x000d),
+        ]);
+    }
+    if matches!(sockets, Sockets::BindOnly) {
+        result.extend([
+            (
+                0x15,
+                0,
+                9,
+                u32::try_from(libc::SYS_socket).expect("syscall fits u32"),
+            ),
+            (0x20, 0, 0, 16),
+            (0x15, 1, 0, 2),
+            (0x15, 0, 5, 10),
+            (0x20, 0, 0, 24),
+            (0x54, 0, 0, 0xf),
+            (0x15, 1, 0, 2),
+            (0x15, 0, 1, 1),
+            (0x06, 0, 0, 0x7fff_0000),
+            (0x06, 0, 0, 0x0005_0000 | 0x000d),
+        ]);
+    }
+    result
+}
+
+fn denied_syscalls(sockets: Sockets) -> Vec<libc::c_long> {
+    let mut denied = if matches!(sockets, Sockets::Any) {
+        Vec::new()
+    } else {
+        vec![
+            libc::SYS_connect,
+            libc::SYS_sendto,
+            libc::SYS_sendmmsg,
+            libc::SYS_recvmmsg,
+        ]
+    };
+    if matches!(sockets, Sockets::Any) {
+        denied.extend([
+            libc::SYS_bpf,
+            libc::SYS_perf_event_open,
+            libc::SYS_userfaultfd,
+        ]);
+    }
+    denied.extend([
+        // The session keyring is inherited and not namespaced.
+        libc::SYS_keyctl,
+        libc::SYS_add_key,
+        libc::SYS_request_key,
         libc::SYS_pidfd_getfd,
         libc::SYS_ptrace,
         libc::SYS_process_vm_writev,
@@ -195,8 +287,8 @@ fn denied_syscalls(allow_network_bind: bool) -> Vec<libc::c_long> {
         libc::SYS_fsmount,
         libc::SYS_mount_setattr,
         libc::SYS_open_tree,
-    ];
-    if allow_network_bind {
+    ]);
+    if matches!(sockets, Sockets::BindOnly) {
         denied.extend([
             libc::SYS_listen,
             libc::SYS_accept,
@@ -205,7 +297,7 @@ fn denied_syscalls(allow_network_bind: bool) -> Vec<libc::c_long> {
             libc::SYS_recvmsg,
             libc::SYS_recvfrom,
         ]);
-    } else {
+    } else if matches!(sockets, Sockets::Pairs) {
         denied.push(libc::SYS_socket);
     }
     denied
@@ -230,7 +322,16 @@ mod tests {
         socket_type: u32,
         allow_network_bind: bool,
     ) -> u32 {
-        let program = instructions(allow_network_bind).unwrap();
+        run(
+            &instructions(allow_network_bind).unwrap(),
+            [nr, arch, arg0, socket_type, 0],
+        )
+    }
+
+    /// Runs `program` on a syscall whose number, architecture, and first
+    /// three arguments are `fields`.
+    fn run(program: &[(u16, u8, u8, u32)], fields: [u32; 5]) -> u32 {
+        let [nr, arch, arg0, socket_type, protocol] = fields;
         let mut pc = 0;
         let mut accumulator = 0;
         loop {
@@ -243,6 +344,7 @@ mod tests {
                         4 => arch,
                         16 => arg0,
                         24 => socket_type,
+                        32 => protocol,
                         _ => panic!("unexpected offset"),
                     }
                 }
@@ -253,6 +355,51 @@ mod tests {
                 _ => panic!("unexpected instruction"),
             }
         }
+    }
+
+    #[test]
+    fn any_sockets_admits_only_namespaced_families() {
+        let program = program(Sockets::Any).unwrap();
+        let arch = if cfg!(target_arch = "x86_64") {
+            0xc000_003e
+        } else {
+            0xc000_00b7
+        };
+        let nr = |syscall: libc::c_long| u32::try_from(syscall).unwrap();
+        let allow = 0x7fff_0000;
+        let (unix, inet, inet6, netlink, vsock, packet) = (1, 2, 10, 16, 40, 17);
+        for (family, protocol, expected) in [
+            (unix, 0, true),
+            (inet, 6, true),
+            (inet6, 0, true),
+            (netlink, 0, true),
+            (netlink, 9, false),
+            (vsock, 0, false),
+            (packet, 0, false),
+        ] {
+            let result = run(&program, [nr(libc::SYS_socket), arch, family, 1, protocol]);
+            assert_eq!(
+                result == allow,
+                expected,
+                "family {family} protocol {protocol}"
+            );
+        }
+        let pair = |family| run(&program, [nr(libc::SYS_socketpair), arch, family, 1, 0]);
+        assert_eq!(pair(unix), allow);
+        assert_ne!(pair(vsock), allow);
+        for denied in [
+            libc::SYS_keyctl,
+            libc::SYS_add_key,
+            libc::SYS_bpf,
+            libc::SYS_unshare,
+        ] {
+            assert_ne!(
+                run(&program, [nr(denied), arch, 0, 0, 0]),
+                allow,
+                "{denied}"
+            );
+        }
+        assert_eq!(run(&program, [nr(libc::SYS_connect), arch, 3, 0, 0]), allow);
     }
 
     #[test]

@@ -4,12 +4,12 @@
 use std::io;
 use tokio::process::Command;
 
-pub(super) fn uid() -> u32 {
+pub(in crate::local) fn uid() -> u32 {
     // SAFETY: getuid has no preconditions and reads process state.
     unsafe { libc::getuid() }
 }
 
-pub(super) fn arm(command: &mut Command) -> io::Result<()> {
+pub(in crate::local) fn arm(command: &mut Command) -> io::Result<()> {
     use std::os::unix::fs::MetadataExt;
     let null_device = std::fs::metadata("/dev/null")?.rdev();
     #[cfg(target_vendor = "apple")]

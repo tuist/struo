@@ -17,17 +17,17 @@ pub use paths::{private_empty_file, private_path};
 
 #[cfg(unix)]
 #[allow(unsafe_code)]
-mod descriptors;
+pub(in crate::local) mod descriptors;
 #[cfg(target_os = "linux")]
 #[allow(unsafe_code)]
-mod landlock;
+pub(in crate::local) mod landlock;
 #[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
 #[cfg(target_os = "linux")]
 #[allow(unsafe_code)]
-mod seccomp;
+pub(in crate::local) mod seccomp;
 mod spec;
 #[cfg(test)]
 mod tests;

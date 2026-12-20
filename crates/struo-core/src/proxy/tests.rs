@@ -630,3 +630,33 @@ async fn dropping_the_proxy_closes_its_listener() {
     tokio::time::sleep(Duration::from_millis(50)).await;
     assert!(TcpStream::connect(address).await.is_err());
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn unix_socket_listener_serves_the_same_policy_and_token() {
+    let (url, mut received) = recording_upstream().await;
+    let proxy = StepProxy::start(policy(&url)).await.unwrap();
+    let directory = tempfile::tempdir().unwrap();
+    let socket = directory.path().join("proxy.sock");
+    proxy.listen_unix(&socket).unwrap();
+    let send = |head: String| {
+        let socket = socket.clone();
+        async move {
+            let mut stream = tokio::net::UnixStream::connect(socket).await.unwrap();
+            let request = format!(
+                "{head}\r\nhost: proxy\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{{}}"
+            );
+            stream.write_all(request.as_bytes()).await.unwrap();
+            let mut response = String::new();
+            stream.read_to_string(&mut response).await.unwrap();
+            response
+        }
+    };
+    let token = token(&proxy);
+    let refused = send("POST /wrong-token/model/v1/messages HTTP/1.1".into()).await;
+    assert!(refused.starts_with("HTTP/1.1 407"), "{refused}");
+    let accepted = send(format!("POST /{token}/model/v1/messages HTTP/1.1")).await;
+    assert!(accepted.starts_with("HTTP/1.1 200"), "{accepted}");
+    assert!(received.recv().await.unwrap().contains(SECRET));
+    assert_eq!(proxy.audit().len(), 2);
+}
