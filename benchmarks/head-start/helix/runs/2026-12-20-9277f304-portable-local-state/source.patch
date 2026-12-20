@@ -1,0 +1,1301 @@
+diff --git a/crates/struo-cli/src/commands/graph/analysis/actions.rs b/crates/struo-cli/src/commands/graph/analysis/actions.rs
+index 5d36c725..be1cada6 100644
+--- a/crates/struo-cli/src/commands/graph/analysis/actions.rs
++++ b/crates/struo-cli/src/commands/graph/analysis/actions.rs
+@@ -1534,7 +1534,7 @@ async fn resolve_cacheable_declared_action(
+         tracing::debug!(target = %context.target_id, action_index = context.index, %action_digest,
+             "fingerprint-only input prevents action-cache reuse");
+     }
+-    if reusable && local_reuse::current(context, action_digest)? {
++    if reusable {
+         if let Some(outcome) = probe_cached_action(context, action).await? {
+             context.claim_worker().await;
+             return Ok((outcome, pending_outputs::Restoration::default()));
+@@ -1603,7 +1603,7 @@ async fn resolve_cacheable_declared_action(
+             // probe above, and may have released the lock before this one
+             // tried it while this one waited for capacity.
+             action.validate_workspace_paths(context.workspace)?;
+-            if reusable && local_reuse::current(context, action_digest)? {
++            if reusable {
+                 if let Some(outcome) = probe_cached_action(context, action).await? {
+                     context.claim_worker().await;
+                     return Ok(outcome);
+@@ -1902,7 +1902,6 @@ async fn execute_declared_cache_miss(
+                     )
+                 })?;
+         }
+-        local_reuse::remember(context, action_digest)?;
+     }
+     Ok(struo_core::Outcome {
+         action: action_digest,
+diff --git a/crates/struo-cli/src/commands/graph/analysis/actions/local_reuse.rs b/crates/struo-cli/src/commands/graph/analysis/actions/local_reuse.rs
+index ad71842c..c4832943 100644
+--- a/crates/struo-cli/src/commands/graph/analysis/actions/local_reuse.rs
++++ b/crates/struo-cli/src/commands/graph/analysis/actions/local_reuse.rs
+@@ -1,6 +1,4 @@
+ use std::collections::BTreeMap;
+-use std::io::{Read, Write};
+-use std::path::PathBuf;
+ 
+ use anyhow::{Context, Result};
+ use struo_cas::Digest;
+@@ -13,6 +11,9 @@ mod timestamps;
+ 
+ pub(super) use outputs::{complete, uncompressed_capture};
+ 
++/// Key a workspace action apart from stateless actions with the same inputs.
++/// The key names no checkout, so other checkouts on this machine that reach
++/// the same inputs reuse the result from the local tier.
+ pub(super) fn scope_action(
+     producers: &Producers,
+     target: &str,
+@@ -21,13 +22,9 @@ pub(super) fn scope_action(
+     if !producers.workspace_target(target) {
+         return Ok(());
+     }
+-    let state = producers
+-        .local_state()
+-        .context("workspace execution state is unavailable")?;
+     declared.toolchain_identity = Some(
+         Digest::of_bytes(&serde_json::to_vec(&(
+-            "struo.workspace-action.v2",
+-            state.workspace_key(),
++            "struo.workspace-action.v3",
+             &declared.toolchain_identity,
+         ))?)
+         .to_hex(),
+@@ -35,52 +32,6 @@ pub(super) fn scope_action(
+     Ok(())
+ }
+ 
+-fn receipt(context: &DeclaredActionContext<'_>) -> Result<Option<PathBuf>> {
+-    if !context.producers.workspace_target(context.target_id) {
+-        return Ok(None);
+-    }
+-    let slot = Digest::of_bytes(&serde_json::to_vec(&(
+-        "struo.workspace-result.v1",
+-        context.target_id,
+-        context.capability,
+-        context.identifier,
+-        context.index,
+-    ))?);
+-    Ok(Some(
+-        context
+-            .workspace
+-            .join(".struo/local-execution-state/results")
+-            .join(slot.to_hex()),
+-    ))
+-}
+-
+-pub(super) fn current(context: &DeclaredActionContext<'_>, digest: Digest) -> Result<bool> {
+-    let Some(path) = receipt(context)? else {
+-        return Ok(true);
+-    };
+-    let file = match std::fs::File::open(&path) {
+-        Ok(file) => file,
+-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
+-        Err(error) => return Err(error).context("reading workspace working result"),
+-    };
+-    let mut value = String::new();
+-    file.take(65).read_to_string(&mut value)?;
+-    Ok(value == digest.to_hex())
+-}
+-
+-pub(super) fn remember(context: &DeclaredActionContext<'_>, digest: Digest) -> Result<()> {
+-    let Some(path) = receipt(context)? else {
+-        return Ok(());
+-    };
+-    let parent = path.parent().context("workspace result has no directory")?;
+-    std::fs::create_dir_all(parent)?;
+-    let mut file = tempfile::NamedTempFile::new_in(parent)?;
+-    file.write_all(digest.to_hex().as_bytes())?;
+-    file.persist(&path)
+-        .context("committing workspace working result")?;
+-    Ok(())
+-}
+-
+ pub(super) async fn begin(
+     context: &DeclaredActionContext<'_>,
+     declared: &DeclaredAction,
+@@ -102,7 +53,12 @@ pub(super) async fn begin(
+     let compatibility =
+         Digest::of_bytes(&serde_json::to_vec(&(&state.compatibility, inputs))?).to_hex();
+     let transaction = manager
+-        .begin(&state.path, &compatibility, state.estimated_growth_bytes)
++        .begin(
++            &state.path,
++            &compatibility,
++            state.estimated_growth_bytes,
++            state.portable,
++        )
+         .await?;
+     timestamps::validate(context.workspace, state, &transaction)?;
+     Ok(Some(transaction))
+diff --git a/crates/struo-cli/tests/local_execution_state.rs b/crates/struo-cli/tests/local_execution_state.rs
+index aac919de..92e16e9e 100644
+--- a/crates/struo-cli/tests/local_execution_state.rs
++++ b/crates/struo-cli/tests/local_execution_state.rs
+@@ -208,7 +208,7 @@ fn success(output: &Output) {
+ }
+ 
+ #[tokio::test]
+-async fn private_history_reuses_only_current_results_and_recovers_failed_attempts() {
++async fn private_history_reuses_matching_results_and_recovers_failed_attempts() {
+     let root = tempfile::tempdir().unwrap();
+     let home = tempfile::tempdir().unwrap();
+     let remote = tempfile::tempdir().unwrap();
+@@ -259,7 +259,8 @@ deps = ["producer"]
+         ("A", "empty/A", "pc"),
+         ("A", "empty/A", "pc"),
+         ("B", "A/B", "pcpc"),
+-        ("A", "B/A", "pcpcpc"),
++        // Any stored result for these inputs is valid, whatever history made it.
++        ("A", "empty/A", "pcpc"),
+     ] {
+         std::fs::write(root.path().join("source"), source).unwrap();
+         success(&build(root.path(), home.path()).await);
+@@ -285,6 +286,196 @@ deps = ["producer"]
+     server.abort();
+ }
+ 
++#[tokio::test]
++async fn checkouts_share_stateful_results_but_not_their_state() {
++    let home = tempfile::tempdir().unwrap();
++    let checkout = |source: &str| {
++        let root = tempfile::tempdir().unwrap();
++        std::fs::write(root.path().join("fixture.star"), MODULE).unwrap();
++        std::fs::write(root.path().join("compatibility"), "v1").unwrap();
++        std::fs::write(root.path().join("source"), source).unwrap();
++        std::fs::write(
++            root.path().join("struo.toml"),
++            r#"
++[modules]
++paths = ["fixture.star"]
++[local_execution_state]
++enabled = true
++max_size = "8MiB"
++[[target]]
++name = "producer"
++kind = "history_fixture"
++[[target]]
++name = "consumer"
++kind = "history_fixture"
++deps = ["producer"]
++"#,
++        )
++        .unwrap();
++        root
++    };
++    let value =
++        |root: &Path| std::fs::read_to_string(root.join(".struo/out/consumer/value")).unwrap();
++    let first = checkout("A");
++    success(&build(first.path(), home.path()).await);
++    std::fs::write(first.path().join("source"), "B").unwrap();
++    success(&build(first.path(), home.path()).await);
++    assert_eq!(value(first.path()), "A/B");
++
++    let second = checkout("B");
++    success(&build(second.path(), home.path()).await);
++    assert_eq!(value(second.path()), "A/B");
++    assert!(
++        !second.path().join("runs.log").exists(),
++        "the second checkout ran an action the first already stored"
++    );
++    std::fs::write(second.path().join("source"), "C").unwrap();
++    success(&build(second.path(), home.path()).await);
++    assert_eq!(value(second.path()), "empty/C");
++}
++
++#[tokio::test]
++async fn portable_state_seeds_first_edit_in_a_second_checkout() {
++    let home = tempfile::tempdir().unwrap();
++    let portable_module = MODULE.replace(
++        "estimated_growth_bytes = 1024,",
++        "estimated_growth_bytes = 1024,\n            portable = True,",
++    );
++    let checkout = |source: &str| {
++        let root = tempfile::tempdir().unwrap();
++        std::fs::write(root.path().join("fixture.star"), &portable_module).unwrap();
++        std::fs::write(root.path().join("compatibility"), "v1").unwrap();
++        std::fs::write(root.path().join("source"), source).unwrap();
++        std::fs::write(
++            root.path().join("struo.toml"),
++            r#"
++[modules]
++paths = ["fixture.star"]
++[local_execution_state]
++enabled = true
++max_size = "8MiB"
++[[target]]
++name = "producer"
++kind = "history_fixture"
++[[target]]
++name = "consumer"
++kind = "history_fixture"
++deps = ["producer"]
++"#,
++        )
++        .unwrap();
++        root
++    };
++    let value =
++        |root: &Path| std::fs::read_to_string(root.join(".struo/out/consumer/value")).unwrap();
++    let first = checkout("A");
++    success(&build(first.path(), home.path()).await);
++    std::fs::write(first.path().join("source"), "B").unwrap();
++    success(&build(first.path(), home.path()).await);
++    assert_eq!(value(first.path()), "A/B");
++
++    let second = checkout("B");
++    success(&build(second.path(), home.path()).await);
++    assert_eq!(value(second.path()), "A/B");
++    assert!(!second.path().join("runs.log").exists());
++
++    // Editing in the second checkout seeds from the first checkout's committed
++    // portable state (`B`) rather than starting empty.
++    std::fs::write(second.path().join("source"), "C").unwrap();
++    success(&build(second.path(), home.path()).await);
++    assert_eq!(value(second.path()), "B/C");
++}
++
++#[test]
++fn rust_second_checkout_reuses_seeded_state_and_still_rejects_unstable_features() {
++    let home = tempfile::tempdir().unwrap();
++    let make_checkout = |value: u32| {
++        let root = tempfile::tempdir().unwrap();
++        std::fs::create_dir(root.path().join("src")).unwrap();
++        std::fs::write(
++            root.path().join("Cargo.toml"),
++            "[package]\nname = 'demo'\nversion = '0.1.0'\nedition = '2021'\n[profile.dev]\ndebug = 0\n",
++        )
++        .unwrap();
++        std::fs::write(
++            root.path().join("struo.toml"),
++            "[local_execution_state]\nenabled = true\nmax_size = '1GiB'\n",
++        )
++        .unwrap();
++        std::fs::write(
++            root.path().join("src/main.rs"),
++            "fn main() { println!(\"{}\", demo::value()); }\n",
++        )
++        .unwrap();
++        std::fs::write(
++            root.path().join("src/lib.rs"),
++            format!("pub fn value() -> u32 {{ {value} }}\n"),
++        )
++        .unwrap();
++        root
++    };
++
++    let first = make_checkout(11);
++    success(
++        &command(first.path(), home.path(), "cargo_demo_bin_demo")
++            .output()
++            .unwrap(),
++    );
++
++    let second = make_checkout(11);
++    let hit = command(second.path(), home.path(), "cargo_demo_bin_demo")
++        .output()
++        .unwrap();
++    success(&hit);
++    assert!(
++        String::from_utf8_lossy(&hit.stdout).contains(r#""cache":"hit""#),
++        "{}",
++        String::from_utf8_lossy(&hit.stdout)
++    );
++    // Still no local state in the second checkout until an edit misses.
++    assert!(
++        std::fs::read_dir(second.path().join(".struo/local-execution-state/data"))
++            .unwrap()
++            .next()
++            .is_none()
++    );
++
++    // First edit in the second checkout compiles and produces the updated binary.
++    std::fs::write(
++        second.path().join("src/lib.rs"),
++        "pub fn value() -> u32 { 22 }\n",
++    )
++    .unwrap();
++    success(
++        &command(second.path(), home.path(), "cargo_demo_bin_demo")
++            .output()
++            .unwrap(),
++    );
++    let output = Command::new(second.path().join(".struo/out/cargo_demo_bin_demo/demo"))
++        .output()
++        .unwrap();
++    success(&output);
++    assert_eq!(output.stdout, b"22\n");
++
++    // Portable CWD remapping on stable uses RUSTC_BOOTSTRAP=<crate> with
++    // `-Z allow-features=`, so unstable `#![feature(...)]` gates must still fail.
++    let version = Command::new("rustc").arg("--version").output().unwrap();
++    if !String::from_utf8_lossy(&version.stdout).contains("nightly") {
++        std::fs::write(
++            second.path().join("src/lib.rs"),
++            "#![feature(try_blocks)]\npub fn value() -> u32 { try { 33 }.unwrap_or(0) }\n",
++        )
++        .unwrap();
++        let rejected = command(second.path(), home.path(), "cargo_demo_bin_demo")
++            .output()
++            .unwrap();
++        assert!(
++            !rejected.status.success(),
++            "stable rustc must still reject #![feature(...)] under portable local state"
++        );
++    }
++}
++
+ #[test]
+ fn rust_workspace_edits_and_reverts_produce_current_executable_behavior() {
+     let root = tempfile::tempdir().unwrap();
+diff --git a/crates/struo-core/src/local_state.rs b/crates/struo-core/src/local_state.rs
+index e546ec62..a6f0d52b 100644
+--- a/crates/struo-core/src/local_state.rs
++++ b/crates/struo-core/src/local_state.rs
+@@ -16,6 +16,7 @@
+ //! reap writers on failure. This module does not spawn or cancel commands.
+ 
+ mod capacity;
++mod donors;
+ mod lease;
+ mod manager;
+ mod records;
+diff --git a/crates/struo-core/src/local_state/manager.rs b/crates/struo-core/src/local_state/manager.rs
+index cf871579..1802ef36 100644
+--- a/crates/struo-core/src/local_state/manager.rs
++++ b/crates/struo-core/src/local_state/manager.rs
+@@ -17,14 +17,34 @@ const MAX_FAMILIES: usize = 4096;
+ static MANAGERS: OnceLock<Mutex<BTreeMap<PathBuf, Weak<Inner>>>> = OnceLock::new();
+ 
+ #[derive(Serialize, Deserialize)]
+-struct Identity {
+-    root: String,
+-    instance: String,
++pub(super) struct Identity {
++    pub(super) root: String,
++    pub(super) instance: String,
++}
++
++pub(super) fn root_identity(workspace: &Path) -> Result<String> {
++    #[cfg(target_os = "linux")]
++    {
++        use std::os::unix::fs::MetadataExt;
++        let meta = fs::metadata(workspace)?;
++        Ok(format!(
++            "v1:{}:{}:{}",
++            workspace.display(),
++            meta.dev(),
++            meta.ino()
++        ))
++    }
++    #[cfg(not(target_os = "linux"))]
++    {
++        let _ = workspace;
++        Ok(String::new())
++    }
+ }
+ 
+ struct Inner {
+     workspace: PathBuf,
+     root: PathBuf,
++    donor_dir: PathBuf,
+     key: Digest,
+     boot: String,
+     max_size: u64,
+@@ -64,6 +84,7 @@ pub struct LocalStateTransaction {
+     state: LocalExecutionState,
+     family: String,
+     record: Record,
++    portable: bool,
+     lease: Option<Arc<KernelLease>>,
+ }
+ 
+@@ -142,6 +163,14 @@ fn load_existing_entries(root: &Path, boot: &str, key: &Digest) -> Result<BTreeM
+ 
+ impl LocalExecutionState {
+     pub fn open(workspace: &Path, max_size: u64) -> Result<Self> {
++        Self::open_with_donors(workspace, max_size, super::donors::default_dir())
++    }
++
++    pub(super) fn open_with_donors(
++        workspace: &Path,
++        max_size: u64,
++        donor_dir: PathBuf,
++    ) -> Result<Self> {
+         ensure!(
+             cfg!(target_os = "linux"),
+             "local execution state requires Linux; disable local execution state on this host"
+@@ -168,14 +197,7 @@ impl LocalExecutionState {
+         }
+         records::directory(&workspace.join(".struo/locks/local-execution-state"))?;
+         let boot = records::boot()?;
+-        #[cfg(target_os = "linux")]
+-        let root_identity = {
+-            use std::os::unix::fs::MetadataExt;
+-            let meta = fs::metadata(&workspace)?;
+-            format!("v1:{}:{}:{}", workspace.display(), meta.dev(), meta.ino())
+-        };
+-        #[cfg(not(target_os = "linux"))]
+-        let root_identity = String::new();
++        let root_identity = root_identity(&workspace)?;
+         let identity_path = root.join("workspace.json");
+         let identity = match records::read::<Identity>(&identity_path) {
+             Ok(identity) if identity.root == root_identity => identity,
+@@ -197,6 +219,7 @@ impl LocalExecutionState {
+         let inner = Arc::new(Inner {
+             workspace: workspace.clone(),
+             root,
++            donor_dir,
+             key,
+             boot,
+             max_size,
+@@ -216,11 +239,15 @@ impl LocalExecutionState {
+ 
+     /// Persist the dirty marker before returning a directory to its writer.
+     /// Compatibility is opaque, bounded text, independent of source contents.
++    /// When `portable` is true and this checkout has no ready compatible state,
++    /// Struo seeds the directory from a committed compatible donor checkout on
++    /// this host if one is available and idle.
+     pub async fn begin(
+         &self,
+         path: &str,
+         compatibility: &str,
+         estimated_growth_bytes: u64,
++        portable: bool,
+     ) -> Result<LocalStateTransaction> {
+         let family = family(path)?.to_owned();
+         ensure!(
+@@ -235,7 +262,16 @@ impl LocalExecutionState {
+             tokio::pin!(released);
+             released.as_mut().enable();
+             match tokio::task::spawn_blocking(move || {
+-                state.begin_sync(family, compatibility, estimated_growth_bytes)
++                let (transaction, should_seed) = state.begin_sync(
++                    family.clone(),
++                    compatibility.clone(),
++                    estimated_growth_bytes,
++                    portable,
++                )?;
++                if should_seed {
++                    super::donors::seed(&state, &family, &compatibility, estimated_growth_bytes);
++                }
++                Ok::<_, anyhow::Error>(transaction)
+             })
+             .await?
+             {
+@@ -262,7 +298,8 @@ impl LocalExecutionState {
+         family: String,
+         compatibility: String,
+         growth: u64,
+-    ) -> Result<LocalStateTransaction> {
++        portable: bool,
++    ) -> Result<(LocalStateTransaction, bool)> {
+         let mut entries = self.0.entries.lock().unwrap();
+         ensure!(
+             !entries.get(&family).is_some_and(|entry| entry.pinned),
+@@ -327,12 +364,17 @@ impl LocalExecutionState {
+         }
+         entries.get_mut(&family).unwrap().growth = growth;
+         lease.activate();
+-        Ok(LocalStateTransaction {
+-            state: self.clone(),
+-            family,
+-            record,
+-            lease: Some(lease),
+-        })
++        let should_seed = portable && reason.is_some();
++        Ok((
++            LocalStateTransaction {
++                state: self.clone(),
++                family,
++                record,
++                portable,
++                lease: Some(lease),
++            },
++            should_seed,
++        ))
+     }
+ 
+     fn reserve(
+@@ -403,7 +445,38 @@ impl LocalExecutionState {
+         }
+     }
+ 
+-    fn data_path(&self, family: &str) -> PathBuf {
++    pub(super) fn workspace_path(&self) -> &Path {
++        &self.0.workspace
++    }
++    pub(super) fn donor_dir(&self) -> &Path {
++        &self.0.donor_dir
++    }
++    pub(super) fn boot_id(&self) -> &str {
++        &self.0.boot
++    }
++    pub(super) fn max_size(&self) -> u64 {
++        self.0.max_size
++    }
++    pub(super) fn reserve_seed(&self, family: &str, bytes: u64) -> bool {
++        let mut entries = self.0.entries.lock().unwrap();
++        let Some(entry) = entries.get_mut(family) else {
++            return false;
++        };
++        entry.used = bytes;
++        if self.reserve(&mut entries, family, 0, false).is_err() {
++            if let Some(entry) = entries.get_mut(family) {
++                entry.used = 0;
++            }
++            return false;
++        }
++        true
++    }
++    pub(super) fn set_seed_usage(&self, family: &str, bytes: u64) {
++        if let Some(entry) = self.0.entries.lock().unwrap().get_mut(family) {
++            entry.used = bytes;
++        }
++    }
++    pub(super) fn data_path(&self, family: &str) -> PathBuf {
+         self.0.root.join("data").join(family)
+     }
+     fn record_path(&self, family: &str) -> PathBuf {
+diff --git a/crates/struo-core/src/local_state/manager/transaction.rs b/crates/struo-core/src/local_state/manager/transaction.rs
+index cbd994e6..2ae0b57d 100644
+--- a/crates/struo-core/src/local_state/manager/transaction.rs
++++ b/crates/struo-core/src/local_state/manager/transaction.rs
+@@ -52,33 +52,47 @@ impl LocalStateTransaction {
+             }
+             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+         }
+-        // No detached blocking task can publish ready state after this future
+-        // is cancelled. There are no cancellation points after obtaining the pin.
+-        let mut entries = self.state.0.entries.lock().unwrap();
+-        let used = records::usage(&self.state.data_path(&self.family), 0)?;
+-        let entry = entries.get_mut(&self.family).unwrap();
+-        entry.used = used;
+-        entry.growth = 0;
+-        if let Err(error) = self.state.reserve(&mut entries, &self.family, 0, false) {
+-            records::remove_data(&self.state.data_path(&self.family))?;
+-            entries.remove(&self.family);
+-            return Err(error);
+-        }
+-        self.record.ready = true;
+-        self.record.used = used;
+-        self.record.touched = now();
+-        if let Err(error) = records::write(&self.state.record_path(&self.family), &self.record) {
+-            self.record.ready = false;
+-            let _ = records::write(&self.state.record_path(&self.family), &self.record);
+-            return Err(error);
+-        }
+-        tracing::debug!(
+-            family = self.family,
+-            retained_bytes = used,
+-            "local execution state ready"
+-        );
+-        drop(entries);
++        let (portable, state, family, record) = {
++            // No detached blocking task can publish ready state after this future
++            // is cancelled. There are no cancellation points after obtaining the pin.
++            let mut entries = self.state.0.entries.lock().unwrap();
++            let used = records::usage(&self.state.data_path(&self.family), 0)?;
++            let entry = entries.get_mut(&self.family).unwrap();
++            entry.used = used;
++            entry.growth = 0;
++            if let Err(error) = self.state.reserve(&mut entries, &self.family, 0, false) {
++                records::remove_data(&self.state.data_path(&self.family))?;
++                entries.remove(&self.family);
++                return Err(error);
++            }
++            self.record.ready = true;
++            self.record.used = used;
++            self.record.touched = now();
++            if let Err(error) = records::write(&self.state.record_path(&self.family), &self.record)
++            {
++                self.record.ready = false;
++                let _ = records::write(&self.state.record_path(&self.family), &self.record);
++                return Err(error);
++            }
++            tracing::debug!(
++                family = self.family,
++                retained_bytes = used,
++                "local execution state ready"
++            );
++            (
++                self.portable,
++                self.state.clone(),
++                self.family.clone(),
++                self.record.clone(),
++            )
++        };
+         drop(file);
++        if portable {
++            let _ = tokio::task::spawn_blocking(move || {
++                super::super::donors::record(&state, &family, &record);
++            })
++            .await;
++        }
+         Ok(())
+     }
+ }
+diff --git a/crates/struo-core/src/local_state/records.rs b/crates/struo-core/src/local_state/records.rs
+index 4bc161a6..401cacf3 100644
+--- a/crates/struo-core/src/local_state/records.rs
++++ b/crates/struo-core/src/local_state/records.rs
+@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
+ 
+ const MAX_RECORD: u64 = 16 * 1024;
+ 
+-#[derive(Serialize, Deserialize)]
++#[derive(Clone, Serialize, Deserialize)]
+ pub(super) struct Record {
+     pub workspace: String,
+     pub boot: String,
+diff --git a/crates/struo-core/src/local_state/tests.rs b/crates/struo-core/src/local_state/tests.rs
+index ace7c522..edeff1c1 100644
+--- a/crates/struo-core/src/local_state/tests.rs
++++ b/crates/struo-core/src/local_state/tests.rs
+@@ -29,19 +29,19 @@ async fn setup() -> (
+ async fn source_independence_compatibility_and_dirty_recovery() {
+     let (workspace, _lease, state) = setup().await;
+     let data = workspace.path().join(A).join("history");
+-    let first = state.begin(A, "compiler-one", 100).await.unwrap();
++    let first = state.begin(A, "compiler-one", 100, false).await.unwrap();
+     first.check_capacity().unwrap();
+     fs::write(&data, "old-source").unwrap();
+     first.commit().await.unwrap();
+     fs::write(workspace.path().join("source"), "new-source").unwrap();
+-    let second = state.begin(A, "compiler-one", 100).await.unwrap();
++    let second = state.begin(A, "compiler-one", 100, false).await.unwrap();
+     assert_eq!(fs::read_to_string(&data).unwrap(), "old-source");
+     second.commit().await.unwrap();
+-    let incompatible = state.begin(A, "compiler-two", 0).await.unwrap();
++    let incompatible = state.begin(A, "compiler-two", 0, false).await.unwrap();
+     assert!(!data.exists());
+     fs::write(&data, "partial").unwrap();
+     drop(incompatible);
+-    let recovered = state.begin(A, "compiler-two", 0).await.unwrap();
++    let recovered = state.begin(A, "compiler-two", 0, false).await.unwrap();
+     assert!(!data.exists());
+     recovered.commit().await.unwrap();
+ }
+@@ -49,7 +49,7 @@ async fn source_independence_compatibility_and_dirty_recovery() {
+ #[tokio::test]
+ async fn workspace_copy_and_boot_change_fence_ready_state() {
+     let (workspace, lease, state) = setup().await;
+-    let transaction = state.begin(A, "same", 0).await.unwrap();
++    let transaction = state.begin(A, "same", 0, false).await.unwrap();
+     fs::write(workspace.path().join(A).join("history"), "private").unwrap();
+     transaction.commit().await.unwrap();
+     let original_key = state.workspace_key();
+@@ -68,7 +68,7 @@ async fn workspace_copy_and_boot_change_fence_ready_state() {
+         .unwrap();
+     let copied = LocalExecutionState::open(copy.path(), BUDGET).unwrap();
+     assert_ne!(original_key, copied.workspace_key());
+-    let transaction = copied.begin(A, "same", 0).await.unwrap();
++    let transaction = copied.begin(A, "same", 0, false).await.unwrap();
+     assert!(!copy.path().join(A).join("history").exists());
+     transaction.commit().await.unwrap();
+     let _lease = WorkspaceExecutionLease::acquire(workspace.path(), true)
+@@ -82,7 +82,7 @@ async fn workspace_copy_and_boot_change_fence_ready_state() {
+     let mut record: Record = records::read(&path).unwrap();
+     record.boot = "a-previous-boot".into();
+     records::write(&path, &record).unwrap();
+-    let transaction = state.begin(A, "same", 0).await.unwrap();
++    let transaction = state.begin(A, "same", 0, false).await.unwrap();
+     assert!(!workspace.path().join(A).join("history").exists());
+     transaction.commit().await.unwrap();
+ }
+@@ -90,16 +90,16 @@ async fn workspace_copy_and_boot_change_fence_ready_state() {
+ #[tokio::test]
+ async fn aliases_pins_reservations_eviction_and_actual_overrun() {
+     let (workspace, _lease, state) = setup().await;
+-    let a = state.begin(A, "same", 80 * 1024).await.unwrap();
+-    assert!(state.clone().begin(A, "same", 0).await.is_err());
++    let a = state.begin(A, "same", 80 * 1024, false).await.unwrap();
++    assert!(state.clone().begin(A, "same", 0, false).await.is_err());
+     let other_manager = LocalExecutionState::open(workspace.path(), BUDGET).unwrap();
+-    assert!(other_manager.begin(A, "same", 0).await.is_err());
++    assert!(other_manager.begin(A, "same", 0, false).await.is_err());
+     // Growth that cannot fit beside an active writer waits for its release,
+     // while growth beyond the whole budget fails at once.
+-    assert!(state.begin(B, "same", 2 * BUDGET).await.is_err());
++    assert!(state.begin(B, "same", 2 * BUDGET, false).await.is_err());
+     let waiting = tokio::spawn({
+         let state = state.clone();
+-        async move { state.begin(B, "same", 80 * 1024).await }
++        async move { state.begin(B, "same", 80 * 1024, false).await }
+     });
+     tokio::time::sleep(Duration::from_millis(100)).await;
+     assert!(!waiting.is_finished());
+@@ -112,10 +112,10 @@ async fn aliases_pins_reservations_eviction_and_actual_overrun() {
+             .unwrap()
+             .unwrap(),
+     );
+-    let b = state.begin(B, "same", 0).await.unwrap();
++    let b = state.begin(B, "same", 0, false).await.unwrap();
+     fs::write(workspace.path().join(B).join("large"), vec![0; 90 * 1024]).unwrap();
+     b.commit().await.unwrap();
+-    let a = state.begin(A, "same", 80 * 1024).await.unwrap();
++    let a = state.begin(A, "same", 80 * 1024, false).await.unwrap();
+     assert!(!workspace.path().join(B).exists());
+     fs::write(
+         workspace.path().join(A).join("too-large"),
+@@ -151,11 +151,11 @@ async fn rejects_unleased_traversal_symlinks_and_oversized_records() {
+         ".struo/local-execution-state/data/../other",
+         ".struo/local-execution-state/data/a/b",
+     ] {
+-        assert!(state.begin(path, "same", 0).await.is_err());
++        assert!(state.begin(path, "same", 0, false).await.is_err());
+     }
+     let outside = tempfile::tempdir().unwrap();
+     std::os::unix::fs::symlink(outside.path(), workspace.path().join(A)).unwrap();
+-    assert!(state.begin(A, "same", 0).await.is_err());
++    assert!(state.begin(A, "same", 0, false).await.is_err());
+     assert!(outside.path().is_dir());
+     fs::remove_file(workspace.path().join(A)).unwrap();
+     fs::write(
+@@ -165,7 +165,7 @@ async fn rejects_unleased_traversal_symlinks_and_oversized_records() {
+         vec![b'x'; 20000],
+     )
+     .unwrap();
+-    let transaction = state.begin(A, "same", 0).await.unwrap();
++    let transaction = state.begin(A, "same", 0, false).await.unwrap();
+     transaction.commit().await.unwrap();
+ }
+ 
+@@ -201,7 +201,7 @@ async fn shared_gates_coexist_but_exclusive_wait_is_cancellable() {
+ #[tokio::test]
+ async fn unrelated_exec_does_not_inherit_leases_and_commit_waits_for_writers() {
+     let (workspace, lease, state) = setup().await;
+-    let transaction = state.begin(A, "same", 0).await.unwrap();
++    let transaction = state.begin(A, "same", 0, false).await.unwrap();
+     let output = Command::new("/bin/sh")
+         .args(["-c", "ls -l /proc/self/fd"])
+         .output()
+@@ -233,7 +233,10 @@ async fn unrelated_exec_does_not_inherit_leases_and_commit_waits_for_writers() {
+ #[tokio::test]
+ async fn independent_families_admit_together_and_cancelled_commit_stays_dirty() {
+     let (workspace, _lease, state) = setup().await;
+-    let (a, b) = tokio::join!(state.begin(A, "same", 100), state.begin(B, "same", 100));
++    let (a, b) = tokio::join!(
++        state.begin(A, "same", 100, false),
++        state.begin(B, "same", 100, false)
++    );
+     let a = a.unwrap();
+     let b = b.unwrap();
+     let mut command = tokio::process::Command::new("/bin/sleep");
+@@ -253,7 +256,7 @@ async fn independent_families_admit_together_and_cancelled_commit_stays_dirty()
+     b.commit().await.unwrap();
+     assert!(!records::read::<Record>(&record_path).unwrap().ready);
+     state
+-        .begin(A, "same", 0)
++        .begin(A, "same", 0, false)
+         .await
+         .unwrap()
+         .commit()
+@@ -271,7 +274,7 @@ async fn writer_owner_subprocess() {
+         .await
+         .unwrap();
+     let state = LocalExecutionState::open(workspace, BUDGET).unwrap();
+-    let _transaction = state.begin(A, "same", 0).await.unwrap();
++    let _transaction = state.begin(A, "same", 0, false).await.unwrap();
+     // The bounded descendant keeps writing after its CLI and leader die.
+     let script = "(echo $$ > writer-ready; i=0; while [ ! -f stop ] && [ $i -lt 500 ]; do printf x >> .struo/local-execution-state/data/a/history; i=$((i+1)); sleep 0.02; done) & wait";
+     if std::env::var_os("STRUO_LEASE_TEST_DIRECT").is_some() {
+@@ -380,7 +383,7 @@ async fn sigkill_owner_keeps_gate_and_family_locked_until_orphan_writes_stop() {
+         .unwrap()
+         .unwrap();
+         let state = LocalExecutionState::open(workspace.path(), BUDGET).unwrap();
+-        let transaction = state.begin(A, "same", 0).await.unwrap();
++        let transaction = state.begin(A, "same", 0, false).await.unwrap();
+         assert!(
+             !history.exists(),
+             "recovery discards interrupted state only after writers exit"
+@@ -392,8 +395,8 @@ async fn sigkill_owner_keeps_gate_and_family_locked_until_orphan_writes_stop() {
+ #[tokio::test]
+ async fn scoped_leases_do_not_block_unrelated_family_commits() {
+     let (workspace, _gate, state) = setup().await;
+-    let a = state.begin(A, "same", 0).await.unwrap();
+-    let b = state.begin(B, "same", 0).await.unwrap();
++    let a = state.begin(A, "same", 0, false).await.unwrap();
++    let b = state.begin(B, "same", 0, false).await.unwrap();
+ 
+     let resources = crate::ExecutorResources::new(std::sync::Arc::new(crate::ResourcePool::new(
+         crate::ResourceLimits::new(2, 1 << 30),
+@@ -454,3 +457,124 @@ async fn scoped_leases_do_not_block_unrelated_family_commits() {
+         .unwrap()
+         .unwrap();
+ }
++
++#[tokio::test]
++async fn portable_state_seeds_new_checkout_without_sharing_inodes_or_blocking_busy_donors() {
++    use std::os::unix::fs::MetadataExt;
++
++    let donors = tempfile::tempdir().unwrap();
++    let open = |workspace: &Path| {
++        LocalExecutionState::open_with_donors(workspace, BUDGET, donors.path().to_path_buf())
++            .unwrap()
++    };
++
++    // Donor commits portable state with nested files.
++    let first = tempfile::tempdir().unwrap();
++    let first_lease = WorkspaceExecutionLease::acquire(first.path(), true)
++        .await
++        .unwrap();
++    let first_state = open(first.path());
++    let tx = first_state.begin(A, "compat-v1", 1024, true).await.unwrap();
++    let nested = first.path().join(A).join("session");
++    fs::create_dir_all(&nested).unwrap();
++    fs::write(nested.join("graph.bin"), "seeded-bytes").unwrap();
++    tx.commit().await.unwrap();
++    let donor_ino = fs::metadata(nested.join("graph.bin")).unwrap().ino();
++
++    // While donor holds its exclusive workspace gate, a second checkout must skip it
++    // without blocking and start empty.
++    let busy_receiver = tempfile::tempdir().unwrap();
++    let busy_lease = WorkspaceExecutionLease::acquire(busy_receiver.path(), true)
++        .await
++        .unwrap();
++    let busy_state = open(busy_receiver.path());
++    let tx = busy_state.begin(A, "compat-v1", 1024, true).await.unwrap();
++    assert!(!busy_receiver
++        .path()
++        .join(A)
++        .join("session/graph.bin")
++        .exists());
++    drop(tx);
++    drop(busy_lease);
++
++    // Release donor gate so donor is idle.
++    drop(first_state);
++    drop(first_lease);
++
++    // A non-portable receiver must not import donor state.
++    let private_receiver = tempfile::tempdir().unwrap();
++    let private_lease = WorkspaceExecutionLease::acquire(private_receiver.path(), true)
++        .await
++        .unwrap();
++    let private_state = open(private_receiver.path());
++    let tx = private_state
++        .begin(A, "compat-v1", 1024, false)
++        .await
++        .unwrap();
++    assert!(!private_receiver
++        .path()
++        .join(A)
++        .join("session/graph.bin")
++        .exists());
++    drop(tx);
++    drop(private_lease);
++
++    // A portable receiver with different compatibility must not import donor state.
++    let incompat_receiver = tempfile::tempdir().unwrap();
++    let incompat_lease = WorkspaceExecutionLease::acquire(incompat_receiver.path(), true)
++        .await
++        .unwrap();
++    let incompat_state = open(incompat_receiver.path());
++    let tx = incompat_state
++        .begin(A, "compat-v2", 1024, true)
++        .await
++        .unwrap();
++    assert!(!incompat_receiver
++        .path()
++        .join(A)
++        .join("session/graph.bin")
++        .exists());
++    drop(tx);
++    drop(incompat_lease);
++
++    // A compatible portable receiver clones the donor's state into independent files.
++    let second = tempfile::tempdir().unwrap();
++    let second_lease = WorkspaceExecutionLease::acquire(second.path(), true)
++        .await
++        .unwrap();
++    let second_state = open(second.path());
++    let tx = second_state
++        .begin(A, "compat-v1", 1024, true)
++        .await
++        .unwrap();
++    let cloned = second.path().join(A).join("session/graph.bin");
++    assert_eq!(fs::read_to_string(&cloned).unwrap(), "seeded-bytes");
++    assert_ne!(
++        fs::metadata(&cloned).unwrap().ino(),
++        donor_ino,
++        "seeded file must not share a mutable inode with its donor"
++    );
++    fs::write(&cloned, "receiver-edit").unwrap();
++    assert_eq!(
++        fs::read_to_string(nested.join("graph.bin")).unwrap(),
++        "seeded-bytes"
++    );
++    tx.commit().await.unwrap();
++
++    // Deleting the original donor must leave a third checkout seeding cleanly from the second
++    // (or starting empty when no live donors exist).
++    drop(first);
++    drop(second_state);
++    drop(second_lease);
++    let third = tempfile::tempdir().unwrap();
++    let _third_lease = WorkspaceExecutionLease::acquire(third.path(), true)
++        .await
++        .unwrap();
++    let third_state = open(third.path());
++    let tx = third_state.begin(A, "compat-v1", 1024, true).await.unwrap();
++    assert_eq!(
++        fs::read_to_string(third.path().join(A).join("session/graph.bin")).unwrap(),
++        "receiver-edit"
++    );
++    drop(tx);
++}
+diff --git a/crates/struo-frontend/prelude/rust.star b/crates/struo-frontend/prelude/rust.star
+index 957f17d4..4307cd6c 100644
+--- a/crates/struo-frontend/prelude/rust.star
++++ b/crates/struo-frontend/prelude/rust.star
+@@ -2147,9 +2147,40 @@ def _rust_incremental_unstable_options_known(flags):
+             return False
+     return True
+ 
+-def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity, host_triple, target, args, env, deps, dependency_paths, compatibility_inputs):
++def _rustc_release_version(identity):
++    for line in identity.split("\n"):
++        if line.startswith("release: "):
++            release = line[len("release: "):].split("\x00", 1)[0].strip()
++            base = release.split("-", 1)[0]
++            parts = base.split(".")
++            if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
++                is_nightly = "-nightly" in release or "-dev" in release
++                return (int(parts[0], 10), int(parts[1], 10), is_nightly)
++    return None
++
++# Rust 1.98+ keeps `-Z remap-cwd-prefix=.` out of the incremental command-line
++# hash while still remapping paths under the checkout root, so incremental state
++# from one checkout remains valid in another checkout on the same host. On
++# non-nightly compilers, scope `RUSTC_BOOTSTRAP` to this crate and pass
++# `-Z allow-features=` so unstable `#![feature(...)]` gates remain rejected.
++def _rust_portable_incremental_config(identity, crate_name, env):
++    release = _rustc_release_version(identity)
++    if not release or (release[0], release[1]) < (1, 98):
++        return (False, _rust_remap_execution_root_args(), {})
++    bootstrap = env.get("RUSTC_BOOTSTRAP")
++    if bootstrap in ("-1", "0"):
++        return (False, _rust_remap_execution_root_args(), {})
++    if release[2]:
++        return (True, ["-Z", "remap-cwd-prefix=."], {})
++    if bootstrap == "1" or (bootstrap and crate_name in bootstrap.split(",")):
++        return (True, ["-Z", "remap-cwd-prefix=."], {})
++    if bootstrap:
++        return (False, _rust_remap_execution_root_args(), {})
++    return (True, ["-Z", "remap-cwd-prefix=.", "-Z", "allow-features="], {"RUSTC_BOOTSTRAP": crate_name})
++
++def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity, host_triple, target, crate_name, args, env, deps, dependency_paths, compatibility_inputs):
+     if not local_execution_state_enabled():
+-        return None
++        return (None, _rust_remap_execution_root_args())
+     flags = _rust_codegen_flags(ctx)
+     previous = ""
+     for flag in flags:
+@@ -2158,23 +2189,26 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
+             fail(ctx["label"]["id"] + ": unmanaged rustc incremental flags or opaque response files conflict with local execution state; remove -C incremental, -Cincremental, --codegen incremental or --codegen=incremental flags and configure [local_execution_state] instead")
+         previous = flag
+     if test or crate_type not in ("rlib", "bin") or materialized_sources or _rust_attr(ctx, "_cargo_source_root", "") or _rust_attr(ctx, "source", ""):
+-        return None
++        return (None, _rust_remap_execution_root_args())
+     if _rust_attr(ctx, "coverage", False) or not _rust_attr(ctx, "_cargo_local_state_supported", True):
+-        return None
++        return (None, _rust_remap_execution_root_args())
+     if _rust_codegen_backend(ctx) not in ("llvm", "forge") and not _rust_attr(ctx, "_cargo_host_tool", False):
+-        return None
++        return (None, _rust_remap_execution_root_args())
+     if "release" in _configuration_tokens(ctx, []):
+-        return None
++        return (None, _rust_remap_execution_root_args())
+     # Cargo keeps incremental state for a development profile at any
+     # optimization level; only LTO makes it ineligible.
+     if _rust_codegen_flag(flags, "lto") not in ("", "off", "no", "false", "n", "0"):
+-        return None
++        return (None, _rust_remap_execution_root_args())
+     if not _rust_incremental_unstable_options_known(flags):
+-        return None
++        return (None, _rust_remap_execution_root_args())
++    portable, remap_args, extra_env = _rust_portable_incremental_config(identity, crate_name, env)
++    for key, value in extra_env.items():
++        env[key] = value
+     compiler = [identity, host_file_sha256(rustc)]
+     for path in _rustc_libraries(rustc):
+         compiler.append([path.split("/")[-1], host_file_sha256(path)])
+-    return local_execution_state(
++    state = local_execution_state(
+         namespace = "rust.incremental.v1",
+         key = [ctx["label"]["id"], crate_type, target or host_triple, _rust_attr(ctx, "_cargo_host_tool", False), "compile"],
+         compatibility = content_sha256(_json_encode({
+@@ -2184,12 +2218,15 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
+             "configuration": ctx.get("configuration"),
+             "args": args,
+             "env": env,
++            "portable": portable,
+             "dependencies": [[dep.get("label_id"), dep.get("crate_name"), dep.get("package_name"), dep.get("version"), dep.get("source"), dep.get("target"), dep.get("crate_type")] for dep in deps],
+             "dependency_paths": dependency_paths,
+         })),
+         estimated_growth_bytes = 64 * 1024 * 1024,
+         compatibility_inputs = compatibility_inputs,
++        portable = portable,
+     )
++    return (state, remap_args)
+ 
+ def _rust_compiled_build_script(ctx):
+     compiled = _rust_dependency_role(ctx, "build_script_deps")
+@@ -2305,12 +2342,12 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
+     rustc_args.append(crate_root)
+     dependency_build_outputs = _rust_dep_build_script_outputs(deps)
+     dependency_build_inputs = _rust_dep_build_script_native_inputs(deps)
+-    local_state = _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity + linker_identity, host_triple, target, _rust_inline_proc_macro_extern_args(deps, aliases) + rustc_args, compile_env, deps, dep_inputs + build_inputs + linker_script_inputs + dependency_build_outputs + dependency_build_inputs, _unique(([build_stdout] if build_stdout else []) + dependency_build_outputs))
++    local_state, remap_args = _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity + linker_identity, host_triple, target, crate_name, _rust_inline_proc_macro_extern_args(deps, aliases) + rustc_args, compile_env, deps, dep_inputs + build_inputs + linker_script_inputs + dependency_build_outputs + dependency_build_inputs, _unique(([build_stdout] if build_stdout else []) + dependency_build_outputs))
+     if local_state:
+         rustc_args.extend(["-C", "incremental=" + local_state["path"]])
+     argv = (
+         [_rust_execution_tool(rustc)] +
+-        _rust_remap_execution_root_args() +
++        remap_args +
+         _rust_response_file_args(ctx, _rust_inline_proc_macro_extern_args(deps, aliases) + rustc_args, "rustc.rsp")
+     )
+     wrapped = _rustc_with_build_script_args(ctx, argv, build_stdout, dependency_build_outputs, env = compile_env)
+diff --git a/crates/struo-frontend/src/analysis/local_state.rs b/crates/struo-frontend/src/analysis/local_state.rs
+index cc844ea7..c758e5b5 100644
+--- a/crates/struo-frontend/src/analysis/local_state.rs
++++ b/crates/struo-frontend/src/analysis/local_state.rs
+@@ -28,6 +28,7 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
+         #[starlark(require = named)] compatibility_inputs: Option<Value<'v>>,
+         #[starlark(require = named)] timestamp_inputs: Option<Value<'v>>,
+         #[starlark(require = named)] outputs: Option<Value<'v>>,
++        #[starlark(require = named)] portable: Option<bool>,
+         eval: &mut Evaluator<'v, '_, '_>,
+     ) -> anyhow::Result<Value<'v>> {
+         ensure!(
+@@ -65,6 +66,7 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
+                 .map(|value| super::values::unpack_string_dict(value, "outputs"))
+                 .transpose()?
+                 .unwrap_or_default(),
++            portable: portable.unwrap_or(false),
+         };
+         Ok(json_to_value(
+             eval.heap(),
+@@ -164,6 +166,10 @@ pub(super) fn validate(action: &DeclaredAction) -> Result<()> {
+             with_store(|store| store.is_some_and(|store| store.local_execution_state)),
+             "local_state requires local_execution_state_enabled() capability"
+         );
++        ensure!(
++            !state.portable || state.timestamp_inputs.is_empty(),
++            "portable local_state cannot use timestamp_inputs"
++        );
+         for (name, paths) in [
+             ("compatibility_inputs", &state.compatibility_inputs),
+             ("timestamp_inputs", &state.timestamp_inputs),
+diff --git a/crates/struo-frontend/src/analysis/store.rs b/crates/struo-frontend/src/analysis/store.rs
+index 2f60beb5..79b9a820 100644
+--- a/crates/struo-frontend/src/analysis/store.rs
++++ b/crates/struo-frontend/src/analysis/store.rs
+@@ -397,6 +397,8 @@ pub struct DeclaredLocalState {
+     pub timestamp_inputs: Vec<String>,
+     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+     pub outputs: BTreeMap<String, String>,
++    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
++    pub portable: bool,
+ }
+ 
+ #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
+diff --git a/crates/struo-frontend/tests/local_execution_state.rs b/crates/struo-frontend/tests/local_execution_state.rs
+index f6d87e25..3c8f2f78 100644
+--- a/crates/struo-frontend/tests/local_execution_state.rs
++++ b/crates/struo-frontend/tests/local_execution_state.rs
+@@ -317,3 +317,39 @@ fn local_execution_state_private_outputs_and_timestamp_inputs_are_checked() {
+     .unwrap_err()
+     .contains("must name declared action outputs"));
+ }
++
++#[test]
++fn local_execution_state_portable_round_trips_and_rejects_timestamp_inputs() {
++    let source = r"
++state = local_execution_state(
++    namespace = 'fixture.portable.v1',
++    key = ['compile'],
++    compatibility = 'v1',
++    estimated_growth_bytes = 1024,
++    portable = True,
++)
++run_action(['compiler', state['path']], inputs = ['source'], outputs = ['out'], local_state = state)
++";
++    let store = declare(source, true, "out-dir").unwrap();
++    let state = store.actions[0].local_state.as_ref().unwrap();
++    assert!(state.portable);
++    assert_eq!(
++        serde_json::from_value::<DeclaredAction>(serde_json::to_value(&store.actions[0]).unwrap())
++            .unwrap(),
++        store.actions[0]
++    );
++    let legacy = declare(&source.replace("portable = True,\n", ""), true, "out-dir").unwrap();
++    assert!(!legacy.actions[0].local_state.as_ref().unwrap().portable);
++    assert!(
++        serde_json::to_value(&legacy.actions[0]).unwrap()["local_state"]
++            .get("portable")
++            .is_none()
++    );
++    let with_timestamps = source.replace(
++        "portable = True,",
++        "portable = True, timestamp_inputs = ['source'],",
++    );
++    assert!(declare(&with_timestamps, true, "out-dir")
++        .unwrap_err()
++        .contains("timestamp_inputs"));
++}
+diff --git a/crates/struo-frontend/tests/prelude/rust_local_state.rs b/crates/struo-frontend/tests/prelude/rust_local_state.rs
+index 4fd7c1d7..d2e73adb 100644
+--- a/crates/struo-frontend/tests/prelude/rust_local_state.rs
++++ b/crates/struo-frontend/tests/prelude/rust_local_state.rs
+@@ -13,7 +13,7 @@ fn compile(
+ def host_os():
+     return {os:?}
+ def _rustc_toolchain(target):
+-    return ("/toolchain/bin/rustc", "rustc verbose identity", "x86_64-unknown-linux-gnu")
++    return ("/toolchain/bin/rustc", {identity:?}, "x86_64-unknown-linux-gnu")
+ def _rust_forge_plugin(ctx, rustc):
+     return {plugin}
+ def host_env(name, default = ""):
+@@ -50,6 +50,15 @@ result = "ok"
+         } else {
+             "compiler-v1"
+         },
++        identity = match variant {
++            "rustc-1.100-stable" =>
++                "rustc 1.100.1\nrelease: 1.100.1\nhost: x86_64-unknown-linux-gnu",
++            "rustc-1.103-nightly" => {
++                "rustc 1.103.0-nightly\nrelease: 1.103.0-nightly\nhost: x86_64-unknown-linux-gnu"
++            }
++            "rustc-1.97-stable" => "rustc 1.97.1\nrelease: 1.97.1\nhost: x86_64-unknown-linux-gnu",
++            _ => "rustc verbose identity",
++        },
+         plugin = serde_json::to_string(&root.join("forge.so")).unwrap(),
+         threads = match variant {
+             "parallel" => "4",
+@@ -399,3 +408,50 @@ fn rust_local_state_rejects_all_unmanaged_incremental_spellings() {
+             .is_none());
+     }
+ }
++
++#[test]
++fn rust_local_state_uses_portable_cwd_remapping_on_rustc_1_98_and_later() {
++    let workspace = TempDir::new().unwrap();
++    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
++    let attrs = serde_json::json!({"crate_root": "lib.rs", "target": "wasm32-unknown-unknown"});
++
++    let stable = compile(workspace.path(), true, attrs.clone(), "rustc-1.100-stable").unwrap();
++    assert!(stable.local_state.as_ref().unwrap().portable);
++    assert!(stable.argv.iter().any(|arg| arg == "remap-cwd-prefix=."));
++    assert!(stable.argv.iter().any(|arg| arg == "allow-features="));
++    assert!(!stable
++        .argv
++        .iter()
++        .any(|arg| arg.starts_with("--remap-path-prefix=")));
++    assert_eq!(
++        stable.env.get("RUSTC_BOOTSTRAP").map(String::as_str),
++        Some("app")
++    );
++
++    let nightly = compile(workspace.path(), true, attrs.clone(), "rustc-1.103-nightly").unwrap();
++    assert!(nightly.local_state.as_ref().unwrap().portable);
++    assert!(nightly.argv.iter().any(|arg| arg == "remap-cwd-prefix=."));
++    assert!(!nightly.argv.iter().any(|arg| arg == "allow-features="));
++    assert!(!nightly.env.contains_key("RUSTC_BOOTSTRAP"));
++
++    let older = compile(workspace.path(), true, attrs.clone(), "rustc-1.97-stable").unwrap();
++    assert!(!older.local_state.as_ref().unwrap().portable);
++    assert!(older
++        .argv
++        .iter()
++        .any(|arg| arg == "--remap-path-prefix={{struo.execution_root}}=."));
++    assert!(!older.env.contains_key("RUSTC_BOOTSTRAP"));
++
++    let mut opted_out = attrs;
++    opted_out["rustc_env"] = serde_json::json!({"RUSTC_BOOTSTRAP": "-1"});
++    let opted_out = compile(workspace.path(), true, opted_out, "rustc-1.100-stable").unwrap();
++    assert!(!opted_out.local_state.as_ref().unwrap().portable);
++    assert!(opted_out
++        .argv
++        .iter()
++        .any(|arg| arg == "--remap-path-prefix={{struo.execution_root}}=."));
++    assert_eq!(
++        opted_out.env.get("RUSTC_BOOTSTRAP").map(String::as_str),
++        Some("-1")
++    );
++}
+diff --git a/crates/struo-frontend/tests/rust_codegen.rs b/crates/struo-frontend/tests/rust_codegen.rs
+index dcd106a4..78c146ca 100644
+--- a/crates/struo-frontend/tests/rust_codegen.rs
++++ b/crates/struo-frontend/tests/rust_codegen.rs
+@@ -16,7 +16,7 @@ fn fixture(backend: &str, extra: &str) -> TempDir {
+     root
+ }
+ 
+-fn compile(root: &std::path::Path) -> anyhow::Result<DeclaredAction> {
++fn compile(root: &std::path::Path, local_execution_state: bool) -> anyhow::Result<DeclaredAction> {
+     let target = struo_frontend::load_graph_workspace(root)
+         .unwrap()
+         .into_iter()
+@@ -25,7 +25,7 @@ fn compile(root: &std::path::Path) -> anyhow::Result<DeclaredAction> {
+     let result = AnalysisEngine::for_workspace_with_options(
+         root,
+         AnalysisOptions {
+-            local_execution_state: true,
++            local_execution_state,
+             ..AnalysisOptions::default()
+         },
+     )?
+@@ -42,7 +42,7 @@ fn external_backend_is_explicit_and_its_bytes_partition_compiler_identity() {
+     let root = fixture("plugin.so", "");
+     let plugin = root.path().join("plugin.so");
+     fs::write(&plugin, "first backend build").unwrap();
+-    let first = compile(root.path()).unwrap();
++    let first = compile(root.path(), true).unwrap();
+     assert!(first
+         .argv
+         .iter()
+@@ -51,16 +51,27 @@ fn external_backend_is_explicit_and_its_bytes_partition_compiler_identity() {
+     assert!(first.local_state.is_none());
+ 
+     fs::write(&plugin, "a different backend build").unwrap();
+-    let changed = compile(root.path()).unwrap();
++    let changed = compile(root.path(), true).unwrap();
+     assert_ne!(first.toolchain_identity, changed.toolchain_identity);
+ 
+     let llvm = fixture("llvm", "");
+-    let default = compile(llvm.path()).unwrap();
++    let stateless = compile(llvm.path(), false).unwrap();
++    assert!(!stateless
++        .argv
++        .iter()
++        .any(|arg| arg.starts_with("-Zcodegen-backend")));
++    assert!(!stateless.env.contains_key("RUSTC_BOOTSTRAP"));
++    assert!(stateless.local_state.is_none());
++
++    let default = compile(llvm.path(), true).unwrap();
+     assert!(!default
+         .argv
+         .iter()
+         .any(|arg| arg.starts_with("-Zcodegen-backend")));
+-    assert!(!default.env.contains_key("RUSTC_BOOTSTRAP"));
++    assert_ne!(
++        default.env.get("RUSTC_BOOTSTRAP").map(String::as_str),
++        Some("1")
++    );
+     assert!(default.local_state.is_some());
+ }
+ 
+@@ -72,7 +83,7 @@ fn external_backend_rejects_missing_plugins_coverage_and_lto() {
+         ("rustc_flags = ['-Clto=thin']", "rust.codegen_backend_lto"),
+     ] {
+         let root = fixture("absent.so", extra);
+-        let error = compile(root.path()).unwrap_err();
++        let error = compile(root.path(), true).unwrap_err();
+         let failure = struo_frontend::analysis::AnalysisFailure::find(&error).unwrap();
+         assert_eq!(failure.diagnostic.code, code);
+     }
