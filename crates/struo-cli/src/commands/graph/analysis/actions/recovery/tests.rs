@@ -335,6 +335,19 @@ impl Workspace {
         }
     }
 
+    /// Another checkout that shares this one's local cache.
+    fn sharing_cache_with(other: &Self) -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let cache = CacheProvider::Local(struo_cas::Cas::open(other.path().join("cas")));
+        let digests = SourceDigestCache::open(directory.path());
+        Self {
+            directory,
+            cache,
+            digests,
+            resources: Self::resources(),
+        }
+    }
+
     fn path(&self) -> &Path {
         self.directory.path()
     }
@@ -525,6 +538,67 @@ async fn actions_with_different_digests_for_the_same_output_never_run_at_once() 
 
     first.unwrap();
     second.unwrap();
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn checkouts_sharing_a_cache_run_an_identical_action_once() {
+    let first = Workspace::new();
+    let second = Workspace::sharing_cache_with(&first);
+    let slow = format!("sleep 0.5; {}", counting("first"));
+
+    let (one, two) = tokio::join!(first.build(analysis(&slow)), second.build(analysis(&slow)));
+
+    one.unwrap();
+    two.unwrap();
+    assert_eq!(
+        first.runs() + second.runs(),
+        1,
+        "one checkout reused the other's result"
+    );
+    assert_eq!(first.read(".struo/out/consumed.txt"), "first");
+    assert_eq!(second.read(".struo/out/consumed.txt"), "first");
+}
+
+#[cfg(unix)]
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn checkouts_with_different_discovered_inputs_do_not_wait_for_each_other() {
+    let first = Workspace::new();
+    let second = Workspace::sharing_cache_with(&first);
+    std::fs::write(first.path().join("source.txt"), "first").unwrap();
+    std::fs::write(second.path().join("source.txt"), "second").unwrap();
+    let signals = tempfile::tempdir().unwrap();
+    // Identical commands keep one action key; only the candidate differs.
+    // Each run succeeds only once the other has started beside it.
+    let mut discovering = analysis("");
+    discovering.actions[0] = action(serde_json::json!({
+        "identifier": "produce",
+        "argv": ["/bin/sh", "-c", format!(
+            "cat source.txt > {PRODUCED}; printf '{PRODUCED}: source.txt\\n' > .struo/out/produced.d; \
+             touch {signals}/$(cat source.txt); \
+             if [ \"$(cat source.txt)\" = first ]; then other=second; else other=first; fi; i=0; \
+             while [ ! -f {signals}/$other ] && [ $i -lt 1000 ]; do sleep 0.01; i=$((i+1)); done; \
+             [ -f {signals}/$other ] && printf run >> runs.log",
+            signals = signals.path().display(),
+        )],
+        "inputs": ["source.txt"],
+        "outputs": [PRODUCED],
+        "create_dirs": [".struo/out"],
+        "cacheable": true,
+        "input_discovery": {
+            "depfile": ".struo/out/produced.d",
+            "record": ".struo/out/produced.struo-inputs",
+            "candidates": ["source.txt"],
+        },
+    }));
+
+    let (one, two) = tokio::join!(first.build(discovering.clone()), second.build(discovering));
+
+    let waited = "a checkout ran alone, so it waited for a result it cannot reuse";
+    one.expect(waited);
+    two.expect(waited);
+    assert_eq!(first.read(".struo/out/consumed.txt"), "first");
+    assert_eq!(second.read(".struo/out/consumed.txt"), "second");
 }
 
 #[cfg(unix)]

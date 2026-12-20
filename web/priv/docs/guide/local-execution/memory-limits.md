@@ -72,7 +72,10 @@ memory estimates for unusually small or large actions.
 - The CPU limit is a scheduling estimate, not a limit on the threads a tool can
   start.
 - The budget belongs to one invocation. Independent Struo processes do not
-  share a reservation pool, so their combined use can exceed one budget.
+  share a reservation pool, so their combined use can exceed one budget. They
+  do share work: when builds in several checkouts that use the same cache need
+  the same cacheable action at once, one runs it and the others wait and
+  restore its result.
 
 When a command must be stopped at an exact memory boundary, use a container or
 operating-system process limit, and pair it with a lower Struo budget so the

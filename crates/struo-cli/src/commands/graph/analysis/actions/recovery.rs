@@ -1219,6 +1219,32 @@ where
     with_output_locks_and_permit(open, digest, acquire, work).await
 }
 
+/// Like [`with_action_lock_and_permit`], and also waits while another Struo
+/// process holds `in_flight`, the key of a run whose result `work` can reuse.
+pub(super) async fn with_deduplicated_action_lock_and_permit<'a, T, A, Admit, F, Fut>(
+    workspace: &Path,
+    digest: Digest,
+    in_flight: Digest,
+    outputs: impl IntoIterator<Item = &'a str>,
+    request: &ResourceRequest,
+    acquire: A,
+    work: F,
+) -> Result<T>
+where
+    A: Fn() -> Admit,
+    Admit: Future<Output = struo_core::ExecutionPermit>,
+    F: FnOnce(struo_core::ExecutionPermit) -> Fut,
+    Fut: Future<Output = Result<T>>,
+{
+    let open = || {
+        let mut locks = OutputLock::open_in_flight(in_flight)?;
+        locks.extend(OutputLock::open_all(workspace, digest, outputs)?);
+        locks.extend(OutputLock::open_slots(request)?);
+        Ok(locks)
+    };
+    with_output_locks_and_permit(open, digest, acquire, work).await
+}
+
 /// Opens the lock files only once admitted, so work waiting for a permit
 /// holds no descriptors and open locks stay bounded by admitted work.
 async fn with_output_locks_and_permit<T, O, A, Admit, F, Fut>(

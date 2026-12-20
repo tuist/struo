@@ -1578,9 +1578,10 @@ async fn resolve_cacheable_declared_action(
                 .map(String::as_str),
         );
     }
-    let outcome = recovery::with_action_lock_and_permit(
+    let outcome = recovery::with_deduplicated_action_lock_and_permit(
         context.workspace,
         action_digest,
+        discovered_inputs::in_flight_key(context, action_digest),
         declared
             .outputs
             .iter()

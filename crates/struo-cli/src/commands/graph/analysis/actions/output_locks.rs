@@ -120,6 +120,23 @@ impl OutputLock {
         LockPlan { directory, paths }.open(false)
     }
 
+    /// One lock per in-flight key for every Struo process of this user, so a
+    /// process that needs an action another checkout is already running
+    /// waits for its cached result instead of running it again. The lock
+    /// guards no files: a process that takes it after an unrelated holder
+    /// simply misses the cache and runs the action.
+    pub(super) fn open_in_flight(digest: Digest) -> Result<Vec<Self>> {
+        let directory = struo_core::Xdg::from_env()
+            .struo_runtime()
+            .join("locks/in-flight");
+        let path = directory.join(format!("{digest}.lock"));
+        LockPlan {
+            directory,
+            paths: vec![(path, true)],
+        }
+        .open(false)
+    }
+
     pub(super) fn try_lock(&self) -> std::result::Result<(), TryLockError> {
         if self.held.load(Ordering::SeqCst) {
             return Ok(());

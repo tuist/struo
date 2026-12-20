@@ -32,6 +32,7 @@ mod checkout;
 
 use super::lowering::effective_sandbox;
 use super::recovery::Producers;
+use super::DeclaredActionContext;
 use crate::commands::graph::analysis::source_digest_cache::SourceDigestCache;
 
 const ABSENT: &[u8] = b"struo.discovered_input.absent.v1\0";
@@ -131,6 +132,25 @@ pub(super) async fn still_valid(
         }
     }
     Ok(true)
+}
+
+/// The key another process running `action` must share for this run to wait
+/// for its result. The candidates are not in the action's key, so checkouts
+/// that edited them differently would otherwise wait for a result they
+/// cannot reuse.
+pub(super) fn in_flight_key(context: &DeclaredActionContext<'_>, action: Digest) -> Digest {
+    let Some(discovery) = context.input_discovery else {
+        return action;
+    };
+    let mut key = action.to_hex();
+    for candidate in &discovery.candidates {
+        key.push('\0');
+        key.push_str(candidate);
+        key.push('\0');
+        let digest = current_digest(context.workspace, context.source_digest_cache, candidate);
+        key.push_str(&digest.to_hex());
+    }
+    Digest::of_bytes(key.as_bytes())
 }
 
 /// The keys of earlier results stored for `action`, newest first. The
