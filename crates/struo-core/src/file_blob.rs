@@ -62,7 +62,7 @@ pub(crate) fn write_file_content(
     Ok(())
 }
 
-pub(crate) fn file_blob_header(metadata: &std::fs::Metadata) -> Vec<u8> {
+pub(crate) fn file_blob_header(metadata: &std::fs::Metadata) -> [u8; FILE_BLOB_HEADER_LEN] {
     #[cfg(unix)]
     let mode = {
         use std::os::unix::fs::PermissionsExt;
@@ -71,9 +71,9 @@ pub(crate) fn file_blob_header(metadata: &std::fs::Metadata) -> Vec<u8> {
     #[cfg(not(unix))]
     let mode = 0o644_u32;
 
-    let mut header = Vec::with_capacity(FILE_BLOB_HEADER_LEN);
-    header.extend_from_slice(FILE_BLOB_MAGIC);
-    header.extend_from_slice(&mode.to_le_bytes());
+    let mut header = [0u8; FILE_BLOB_HEADER_LEN];
+    header[..FILE_BLOB_MAGIC.len()].copy_from_slice(FILE_BLOB_MAGIC);
+    header[FILE_BLOB_MAGIC.len()..].copy_from_slice(&mode.to_le_bytes());
     header
 }
 
@@ -295,7 +295,7 @@ mod tests {
         let path = tmp.path().join("output");
         std::fs::write(&path, b"original output").unwrap();
         let mut reader = std::fs::File::open(&path).unwrap();
-        let mut blob = file_blob_header(&std::fs::metadata(&path).unwrap());
+        let mut blob = file_blob_header(&std::fs::metadata(&path).unwrap()).to_vec();
         blob.extend_from_slice(b"replacement output");
 
         restore_file_blob_from_reader("output", &path, std::io::Cursor::new(blob)).unwrap();

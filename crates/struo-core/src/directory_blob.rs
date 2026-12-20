@@ -65,6 +65,7 @@ struct DirectoryEntry {
     rel: String,
     kind: DirectoryEntryKind,
     mode: u32,
+    special_mode: u32,
     content: DirectoryEntryContent,
 }
 
@@ -150,12 +151,45 @@ pub(crate) fn write_directory_blob(
     write_directory_blob_with_publication(root, symlink_mode, writer, false)
 }
 
+/// Digest a source directory in one traversal, folding in setuid/setgid/sticky
+/// bits only when at least one regular file sets them so the result stays
+/// identical to [`digest_directory_blob`] for ordinary trees.
+pub(crate) fn digest_source_directory(root: &Path) -> std::io::Result<Digest> {
+    let entries = collect_sorted_directory_entries(root, OutputSymlinkMode::Preserve, false)?;
+    let mut writer = DigestWriter::default();
+    write_sorted_directory_entries(&entries, &mut writer, false)?;
+    let blob = writer.finish();
+    if !entries.iter().any(|entry| entry.special_mode != 0) {
+        return Ok(blob);
+    }
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(b"struo.directory.special-modes.v1\0");
+    hasher.update(blob.as_bytes());
+    for entry in &entries {
+        if entry.special_mode != 0 {
+            hasher.update(entry.rel.as_bytes());
+            hasher.update(&[0]);
+            hasher.update(&entry.special_mode.to_le_bytes());
+        }
+    }
+    Ok(Digest::from_bytes(*hasher.finalize().as_bytes()))
+}
+
 pub(crate) fn write_directory_blob_with_publication(
     root: &Path,
     symlink_mode: OutputSymlinkMode,
     mut writer: impl Write,
     atomic: bool,
 ) -> std::io::Result<()> {
+    let entries = collect_sorted_directory_entries(root, symlink_mode, atomic)?;
+    write_sorted_directory_entries(&entries, &mut writer, atomic)
+}
+
+fn collect_sorted_directory_entries(
+    root: &Path,
+    symlink_mode: OutputSymlinkMode,
+    atomic: bool,
+) -> std::io::Result<Vec<DirectoryEntry>> {
     let mut entries = Vec::new();
     let root_canonical = root.canonicalize()?;
     let mut materialized_dirs = HashSet::new();
@@ -169,7 +203,14 @@ pub(crate) fn write_directory_blob_with_publication(
         atomic,
     )?;
     entries.sort_by(|a, b| a.rel.cmp(&b.rel));
+    Ok(entries)
+}
 
+fn write_sorted_directory_entries(
+    entries: &[DirectoryEntry],
+    writer: &mut impl Write,
+    atomic: bool,
+) -> std::io::Result<()> {
     writer.write_all(if atomic {
         ATOMIC_DIRECTORY_BLOB_MAGIC
     } else {
@@ -189,7 +230,7 @@ pub(crate) fn write_directory_blob_with_publication(
         writer.write_all(&entry.mode.to_le_bytes())?;
         writer.write_all(&content_len.to_le_bytes())?;
         writer.write_all(path_bytes)?;
-        entry.content.write_to(&mut writer)?;
+        entry.content.write_to(writer)?;
     }
     Ok(())
 }
@@ -335,6 +376,7 @@ fn capture_symlink_entry(path: &Path, logical_path: &Path, target: &Path) -> Dir
         rel: logical_entry_path(logical_path),
         kind: symlink_kind(path),
         mode: 0o777,
+        special_mode: 0,
         content: DirectoryEntryContent::Bytes(path_to_bytes(target)),
     }
 }
@@ -348,6 +390,7 @@ fn capture_file_entry(
         rel: logical_entry_path(logical_path),
         kind: DirectoryEntryKind::File,
         mode: file_mode(metadata),
+        special_mode: special_file_mode(metadata),
         content: DirectoryEntryContent::File {
             path: path.to_path_buf(),
             len: metadata.len(),
@@ -378,6 +421,19 @@ fn file_mode(metadata: &std::fs::Metadata) -> u32 {
     {
         let _ = metadata;
         0o644
+    }
+}
+
+fn special_file_mode(metadata: &std::fs::Metadata) -> u32 {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        metadata.permissions().mode() & 0o7000
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = metadata;
+        0
     }
 }
 
@@ -809,6 +865,7 @@ fn decode_directory_blob(logical_path: &str, bytes: &[u8]) -> Result<Vec<Directo
             rel: path,
             kind,
             mode,
+            special_mode: 0,
             content: DirectoryEntryContent::Bytes(bytes),
         });
     }
@@ -860,6 +917,7 @@ fn decode_v1_directory_blob(logical_path: &str, bytes: &[u8]) -> Result<Vec<Dire
             rel: path,
             kind: DirectoryEntryKind::File,
             mode,
+            special_mode: 0,
             content: DirectoryEntryContent::Bytes(bytes),
         });
     }

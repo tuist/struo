@@ -543,7 +543,7 @@ pub async fn capture_output_file_uncompressed_with_workers(
             .put_prefixed_file_fast_sized(
                 (guard, extra_workers),
                 abs,
-                file_blob_header(&metadata),
+                file_blob_header(&metadata).to_vec(),
                 metadata.len(),
                 workers,
             )

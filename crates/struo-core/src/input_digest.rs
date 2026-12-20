@@ -13,8 +13,7 @@ use std::path::Path;
 use serde::{Deserialize, Serialize};
 use struo_cas::Digest;
 
-use crate::directory_blob::digest_directory_blob;
-use crate::OutputSymlinkMode;
+use crate::directory_blob::digest_source_directory;
 
 pub const INPUT_FINGERPRINT_SCHEMA: &str = "struo.input_fingerprint.v1";
 
@@ -79,19 +78,7 @@ fn digest_source_abs(workspace_root: &Path, abs: &Path) -> std::io::Result<Diges
         }
         Ok(Digest::of_bytes(&bytes))
     } else if metadata.is_dir() {
-        let blob = digest_directory_blob(abs, OutputSymlinkMode::Preserve)?;
-        let special = special_permission_entries(abs)?;
-        if special.is_empty() {
-            return Ok(blob);
-        }
-        let mut bytes = b"struo.directory.special-modes.v1\0".to_vec();
-        bytes.extend_from_slice(blob.as_bytes());
-        for (path, bits) in special {
-            bytes.extend_from_slice(path.as_bytes());
-            bytes.push(0);
-            bytes.extend_from_slice(&bits.to_le_bytes());
-        }
-        Ok(Digest::of_bytes(&bytes))
+        digest_source_directory(abs)
     } else {
         // The permission bits are part of what an action sees when the file is
         // copied into its workspace, so they belong in the digest. Without
@@ -150,40 +137,6 @@ fn external_link_digest(workspace_root: &Path, link: &Path) -> std::io::Result<O
         Ok(digest) => Ok(Some(digest)),
         Err(error) if unresolvable(&error) => Ok(None),
         Err(error) => Err(error),
-    }
-}
-
-/// The setuid, setgid, and sticky bits of every regular file under `root`, by
-/// path. The directory digest records only read, write, and execute bits, so
-/// these are folded in separately and only when some file has one.
-fn special_permission_entries(root: &Path) -> std::io::Result<Vec<(String, u32)>> {
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt as _;
-        let mut found = Vec::new();
-        let mut pending = vec![(root.to_path_buf(), String::new())];
-        while let Some((directory, prefix)) = pending.pop() {
-            for entry in std::fs::read_dir(&directory)? {
-                let entry = entry?;
-                let metadata = std::fs::symlink_metadata(entry.path())?;
-                let name = format!("{prefix}{}", entry.file_name().to_string_lossy());
-                if metadata.is_dir() {
-                    pending.push((entry.path(), format!("{name}/")));
-                } else if metadata.is_file() {
-                    let bits = metadata.permissions().mode() & 0o7000;
-                    if bits != 0 {
-                        found.push((name, bits));
-                    }
-                }
-            }
-        }
-        found.sort();
-        Ok(found)
-    }
-    #[cfg(not(unix))]
-    {
-        let _ = root;
-        Ok(Vec::new())
     }
 }
 
