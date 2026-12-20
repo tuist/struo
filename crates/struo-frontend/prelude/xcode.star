@@ -4954,7 +4954,7 @@ def _xcode_xcframework_name_map(specs):
             names[resolved] = name
     return names
 
-def _xcode_framework_product_dependencies(objects, target, name_to_id, platform):
+def _xcode_framework_product_dependencies(objects, target, name_to_id, platform, phases = ["PBXFrameworksBuildPhase", "PBXCopyFilesBuildPhase"]):
     # Package and pod integration commonly link a target only through a
     # BUILT_PRODUCTS_DIR product reference in a link or copy phase. Recover the
     # target edge so compiler modules and archives flow to the native consumer.
@@ -4964,7 +4964,7 @@ def _xcode_framework_product_dependencies(objects, target, name_to_id, platform)
     names = []
     for phase_id in target.get("buildPhases") or []:
         phase = objects.get(phase_id) or {}
-        if phase.get("isa") not in ["PBXFrameworksBuildPhase", "PBXCopyFilesBuildPhase"]:
+        if phase.get("isa") not in phases:
             continue
         for build_file_id in phase.get("files") or []:
             build_file = objects.get(build_file_id) or {}
@@ -7337,7 +7337,7 @@ def _xcode_workspace_native_specs(ctx, projects, name_to_id, configuration):
                 spec["attrs"]["_xcode_inferred_xcframeworks"] = inferred_xcframeworks
             if spec["kind"] == "apple_library":
                 spec["attrs"]["exported_deps"] = list(spec["deps"])
-            for field in ["exported_deps", "_declared_deps", "_xcode_inferred_xcframeworks", "_xcode_test_framework_embeds", "watch_applications", "system_extensions", "_frameworks_without_embedded_headers"]:
+            for field in ["exported_deps", "_declared_deps", "_xcode_inferred_xcframeworks", "_xcode_test_framework_embeds", "_xcode_unlinked_frameworks", "watch_applications", "system_extensions", "_frameworks_without_embedded_headers"]:
                 if field in spec["attrs"]:
                     spec["attrs"][field] = [dep for dep in _xcode_renamed_deps(spec["attrs"][field], rename) if dep != "./" + spec["name"]]
             if spec["attrs"].get("_xcode_test_host"):
@@ -7734,7 +7734,7 @@ def _xcode_workspace_platform_variants(records, instances, framework_specs, plat
             if not rename:
                 continue
             spec["deps"] = _unique(_xcode_renamed_deps(spec["deps"], rename))
-            for field in ["exported_deps", "_declared_deps", "_xcode_test_framework_embeds", "watch_applications", "_frameworks_without_embedded_headers"]:
+            for field in ["exported_deps", "_declared_deps", "_xcode_test_framework_embeds", "_xcode_unlinked_frameworks", "watch_applications", "_frameworks_without_embedded_headers"]:
                 if field in spec["attrs"]:
                     spec["attrs"][field] = _unique(_xcode_renamed_deps(spec["attrs"][field], rename))
             if name in import_deps:
@@ -8045,6 +8045,16 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
             attrs["application_extension"] = True
         if kind == "system_extension":
             attrs["system_extension"] = True
+        # Xcode links only the Link Binary With Libraries phase. A framework
+        # that the application merely copies stays a runtime dependency.
+        linked_products = _xcode_framework_product_dependencies(objects, target, name_to_id, platform, ["PBXFrameworksBuildPhase"])
+        unlinked_frameworks = [
+            _xcode_dep_ref(name_to_id, name)
+            for name in _xcode_framework_product_dependencies(objects, target, name_to_id, platform, ["PBXCopyFilesBuildPhase"])
+            if name not in linked_products and _xcode_dep_ref(name_to_id, name)
+        ]
+        if unlinked_frameworks:
+            attrs["_xcode_unlinked_frameworks"] = unlinked_frameworks
         if kind == "application" and platform == "macos":
             product_refs = _xcode_embedded_product_refs(objects, target, subs, platform, {"16": subs["SYSTEM_EXTENSIONS_FOLDER_PATH"]})
             system_extensions = [_xcode_dep_ref(name_to_id, name) for name, candidate in native_by_name.items() if candidate.get("productReference") in product_refs and candidate.get("productType") == "com.apple.product-type.system-extension"]

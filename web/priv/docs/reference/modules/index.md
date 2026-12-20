@@ -4934,6 +4934,17 @@ therefore adds no framework runpath. Authored targets retain their default
 framework runpath unless they set this marker; an identical explicit linker
 runpath is not added twice.
 
+## Native Application Embedded Frameworks
+
+The native Xcode resolver sets `_xcode_unlinked_frameworks` on
+`apple_application` when the application copies a framework product of another
+target without listing it in its link phase. This non-configurable
+`list<string>` is unset by default and contains package-relative target
+references. The application still builds, embeds, and searches those
+frameworks, but does not name them on its link line, so the executable loads
+them directly only when its own sources import them, as with Xcode. A framework
+that another linked dependency passes through stays linked.
+
 ## Native Unit Test Framework Copies
 
 The native Xcode resolver sets `_xcode_test_framework_embeds` on

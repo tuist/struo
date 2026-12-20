@@ -7060,6 +7060,15 @@ def _apple_application_impl(ctx):
         plugin_dylibs,
         plugin_executables,
     ) = _collect_dep_compile_inputs(deps, ctx["build_dir"])
+    unlinked_framework_labels = {_resolve_dep_ref(ref, ctx["label"]["package"]): True for ref in attrs.get("_xcode_unlinked_frameworks") or []}
+    if unlinked_framework_labels:
+        linked_framework_names = {
+            bundle.get("module_name"): True
+            for dep in deps
+            if dep.get("label_id") not in unlinked_framework_labels
+            for bundle in _apple_dep_framework_bundles(dep, "transitive_link_framework_bundles", False)
+        }
+        framework_module_names = [name for name in framework_module_names if name in linked_framework_names]
     compile_swiftmodule_inputs = _apple_collect_swiftmodule_inputs(deps)
     alwayslink_archives = _apple_collect_alwayslink_archives(deps)
     runtime_framework_bundles = _apple_collect_runtime_framework_bundles(deps)
@@ -10341,6 +10350,7 @@ apple_application = target_kind(
         attr("linkopts", "list<string>", default = "[]", docs = "Extra linker flags"),
         attr("_xcode_batch_swift_framework", "bool", docs = "Resolver-owned marker for batch compilation of native Swift targets.", configurable = False),
         attr("_xcode_swift_debug_default", "string", docs = "Resolver-owned Swift debug setting for a native Xcode application.", configurable = False),
+        attr("_xcode_unlinked_frameworks", "list<string>", docs = "Resolver-owned framework dependencies the application embeds without linking.", configurable = False),
         attr("_xcode_clang_link_flags", "list<string>", docs = "Resolver-owned native optimization flags applied only when Clang links the product.", configurable = False),
         attr("_omit_default_runpath", "bool", default = "false", docs = "Resolver-owned marker to omit the implicit framework runpath.", configurable = False),
         attr("swift_flags", "list<string>", default = "[]", docs = "Extra Swift compiler flags"),

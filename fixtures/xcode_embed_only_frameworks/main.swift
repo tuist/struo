@@ -1,0 +1,3 @@
+import BridgeKit
+
+print(bridgeValue())

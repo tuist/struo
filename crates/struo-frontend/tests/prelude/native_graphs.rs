@@ -7040,3 +7040,63 @@ result = repr([
         r#"["/repo/app/../../shared/__parent__/a.png", "/repo/app/.struo/out/App/external-inputs/shared/a.png", "/repo/app/Sources/external-inputs/__parent__/a.png"]"#
     );
 }
+
+#[test]
+fn xcode_application_links_only_the_frameworks_in_its_link_phase() {
+    let workspace = TempDir::new().unwrap();
+    for name in ["main.swift", "BridgeKit.swift", "LeafKit.swift"] {
+        std::fs::write(workspace.path().join(name), "").unwrap();
+    }
+    let source = format!(
+        r#"{}
+def workspace_root():
+    return {workspace_root:?}
+def host_which(name):
+    return "/tools/" + name
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    if "--find" in argv:
+        return "/tools/" + argv[-1]
+    if "--show-sdk-path" in argv:
+        return "/sdk"
+    if argv == ["xcrun", "xcodebuild", "-version"]:
+        return "Xcode 16.2\nBuild version 16C5032a"
+    if "--version" in argv:
+        return "Swift version test"
+    if "-print-resource-dir" in argv:
+        return "/tools/resource"
+    fail("unexpected host_command: " + str(argv))
+ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "App.xcodeproj"}}}}
+def framework(name):
+    path = ".struo/out/" + name + "/" + name + ".framework"
+    bundle = _apple_framework_bundle(path, name, [path + "/" + name], name)
+    return {{"label_id": name, "transitive_link_framework_bundles": [bundle], "transitive_framework_bundles": [bundle]}}
+app = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "App"][0]
+app["attrs"]["xcode_developer_dir"] = "/opt/Xcode/Developer"
+_apple_application_impl({{"label": {{"package": "", "name": "App", "id": "App"}}, "attr": app["attrs"], "srcs": app["srcs"], "deps": [framework("BridgeKit"), framework("LeafKit")], "build_dir": ".struo/out/App", "capability": "build"}})
+result = _json_encode([app["deps"], app["attrs"].get("_xcode_unlinked_frameworks")])
+"#,
+        xcode_prelude_source(),
+        workspace_root = workspace.path().to_str().unwrap(),
+        pbxproj = include_str!(
+            "../../../../fixtures/xcode_embed_only_frameworks/App.xcodeproj/project.pbxproj"
+        ),
+    );
+    let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
+        eval_prelude_source_to_repr(source)
+    });
+    let result: serde_json::Value = serde_json::from_str(&result.unwrap()).unwrap();
+    assert_eq!(
+        result,
+        serde_json::json!([["./BridgeKit", "./LeafKit"], ["./LeafKit"]])
+    );
+    let argv = &action_by_identifier(&store, "apple_application_compile_App").argv;
+    let linked: Vec<&str> = argv
+        .windows(2)
+        .filter(|pair| pair[0] == "-framework")
+        .map(|pair| pair[1].as_str())
+        .collect();
+    assert!(linked.contains(&"BridgeKit"), "{argv:?}");
+    assert!(!linked.contains(&"LeafKit"), "{argv:?}");
+}
