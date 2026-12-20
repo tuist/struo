@@ -123,18 +123,22 @@ A sandboxed tool that hits a blocked host, a hidden path, or a denied socket usu
 
 ### Declaring and binding
 
-A secret is a name and a source, declared in a definition revision file:
+A secret is a name and one or more sources, declared in a definition revision file. The name says what the secret is for; the sources say where it can come from:
 
 ```python
 # loops/secrets.star
 load("@struo//secrets/onepassword.star", "onepassword")
 
 model_key = secret("anthropic", source = secret_from_env("ANTHROPIC_API_KEY"))
-forge_write = secret("forge-write", source = onepassword("op://eng/struo-bot/token"))
+forge_write = secret("forge-write", sources = [
+    secret_from_user_config(),                        # a machine may name its own source
+    secret_from_env("STRUO_FORGE_WRITE"),             # CI sets this from its own secret store
+    onepassword("op://eng/struo-bot/token"),          # laptops read it from 1Password
+])
 forge_read = secret("forge-read", source = secret_from_env("GITHUB_READ_TOKEN"))
 ```
 
-Rust provides three generic sources:
+Rust provides three generic sources, plus `secret_from_user_config()` below:
 
 - `secret_from_env(name)` reads a variable from the loop host's environment.
 - `secret_from_command(argv, timeout = ...)` runs a command on the loop host, with the loop host's environment, and reads a bounded amount of its stdout.
@@ -147,6 +151,19 @@ Source modules build on these:
 - HashiCorp Vault;
 - the macOS keychain through `security`;
 - `gh auth token`.
+
+The same loop runs in different places, and each place keeps its credentials differently. Struo uses the first available source the definition lists, on the machine running the loop. A source is available when its environment variable is set, even to an empty value, which then fails; when its file exists; or, for a command, when its program is installed. An available source that fails to produce a value fails the step, and Struo doesn't fall back to the next source, so a broken 1Password session or an empty CI variable is never silently replaced by another credential.
+
+`secret_from_user_config()` lets a machine choose its own source for that secret, such as a developer who keeps the token in their keychain instead of 1Password. It is available when `~/.config/struo/config.toml` has an entry for the secret's name:
+
+```toml
+[secrets.forge-write]
+source = { command = ["/usr/bin/security", "find-generic-password", "-s", "struo-bot", "-w"] }
+```
+
+This follows the existing rule that `~/.config/struo/config.toml` defines machine-specific infrastructure that a manifest binds by name, without becoming a second layer over the manifest. The definition opts each secret in, and an entry for a secret whose sources don't list `secret_from_user_config()` fails to load. The user configuration can't add a secret or change who consumes it.
+
+The workspace must not decide which source wins. A command source's program is an absolute path, or Struo resolves it against `PATH` with every workspace and worktree directory removed, so a candidate's `bin/op` never runs. Files that change the loop host's environment when someone enters the workspace, such as `.envrc` or a version manager's configuration, are protected paths. A kind in the built-in prelude declares each such file, and the file stays protected even when the project's graph doesn't use that kind, because the developer's shell may read it anyway. So an agent's commit that adds `STRUO_FORGE_WRITE` to one fails right after the edit and is never pushed. The definition is protected, and the user configuration is outside every sandbox. Whichever source Struo uses, every rule that depends on the value still applies to it: forge identity and scope checks, the equal-value check, and approval exclusion. The run records which source each secret came from, and the authority report lists every candidate source, plus any override in the user configuration of the machine it runs on.
 
 A source may set `ttl` so that Struo resolves it again during a long step. That is also how a harness module supports a subscription login: when the harness stores a refreshable access token where a command or file source can read it, the module declares that source with a short `ttl`, and the proxy sends the current token. Reading again doesn't refresh anything, so this works only while the token is long-lived or something on the loop host keeps it fresh, such as the harness running there interactively. A harness that keeps its login only inside its own process needs an API key, and its module's guide says so.
 
@@ -348,7 +365,7 @@ Rust gets generic pieces:
 New Starlark globals:
 
 - `secret`;
-- `secret_from_env`, `secret_from_command`, and `secret_from_file`;
+- `secret_from_env`, `secret_from_command`, `secret_from_file`, and `secret_from_user_config`;
 - `upstream`;
 - `http_request`, for effects;
 - the effect field kinds;
