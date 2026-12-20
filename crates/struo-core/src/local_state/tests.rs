@@ -29,19 +29,19 @@ async fn setup() -> (
 async fn source_independence_compatibility_and_dirty_recovery() {
     let (workspace, _lease, state) = setup().await;
     let data = workspace.path().join(A).join("history");
-    let first = state.begin(A, "compiler-one", 100).await.unwrap();
+    let first = state.begin(A, "compiler-one", 100, false).await.unwrap();
     first.check_capacity().unwrap();
     fs::write(&data, "old-source").unwrap();
     first.commit().await.unwrap();
     fs::write(workspace.path().join("source"), "new-source").unwrap();
-    let second = state.begin(A, "compiler-one", 100).await.unwrap();
+    let second = state.begin(A, "compiler-one", 100, false).await.unwrap();
     assert_eq!(fs::read_to_string(&data).unwrap(), "old-source");
     second.commit().await.unwrap();
-    let incompatible = state.begin(A, "compiler-two", 0).await.unwrap();
+    let incompatible = state.begin(A, "compiler-two", 0, false).await.unwrap();
     assert!(!data.exists());
     fs::write(&data, "partial").unwrap();
     drop(incompatible);
-    let recovered = state.begin(A, "compiler-two", 0).await.unwrap();
+    let recovered = state.begin(A, "compiler-two", 0, false).await.unwrap();
     assert!(!data.exists());
     recovered.commit().await.unwrap();
 }
@@ -49,7 +49,7 @@ async fn source_independence_compatibility_and_dirty_recovery() {
 #[tokio::test]
 async fn workspace_copy_and_boot_change_fence_ready_state() {
     let (workspace, lease, state) = setup().await;
-    let transaction = state.begin(A, "same", 0).await.unwrap();
+    let transaction = state.begin(A, "same", 0, false).await.unwrap();
     fs::write(workspace.path().join(A).join("history"), "private").unwrap();
     transaction.commit().await.unwrap();
     let original_key = state.workspace_key();
@@ -68,7 +68,7 @@ async fn workspace_copy_and_boot_change_fence_ready_state() {
         .unwrap();
     let copied = LocalExecutionState::open(copy.path(), BUDGET).unwrap();
     assert_ne!(original_key, copied.workspace_key());
-    let transaction = copied.begin(A, "same", 0).await.unwrap();
+    let transaction = copied.begin(A, "same", 0, false).await.unwrap();
     assert!(!copy.path().join(A).join("history").exists());
     transaction.commit().await.unwrap();
     let _lease = WorkspaceExecutionLease::acquire(workspace.path(), true)
@@ -82,7 +82,7 @@ async fn workspace_copy_and_boot_change_fence_ready_state() {
     let mut record: Record = records::read(&path).unwrap();
     record.boot = "a-previous-boot".into();
     records::write(&path, &record).unwrap();
-    let transaction = state.begin(A, "same", 0).await.unwrap();
+    let transaction = state.begin(A, "same", 0, false).await.unwrap();
     assert!(!workspace.path().join(A).join("history").exists());
     transaction.commit().await.unwrap();
 }
@@ -90,16 +90,16 @@ async fn workspace_copy_and_boot_change_fence_ready_state() {
 #[tokio::test]
 async fn aliases_pins_reservations_eviction_and_actual_overrun() {
     let (workspace, _lease, state) = setup().await;
-    let a = state.begin(A, "same", 80 * 1024).await.unwrap();
-    assert!(state.clone().begin(A, "same", 0).await.is_err());
+    let a = state.begin(A, "same", 80 * 1024, false).await.unwrap();
+    assert!(state.clone().begin(A, "same", 0, false).await.is_err());
     let other_manager = LocalExecutionState::open(workspace.path(), BUDGET).unwrap();
-    assert!(other_manager.begin(A, "same", 0).await.is_err());
+    assert!(other_manager.begin(A, "same", 0, false).await.is_err());
     // Growth that cannot fit beside an active writer waits for its release,
     // while growth beyond the whole budget fails at once.
-    assert!(state.begin(B, "same", 2 * BUDGET).await.is_err());
+    assert!(state.begin(B, "same", 2 * BUDGET, false).await.is_err());
     let waiting = tokio::spawn({
         let state = state.clone();
-        async move { state.begin(B, "same", 80 * 1024).await }
+        async move { state.begin(B, "same", 80 * 1024, false).await }
     });
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert!(!waiting.is_finished());
@@ -112,10 +112,10 @@ async fn aliases_pins_reservations_eviction_and_actual_overrun() {
             .unwrap()
             .unwrap(),
     );
-    let b = state.begin(B, "same", 0).await.unwrap();
+    let b = state.begin(B, "same", 0, false).await.unwrap();
     fs::write(workspace.path().join(B).join("large"), vec![0; 90 * 1024]).unwrap();
     b.commit().await.unwrap();
-    let a = state.begin(A, "same", 80 * 1024).await.unwrap();
+    let a = state.begin(A, "same", 80 * 1024, false).await.unwrap();
     assert!(!workspace.path().join(B).exists());
     fs::write(
         workspace.path().join(A).join("too-large"),
@@ -151,11 +151,11 @@ async fn rejects_unleased_traversal_symlinks_and_oversized_records() {
         ".struo/local-execution-state/data/../other",
         ".struo/local-execution-state/data/a/b",
     ] {
-        assert!(state.begin(path, "same", 0).await.is_err());
+        assert!(state.begin(path, "same", 0, false).await.is_err());
     }
     let outside = tempfile::tempdir().unwrap();
     std::os::unix::fs::symlink(outside.path(), workspace.path().join(A)).unwrap();
-    assert!(state.begin(A, "same", 0).await.is_err());
+    assert!(state.begin(A, "same", 0, false).await.is_err());
     assert!(outside.path().is_dir());
     fs::remove_file(workspace.path().join(A)).unwrap();
     fs::write(
@@ -165,7 +165,7 @@ async fn rejects_unleased_traversal_symlinks_and_oversized_records() {
         vec![b'x'; 20000],
     )
     .unwrap();
-    let transaction = state.begin(A, "same", 0).await.unwrap();
+    let transaction = state.begin(A, "same", 0, false).await.unwrap();
     transaction.commit().await.unwrap();
 }
 
@@ -201,7 +201,7 @@ async fn shared_gates_coexist_but_exclusive_wait_is_cancellable() {
 #[tokio::test]
 async fn unrelated_exec_does_not_inherit_leases_and_commit_waits_for_writers() {
     let (workspace, lease, state) = setup().await;
-    let transaction = state.begin(A, "same", 0).await.unwrap();
+    let transaction = state.begin(A, "same", 0, false).await.unwrap();
     let output = Command::new("/bin/sh")
         .args(["-c", "ls -l /proc/self/fd"])
         .output()
@@ -233,7 +233,10 @@ async fn unrelated_exec_does_not_inherit_leases_and_commit_waits_for_writers() {
 #[tokio::test]
 async fn independent_families_admit_together_and_cancelled_commit_stays_dirty() {
     let (workspace, _lease, state) = setup().await;
-    let (a, b) = tokio::join!(state.begin(A, "same", 100), state.begin(B, "same", 100));
+    let (a, b) = tokio::join!(
+        state.begin(A, "same", 100, false),
+        state.begin(B, "same", 100, false)
+    );
     let a = a.unwrap();
     let b = b.unwrap();
     let mut command = tokio::process::Command::new("/bin/sleep");
@@ -253,7 +256,7 @@ async fn independent_families_admit_together_and_cancelled_commit_stays_dirty() 
     b.commit().await.unwrap();
     assert!(!records::read::<Record>(&record_path).unwrap().ready);
     state
-        .begin(A, "same", 0)
+        .begin(A, "same", 0, false)
         .await
         .unwrap()
         .commit()
@@ -271,7 +274,7 @@ async fn writer_owner_subprocess() {
         .await
         .unwrap();
     let state = LocalExecutionState::open(workspace, BUDGET).unwrap();
-    let _transaction = state.begin(A, "same", 0).await.unwrap();
+    let _transaction = state.begin(A, "same", 0, false).await.unwrap();
     // The bounded descendant keeps writing after its CLI and leader die.
     let script = "(echo $$ > writer-ready; i=0; while [ ! -f stop ] && [ $i -lt 500 ]; do printf x >> .struo/local-execution-state/data/a/history; i=$((i+1)); sleep 0.02; done) & wait";
     if std::env::var_os("STRUO_LEASE_TEST_DIRECT").is_some() {
@@ -380,7 +383,7 @@ async fn sigkill_owner_keeps_gate_and_family_locked_until_orphan_writes_stop() {
         .unwrap()
         .unwrap();
         let state = LocalExecutionState::open(workspace.path(), BUDGET).unwrap();
-        let transaction = state.begin(A, "same", 0).await.unwrap();
+        let transaction = state.begin(A, "same", 0, false).await.unwrap();
         assert!(
             !history.exists(),
             "recovery discards interrupted state only after writers exit"
@@ -392,8 +395,8 @@ async fn sigkill_owner_keeps_gate_and_family_locked_until_orphan_writes_stop() {
 #[tokio::test]
 async fn scoped_leases_do_not_block_unrelated_family_commits() {
     let (workspace, _gate, state) = setup().await;
-    let a = state.begin(A, "same", 0).await.unwrap();
-    let b = state.begin(B, "same", 0).await.unwrap();
+    let a = state.begin(A, "same", 0, false).await.unwrap();
+    let b = state.begin(B, "same", 0, false).await.unwrap();
 
     let resources = crate::ExecutorResources::new(std::sync::Arc::new(crate::ResourcePool::new(
         crate::ResourceLimits::new(2, 1 << 30),
@@ -453,4 +456,105 @@ async fn scoped_leases_do_not_block_unrelated_family_commits() {
         .await
         .unwrap()
         .unwrap();
+}
+
+#[tokio::test]
+async fn portable_state_seeds_new_checkout_without_sharing_inodes_or_blocking_busy_donors() {
+    use std::os::unix::fs::MetadataExt;
+
+    let donors = tempfile::tempdir().unwrap();
+    let open = |workspace: &Path| {
+        LocalExecutionState::open_with_donors(workspace, BUDGET, donors.path().to_path_buf())
+            .unwrap()
+    };
+    let assert_does_not_seed = |compat: &'static str, portable: bool| {
+        let donor_dir = donors.path().to_path_buf();
+        async move {
+            let receiver = tempfile::tempdir().unwrap();
+            let lease = WorkspaceExecutionLease::acquire(receiver.path(), true)
+                .await
+                .unwrap();
+            let state =
+                LocalExecutionState::open_with_donors(receiver.path(), BUDGET, donor_dir).unwrap();
+            let tx = state.begin(A, compat, 1024, portable).await.unwrap();
+            assert!(!receiver.path().join(A).join("session/graph.bin").exists());
+            drop(tx);
+            drop(lease);
+        }
+    };
+
+    // Donor commits portable state with nested files.
+    let first = tempfile::tempdir().unwrap();
+    let first_lease = WorkspaceExecutionLease::acquire(first.path(), true)
+        .await
+        .unwrap();
+    let first_state = open(first.path());
+    let tx = first_state.begin(A, "compat-v1", 1024, true).await.unwrap();
+    let nested = first.path().join(A).join("session");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(nested.join("graph.bin"), "seeded-bytes").unwrap();
+    tx.commit().await.unwrap();
+    let donor_ino = fs::metadata(nested.join("graph.bin")).unwrap().ino();
+
+    // Busy donor is skipped without blocking.
+    assert_does_not_seed("compat-v1", true).await;
+
+    // Release donor gate and confirm the kernel sees it unlocked (sibling tests
+    // in this binary fork subprocesses that briefly hold CLOEXEC FDs until exec).
+    drop(first_state);
+    drop(first_lease);
+    drop(
+        WorkspaceExecutionLease::acquire(first.path(), false)
+            .await
+            .unwrap(),
+    );
+
+    // Non-portable requests and mismatched compatibility never import donor state.
+    assert_does_not_seed("compat-v1", false).await;
+    assert_does_not_seed("compat-v2", true).await;
+
+    // A compatible portable receiver clones the donor's state into independent files.
+    let second = tempfile::tempdir().unwrap();
+    let second_lease = WorkspaceExecutionLease::acquire(second.path(), true)
+        .await
+        .unwrap();
+    let second_state = open(second.path());
+    let tx = second_state
+        .begin(A, "compat-v1", 1024, true)
+        .await
+        .unwrap();
+    let cloned = second.path().join(A).join("session/graph.bin");
+    assert_eq!(fs::read_to_string(&cloned).unwrap(), "seeded-bytes");
+    assert_ne!(
+        fs::metadata(&cloned).unwrap().ino(),
+        donor_ino,
+        "seeded file must not share a mutable inode with its donor"
+    );
+    fs::write(&cloned, "receiver-edit").unwrap();
+    assert_eq!(
+        fs::read_to_string(nested.join("graph.bin")).unwrap(),
+        "seeded-bytes"
+    );
+    tx.commit().await.unwrap();
+
+    // Deleting the original donor leaves a third checkout seeding cleanly from the second.
+    drop(first);
+    drop(second_state);
+    drop(second_lease);
+    drop(
+        WorkspaceExecutionLease::acquire(second.path(), false)
+            .await
+            .unwrap(),
+    );
+    let third = tempfile::tempdir().unwrap();
+    let _third_lease = WorkspaceExecutionLease::acquire(third.path(), true)
+        .await
+        .unwrap();
+    let third_state = open(third.path());
+    let tx = third_state.begin(A, "compat-v1", 1024, true).await.unwrap();
+    assert_eq!(
+        fs::read_to_string(third.path().join(A).join("session/graph.bin")).unwrap(),
+        "receiver-edit"
+    );
+    drop(tx);
 }

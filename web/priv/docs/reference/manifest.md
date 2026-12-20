@@ -200,7 +200,9 @@ compiler processes can exceed their estimates before runtime checks intervene.
 Stateful actions and targets that depend on their results store their results
 in the machine's local cache and never publish them to a remote cache. Other
 checkouts on the same machine reuse those results when they reach the same
-inputs; compiler state stays with each checkout. Pure prerequisites remain
+inputs. Each checkout keeps its own mutable compiler state; target kinds that
+declare portable state can seed empty state on the first edit by cloning from
+an idle compatible checkout on the same machine. Pure prerequisites remain
 shareable everywhere. Local-state builds wait for a producer to
 finish before releasing its dependents; independent actions still run
 concurrently within the resource pool. Struo refuses unsupported executor,

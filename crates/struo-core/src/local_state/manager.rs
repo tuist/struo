@@ -17,14 +17,34 @@ const MAX_FAMILIES: usize = 4096;
 static MANAGERS: OnceLock<Mutex<BTreeMap<PathBuf, Weak<Inner>>>> = OnceLock::new();
 
 #[derive(Serialize, Deserialize)]
-struct Identity {
-    root: String,
-    instance: String,
+pub(super) struct Identity {
+    pub(super) root: String,
+    pub(super) instance: String,
+}
+
+pub(super) fn root_identity(workspace: &Path) -> Result<String> {
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::unix::fs::MetadataExt;
+        let meta = fs::metadata(workspace)?;
+        Ok(format!(
+            "v1:{}:{}:{}",
+            workspace.display(),
+            meta.dev(),
+            meta.ino()
+        ))
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = workspace;
+        Ok(String::new())
+    }
 }
 
 struct Inner {
     workspace: PathBuf,
     root: PathBuf,
+    donor_dir: PathBuf,
     key: Digest,
     boot: String,
     max_size: u64,
@@ -64,6 +84,7 @@ pub struct LocalStateTransaction {
     state: LocalExecutionState,
     family: String,
     record: Record,
+    portable: bool,
     lease: Option<Arc<KernelLease>>,
 }
 
@@ -142,6 +163,14 @@ fn load_existing_entries(root: &Path, boot: &str, key: &Digest) -> Result<BTreeM
 
 impl LocalExecutionState {
     pub fn open(workspace: &Path, max_size: u64) -> Result<Self> {
+        Self::open_with_donors(workspace, max_size, super::donors::default_dir())
+    }
+
+    pub(super) fn open_with_donors(
+        workspace: &Path,
+        max_size: u64,
+        donor_dir: PathBuf,
+    ) -> Result<Self> {
         ensure!(
             cfg!(target_os = "linux"),
             "local execution state requires Linux; disable local execution state on this host"
@@ -168,14 +197,7 @@ impl LocalExecutionState {
         }
         records::directory(&workspace.join(".struo/locks/local-execution-state"))?;
         let boot = records::boot()?;
-        #[cfg(target_os = "linux")]
-        let root_identity = {
-            use std::os::unix::fs::MetadataExt;
-            let meta = fs::metadata(&workspace)?;
-            format!("v1:{}:{}:{}", workspace.display(), meta.dev(), meta.ino())
-        };
-        #[cfg(not(target_os = "linux"))]
-        let root_identity = String::new();
+        let root_identity = root_identity(&workspace)?;
         let identity_path = root.join("workspace.json");
         let identity = match records::read::<Identity>(&identity_path) {
             Ok(identity) if identity.root == root_identity => identity,
@@ -197,6 +219,7 @@ impl LocalExecutionState {
         let inner = Arc::new(Inner {
             workspace: workspace.clone(),
             root,
+            donor_dir,
             key,
             boot,
             max_size,
@@ -216,11 +239,15 @@ impl LocalExecutionState {
 
     /// Persist the dirty marker before returning a directory to its writer.
     /// Compatibility is opaque, bounded text, independent of source contents.
+    /// When `portable` is true and this checkout has no ready compatible state,
+    /// Struo seeds the directory from a committed compatible donor checkout on
+    /// this host if one is available and idle.
     pub async fn begin(
         &self,
         path: &str,
         compatibility: &str,
         estimated_growth_bytes: u64,
+        portable: bool,
     ) -> Result<LocalStateTransaction> {
         let family = family(path)?.to_owned();
         ensure!(
@@ -235,7 +262,16 @@ impl LocalExecutionState {
             tokio::pin!(released);
             released.as_mut().enable();
             match tokio::task::spawn_blocking(move || {
-                state.begin_sync(family, compatibility, estimated_growth_bytes)
+                let (transaction, should_seed) = state.begin_sync(
+                    family.clone(),
+                    compatibility.clone(),
+                    estimated_growth_bytes,
+                    portable,
+                )?;
+                if should_seed {
+                    super::donors::seed(&state, &family, &compatibility, estimated_growth_bytes);
+                }
+                Ok::<_, anyhow::Error>(transaction)
             })
             .await?
             {
@@ -262,7 +298,8 @@ impl LocalExecutionState {
         family: String,
         compatibility: String,
         growth: u64,
-    ) -> Result<LocalStateTransaction> {
+        portable: bool,
+    ) -> Result<(LocalStateTransaction, bool)> {
         let mut entries = self.0.entries.lock().unwrap();
         ensure!(
             !entries.get(&family).is_some_and(|entry| entry.pinned),
@@ -327,12 +364,17 @@ impl LocalExecutionState {
         }
         entries.get_mut(&family).unwrap().growth = growth;
         lease.activate();
-        Ok(LocalStateTransaction {
-            state: self.clone(),
-            family,
-            record,
-            lease: Some(lease),
-        })
+        let should_seed = portable && reason.is_some();
+        Ok((
+            LocalStateTransaction {
+                state: self.clone(),
+                family,
+                record,
+                portable,
+                lease: Some(lease),
+            },
+            should_seed,
+        ))
     }
 
     fn reserve(
@@ -403,7 +445,38 @@ impl LocalExecutionState {
         }
     }
 
-    fn data_path(&self, family: &str) -> PathBuf {
+    pub(super) fn workspace_path(&self) -> &Path {
+        &self.0.workspace
+    }
+    pub(super) fn donor_dir(&self) -> &Path {
+        &self.0.donor_dir
+    }
+    pub(super) fn boot_id(&self) -> &str {
+        &self.0.boot
+    }
+    pub(super) fn max_size(&self) -> u64 {
+        self.0.max_size
+    }
+    pub(super) fn reserve_seed(&self, family: &str, bytes: u64) -> bool {
+        let mut entries = self.0.entries.lock().unwrap();
+        let Some(entry) = entries.get_mut(family) else {
+            return false;
+        };
+        entry.used = bytes;
+        if self.reserve(&mut entries, family, 0, false).is_err() {
+            if let Some(entry) = entries.get_mut(family) {
+                entry.used = 0;
+            }
+            return false;
+        }
+        true
+    }
+    pub(super) fn set_seed_usage(&self, family: &str, bytes: u64) {
+        if let Some(entry) = self.0.entries.lock().unwrap().get_mut(family) {
+            entry.used = bytes;
+        }
+    }
+    pub(super) fn data_path(&self, family: &str) -> PathBuf {
         self.0.root.join("data").join(family)
     }
     fn record_path(&self, family: &str) -> PathBuf {

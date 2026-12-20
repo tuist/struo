@@ -28,6 +28,7 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] compatibility_inputs: Option<Value<'v>>,
         #[starlark(require = named)] timestamp_inputs: Option<Value<'v>>,
         #[starlark(require = named)] outputs: Option<Value<'v>>,
+        #[starlark(require = named)] portable: Option<bool>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         ensure!(
@@ -65,6 +66,7 @@ pub(super) fn globals(builder: &mut GlobalsBuilder) {
                 .map(|value| super::values::unpack_string_dict(value, "outputs"))
                 .transpose()?
                 .unwrap_or_default(),
+            portable: portable.unwrap_or(false),
         };
         Ok(json_to_value(
             eval.heap(),
@@ -163,6 +165,10 @@ pub(super) fn validate(action: &DeclaredAction) -> Result<()> {
         ensure!(
             with_store(|store| store.is_some_and(|store| store.local_execution_state)),
             "local_state requires local_execution_state_enabled() capability"
+        );
+        ensure!(
+            !state.portable || state.timestamp_inputs.is_empty(),
+            "portable local_state cannot use timestamp_inputs"
         );
         for (name, paths) in [
             ("compatibility_inputs", &state.compatibility_inputs),

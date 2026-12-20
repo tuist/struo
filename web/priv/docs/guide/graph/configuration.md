@@ -250,7 +250,9 @@ binaries at any optimization level, with exclusions for tests and compiler
 plugins.
 Build-script directives contribute to state compatibility. Stateful results
 and their dependents stay in the machine's local cache, where other checkouts
-of the project reuse them; pure dependencies keep normal shared caching. Unsupported executor or sandbox
+of the project reuse them, and target kinds that declare portable state can
+seed empty state from an idle compatible checkout on the same machine; pure
+dependencies keep normal shared caching. Unsupported executor or sandbox
 combinations fail rather than silently changing that contract.
 
 Read [Local incremental compilation](/guide/graph/rust#local-incremental-compilation)

@@ -180,6 +180,7 @@ state = local_execution_state(
     key = [owner, variant, phase],
     compatibility = compiler_configuration,
     estimated_growth_bytes = state_growth_estimate,
+    portable = True,
 )
 run_action(
     argv = compiler_args + ["-C", "incremental=" + state.path],
@@ -287,15 +288,39 @@ the last recorded result wins. A hit restores the stored bytes, and because
 dependents key on those exact bytes, they hit as well. The machine's checkouts
 thereby converge on one set of workspace outputs per input state.
 
-Compiler state never moves. A checkout that restores another checkout's
-outputs keeps its own state, or none, and the compiler validates it against
-the new inputs on the next edit. Target outcome records stay under each
-checkout's `.struo/` and keep the checkout identity, so copying a checkout
-copies no reusable records.
+Each checkout still owns an independent mutable state directory, and target
+outcome records stay under each checkout's `.struo/` with the checkout
+identity so copying a checkout copies no reusable records. To avoid making the
+first edit in a new checkout compile cold, target kinds whose compiler state
+remains valid across checkout paths opt into `portable = True` on
+`local_execution_state(...)` (disallowed with `timestamp_inputs`). On commit of
+a portable state family, Struo records the checkout as a candidate donor in a
+bounded machine-local index under `$XDG_CACHE_HOME/struo/local-execution-state/donors/`
+keyed by `(family, compatibility)`. When another checkout misses and starts
+with empty or reset portable state for that family, Struo attempts a
+non-blocking shared lock on an idle donor's workspace gate and family lock,
+validates its state record, reserves disk budget, and clones its files via
+copy-on-write reflink (`FICLONE`) with a byte-copy fallback, never hard-linking
+mutable inodes. Busy, deleted, incompatible or failing donors are skipped
+without blocking, falling back to empty state.
 
-On Helix, a [second checkout](../benchmarks/head-start/helix/runs/2026-12-20-9277f304-shared-workspace-crates/RESULTS.md)
-builds in 0.90 s instead of 13.8 s, against 19.2 s for Cargo. Its first edit
-takes 10.0 s instead of 2.9 s, because it starts without compiler state.
+For Rust on `rustc 1.98` and later (where `-Z remap-cwd-prefix` keeps
+incremental caches checkout-independent), the prelude replaces
+`--remap-path-prefix=<checkout>=.` with `-Z remap-cwd-prefix=.` for eligible
+stateful workspace compiles and sets `portable = True`. On non-nightly
+toolchains when `RUSTC_BOOTSTRAP` is unset, it sets
+`RUSTC_BOOTSTRAP=<crate_name>` and passes `-Z allow-features=` so crate code
+cannot use unstable `#![feature(...)]` attributes. Older toolchains keep
+`--remap-path-prefix` and `portable = False`.
+
+On Helix (`rustc 1.100.1`, `ext4` without reflinks), sharing workspace crates
+without donor seeding cut the [second checkout](../benchmarks/head-start/helix/runs/2026-12-20-9277f304-shared-workspace-crates/RESULTS.md)
+from 13.8 s to 0.90 s (Cargo: 19.2 s), while its first edit took 10.0 s from
+empty state. With [portable state seeding](../benchmarks/head-start/helix/runs/2026-12-20-9277f304-portable-local-state/RESULTS.md),
+the second checkout builds in 1.11 s (base: 14.3 s, Cargo: 22.5 s) and its
+first core edit drops to 4.33 s (base: 3.47 s, Cargo: 3.06 s), reducing the
+combined second checkout plus first edit from 17.8 s (base) and 25.5 s (Cargo)
+to 5.45 s.
 
 Results stay in the local tier. Publishing them to a remote cache needs the
 uncompressed blobs mirrored and a policy for keys that more than one machine

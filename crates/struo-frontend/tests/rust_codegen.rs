@@ -16,7 +16,7 @@ fn fixture(backend: &str, extra: &str) -> TempDir {
     root
 }
 
-fn compile(root: &std::path::Path) -> anyhow::Result<DeclaredAction> {
+fn compile(root: &std::path::Path, local_execution_state: bool) -> anyhow::Result<DeclaredAction> {
     let target = struo_frontend::load_graph_workspace(root)
         .unwrap()
         .into_iter()
@@ -25,7 +25,7 @@ fn compile(root: &std::path::Path) -> anyhow::Result<DeclaredAction> {
     let result = AnalysisEngine::for_workspace_with_options(
         root,
         AnalysisOptions {
-            local_execution_state: true,
+            local_execution_state,
             ..AnalysisOptions::default()
         },
     )?
@@ -42,7 +42,7 @@ fn external_backend_is_explicit_and_its_bytes_partition_compiler_identity() {
     let root = fixture("plugin.so", "");
     let plugin = root.path().join("plugin.so");
     fs::write(&plugin, "first backend build").unwrap();
-    let first = compile(root.path()).unwrap();
+    let first = compile(root.path(), true).unwrap();
     assert!(first
         .argv
         .iter()
@@ -51,16 +51,27 @@ fn external_backend_is_explicit_and_its_bytes_partition_compiler_identity() {
     assert!(first.local_state.is_none());
 
     fs::write(&plugin, "a different backend build").unwrap();
-    let changed = compile(root.path()).unwrap();
+    let changed = compile(root.path(), true).unwrap();
     assert_ne!(first.toolchain_identity, changed.toolchain_identity);
 
     let llvm = fixture("llvm", "");
-    let default = compile(llvm.path()).unwrap();
+    let stateless = compile(llvm.path(), false).unwrap();
+    assert!(!stateless
+        .argv
+        .iter()
+        .any(|arg| arg.starts_with("-Zcodegen-backend")));
+    assert!(!stateless.env.contains_key("RUSTC_BOOTSTRAP"));
+    assert!(stateless.local_state.is_none());
+
+    let default = compile(llvm.path(), true).unwrap();
     assert!(!default
         .argv
         .iter()
         .any(|arg| arg.starts_with("-Zcodegen-backend")));
-    assert!(!default.env.contains_key("RUSTC_BOOTSTRAP"));
+    assert_ne!(
+        default.env.get("RUSTC_BOOTSTRAP").map(String::as_str),
+        Some("1")
+    );
     assert!(default.local_state.is_some());
 }
 
@@ -72,7 +83,7 @@ fn external_backend_rejects_missing_plugins_coverage_and_lto() {
         ("rustc_flags = ['-Clto=thin']", "rust.codegen_backend_lto"),
     ] {
         let root = fixture("absent.so", extra);
-        let error = compile(root.path()).unwrap_err();
+        let error = compile(root.path(), true).unwrap_err();
         let failure = struo_frontend::analysis::AnalysisFailure::find(&error).unwrap();
         assert_eq!(failure.diagnostic.code, code);
     }

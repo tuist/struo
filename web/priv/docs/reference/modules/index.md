@@ -4628,9 +4628,9 @@ capability. It defaults to `False`, including outside active analysis. Gate
 stateful declarations on this capability, preserving the stateless command
 when disabled.
 
-`local_execution_state(namespace, key, compatibility, estimated_growth_bytes, *, compatibility_inputs = [], timestamp_inputs = [], outputs = {})`
+`local_execution_state(namespace, key, compatibility, estimated_growth_bytes, *, compatibility_inputs = [], timestamp_inputs = [], outputs = {}, portable = False)`
 returns a dictionary with `path`, `compatibility`, `estimated_growth_bytes`
-and the nonempty optional fields.
+and the nonempty optional fields (including `portable` when `True`).
 Use a versioned namespace of 1–128 ASCII letters, digits, dots, hyphens or
 underscores. Supply JSON-serializable structural data for `key` and compiler
 configuration for `compatibility`. The primitive hashes namespace, key and
@@ -4639,6 +4639,19 @@ the active target build directory into a safe family path under
 changing compiler configuration can reset state without changing its family.
 Each encoded identity must fit within 64 KiB. Growth must be a positive
 integer byte estimate.
+
+Set `portable = True` only when the tool's private state directory stays valid
+if copied to another checkout path on the same machine, and the tool command
+does not embed or hash the checkout path into its state compatibility. When an
+action with `portable = True` misses in a checkout that has no valid local
+state for that family yet, Struo looks up recently committed compatible donor
+checkouts on the same machine, acquires non-blocking shared locks on the donor
+so concurrent builds never block or collide, and clones the donor's state into
+independent files (using copy-on-write reflinks when supported, falling back to
+file copies and never hard-linking mutable files). If no idle compatible donor
+is available or cloning fails, Struo starts from an empty state directory.
+`portable = True` cannot be combined with `timestamp_inputs`, because file
+modification times are checkout-specific.
 
 Use optional `compatibility_inputs` for bounded configuration records whose
 contents only become available during execution. Each entry must be a

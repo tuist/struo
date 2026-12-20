@@ -13,7 +13,7 @@ fn compile(
 def host_os():
     return {os:?}
 def _rustc_toolchain(target):
-    return ("/toolchain/bin/rustc", "rustc verbose identity", "x86_64-unknown-linux-gnu")
+    return ("/toolchain/bin/rustc", {identity:?}, "x86_64-unknown-linux-gnu")
 def _rust_forge_plugin(ctx, rustc):
     return {plugin}
 def host_env(name, default = ""):
@@ -49,6 +49,15 @@ result = "ok"
             "compiler-v2"
         } else {
             "compiler-v1"
+        },
+        identity = match variant {
+            "rustc-1.100-stable" =>
+                "rustc 1.100.1\nrelease: 1.100.1\nhost: x86_64-unknown-linux-gnu",
+            "rustc-1.103-nightly" => {
+                "rustc 1.103.0-nightly\nrelease: 1.103.0-nightly\nhost: x86_64-unknown-linux-gnu"
+            }
+            "rustc-1.97-stable" => "rustc 1.97.1\nrelease: 1.97.1\nhost: x86_64-unknown-linux-gnu",
+            _ => "rustc verbose identity",
         },
         plugin = serde_json::to_string(&root.join("forge.so")).unwrap(),
         threads = match variant {
@@ -398,4 +407,51 @@ fn rust_local_state_rejects_all_unmanaged_incremental_spellings() {
             .local_state
             .is_none());
     }
+}
+
+#[test]
+fn rust_local_state_uses_portable_cwd_remapping_on_rustc_1_98_and_later() {
+    let workspace = TempDir::new().unwrap();
+    std::fs::write(workspace.path().join("lib.rs"), "pub fn value() {}\n").unwrap();
+    let attrs = serde_json::json!({"crate_root": "lib.rs", "target": "wasm32-unknown-unknown"});
+
+    let stable = compile(workspace.path(), true, attrs.clone(), "rustc-1.100-stable").unwrap();
+    assert!(stable.local_state.as_ref().unwrap().portable);
+    assert!(stable.argv.iter().any(|arg| arg == "remap-cwd-prefix=."));
+    assert!(stable.argv.iter().any(|arg| arg == "allow-features="));
+    assert!(!stable
+        .argv
+        .iter()
+        .any(|arg| arg.starts_with("--remap-path-prefix=")));
+    assert_eq!(
+        stable.env.get("RUSTC_BOOTSTRAP").map(String::as_str),
+        Some("app")
+    );
+
+    let nightly = compile(workspace.path(), true, attrs.clone(), "rustc-1.103-nightly").unwrap();
+    assert!(nightly.local_state.as_ref().unwrap().portable);
+    assert!(nightly.argv.iter().any(|arg| arg == "remap-cwd-prefix=."));
+    assert!(!nightly.argv.iter().any(|arg| arg == "allow-features="));
+    assert!(!nightly.env.contains_key("RUSTC_BOOTSTRAP"));
+
+    let older = compile(workspace.path(), true, attrs.clone(), "rustc-1.97-stable").unwrap();
+    assert!(!older.local_state.as_ref().unwrap().portable);
+    assert!(older
+        .argv
+        .iter()
+        .any(|arg| arg == "--remap-path-prefix={{struo.execution_root}}=."));
+    assert!(!older.env.contains_key("RUSTC_BOOTSTRAP"));
+
+    let mut opted_out = attrs;
+    opted_out["rustc_env"] = serde_json::json!({"RUSTC_BOOTSTRAP": "-1"});
+    let opted_out = compile(workspace.path(), true, opted_out, "rustc-1.100-stable").unwrap();
+    assert!(!opted_out.local_state.as_ref().unwrap().portable);
+    assert!(opted_out
+        .argv
+        .iter()
+        .any(|arg| arg == "--remap-path-prefix={{struo.execution_root}}=."));
+    assert_eq!(
+        opted_out.env.get("RUSTC_BOOTSTRAP").map(String::as_str),
+        Some("-1")
+    );
 }

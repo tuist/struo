@@ -7,7 +7,7 @@ use serde::{Deserialize, Serialize};
 
 const MAX_RECORD: u64 = 16 * 1024;
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub(super) struct Record {
     pub workspace: String,
     pub boot: String,

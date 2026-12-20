@@ -52,33 +52,47 @@ impl LocalStateTransaction {
             }
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
         }
-        // No detached blocking task can publish ready state after this future
-        // is cancelled. There are no cancellation points after obtaining the pin.
-        let mut entries = self.state.0.entries.lock().unwrap();
-        let used = records::usage(&self.state.data_path(&self.family), 0)?;
-        let entry = entries.get_mut(&self.family).unwrap();
-        entry.used = used;
-        entry.growth = 0;
-        if let Err(error) = self.state.reserve(&mut entries, &self.family, 0, false) {
-            records::remove_data(&self.state.data_path(&self.family))?;
-            entries.remove(&self.family);
-            return Err(error);
-        }
-        self.record.ready = true;
-        self.record.used = used;
-        self.record.touched = now();
-        if let Err(error) = records::write(&self.state.record_path(&self.family), &self.record) {
-            self.record.ready = false;
-            let _ = records::write(&self.state.record_path(&self.family), &self.record);
-            return Err(error);
-        }
-        tracing::debug!(
-            family = self.family,
-            retained_bytes = used,
-            "local execution state ready"
-        );
-        drop(entries);
+        let (portable, state, family, record) = {
+            // No detached blocking task can publish ready state after this future
+            // is cancelled. There are no cancellation points after obtaining the pin.
+            let mut entries = self.state.0.entries.lock().unwrap();
+            let used = records::usage(&self.state.data_path(&self.family), 0)?;
+            let entry = entries.get_mut(&self.family).unwrap();
+            entry.used = used;
+            entry.growth = 0;
+            if let Err(error) = self.state.reserve(&mut entries, &self.family, 0, false) {
+                records::remove_data(&self.state.data_path(&self.family))?;
+                entries.remove(&self.family);
+                return Err(error);
+            }
+            self.record.ready = true;
+            self.record.used = used;
+            self.record.touched = now();
+            if let Err(error) = records::write(&self.state.record_path(&self.family), &self.record)
+            {
+                self.record.ready = false;
+                let _ = records::write(&self.state.record_path(&self.family), &self.record);
+                return Err(error);
+            }
+            tracing::debug!(
+                family = self.family,
+                retained_bytes = used,
+                "local execution state ready"
+            );
+            (
+                self.portable,
+                self.state.clone(),
+                self.family.clone(),
+                self.record.clone(),
+            )
+        };
         drop(file);
+        if portable {
+            let _ = tokio::task::spawn_blocking(move || {
+                super::super::donors::record(&state, &family, &record);
+            })
+            .await;
+        }
         Ok(())
     }
 }

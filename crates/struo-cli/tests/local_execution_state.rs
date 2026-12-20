@@ -314,9 +314,8 @@ deps = ["producer"]
         .unwrap();
         root
     };
-    let value = |root: &Path| {
-        std::fs::read_to_string(root.join(".struo/out/consumer/value")).unwrap()
-    };
+    let value =
+        |root: &Path| std::fs::read_to_string(root.join(".struo/out/consumer/value")).unwrap();
     let first = checkout("A");
     success(&build(first.path(), home.path()).await);
     std::fs::write(first.path().join("source"), "B").unwrap();
@@ -333,6 +332,148 @@ deps = ["producer"]
     std::fs::write(second.path().join("source"), "C").unwrap();
     success(&build(second.path(), home.path()).await);
     assert_eq!(value(second.path()), "empty/C");
+}
+
+#[tokio::test]
+async fn portable_state_seeds_first_edit_in_a_second_checkout() {
+    let home = tempfile::tempdir().unwrap();
+    let portable_module = MODULE.replace(
+        "estimated_growth_bytes = 1024,",
+        "estimated_growth_bytes = 1024,\n            portable = True,",
+    );
+    let checkout = |source: &str| {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("fixture.star"), &portable_module).unwrap();
+        std::fs::write(root.path().join("compatibility"), "v1").unwrap();
+        std::fs::write(root.path().join("source"), source).unwrap();
+        std::fs::write(
+            root.path().join("struo.toml"),
+            r#"
+[modules]
+paths = ["fixture.star"]
+[local_execution_state]
+enabled = true
+max_size = "8MiB"
+[[target]]
+name = "producer"
+kind = "history_fixture"
+[[target]]
+name = "consumer"
+kind = "history_fixture"
+deps = ["producer"]
+"#,
+        )
+        .unwrap();
+        root
+    };
+    let value =
+        |root: &Path| std::fs::read_to_string(root.join(".struo/out/consumer/value")).unwrap();
+    let first = checkout("A");
+    success(&build(first.path(), home.path()).await);
+    std::fs::write(first.path().join("source"), "B").unwrap();
+    success(&build(first.path(), home.path()).await);
+    assert_eq!(value(first.path()), "A/B");
+
+    let second = checkout("B");
+    success(&build(second.path(), home.path()).await);
+    assert_eq!(value(second.path()), "A/B");
+    assert!(!second.path().join("runs.log").exists());
+
+    // Editing in the second checkout seeds from the first checkout's committed
+    // portable state (`B`) rather than starting empty.
+    std::fs::write(second.path().join("source"), "C").unwrap();
+    success(&build(second.path(), home.path()).await);
+    assert_eq!(value(second.path()), "B/C");
+}
+
+#[test]
+fn rust_second_checkout_reuses_seeded_state_and_still_rejects_unstable_features() {
+    let home = tempfile::tempdir().unwrap();
+    let make_checkout = |value: u32| {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("src")).unwrap();
+        std::fs::write(
+            root.path().join("Cargo.toml"),
+            "[package]\nname = 'demo'\nversion = '0.1.0'\nedition = '2021'\n[profile.dev]\ndebug = 0\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.path().join("struo.toml"),
+            "[local_execution_state]\nenabled = true\nmax_size = '1GiB'\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.path().join("src/main.rs"),
+            "fn main() { println!(\"{}\", demo::value()); }\n",
+        )
+        .unwrap();
+        std::fs::write(
+            root.path().join("src/lib.rs"),
+            format!("pub fn value() -> u32 {{ {value} }}\n"),
+        )
+        .unwrap();
+        root
+    };
+
+    let first = make_checkout(11);
+    success(
+        &command(first.path(), home.path(), "cargo_demo_bin_demo")
+            .output()
+            .unwrap(),
+    );
+
+    let second = make_checkout(11);
+    let hit = command(second.path(), home.path(), "cargo_demo_bin_demo")
+        .output()
+        .unwrap();
+    success(&hit);
+    assert!(
+        String::from_utf8_lossy(&hit.stdout).contains(r#""cache":"hit""#),
+        "{}",
+        String::from_utf8_lossy(&hit.stdout)
+    );
+    // Still no local state in the second checkout until an edit misses.
+    assert!(
+        std::fs::read_dir(second.path().join(".struo/local-execution-state/data"))
+            .unwrap()
+            .next()
+            .is_none()
+    );
+
+    // First edit in the second checkout compiles and produces the updated binary.
+    std::fs::write(
+        second.path().join("src/lib.rs"),
+        "pub fn value() -> u32 { 22 }\n",
+    )
+    .unwrap();
+    success(
+        &command(second.path(), home.path(), "cargo_demo_bin_demo")
+            .output()
+            .unwrap(),
+    );
+    let output = Command::new(second.path().join(".struo/out/cargo_demo_bin_demo/demo"))
+        .output()
+        .unwrap();
+    success(&output);
+    assert_eq!(output.stdout, b"22\n");
+
+    // Portable CWD remapping on stable uses RUSTC_BOOTSTRAP=<crate> with
+    // `-Z allow-features=`, so unstable `#![feature(...)]` gates must still fail.
+    let version = Command::new("rustc").arg("--version").output().unwrap();
+    if !String::from_utf8_lossy(&version.stdout).contains("nightly") {
+        std::fs::write(
+            second.path().join("src/lib.rs"),
+            "#![feature(try_blocks)]\npub fn value() -> u32 { try { 33 }.unwrap_or(0) }\n",
+        )
+        .unwrap();
+        let rejected = command(second.path(), home.path(), "cargo_demo_bin_demo")
+            .output()
+            .unwrap();
+        assert!(
+            !rejected.status.success(),
+            "stable rustc must still reject #![feature(...)] under portable local state"
+        );
+    }
 }
 
 #[test]

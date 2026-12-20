@@ -2147,9 +2147,40 @@ def _rust_incremental_unstable_options_known(flags):
             return False
     return True
 
-def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity, host_triple, target, args, env, deps, dependency_paths, compatibility_inputs):
+def _rustc_release_version(identity):
+    for line in identity.split("\n"):
+        if line.startswith("release: "):
+            release = line[len("release: "):].split("\x00", 1)[0].strip()
+            base = release.split("-", 1)[0]
+            parts = base.split(".")
+            if len(parts) >= 2 and parts[0].isdigit() and parts[1].isdigit():
+                is_nightly = "-nightly" in release or "-dev" in release
+                return (int(parts[0], 10), int(parts[1], 10), is_nightly)
+    return None
+
+# Rust 1.98+ keeps `-Z remap-cwd-prefix=.` out of the incremental command-line
+# hash while still remapping paths under the checkout root, so incremental state
+# from one checkout remains valid in another checkout on the same host. On
+# non-nightly compilers, scope `RUSTC_BOOTSTRAP` to this crate and pass
+# `-Z allow-features=` so unstable `#![feature(...)]` gates remain rejected.
+def _rust_portable_incremental_config(identity, crate_name, env):
+    release = _rustc_release_version(identity)
+    if not release or (release[0], release[1]) < (1, 98):
+        return (False, _rust_remap_execution_root_args(), {})
+    bootstrap = env.get("RUSTC_BOOTSTRAP")
+    if bootstrap in ("-1", "0"):
+        return (False, _rust_remap_execution_root_args(), {})
+    if release[2]:
+        return (True, ["-Z", "remap-cwd-prefix=."], {})
+    if bootstrap == "1" or (bootstrap and crate_name in bootstrap.split(",")):
+        return (True, ["-Z", "remap-cwd-prefix=."], {})
+    if bootstrap:
+        return (False, _rust_remap_execution_root_args(), {})
+    return (True, ["-Z", "remap-cwd-prefix=.", "-Z", "allow-features="], {"RUSTC_BOOTSTRAP": crate_name})
+
+def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity, host_triple, target, crate_name, args, env, deps, dependency_paths, compatibility_inputs):
     if not local_execution_state_enabled():
-        return None
+        return (None, _rust_remap_execution_root_args())
     flags = _rust_codegen_flags(ctx)
     previous = ""
     for flag in flags:
@@ -2158,23 +2189,26 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
             fail(ctx["label"]["id"] + ": unmanaged rustc incremental flags or opaque response files conflict with local execution state; remove -C incremental, -Cincremental, --codegen incremental or --codegen=incremental flags and configure [local_execution_state] instead")
         previous = flag
     if test or crate_type not in ("rlib", "bin") or materialized_sources or _rust_attr(ctx, "_cargo_source_root", "") or _rust_attr(ctx, "source", ""):
-        return None
+        return (None, _rust_remap_execution_root_args())
     if _rust_attr(ctx, "coverage", False) or not _rust_attr(ctx, "_cargo_local_state_supported", True):
-        return None
+        return (None, _rust_remap_execution_root_args())
     if _rust_codegen_backend(ctx) not in ("llvm", "forge") and not _rust_attr(ctx, "_cargo_host_tool", False):
-        return None
+        return (None, _rust_remap_execution_root_args())
     if "release" in _configuration_tokens(ctx, []):
-        return None
+        return (None, _rust_remap_execution_root_args())
     # Cargo keeps incremental state for a development profile at any
     # optimization level; only LTO makes it ineligible.
     if _rust_codegen_flag(flags, "lto") not in ("", "off", "no", "false", "n", "0"):
-        return None
+        return (None, _rust_remap_execution_root_args())
     if not _rust_incremental_unstable_options_known(flags):
-        return None
+        return (None, _rust_remap_execution_root_args())
+    portable, remap_args, extra_env = _rust_portable_incremental_config(identity, crate_name, env)
+    for key, value in extra_env.items():
+        env[key] = value
     compiler = [identity, host_file_sha256(rustc)]
     for path in _rustc_libraries(rustc):
         compiler.append([path.split("/")[-1], host_file_sha256(path)])
-    return local_execution_state(
+    state = local_execution_state(
         namespace = "rust.incremental.v1",
         key = [ctx["label"]["id"], crate_type, target or host_triple, _rust_attr(ctx, "_cargo_host_tool", False), "compile"],
         compatibility = content_sha256(_json_encode({
@@ -2184,12 +2218,15 @@ def _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identi
             "configuration": ctx.get("configuration"),
             "args": args,
             "env": env,
+            "portable": portable,
             "dependencies": [[dep.get("label_id"), dep.get("crate_name"), dep.get("package_name"), dep.get("version"), dep.get("source"), dep.get("target"), dep.get("crate_type")] for dep in deps],
             "dependency_paths": dependency_paths,
         })),
         estimated_growth_bytes = 64 * 1024 * 1024,
         compatibility_inputs = compatibility_inputs,
+        portable = portable,
     )
+    return (state, remap_args)
 
 def _rust_compiled_build_script(ctx):
     compiled = _rust_dependency_role(ctx, "build_script_deps")
@@ -2305,12 +2342,12 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
     rustc_args.append(crate_root)
     dependency_build_outputs = _rust_dep_build_script_outputs(deps)
     dependency_build_inputs = _rust_dep_build_script_native_inputs(deps)
-    local_state = _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity + linker_identity, host_triple, target, _rust_inline_proc_macro_extern_args(deps, aliases) + rustc_args, compile_env, deps, dep_inputs + build_inputs + linker_script_inputs + dependency_build_outputs + dependency_build_inputs, _unique(([build_stdout] if build_stdout else []) + dependency_build_outputs))
+    local_state, remap_args = _rust_local_state(ctx, crate_type, test, materialized_sources, rustc, identity + linker_identity, host_triple, target, crate_name, _rust_inline_proc_macro_extern_args(deps, aliases) + rustc_args, compile_env, deps, dep_inputs + build_inputs + linker_script_inputs + dependency_build_outputs + dependency_build_inputs, _unique(([build_stdout] if build_stdout else []) + dependency_build_outputs))
     if local_state:
         rustc_args.extend(["-C", "incremental=" + local_state["path"]])
     argv = (
         [_rust_execution_tool(rustc)] +
-        _rust_remap_execution_root_args() +
+        remap_args +
         _rust_response_file_args(ctx, _rust_inline_proc_macro_extern_args(deps, aliases) + rustc_args, "rustc.rsp")
     )
     wrapped = _rustc_with_build_script_args(ctx, argv, build_stdout, dependency_build_outputs, env = compile_env)

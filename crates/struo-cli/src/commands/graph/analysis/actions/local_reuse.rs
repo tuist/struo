@@ -53,7 +53,12 @@ pub(super) async fn begin(
     let compatibility =
         Digest::of_bytes(&serde_json::to_vec(&(&state.compatibility, inputs))?).to_hex();
     let transaction = manager
-        .begin(&state.path, &compatibility, state.estimated_growth_bytes)
+        .begin(
+            &state.path,
+            &compatibility,
+            state.estimated_growth_bytes,
+            state.portable,
+        )
         .await?;
     timestamps::validate(context.workspace, state, &transaction)?;
     Ok(Some(transaction))

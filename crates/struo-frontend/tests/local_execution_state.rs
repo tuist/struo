@@ -317,3 +317,39 @@ fn local_execution_state_private_outputs_and_timestamp_inputs_are_checked() {
     .unwrap_err()
     .contains("must name declared action outputs"));
 }
+
+#[test]
+fn local_execution_state_portable_round_trips_and_rejects_timestamp_inputs() {
+    let source = r"
+state = local_execution_state(
+    namespace = 'fixture.portable.v1',
+    key = ['compile'],
+    compatibility = 'v1',
+    estimated_growth_bytes = 1024,
+    portable = True,
+)
+run_action(['compiler', state['path']], inputs = ['source'], outputs = ['out'], local_state = state)
+";
+    let store = declare(source, true, "out-dir").unwrap();
+    let state = store.actions[0].local_state.as_ref().unwrap();
+    assert!(state.portable);
+    assert_eq!(
+        serde_json::from_value::<DeclaredAction>(serde_json::to_value(&store.actions[0]).unwrap())
+            .unwrap(),
+        store.actions[0]
+    );
+    let legacy = declare(&source.replace("portable = True,\n", ""), true, "out-dir").unwrap();
+    assert!(!legacy.actions[0].local_state.as_ref().unwrap().portable);
+    assert!(
+        serde_json::to_value(&legacy.actions[0]).unwrap()["local_state"]
+            .get("portable")
+            .is_none()
+    );
+    let with_timestamps = source.replace(
+        "portable = True,",
+        "portable = True, timestamp_inputs = ['source'],",
+    );
+    assert!(declare(&with_timestamps, true, "out-dir")
+        .unwrap_err()
+        .contains("timestamp_inputs"));
+}

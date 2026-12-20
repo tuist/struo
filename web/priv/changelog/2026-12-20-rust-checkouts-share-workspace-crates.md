@@ -1,5 +1,5 @@
 ---
-title: Checkouts on one machine share compiled workspace crates
+title: Checkouts on one machine share compiled workspace crates and seed incremental state
 date: 2026-12-20
 ---
 
@@ -10,8 +10,21 @@ them all again, although the machine's cache already held valid results.
 
 Struo now stores those results under keys that name no checkout, so any
 checkout on the machine that reaches the same sources reuses them, and so do
-the targets that depend on them. Compiler state still stays with each
-checkout, and the results still never reach a remote cache. On Helix, a
-second checkout now builds in 0.9 seconds instead of 13.8 seconds. Its first
-edit pays part of that back: with no compiler state yet, it takes 10.0
-seconds instead of 2.9. Later edits use the state that first edit writes.
+the targets that depend on them. The results still stay in the machine's local
+cache and never reach a remote cache.
+
+To keep the first edit in a new checkout fast as well, target kinds can mark
+checkout-independent compiler state portable, and Rust targets on `rustc 1.98`
+and later do so using `-Z remap-cwd-prefix=.` (while keeping unstable
+`#![feature(...)]` attributes disallowed on stable toolchains). When a new
+checkout edits a crate with no local compiler state yet, Struo clones the
+incremental state from an idle compatible checkout on the same machine into
+independent files, using copy-on-write reflinks when available and falling back
+to empty state if no idle donor exists.
+
+On Helix (`rustc 1.100.1`), a second checkout builds in 1.1 seconds instead of
+14.3 seconds (Cargo: 22.5 seconds), and its first edit in `helix-core` takes
+4.3 seconds instead of 10.0 seconds from empty state (base: 3.5 seconds,
+Cargo: 3.1 seconds). Together, cloning and making the first core edit drops
+from 17.8 seconds (25.5 seconds with Cargo) to 5.5 seconds.
+

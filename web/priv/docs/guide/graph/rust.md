@@ -891,14 +891,27 @@ Source and dependency artifact content digests remain ordinary action inputs,
 outside the state compatibility fingerprint. Rustc validates which internal
 incremental work it can reuse.
 
-Mutable state stays in the workspace. Struo keeps successful stateful results
-and their dependent targets in the machine's local cache and never publishes
-them to a remote cache; it can still retrieve or publish pure prerequisites
-through the shared cache. Another checkout of the project on the same machine,
-such as a Git worktree or a fresh clone, reuses those results for the same
-sources instead of compiling them, and so do the targets that depend on them.
-A restored result does not bring warm compiler state with it: the first edit
-in that checkout compiles from its own state, or from none. Dependents wait for successful execution and
+Mutable state stays private to each checkout. Struo keeps successful stateful
+results and their dependent targets in the machine's local cache and never
+publishes them to a remote cache; it can still retrieve or publish pure
+prerequisites through the shared cache. Another checkout of the project on the
+same machine, such as a Git worktree or a fresh clone, reuses those results for
+the same sources instead of compiling them, and so do the targets that depend
+on them.
+
+On `rustc 1.98` and later, stateful workspace compiles remap the working
+directory with `-Z remap-cwd-prefix=.` instead of embedding the checkout path
+in `--remap-path-prefix`, and mark their incremental state portable. On
+non-nightly toolchains where `RUSTC_BOOTSTRAP` is not already set, Struo sets
+`RUSTC_BOOTSTRAP` for that crate together with `-Z allow-features=` so crate
+sources still cannot enable unstable `#![feature(...)]` attributes. When a new
+checkout makes its first edit to a crate that has no local incremental state
+yet, Struo clones the incremental state from an idle compatible checkout on the
+same machine (using copy-on-write reflinks when the filesystem supports them,
+falling back to file copies and never sharing mutable files across checkouts).
+If no idle compatible checkout is available, or on `rustc` older than 1.98,
+that first edit compiles from empty state and writes local state for later
+edits. Dependents wait for successful execution and
 input validation rather than consuming provisional compiler metadata. Stable
 regular-file outputs can then release eligible consumers while Struo captures
 them into the local cache. The producer keeps its output locks and resource

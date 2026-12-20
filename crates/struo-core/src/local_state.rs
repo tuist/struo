@@ -16,6 +16,7 @@
 //! reap writers on failure. This module does not spawn or cancel commands.
 
 mod capacity;
+mod donors;
 mod lease;
 mod manager;
 mod records;
