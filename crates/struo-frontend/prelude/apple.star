@@ -474,13 +474,23 @@ def _resolve_metal(platform, sdk_variant, xcode_developer_dir, label_id):
     if "metal version" not in version.lower():
         fail(label_id + ": compiling Metal shaders requires Xcode's Metal toolchain, which is not installed; run `xcodebuild -downloadComponent MetalToolchain`")
     sdk_path = host_command([xcrun, "--sdk", sdk_name, "--show-sdk-path"], env = env).strip()
-    # The Metal toolchain is a downloadable component whose mount path changes,
-    # so actions call it through xcrun and key on its version.
+    # The Metal toolchain is a cryptex mounted under a random directory name,
+    # so actions call it through xcrun and key on its version. Debug info
+    # records the headers it includes from that mount; mapping both spellings
+    # of it keeps debug output identical across machines, at the cost of debug
+    # compile keys naming the mount.
+    spellings = []
+    if path.endswith("/usr/bin/metal"):
+        toolchain = path[:-len("/usr/bin/metal")]
+        spellings = [toolchain]
+        if toolchain.startswith("/var/"):
+            spellings.append("/private" + toolchain)
     return {
         "argv": [xcrun, "--sdk", sdk_name, "metal"],
         "sdk_path": sdk_path,
         "env": env,
         "identity": "struo.apple.metal.v1\x00" + version + "\x00" + sdk_path,
+        "debug_prefix_flags": ["-fdebug-prefix-map=" + spelling + "=/Metal.xctoolchain" for spelling in spellings],
     }
 
 def _apple_compile_metal_library(ctx, attrs, sources, platform, sdk_variant, minimum_os, xcode_developer_dir, destination, header_inputs, identifier):
@@ -490,7 +500,13 @@ def _apple_compile_metal_library(ctx, attrs, sources, platform, sdk_variant, min
         return []
     metal = _resolve_metal(platform, sdk_variant, xcode_developer_dir, ctx["label"]["id"])
     target = _apple_triple(platform, minimum_os, sdk_variant, "air64", attrs.get("mac_catalyst") or False)
-    flags = _apple_clang_debug_prefix_flags() + (attrs.get("metal_flags") or [])
+    flags = attrs.get("metal_flags") or []
+    # Only debug info records the toolchain's mount, so builds without it keep
+    # keys that do not name the mount. The last -g flag decides.
+    debug_flags = [flag for flag in flags if flag.startswith("-g")]
+    if debug_flags and debug_flags[-1] != "-g0":
+        flags = metal["debug_prefix_flags"] + flags
+    flags = _apple_clang_debug_prefix_flags() + flags
     header_dirs = [_parent_dir(source) or "." for source in sources if not source.startswith("/")]
     header_dirs += [_package_relative(ctx, header_dir) for header_dir in attrs.get("metal_header_dirs") or []]
     header_inputs = _unique(header_inputs + _apple_header_inputs(ctx, _unique(header_dirs)))

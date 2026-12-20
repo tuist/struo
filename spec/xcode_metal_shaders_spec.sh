@@ -23,6 +23,24 @@ Describe 'Xcode Metal shaders'
     shader_functions
   }
 
+  machine_paths() {
+    cp -R "$REPO_ROOT/fixtures/xcode_metal_shaders/." "$WORKSPACE/" || return 1
+    shader_functions >/dev/null || return 1
+    library="$WORKSPACE/.struo/out/App/App.app/default.metallib"
+    toolchain=$(xcrun --sdk iphonesimulator --find metal) || return 1
+    toolchain=${toolchain%/usr/bin/metal}
+    printf 'checkout %s\n' "$(grep -c "$(cd "$WORKSPACE" && pwd -P)" "$library")"
+    printf 'toolchain %s\n' "$(grep -c "${toolchain#/private}" "$library")"
+  }
+
+  It 'keeps the checkout and the Metal toolchain mount out of debug info'
+    Skip if 'requires Xcode with the Metal toolchain' metal_unavailable
+    When call machine_paths
+    The status should be success
+    The line 1 of output should equal 'checkout 0'
+    The line 2 of output should equal 'toolchain 0'
+  End
+
   It 'links the target Metal sources into the app default library'
     Skip if 'requires Xcode with the Metal toolchain' metal_unavailable
     When call compile_shaders

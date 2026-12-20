@@ -7251,7 +7251,12 @@ fn xcode_application_keeps_metal_sources_with_their_compiler_flags() {
         "MTL_ENABLE_DEBUG_INFO = YES;",
         "MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE; MTL_FAST_MATH = NO; MTL_LANGUAGE_REVISION = Metal31; MTL_PREPROCESSOR_DEFINITIONS = (\"LEVEL=2\"); MTL_HEADER_SEARCH_PATHS = ShaderInclude; MTL_COMPILER_FLAGS = \"-Wno-unused\"; METAL_LIBRARY_FILE_BASE = Effects;",
     );
+    let without_debug = project.replace(
+        "MTL_ENABLE_DEBUG_INFO = YES;",
+        "MTL_ENABLE_DEBUG_INFO = NO; MTL_COMPILER_FLAGS = \"-gline-tables-only -g0\";",
+    );
     assert_ne!(configured, project);
+    assert_ne!(without_debug, project);
     for (pbxproj, flags, library, header_dirs) in [
         (
             project,
@@ -7278,6 +7283,17 @@ fn xcode_application_keeps_metal_sources_with_their_compiler_flags() {
             serde_json::json!("Effects"),
             serde_json::json!(["ShaderInclude"]),
         ),
+        (
+            without_debug.as_str(),
+            serde_json::json!([
+                "-fmetal-math-mode=fast",
+                "-fmetal-math-fp32-functions=fast",
+                "-gline-tables-only",
+                "-g0"
+            ]),
+            serde_json::Value::Null,
+            serde_json::Value::Null,
+        ),
     ] {
         let workspace = TempDir::new().unwrap();
         std::fs::write(workspace.path().join("main.swift"), "").unwrap();
@@ -7301,6 +7317,8 @@ def _apple_execution_os():
 def _xcode_pbxproj_source(path):
     return {pbxproj:?}
 def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    if argv[-2:] == ["--find", "metal"]:
+        return "/var/run/mnt/MetalToolchain-v1.Ab12Cd/Metal.xctoolchain/usr/bin/metal"
     if "--find" in argv:
         return "/tools/" + argv[-1]
     if "--show-sdk-path" in argv:
@@ -7336,9 +7354,34 @@ result = _json_encode([app["srcs"], app["attrs"].get("metal_flags"), app["attrs"
             ])
         );
         let argv = &action_by_identifier(&store, "apple_application_metal_App_compile_0").argv;
+        // Debug info names the checkout and the toolchain's random mount;
+        // both map to fixed paths so the metallib is the same everywhere.
+        // Without debug info the key leaves the mount out.
+        let debug = flags
+            .as_array()
+            .unwrap()
+            .iter()
+            .rev()
+            .find(|flag| flag.as_str().unwrap().starts_with("-g"))
+            != Some(&serde_json::json!("-g0"));
+        assert_eq!(
+            argv.iter().any(|arg| arg.contains("MetalToolchain")),
+            debug,
+            "{argv:?}"
+        );
+        for mapping in [
+            "/var/run/mnt/MetalToolchain-v1.Ab12Cd/Metal.xctoolchain=/Metal.xctoolchain",
+            "/private/var/run/mnt/MetalToolchain-v1.Ab12Cd/Metal.xctoolchain=/Metal.xctoolchain",
+        ] {
+            assert_eq!(
+                argv.contains(&format!("-fdebug-prefix-map={mapping}")),
+                debug,
+                "{argv:?}"
+            );
+        }
         assert!(
             argv.iter()
-                .any(|arg| arg.starts_with("-fdebug-prefix-map=")),
+                .any(|arg| arg.starts_with("-fdebug-prefix-map={{struo.execution_root}}")),
             "{argv:?}"
         );
         let compile = action_by_identifier(&store, "lib_metal_compile_0");
