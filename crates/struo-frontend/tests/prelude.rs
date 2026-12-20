@@ -20666,12 +20666,17 @@ def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True
     if tool == "find":
         if argv[-1] == "*.swiftmodule":
             return ""
-        return argv[2] + "/TensorFlowLite.framework/Modules/TensorFlowLite.swiftmodule/arm64.swiftinterface\n"
+        modules = argv[2] + "/TensorFlowLite.framework/Modules/TensorFlowLite.swiftmodule/"
+        return modules + "arm64.swiftinterface\n" + modules + "x86_64-apple-ios-simulator.swiftinterface\n"
     if tool == "sh":
-        return "// swift-module-flags: -module-name TensorFlowLite\nimport Foundation\n@_exported import TensorFlowLiteC\n"
+        contents = {{
+            "arm64.swiftinterface": "// swift-module-flags: -module-name TensorFlowLite\nimport Foundation\n@_exported import TensorFlowLiteC\n",
+            "x86_64-apple-ios-simulator.swiftinterface": "// swift-module-flags: -module-name TensorFlowLite\nimport SupportKit\n",
+        }}
+        return "".join([contents[path.split("/")[-1]] for path in argv[4:]])
     fail("unexpected host command: " + str(argv))
 
-spec = {{"name": "XCF_TFL", "kind": "apple_xcframework_import", "deps": [], "attrs": {{"bundle": "Vendor/TensorFlowLite.xcframework", "platform": "ios", "sdk_variant": "simulator", "arch": "arm64"}}}}
+spec = {{"name": "XCF_TFL", "kind": "apple_xcframework_import", "deps": [], "attrs": {{"bundle": "Vendor/TensorFlowLite.xcframework", "platform": "ios", "sdk_variant": "simulator"}}}}
 module_files = _xcode_xcframework_selected_swiftmodules(spec)
 result = repr(_xcode_xcframework_serialized_imports(spec, module_files))
 "#

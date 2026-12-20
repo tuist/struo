@@ -5414,11 +5414,23 @@ def _xcode_xcframework_selected_swiftinterfaces(spec):
     absolute_slice = _xcode_xcframework_selected_slice(spec)
     if not absolute_slice:
         return []
-    return [
-        path
-        for path in host_command([host_which("find"), "-L", absolute_slice, "-type", "f", "-name", "*.swiftinterface"]).split("\n")
-        if path
-    ]
+    # A slice can carry an interface per architecture, and each one's imports
+    # matter only to that architecture. The import builds the architecture its
+    # attributes select, so only that interface describes its requirements.
+    attrs = spec["attrs"]
+    arch = attrs.get("arch") or _apple_default_arch(attrs["platform"], attrs.get("sdk_variant") or "simulator")
+    interfaces = []
+    for path in host_command([host_which("find"), "-L", absolute_slice, "-type", "f", "-name", "*.swiftinterface"]).split("\n"):
+        parts = path.split("/")
+        if not path:
+            continue
+        if len(parts) > 1 and parts[-2].endswith(".swiftmodule"):
+            name = parts[-1]
+            interface_arch = name.split("-apple-")[0] if "-apple-" in name else name.split(".")[0]
+            if interface_arch != arch:
+                continue
+        interfaces.append(path)
+    return interfaces
 
 _XCODE_IMPORT_KIND_KEYWORDS = ["struct", "class", "enum", "protocol", "typealias", "func", "var", "let", "actor"]
 
@@ -5580,8 +5592,9 @@ def _xcode_attach_xcframework_module_dependencies(specs, module_targets):
         spec = xcframeworks[spec_name]
         if any([dependency in local_archives for dependency in spec.get("deps") or []]):
             continue
-        bundle = (spec.get("attrs") or {}).get("bundle") or ""
-        cache_key = _xcode_realpath(bundle) or bundle
+        attrs = spec.get("attrs") or {}
+        bundle = attrs.get("bundle") or ""
+        cache_key = "\x00".join([_xcode_realpath(bundle) or bundle, attrs.get("platform") or "", attrs.get("sdk_variant") or "", attrs.get("arch") or ""])
         serialized_imports = import_cache.get(cache_key)
         if serialized_imports == None:
             module_files = _xcode_xcframework_selected_swiftmodules(spec)

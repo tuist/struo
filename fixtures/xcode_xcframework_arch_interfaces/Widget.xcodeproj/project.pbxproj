@@ -1,0 +1,23 @@
+// !$*UTF8*$!
+{
+  archiveVersion = 1;
+  classes = {};
+  objectVersion = 56;
+  objects = {
+    PROJECT = {isa = PBXProject; buildConfigurationList = PROJECT_CONFIGS; mainGroup = ROOT; targets = (WIDGET); };
+    PROJECT_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (PROJECT_DEBUG); defaultConfigurationName = Debug; };
+    PROJECT_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {SDKROOT = iphoneos; IPHONEOS_DEPLOYMENT_TARGET = 15.0; SWIFT_VERSION = 5.0; }; };
+    ROOT = {isa = PBXGroup; children = (SOURCE, SHARED, SUPPORT); sourceTree = "<group>"; };
+    SOURCE = {isa = PBXFileReference; path = Widget.swift; sourceTree = "<group>"; };
+    SHARED = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Vendor/Shared.xcframework; sourceTree = "<group>"; };
+    SUPPORT = {isa = PBXFileReference; lastKnownFileType = wrapper.xcframework; path = Vendor/SupportKit.xcframework; sourceTree = "<group>"; };
+    SOURCE_BUILD = {isa = PBXBuildFile; fileRef = SOURCE; };
+    SHARED_BUILD = {isa = PBXBuildFile; fileRef = SHARED; };
+    SOURCES = {isa = PBXSourcesBuildPhase; files = (SOURCE_BUILD); };
+    COPY = {isa = PBXCopyFilesBuildPhase; dstPath = _StaticXCFrameworkDependencies/Widget; dstSubfolderSpec = 16; files = (SHARED_BUILD); };
+    WIDGET_CONFIGS = {isa = XCConfigurationList; buildConfigurations = (WIDGET_DEBUG); defaultConfigurationName = Debug; };
+    WIDGET_DEBUG = {isa = XCBuildConfiguration; name = Debug; buildSettings = {PRODUCT_NAME = "$(TARGET_NAME)"; PRODUCT_BUNDLE_IDENTIFIER = com.example.widget; }; };
+    WIDGET = {isa = PBXNativeTarget; buildConfigurationList = WIDGET_CONFIGS; buildPhases = (SOURCES, COPY); dependencies = (); name = Widget; productName = Widget; productType = "com.apple.product-type.framework"; };
+  };
+  rootObject = PROJECT;
+}
