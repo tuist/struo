@@ -1,0 +1,26 @@
+{
+  "schema_version": 1,
+  "generated_at": "2026-12-20T08:53:46.812787+00:00",
+  "project": "ripgrep",
+  "project_repo": "https://github.com/BurntSushi/ripgrep",
+  "project_tag": "14.1.1",
+  "project_commit": "4649aa9700619f94cf9c66876e9549d83420e16c",
+  "target": "rg binary (dev profile)",
+  "rounds": 5,
+  "concurrency": 5,
+  "host": {
+    "platform": "Linux-6.1.155+-x86_64-with-glibc2.39",
+    "machine": "x86_64",
+    "cpus": 16,
+    "kernel": "6.1.155+"
+  },
+  "tools": {
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)",
+    "cargo": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "subrosa": "",
+    "mbx": "mbx 2.4.0",
+    "struo": "struo 0.0.0",
+    "struo_source_revision": "a9fc41efe10553afd7287133f93f2106f995688d with the cross-checkout in-flight deduplication change committed alongside this run",
+    "struo_build_origin": "cargo build --profile release-test (no LTO), built in the orb from that source"
+  }
+}

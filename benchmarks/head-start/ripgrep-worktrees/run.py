@@ -117,6 +117,11 @@ def find_binary(tool: str, checkout: Path) -> Path:
         p = checkout / "target/debug/rg"
         if p.exists():
             return p
+    elif tool == "mbx":
+        # mbx keeps target/ as a link into its managed target root.
+        p = checkout / "target/debug/rg"
+        if p.exists():
+            return p
     elif tool == "struo":
         p = checkout / ".struo/out/cargo_ripgrep_bin_rg/rg"
         if p.exists():
@@ -241,6 +246,7 @@ def make_env(
     rustup_home: Path,
     struo_cache: Path,
     subrosa_store: Path,
+    mbx_cache: Path,
 ) -> dict[str, str]:
     env = {
         "PATH": f"{rust_bin}:{bench_bin}:{os.environ.get('PATH', '/usr/bin:/bin')}",
@@ -257,6 +263,10 @@ def make_env(
     elif tool == "subrosa-ci":
         env["SUBROSA_STORE"] = str(subrosa_store)
         env["CARGO_INCREMENTAL"] = "0"
+    elif tool == "mbx":
+        env["MBX_CACHE_DIR"] = str(mbx_cache)
+        env["MBX_DISPLAY"] = "plain"
+        env["MBX_SAVINGS"] = "off"
     elif tool == "struo":
         env["XDG_CACHE_HOME"] = str(struo_cache)
         env["STRUO_CACHE_PROVIDER"] = "local"
@@ -265,9 +275,11 @@ def make_env(
     return env
 
 
-def build_cmd(tool: str, struo_bin: Path, sr_bin: Path) -> list[str]:
+def build_cmd(tool: str, struo_bin: Path, sr_bin: Path, mbx_bin: Path) -> list[str]:
     if tool in ("cargo", "cargo-ci"):
         return ["cargo", "build", "--locked", "--offline", "--bin", "rg"]
+    if tool == "mbx":
+        return [str(mbx_bin), "build", "--locked", "--offline", "--bin", "rg"]
     if tool in ("subrosa", "subrosa-ci"):
         return [str(sr_bin), "build", "--locked", "-p", "ripgrep"]
     if tool == "struo":
@@ -286,6 +298,17 @@ def parse_counts(tool: str, outputs: list[str]) -> dict[str, int]:
                     built += int(m.group(1))
                 if m.group(2):
                     cached += int(m.group(2))
+    elif tool == "mbx":
+        # mbx[cache]: 0 hits, 0 misses, 45 not looked up, 1 bypassed; ...
+        for out in outputs:
+            for line in out.splitlines():
+                if not line.startswith("mbx[cache]:"):
+                    continue
+                for count, kind in re.findall(r"(\d+) (hits?|misses|miss|not looked up|incremental|bypassed)", line):
+                    if kind.startswith("hit"):
+                        cached += int(count)
+                    else:
+                        built += int(count)
     elif tool in ("subrosa", "subrosa-ci"):
         for out in outputs:
             m1 = re.search(r"(\d+)\s+units?\s+compiled", out)
@@ -297,10 +320,15 @@ def parse_counts(tool: str, outputs: list[str]) -> dict[str, int]:
     return {"units_built": built, "units_cached": cached}
 
 
-def reset_local_store(tool: str, struo_cache: Path, subrosa_store: Path, subrosa_fetched: Path) -> None:
+def reset_local_store(
+    tool: str, struo_cache: Path, subrosa_store: Path, subrosa_fetched: Path, mbx_cache: Path
+) -> None:
     if tool == "struo":
         wipe(struo_cache)
         struo_cache.mkdir(parents=True, exist_ok=True)
+    elif tool == "mbx":
+        wipe(mbx_cache)
+        mbx_cache.mkdir(parents=True, exist_ok=True)
     elif tool in ("subrosa", "subrosa-ci"):
         stop_subrosa_daemons(subrosa_store)
         wipe(subrosa_store)
@@ -309,10 +337,16 @@ def reset_local_store(tool: str, struo_cache: Path, subrosa_store: Path, subrosa
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description="ripgrep multi-worktree benchmark (Cargo vs Subrosa vs Struo)")
+    ap = argparse.ArgumentParser(description="ripgrep multi-worktree benchmark (Cargo, Subrosa, mr boxington, Struo)")
     ap.add_argument("out_dir", type=Path, help="Output run directory")
     ap.add_argument("--struo", type=Path, required=True, help="Path to struo binary")
     ap.add_argument("--sr", type=Path, default=Path("/home/user/bench/bin/sr"), help="Path to subrosa sr binary")
+    ap.add_argument("--mbx", type=Path, default=Path("/home/user/bench/bin/mbx"), help="Path to mr boxington mbx binary")
+    ap.add_argument(
+        "--tools",
+        default="cargo,cargo-ci,subrosa,subrosa-ci,struo",
+        help="Comma-separated tools to run: cargo, cargo-ci, subrosa, subrosa-ci, mbx, struo",
+    )
     ap.add_argument("--ripgrep-base", type=Path, default=Path("/home/user/bench/ripgrep-base"))
     ap.add_argument("--cargo-home", type=Path, default=Path("/home/user/bench/cargo-home"))
     ap.add_argument("--rust-bin", type=Path, default=Path("/home/user/bench/rust/bin"))
@@ -336,12 +370,16 @@ def main() -> int:
     work_dir.mkdir(parents=True, exist_ok=True)
     struo_cache = work_dir / "struo-xdg-cache"
     subrosa_store = work_dir / "subrosa-store"
+    mbx_cache = work_dir / "mbx-cache"
+    selected = args.tools.split(",")
 
     # Collect environment metadata
     rustc_ver = run_cmd([str(args.rust_bin / "rustc"), "--version"]).stdout.strip()
     cargo_ver = run_cmd([str(args.rust_bin / "cargo"), "--version"]).stdout.strip()
     struo_ver = run_cmd([str(args.struo), "--version"]).stdout.strip()
-    sr_ver = run_cmd([str(args.sr), "--version"]).stdout.strip()
+    uses_subrosa = any(t.startswith("subrosa") for t in selected)
+    sr_ver = run_cmd([str(args.sr), "--version"]).stdout.strip() if uses_subrosa else ""
+    mbx_ver = run_cmd([str(args.mbx), "--version"]).stdout.strip() if "mbx" in selected else ""
     rg_rev = run_cmd(["git", "-C", str(args.ripgrep_base), "rev-parse", "HEAD"]).stdout.strip()
 
     meta = {
@@ -364,6 +402,7 @@ def main() -> int:
             "rustc": rustc_ver,
             "cargo": cargo_ver,
             "subrosa": sr_ver,
+            "mbx": mbx_ver,
             "struo": struo_ver,
             "struo_source_revision": args.struo_source_revision,
             "struo_build_origin": args.struo_build_origin,
@@ -404,15 +443,15 @@ def main() -> int:
         return shas[0]
 
     # Scenario 1: single checkout cold build (empty local cache)
-    cold_tools = ["cargo", "cargo-ci", "subrosa", "subrosa-ci", "struo"]
+    cold_tools = [t for t in ["cargo", "cargo-ci", "subrosa", "subrosa-ci", "mbx", "struo"] if t in selected]
     for rnd in range(1, args.rounds + 1):
         for tool in cold_tools:
-            reset_local_store(tool, struo_cache, subrosa_store, args.subrosa_fetched)
+            reset_local_store(tool, struo_cache, subrosa_store, args.subrosa_fetched, mbx_cache)
             co = work_dir / f"cold-{tool}-r{rnd}"
             home = work_dir / f"home-cold-{tool}-r{rnd}"
             clone_checkout(args.ripgrep_base, co)
-            env = make_env(tool, home, args.cargo_home, args.rust_bin, args.bench_bin, rustup_home, struo_cache, subrosa_store)
-            res = run_batch([(build_cmd(tool, args.struo, args.sr), co, env)])
+            env = make_env(tool, home, args.cargo_home, args.rust_bin, args.bench_bin, rustup_home, struo_cache, subrosa_store, mbx_cache)
+            res = run_batch([(build_cmd(tool, args.struo, args.sr, args.mbx), co, env)])
             if any(rc != 0 for rc in res["returncodes"]):
                 raise RuntimeError(f"cold {tool} r{rnd} failed: {res['outputs'][0][-1000:]}")
             sha = validate_all(tool, [co], True)
@@ -434,16 +473,16 @@ def main() -> int:
             wipe(home)
 
     # Scenario 2 & 3: sequential 2nd worktree (unchanged) and 2nd worktree + leaf edit
-    wt_tools = ["cargo", "subrosa", "struo"]
+    wt_tools = [t for t in ["cargo", "subrosa", "mbx", "struo"] if t in selected]
     for rnd in range(1, args.rounds + 1):
         for tool in wt_tools:
-            reset_local_store(tool, struo_cache, subrosa_store, args.subrosa_fetched)
+            reset_local_store(tool, struo_cache, subrosa_store, args.subrosa_fetched, mbx_cache)
             # Seed worktree 1 (unmeasured)
             co1 = work_dir / f"seq-seed-{tool}-r{rnd}"
             home1 = work_dir / f"home-seq-seed-{tool}-r{rnd}"
             clone_checkout(args.ripgrep_base, co1)
-            env1 = make_env(tool, home1, args.cargo_home, args.rust_bin, args.bench_bin, rustup_home, struo_cache, subrosa_store)
-            seed_res = run_batch([(build_cmd(tool, args.struo, args.sr), co1, env1)])
+            env1 = make_env(tool, home1, args.cargo_home, args.rust_bin, args.bench_bin, rustup_home, struo_cache, subrosa_store, mbx_cache)
+            seed_res = run_batch([(build_cmd(tool, args.struo, args.sr, args.mbx), co1, env1)])
             if any(rc != 0 for rc in seed_res["returncodes"]):
                 raise RuntimeError(f"seed {tool} r{rnd} failed: {seed_res['outputs'][0][-1000:]}")
             validate_all(tool, [co1], True)
@@ -452,8 +491,8 @@ def main() -> int:
             co2 = work_dir / f"seq-wt2-{tool}-r{rnd}"
             home2 = work_dir / f"home-seq-wt2-{tool}-r{rnd}"
             clone_checkout(args.ripgrep_base, co2)
-            env2 = make_env(tool, home2, args.cargo_home, args.rust_bin, args.bench_bin, rustup_home, struo_cache, subrosa_store)
-            res2 = run_batch([(build_cmd(tool, args.struo, args.sr), co2, env2)])
+            env2 = make_env(tool, home2, args.cargo_home, args.rust_bin, args.bench_bin, rustup_home, struo_cache, subrosa_store, mbx_cache)
+            res2 = run_batch([(build_cmd(tool, args.struo, args.sr, args.mbx), co2, env2)])
             if any(rc != 0 for rc in res2["returncodes"]):
                 raise RuntimeError(f"worktree-2nd {tool} r{rnd} failed: {res2['outputs'][0][-1000:]}")
             sha2 = validate_all(tool, [co2], True)
@@ -477,8 +516,8 @@ def main() -> int:
             home3 = work_dir / f"home-seq-wt3-leaf-{tool}-r{rnd}"
             clone_checkout(args.ripgrep_base, co3)
             apply_leaf_edit(co3, f"seq-leaf-{tool}-r{rnd}-{time.time_ns()}")
-            env3 = make_env(tool, home3, args.cargo_home, args.rust_bin, args.bench_bin, rustup_home, struo_cache, subrosa_store)
-            res3 = run_batch([(build_cmd(tool, args.struo, args.sr), co3, env3)])
+            env3 = make_env(tool, home3, args.cargo_home, args.rust_bin, args.bench_bin, rustup_home, struo_cache, subrosa_store, mbx_cache)
+            res3 = run_batch([(build_cmd(tool, args.struo, args.sr, args.mbx), co3, env3)])
             if any(rc != 0 for rc in res3["returncodes"]):
                 raise RuntimeError(f"worktree-2nd-leaf {tool} r{rnd} failed: {res3['outputs'][0][-1000:]}")
             sha3 = validate_all(tool, [co3], True)
@@ -504,7 +543,7 @@ def main() -> int:
     n = args.concurrency
     for rnd in range(1, args.rounds + 1):
         for tool in wt_tools:
-            reset_local_store(tool, struo_cache, subrosa_store, args.subrosa_fetched)
+            reset_local_store(tool, struo_cache, subrosa_store, args.subrosa_fetched, mbx_cache)
             checkouts = []
             homes = []
             invocations = []
@@ -512,10 +551,10 @@ def main() -> int:
                 co = work_dir / f"conc-cold-{tool}-r{rnd}-w{i}"
                 home = work_dir / f"home-conc-cold-{tool}-r{rnd}-w{i}"
                 clone_checkout(args.ripgrep_base, co)
-                env = make_env(tool, home, args.cargo_home, args.rust_bin, args.bench_bin, rustup_home, struo_cache, subrosa_store)
+                env = make_env(tool, home, args.cargo_home, args.rust_bin, args.bench_bin, rustup_home, struo_cache, subrosa_store, mbx_cache)
                 checkouts.append(co)
                 homes.append(home)
-                invocations.append((build_cmd(tool, args.struo, args.sr), co, env))
+                invocations.append((build_cmd(tool, args.struo, args.sr, args.mbx), co, env))
             res = run_batch(invocations)
             if any(rc != 0 for rc in res["returncodes"]):
                 raise RuntimeError(f"worktree-5x-cold {tool} r{rnd} failed: {res['returncodes']}")
@@ -540,12 +579,12 @@ def main() -> int:
     # Scenario 5: 5 concurrent fresh worktrees with distinct uncached leaf edits after main is warm
     for rnd in range(1, args.rounds + 1):
         for tool in wt_tools:
-            reset_local_store(tool, struo_cache, subrosa_store, args.subrosa_fetched)
+            reset_local_store(tool, struo_cache, subrosa_store, args.subrosa_fetched, mbx_cache)
             co0 = work_dir / f"conc-warm-seed-{tool}-r{rnd}"
             home0 = work_dir / f"home-conc-warm-seed-{tool}-r{rnd}"
             clone_checkout(args.ripgrep_base, co0)
-            env0 = make_env(tool, home0, args.cargo_home, args.rust_bin, args.bench_bin, rustup_home, struo_cache, subrosa_store)
-            seed_res = run_batch([(build_cmd(tool, args.struo, args.sr), co0, env0)])
+            env0 = make_env(tool, home0, args.cargo_home, args.rust_bin, args.bench_bin, rustup_home, struo_cache, subrosa_store, mbx_cache)
+            seed_res = run_batch([(build_cmd(tool, args.struo, args.sr, args.mbx), co0, env0)])
             if any(rc != 0 for rc in seed_res["returncodes"]):
                 raise RuntimeError(f"warm-seed {tool} r{rnd} failed")
             validate_all(tool, [co0], True)
@@ -560,10 +599,10 @@ def main() -> int:
                 home = work_dir / f"home-conc-warm-{tool}-r{rnd}-w{i}"
                 clone_checkout(args.ripgrep_base, co)
                 apply_leaf_edit(co, f"warm-{tool}-r{rnd}-w{i}-{time.time_ns()}")
-                env = make_env(tool, home, args.cargo_home, args.rust_bin, args.bench_bin, rustup_home, struo_cache, subrosa_store)
+                env = make_env(tool, home, args.cargo_home, args.rust_bin, args.bench_bin, rustup_home, struo_cache, subrosa_store, mbx_cache)
                 checkouts.append(co)
                 homes.append(home)
-                invocations.append((build_cmd(tool, args.struo, args.sr), co, env))
+                invocations.append((build_cmd(tool, args.struo, args.sr, args.mbx), co, env))
             res = run_batch(invocations)
             if any(rc != 0 for rc in res["returncodes"]):
                 raise RuntimeError(f"worktree-5x-warm-leaf {tool} r{rnd} failed: {res['returncodes']}")
@@ -586,7 +625,8 @@ def main() -> int:
                 wipe(p)
 
     # Clean up background daemon & temp dir
-    stop_subrosa_daemons(subrosa_store)
+    if uses_subrosa:
+        stop_subrosa_daemons(subrosa_store)
     wipe(work_dir)
 
     # Summarize
