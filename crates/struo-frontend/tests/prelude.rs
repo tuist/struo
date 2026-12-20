@@ -38,6 +38,9 @@ mod git_acquire;
 #[path = "prelude/fetch_response.rs"]
 mod fetch_response;
 
+#[path = "prelude/secrets.rs"]
+mod secrets;
+
 #[path = "prelude/swift_package_traits.rs"]
 mod swift_package_traits;
 

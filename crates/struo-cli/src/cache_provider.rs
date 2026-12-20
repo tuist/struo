@@ -448,6 +448,9 @@ struct UserConfig {
     infrastructures: BTreeMap<String, UserCacheProvider>,
     cache_provider: Option<UserCacheProviderBinding>,
     cache_providers: BTreeMap<String, UserCacheProvider>,
+    /// Parsed and validated by `struo_frontend::user_secret_sources`.
+    #[allow(dead_code)]
+    secrets: toml::Table,
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -689,6 +692,9 @@ project = "workspace-app"
 kind = "tuist"
 url = "https://cache.tuist.dev"
 account = "acme"
+
+[secrets.forge-write]
+source = { env = "STRUO_FORGE_WRITE" }
 "#,
         );
 

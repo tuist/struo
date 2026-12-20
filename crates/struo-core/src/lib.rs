@@ -74,6 +74,7 @@ mod resource_scope;
 mod resources;
 mod restore_file;
 mod runner;
+mod secrets;
 mod source_transaction;
 mod store;
 mod stream;
@@ -149,6 +150,10 @@ pub use runner::{
     materialize_outputs, materialize_outputs_admitted, run, run_uncached, run_uncached_admitted,
     run_uncached_admitted_leaving_outputs, run_uncached_contract, run_uncached_observed,
     run_with_cache, run_with_cache_streaming, CacheState, Outcome, RunOpts, Runner,
+};
+pub use secrets::{
+    resolve_secret, validate_user_secret_sources, Redactor, ResolvedSecret, SecretContext,
+    SecretError, SecretSource, SecretSpec, SecretValue, MIN_SECRET_BYTES,
 };
 pub use source_transaction::{
     SourceChange, SourceDirectory, SourceGuard, SourceProposal, SourceRead, SourceState,

@@ -4751,6 +4751,60 @@ The Rust resolver's `_cargo_local_state_supported` boolean marks LTO profile
 variants ineligible even when the profile emits no LTO argument. It defaults
 to `True`; target-kind authors should preserve a resolver's `False` value.
 
+## Secrets
+
+`secret(name, sources = [...])` declares a credential by what it is for and
+where its value can come from. The value is never part of the declaration:
+printing a secret shows only `secret("name")`, and Struo reads the value on
+the machine that uses it, when a consumer needs it. Declaring a secret reads
+nothing. Consumers take the secret value itself, never its name as a string.
+
+```python
+forge_write = secret("forge-write", sources = [
+    secret_from_user_config(),
+    secret_from_env("STRUO_FORGE_WRITE"),
+    secret_from_command(["op", "read", "op://eng/struo-bot/token"]),
+])
+model_key = secret("model", source = secret_from_env("ANTHROPIC_API_KEY"))
+```
+
+- `secret(name, source = ..., sources = [...])` takes exactly one of `source`
+  or `sources`. Names are lowercase letters, digits, `-` and `_`.
+- `secret_from_env(name)` reads a variable from the environment Struo started
+  with.
+- `secret_from_command(argv, timeout_seconds = 30)` runs a command and reads
+  its standard output, up to 64 KiB, without the trailing line ending. The
+  program is an absolute path or a bare name. A bare name is looked up on
+  `PATH` with the workspace's directories left out, so a program committed to
+  the repository never runs. The command must exit with status 0 within the
+  timeout, at most 300 seconds.
+- `secret_from_file(path, json_path = None)` reads an absolute path outside the
+  workspace, or the string field at a dot-separated `json_path` of a JSON file.
+- `secret_from_user_config()` uses the source this machine's user configuration
+  names for the secret.
+
+Struo uses the first available source in order. An environment source is
+available when its variable is set, even to an empty value; a file source when
+the file exists; a command source when its program is found; and a user
+configuration source when the user configuration has an entry for the secret.
+An available source that fails, or returns fewer than 8 bytes, fails the
+secret. Struo never falls back to the next source after a failure, so a broken
+secret manager session is never silently replaced by another credential.
+
+The user configuration, `~/.config/struo/config.toml`, sets a machine's own
+source under the secret's name:
+
+```toml
+[secrets.forge-write]
+source = { command = ["/usr/bin/security", "find-generic-password", "-s", "struo-bot", "-w"] }
+```
+
+`source` sets exactly one of `env`, `command` (with an optional
+`timeout_seconds`), or `file` (with an optional `json_path`). An entry is used
+only for a secret whose declaration lists `secret_from_user_config()`, and a
+consumer refuses an entry for a secret that doesn't, so the user configuration
+never overrides a definition that didn't ask for it.
+
 ## Deferred Action Planning
 
 `expand_actions(implementation, inputs, outputs, args)` declares a planning

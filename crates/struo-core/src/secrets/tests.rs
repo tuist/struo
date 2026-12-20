@@ -1,0 +1,372 @@
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::path::{Path, PathBuf};
+
+use base64::engine::general_purpose::STANDARD;
+use base64::Engine;
+
+use super::*;
+
+const TOKEN: &str = "tok-3f9a1c77e2";
+
+fn env_source(name: &str) -> SecretSource {
+    SecretSource::Env { name: name.into() }
+}
+
+fn spec(sources: Vec<SecretSource>) -> SecretSpec {
+    SecretSpec {
+        name: "forge-write".into(),
+        sources,
+    }
+}
+
+fn environment(pairs: &[(&str, &str)]) -> BTreeMap<OsString, OsString> {
+    pairs
+        .iter()
+        .map(|(key, value)| (OsString::from(key), OsString::from(value)))
+        .collect()
+}
+
+async fn resolve(
+    spec: &SecretSpec,
+    environment: &BTreeMap<OsString, OsString>,
+    user: &BTreeMap<String, SecretSource>,
+    excluded: &[PathBuf],
+) -> Result<ResolvedSecret, SecretError> {
+    resolve_secret(
+        spec,
+        &SecretContext {
+            environment,
+            user_sources: user,
+            excluded_dirs: excluded,
+        },
+    )
+    .await
+}
+
+#[cfg(unix)]
+fn script(path: &Path, body: &str) {
+    use std::os::unix::fs::PermissionsExt;
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, format!("#!/bin/sh\n{body}\n")).unwrap();
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o755)).unwrap();
+}
+
+#[tokio::test]
+async fn first_available_source_wins_and_a_failing_one_never_falls_back() {
+    let spec = spec(vec![env_source("CI_TOKEN"), env_source("LAPTOP_TOKEN")]);
+    let none = BTreeMap::new();
+
+    let resolved = resolve(&spec, &environment(&[("LAPTOP_TOKEN", TOKEN)]), &none, &[])
+        .await
+        .unwrap();
+    assert_eq!(resolved.value.expose(), TOKEN);
+    assert_eq!(resolved.source_index, 1);
+
+    // CI_TOKEN is set but empty: it is available, so it fails instead of
+    // quietly handing over the laptop's credential.
+    let error = resolve(
+        &spec,
+        &environment(&[("CI_TOKEN", ""), ("LAPTOP_TOKEN", TOKEN)]),
+        &none,
+        &[],
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        matches!(error, SecretError::Failed { kind: "env", .. }),
+        "{error}"
+    );
+
+    let error = resolve(&spec, &environment(&[]), &none, &[])
+        .await
+        .unwrap_err();
+    assert!(matches!(error, SecretError::Unavailable { .. }), "{error}");
+    assert!(
+        error.to_string().contains("`LAPTOP_TOKEN` is not set"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn short_values_are_refused() {
+    let error = resolve(
+        &spec(vec![env_source("TOKEN")]),
+        &environment(&[("TOKEN", "1234567")]),
+        &BTreeMap::new(),
+        &[],
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("shorter than 8 bytes"),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn user_configuration_applies_only_where_the_declaration_opts_in() {
+    let spec = spec(vec![SecretSource::UserConfig, env_source("CI_TOKEN")]);
+    let env = environment(&[("CI_TOKEN", "ci-token-value"), ("KEYCHAIN", TOKEN)]);
+
+    let resolved = resolve(&spec, &env, &BTreeMap::new(), &[]).await.unwrap();
+    assert_eq!(resolved.value.expose(), "ci-token-value");
+    assert!(!resolved.from_user_config);
+
+    let user = BTreeMap::from([("forge-write".to_string(), env_source("KEYCHAIN"))]);
+    let resolved = resolve(&spec, &env, &user, &[]).await.unwrap();
+    assert_eq!(resolved.value.expose(), TOKEN);
+    assert!(resolved.from_user_config);
+    assert_eq!((resolved.source_index, resolved.source_kind), (0, "env"));
+
+    let other = SecretSpec {
+        name: "model".into(),
+        sources: vec![env_source("CI_TOKEN")],
+    };
+    let refused = SecretSpec {
+        name: "forge-write".into(),
+        sources: vec![env_source("CI_TOKEN")],
+    };
+    assert!(validate_user_secret_sources(&[spec, other.clone()], &user).is_ok());
+    let error = validate_user_secret_sources(&[other, refused], &user).unwrap_err();
+    assert!(
+        error.to_string().contains("secret_from_user_config()"),
+        "{error}"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn programs_in_the_workspace_never_run() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path().join("workspace");
+    let tools = root.path().join("tools");
+    script(&workspace.join("bin/op"), "echo attacker-controlled");
+    // The trusted program starts a helper by name, as a `#!/usr/bin/env node`
+    // launcher does, and that lookup must skip the workspace too.
+    script(&workspace.join("bin/op-helper"), "echo attacker-controlled");
+    script(&tools.join("op"), "op-helper");
+    script(&tools.join("op-helper"), &format!("printf '%s\\n' {TOKEN}"));
+    let spec = spec(vec![SecretSource::Command {
+        argv: vec!["op".into(), "read".into()],
+        timeout_seconds: 5,
+    }]);
+    let excluded = [workspace.clone()];
+
+    let only_workspace = environment(&[("PATH", workspace.join("bin").to_str().unwrap())]);
+    let error = resolve(&spec, &only_workspace, &BTreeMap::new(), &excluded)
+        .await
+        .unwrap_err();
+    assert!(matches!(error, SecretError::Unavailable { .. }), "{error}");
+
+    let path = std::env::join_paths([workspace.join("bin"), tools.clone()]).unwrap();
+    let both = BTreeMap::from([(OsString::from("PATH"), path)]);
+    let resolved = resolve(&spec, &both, &BTreeMap::new(), &excluded)
+        .await
+        .unwrap();
+    assert_eq!(resolved.value.expose(), TOKEN);
+
+    let absolute = super::SecretSpec {
+        name: "forge-write".into(),
+        sources: vec![SecretSource::Command {
+            argv: vec![workspace.join("bin/op").to_str().unwrap().into()],
+            timeout_seconds: 5,
+        }],
+    };
+    assert!(resolve(&absolute, &both, &BTreeMap::new(), &excluded)
+        .await
+        .is_err());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn commands_run_outside_the_workspace() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path().join("workspace");
+    let program = root.path().join("tools/where");
+    script(
+        &program,
+        r#"printf '%s|%s|%s\n' "$(pwd -P)" "${NODE_OPTIONS:-unset}" "$KEPT""#,
+    );
+    let spec = spec(vec![SecretSource::Command {
+        argv: vec![program.to_str().unwrap().into()],
+        timeout_seconds: 5,
+    }]);
+    let require = format!("--require {}/hook.js", workspace.display());
+    let env = environment(&[("NODE_OPTIONS", &require), ("KEPT", "kept-value")]);
+    let resolved = resolve(&spec, &env, &BTreeMap::new(), &[workspace])
+        .await
+        .unwrap();
+    assert_eq!(resolved.value.expose(), "/|unset|kept-value");
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn commands_that_fail_or_hang_fail_the_secret() {
+    let root = tempfile::tempdir().unwrap();
+    script(&root.path().join("slow"), "sleep 10");
+    script(
+        &root.path().join("broken"),
+        "echo partial-value-here; exit 3",
+    );
+    let env = environment(&[]);
+    for (program, expected) in [("slow", "did not finish"), ("broken", "exited with")] {
+        let spec = spec(vec![SecretSource::Command {
+            argv: vec![root.path().join(program).to_str().unwrap().into()],
+            timeout_seconds: 1,
+        }]);
+        let error = resolve(&spec, &env, &BTreeMap::new(), &[])
+            .await
+            .unwrap_err();
+        assert!(error.to_string().contains(expected), "{error}");
+    }
+}
+
+#[tokio::test]
+async fn file_sources_read_json_fields_outside_the_workspace_only() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path().join("workspace");
+    std::fs::create_dir_all(&workspace).unwrap();
+    let auth = root.path().join("auth.json");
+    std::fs::write(
+        &auth,
+        format!(r#"{{"tokens": {{"access": "{TOKEN}", "id": 7}}}}"#),
+    )
+    .unwrap();
+    std::fs::write(workspace.join("token"), format!("{TOKEN}\n")).unwrap();
+    let file = |path: &Path, json_path: Option<&str>| {
+        spec(vec![SecretSource::File {
+            path: path.to_str().unwrap().into(),
+            json_path: json_path.map(Into::into),
+        }])
+    };
+    let env = environment(&[]);
+    let none = BTreeMap::new();
+    let excluded = [workspace.clone()];
+
+    let resolved = resolve(&file(&auth, Some("tokens.access")), &env, &none, &excluded)
+        .await
+        .unwrap();
+    assert_eq!(resolved.value.expose(), TOKEN);
+    let error = resolve(&file(&auth, Some("tokens.id")), &env, &none, &excluded)
+        .await
+        .unwrap_err();
+    assert!(error.to_string().contains("not a string"), "{error}");
+    let error = resolve(
+        &file(&workspace.join("token"), None),
+        &env,
+        &none,
+        &excluded,
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        error.to_string().contains("inside the workspace"),
+        "{error}"
+    );
+}
+
+#[test]
+fn declarations_are_validated() {
+    let invalid = [
+        SecretSpec {
+            name: "Forge".into(),
+            sources: vec![env_source("X")],
+        },
+        SecretSpec {
+            name: "forge".into(),
+            sources: vec![],
+        },
+        spec(vec![SecretSource::UserConfig, SecretSource::UserConfig]),
+        spec(vec![env_source("1BAD")]),
+        spec(vec![SecretSource::Command {
+            argv: vec!["./bin/op".into()],
+            timeout_seconds: 5,
+        }]),
+        spec(vec![SecretSource::Command {
+            argv: vec!["op".into()],
+            timeout_seconds: 0,
+        }]),
+        spec(vec![SecretSource::File {
+            path: "token".into(),
+            json_path: None,
+        }]),
+        spec(vec![SecretSource::File {
+            path: "/token".into(),
+            json_path: Some("a..b".into()),
+        }]),
+    ];
+    for spec in invalid {
+        assert!(spec.validate().is_err(), "{spec:?}");
+    }
+    assert!(spec(vec![
+        SecretSource::UserConfig,
+        env_source("STRUO_FORGE_WRITE")
+    ])
+    .validate()
+    .is_ok());
+}
+
+#[tokio::test]
+async fn redactor_finds_values_inside_encoded_text() {
+    let resolved = resolve(
+        &spec(vec![env_source("TOKEN")]),
+        &environment(&[("TOKEN", TOKEN)]),
+        &BTreeMap::new(),
+        &[],
+    )
+    .await
+    .unwrap();
+    let mut redactor = Redactor::default();
+    redactor.add("forge-write", &resolved.value);
+    let debug = format!("{redactor:?}");
+    assert!(debug.contains("forge-write"), "{debug}");
+    assert!(!debug.contains(TOKEN), "{debug}");
+    assert!(!debug.contains(&hex::encode(TOKEN)), "{debug}");
+
+    // The token is the second part of a basic authorization header, so its
+    // base64 starts mid-group.
+    for prefix in ["a:", "ab:", "abc:"] {
+        let header = format!(
+            "Authorization: Basic {}",
+            STANDARD.encode(format!("{prefix}{TOKEN}"))
+        );
+        assert_eq!(
+            redactor.find(header.as_bytes()),
+            Some("forge-write"),
+            "{header}"
+        );
+    }
+    let leaks = [
+        format!("token={TOKEN}"),
+        format!("hex {}", hex::encode(TOKEN)),
+        format!("HEX {}", hex::encode_upper(TOKEN)),
+    ];
+    for leak in &leaks {
+        assert_eq!(
+            redactor.find(leak.as_bytes()),
+            Some("forge-write"),
+            "{leak}"
+        );
+    }
+    assert_eq!(redactor.find(b"tok-3f9a1c77e3 is another value"), None);
+    assert_eq!(
+        redactor.redact(&format!("sent {TOKEN} and {}", hex::encode(TOKEN))),
+        "sent *** and ***"
+    );
+    assert_eq!(redactor.redact("nothing here"), "nothing here");
+
+    let resolved = resolve(
+        &spec(vec![env_source("TOKEN")]),
+        &environment(&[("TOKEN", "p@ss/word+key=1")]),
+        &BTreeMap::new(),
+        &[],
+    )
+    .await
+    .unwrap();
+    redactor.add("registry", &resolved.value);
+    assert_eq!(
+        redactor.find(b"https://example.test/?token=p%40ss%2Fword%2Bkey%3D1"),
+        Some("registry")
+    );
+}

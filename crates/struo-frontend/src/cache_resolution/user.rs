@@ -12,6 +12,77 @@ pub(super) struct UserConfig {
     pub(super) infrastructures: BTreeMap<String, UserCacheProvider>,
     pub(super) cache_provider: Option<UserCacheProviderBinding>,
     pub(super) cache_providers: BTreeMap<String, UserCacheProvider>,
+    pub(super) secrets: BTreeMap<String, UserSecretEntry>,
+}
+
+/// `[secrets.<name>]`: the source this machine uses for a secret whose
+/// declaration lists `secret_from_user_config()`.
+#[derive(Debug, Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub(super) struct UserSecretEntry {
+    source: UserSecretSource,
+}
+
+#[derive(Debug, Clone, Default, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+struct UserSecretSource {
+    env: Option<String>,
+    command: Option<Vec<String>>,
+    timeout_seconds: Option<u64>,
+    file: Option<String>,
+    json_path: Option<String>,
+}
+
+const DEFAULT_SECRET_COMMAND_TIMEOUT_SECONDS: u64 = 30;
+
+impl UserConfig {
+    /// The per-machine secret sources, each checked as a declared source is.
+    pub(super) fn secret_sources(
+        &self,
+        path: &Path,
+    ) -> Result<BTreeMap<String, struo_core::SecretSource>> {
+        self.secrets
+            .iter()
+            .map(|(name, entry)| {
+                let invalid = |message: String| Error::Parse {
+                    path: path.display().to_string(),
+                    message: format!("[secrets.{name}] {message}"),
+                };
+                let UserSecretSource {
+                    env,
+                    command,
+                    timeout_seconds,
+                    file,
+                    json_path,
+                } = entry.source.clone();
+                let source = match (env, command, file) {
+                    (Some(name), None, None) if timeout_seconds.is_none() && json_path.is_none() => {
+                        struo_core::SecretSource::Env { name }
+                    }
+                    (None, Some(argv), None) if json_path.is_none() => {
+                        struo_core::SecretSource::Command {
+                            argv,
+                            timeout_seconds: timeout_seconds
+                                .unwrap_or(DEFAULT_SECRET_COMMAND_TIMEOUT_SECONDS),
+                        }
+                    }
+                    (None, None, Some(path)) if timeout_seconds.is_none() => {
+                        struo_core::SecretSource::File { path, json_path }
+                    }
+                    _ => {
+                        return Err(invalid(
+                            "source must set exactly one of `env`, `command` (with optional `timeout_seconds`), or `file` (with optional `json_path`)"
+                                .into(),
+                        ))
+                    }
+                };
+                source
+                    .validate()
+                    .map_err(|error| invalid(error.to_string()))?;
+                Ok((name.clone(), source))
+            })
+            .collect()
+    }
 }
 
 #[derive(Debug, Clone, Default, Deserialize)]
@@ -105,6 +176,7 @@ pub(super) fn maybe_load_user_config(path: &Path) -> Result<Option<UserConfig>> 
     if let Some(binding) = config.cache_provider.as_mut() {
         normalize_binding(binding, path)?;
     }
+    config.secret_sources(path)?;
     if let Some(infrastructure) = config.infrastructure.as_mut() {
         if let Some(binding) = infrastructure.cache.as_mut() {
             normalize_binding(binding, path)?;

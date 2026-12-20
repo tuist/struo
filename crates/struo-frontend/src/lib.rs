@@ -85,7 +85,7 @@ pub use cache_provider::{
 };
 pub use cache_resolution::{
     bind_execution_environment, resolve_cache_provider, resolve_execution_provider,
-    ResolvedCacheProviderConfig, ResolvedHttpCacheProviderConfig,
+    user_secret_sources, ResolvedCacheProviderConfig, ResolvedHttpCacheProviderConfig,
     ResolvedObjectStoreCacheProviderConfig, ResolvedReapiProviderConfig,
     ResolvedTuistCacheProviderConfig,
 };

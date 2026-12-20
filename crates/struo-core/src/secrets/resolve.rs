@@ -1,0 +1,318 @@
+use std::collections::BTreeMap;
+use std::ffi::OsString;
+use std::fmt;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::Duration;
+
+use tokio::io::AsyncReadExt;
+
+use super::source::{SecretError, SecretSource, SecretSpec, MIN_SECRET_BYTES};
+
+const MAX_SECRET_SOURCE_BYTES: u64 = 64 * 1024;
+
+/// A resolved value. It has no `Display` or `Serialize`, and `Debug` hides
+/// it, so it can't reach a log or record by accident.
+#[derive(Clone, PartialEq, Eq)]
+pub struct SecretValue(String);
+
+impl SecretValue {
+    #[must_use]
+    pub fn expose(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Debug for SecretValue {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("SecretValue(<redacted>)")
+    }
+}
+
+/// What Struo needs from the machine running the loop to resolve secrets.
+pub struct SecretContext<'a> {
+    /// The environment the Struo process started with. Commands run with it,
+    /// and environment sources read it, so nothing that changes the shell
+    /// later, such as a workspace `.envrc`, can pick a source.
+    pub environment: &'a BTreeMap<OsString, OsString>,
+    /// Per-machine sources from the user configuration, by secret name.
+    pub user_sources: &'a BTreeMap<String, SecretSource>,
+    /// Workspace and worktree roots. Programs on `PATH` under them never run,
+    /// and file sources under them are refused.
+    pub excluded_dirs: &'a [PathBuf],
+}
+
+/// A resolved secret and the source it came from, for the run's audit.
+#[derive(Debug, Clone)]
+pub struct ResolvedSecret {
+    pub value: SecretValue,
+    /// Index into the declaration's sources.
+    pub source_index: usize,
+    /// The kind of source that produced the value. When the declaration's
+    /// `user_config` source was used, this is the kind the user configured.
+    pub source_kind: &'static str,
+    pub from_user_config: bool,
+}
+
+/// Resolves `spec` with the first source available on this machine.
+///
+/// A source is available when its variable is set (even to an empty value),
+/// its file exists, its program is found, or, for `user_config`, when the
+/// user configuration has an entry for the secret. An available source that
+/// fails ends resolution with an error: Struo never falls back to the next
+/// source, so a broken session can't be silently replaced by another
+/// credential.
+pub async fn resolve_secret(
+    spec: &SecretSpec,
+    context: &SecretContext<'_>,
+) -> Result<ResolvedSecret, SecretError> {
+    let mut tried = Vec::new();
+    for (index, declared) in spec.sources.iter().enumerate() {
+        let (source, from_user_config) = match declared {
+            SecretSource::UserConfig => match context.user_sources.get(&spec.name) {
+                Some(SecretSource::UserConfig) => {
+                    return Err(SecretError::Invalid(format!(
+                    "the user configuration's source for secret `{}` can't itself be user_config",
+                    spec.name
+                )))
+                }
+                Some(source) => (source, true),
+                None => {
+                    tried.push(format!(
+                        "no `[secrets.{}]` entry in the user configuration",
+                        spec.name
+                    ));
+                    continue;
+                }
+            },
+            source => (source, false),
+        };
+        let failed = |reason: String| SecretError::Failed {
+            name: spec.name.clone(),
+            kind: source.kind(),
+            reason,
+        };
+        let value = match source {
+            SecretSource::Env { name } => {
+                let Some(value) = context.environment.get(&OsString::from(name)) else {
+                    tried.push(format!("`{name}` is not set"));
+                    continue;
+                };
+                value
+                    .to_str()
+                    .map(str::to_owned)
+                    .ok_or_else(|| failed(format!("`{name}` is not valid UTF-8")))?
+            }
+            SecretSource::File { path, json_path } => {
+                let path = Path::new(path);
+                if !path.exists() {
+                    tried.push(format!("`{}` does not exist", path.display()));
+                    continue;
+                }
+                if is_excluded(path, context.excluded_dirs) {
+                    return Err(failed(format!(
+                        "`{}` is inside the workspace; file sources must be outside it",
+                        path.display()
+                    )));
+                }
+                read_file(path, json_path.as_deref())
+                    .await
+                    .map_err(failed)?
+            }
+            SecretSource::Command {
+                argv,
+                timeout_seconds,
+            } => {
+                let Some(program) = find_program(&argv[0], context) else {
+                    tried.push(format!(
+                        "`{}` is not installed outside the workspace",
+                        argv[0]
+                    ));
+                    continue;
+                };
+                run_command(
+                    &program,
+                    &argv[1..],
+                    *timeout_seconds,
+                    &command_environment(context),
+                )
+                .await
+                .map_err(failed)?
+            }
+            SecretSource::UserConfig => unreachable!("user_config was replaced above"),
+        };
+        if value.len() < MIN_SECRET_BYTES {
+            return Err(failed(format!(
+                "the value is shorter than {MIN_SECRET_BYTES} bytes"
+            )));
+        }
+        return Ok(ResolvedSecret {
+            value: SecretValue(value),
+            source_index: index,
+            source_kind: source.kind(),
+            from_user_config,
+        });
+    }
+    Err(SecretError::Unavailable {
+        name: spec.name.clone(),
+        tried: tried.join("; "),
+    })
+}
+
+fn canonical(path: &Path) -> PathBuf {
+    std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+}
+
+fn is_excluded(path: &Path, excluded: &[PathBuf]) -> bool {
+    let path = canonical(path);
+    excluded.iter().any(|dir| path.starts_with(canonical(dir)))
+}
+
+fn find_program(program: &str, context: &SecretContext<'_>) -> Option<PathBuf> {
+    let program_path = Path::new(program);
+    if program_path.is_absolute() {
+        return (program_path.is_file() && !is_excluded(program_path, context.excluded_dirs))
+            .then(|| program_path.to_path_buf());
+    }
+    let path = context.environment.get(&OsString::from("PATH"))?;
+    trusted_path_entries(path, context)
+        .map(|dir| dir.join(program))
+        .find(|candidate| is_executable(candidate))
+}
+
+fn trusted_path_entries<'a>(
+    path: &'a std::ffi::OsStr,
+    context: &'a SecretContext<'_>,
+) -> impl Iterator<Item = PathBuf> + 'a {
+    std::env::split_paths(path)
+        .filter(|dir| dir.is_absolute() && !is_excluded(dir, context.excluded_dirs))
+}
+
+/// The environment a command source runs with. The program is trusted, but
+/// whatever it starts in turn, such as the interpreter a `#!/usr/bin/env`
+/// line names, is looked up on `PATH` too, so `PATH` keeps only the entries
+/// `find_program` trusts. Other variables that name an excluded directory,
+/// such as a module search path or interpreter options, are dropped.
+fn command_environment(context: &SecretContext<'_>) -> BTreeMap<OsString, OsString> {
+    let excluded: Vec<String> = context
+        .excluded_dirs
+        .iter()
+        .flat_map(|dir| [dir.clone(), canonical(dir)])
+        .map(|dir| dir.to_string_lossy().into_owned())
+        .filter(|dir| !dir.is_empty())
+        .collect();
+    context
+        .environment
+        .iter()
+        .filter_map(|(key, value)| {
+            if key == "PATH" {
+                let path = std::env::join_paths(trusted_path_entries(value, context)).ok()?;
+                return Some((key.clone(), path));
+            }
+            let text = value.to_string_lossy();
+            (!excluded.iter().any(|dir| text.contains(dir.as_str())))
+                .then(|| (key.clone(), value.clone()))
+        })
+        .collect()
+}
+
+#[cfg(unix)]
+fn is_executable(path: &Path) -> bool {
+    use std::os::unix::fs::PermissionsExt;
+    path.metadata()
+        .is_ok_and(|metadata| metadata.is_file() && metadata.permissions().mode() & 0o111 != 0)
+}
+
+#[cfg(not(unix))]
+fn is_executable(path: &Path) -> bool {
+    path.is_file()
+}
+
+fn trim_line_ending(mut value: String) -> String {
+    if value.ends_with('\n') {
+        value.pop();
+        if value.ends_with('\r') {
+            value.pop();
+        }
+    }
+    value
+}
+
+async fn read_bounded(reader: impl tokio::io::AsyncRead + Unpin) -> Result<String, String> {
+    let mut bytes = Vec::new();
+    reader
+        .take(MAX_SECRET_SOURCE_BYTES + 1)
+        .read_to_end(&mut bytes)
+        .await
+        .map_err(|error| error.to_string())?;
+    if bytes.len() as u64 > MAX_SECRET_SOURCE_BYTES {
+        return Err(format!(
+            "the output exceeds {} KiB",
+            MAX_SECRET_SOURCE_BYTES / 1024
+        ));
+    }
+    String::from_utf8(bytes).map_err(|_| "the output is not valid UTF-8".into())
+}
+
+async fn read_file(path: &Path, json_path: Option<&str>) -> Result<String, String> {
+    let file = tokio::fs::File::open(path)
+        .await
+        .map_err(|error| format!("opening `{}` failed: {error}", path.display()))?;
+    let text = read_bounded(file).await?;
+    let Some(json_path) = json_path else {
+        return Ok(trim_line_ending(text));
+    };
+    let document: serde_json::Value =
+        serde_json::from_str(&text).map_err(|_| format!("`{}` is not JSON", path.display()))?;
+    let mut field = &document;
+    for key in json_path.split('.') {
+        field = field
+            .get(key)
+            .ok_or_else(|| format!("`{}` has no field `{json_path}`", path.display()))?;
+    }
+    field.as_str().map(str::to_owned).ok_or_else(|| {
+        format!(
+            "field `{json_path}` in `{}` is not a string",
+            path.display()
+        )
+    })
+}
+
+async fn run_command(
+    program: &Path,
+    args: &[String],
+    timeout_seconds: u64,
+    environment: &BTreeMap<OsString, OsString>,
+) -> Result<String, String> {
+    // The filesystem root, so relative paths the program or its children
+    // resolve never land in the workspace Struo runs from.
+    let root = program.ancestors().last().unwrap_or(program);
+    let mut child = tokio::process::Command::new(program)
+        .args(args)
+        .current_dir(root)
+        .env_clear()
+        .envs(environment)
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .kill_on_drop(true)
+        .spawn()
+        .map_err(|error| format!("starting `{}` failed: {error}", program.display()))?;
+    let stdout = child.stdout.take().expect("stdout is piped");
+    let finished = async {
+        let output = read_bounded(stdout).await;
+        let status = child.wait().await.map_err(|error| error.to_string())?;
+        if !status.success() {
+            return Err(format!("`{}` exited with {status}", program.display()));
+        }
+        output.map(trim_line_ending)
+    };
+    tokio::time::timeout(Duration::from_secs(timeout_seconds), finished)
+        .await
+        .map_err(|_| {
+            format!(
+                "`{}` did not finish in {timeout_seconds} seconds",
+                program.display()
+            )
+        })?
+}

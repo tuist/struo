@@ -2,7 +2,7 @@ use std::path::{Path, PathBuf};
 
 use tempfile::TempDir;
 
-use super::{resolve_cache_provider, ResolvedCacheProviderConfig};
+use super::{resolve_cache_provider, user_secret_sources, ResolvedCacheProviderConfig};
 
 fn user_config_path(root: &Path) -> PathBuf {
     root.join("config").join("struo").join("config.toml")
@@ -122,6 +122,9 @@ project = "app"
 kind = "tuist"
 url = "https://cache.example.com"
 account = "acme"
+
+[secrets.forge-write]
+source = { command = ["/usr/bin/security", "find-generic-password", "-w"] }
 "#,
     );
 
@@ -132,6 +135,61 @@ account = "acme"
 
     assert_eq!(config.provider_name, "shared");
     assert_eq!(config.project.as_deref(), Some("app"));
+}
+
+#[test]
+fn user_secret_sources_are_read_and_checked() {
+    let tmp = TempDir::new().unwrap();
+    assert!(user_secret_sources(&user_config_path(tmp.path()))
+        .unwrap()
+        .is_empty());
+    let user_config = write_user_config(
+        tmp.path(),
+        r#"
+[secrets.forge-write]
+source = { command = ["/usr/bin/security", "find-generic-password", "-w"] }
+
+[secrets.model]
+source = { file = "/home/dev/.codex/auth.json", json_path = "tokens.access" }
+"#,
+    );
+    let sources = user_secret_sources(&user_config).unwrap();
+    assert_eq!(
+        sources["forge-write"],
+        struo_core::SecretSource::Command {
+            argv: vec![
+                "/usr/bin/security".into(),
+                "find-generic-password".into(),
+                "-w".into()
+            ],
+            timeout_seconds: 30,
+        }
+    );
+    assert_eq!(
+        sources["model"],
+        struo_core::SecretSource::File {
+            path: "/home/dev/.codex/auth.json".into(),
+            json_path: Some("tokens.access".into()),
+        }
+    );
+
+    for (entry, expected) in [
+        (r#"source = { env = "A", file = "/a" }"#, "exactly one of"),
+        (r#"source = { command = ["bin/op"] }"#, "absolute path"),
+        (r#"source = { file = "token" }"#, "must be absolute"),
+        (
+            r#"source = { env = "A" }
+extra = 1"#,
+            "unknown field",
+        ),
+    ] {
+        let user_config = write_user_config(tmp.path(), &format!("[secrets.x]\n{entry}\n"));
+        let error = user_secret_sources(&user_config).unwrap_err().to_string();
+        assert!(error.contains(expected), "{entry}: {error}");
+        // A bad entry fails every command that reads the configuration, as
+        // other typos there do.
+        assert!(resolve_cache_provider(tmp.path(), &user_config, None).is_err());
+    }
 }
 
 #[test]

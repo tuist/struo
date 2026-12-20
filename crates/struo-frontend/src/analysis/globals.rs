@@ -32,6 +32,7 @@ mod host;
 mod ignore_files;
 mod observation;
 mod paths;
+mod secrets;
 mod test_actions;
 mod toolchain_facts;
 mod toolchain_path;
@@ -52,6 +53,7 @@ pub(super) use observation::{
 pub(super) use expansion::{expand_globs, walk_package_files};
 pub use expansion::{expand_globs_reporting_external_links, expand_globs_with_excludes};
 pub use ignore_files::retain_unignored;
+pub use secrets::secret_spec;
 pub use tracked_reads::tracked_read_observations;
 
 const CMD_ARGS_MARKER: &str = "_struo_cmd_args";
@@ -83,6 +85,7 @@ pub fn globals_for_prelude() -> Globals {
         .with(evaluation::evaluation_globals)
         .with(toolchain_facts::toolchain_facts_globals)
         .with(toolchain_path::toolchain_path_globals)
+        .with(secrets::secret_globals)
         .build()
 }
 
@@ -850,6 +853,12 @@ mod observation_completeness_tests {
         "toolchain_text",
         "xml_decode",
         "yaml_decode",
+        // Secret declarations name where a value comes from; they read nothing.
+        "secret",
+        "secret_from_command",
+        "secret_from_env",
+        "secret_from_file",
+        "secret_from_user_config",
     ];
 
     /// Globals whose answer comes from the host and is written into the

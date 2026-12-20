@@ -47,6 +47,7 @@ pub use engine::{
 };
 pub use globals::expansion_could_differ;
 pub use globals::globals_for_prelude;
+pub use globals::secret_spec;
 pub use globals::StaleObservation;
 pub use globals::UnchangedWorkspace;
 pub use globals::{

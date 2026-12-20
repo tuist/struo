@@ -15,6 +15,17 @@ mod user;
 
 pub use execution::{bind_execution_environment, resolve_execution_provider};
 
+/// The secret sources the user configuration at `user_config` sets for this
+/// machine, by secret name. A missing file sets none.
+pub fn user_secret_sources(
+    user_config: &Path,
+) -> Result<BTreeMap<String, struo_core::SecretSource>> {
+    maybe_load_user_config(user_config)?.map_or_else(
+        || Ok(BTreeMap::new()),
+        |config| config.secret_sources(user_config),
+    )
+}
+
 use user::{load_user_config, maybe_load_user_config, take_named_user_provider, UserCacheProvider};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
