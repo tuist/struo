@@ -72,7 +72,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Attach cache volume
-        uses: tuist/cache-volume@fc419583a6033b0e0eb3c39083e32248d2055966 # v1.13.3
+        uses: tuist/cache-volume@f47b1f7f1fcd82f77116cc42d7c17250e8db89a6 # v1.14.1
         with:
           key: release-bootstrap-macos
           path: target
@@ -154,7 +154,7 @@ jobs:
       # checkout: Struo rejects resolver sources that resolve outside it.
       - name: Attach cache volume
         if: startsWith(matrix.runner, 'tuist-')
-        uses: tuist/cache-volume@fc419583a6033b0e0eb3c39083e32248d2055966 # v1.13.3
+        uses: tuist/cache-volume@f47b1f7f1fcd82f77116cc42d7c17250e8db89a6 # v1.14.1
         with:
           key: release-${{ matrix.target }}
           path: target
@@ -278,7 +278,7 @@ jobs:
     steps:
       - uses: actions/checkout@v7
       - name: Attach cache volume
-        uses: tuist/cache-volume@fc419583a6033b0e0eb3c39083e32248d2055966 # v1.13.3
+        uses: tuist/cache-volume@f47b1f7f1fcd82f77116cc42d7c17250e8db89a6 # v1.14.1
         with:
           key: release-${{ matrix.target }}
           path: target
