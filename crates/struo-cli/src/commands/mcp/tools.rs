@@ -609,7 +609,7 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_query_evidence",
             description: "List durable evidence records, optionally filtered by subject.",
-            long_description: "Returns the same record shape as `struo query evidence --format json`: durable action evidence captured after `struo exec`, `struo run`, `struo build`, `struo lint`, or `struo test`. Declared graph actions include an input fingerprint manifest whose categorized components explain which hashed source, dependency, toolchain, command, environment, or module input changed without exposing raw command or environment values. Other action types omit the optional manifest. Pass `subject` to filter to one command action, target, or target verb, such as `cli` or `cli:test`. The tool returns the newest five matching records by default; set `limit` from 1 through 100 when more or fewer are useful. The matching command-line option is `struo query evidence --limit <count>`. Evidence is historical provenance, not proof that inputs remain unchanged; run the relevant verb when a current result is required.",
+            long_description: "Returns the same record shape as `struo query evidence --format json`: durable action evidence captured after `struo exec`, `struo run`, `struo build`, `struo lint`, or `struo test`. Declared graph actions include an input fingerprint manifest whose categorized components explain which hashed source, dependency, toolchain, command, environment, or module input changed without exposing raw command or environment values. Other action types omit the optional manifest. Pass `subject` to filter to one command action, target, or target verb, such as `cli` or `cli:test`. The tool returns the newest five matching records by default; set `limit` from 1 through 100 when more or fewer are useful. The matching command-line option is `struo query evidence --limit <count>`. Evidence is historical provenance, not proof that inputs remain unchanged; run the relevant verb when a current result is required. Set `type` to `findings` to read recorded review findings instead. Findings are claims: `recorded_by` says who supplied them and `concluded_by` says who the recorder says reached them; never record findings to satisfy a check. Set `at` to a revision to group findings by subject and reviewer and report whether each group's newest applicable review is `fresh`, `stale` (with the changed paths when the reviewed commit is present), or `unknown` (with a reason); `stale` keeps only stale and unknown groups at `HEAD`, and `all` lists every record with its freshness. Grouped results report `groups_total`, so a short list never means everything else is fresh. The matching command-line options are `--type`, `--status`, `--concluded-by`, `--at`, `--stale`, and `--all`.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
@@ -622,7 +622,35 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                         "minimum": 1,
                         "maximum": 100,
                         "default": 5,
-                        "description": "Maximum number of newest matching records to return."
+                        "description": "Maximum number of newest matching records, or of findings groups, to return."
+                    },
+                    "type": {
+                        "type": "string",
+                        "enum": ["action_result", "findings"],
+                        "description": "Record type. Defaults to `action_result`, or to `findings` when `at`, `stale`, or `all` is set."
+                    },
+                    "status": {
+                        "type": "string",
+                        "enum": ["passed", "failed", "open", "clear"],
+                        "description": "`passed` or `failed` for action results; `open` or `clear` for findings."
+                    },
+                    "concluded_by": {
+                        "type": "string",
+                        "description": "Findings by this reviewer, as `kind:identity` such as `model:review-bot`, or a bare identity."
+                    },
+                    "at": {
+                        "type": "string",
+                        "description": "Revision at which to report findings freshness, such as `HEAD`."
+                    },
+                    "stale": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "Report only findings groups that are stale or unknown at `at`, which defaults to `HEAD`."
+                    },
+                    "all": {
+                        "type": "boolean",
+                        "default": false,
+                        "description": "List every findings record with its freshness instead of grouping."
                     }
                 }
             }),

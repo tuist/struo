@@ -184,6 +184,21 @@ impl TargetInputs {
         (self.mention_root.clone(), trees.collect())
     }
 
+    /// The literal directory or file every input pattern lies under, across
+    /// all pattern families and ignoring narrowing and excludes. A pattern
+    /// rooted at the workspace yields `""`.
+    pub(super) fn pattern_roots(&self) -> Vec<String> {
+        self.srcs
+            .iter()
+            .chain(self.affected_srcs.iter().flatten())
+            .chain(&self.extra_srcs)
+            .chain(&self.build_script_data)
+            .chain(&self.provider_inputs)
+            .chain(&self.workspace_test_inputs)
+            .map(InputPattern::literal_root)
+            .collect()
+    }
+
     fn reads(&self, path: &str) -> bool {
         self.affected_srcs.as_ref().map_or_else(
             || self.in_srcs(path),
@@ -324,6 +339,18 @@ impl InputPattern {
             WorkspacePath::try_from(pattern)
                 .ok()
                 .map(|path| Self::Exact(path.to_string()))
+        }
+    }
+
+    fn literal_root(&self) -> String {
+        match self {
+            Self::Exact(path) => path.clone(),
+            Self::Glob(pattern) => pattern
+                .as_str()
+                .split('/')
+                .take_while(|part| !has_glob_metacharacters(part))
+                .collect::<Vec<_>>()
+                .join("/"),
         }
     }
 

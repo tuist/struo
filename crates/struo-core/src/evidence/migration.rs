@@ -1,8 +1,10 @@
 use sea_orm_migration::prelude::*;
 
+mod findings;
 mod input_fingerprint;
 mod test_batch_attempts;
 
+use findings::M20261220000000CreateEvidenceFindings;
 use input_fingerprint::M20260729000000AddInputFingerprint;
 use test_batch_attempts::M20260716000000CreateTestBatchAttempts;
 
@@ -15,6 +17,7 @@ impl MigratorTrait for Migrator {
             Box::new(M20260619000000CreateEvidenceRecords),
             Box::new(M20260716000000CreateTestBatchAttempts),
             Box::new(M20260729000000AddInputFingerprint),
+            Box::new(M20261220000000CreateEvidenceFindings),
         ]
     }
 }

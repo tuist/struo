@@ -323,7 +323,10 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           %Item{
             label: "Memory",
             slug: "/docs/guide/memory",
-            items: [%Item{label: "Evidence", slug: "/docs/guide/memory/evidence"}]
+            items: [
+              %Item{label: "Evidence", slug: "/docs/guide/memory/evidence"},
+              %Item{label: "Reviews", slug: "/docs/guide/memory/reviews"}
+            ]
           }
         ]
       },

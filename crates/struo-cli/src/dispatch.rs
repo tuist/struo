@@ -194,6 +194,7 @@ async fn run_command(
     }
     match command {
         Cmd::Auth { cmd } => run_auth_command(workspace, xdg, output, cmd).await,
+        Cmd::Evidence { cmd } => run_evidence_command(workspace, output, cmd).await,
         Cmd::Artifact { cmd: Some(cmd) } => {
             let config = match &cmd {
                 cli::ArtifactCmd::Export { config, .. }
@@ -1166,11 +1167,32 @@ async fn run_query_command(
                 .await
                 .map(|()| ExitCode::SUCCESS)
         }
-        Some(cli::QueryCmd::Evidence { subject, limit }) => {
-            commands::query::evidence(workspace, output, subject.as_deref(), limit)
-                .await
-                .map(|()| ExitCode::SUCCESS)
-        }
+        Some(cli::QueryCmd::Evidence {
+            subject,
+            limit,
+            record_type,
+            status,
+            concluded_by,
+            at,
+            stale,
+            all,
+        }) => commands::query::evidence(
+            workspace,
+            output,
+            commands::query::EvidenceQuery {
+                subject,
+                limit,
+                record_type,
+                status,
+                concluded_by,
+                at,
+                stale,
+                all,
+                default_findings_limit: 100,
+            },
+        )
+        .await
+        .map(|()| ExitCode::SUCCESS),
         Some(cli::QueryCmd::Verification { id }) => {
             let report = commands::verification::load(workspace, &id)?;
             let _ = commands::verification::write(&report, output).await?;
@@ -1378,6 +1400,48 @@ async fn run_auth_command(
                 .map(|()| ExitCode::SUCCESS)
         }
         None => anyhow::bail!("auth subcommand required"),
+    }
+}
+
+async fn run_evidence_command(
+    workspace: &Path,
+    output: Output,
+    command: Option<cli::EvidenceCmd>,
+) -> Result<ExitCode> {
+    use commands::evidence::findings;
+    match command {
+        Some(cli::EvidenceCmd::Record {
+            findings: path,
+            concluded_by,
+            model,
+            served_model,
+            subject,
+            revision,
+            whole_tree,
+        }) => findings::record(
+            workspace,
+            output,
+            findings::RecordRequest {
+                findings: path,
+                concluded_by,
+                model,
+                served_model,
+                subject,
+                revision: revision.unwrap_or_else(|| "HEAD".to_string()),
+                whole_tree,
+            },
+        )
+        .await
+        .map(|()| ExitCode::SUCCESS),
+        Some(cli::EvidenceCmd::Export { since }) => findings::export(workspace, &since)
+            .await
+            .map(|()| ExitCode::SUCCESS),
+        Some(cli::EvidenceCmd::Import { file, from }) => {
+            findings::import(workspace, output, &file, from)
+                .await
+                .map(|()| ExitCode::SUCCESS)
+        }
+        None => anyhow::bail!("evidence subcommand required: record, export, or import"),
     }
 }
 

@@ -321,6 +321,11 @@ then invoke the relevant build, run, test, or script verb when the user
 needs a current result. The action cache decides whether that invocation can be
 reused safely.
 
+[Review findings](/guide/memory/reviews) are claims, not results. Read them with
+`struo_query_evidence` and `type` set to `findings`, or with `stale` set to see
+which reviews no longer cover the code. Agents have no tool to record findings,
+and must never record findings to satisfy a check.
+
 ## Follow build and test progress
 
 A harness that runs `struo build` or `struo test` in a shell can show progress

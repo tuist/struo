@@ -143,12 +143,12 @@ impl EvidenceStore {
         Ok(())
     }
 
-    async fn database(&self) -> Result<&DatabaseConnection> {
+    pub(super) async fn database(&self) -> Result<&DatabaseConnection> {
         self.database.get_or_try_init(|| self.store.connect()).await
     }
 }
 
-fn evidence_database_lock(path: &Path) -> EvidenceDatabaseLock {
+pub(super) fn evidence_database_lock(path: &Path) -> EvidenceDatabaseLock {
     let mut locks = EVIDENCE_DATABASE_LOCKS
         .lock()
         .expect("evidence database lock poisoned");

@@ -1289,14 +1289,100 @@ fn test_units_from_results(target_id: &str, results: &serde_json::Value) -> Resu
         .collect()
 }
 
-pub async fn evidence(
+pub struct EvidenceQuery {
+    pub subject: Option<String>,
+    pub limit: Option<usize>,
+    pub record_type: Option<String>,
+    pub status: Option<String>,
+    pub concluded_by: Option<String>,
+    pub at: Option<String>,
+    pub stale: bool,
+    pub all: bool,
+    pub default_findings_limit: usize,
+}
+
+pub async fn evidence(workspace: &Path, output: Output, query: EvidenceQuery) -> Result<()> {
+    match evidence_answer(workspace, query).await? {
+        EvidenceAnswer::Actions(records) => {
+            write_body(output, || render_evidence_human(&records), &records).await
+        }
+        EvidenceAnswer::Findings(answer) => {
+            write_body(
+                output,
+                || crate::commands::evidence::freshness::render_human(&answer),
+                &answer.to_value()?,
+            )
+            .await
+        }
+    }
+}
+
+pub(crate) enum EvidenceAnswer {
+    Actions(Vec<EvidenceRecord>),
+    Findings(crate::commands::evidence::freshness::FindingsAnswer),
+}
+
+/// Answers an evidence query: action results by default, as before, and
+/// findings when the type, `--at`, or `--stale` asks for them.
+pub(crate) async fn evidence_answer(
     workspace: &Path,
-    output: Output,
-    subject: Option<&str>,
-    limit: Option<usize>,
-) -> Result<()> {
-    let records = evidence_records(workspace, subject, limit).await?;
-    write_body(output, || render_evidence_human(&records), &records).await
+    query: EvidenceQuery,
+) -> Result<EvidenceAnswer> {
+    let findings = match query.record_type.as_deref() {
+        None => query.at.is_some() || query.stale || query.all,
+        Some("findings") => true,
+        Some("action_result") => {
+            anyhow::ensure!(
+                query.at.is_none() && !query.stale && !query.all && query.concluded_by.is_none(),
+                "`--at`, `--stale`, `--all`, and `--concluded-by` apply to findings; pass `--type findings` or drop them"
+            );
+            false
+        }
+        Some(other) => {
+            anyhow::bail!("unknown evidence type `{other}`; use `action_result` or `findings`")
+        }
+    };
+    let allowed: &[&str] = if findings {
+        &["open", "clear"]
+    } else {
+        &["passed", "failed"]
+    };
+    if let Some(status) = &query.status {
+        anyhow::ensure!(
+            allowed.contains(&status.as_str()),
+            "status `{status}` does not apply to {}; use one of: {}",
+            if findings {
+                "findings"
+            } else {
+                "action results"
+            },
+            allowed.join(", ")
+        );
+    }
+    if !findings {
+        let mut records =
+            evidence_records(workspace, query.subject.as_deref(), query.limit).await?;
+        if let Some(status) = &query.status {
+            records.retain(|record| evidence_status(record) == status);
+        }
+        return Ok(EvidenceAnswer::Actions(records));
+    }
+    let limit = query.limit.unwrap_or(query.default_findings_limit);
+    anyhow::ensure!(limit > 0, "evidence limit must be greater than zero");
+    let answer = crate::commands::evidence::freshness::query(
+        workspace,
+        crate::commands::evidence::freshness::FindingsQuery {
+            subject: query.subject,
+            status: query.status,
+            concluded_by: query.concluded_by,
+            at: query.at,
+            stale: query.stale,
+            all: query.all,
+            limit,
+        },
+    )
+    .await?;
+    Ok(EvidenceAnswer::Findings(answer))
 }
 
 pub async fn test_attempts(

@@ -114,6 +114,18 @@ pub(super) struct EvidenceQueryArgs {
     pub(super) subject: Option<String>,
     #[serde(default = "default_evidence_limit")]
     pub(super) limit: usize,
+    #[serde(default, rename = "type")]
+    pub(super) record_type: Option<String>,
+    #[serde(default)]
+    pub(super) status: Option<String>,
+    #[serde(default)]
+    pub(super) concluded_by: Option<String>,
+    #[serde(default)]
+    pub(super) at: Option<String>,
+    #[serde(default)]
+    pub(super) stale: bool,
+    #[serde(default)]
+    pub(super) all: bool,
 }
 
 pub(super) fn default_true() -> bool {

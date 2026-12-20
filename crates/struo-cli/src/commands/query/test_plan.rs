@@ -2,9 +2,11 @@ mod inputs;
 mod mentions;
 pub(crate) mod portable;
 mod replay;
+mod review_scope;
 mod selection;
 
 pub(crate) use replay::explicit_batch_plan;
+pub(crate) use review_scope::review_exclusions;
 pub(crate) use selection::catalog_roots;
 
 use std::collections::{BTreeMap, BTreeSet};

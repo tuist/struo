@@ -633,27 +633,7 @@ fn add_affected_tests(
 fn reverse_dependencies(graph: &[GraphTarget]) -> BTreeMap<String, Vec<&str>> {
     let mut reverse = BTreeMap::<String, Vec<&str>>::new();
     for target in graph {
-        // Include named dependency roles, not just the legacy `deps` role, so a
-        // changed input reaches tests that depend on it through any role.
-        // `_affected_deps` names targets, relative to this target's package,
-        // whose changes reach its tests without being build prerequisites,
-        // such as a native project graph's dependency on another project.
-        let affected_deps = match target.attrs.get("_affected_deps") {
-            Some(AttrValue::List(values)) => values
-                .iter()
-                .filter_map(AttrValue::as_str)
-                .map(|name| {
-                    let name = name.strip_prefix("./").unwrap_or(name);
-                    if target.label.package.is_empty() {
-                        name.to_string()
-                    } else {
-                        format!("{}/{name}", target.label.package)
-                    }
-                })
-                .collect(),
-            _ => Vec::new(),
-        };
-        for dependency in target.dependency_ids().cloned().chain(affected_deps) {
+        for dependency in affected_dependency_ids(target) {
             reverse
                 .entry(dependency)
                 .or_default()
@@ -661,6 +641,34 @@ fn reverse_dependencies(graph: &[GraphTarget]) -> BTreeMap<String, Vec<&str>> {
         }
     }
     reverse
+}
+
+/// The targets whose changes reach `target`'s tests: its dependencies in
+/// every named role, not just the legacy `deps` role, plus `_affected_deps`,
+/// which names targets relative to this target's package whose changes reach
+/// it without being build prerequisites, such as a native project graph's
+/// dependency on another project.
+pub(super) fn affected_dependency_ids(target: &GraphTarget) -> Vec<String> {
+    let affected_deps = match target.attrs.get("_affected_deps") {
+        Some(AttrValue::List(values)) => values
+            .iter()
+            .filter_map(AttrValue::as_str)
+            .map(|name| {
+                let name = name.strip_prefix("./").unwrap_or(name);
+                if target.label.package.is_empty() {
+                    name.to_string()
+                } else {
+                    format!("{}/{name}", target.label.package)
+                }
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    target
+        .dependency_ids()
+        .cloned()
+        .chain(affected_deps)
+        .collect()
 }
 
 fn has_verb(target: &GraphTarget, name: &str) -> bool {

@@ -570,15 +570,29 @@ impl Server {
             anyhow::bail!("`limit` must be between 1 and 100");
         }
         let workspace = self.workspace.clone();
-        let records = run_async_result(async move {
-            crate::commands::query::evidence_records(
+        let answer = run_async_result(async move {
+            crate::commands::query::evidence_answer(
                 &workspace,
-                args.subject.as_deref(),
-                Some(args.limit),
+                crate::commands::query::EvidenceQuery {
+                    subject: args.subject,
+                    limit: Some(args.limit),
+                    record_type: args.record_type,
+                    status: args.status,
+                    concluded_by: args.concluded_by,
+                    at: args.at,
+                    stale: args.stale,
+                    all: args.all,
+                    default_findings_limit: args.limit,
+                },
             )
             .await
         })?;
-        Ok(serde_json::to_value(records)?)
+        match answer {
+            crate::commands::query::EvidenceAnswer::Actions(records) => {
+                Ok(serde_json::to_value(records)?)
+            }
+            crate::commands::query::EvidenceAnswer::Findings(answer) => answer.to_value(),
+        }
     }
 
     fn tool_query_graph_fingerprint(&self, args: &Value) -> Result<Value> {

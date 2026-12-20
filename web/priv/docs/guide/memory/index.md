@@ -32,6 +32,14 @@ struo query evidence
 The [Evidence guide](/guide/memory/evidence) walks through running an action
 twice, changing an input, and comparing the resulting records.
 
+## Record reviews
+
+Struo also stores review findings, from a review bot, a person, or a coding
+agent's harness, together with the code each review covered. A later query
+reports which reviews no longer cover the code. The
+[Reviews guide](/guide/memory/reviews) shows how to record, query, and share
+them.
+
 ## Limitations
 
 Evidence does not decide whether a result can be reused; the action cache does.
@@ -42,6 +50,8 @@ of the workspace.
 
 - [Evidence](/guide/memory/evidence): run an action, query its record, and
   compare records across input changes.
+- [Reviews](/guide/memory/reviews): know whether a review still applies to
+  the code you are about to merge.
 - [Coding harnesses](/guide/harness): let a coding agent query the same
   evidence through MCP.
 - [Memory reference](/reference/memory/): the record and storage contract.

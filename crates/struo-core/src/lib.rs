@@ -114,6 +114,16 @@ pub use events::{
 pub use evidence::{
     EvidenceCacheState, EvidenceRecord, EvidenceStatus, EvidenceStore, EvidenceSubject,
 };
+/// Review findings and the Git coverage that decides whether they still apply.
+pub mod evidence_findings {
+    pub use crate::evidence::{
+        exclusions_are_normalized, normalize_exclusions, sort_findings, About, ChangedPaths,
+        ConcludedBy, ConcluderKind, Exclusion, Finding, FindingLocation, FindingsFilter,
+        FindingsGroup, FindingsRecord, FindingsStatus, Freshness, FreshnessCheck, GitObject,
+        ImportOutcome, RecordedBy, Repository, Severity, CHANGED_PATHS_LIMIT, FINDINGS_SCHEMA,
+        FINDINGS_TYPE, MAX_FINDINGS_RECORD_BYTES,
+    };
+}
 pub use execute::{file_sha256_hex, unpack_nar_member, validate_local_zip_paths};
 pub use execution_path::{
     command_path, portable_host_value, resolve_execution_argv, resolve_execution_env,

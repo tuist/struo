@@ -220,6 +220,13 @@ pub enum QueryCmd {
 
     /// List durable evidence records, optionally filtered by subject.
     ///
+    /// Without `--type`, `--at`, or `--stale`, this lists action results.
+    /// `--type findings` lists recorded review findings. `--at <REV>` groups
+    /// findings by subject and reviewer and reports whether each group's
+    /// newest applicable review is fresh, stale, or unknown at that commit;
+    /// `--stale` keeps the stale and unknown groups at `HEAD`, and `--all`
+    /// lists every record with its freshness instead of grouping.
+    ///
     /// Evidence records are provenance for action outcomes. They record
     /// what happened after `struo exec`, `struo run`, `struo build`, `struo lint`,
     /// or `struo test`: the subject, status, action digest, input digest when
@@ -231,9 +238,30 @@ pub enum QueryCmd {
     Evidence {
         /// Subject id, e.g. `cli` or `cli:test`.
         subject: Option<String>,
-        /// Return only the newest matching records.
+        /// Return only the newest matching records, or for grouped findings
+        /// the first groups. Findings queries default to 100.
         #[usage(long, value_name = "COUNT")]
         limit: Option<usize>,
+        /// Record type: `action_result` or `findings`.
+        #[usage(long = "type", value_name = "TYPE")]
+        record_type: Option<String>,
+        /// Status of the chosen type: `passed` or `failed` for action results,
+        /// `open` or `clear` for findings.
+        #[usage(long, value_name = "STATUS")]
+        status: Option<String>,
+        /// Findings by this reviewer, as `kind:identity` or a bare identity.
+        #[usage(long, value_name = "KIND:IDENTITY")]
+        concluded_by: Option<String>,
+        /// Report findings freshness at this commit.
+        #[usage(long, value_name = "REV")]
+        at: Option<String>,
+        /// Report only reviews that no longer cover the code, or whose
+        /// freshness is unknown. Implies `--at HEAD`.
+        #[usage(long)]
+        stale: bool,
+        /// List every findings record with its freshness instead of grouping.
+        #[usage(long)]
+        all: bool,
     },
 
     /// Inspect a retained reproducibility check without executing it again.

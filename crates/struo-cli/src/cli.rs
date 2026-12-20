@@ -10,6 +10,7 @@ mod artifact;
 mod auth;
 mod cache;
 mod edit;
+mod evidence;
 mod query;
 mod runtime;
 mod toolchain;
@@ -20,6 +21,7 @@ pub(crate) use cache::OutputDigest;
 pub use cache::{CacheActionCmd, CacheBlobCmd, CacheCmd};
 pub(crate) use cache::{CacheSize, DEFAULT_CACHE_SIZE_CAP_BYTES};
 pub use edit::EditCmd;
+pub use evidence::EvidenceCmd;
 pub use query::QueryCmd;
 pub use runtime::RuntimeCmd;
 pub use toolchain::ToolchainCmd;
@@ -689,6 +691,17 @@ pub enum Cmd {
         cmd: Option<AuthCmd>,
     },
 
+    /// Record and share review findings that know what they are about.
+    ///
+    /// `evidence record` stores a review's findings with the code it
+    /// covered, `evidence export` and `evidence import` move records between
+    /// checkouts, and `query evidence --stale` reports reviews whose covered
+    /// files have changed since.
+    Evidence {
+        #[usage(subcommand)]
+        cmd: Option<EvidenceCmd>,
+    },
+
     /// Provision a remote project and bind this workspace to it.
     ///
     /// Resolves an infrastructure provider by name, asks it to create or
@@ -936,6 +949,7 @@ impl Cli {
                 cmd: Some(CacheCmd::Action { cmd: None }),
             } => Some(&["cache", "action"]),
             Cmd::Auth { cmd: None } => Some(&["auth"]),
+            Cmd::Evidence { cmd: None } => Some(&["evidence"]),
             Cmd::Artifact { cmd: None } => Some(&["artifact"]),
             Cmd::Toolchain { cmd: None } => Some(&["toolchain"]),
             Cmd::Query {
@@ -988,6 +1002,13 @@ impl Cmd {
             }
             Self::Auth { cmd } => {
                 let mut path = vec!["auth"];
+                if let Some(cmd) = cmd {
+                    path.extend(cmd.surface_path());
+                }
+                path
+            }
+            Self::Evidence { cmd } => {
+                let mut path = vec!["evidence"];
                 if let Some(cmd) = cmd {
                     path.extend(cmd.surface_path());
                 }
