@@ -61,6 +61,7 @@ pub use outputs::{
 mod path;
 pub mod persistent_worker;
 mod plan;
+mod proxy;
 mod remote;
 pub use remote::toolchain::{
     exclude_toolchain_placement, start_invocation, toolchain_placements, GuardSession,
@@ -138,6 +139,10 @@ pub use local::read_only::{private_empty_file, private_path};
 pub use local::tools::{tool_runtime_files, POLICY as TOOL_SANDBOX_POLICY};
 pub use path::{WorkspacePath, WorkspacePathError};
 pub use plan::{BuiltPlan, NodeInfo, Plan, PlanError, PlanNode, PlanOutcome};
+pub use proxy::{
+    AllowedHost, BodyPolicy, BodyValueRule, ProxyAuditRecord, ProxyBudgets, ProxyError,
+    ProxyPolicy, ProxyRequestKind, StepProxy, UpstreamPolicy,
+};
 pub use reproducibility::{
     verify_reproducible, ReproducibilityDifference, ReproducibilityReport, ReproducibilityTrial,
 };
