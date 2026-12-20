@@ -141,7 +141,7 @@ forge_read = secret("forge-read", source = secret_from_env("GITHUB_READ_TOKEN"))
 Rust provides three generic sources, plus `secret_from_user_config()` below:
 
 - `secret_from_env(name)` reads a variable from the loop host's environment.
-- `secret_from_command(argv, timeout = ...)` runs a command on the loop host, with the loop host's environment, and reads a bounded amount of its stdout.
+- `secret_from_command(argv, timeout_seconds = 30)` runs a command on the loop host, with the loop host's environment, and reads a bounded amount of its stdout.
 - `secret_from_file(path, json_path = None)` reads a file outside the workspace, or one string field of a JSON file.
 
 Source modules build on these:
@@ -160,6 +160,8 @@ The same loop runs in different places, and each place keeps its credentials dif
 [secrets.forge-write]
 source = { command = ["/usr/bin/security", "find-generic-password", "-s", "struo-bot", "-w"] }
 ```
+
+An entry's `source` sets exactly one of `env`, `command` (with an optional `timeout_seconds`), or `file` (with an optional `json_path`), and a malformed entry fails every command that reads the user configuration, as other mistakes there do.
 
 This follows the existing rule that `~/.config/struo/config.toml` defines machine-specific infrastructure that a manifest binds by name, without becoming a second layer over the manifest. The definition opts each secret in, and an entry for a secret whose sources don't list `secret_from_user_config()` fails to load. The user configuration can't add a secret or change who consumes it.
 
@@ -198,7 +200,7 @@ Every security setting is an argument of `loop()`, in the definition revision:
 
 ### Handles
 
-In Starlark a secret is an opaque handle: `str()`, formatting, and comparison fail. Only three primitives dereference it:
+In Starlark a secret is a handle that holds the secret's name and sources, never its value, so printing or comparing one reveals nothing: it prints as `secret("forge-write")`. Only three primitives dereference it:
 
 - the header an upstream adds in the proxy;
 - a request header in an effect's `http_request`;
