@@ -208,7 +208,7 @@ fn success(output: &Output) {
 }
 
 #[tokio::test]
-async fn private_history_reuses_only_current_results_and_recovers_failed_attempts() {
+async fn private_history_reuses_matching_results_and_recovers_failed_attempts() {
     let root = tempfile::tempdir().unwrap();
     let home = tempfile::tempdir().unwrap();
     let remote = tempfile::tempdir().unwrap();
@@ -259,7 +259,8 @@ deps = ["producer"]
         ("A", "empty/A", "pc"),
         ("A", "empty/A", "pc"),
         ("B", "A/B", "pcpc"),
-        ("A", "B/A", "pcpcpc"),
+        // Any stored result for these inputs is valid, whatever history made it.
+        ("A", "empty/A", "pcpc"),
     ] {
         std::fs::write(root.path().join("source"), source).unwrap();
         success(&build(root.path(), home.path()).await);
@@ -283,6 +284,55 @@ deps = ["producer"]
         "stateful outputs or their stateless consumer leaked into the shared cache"
     );
     server.abort();
+}
+
+#[tokio::test]
+async fn checkouts_share_stateful_results_but_not_their_state() {
+    let home = tempfile::tempdir().unwrap();
+    let checkout = |source: &str| {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::write(root.path().join("fixture.star"), MODULE).unwrap();
+        std::fs::write(root.path().join("compatibility"), "v1").unwrap();
+        std::fs::write(root.path().join("source"), source).unwrap();
+        std::fs::write(
+            root.path().join("struo.toml"),
+            r#"
+[modules]
+paths = ["fixture.star"]
+[local_execution_state]
+enabled = true
+max_size = "8MiB"
+[[target]]
+name = "producer"
+kind = "history_fixture"
+[[target]]
+name = "consumer"
+kind = "history_fixture"
+deps = ["producer"]
+"#,
+        )
+        .unwrap();
+        root
+    };
+    let value = |root: &Path| {
+        std::fs::read_to_string(root.join(".struo/out/consumer/value")).unwrap()
+    };
+    let first = checkout("A");
+    success(&build(first.path(), home.path()).await);
+    std::fs::write(first.path().join("source"), "B").unwrap();
+    success(&build(first.path(), home.path()).await);
+    assert_eq!(value(first.path()), "A/B");
+
+    let second = checkout("B");
+    success(&build(second.path(), home.path()).await);
+    assert_eq!(value(second.path()), "A/B");
+    assert!(
+        !second.path().join("runs.log").exists(),
+        "the second checkout ran an action the first already stored"
+    );
+    std::fs::write(second.path().join("source"), "C").unwrap();
+    success(&build(second.path(), home.path()).await);
+    assert_eq!(value(second.path()), "empty/C");
 }
 
 #[test]

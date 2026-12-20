@@ -892,9 +892,13 @@ outside the state compatibility fingerprint. Rustc validates which internal
 incremental work it can reuse.
 
 Mutable state stays in the workspace. Struo keeps successful stateful results
-and their dependent targets local-only; it can still retrieve or publish
-pure prerequisites through the shared cache. A shared output restore does not
-reconstruct warm compiler state. Dependents wait for successful execution and
+and their dependent targets in the machine's local cache and never publishes
+them to a remote cache; it can still retrieve or publish pure prerequisites
+through the shared cache. Another checkout of the project on the same machine,
+such as a Git worktree or a fresh clone, reuses those results for the same
+sources instead of compiling them, and so do the targets that depend on them.
+A restored result does not bring warm compiler state with it: the first edit
+in that checkout compiles from its own state, or from none. Dependents wait for successful execution and
 input validation rather than consuming provisional compiler metadata. Stable
 regular-file outputs can then release eligible consumers while Struo captures
 them into the local cache. The producer keeps its output locks and resource

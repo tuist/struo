@@ -197,9 +197,11 @@ This budget is separate from the machine-wide local cache budget. Growth
 estimates and retention cleanup do not provide a hard filesystem quota;
 compiler processes can exceed their estimates before runtime checks intervene.
 
-Stateful actions and targets that depend on their results use workspace-local
-working results, without publishing those results to the shared cache. Pure
-prerequisites remain shareable. Local-state builds wait for a producer to
+Stateful actions and targets that depend on their results store their results
+in the machine's local cache and never publish them to a remote cache. Other
+checkouts on the same machine reuse those results when they reach the same
+inputs; compiler state stays with each checkout. Pure prerequisites remain
+shareable everywhere. Local-state builds wait for a producer to
 finish before releasing its dependents; independent actions still run
 concurrently within the resource pool. Struo refuses unsupported executor,
 sandbox or platform combinations rather than dropping the state contract.

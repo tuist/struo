@@ -249,8 +249,8 @@ The initial Rust subset covers non-LTO development workspace libraries and
 binaries at any optimization level, with exclusions for tests and compiler
 plugins.
 Build-script directives contribute to state compatibility. Stateful results
-and their dependents stay local to the workspace;
-pure dependencies keep normal shared caching. Unsupported executor or sandbox
+and their dependents stay in the machine's local cache, where other checkouts
+of the project reuse them; pure dependencies keep normal shared caching. Unsupported executor or sandbox
 combinations fail rather than silently changing that contract.
 
 Read [Local incremental compilation](/guide/graph/rust#local-incremental-compilation)

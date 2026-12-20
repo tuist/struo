@@ -10,8 +10,11 @@ rather than the supervisor proposed below. Commands must preserve inherited
 lease descriptors and finish writing before returning success. This is not a
 security boundary for hostile commands. Other platforms fail closed.
 
-Stateful results and transitive consumers use workspace-private local CAS
-records. Only the last successful action receipt is reusable. The whole
+Stateful results and transitive consumers use local CAS records that never
+reach a remote tier. Their keys name no checkout, so every checkout on the
+machine reuses any stored result for the same inputs, as described in
+[Share results across checkouts on one machine](#share-results-across-checkouts-on-one-machine).
+Compiler state stays with its checkout. The whole
 managed-state prefix is reserved against ordinary filesystem declarations,
 and the executor rechecks all declared source inputs after discovery recording
 before committing a successful result. Deferred actions register family
@@ -138,14 +141,14 @@ capture, graph traversal and linking can still cost more than Cargo.
 | Contract | Shared | Workspace |
 | --- | --- | --- |
 | Inputs | Declared immutable inputs | Declared inputs plus managed local state |
-| Lookup | Existing action cache | Last successful local working result |
-| Result identity | Existing action digest and output digests | Workspace-scoped receipt and exact output digests |
-| Publication | Existing configured policy | Local tier only |
+| Lookup | Existing action cache | Local tier under a separate key namespace |
+| Result identity | Existing action digest and output digests | Workspace action digest and exact output digests |
+| Publication | Existing configured policy | Local tier only, shared by the machine's checkouts |
 | Mutable state | None | One leased directory per state family |
 
-A workspace working result says that these are the accepted outputs for
-unchanged declared inputs in this workspace. It does not promise that a new
-execution with another compiler history would produce identical bytes.
+A workspace result says that these are accepted outputs for these declared
+inputs. It does not promise that a new execution with another compiler
+history would produce identical bytes.
 Content-addressed output blobs still identify exact bytes.
 
 Track the reuse contract separately from `cacheable`. Setting `cacheable =
@@ -224,13 +227,11 @@ compilation against retained state; rustc validates which internal work it can
 reuse. Dependency identities and paths still belong in compatibility when
 they change the compiler configuration. Configuration changes reset state.
 
-Keep one current state directory and one last-success working-result record
-per family. Do not keep a second copy or hash the entire mutable tree on each
+Keep one current state directory per family. Do not keep a second copy or hash the entire mutable tree on each
 edit. The first version uses the compiler's own state validation, as Cargo
 does; it cannot prove correctness of an arbitrary tool's private cache.
 
-Workspace-scoped consumers without state also keep a last-success record per
-action. Reject aliasing state descriptors and overlaps between managed state
+Reject aliasing state descriptors and overlaps between managed state
 paths and declared inputs, outputs or cleanup paths. Only the owning action
 may mutate its state directory.
 
@@ -269,6 +270,37 @@ allowing that now would add another contract to validate.
 This is a cache-reuse boundary, not a confidentiality feature. Explicit
 artifact publication retains its own authorization rules.
 
+## Share results across checkouts on one machine
+
+Workspace results were first keyed with the checkout's identity and reused
+only through a per-checkout record of the last success. A second worktree or a
+fresh clone on the same machine therefore recompiled every workspace crate and
+every dependent, although the local CAS already held valid outputs for the
+same inputs.
+
+Key workspace actions with a versioned namespace that names no checkout. The
+namespace stays separate from stateless keys, so a canonical build never
+reads a stateful result. Look up the local tier before acquiring state; on a
+miss, compile with this checkout's state and record the result under the key.
+Every result recorded for a key is an accepted output for those inputs, so
+the last recorded result wins. A hit restores the stored bytes, and because
+dependents key on those exact bytes, they hit as well. The machine's checkouts
+thereby converge on one set of workspace outputs per input state.
+
+Compiler state never moves. A checkout that restores another checkout's
+outputs keeps its own state, or none, and the compiler validates it against
+the new inputs on the next edit. Target outcome records stay under each
+checkout's `.struo/` and keep the checkout identity, so copying a checkout
+copies no reusable records.
+
+On Helix, a [second checkout](../benchmarks/head-start/helix/runs/2026-12-20-9277f304-shared-workspace-crates/RESULTS.md)
+builds in 0.90 s instead of 13.8 s, against 19.2 s for Cargo. Its first edit
+takes 10.0 s instead of 2.9 s, because it starts without compiler state.
+
+Results stay in the local tier. Publishing them to a remote cache needs the
+uncompressed blobs mirrored and a policy for keys that more than one machine
+writes; measure that separately.
+
 ## Lease the workspace, then parallelize within it
 
 Start with a stable workspace-wide advisory build gate. A stateful build takes
@@ -298,11 +330,10 @@ workspace, not independent crate compilations or separate workspaces.
 
 ## Commit a result only after its producers finish
 
-1. Acquire ownership. Validate workspace identity, compatibility and the local
-   working-result fingerprint using existing discovery/change tracking rules.
-   Reuse an unchanged successful result only while its output blobs remain
-   available locally. Missing blobs cause a miss, not remote lookup of a
-   private result.
+1. Look up the workspace action key in the local tier, using existing
+   discovery/change tracking rules. Reuse a stored result only while its
+   output blobs remain available locally. Missing blobs cause a miss, not a
+   remote lookup. On a miss, acquire ownership and validate compatibility.
 2. On a miss, reset incompatible or dirty state and persist a dirty marker
    before spawning the compiler. Mutate the directory in place.
 3. After successful process-tree completion and input validation, let existing
@@ -312,17 +343,16 @@ workspace, not independent crate compilations or separate workspaces.
    outputs another action may rewrite.
 4. Capture bounded output streams into the local tier while retaining output
    locks and the resource reservation. Match captured digests to announcements
-   and revalidate inputs before committing the successful working-result receipt
-   and marking the state ready. A receipt names the actual
-   output digests and its producing execution, not a stateless shared key.
-5. On failure, cancellation or interrupted capture, publish no successful
-   receipt for that attempt. Stop and reap writers before releasing leases.
+   and revalidate inputs before recording the action result and marking the
+   state ready.
+5. On failure, cancellation or interrupted capture, record no action result
+   for that attempt. Stop and reap writers before releasing leases.
    Leave the state dirty so the next execution discards it. Preserve the
    compiler diagnostic; do not retry a real compile failure as a cache miss.
 
-Keep the previous successful receipt separate from mutable data. If it still
-matches current declared inputs and its blobs exist, restoring those exact
-outputs is safe within the workspace contract, even after state eviction or a
+Keep stored results separate from mutable data. A result that matches the
+current declared inputs and whose blobs exist is safe to restore, whichever
+checkout or compiler history produced it, even after state eviction or a
 failed later attempt. It does not establish that the compiler state is warm.
 
 Persist markers with atomic replacement and the required filesystem ordering.
@@ -334,7 +364,7 @@ Process-crash recovery and host-reboot recovery need separate tests.
 Use the existing filesystem-input contract. A complete change journal can
 validate memo hits; journal gaps require ordinary input validation, not an
 unchanged-input assumption. Detected input changes during execution must
-prevent a new reusable receipt. This proposal adds no filesystem snapshot
+prevent a new reusable result. This proposal adds no filesystem snapshot
 guarantee for source files that another process edits while rustc reads them.
 
 ## Bound retention and report the costs
@@ -361,7 +391,7 @@ and from a compiler run that reused internal state.
 ## Implementation slices
 
 - Add the generic declaration, workspace identity, gate, state lifecycle and
-  local receipt store. Validate them with a small executable fixture that
+  local result store. Validate them with a small executable fixture that
   produces history-dependent bytes. Keep the feature disabled.
 - Thread reuse scope through scheduling, ready outputs, discovery, capture and
   target/deferred replay. Verify that a recording remote server receives no
@@ -382,7 +412,7 @@ The existing local CAS handles output bytes; no new provider wrapper is needed.
 Keep public-contract regression tests that reject these plausible failures:
 
 - Two distinct prior histories produce different bytes for identical final
-  inputs, but neither artifact enters the shared action cache. Verify traffic,
+  inputs, but neither artifact enters a remote cache. Verify traffic,
   not just a policy enum. A canonical build still produces/retrieves its own
   stateless result.
 - Edit a dependency's behavior and run a dependent binary to check the changed
@@ -434,8 +464,9 @@ parallelism and shared prerequisites. Both reject the desired contract.
 
 Content-addressed state snapshots could make history an explicit immutable
 input. Defer them until measurements justify hashing, copying and transferring
-compiler trees. The initial local mode deliberately sacrifices sharing of
-workspace-derived results to keep that cost off the edit path.
+compiler trees. Sharing outputs without state, as below, keeps that cost off
+the edit path; a checkout that adopts another's outputs starts its next edit
+with whatever state it has.
 
 Compiler cache correctness remains rustc's responsibility. Incorrect reuse in
 the compiler, unexpected environment dependencies or unstable output paths

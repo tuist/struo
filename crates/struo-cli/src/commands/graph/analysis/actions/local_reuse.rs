@@ -1,6 +1,4 @@
 use std::collections::BTreeMap;
-use std::io::{Read, Write};
-use std::path::PathBuf;
 
 use anyhow::{Context, Result};
 use struo_cas::Digest;
@@ -13,6 +11,9 @@ mod timestamps;
 
 pub(super) use outputs::{complete, uncompressed_capture};
 
+/// Key a workspace action apart from stateless actions with the same inputs.
+/// The key names no checkout, so other checkouts on this machine that reach
+/// the same inputs reuse the result from the local tier.
 pub(super) fn scope_action(
     producers: &Producers,
     target: &str,
@@ -21,63 +22,13 @@ pub(super) fn scope_action(
     if !producers.workspace_target(target) {
         return Ok(());
     }
-    let state = producers
-        .local_state()
-        .context("workspace execution state is unavailable")?;
     declared.toolchain_identity = Some(
         Digest::of_bytes(&serde_json::to_vec(&(
-            "struo.workspace-action.v2",
-            state.workspace_key(),
+            "struo.workspace-action.v3",
             &declared.toolchain_identity,
         ))?)
         .to_hex(),
     );
-    Ok(())
-}
-
-fn receipt(context: &DeclaredActionContext<'_>) -> Result<Option<PathBuf>> {
-    if !context.producers.workspace_target(context.target_id) {
-        return Ok(None);
-    }
-    let slot = Digest::of_bytes(&serde_json::to_vec(&(
-        "struo.workspace-result.v1",
-        context.target_id,
-        context.capability,
-        context.identifier,
-        context.index,
-    ))?);
-    Ok(Some(
-        context
-            .workspace
-            .join(".struo/local-execution-state/results")
-            .join(slot.to_hex()),
-    ))
-}
-
-pub(super) fn current(context: &DeclaredActionContext<'_>, digest: Digest) -> Result<bool> {
-    let Some(path) = receipt(context)? else {
-        return Ok(true);
-    };
-    let file = match std::fs::File::open(&path) {
-        Ok(file) => file,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(false),
-        Err(error) => return Err(error).context("reading workspace working result"),
-    };
-    let mut value = String::new();
-    file.take(65).read_to_string(&mut value)?;
-    Ok(value == digest.to_hex())
-}
-
-pub(super) fn remember(context: &DeclaredActionContext<'_>, digest: Digest) -> Result<()> {
-    let Some(path) = receipt(context)? else {
-        return Ok(());
-    };
-    let parent = path.parent().context("workspace result has no directory")?;
-    std::fs::create_dir_all(parent)?;
-    let mut file = tempfile::NamedTempFile::new_in(parent)?;
-    file.write_all(digest.to_hex().as_bytes())?;
-    file.persist(&path)
-        .context("committing workspace working result")?;
     Ok(())
 }
 

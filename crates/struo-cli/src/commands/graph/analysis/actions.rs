@@ -1534,7 +1534,7 @@ async fn resolve_cacheable_declared_action(
         tracing::debug!(target = %context.target_id, action_index = context.index, %action_digest,
             "fingerprint-only input prevents action-cache reuse");
     }
-    if reusable && local_reuse::current(context, action_digest)? {
+    if reusable {
         if let Some(outcome) = probe_cached_action(context, action).await? {
             context.claim_worker().await;
             return Ok((outcome, pending_outputs::Restoration::default()));
@@ -1603,7 +1603,7 @@ async fn resolve_cacheable_declared_action(
             // probe above, and may have released the lock before this one
             // tried it while this one waited for capacity.
             action.validate_workspace_paths(context.workspace)?;
-            if reusable && local_reuse::current(context, action_digest)? {
+            if reusable {
                 if let Some(outcome) = probe_cached_action(context, action).await? {
                     context.claim_worker().await;
                     return Ok(outcome);
@@ -1902,7 +1902,6 @@ async fn execute_declared_cache_miss(
                     )
                 })?;
         }
-        local_reuse::remember(context, action_digest)?;
     }
     Ok(struo_core::Outcome {
         action: action_digest,
