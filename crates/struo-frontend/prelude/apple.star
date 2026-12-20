@@ -463,6 +463,66 @@ def _resolve_osacompile(xcode_developer_dir):
     path = host_command([host_which("xcrun"), "--find", "osacompile"], env = env).strip()
     return {"path": path, "env": env, "identity": "struo.apple.osacompile.v1\x00" + path + "\x00" + host_file_sha256(path)}
 
+def _resolve_metal(platform, sdk_variant, xcode_developer_dir, label_id):
+    if _apple_execution_os() == "linux" or _apple_xcode_facts():
+        fail(label_id + ": compiling Metal shaders requires an installed Xcode with its Metal toolchain on the macOS host")
+    env = _developer_env(xcode_developer_dir)
+    xcrun = host_which("xcrun")
+    sdk_name = _apple_sdk_name(platform, sdk_variant)
+    path = host_command([xcrun, "--sdk", sdk_name, "--find", "metal"], env = env, check = False).strip()
+    version = host_command([path, "--version"], env = env, check = False, merge_stderr = True).strip().split("\n")[0] if path else ""
+    if "metal version" not in version.lower():
+        fail(label_id + ": compiling Metal shaders requires Xcode's Metal toolchain, which is not installed; run `xcodebuild -downloadComponent MetalToolchain`")
+    sdk_path = host_command([xcrun, "--sdk", sdk_name, "--show-sdk-path"], env = env).strip()
+    # The Metal toolchain is a downloadable component whose mount path changes,
+    # so actions call it through xcrun and key on its version.
+    return {
+        "argv": [xcrun, "--sdk", sdk_name, "metal"],
+        "sdk_path": sdk_path,
+        "env": env,
+        "identity": "struo.apple.metal.v1\x00" + version + "\x00" + sdk_path,
+    }
+
+def _apple_compile_metal_library(ctx, attrs, sources, platform, sdk_variant, minimum_os, xcode_developer_dir, destination, header_inputs, identifier):
+    # Like Xcode's Metal compiler phase: each source compiles to AIR, and the
+    # AIR files link into one library the bundle loads as its default library.
+    if not sources:
+        return []
+    metal = _resolve_metal(platform, sdk_variant, xcode_developer_dir, ctx["label"]["id"])
+    target = _apple_triple(platform, minimum_os, sdk_variant, "air64", attrs.get("mac_catalyst") or False)
+    flags = _apple_clang_debug_prefix_flags() + (attrs.get("metal_flags") or [])
+    header_dirs = [_parent_dir(source) or "." for source in sources if not source.startswith("/")]
+    header_dirs += [_package_relative(ctx, header_dir) for header_dir in attrs.get("metal_header_dirs") or []]
+    header_inputs = _unique(header_inputs + _apple_header_inputs(ctx, _unique(header_dirs)))
+    air_files = []
+    for index, source in enumerate(sources):
+        air = declare_output("Intermediates/Metal/" + str(index) + "-" + _basename(source)[:-len(".metal")] + ".air")
+        run_action(
+            display_name = "Compile " + source,
+            source_files = _action_source_files([source]),
+            argv = metal["argv"] + ["-c", "-target", target] + flags + ["-isysroot", metal["sdk_path"], "-o", execution_path(air), source],
+            inputs = _unique([source] + header_inputs),
+            outputs = [air],
+            env = metal["env"],
+            toolchain_identity = metal["identity"],
+            depends_on_prior_actions = False,
+            intermediate = True,
+            identifier = identifier + "_compile_" + str(index),
+        )
+        air_files.append(air)
+    library = declare_output(destination + "/" + (attrs.get("metal_library_name") or "default") + ".metallib")
+    run_action(
+        display_name = "Link Metal library · " + ctx["label"]["name"],
+        argv = metal["argv"] + ["-target", target, "-o", execution_path(library)] + [execution_path(air) for air in air_files],
+        inputs = air_files,
+        outputs = [library],
+        env = metal["env"],
+        toolchain_identity = metal["identity"],
+        depends_on_prior_actions = False,
+        identifier = identifier + "_link",
+    )
+    return [library]
+
 def _apple_actool_platform(platform, sdk_variant):
     device = sdk_variant == "device"
     if platform == "macos" or platform == "macosx":
@@ -5277,6 +5337,11 @@ def _apple_mixed_framework_impl(ctx):
         merged_trees,
     )
     framework_files.extend(resource_files)
+    metal_sources = [src for src in all_srcs if src.endswith(".metal")]
+    if metal_sources:
+        metal_header_dirs = [_package_relative(ctx, header_dir) for header_dir in (attrs.get("exported_header_dirs") or []) + (attrs.get("private_header_dirs") or [])]
+        metal_header_inputs = _apple_private_header_inputs(ctx, attrs, metal_header_dirs) + [_apple_external_input(ctx, header) for header in attrs.get("project_quote_headers") or []]
+        framework_files.extend(_apple_compile_metal_library(ctx, attrs, metal_sources, platform, sdk_variant, minimum_os, xcode_developer_dir, framework_dir, metal_header_inputs, "apple_framework_metal_" + module_name))
 
     if asset_catalogs:
         actool = _resolve_actool(xcode_developer_dir)
@@ -5378,6 +5443,7 @@ def _apple_mixed_framework_impl(ctx):
 def _apple_framework_uses_mixed_lowering(sources, attrs):
     return (
         bool(_filter_objc_sources(sources) or _filter_c_sources(sources) or _filter_cxx_sources(sources)) or
+        any([source.endswith(".metal") for source in sources]) or
         any([attrs.get(key) for key in ["headers", "exported_headers", "resources", "asset_catalogs", "privacy_manifest", "modulemap", "bridging_header"]])
     )
 
@@ -6939,6 +7005,8 @@ def _apple_application_impl(ctx):
             identifier = "apple_application_assets_" + product_name,
         )
 
+    metal_library = _apple_compile_metal_library(ctx, attrs, [src for src in all_srcs if src.endswith(".metal")], platform, sdk_variant, minimum_os, xcode_developer_dir, resources_dir, private_header_files + project_header_inputs, "apple_application_metal_" + product_name)
+
     arch = _apple_default_arch(platform, sdk_variant)
     clang = _resolve_clang(platform, sdk_variant, xcode_developer_dir) if has_clang_sources else None
     swiftc = _resolve_swiftc(platform, sdk_variant, xcode_developer_dir) if swift_srcs else None
@@ -7690,7 +7758,7 @@ def _apple_application_impl(ctx):
     prepackage_outputs = _apple_run_prepackage_actions(ctx, attrs, [executable] + bundle_metadata, app_path)
     if late_packaging:
         resource_files, embedded_frameworks, embedded_resource_bundles, watch_storyboards = materialize_application_contents()
-    resource_files = _unique(resource_files + prepackage_outputs)
+    resource_files = _unique(resource_files + prepackage_outputs + metal_library)
     watch_install = None
     linked_watch_storyboards = None
     has_packaging_scripts = attrs.get("prepackage_actions") or attrs.get("postbuild_actions")
@@ -9855,6 +9923,9 @@ apple_framework = target_kind(
         attr("structured_resources", "list<string>", default = "[]", docs = "Resource directory roots whose own basename is preserved inside the framework"),
         attr("asset_catalogs", "list<string>", default = "[]", docs = "Asset catalog paths compiled into the framework bundle"),
         attr("privacy_manifest", "string", docs = "Privacy manifest placed in the framework bundle"),
+        attr("metal_flags", "list<string>", default = "[]", docs = "Metal compiler flags applied to every `.metal` source"),
+        attr("metal_library_name", "string", default = "\"default\"", docs = "Base name of the Metal library compiled from the `.metal` sources (`METAL_LIBRARY_FILE_BASE`)"),
+        attr("metal_header_dirs", "list<string>", default = "[]", docs = "Directories the `.metal` sources include headers from (`MTL_HEADER_SEARCH_PATHS`); their headers become compile inputs"),
         attr("sdk_frameworks", "list<string>", default = "[]", docs = "Apple SDK frameworks linked by name"),
         attr("weak_sdk_frameworks", "list<string>", default = "[]", docs = "Apple SDK frameworks linked weakly"),
         attr("sdk_dylibs", "list<string>", default = "[]", docs = "Apple SDK dynamic libraries linked by name"),
@@ -10404,6 +10475,9 @@ apple_application = target_kind(
         attr("accent_color", "string", docs = "Asset catalog color set name (`ASSETCATALOG_COMPILER_GLOBAL_ACCENT_COLOR_NAME`) used as the app's global accent color"),
         attr("alternate_app_icons", "list<string>", default = "[]", docs = "Asset catalog app-icon set names (`ASSETCATALOG_COMPILER_ALTERNATE_APPICON_NAMES`) compiled as alternate app icons"),
         attr("include_all_app_icons", "bool", default = "false", docs = "Compile every app-icon set in the asset catalogs, with those other than `app_icon` as alternate icons (`ASSETCATALOG_COMPILER_INCLUDE_ALL_APPICON_ASSETS`)"),
+        attr("metal_flags", "list<string>", default = "[]", docs = "Metal compiler flags applied to every `.metal` source"),
+        attr("metal_library_name", "string", default = "\"default\"", docs = "Base name of the Metal library compiled from the `.metal` sources (`METAL_LIBRARY_FILE_BASE`)"),
+        attr("metal_header_dirs", "list<string>", default = "[]", docs = "Directories the `.metal` sources include headers from (`MTL_HEADER_SEARCH_PATHS`); their headers become compile inputs"),
         attr("asset_symbols", "bool", default = "true", docs = "Generate Swift asset symbols from `asset_catalogs` (`ASSETCATALOG_COMPILER_GENERATE_ASSET_SYMBOLS`)"),
         attr("asset_symbol_extensions", "bool", docs = "Generate framework extensions for Swift asset symbols; when omitted, preserve the asset compiler's default"),
         attr("enable_testing", "bool", default = "false", docs = "Compile Swift with testability enabled so hosted test bundles can `@testable import` the application module"),

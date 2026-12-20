@@ -11,6 +11,9 @@ contain `sdk` configure the
 [Apple software development kit (SDK)](https://developer.apple.com/documentation/xcode)
 used for the build.
 
+`.metal` files in `srcs` compile with the Metal toolchain of the installed Xcode
+and link into `default.metallib` in the framework bundle.
+
 On macOS, compiler actions explicitly select the resolved SDK through `SDKROOT`
 as well as compiler arguments, so linked binaries record the selected SDK
 version independently of their minimum deployment target.
@@ -57,6 +60,9 @@ own link without forwarding them to consumers.
 | `structured_resources` | list&lt;string&gt; | no | `[]` | Resource directory roots whose own basename is preserved in the framework |
 | `asset_catalogs` | list&lt;string&gt; | no | `[]` | Asset catalog paths compiled into the framework bundle |
 | `privacy_manifest` | string | no |  | Privacy manifest placed in the framework bundle |
+| `metal_flags` | list&lt;string&gt; | no | `[]` | Metal compiler flags applied to every `.metal` source |
+| `metal_library_name` | string | no | `"default"` | Base name of the Metal library compiled from the `.metal` sources |
+| `metal_header_dirs` | list&lt;string&gt; | no | `[]` | Directories the `.metal` sources include headers from; their headers become compile inputs |
 | `sdk_frameworks` | list&lt;string&gt; | no | `[]` | Apple software development kit frameworks linked by name |
 | `weak_sdk_frameworks` | list&lt;string&gt; | no | `[]` | Apple software development kit frameworks linked weakly |
 | `sdk_dylibs` | list&lt;string&gt; | no | `[]` | Apple software development kit dynamic libraries linked by name |

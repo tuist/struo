@@ -7241,3 +7241,113 @@ result = _json_encode({{
     assert_eq!(result["empty"], "");
     assert_eq!(result["outside"], serde_json::Value::Null);
 }
+
+#[test]
+#[allow(clippy::too_many_lines)]
+fn xcode_application_keeps_metal_sources_with_their_compiler_flags() {
+    let project =
+        include_str!("../../../../fixtures/xcode_metal_shaders/App.xcodeproj/project.pbxproj");
+    let configured = project.replace(
+        "MTL_ENABLE_DEBUG_INFO = YES;",
+        "MTL_ENABLE_DEBUG_INFO = INCLUDE_SOURCE; MTL_FAST_MATH = NO; MTL_LANGUAGE_REVISION = Metal31; MTL_PREPROCESSOR_DEFINITIONS = (\"LEVEL=2\"); MTL_HEADER_SEARCH_PATHS = ShaderInclude; MTL_COMPILER_FLAGS = \"-Wno-unused\"; METAL_LIBRARY_FILE_BASE = Effects;",
+    );
+    assert_ne!(configured, project);
+    for (pbxproj, flags, library, header_dirs) in [
+        (
+            project,
+            serde_json::json!([
+                "-gline-tables-only",
+                "-fmetal-math-mode=fast",
+                "-fmetal-math-fp32-functions=fast"
+            ]),
+            serde_json::Value::Null,
+            serde_json::Value::Null,
+        ),
+        (
+            configured.as_str(),
+            serde_json::json!([
+                "-gline-tables-only",
+                "-frecord-sources",
+                "-IShaderInclude",
+                "-DLEVEL=2",
+                "-fmetal-math-mode=safe",
+                "-fmetal-math-fp32-functions=precise",
+                "-std=metal3.1",
+                "-Wno-unused"
+            ]),
+            serde_json::json!("Effects"),
+            serde_json::json!(["ShaderInclude"]),
+        ),
+    ] {
+        let workspace = TempDir::new().unwrap();
+        std::fs::write(workspace.path().join("main.swift"), "").unwrap();
+        for name in [
+            "Shaders/Shaders.metal",
+            "Shaders/ShaderNames.h",
+            "ShaderInclude/Common.h",
+        ] {
+            let path = workspace.path().join(name);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, "").unwrap();
+        }
+        let source = format!(
+            r#"{}
+def workspace_root():
+    return {workspace_root:?}
+def host_which(name):
+    return "/tools/" + name
+def _apple_execution_os():
+    return "macos"
+def _xcode_pbxproj_source(path):
+    return {pbxproj:?}
+def host_command(argv, env = None, cwd = None, merge_stderr = None, check = True):
+    if "--find" in argv:
+        return "/tools/" + argv[-1]
+    if "--show-sdk-path" in argv:
+        return "/sdk"
+    if argv == ["xcrun", "xcodebuild", "-version"]:
+        return "Xcode 16.2\nBuild version 16C5032a"
+    if "--version" in argv:
+        return "Apple metal version test"
+    if "-print-resource-dir" in argv:
+        return "/tools/resource"
+    fail("unexpected host_command: " + str(argv))
+ctx = {{"label": {{"package": "", "name": "xcode", "id": "xcode"}}, "attr": {{"project": "App.xcodeproj"}}}}
+app = [spec for spec in _xcode_workspace_resolver(ctx)["targets"] if spec["name"] == "App"][0]
+attrs = dict(app["attrs"], xcode_developer_dir = "/opt/Xcode/Developer")
+_apple_application_impl({{"label": {{"package": "", "name": "App", "id": "App"}}, "attr": attrs, "srcs": app["srcs"], "deps": [], "build_dir": ".struo/out/App", "capability": "build"}})
+_apple_compile_metal_library({{"label": {{"package": "", "name": "Lib", "id": "Lib"}}}}, attrs, ["Shaders/Shaders.metal"], "ios", "simulator", "17.0", "/opt/Xcode/Developer", "Lib.framework", [], "lib_metal")
+result = _json_encode([app["srcs"], app["attrs"].get("metal_flags"), app["attrs"].get("metal_library_name"), app["attrs"].get("metal_header_dirs")])
+"#,
+            xcode_prelude_source(),
+            workspace_root = workspace.path().to_str().unwrap(),
+        );
+        let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
+            eval_prelude_source_to_repr(source)
+        });
+        let result: serde_json::Value = serde_json::from_str(&result.unwrap()).unwrap();
+        assert_eq!(
+            result,
+            serde_json::json!([
+                ["main.swift", "Shaders/Shaders.metal"],
+                flags,
+                library,
+                header_dirs
+            ])
+        );
+        let argv = &action_by_identifier(&store, "apple_application_metal_App_compile_0").argv;
+        assert!(
+            argv.iter()
+                .any(|arg| arg.starts_with("-fdebug-prefix-map=")),
+            "{argv:?}"
+        );
+        let compile = action_by_identifier(&store, "lib_metal_compile_0");
+        assert!(action_has_input_suffix(compile, "Shaders/ShaderNames.h"));
+        assert_eq!(
+            action_has_input_suffix(compile, "ShaderInclude/Common.h"),
+            !header_dirs.is_null(),
+            "{:?}",
+            compile.inputs
+        );
+    }
+}

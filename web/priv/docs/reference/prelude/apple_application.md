@@ -19,6 +19,10 @@ with the `app_icon` and `accent_color` sets when they are named. The sets in
 set, compile as alternate icons, and the `Info.plist` lists them under
 `CFBundleAlternateIcons` so the app can switch to them at runtime.
 
+`.metal` files in `srcs` compile with the Metal toolchain of the installed Xcode
+and link into `default.metallib` in the bundle's resources, which
+`MTLDevice.makeDefaultLibrary()` and SwiftUI's `ShaderLibrary.default` load.
+
 Framework dependencies are transitive at runtime. Declare the framework the
 application imports directly. Struo links the direct dynamic boundary, embeds
 its complete framework closure, removes duplicate paths, signs every embedded
@@ -157,6 +161,9 @@ import inference and should not be authored manually.
 | `accent_color` | string | no |  | Asset catalog color set name used as the application's global accent color |
 | `alternate_app_icons` | list&lt;string&gt; | no | `[]` | Asset catalog app-icon set names compiled as alternate application icons |
 | `include_all_app_icons` | bool | no | `false` | Compile every app-icon set in the asset catalogs, using the sets other than `app_icon` as alternate icons |
+| `metal_flags` | list&lt;string&gt; | no | `[]` | Metal compiler flags applied to every `.metal` source |
+| `metal_library_name` | string | no | `"default"` | Base name of the Metal library compiled from the `.metal` sources |
+| `metal_header_dirs` | list&lt;string&gt; | no | `[]` | Directories the `.metal` sources include headers from; their headers become compile inputs |
 | `asset_symbols` | bool | no | `true` | Generate Swift asset symbols for the application's asset catalogs |
 | `asset_symbol_extensions` | bool | no |  | Generate framework extensions for Swift asset symbols. Omission preserves the asset compiler's default; native Xcode projects resolve their own setting, disabled by default |
 | `enable_testing` | bool | no | `false` | Compile Swift with testability enabled so hosted test bundles can use `@testable import` |

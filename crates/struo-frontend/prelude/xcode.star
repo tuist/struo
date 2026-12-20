@@ -2179,6 +2179,8 @@ def _xcode_classify_synced_path(path, base, buckets, explicit_folders):
         buckets["intent_definitions"].append(path)
     elif _xcode_is_source(path):
         buckets["sources"].append(path)
+    elif path.endswith(".metal") and "metal_sources" in buckets:
+        buckets["metal_sources"].append(path)
     elif _xcode_is_header(path):
         buckets["headers"].append(path)
     else:
@@ -2201,7 +2203,7 @@ def _xcode_synced_group_files(ctx, objects, target, project_dir, path_maps, grou
     # once across every target it belongs to rather than N times per target
     # visit. Cache omitted defaults to the original one-glob-per-visit path.
     group_dirs = path_maps["groups"]
-    buckets = {"sources": [], "headers": [], "resources": [], "structured_resources": [], "asset_catalogs": [], "intent_definitions": []}
+    buckets = {"sources": [], "metal_sources": [], "headers": [], "resources": [], "structured_resources": [], "asset_catalogs": [], "intent_definitions": []}
     target_name = target.get("name") or ""
     owned = {}
     for group_id in target.get("fileSystemSynchronizedGroups") or []:
@@ -2234,6 +2236,7 @@ def _xcode_synced_group_files(ctx, objects, target, project_dir, path_maps, grou
 
     return {
         "sources": _unique(buckets["sources"]),
+        "metal_sources": _unique(buckets["metal_sources"]),
         "headers": _unique(buckets["headers"]),
         "resources": _unique(buckets["resources"]),
         "structured_resources": _unique(buckets["structured_resources"]),
@@ -2354,6 +2357,7 @@ def _xcode_classic_phase_files(ctx, objects, target, file_paths, platform = "", 
     # tree), falling back to the leaf path when the reference is not rooted in
     # a group (for example an SDK framework).
     sources = []
+    metal_sources = []
     headers = []
     exported_headers = []
     private_visibility_headers = []
@@ -2421,6 +2425,8 @@ def _xcode_classic_phase_files(ctx, objects, target, file_paths, platform = "", 
                     resources.append(path)
                 elif _xcode_is_intent_definition(path):
                     intent_definitions.append(path)
+                elif path.endswith(".metal"):
+                    metal_sources.append(path)
                 elif _xcode_is_source(path):
                     sources.append(path)
                     language = _XCODE_CLANG_FILE_TYPE_LANGUAGES.get(file_ref.get("explicitFileType") or "")
@@ -2475,6 +2481,7 @@ def _xcode_classic_phase_files(ctx, objects, target, file_paths, platform = "", 
                         sdk_dylibs.append(dylib)
     return {
         "sources": _unique(sources),
+        "metal_sources": _unique(metal_sources),
         "headers": _unique(headers),
         "exported_headers": _unique(exported_headers),
         "private_visibility_headers": _unique(private_visibility_headers),
@@ -2500,6 +2507,7 @@ def _xcode_target_files(ctx, objects, target, file_paths, project_dir, path_maps
             project_header_dirs.append(_parent_dir(path))
     return {
         "sources": _unique(classic["sources"] + synced["sources"]),
+        "metal_sources": _unique(classic["metal_sources"] + synced["metal_sources"]),
         "headers": _unique(classic["headers"] + synced["headers"]),
         "exported_headers": _unique(classic["exported_headers"] + synced["headers"]),
         "private_visibility_headers": classic["private_visibility_headers"],
@@ -6252,6 +6260,27 @@ def _xcode_clang_flags(settings, subs, include_cxx = True, modulemaps = None):
         flags.append("-fapplication-extension")
     return flags
 
+def _xcode_metal_flags(settings, subs):
+    # The flags Xcode's Metal compiler phase derives from the MTL_ settings,
+    # in its order.
+    flags = []
+    debug_info = _xcode_scalar(settings.get("MTL_ENABLE_DEBUG_INFO")).upper()
+    if debug_info in ["YES", "INCLUDE_SOURCE"]:
+        flags.append("-gline-tables-only")
+    if debug_info == "INCLUDE_SOURCE":
+        flags.append("-frecord-sources")
+    flags.extend(["-I" + path for path in _xcode_search_dirs(settings, subs, ["MTL_HEADER_SEARCH_PATHS"])])
+    flags.extend(["-D" + _xcode_resolve_vars(value, subs) for value in _xcode_setting_to_list(settings.get("MTL_PREPROCESSOR_DEFINITIONS"))])
+    if _xcode_scalar(settings.get("MTL_FAST_MATH")).upper() == "NO":
+        flags.extend(["-fmetal-math-mode=safe", "-fmetal-math-fp32-functions=precise"])
+    else:
+        flags.extend(["-fmetal-math-mode=fast", "-fmetal-math-fp32-functions=fast"])
+    revision = _xcode_scalar(settings.get("MTL_LANGUAGE_REVISION"))
+    if revision.startswith("Metal") and len(revision) == 7 and revision[5:].isdigit():
+        flags.append("-std=metal" + revision[5] + "." + revision[6])
+    flags.extend([_xcode_resolve_vars(value, subs) for value in _xcode_setting_to_list(settings.get("MTL_COMPILER_FLAGS"))])
+    return flags
+
 def _xcode_header_search_dirs(settings, subs):
     return _xcode_search_dirs(settings, subs, ["HEADER_SEARCH_PATHS", "USER_HEADER_SEARCH_PATHS"])
 
@@ -8264,6 +8293,22 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
     if shell_scripts["postbuild_actions"]:
         attrs["postbuild_actions"] = shell_scripts["postbuild_actions"]
 
+    metal_sources = files.get("metal_sources") or []
+    if metal_sources and spec_kind in ["apple_application", "apple_framework"]:
+        attrs["metal_flags"] = _xcode_metal_flags(settings, subs)
+        metal_header_dirs = []
+        for header_dir in _xcode_search_dirs(settings, subs, ["MTL_HEADER_SEARCH_PATHS"]):
+            header_dir = _xcode_workspace_input_path(header_dir)
+            if header_dir and "*" not in header_dir and host_path_exists(_xcode_abs(header_dir)):
+                metal_header_dirs.append(header_dir)
+        if metal_header_dirs:
+            attrs["metal_header_dirs"] = _unique(metal_header_dirs)
+        library_name = _xcode_resolve_vars(_xcode_scalar(settings.get("METAL_LIBRARY_FILE_BASE")), subs)
+        if library_name and library_name != "default":
+            attrs["metal_library_name"] = library_name
+    else:
+        metal_sources = []
+
     if not files["sources"] and kind != "bundle":
         # A target with no compilable sources cannot be lowered to a code
         # target: a resource-only bundle, or a script-only Safari App Extension
@@ -8276,7 +8321,7 @@ def _xcode_lower_target(ctx, objects, target, project_settings, name_to_id, nati
         "name": sanitized,
         "kind": spec_kind,
         "deps": _unique(deps),
-        "srcs": [_xcode_target_input_path(ctx, path) for path in files["sources"]],
+        "srcs": [_xcode_target_input_path(ctx, path) for path in files["sources"] + metal_sources],
         "attrs": attrs,
     }
     if shell_scripts["artifact_tools"]:
