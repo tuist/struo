@@ -10,12 +10,6 @@ shares macros between packages, and in a workspace with a root `struo.star`,
 loading a file that defines target kinds makes them available without a
 `[modules]` table.
 
-[Migrate to Struo](https://github.com/tuist/struo/tree/main/packages/migrate-to-struo)
-previews a conversion from Bazel and writes a separate copy on request.
-Its report lists what changed and what still needs a manual edit. The
-converter keeps executable generators, filtered test suites and Rust links
-to native libraries, and platform `parents`.
-
 A platform can extend another with `parents = ["base"]` and replace single
 constraints with `constraints = {"libc": "musl"}`; changes to the parent
 reach every child. A `genrule`'s `tools` now build for the machine running

@@ -13,28 +13,6 @@ compared. A row marked "Same result" was run with each tool on the
 workspace below and produced identical output. Other rows describe the
 closest equivalent and say when it was not run.
 
-## Convert a copy of a Bazel workspace
-
-Use [Migrate to Struo](https://github.com/tuist/struo/tree/main/packages/migrate-to-struo)
-to preview `struo.star` files before you change the build. From the converter
-directory, run:
-
-```sh
-python3 -m migrate_to_struo /path/to/workspace
-python3 -m migrate_to_struo /path/to/workspace --out /tmp/converted
-struo -C /tmp/converted query validate-workspace
-```
-
-Read `MIGRATION.md` in the copy. Platforms keep their `parents`, so a change
-to a parent still reaches its children. Macros loaded from `.bzl` files still
-need manual conversion.
-
-The converter's `wordstats` demo removes the Bazel files from the copy before
-running Struo. On Linux, Bazel and Struo produced the same default and `loud`
-reports, ran the same three cases in the filtered suite and passed all seven
-tests. The parent selected `plain-latin`; the child selected `compact-latin`.
-The broader comparison below uses hand-written `struo.star` files.
-
 ## The comparison workspace
 
 The workspace has a C library, a Rust library that calls it, a Rust binary,
@@ -170,7 +148,7 @@ These show up when a Bazel build moves to `struo.star`:
 - **`genrule` differences.** Struo does not support `cmd_ps`,
   `stamp`, or Make variables beyond those listed above.
 - **Test timeouts.** A `rust_test` size affects suite selection only. Set
-  `timeout_ms` separately. The converter writes the timeout for you.
+  `timeout_ms` separately.
 - **Editing generated targets.** `struo edit apply` and the MCP edit tool
   rewrite targets declared directly in a `struo.star`, but not targets a
   macro declares; change the macro call instead.

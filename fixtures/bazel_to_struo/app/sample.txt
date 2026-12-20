@@ -1,3 +1,0 @@
-A build system is only as fast as the work it can skip. Struo caches every
-action by its inputs, so the second build of the same sources is a cache hit,
-and a build on a teammate's machine can reuse the work of the first.
