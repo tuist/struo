@@ -20,7 +20,7 @@ The security page of the loops guide should open with this:
 | --- | --- | --- |
 | Vaults referenced by name with `vault.get()`, resolved when a step runs | Secrets never land in definitions, run data, or caches | Secrets are declared by name and resolved when a consumer needs them (Secrets) |
 | Swappable vault providers: local encryption, 1Password, AWS Secrets Manager, extension providers | Solo use without infrastructure; teams use their secret manager | Secret sources are Starlark modules over three generic sources that read the environment, run a command, or read a file. Struo keeps no encrypted store of its own (Why Struo has no vault) |
-| A workflow's `vaults:` list, held at resume to both the recorded and the current list | A workflow's own reads are limited to the vaults it names; a nested `swamp` command is not | A loop's `secrets` list, recorded when the run starts. A new definition revision already fences the run, and no sandboxed process can reach a secret source |
+| A workflow's `vaults:` list, held at resume to both the recorded and the current list | A workflow's own reads are limited to the vaults it names; a nested `swamp` command is not | The secrets a loop references, recorded when the run starts. A new definition revision already fences the run, and no sandboxed process can reach a secret source |
 | Values mounted as `__SWAMP_VAULT_N` variables in shell steps, though a step sent to a remote worker gets resolved arguments | Secrets stay out of the local command line and logs | Starlark sees only handles. Three primitives dereference them, none of them argv, and remote machines never get them |
 | Redaction as `***`, except sensitive field values under three characters | Secrets don't show up in output | Redaction, plus an encoded-value scan before anything leaves the loop host |
 | Workflow inputs are inert; a secret passed as an input persists in cleartext | Untrusted text is never evaluated | Inputs are JSON data, never evaluated, and can't carry secrets. Agent output can't choose destinations (Untrusted content) |
@@ -86,7 +86,7 @@ Package managers write into their own homes, such as Cargo's index and package l
 
 Some tests need a host service the sandbox can't contain. iOS simulator tests, for example, ask CoreSimulatorService to launch the code under test in a process that runs as the user, outside Struo's sandbox. Through it, candidate code could read the user's forge credentials or install a login item. A target kind declares the host services its actions need, by Mach service name or socket path. At a candidate, Struo runs those actions only on a remote provider whose machines are single-use, such as Tuist's macOS sandboxes, and refuses them on the loop host with a diagnostic that says so. No loop setting lifts this.
 
-On macOS, Seatbelt has no process namespace, so a child that daemonizes can outlive its step. When a step ends, Struo kills the step's whole process group. Before each verb step, it checks that the worktree's tree id still matches the commit.
+On macOS, Seatbelt has no process namespace, so a child that daemonizes can outlive its step. When a step ends, Struo kills every process the step started, tracking descendants that left its process group, and fails the run if any survives. Before each verb step, it checks that the worktree's tree id still matches the commit.
 
 ### Harness configuration
 
@@ -105,7 +105,7 @@ Every sandboxed process starts from an empty environment, plus the toolchain var
 
 Otherwise a candidate could add `env = ["GITHUB_TOKEN"]` to its own target.
 
-Some actions run inside the Struo process rather than in a child, such as downloads, fetches, Git acquisition, host file materialization, and archiving. A candidate could point them at the host: `authorization_env = "ANTHROPIC_API_KEY"` on a download to its own server, or `git_acquire` from a `file://` URL into another checkout. So at a candidate, Struo runs only the in-process action kinds on an allowed list, and runs every other kind inside the candidate sandbox. Allowed kinds take no `authorization_env`, no `file://` URLs, and no absolute host paths. Their network goes through the candidate allowlist without credentials, and they never follow symbolic links. A new in-process action kind runs sandboxed at candidates until someone adds it to the list. The loop host's own credentials, such as a cache token or a CI job's forge token, are never in any sandbox's environment.
+Some actions run inside the Struo process rather than in a child, such as downloads, fetches, Git acquisition, host file materialization, and archiving. A candidate could point them at the host: `authorization_env = "ANTHROPIC_API_KEY"` on a download to its own server, or `git_acquire` from a `file://` URL into another checkout. So at a candidate, Struo runs only the in-process action kinds on an allowed list, and runs every other kind inside the candidate sandbox. Allowed kinds take no `authorization_env`, no `file://` URLs, and no absolute host paths. Their network goes through the loop's `allow` list without credentials, and they never follow symbolic links. A new in-process action kind runs sandboxed at candidates until someone adds it to the list. The loop host's own credentials, such as a cache token or a CI job's forge token, are never in any sandbox's environment.
 
 ### Placement
 
@@ -150,9 +150,8 @@ Source modules build on these:
 
 A source may set `ttl` so that Struo resolves it again during a long step. That is also how a harness module supports a subscription login: when the harness stores a refreshable access token where a command or file source can read it, the module declares that source with a short `ttl`, and the proxy sends the current token. Reading again doesn't refresh anything, so this works only while the token is long-lived or something on the loop host keeps it fresh, such as the harness running there interactively. A harness that keeps its login only inside its own process needs an API key, and its module's guide says so.
 
-A loop lists the secrets it may use, `secrets = [model_key, forge_write, forge_read]`, and each consumer names one: an upstream in a harness module, or an effect. Struo fails these at load time:
+Consumers take the handle itself, never a name string: an effect as `open_pull_request(secret = forge_write)`, a harness as `claude(key = model_key)`, a registry upstream through the loop's `registry_secrets`. A harness module exports a default model secret read from its provider's usual environment variable, so a loop that changes nothing about the model declares no secret at all. A loop's secrets are exactly those its steps and settings reference, and the authority report lists them. Struo fails these at load time:
 
-- A consumer that names a secret the loop doesn't list.
 - A secret bound to both an effect and an agent upstream. An agent with a forge write token behind the proxy could approve or merge on the forge directly, skipping every gate. The diagnostic suggests declaring a separate read-only secret.
 - An upstream without `methods` and `path_prefixes`.
 - A secret whose environment variable is in `pass_env`.
@@ -165,7 +164,20 @@ Names and paths alone don't keep write access away from agents:
 
 So the rule rests on what a token can do, not what it's called. An upstream to a host that any effect in the run writes to, or to a host the forge module declares as part of the same forge, is a **forge upstream**, and the module that declares those effects must establish, through the forge's API, the identity of each forge upstream's token and that it can't write. Struo refuses a forge upstream when the module reports that its token can write or can't tell. Some forges don't let a token report its own permissions, so a forge module may mint the read token itself, such as an app installation token that requests only read permissions, which makes its scope known from how it was made. On GitHub that means a GitHub App, because neither Actions' `GITHUB_TOKEN` nor a fine-grained personal token can report its permissions, and the CI guide says so. At step start, Struo also refuses any upstream whose resolved value equals an effect secret's value. The guide tells users to create read secrets as read-scoped tokens.
 
-The run records the list, with names and source kinds but no values, when it starts.
+The run records its secrets, with names and source kinds but no values, when it starts.
+
+### Loop settings
+
+Every security setting is an argument of `loop()`, in the definition revision:
+
+| Argument | Type | Default | Meaning |
+| --- | --- | --- | --- |
+| `allow` | list of `"host:port"` or `allow(host, port, allow_private = False)` | Empty, plus the defaults of the loop's harness and toolchain modules | Hosts agents and candidate actions may reach through the proxy. One list for both. |
+| `pass_env` | list of names | Empty | Host variables forwarded at candidates. A name bound to a secret is a load-time error. |
+| `registry_secrets` | dict from a toolchain kind's registry upstream name to a secret handle | Empty | Binds the base graph's registry upstreams to secrets. |
+| `work_branch_prefix` | string | `"struo/"` | Branches effects may push to, enforced by the forge module. |
+| `budgets` | `budgets(...)` | See Budgets | Per step, per run, and per loop limits. |
+| `max_concurrent_runs` | int | 1 | Runs of this loop at once. |
 
 ### Handles
 
@@ -207,7 +219,7 @@ upstream(
     url = "https://api.anthropic.com",
     header = "x-api-key",
     value = "{secret}",
-    secret = "anthropic",
+    secret = key,  # the handle claude(key = ...) received, or the module's default
     methods = ["POST"],
     path_prefixes = ["/v1/messages"],
 )
@@ -221,7 +233,7 @@ An allowlist entry is a host and port, not a URL prefix, which answers RFC 0028'
 
 The sandbox has no other network access. That includes DNS: the proxy resolves names, which closes DNS exfiltration. A tool that ignores the proxy variables fails rather than reaching around the proxy. On Linux, the sandbox has its own network namespace, and the proxy's Unix socket is mounted into it, with a loopback forwarder for tools that only speak TCP proxies. On macOS, Seatbelt allows only outbound connections to the proxy's loopback port, and a per-step token in the proxy URL stops other processes from using that listener.
 
-Every agent step goes through the proxy, not only code-changing steps and steps that read untrusted text, as RFC 0028 had it. The repository itself can carry injected instructions, so the narrower rule protected little. A candidate action that declares `network = "unrestricted"` gets the loop's candidate allowlist instead, which is empty unless the definition lists hosts. `deny` and `bind-only` keep their meaning.
+Every agent step goes through the proxy, not only code-changing steps and steps that read untrusted text, as RFC 0028 had it. The repository itself can carry injected instructions, so the narrower rule protected little. A candidate action that declares `network = "unrestricted"` gets the loop's `allow` list instead. `deny` and `bind-only` keep their meaning.
 
 The proxy applies its rules before it acts on a request:
 
@@ -232,18 +244,22 @@ The proxy applies its rules before it acts on a request:
 
 Hosts are compared after normalizing case, trailing dots, ports, and IP literals. An allowlist entry reaches private addresses only when it sets `allow_private = True`, as an internal package mirror needs, and loopback only with an explicit port. Link-local addresses, such as cloud metadata services, are never reachable. The proxy connects to the exact address it checked. The authority report shows every such entry. The proxy sends its own outbound traffic through the loop host's proxy settings, taken from its environment or user configuration and never from the workspace, which corporate networks and some self-hosted runners require. Behind such a proxy, the corporate proxy resolves names, so the private-address rule can't be enforced, and the docs say so.
 
-Candidates and agents may need credentials too, for a private package registry. A toolchain kind may declare a registry upstream: GET only, with path prefixes, and bound to a loop secret. Registry upstreams come only from the base graph at the definition revision; a candidate's graph never adds or changes one. Every upstream rule applies to them too: no secret shared with an effect, the forge-upstream write check, the equal-value check at step start, and identity exclusion from approvals. The proxy refuses request bodies on GET-only upstreams and strips method-override headers. The authority report lists each registry upstream as a secret that candidate code can use to read.
+Candidates and agents may need credentials too, for a private package registry. A toolchain kind may declare a named registry upstream: GET only, with path prefixes, and bound to a secret through the loop's `registry_secrets`. The kind reads the registry's URL and whether it is on a private address from the base graph at the definition revision, such as a target attribute or the ecosystem's registry configuration file, never from a candidate. `struo query schema` and the authority report list each kind's upstream names, and a `registry_secrets` key that names no upstream, or an upstream that needs a secret and has none, fails when the loop loads. The kind also points its tool at the proxy for that registry, for example through the registry setting in the tool configuration it generates, so a lockfile URL naming the registry's own host reaches the upstream, not a bare tunnel. When a denied host matches an upstream's URL, the denial's repair names the upstream, not the allowlist. An upstream may set `allow_private = True` for a registry on a private address. Registry upstreams come only from the base graph at the definition revision; a candidate's graph never adds or changes one. Every upstream rule applies to them too: no secret shared with an effect, the forge-upstream write check, the equal-value check at step start, and identity exclusion from approvals. The proxy refuses request bodies on GET-only upstreams and strips method-override headers. The authority report lists each registry upstream as a secret that candidate code can use to read.
 
 The proxy never follows redirects itself, and never attaches a credential to the host a redirect names unless that host is also the upstream.
 
-Each step has budgets for requests, bytes sent and received, and wall time, and exceeding one fails the step. The audit records each request's step, upstream or host, method, path for upstreams, status, and byte counts.
+An upstream's credential is only as narrow as the requests it carries. Any process in the agent sandbox can reach the proxy, including a dependency's install script, and a model request can ask the provider to fetch a URL or call an MCP server on its own servers. So a harness module declares a body policy for its model upstream as an allowlist: the top-level JSON fields and the tool types a request may carry. The proxy refuses anything else, so a newly released server-side tool or MCP connector is refused until the module or the loop lists it. The policy is a generic list of JSON paths and permitted values; Rust knows no provider's request format.
+
+### Budgets
+
+Each step has budgets for requests, bytes sent and received, and wall time, and exceeding one fails the step. Each run has the same budgets in total, and each loop has them per day, so an attacker who opens hundreds of issues spends at most the loop's daily budget. `max_concurrent_runs` caps parallel runs. Per-loop limits only hold where something keeps them between runs, and CI loses run state between jobs. So a run started by a trigger needs RFC 0028's durable host and refuses to start without one. Runs started by hand in CI rely on the CI provider's concurrency groups and the model provider's spend limits, which the CI guide tells users to set. A CI workflow that starts `struo run` from an issue event counts as such a run, so only the spend limit caps it. Triggers ignore events authored by any effect identity, so a loop that opens an issue on failure can't trigger itself. The audit records each request's step, upstream or host, method, path for upstreams, status, and byte counts.
 
 Limits the docs must state:
 
 - An allowlisted host that accepts user content, such as a code-hosting site, is an exfiltration channel. Keep allowlists narrow, and prefer upstreams with path rules.
 - A tunnel accepts any method, so a writable internal mirror on the allowlist lets a candidate publish packages that trusted builds later install. Reach mirrors through GET-only upstreams instead.
 - The model provider receives whatever the agent sends it.
-- Tools a hosted harness runs on its provider's servers, such as web fetch, are outside the proxy. A harness module should turn them off where the harness allows it.
+- Tools a hosted harness runs on its provider's servers, such as web fetch, are outside the proxy. The body policy refuses requests that ask for them, but a provider that turns them on by default, without a request field, is outside Struo's reach.
 
 ## Untrusted content
 
@@ -259,13 +275,18 @@ Effect schemas mark each field `content` or `destination`. A `content` field, su
 
 Agent output can't reach a destination field. The repository, the remote, and the base always come from the definition. Branches an effect pushes to are named under a prefix the definition sets and the forge module enforces, so a loop input of `main` can't make an effect push an agent's commit there.
 
+An effect's `observe` finds its own work only by facts an agent can't write: a change request authored by the effect identity, whose head is the branch derived for that run. Struo strips operation markers from `content` fields, so text an agent writes can't make another run's `observe` adopt it.
+
+The forge's own CI is a second place candidate code runs. Pushing an agent's branch into the base repository triggers the repository's workflows, which on many forges give same-repository branches the repository's secrets. So a forge module pushes candidates where forge CI treats them as untrusted, such as a fork named by a literal in the definition, `open_pull_request(secret = pr, fork = "struo-bot/repo")`, or refuses to push when a workflow that holds secrets triggers on the work-branch prefix. It checks those workflows at the definition revision when the loop loads, and the diagnostic names the workflow file, so the refusal comes before any agent spends tokens. It checks again before each push, against the base branch as it is then, because a workflow merged mid-run takes effect on the next push. The forge guide warns that a workflow which runs a fork's head with the repository's secrets, such as GitHub's `pull_request_target` checking out the head, defeats this.
+
 Effects never run inside a candidate's tree. Struo pushes from a clone it owns, with pinned configuration, so a candidate's `.lfsconfig` or similar file can't redirect where content goes. Effect commands receive content as a file or on stdin, never in argv.
 
 What runs and with what authority never depends on untrusted values:
 
 - the targets, verbs, and configurations a step runs (RFC 0028's validator);
 - the secrets a step gets and the hosts it may reach;
-- approvals, protected paths, and `else_back_to`.
+- approvals, protected paths, and `else_back_to`;
+- whether a step a `require` names is skipped. A `when` condition that reads an untrusted value, such as the candidate's diff in `touches("auth/")`, a label observed on the forge, or agent output, may skip only steps no `require` names; a skipped step that a `require` needs counts as pending, not as holding. Otherwise an agent could reach `auth/` behavior from code outside `auth/`, or anyone could add a label, and skip the review meant to guard it.
 
 An agent may choose among candidates that each satisfied the same `require`, as RFC 0030's `pick = "judge"` does, because every choice already passed the same conditions.
 
@@ -273,12 +294,16 @@ Inputs are JSON and are never evaluated, which is swamp's lesson about inert inp
 
 ## Approvals and acting identity
 
-RFC 0028's provenance stays: `local` approvals satisfy local gates only, and effects need an approval the forge module observes. Two rules join it:
+RFC 0028's provenance stays: `local` approvals satisfy local gates only, and effects need an approval the forge module observes. These rules join it:
 
 - **No identity an agent's work runs through can approve.** The forge module reports the identity of every forge secret in the run: each effect's acting identity, such as a bot account, and each forge upstream's token. An approval from any of these never satisfies `approved_by`, whatever the condition says. An agent influences everything the effect identities write, and it can send requests as the upstream identities. Swamp's approvals come from swamp principals, not from identities on the external system, so it has no counterpart to this rule. Struo warns when such an identity belongs to an `approved_by` group, because that person's approvals would then be ignored, and the guide recommends a bot identity for read tokens.
+- **A pusher can't approve their own push.** A forge approval doesn't count from anyone who pushed or authored a commit Struo didn't author between the merge base and the head, whether the run adopted it or started at it, as GitHub's rule about the most recent push does. Here a commit counts as Struo's only when run state records it or Struo's signing key on the loop host signed it, never because of its trailer; every other commit counts as a person's, and the forge module reports who pushed it. A push to the work branch therefore needs a second person's approval.
+- **An approval that can never come fails.** When every member of an `approved_by` group is excluded, the condition fails with the reason, such as "approval by acting identity `alice` is ignored", instead of waiting forever. This is what a solo developer sees when effects act as their own `gh auth token`, and the repair is a bot identity such as a GitHub App.
 - **Excluding the run's starter is an option.** `approved_by("maintainers", exclude_starter = True)` lives in the forge module. A solo developer approving their own run is the common local case, so it isn't the default, just as swamp lets a runner approve unless `approve` is granted separately.
 
-Forge modules should use separate secrets for opening a change request and for merging. A forge module can require it with a load-time diagnostic. Struo authors agent commits under an identity the forge module configures. When it signs them, the key stays on the loop host.
+Forge modules should use separate secrets for opening a change request and for merging. A forge module can require it with a load-time diagnostic. Struo authors agent commits under an identity the forge module configures and signs them with a key that stays on the loop host, so approval rules can tell its commits from forged ones after run state is lost.
+
+A failed merge that is retried evaluates every `require` before it again, so a retry never merges on a decision made before the head or the evidence changed.
 
 ## Modules and authority
 
@@ -311,7 +336,7 @@ RFC 0030 runs candidate actions on a separate candidate execution binding and ag
 
 Rust gets generic pieces:
 
-- the allowlist-built agent and candidate sandbox profiles, process-group cleanup, and the worktree check;
+- the allowlist-built agent and candidate sandbox profiles, tracking every process a step starts, and the worktree check;
 - sandboxed graph loading at candidates, the allowed list of in-process action kinds at candidates, copy-on-write cache layers, and candidate detection at a run's start;
 - secret handles, the three generic sources, resolution, redaction, encoded scanning, and audit;
 - the proxy, with upstreams, the `CONNECT` allowlist, budgets, and audit;
