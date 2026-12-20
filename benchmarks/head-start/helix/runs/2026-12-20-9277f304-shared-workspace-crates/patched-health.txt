@@ -1,0 +1,11 @@
+Configured language servers:
+  ✓ rust-analyzer: /home/user/.local/share/mise/shims/rust-analyzer
+Configured debug adapter:
+  ✘ 'lldb-dap' not found in $PATH
+Configured formatter: None
+Tree-sitter parser: None
+Highlight queries: ✘
+Textobject queries: ✘
+Indent queries: ✘
+Tags queries: ✘
+Rainbow queries: ✘

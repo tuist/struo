@@ -1,0 +1,8 @@
+date_utc: 2026-12-20T07:38:52Z
+Linux 6.1.155+ x86_64
+model name	: AMD EPYC
+cpus: 16 (builds pinned to 0-7, -j 8 / --cpu-limit 8)
+memory_bytes: 16793559040
+rustc: rustc 1.100.1 (20ddd0171 2026-11-25)
+cargo: cargo 1.100.1 (3acc79c0c 2026-11-05)
+disk: ext4 /dev/vda for checkouts, caches and state
