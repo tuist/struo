@@ -115,11 +115,46 @@ impl ActionCache for FaultServer {
         request: Request<reapi::GetActionResultRequest>,
     ) -> RpcResult<reapi::ActionResult> {
         self.enter("get_action").await?;
-        let key = request.into_inner().action_digest.unwrap().hash;
-        match self.0.lock().await.actions.get(&key) {
-            Some(result) => Ok(Response::new(result.clone())),
-            None => Err(Status::not_found("no action result")),
+        let request = request.into_inner();
+        let state = self.0.lock().await;
+        let Some(mut result) = state
+            .actions
+            .get(&request.action_digest.unwrap().hash)
+            .cloned()
+        else {
+            return Err(Status::not_found("no action result"));
+        };
+        // Inlines like Kura: stdout and stderr on request, and output files up
+        // to a size limit for the `*` hint.
+        let stored = |digest: Option<&reapi::Digest>| {
+            digest
+                .and_then(|digest| state.blobs.get(&digest.hash))
+                .cloned()
+                .unwrap_or_default()
+        };
+        if request.inline_stdout {
+            result.stdout_raw = stored(result.stdout_digest.as_ref());
         }
+        if request.inline_stderr {
+            result.stderr_raw = stored(result.stderr_digest.as_ref());
+        }
+        let limit = request.inline_output_files.iter().find_map(|hint| {
+            hint.strip_prefix("tuist-inline-max-bytes:")?
+                .parse::<i64>()
+                .ok()
+        });
+        if request.inline_output_files.iter().any(|path| path == "*") {
+            for file in &mut result.output_files {
+                if file
+                    .digest
+                    .as_ref()
+                    .is_some_and(|digest| limit.is_none_or(|limit| digest.size_bytes <= limit))
+                {
+                    file.contents = stored(file.digest.as_ref());
+                }
+            }
+        }
+        Ok(Response::new(result))
     }
 
     async fn update_action_result(

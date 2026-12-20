@@ -32,7 +32,10 @@ use super::{
     TuistCacheConfig, ENDPOINTS_PATH, PROVIDER_NAME,
 };
 use crate::transfer::{self, TransferDirection};
-use crate::{ActionCacheHit, ActionResult, Cas, Digest, Error, ErrorKind, Result, TransferBudget};
+use crate::{
+    ActionCacheHit, ActionResult, Cas, Digest, Error, ErrorKind, LazyActionCacheHit, Result,
+    TransferBudget,
+};
 
 use endpoints::grpc_endpoint;
 pub(super) use endpoints::grpc_endpoint_url;
@@ -83,6 +86,9 @@ const PUBLISH_BATCH: usize = 256;
 /// decode. Each such call reserves this much memory from the transfer budget,
 /// which makes the reservation a bound rather than an estimate.
 const METADATA_RESPONSE_LIMIT: usize = 4 * 1024 * 1024;
+/// Largest output file a lazy lookup asks the server to return inline, the
+/// same bound the HTTP cache applies to the blobs it inlines in a record.
+const INLINE_OUTPUT_FILE_BYTES: usize = 32 * 1024;
 /// Memory a streamed upload from a file holds: the chunk being sent, the one
 /// queued behind it, and the one being read or compressed. The compressor's
 /// own working memory is outside the budget.
@@ -917,53 +923,8 @@ impl TuistCache {
         remote: &reapi::ActionResult,
         native: &ActionResult,
     ) -> Result<()> {
-        if remote.exit_code != native.exit_code {
-            return Err(remote_action_metadata_error(
-                "native and remote exit codes do not match",
-            ));
-        }
-
-        let remote_outputs = remote
-            .output_files
-            .iter()
-            .filter_map(|output| {
-                output
-                    .digest
-                    .as_ref()
-                    .map(|digest| (output.path.as_str(), digest))
-            })
-            .collect::<BTreeMap<_, _>>();
-        if remote_outputs.len() != native.outputs.len() {
-            return Err(remote_action_metadata_error(
-                "native and remote output sets do not match",
-            ));
-        }
-
-        let mut mappings = HashMap::new();
-        let mut remote_digests = Vec::with_capacity(native.outputs.len() + 2);
-        for (path, native_digest) in &native.outputs {
-            let remote_digest = remote_outputs.get(path.as_str()).ok_or_else(|| {
-                remote_action_metadata_error(&format!(
-                    "remote action result is missing native output `{path}`"
-                ))
-            })?;
-            remote_digests.push((*remote_digest).clone());
-            mappings.insert(*native_digest, (*remote_digest).clone());
-        }
-        remember_optional_remote_blob(
-            &mut mappings,
-            native.stdout.as_ref(),
-            remote.stdout_digest.as_ref(),
-            "stdout",
-        )?;
-        remember_optional_remote_blob(
-            &mut mappings,
-            native.stderr.as_ref(),
-            remote.stderr_digest.as_ref(),
-            "stderr",
-        )?;
-        remote_digests.extend(remote.stdout_digest.iter().cloned());
-        remote_digests.extend(remote.stderr_digest.iter().cloned());
+        let mappings = remote_blob_mappings(remote, native)?;
+        let remote_digests = mappings.values().cloned().collect();
         if let Some(missing) = self.find_missing_reapi_blobs(remote_digests).await? {
             let native = mappings
                 .iter()
@@ -984,6 +945,86 @@ impl TuistCache {
         Ok(())
     }
 
+    /// Look up an action result in one round trip, without confirming that
+    /// the blobs it names are still stored. A REAPI server vouches for them
+    /// when it answers, and a caller that later meets an evicted one recovers
+    /// it as after any eviction. Small blobs come back inside the answer, so a
+    /// hit whose captured output or input record is read right away needs no
+    /// second request.
+    pub(crate) async fn lookup_action_result_lazy(
+        &self,
+        action: &Digest,
+    ) -> Result<Option<LazyActionCacheHit>> {
+        if let Some(result) = self.local.get_action_result(action).await? {
+            tracing::debug!(action_digest = %action, tier = "local", "action cache hit");
+            return Ok(Some(LazyActionCacheHit {
+                result,
+                blobs_available: false,
+                remote_unchecked: false,
+            }));
+        }
+        let Some(remote) = self
+            .get_reapi_action_result_with(
+                &action_mapping_digest(action)?,
+                "get action result",
+                true,
+            )
+            .await?
+        else {
+            tracing::debug!(action_digest = %action, "action cache miss");
+            return Ok(None);
+        };
+        let Some(result) = decode_action_result_metadata(&remote)? else {
+            // A result without native digests can only be mirrored whole.
+            let result = match self.reapi_to_struo_action_result(remote).await {
+                Ok(result) => result,
+                Err(error) if error.is_not_found() => return Ok(None),
+                Err(error) => return Err(error),
+            };
+            self.mirror_remote_hit(action, &result).await;
+            return Ok(Some(LazyActionCacheHit {
+                result,
+                blobs_available: true,
+                remote_unchecked: false,
+            }));
+        };
+        let mappings = remote_blob_mappings(&remote, &result)?;
+        let inlined = [
+            (result.stdout.as_ref(), remote.stdout_raw.as_slice()),
+            (result.stderr.as_ref(), remote.stderr_raw.as_slice()),
+        ]
+        .into_iter()
+        .chain(
+            remote
+                .output_files
+                .iter()
+                .map(|file| (result.outputs.get(&file.path), file.contents.as_slice())),
+        );
+        for (digest, bytes) in inlined {
+            if let Some(digest) = digest.filter(|_| !bytes.is_empty()) {
+                // Bytes that do not match the native digest are not stored.
+                self.local.mirror_blob(digest, bytes).await?;
+            }
+        }
+        self.known_remote_blobs.lock().await.extend(mappings);
+        tracing::debug!(action_digest = %action, tier = "remote", "action cache hit");
+        self.mirror_remote_hit(action, &result).await;
+        Ok(Some(LazyActionCacheHit {
+            result,
+            blobs_available: false,
+            remote_unchecked: true,
+        }))
+    }
+
+    async fn mirror_remote_hit(&self, action: &Digest, result: &ActionResult) {
+        if let Err(error) = self.local.mirror_action_result(action, result).await {
+            tracing::warn!(
+                action_digest = %action,
+                error = %error,
+                "failed to persist remote action result locally"
+            );
+        }
+    }
     async fn mirror_reapi_digest_or_raw(
         &self,
         digest: Option<&reapi::Digest>,
@@ -1503,10 +1544,24 @@ impl TuistCache {
         action_digest: &reapi::Digest,
         operation: &'static str,
     ) -> Result<Option<reapi::ActionResult>> {
+        self.get_reapi_action_result_with(action_digest, operation, false)
+            .await
+    }
+
+    /// With `inline`, asks the server to return stdout, stderr and the output
+    /// files of at most `INLINE_OUTPUT_FILE_BYTES` in the answer. A server that
+    /// does not know the wildcard inlines no output files. An answer too large
+    /// to decode is requested again without inlining.
+    async fn get_reapi_action_result_with(
+        &self,
+        action_digest: &reapi::Digest,
+        operation: &'static str,
+        inline: bool,
+    ) -> Result<Option<reapi::ActionResult>> {
         let channel = self.grpc_channel().await?;
         let client =
             ActionCacheClient::new(channel).max_decoding_message_size(METADATA_RESPONSE_LIMIT);
-        let request = reapi::GetActionResultRequest {
+        let plain = reapi::GetActionResultRequest {
             instance_name: self.instance_name(),
             action_digest: Some(action_digest.clone()),
             inline_stdout: false,
@@ -1514,18 +1569,45 @@ impl TuistCache {
             inline_output_files: Vec::new(),
             digest_function: SHA256_DIGEST_FUNCTION,
         };
+        let inlined = inline.then(|| reapi::GetActionResultRequest {
+            inline_stdout: true,
+            inline_stderr: true,
+            inline_output_files: vec![
+                "*".to_string(),
+                format!("tuist-inline-max-bytes:{INLINE_OUTPUT_FILE_BYTES}"),
+            ],
+            ..plain.clone()
+        });
         retry::grpc(operation, || {
-            let mut client = client.clone();
-            let request = request.clone();
+            let client = client.clone();
+            let plain = plain.clone();
+            let inlined = inlined.clone();
             async move {
                 let _memory = self.reserve_metadata().await?;
-                match client
-                    .get_action_result(self.authorized_grpc_request(request, operation).await?)
-                    .await
-                {
+                let get = |request| {
+                    let mut client = client.clone();
+                    async move {
+                        client
+                            .get_action_result(
+                                self.authorized_grpc_request(request, operation).await?,
+                            )
+                            .await
+                            .map_err(retry::Failure::from)
+                    }
+                };
+                let answer = match inlined {
+                    Some(request) => match get(request).await {
+                        Err(retry::Failure::Rpc(status)) if status.code() == Code::OutOfRange => {
+                            get(plain).await
+                        }
+                        answer => answer,
+                    },
+                    None => get(plain).await,
+                };
+                match answer {
                     Ok(response) => Ok(Some(response.into_inner())),
-                    Err(status) if status.code() == Code::NotFound => Ok(None),
-                    Err(status) => Err(status.into()),
+                    Err(retry::Failure::Rpc(status)) if status.code() == Code::NotFound => Ok(None),
+                    Err(failure) => Err(failure),
                 }
             }
         })
@@ -1635,6 +1717,55 @@ fn decode_action_result_metadata(result: &reapi::ActionResult) -> Result<Option<
                 "decoding native action result metadata: {source}"
             ))
         })
+}
+
+/// The REAPI digest of every blob a native result names, by native digest.
+fn remote_blob_mappings(
+    remote: &reapi::ActionResult,
+    native: &ActionResult,
+) -> Result<HashMap<Digest, reapi::Digest>> {
+    if remote.exit_code != native.exit_code {
+        return Err(remote_action_metadata_error(
+            "native and remote exit codes do not match",
+        ));
+    }
+    let remote_outputs = remote
+        .output_files
+        .iter()
+        .filter_map(|output| {
+            output
+                .digest
+                .as_ref()
+                .map(|digest| (output.path.as_str(), digest))
+        })
+        .collect::<BTreeMap<_, _>>();
+    if remote_outputs.len() != native.outputs.len() {
+        return Err(remote_action_metadata_error(
+            "native and remote output sets do not match",
+        ));
+    }
+    let mut mappings = HashMap::new();
+    for (path, native_digest) in &native.outputs {
+        let remote_digest = remote_outputs.get(path.as_str()).ok_or_else(|| {
+            remote_action_metadata_error(&format!(
+                "remote action result is missing native output `{path}`"
+            ))
+        })?;
+        mappings.insert(*native_digest, (*remote_digest).clone());
+    }
+    remember_optional_remote_blob(
+        &mut mappings,
+        native.stdout.as_ref(),
+        remote.stdout_digest.as_ref(),
+        "stdout",
+    )?;
+    remember_optional_remote_blob(
+        &mut mappings,
+        native.stderr.as_ref(),
+        remote.stderr_digest.as_ref(),
+        "stderr",
+    )?;
+    Ok(mappings)
 }
 
 fn remember_optional_remote_blob(

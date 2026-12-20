@@ -132,6 +132,85 @@ async fn an_entry_whose_blobs_are_confirmed_evicted_is_a_miss() {
 }
 
 #[tokio::test]
+async fn a_lazy_hit_is_one_request_that_brings_its_small_blobs() {
+    let (_temp, server, _url, published, reader) = setup().await;
+    let methods = ["get_action", "find_missing", "batch_read", "read"];
+    let mut before = Vec::new();
+    for method in methods {
+        before.push(server.calls(method).await);
+    }
+    let provider = crate::CacheProvider::Tuist(reader);
+    let hit = provider
+        .lookup_action_result_lazy(&published.action)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(hit.result, published.result);
+    assert!(hit.remote_unchecked && !hit.blobs_available);
+    assert_eq!(
+        provider.get_blob(&published.output).await.unwrap(),
+        published.output_bytes
+    );
+    let stdout = published.result.stdout.unwrap();
+    assert_eq!(provider.get_blob(&stdout).await.unwrap(), b"build log");
+    for (method, before) in methods.into_iter().zip(before) {
+        let expected = usize::from(method == "get_action");
+        assert_eq!(server.calls(method).await - before, expected, "{method}");
+    }
+}
+
+#[tokio::test]
+async fn a_lazy_hit_on_evicted_blobs_surfaces_the_eviction_when_read() {
+    let (_temp, server, _url, published, reader) = setup().await;
+    server.evict_all_blobs().await;
+    let provider = crate::CacheProvider::Tuist(reader);
+    let hit = provider
+        .lookup_action_result_lazy(&published.action)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(hit.remote_unchecked);
+    let error = provider.get_blob(&published.output).await.unwrap_err();
+    assert!(
+        matches!(error, Error::BlobNotFound(digest) if digest == published.output),
+        "{error}"
+    );
+}
+
+#[tokio::test]
+async fn a_lazy_answer_too_large_to_inline_is_fetched_again_without_inlining() {
+    let temp = tempfile::TempDir::new().unwrap();
+    let server = FaultServer::default();
+    let url = server.serve().await;
+    let writer = connected_cache(&temp, "writer", &url).await;
+    let log = vec![b'w'; METADATA_RESPONSE_LIMIT + 1];
+    let result = ActionResult {
+        exit_code: 0,
+        stdout: Some(writer.put_blob(&log).await.unwrap()),
+        stderr: None,
+        outputs: BTreeMap::new(),
+    };
+    let action = Digest::of_bytes(b"noisy action");
+    writer
+        .put_action_result_remote(&action, &result)
+        .await
+        .unwrap();
+    let reader = connected_cache(&temp, "reader", &url).await;
+    let hit = reader
+        .lookup_action_result_lazy(&action)
+        .await
+        .unwrap()
+        .unwrap();
+    assert_eq!(hit.result, result);
+    assert_eq!(server.calls("get_action").await, 2);
+    assert!(!reader
+        .local
+        .has_blob(&result.stdout.unwrap())
+        .await
+        .unwrap());
+}
+
+#[tokio::test]
 async fn availability_belongs_to_the_lookup_not_the_persisted_action_record() {
     let (_temp, server, _url, published, reader) = setup().await;
     let provider = crate::CacheProvider::Tuist(reader);

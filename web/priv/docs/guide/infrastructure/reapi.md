@@ -253,8 +253,11 @@ local cache.
 
 ## Limits and cleanup
 
-- Struo never deletes entries from the service; configure retention there. A
-  result whose referenced content has been evicted is treated as a miss.
+- Struo never deletes entries from the service; configure retention there.
+  Struo reuses a result as soon as the service returns it, so the service
+  should answer a miss when the result's content has been evicted, as
+  bazel-remote and BuildBuddy do. Content evicted later is rebuilt when a
+  build needs it.
 - Struo keys content by BLAKE3 and stores it under SHA-256 digests. Each
   published blob also gets a small action-cache entry that maps one digest to
   the other, so Bazel and Struo do not share entries.

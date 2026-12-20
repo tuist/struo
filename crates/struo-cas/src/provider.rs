@@ -620,16 +620,7 @@ impl CacheProvider {
                         remote_unchecked: false,
                     }))
             }
-            Self::Tuist(cache) => {
-                Ok(cache
-                    .lookup_action_result(action)
-                    .await?
-                    .map(|hit| LazyActionCacheHit {
-                        result: hit.result,
-                        blobs_available: hit.blobs_available,
-                        remote_unchecked: false,
-                    }))
-            }
+            Self::Tuist(cache) => cache.lookup_action_result_lazy(action).await,
             Self::Remote(cache) => cache.lookup_action_result_lazy(action).await,
         }
     }

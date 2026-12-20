@@ -291,9 +291,18 @@ its value is JSON, not a serialized protobuf message.
 
 Preserve this auxiliary metadata unchanged, including its JSON encoding.
 Struo checks that the native and REAPI records agree on exit code, output
-paths, and stream presence, then checks referenced content availability.
-Older records without native metadata require fetching content to recover
-the Struo digests.
+paths, and stream presence. Older records without native metadata require
+fetching content to recover the Struo digests.
+
+A build reuses a result after this one `GetActionResult` call. It does not
+call `FindMissingBlobs` for the content the result names, so answer with
+`NOT_FOUND` when that content is gone, as the Remote Execution API asks. The
+lookup sets `inline_stdout` and `inline_stderr`, and lists `*` and
+`tuist-inline-max-bytes:32768` in `inline_output_files`. A service that
+understands the wildcard returns output files up to 32 KiB in `contents`;
+others ignore it. Struo stores inlined bytes only when they match the native
+digest, and repeats the lookup without inlining when the answer exceeds the
+4 MiB response limit.
 
 ### Transfer behavior
 
@@ -328,8 +337,11 @@ support is negotiated separately from ByteStream compression support.
   requests, and `UNAVAILABLE` for temporary service outages. Never disguise
   these failures as misses.
 - **Eviction:** the service may evict content. Struo treats a result with
-  confirmed-missing references as a miss, not a successful restore. A prior
-  availability check does not pin content against later eviction.
+  confirmed-missing references as a miss, not a successful restore. A REAPI
+  service that answers a lookup vouches for the content the result names; when
+  that content is gone by the time Struo reads it, Struo runs the producing
+  action again. A prior availability check does not pin content against later
+  eviction.
 - **Service policy:** enforce tenant isolation, quotas, and retention on the
   server. Struo's local cleanup and forget operations do not delete remote
   entries. Keep credentials out of logs.
