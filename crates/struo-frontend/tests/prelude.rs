@@ -18503,20 +18503,25 @@ fn prelude_apple_application_merges_the_asset_catalog_info_plist() {
     let icon = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>CFBundleIcons</key>\n\t<dict>\n\t\t<key>CFBundlePrimaryIcon</key>\n\t\t<dict>\n\t\t\t<key>CFBundleIconFiles</key>\n\t\t\t<array>\n\t\t\t\t<string>AppIcon60x60</string>\n\t\t\t</array>\n\t\t\t<key>CFBundleIconName</key>\n\t\t\t<string>AppIcon</string>\n\t\t</dict>\n\t</dict>\n</dict>\n</plist>\n";
     let empty =
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict/>\n</plist>\n";
+    let tracking_base = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>NSPrivacyTrackingDomains</key>\n\t<array>\n\t\t<string>zeta.invalid</string>\n\t</array>\n</dict>\n</plist>\n";
+    let manifest = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<plist version=\"1.0\">\n<dict>\n\t<key>NSPrivacyTracking</key>\n\t<false/>\n\t<key>NSPrivacyTrackingDomains</key>\n\t<array>\n\t\t<string>telemetry.invalid</string>\n\t\t<string>analytics.invalid</string>\n\t\t<string>telemetry.invalid</string>\n\t</array>\n</dict>\n</plist>\n";
     for (name, contents) in [
         ("base.plist", base),
         ("icon.plist", icon),
         ("empty.plist", empty),
+        ("tracking-base.plist", tracking_base),
+        ("PrivacyInfo.xcprivacy", manifest),
     ] {
         std::fs::write(workspace.path().join(name), contents).unwrap();
     }
-    let merged = |partial: &str| {
+    let merged_with = |args: serde_json::Value| {
         let source = format!(
             r#"{}
-apple_info_plist_merge_plan({{"args": {{"base": "base.plist", "partial": "{partial}", "output": "Info.plist"}}}})
+apple_info_plist_merge_plan(json_decode({args:?}))
 result = repr(None)
 "#,
-            apple_prelude_source()
+            apple_prelude_source(),
+            args = serde_json::json!({ "args": args }).to_string()
         );
         let (store, result) = with_active_store(store_for(workspace.path(), ""), || {
             eval_prelude_source_to_repr(source)
@@ -18534,6 +18539,11 @@ result = repr(None)
                 _ => None,
             })
             .expect("Info.plist was not written")
+    };
+    let merged = |partial: &str| {
+        merged_with(
+            serde_json::json!({"base": "base.plist", "partial": partial, "output": "Info.plist"}),
+        )
     };
 
     let with_icon = plist::Value::from_reader_xml(merged("icon.plist").as_bytes())
@@ -18553,6 +18563,31 @@ result = repr(None)
         .unwrap();
     assert_eq!(primary["CFBundleIconName"].as_string(), Some("AppIcon"));
     assert_eq!(merged("empty.plist"), base);
+
+    // Like Xcode, embedded framework privacy manifests add their tracking
+    // domains to the application's, sorted and without duplicates.
+    let tracking = plist::Value::from_reader_xml(
+        merged_with(serde_json::json!({"base": "tracking-base.plist", "partial": "", "privacy_manifests": ["PrivacyInfo.xcprivacy"], "output": "Info.plist"})).as_bytes(),
+    )
+    .unwrap()
+    .into_dictionary()
+    .unwrap();
+    let domains: Vec<_> = tracking["NSPrivacyTrackingDomains"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|domain| domain.as_string().unwrap())
+        .collect();
+    assert_eq!(
+        domains,
+        ["analytics.invalid", "telemetry.invalid", "zeta.invalid"]
+    );
+    assert_eq!(
+        merged_with(
+            serde_json::json!({"base": "base.plist", "partial": "", "privacy_manifests": ["empty.plist"], "output": "Info.plist"})
+        ),
+        base
+    );
 }
 
 #[test]

@@ -3992,16 +3992,25 @@ def _apple_plist_entry(contents, key):
         return None
     return (start, tag_end + 1, closing, closing + len("</" + tag + ">"))
 
+_APPLE_FRAMEWORK_PRIVACY_MANIFESTS = ["PrivacyInfo.xcprivacy", "Resources/PrivacyInfo.xcprivacy", "Versions/A/Resources/PrivacyInfo.xcprivacy"]
+
 def apple_info_plist_merge_plan(ctx):
     spec = ctx["args"]
     root = workspace_root() + "/"
     contents = host_file_read(root + spec["base"])
-    partial = plist_decode(host_file_read(root + spec["partial"]))
-    # Re-encoding is only needed when the catalog contributes keys, so a bundle
+    partial = plist_decode(host_file_read(root + spec["partial"])) if spec.get("partial") else {}
+    # Like Xcode, record the tracking domains of embedded frameworks' privacy
+    # manifests in the application's own Info.plist.
+    tracking_domains = []
+    for manifest in spec.get("privacy_manifests") or []:
+        tracking_domains.extend(_apple_plist_file(root + manifest).get("NSPrivacyTrackingDomains") or [])
+    # Re-encoding is only needed when something contributes keys, so a bundle
     # without them keeps its Info.plist byte for byte.
-    if partial:
+    if partial or tracking_domains:
         merged = plist_decode(contents)
         merged.update(partial)
+        if tracking_domains:
+            merged["NSPrivacyTrackingDomains"] = sorted(_unique((merged.get("NSPrivacyTrackingDomains") or []) + tracking_domains))
         contents = plist_encode(merged)
     write_path(spec["output"], contents)
 
@@ -7648,17 +7657,22 @@ def _apple_application_impl(ctx):
     ]):
         typed_entries["WKApplication"] = True
     info_plist_contents = _apple_plist_merge(info_plist_contents, typed_entries)
-    if asset_car:
+    privacy_manifests = []
+    for bundle in runtime_framework_bundles:
+        candidates = [bundle["path"] + "/" + relative for relative in _APPLE_FRAMEWORK_PRIVACY_MANIFESTS]
+        privacy_manifests.extend([path for path in bundle.get("files") or [] if path in candidates])
+    if asset_car or privacy_manifests:
         # `actool` declares the app icon and other catalog-owned keys in its
-        # partial Info.plist, which only exists once the catalog compiles, so
-        # the bundle's Info.plist is merged after it, as Xcode does.
+        # partial Info.plist, and embedded frameworks' privacy manifests add
+        # their tracking domains. Both exist only once their producers run, so
+        # the bundle's Info.plist is merged after them, as Xcode does.
         info_plist_base = declare_output("Info.base.plist")
         write_path(info_plist_base, info_plist_contents)
         expand_actions(
             implementation = "apple_info_plist_merge_plan",
-            inputs = [info_plist_base, car_partial_plist],
+            inputs = [info_plist_base] + ([car_partial_plist] if asset_car else []) + privacy_manifests,
             outputs = [info_plist],
-            args = {"base": info_plist_base, "partial": car_partial_plist, "output": info_plist},
+            args = {"base": info_plist_base, "partial": car_partial_plist, "privacy_manifests": privacy_manifests, "output": info_plist},
         )
     else:
         write_path(info_plist, info_plist_contents)
