@@ -1732,6 +1732,7 @@ fn build_ctx<'v, P: ProviderValue>(
         ("build_dir", heap.alloc(build_dir)),
         ("scratch_dir", heap.alloc(scratch_dir)),
         ("verb", heap.alloc(analysis.verb)),
+        ("capability", heap.alloc(analysis.verb)),
         ("run", run),
         ("test", test),
         ("configuration", configuration),

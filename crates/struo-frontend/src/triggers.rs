@@ -47,6 +47,7 @@ pub struct TriggerInvocation {
     /// Run the tests the observed change affects instead of one target.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub affected: bool,
+    #[serde(alias = "capability")]
     pub verb: String,
     pub configuration: TriggerConfiguration,
 }

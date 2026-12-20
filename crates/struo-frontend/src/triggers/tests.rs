@@ -53,6 +53,11 @@ fn public_contract_round_trips_and_resolves_explicit_configuration() {
     assert!(load_triggers_toml_str("struo.toml", "[workspace]\n")
         .unwrap()
         .is_empty());
+    let legacy = SOURCE.replace("verb = ", "capability = ");
+    assert_eq!(
+        load_triggers_toml_str("struo.toml", &legacy).unwrap(),
+        [trigger()]
+    );
 }
 
 #[test]

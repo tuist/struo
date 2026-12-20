@@ -453,6 +453,9 @@ fn identifier(raw: &str) -> Result<String> {
 }
 
 fn canonical_label(raw: &str) -> Result<String> {
+    if raw.eq_ignore_ascii_case("Capability") {
+        return Ok("Verb".to_string());
+    }
     let label = SUPPORTED_LABELS
         .iter()
         .find(|label| label.eq_ignore_ascii_case(raw))

@@ -45,6 +45,7 @@ pub enum QueryCmd {
     },
 
     /// List verbs and output groups for a target.
+    #[usage(alias_hidden = "capabilities")]
     Verbs {
         /// Target id, such as `apps/service/Service`.
         target: String,
@@ -265,7 +266,7 @@ pub enum QueryCmd {
         /// Target id whose scripted verb should be probed.
         target: String,
         /// Verb to validate.
-        #[usage(long, default = "build")]
+        #[usage(long, alias = "capability", default = "build")]
         verb: String,
         /// Validate only one zero-based action index.
         #[usage(long)]

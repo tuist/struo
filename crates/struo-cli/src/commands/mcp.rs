@@ -265,7 +265,9 @@ impl Server {
             "struo_plan_trigger" => self.tool_plan_trigger(&call.arguments),
             "struo_run_trigger" => self.tool_run_trigger(&call.arguments),
             "struo_query_targets" => self.tool_query_targets(&call.arguments),
-            "struo_query_verbs" => self.tool_query_verbs(&call.arguments),
+            "struo_query_verbs" | "struo_query_capabilities" => {
+                self.tool_query_verbs(&call.arguments)
+            }
             "struo_query_artifacts" => self.tool_query_artifacts(&call.arguments),
             "struo_export_artifacts" => self.tool_artifacts(&call.arguments, false),
             "struo_publish_artifacts" => self.tool_artifacts(&call.arguments, true),

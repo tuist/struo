@@ -1222,8 +1222,11 @@ discovery.
   completion barrier. Deferred action expansion excludes this optimization.
   Cache hits restore outputs before releasing consumers; a later producer
   failure still fails the build. This field does not change action identity.
-- `verbs`: command surfaces this target kind supports, such as
-  `build`, `lint`, `run`, `test`, or `metadata`.
+- `verbs`: `verb(...)` declarations for the command surfaces this target
+  kind supports, such as `build`, `lint`, `run`, `test`, or `metadata`.
+  Modules written before the rename keep working: `capabilities`,
+  `capability(...)`, `enables_capability`, `default_capability`, and
+  `ctx["capability"]` mean the same as their `verb` forms.
 - `tools`: `tool(...)` declarations for workspace tools the implementation
   needs during analysis or execution.
 - `examples`: `example(...)` declarations for starter workspaces exposed

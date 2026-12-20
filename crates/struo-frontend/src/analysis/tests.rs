@@ -3192,6 +3192,42 @@ custom = {
 }
 
 #[test]
+fn project_modules_written_with_capability_names_still_load() {
+    let tmp = TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("struo.toml"),
+        "[modules]\npaths = ['local.star']\n[[target]]\nname = 'root'\nkind = 'legacy'\n",
+    )
+    .unwrap();
+    std::fs::write(
+        tmp.path().join("local.star"),
+        r#"
+def _impl(ctx):
+    return {"verb": ctx["verb"], "capability": ctx["capability"]}
+legacy = target_kind(capabilities = [capability("build", ["default"])], impl = _impl)
+"#,
+    )
+    .unwrap();
+    let engine = AnalysisEngine::for_workspace(tmp.path()).unwrap();
+    let graph = engine.load_graph_workspace(tmp.path()).unwrap();
+    assert_eq!(
+        graph[0]
+            .verbs
+            .iter()
+            .map(|verb| verb.name.as_str())
+            .collect::<Vec<_>>(),
+        ["build"]
+    );
+    assert_eq!(
+        engine
+            .analyze_target(&graph[0], tmp.path(), &[])
+            .unwrap()
+            .provider,
+        serde_json::json!({"verb": "build", "capability": "build"})
+    );
+}
+
+#[test]
 fn analyze_target_errors_for_script_kind_without_starlark_impl() {
     let tmp = TempDir::new().unwrap();
     let result = analyze_target(&target("script"), tmp.path(), &[]);

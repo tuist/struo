@@ -14,7 +14,7 @@ pub(crate) const ACTION_RESULT_KIND: &str = "action_result";
 pub struct EvidenceSubject {
     pub kind: String,
     pub id: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(default, alias = "capability", skip_serializing_if = "Option::is_none")]
     pub verb: Option<String>,
 }
 

@@ -79,7 +79,7 @@ pub(super) struct VerificationQueryArgs {
 #[serde(deny_unknown_fields)]
 pub(super) struct ValidateActionsArgs {
     pub(super) target: String,
-    #[serde(default = "default_build_verb")]
+    #[serde(default = "default_build_verb", alias = "capability")]
     pub(super) verb: String,
     #[serde(default)]
     pub(super) action: Option<usize>,

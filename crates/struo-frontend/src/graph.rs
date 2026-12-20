@@ -68,6 +68,7 @@ pub struct GraphTarget {
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub attrs: BTreeMap<String, AttrValue>,
     /// Operations exposed by the target kind schema.
+    #[serde(alias = "capabilities")]
     pub verbs: Vec<Verb>,
     /// Providers emitted by this target.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -248,6 +249,7 @@ pub struct TargetKindSchema {
     /// Providers emitted by targets of this kind.
     pub providers: Vec<String>,
     /// Verbs exposed by targets of this kind.
+    #[serde(alias = "capabilities")]
     pub verbs: Vec<Verb>,
     /// Tools required by implementations of this target kind.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -395,7 +397,11 @@ pub struct AttrSchema {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub disallowed_values: Vec<String>,
     /// Verb exposed only when this boolean attribute is true.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "enables_capability",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub enables_verb: Option<String>,
     /// Provider exposed only when this boolean attribute is true.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -447,7 +453,11 @@ pub struct DepSchema {
     /// When the role's attribute is empty, the role takes every target of
     /// the same package whose kind has this verb, except those whose
     /// `labels` include `manual`.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[serde(
+        default,
+        alias = "default_capability",
+        skip_serializing_if = "Option::is_none"
+    )]
     pub default_verb: Option<String>,
     /// An attribute of the same kind listing label filters, such as
     /// `["small", "-flaky"]`. The role keeps only the targets whose `labels`
