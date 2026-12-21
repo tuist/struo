@@ -1299,6 +1299,7 @@ pub struct EvidenceQuery {
     pub stale: bool,
     pub all: bool,
     pub default_findings_limit: usize,
+    pub remember_checks: bool,
 }
 
 pub async fn evidence(workspace: &Path, output: Output, query: EvidenceQuery) -> Result<()> {
@@ -1360,11 +1361,14 @@ pub(crate) async fn evidence_answer(
         );
     }
     if !findings {
-        let mut records =
-            evidence_records(workspace, query.subject.as_deref(), query.limit).await?;
-        if let Some(status) = &query.status {
-            records.retain(|record| evidence_status(record) == status);
-        }
+        let store = EvidenceStore::open_workspace(workspace);
+        let records = store
+            .load_matching(
+                query.subject.as_deref(),
+                query.status.as_deref(),
+                query.limit,
+            )
+            .await?;
         return Ok(EvidenceAnswer::Actions(records));
     }
     let limit = query.limit.unwrap_or(query.default_findings_limit);
@@ -1379,6 +1383,7 @@ pub(crate) async fn evidence_answer(
             stale: query.stale,
             all: query.all,
             limit,
+            remember_checks: query.remember_checks,
         },
     )
     .await?;
@@ -1421,7 +1426,7 @@ pub(crate) async fn evidence_records(
     limit: Option<usize>,
 ) -> Result<Vec<EvidenceRecord>> {
     let store = EvidenceStore::open_workspace(workspace);
-    store.load_matching(subject, limit).await
+    store.load_matching(subject, None, limit).await
 }
 
 pub(crate) fn test_results_value(workspace: &Path, target_id: &str) -> Result<serde_json::Value> {

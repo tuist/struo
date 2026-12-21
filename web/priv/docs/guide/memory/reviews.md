@@ -1,27 +1,38 @@
 # Know Whether a Review Still Applies
 
-Know whether a review still applies to the code you are about to merge.
+A review is worth something only while the code it read is the code you are
+about to ship. Struo stores each review with the code it covered, so before you
+merge you can ask which reviews no longer apply and which files changed since.
 
-Record a review's findings against the commit it read, and Struo stores what
-that review covered: the whole workspace except the source directories of
-targets the reviewed one doesn't depend on, as the build graph declares them.
-Later, on any commit or in another checkout that imported the records,
-`struo query evidence --stale` lists each target and reviewer whose latest
-review no longer covers the code, and which files changed when the reviewed
-commit is still in your repository. Rebasing or squash merging doesn't lose a
-review, because coverage depends on file contents, not on commit history.
+## Why reviews go stale
 
-Test results don't need this: rerunning the test is the check, and the cache
-makes an unchanged one free. A recorded review is the reviewer's claim, labeled
-with who says they made it; Struo tracks whether it still applies, not whether
-it was right.
+Say a review bot reads the `payments` package on Monday and leaves one warning,
+which the author accepts. On Tuesday a teammate pushes a change to `ledger`,
+which `payments` calls, to the same pull request. The review still looks
+current, because it is attached to the pull request, not to the code the bot
+read.
+
+The usual fix is to dismiss every review on every push. That throws away the
+`payments` review when someone edits the unrelated `search` package too, and
+with agents reviewing every change, each rerun costs time and money and can give
+a different answer.
+
+Struo takes a middle path. It knows from the build graph that `payments` depends
+on `ledger` and not on `search`, so:
+
+- a change to `ledger` makes the `payments` review **stale**;
+- a change to `search` leaves it **fresh**.
+
+Tests don't need this: rerunning a test is the check, and the cache makes an
+unchanged test free. A review can't be rerun to the same answer, so Struo keeps
+it and tracks whether it still applies. Struo does not judge whether the review
+was right. A recorded review is the reviewer's claim, labeled with who made it.
 
 ## Record a review
 
-A review is a list of findings in the shape lint results use. Each finding has
-a `severity` (`error`, `warning`, or `note`) and a `message`, and may have a
-`rule_id`, a `location`, and a stable `key` that a later review can repeat for
-the same problem:
+Write the review's findings as JSON. Each finding has a `severity` (`error`,
+`warning`, `note`, or `none`) and a `message`, and can have a `rule_id` and a
+`location`:
 
 ```json
 [
@@ -29,17 +40,22 @@ the same problem:
     "severity": "warning",
     "rule_id": "error-handling",
     "message": "pay() ignores ledger failures",
-    "location": { "path": "payments/src/lib.rs", "line": 12 },
-    "key": "pay-ignores-ledger-errors"
+    "location": { "path": "payments/src/lib.rs", "line": 12 }
   }
 ]
 ```
 
-Record it against the target it reviewed, naming who reached the conclusion:
+`struo --format json lint <target> > /tmp/lint.json` saves findings you can
+record too. It exits with an error when it finds problems, so don't chain the
+two commands with `&&`.
+
+Record the findings against the target the review read, and say who reached
+them. Keep the findings file outside the checkout, or pipe it in with
+`--findings -`, since recording needs a clean checkout:
 
 ```sh
 struo evidence record \
-  --findings review.json \
+  --findings /tmp/review.json \
   --subject payments/payments \
   --concluded-by model:review-bot@3 \
   --model claude-sonnet-5-5
@@ -49,32 +65,48 @@ struo evidence record \
 recorded 1 finding (open) by model:review-bot about payments/payments at 19eaf8175fbb, excluding 1 directory
 ```
 
-A review with any `error` or `warning` is `open`; one with only notes, or none,
-is `clear`. `--concluded-by` takes `tool`, `model`, or `person`, an identity,
-and an optional version. The output of `struo --format json lint` works as the
-findings file too, since Struo reads its `findings` array.
+`payments/payments` is the target's name: the `payments` target in the
+`payments` package. If no target matches, Struo suggests nearby ones. `--model`
+records which model the bot used; it is shown with the review but doesn't make
+the bot a different reviewer.
+
+A review with any `error` or `warning` is `open`. One with only `note` or `none`
+findings, or no findings, is `clear`.
+
+`--concluded-by` names a `tool`, `model`, or `person`, followed by an identity
+and an optional version, such as `tool:clippy@0.1.84`, `model:review-bot@3`, or
+`person:alice@example.com`. Reviews from different versions of the same reviewer
+count as one reviewer.
 
 ### What a review covers
 
-With `--subject`, Struo loads the build graph and leaves out only the input
-directories of targets the subject cannot reach. In the example, `search/src`
-belongs to an unrelated target, so the review leaves it out. `ledger/src` stays
-covered because `payments` depends on `ledger`, and files no target owns, such
-as lockfiles and toolchain pins, always count.
+A review of a target covers the whole workspace except the source directories of
+targets it doesn't depend on. Everything else counts for every review:
+lockfiles, toolchain pins, build manifests, READMEs, and CI configuration. In
+the example, `search/src` is left out and `ledger/src` stays covered, so a
+change to a root README makes every review stale, but a change to `search/src`
+doesn't.
 
-Struo reads the same declarations affected-test selection does, and can only
-cover more than a target uses, never less. It excludes nothing when a target in
-the subject's dependencies searches the workspace for mentions of its inputs.
+When Struo can't tell exactly which files a target reads, it covers more, never
+less, and when it falls back to the whole workspace, it says why. A source
+directory that a covered symbolic link points into stays covered too.
 
-Loading the graph reads the working tree, so recording with `--subject` needs
-the revision to be the checked-out `HEAD` and a working tree with no changes.
-Otherwise Struo refuses and names the change. Pass `--whole-tree` to cover the
-whole workspace without loading the graph, or omit `--subject` for a review of
-the whole workspace.
+Struo refuses to record a review of a target that, directly or through a
+dependency, reads files outside the workspace, whether through a declared input
+or a symbolic link that leaves the workspace or is broken, since it can't tell
+when those files change. It names the input. Run the command from a workspace
+that contains it, or pass `--whole-tree` to record a review that covers only
+this workspace.
+
+Struo reads the build graph from your checkout, so recording with `--subject`
+needs a clean checkout of the commit the review read, with no uncommitted or
+untracked files. Ignored files are fine. Otherwise it refuses and names a file
+that differs. Pass `--whole-tree` to skip the graph and cover the whole
+workspace, or leave out `--subject` for a review of the whole workspace.
 
 ## Find reviews that went stale
 
-Ask which reviews no longer cover the code at `HEAD`:
+Before merging, ask which reviews no longer cover the code at `HEAD`:
 
 ```sh
 struo query evidence --stale
@@ -83,27 +115,30 @@ struo query evidence --stale
 ```text
 reviews:
   payments/payments by model:review-bot stale open (1 finding, caller) id=01a2943e-8e36-761a-9b4a-1bf704f529a1
-      changed: Cargo.lock
+      changed: ledger/src/lib.rs
 ```
 
-Struo groups reviews by target and reviewer, and reports each group through its
-newest review that still covers the code, or through its newest review when none
-does. A review a newer one replaced therefore never shows up on its own, and a
-reviewer's new version or model does not start a new group.
+Struo shows one line per target and reviewer: the newest review that still
+applies or, if none does, the newest review. `caller` means a command recorded
+the review; an imported one also says where it came from.
 
-Each group is in one of three states:
+Each one is in one of three states:
 
-- `fresh`: the files the review covered are unchanged at the queried commit.
-- `stale`: a covered file changed, was added, was removed, or changed its
-  permissions. Struo lists up to 100 changed paths when the reviewed commit is
-  in your repository.
-- `unknown`: Struo could not tell, and says why. A shallow or partial clone may
-  be missing objects, a newer review may not be checkable, or an imported
-  review's scope may not be checked yet.
+- `fresh`: none of the files the review covered changed.
+- `stale`: a covered file changed, was added, or was removed. Struo lists the
+  changed files when the reviewed commit is in your repository.
+- `unknown`: Struo could not tell, and says why. For example, a review imported
+  from CI that Struo hasn't yet checked against your build graph.
 
-`--stale` lists `stale` and `unknown` groups, since an unknown review is never
-treated as fresh. Use `--at <revision>` to see every group at another commit,
-and add `--all` to list every record with its state instead of grouping:
+`--stale` lists the `stale` and `unknown` ones, since Struo never treats an
+unknown review as fresh. To refresh a stale review, run the reviewer again and
+record its new findings; the new review replaces the stale one.
+
+`--stale` exits successfully even when it lists reviews. To fail a CI job on a
+stale review, run it with `--format json` and check that the list of groups is
+empty.
+
+A few more ways to ask:
 
 ```sh
 struo query evidence --at main
@@ -111,55 +146,69 @@ struo query evidence --at HEAD --all
 struo query evidence --type findings --status open --concluded-by model:review-bot
 ```
 
-Grouped output reports `groups_total`, so a short list never means that
-everything else is fresh.
+`--at` reports every reviewed target at another commit, `--all` lists every
+review instead of one per target and reviewer, and the last command lists every
+open review from one reviewer, without checking whether it still applies; add
+`--at HEAD` to check. Struo shows up to 100 target and reviewer lines by default
+and says how many it left out when more match than `--limit` allows. `--all` and
+`--type findings` show only the newest reviews, up to the limit.
 
 ## Share reviews from CI
 
-A review bot in CI records its findings in the CI checkout, so a developer's
-checkout doesn't have them. Export them as JSON lines in CI and upload the file
-as a build artifact:
+A review bot in CI records its findings in the CI checkout, so your checkout
+doesn't have them. Export them in CI and upload the file as a build artifact:
 
 ```sh
-struo evidence export --since 2026-12-20T09:00:00Z > reviews.jsonl
+struo evidence export --since "$JOB_STARTED_AT" > reviews.jsonl
 ```
 
-After pulling, download the file and import it:
+`--since` takes a time, such as when the job started, and exports only reviews
+recorded after it.
+
+After pulling, download the file and import it. `--from` is a label shown on
+each imported review:
 
 ```sh
 struo evidence import reviews.jsonl --from ci
 struo query evidence --stale
 ```
 
-Import checks each record before storing it. When the reviewed commit is in
-your repository, Struo recomputes what the review covered and rejects a record
-that does not match. It always rejects a record whose content does not match its
-digest. Importing the same file twice is safe.
+Struo checks every record before importing any; if one fails, nothing is
+imported. It catches records that were edited by hand or corrupted, and, when
+the reviewed commit is in your repository, records whose coverage doesn't match
+that commit. A record can't claim to be newer than the moment you imported it.
+Importing the same file twice is safe. These checks don't prove who wrote a
+record; see Limits.
 
-A review of a pull request stays useful after a squash merge deletes its commits:
-on `main`, the review is fresh as long as the files it covered are unchanged.
-Only the list of changed files needs the reviewed commit, so a stale review
-imported that way reports its changed files as unknown.
+A review of a pull request survives a rebase or squash merge. Coverage depends
+on file contents, not commit history, so on `main` the review stays fresh as
+long as the files it covered are unchanged. Without the reviewed commit, Struo
+can tell that a review went stale but not which files changed.
 
-An imported review of a target records which directories it left out, and your
-checkout cannot confirm those came from the same graph until it loads its own.
-The first query from a clean checkout after an import does that once and
-remembers the result. Until then, the review reports `unknown` with the reason
-`exclusions_unverified`.
+An imported review of a target reports `unknown` instead of `fresh` until Struo
+checks its coverage against your own build graph. That happens on the next
+`struo query evidence --stale` from a clean checkout, and Struo remembers the
+result. If your build graph leaves out less than CI's did, the review stays
+`unknown`.
 
 ## Limits
 
-- Freshness compares commits. Uncommitted edits are not considered.
-- `--stale` reports only targets that have a review. It never lists unreviewed
-  targets.
-- Groups follow the target name. After a target is renamed or deleted, its old
-  reviews stay stale, and the new name starts with no reviews.
-- `concluded_by` and the creation time are whatever the recorder says, and the
-  creation time decides which review is newest. `--stale` is only as trustworthy
-  as everyone who can write this checkout's evidence store.
-- Every record shows `recorded_by: caller` because a command supplied it.
-  Coding agents can read findings through the `struo_query_evidence` MCP tool
-  but have no tool to write them.
-- Freshness needs the workspace to be in a Git repository and not inside a
-  submodule. In a partial clone on Git older than 2.45, which cannot stop Git
-  from downloading missing objects, every review reports `unknown`.
+- Struo compares commits. Uncommitted edits don't make a review stale.
+- A review never covers files outside the workspace.
+- When a target's sources are a list of files, including the list `glob()`
+  returns, every review covers them. Write the pattern itself, such as `srcs =
+  ["src/**/*.rs"]`, so reviews of other targets can leave them out.
+- Only targets that have a review are listed, so an empty `--stale` list doesn't
+  mean every target was reviewed.
+- Reviews follow the target name. After a rename, the new name starts with no
+  reviews and the old ones stay stale.
+- Who reached a review and when are whatever the recorder says, and the time
+  decides which review is newest. An imported review counts as no newer than the
+  moment you imported it, which can still make it the newest. The results are
+  only as trustworthy as everyone who can record reviews in your checkout or
+  produce the files you import.
+- Coding agents can read reviews through the `struo_query_evidence` MCP tool but
+  can't record them.
+- The workspace must be in a Git repository and not inside a submodule. In a
+  partial clone, Struo needs Git 2.45 or newer; with older Git, recording fails
+  and every review reports `unknown`.

@@ -1189,6 +1189,7 @@ async fn run_query_command(
                 stale,
                 all,
                 default_findings_limit: 100,
+                remember_checks: true,
             },
         )
         .await

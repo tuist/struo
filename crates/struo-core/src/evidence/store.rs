@@ -77,13 +77,14 @@ impl EvidenceStore {
     }
 
     pub async fn load(&self) -> Result<Vec<EvidenceRecord>> {
-        self.load_matching(None, None).await
+        self.load_matching(None, None, None).await
     }
 
     /// Select history before expanding fingerprint components, in oldest-first order.
     pub async fn load_matching(
         &self,
         subject: Option<&str>,
+        status: Option<&str>,
         limit: Option<usize>,
     ) -> Result<Vec<EvidenceRecord>> {
         anyhow::ensure!(limit != Some(0), "evidence limit must be greater than zero");
@@ -103,6 +104,9 @@ impl EvidenceStore {
                         [subject],
                     )),
             );
+        }
+        if let Some(status) = status {
+            query = query.filter(entity::Column::Status.eq(status));
         }
         let mut models = query
             .order_by_desc(entity::Column::CreatedAtUnixMs)
@@ -394,27 +398,30 @@ mod tests {
 
         let expected = vec![records[2].clone(), records[1].clone()];
         assert_eq!(
-            store.load_matching(Some("tool"), Some(2)).await.unwrap(),
-            expected
-        );
-        assert_eq!(
             store
-                .load_matching(Some("tool:check:fast"), Some(2))
+                .load_matching(Some("tool"), None, Some(2))
                 .await
                 .unwrap(),
             expected
         );
         assert_eq!(
-            store.load_matching(None, Some(1)).await.unwrap(),
+            store
+                .load_matching(Some("tool:check:fast"), None, Some(2))
+                .await
+                .unwrap(),
+            expected
+        );
+        assert_eq!(
+            store.load_matching(None, None, Some(1)).await.unwrap(),
             vec![records[3].clone()]
         );
         assert!(store
-            .load_matching(Some("missing"), None)
+            .load_matching(Some("missing"), None, None)
             .await
             .unwrap()
             .is_empty());
         assert!(store.load().await.is_err());
-        assert!(store.load_matching(None, Some(0)).await.is_err());
+        assert!(store.load_matching(None, None, Some(0)).await.is_err());
     }
 
     #[tokio::test]

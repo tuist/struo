@@ -13,7 +13,32 @@ pub(super) fn target_input_patterns(
     graph
         .iter()
         .map(|target| {
+            // Set when a declared input cannot be expressed relative to the
+            // workspace or the provider could not be read, so the target's
+            // inputs are known only in part.
+            let partial = std::cell::Cell::new(false);
+            let dropped = std::cell::RefCell::new(None::<String>);
+            let keep = |pattern: &String, kept: Option<InputPattern>| {
+                if kept.is_none() {
+                    partial.set(true);
+                    dropped.borrow_mut().get_or_insert_with(|| pattern.clone());
+                }
+                kept
+            };
             let package_patterns = |patterns: &[String]| {
+                patterns
+                    .iter()
+                    .filter_map(|pattern| {
+                        keep(
+                            pattern,
+                            InputPattern::package_relative(&target.label.package, pattern),
+                        )
+                    })
+                    .collect::<Vec<_>>()
+            };
+            // A dropped exclude pattern only means more paths count, so it
+            // leaves the inputs whole.
+            let exclude_patterns = |patterns: &[String]| {
                 patterns
                     .iter()
                     .filter_map(|pattern| {
@@ -41,14 +66,25 @@ pub(super) fn target_input_patterns(
                     std::iter::once(pattern).chain(subtree)
                 })
                 .collect::<Vec<_>>();
-            let provider_inputs = metadata_provider(analyzer.as_ref(), workspace, target)
-                .map_or_default(|provider| {
-                    provider_string_list(&provider, "affected_inputs")
+            let provider_inputs = match metadata_provider(analyzer.as_ref(), workspace, target) {
+                Ok(Some(provider)) => {
+                    let patterns = provider_string_list(&provider, "affected_inputs")
                         .into_iter()
                         .chain(provider_string_list(&provider, "affected_input_patterns"))
-                        .filter_map(|pattern| InputPattern::workspace_relative(&pattern))
-                        .collect()
-                });
+                        .collect::<Vec<_>>();
+                    patterns
+                        .iter()
+                        .filter_map(|pattern| {
+                            keep(pattern, InputPattern::workspace_relative(pattern))
+                        })
+                        .collect::<Vec<_>>()
+                }
+                Ok(None) => Vec::new(),
+                Err(()) => {
+                    partial.set(true);
+                    Vec::new()
+                }
+            };
             let affected_srcs = target
                 .attrs
                 .contains_key("_affected_srcs")
@@ -58,10 +94,8 @@ pub(super) fn target_input_patterns(
                     Some(AttrValue::List(patterns)) => patterns
                         .iter()
                         .filter_map(AttrValue::as_str)
-                        .filter_map(|pattern| {
-                            InputPattern::package_relative(&target.label.package, pattern)
-                        })
-                        .collect(),
+                        .map(str::to_string)
+                        .collect::<Vec<_>>(),
                     _ => Vec::new(),
                 },
                 _ => Vec::new(),
@@ -77,16 +111,18 @@ pub(super) fn target_input_patterns(
             let inputs = TargetInputs {
                 srcs: package_patterns(&target.srcs),
                 affected_srcs,
-                srcs_exclude: package_patterns(&srcs_exclude),
-                extra_srcs: extra_sources("include"),
-                extra_srcs_exclude: extra_sources("exclude"),
+                srcs_exclude: exclude_patterns(&srcs_exclude),
+                extra_srcs: package_patterns(&extra_sources("include")),
+                extra_srcs_exclude: exclude_patterns(&extra_sources("exclude")),
                 excluded_trees,
                 build_script_data: package_patterns(&build_script_data),
                 provider_inputs,
                 workspace_test_inputs: package_patterns(&string_list("_workspace_test_inputs")),
                 mention_root: mention_root(&target.label.package, &mentions),
                 mentions: package_patterns(&mentions),
-                mentions_exclude: package_patterns(&mentions_exclude),
+                mentions_exclude: exclude_patterns(&mentions_exclude),
+                partial: partial.get(),
+                dropped_pattern: dropped.take(),
             };
             (target.label.id.clone(), inputs)
         })
@@ -116,6 +152,8 @@ pub(super) struct TargetInputs {
     workspace_test_inputs: Vec<InputPattern>,
     mentions: Vec<InputPattern>,
     mentions_exclude: Vec<InputPattern>,
+    partial: bool,
+    dropped_pattern: Option<String>,
 }
 
 impl TargetInputs {
@@ -165,6 +203,19 @@ impl TargetInputs {
 
     pub(super) fn has_mentions(&self) -> bool {
         !self.mentions.is_empty()
+    }
+
+    /// Whether some declared input was dropped because it has no
+    /// workspace-relative form, or the provider reporting inputs failed.
+    pub(super) fn is_partial(&self) -> bool {
+        self.partial
+    }
+
+    /// The first declared input pattern, never an exclude pattern, that has
+    /// no workspace-relative form, such as one that climbs out of the
+    /// workspace.
+    pub(super) fn dropped_pattern(&self) -> Option<&str> {
+        self.dropped_pattern.as_deref()
     }
 
     /// Whether a search for mentions skips `directory`.
@@ -398,7 +449,7 @@ fn metadata_provider(
     analyzer: Option<&struo_frontend::analysis::AnalysisEngine>,
     workspace: &Path,
     target: &GraphTarget,
-) -> Option<serde_json::Value> {
+) -> Result<Option<serde_json::Value>, ()> {
     // Test kinds report the files their runs read, such as data and
     // configuration outside `srcs`, through the provider they emit for test
     // scheduling.
@@ -413,13 +464,13 @@ fn metadata_provider(
     {
         "metadata"
     } else {
-        return None;
+        return Ok(None);
     };
-    let analyzer = analyzer?;
+    let analyzer = analyzer.ok_or(())?;
     let analysis = analyzer
         .analyze_target_verb(target, workspace, &[], verb)
-        .ok()?;
-    Some(analysis.provider)
+        .map_err(|_| ())?;
+    Ok(Some(analysis.provider))
 }
 
 fn provider_string_list(provider: &serde_json::Value, key: &str) -> Vec<String> {

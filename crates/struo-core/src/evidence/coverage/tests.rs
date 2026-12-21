@@ -60,10 +60,10 @@ fn fixture() -> (tempfile::TempDir, Repository, About, String) {
 }
 
 fn freshness_at_head(repository: &Repository, about: &About, revision: &str) -> Freshness {
-    FreshnessCheck::new(repository, "HEAD")
-        .unwrap()
-        .freshness(about, revision)
-        .unwrap()
+    let mut check = FreshnessCheck::new(repository, "HEAD").unwrap();
+    let mut freshness = check.freshness(about, true).unwrap();
+    check.list_changes(&mut freshness, about, revision).unwrap();
+    freshness
 }
 
 #[test]

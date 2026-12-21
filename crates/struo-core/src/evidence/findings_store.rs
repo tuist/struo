@@ -19,6 +19,11 @@ pub struct FindingsFilter {
     /// `kind:identity`, or a bare identity matching any kind.
     pub concluded_by: Option<String>,
     pub created_after_unix_ms: Option<i64>,
+    /// Returns records oldest first, after the one with this id, so callers
+    /// can page through every record. Record ids are `UUIDv7`, ordered by
+    /// creation time.
+    pub after_id: Option<String>,
+    pub oldest_first: bool,
     pub limit: Option<u64>,
 }
 
@@ -48,15 +53,21 @@ impl EvidenceStore {
         Ok(())
     }
 
-    /// Inserts imported records, skipping ids already present with the same
-    /// content digest and refusing ids present with a different one.
-    pub async fn import_findings(&self, records: &[FindingsRecord]) -> Result<ImportOutcome> {
+    /// Inserts imported records in one transaction, skipping ids already
+    /// present with the same content digest and refusing, without storing
+    /// any record, ids present with a different one. `records` yields one
+    /// record at a time so a large import stays out of memory.
+    pub async fn import_findings(
+        &self,
+        records: impl Iterator<Item = Result<FindingsRecord>>,
+    ) -> Result<ImportOutcome> {
         let lock = evidence_database_lock(self.path());
         let _guard = lock.lock().await;
         let db = self.database().await?;
         let transaction = db.begin().await.context("starting evidence transaction")?;
         let mut outcome = ImportOutcome::default();
         for record in records {
+            let record = &record?;
             let existing = findings::Entity::find_by_id(record.id.clone())
                 .one(&transaction)
                 .await
@@ -113,9 +124,17 @@ impl EvidenceStore {
         if let Some(after) = filter.created_after_unix_ms {
             query = query.filter(findings::Column::CreatedAtUnixMs.gt(after));
         }
+        if let Some(after) = &filter.after_id {
+            query = query.filter(findings::Column::Id.gt(after.as_str()));
+        }
+        query = if filter.oldest_first {
+            query.order_by_asc(findings::Column::Id)
+        } else {
+            query
+                .order_by_desc(findings::Column::CreatedAtUnixMs)
+                .order_by_desc(Expr::cust("rowid"))
+        };
         let models = query
-            .order_by_desc(findings::Column::CreatedAtUnixMs)
-            .order_by_desc(Expr::cust("rowid"))
             .limit(filter.limit)
             .all(db)
             .await

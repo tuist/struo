@@ -35,7 +35,7 @@ twice, changing an input, and comparing the resulting records.
 ## Record reviews
 
 Struo also stores review findings, from a review bot, a person, or a coding
-agent's harness, together with the code each review covered. A later query
+agent, together with the code each review covered. A later query
 reports which reviews no longer cover the code. The
 [Reviews guide](/guide/memory/reviews) shows how to record, query, and share
 them.

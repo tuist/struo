@@ -6,7 +6,7 @@ mod review_scope;
 mod selection;
 
 pub(crate) use replay::explicit_batch_plan;
-pub(crate) use review_scope::review_exclusions;
+pub(crate) use review_scope::{review_exclusions, ReviewScope};
 pub(crate) use selection::catalog_roots;
 
 use std::collections::{BTreeMap, BTreeSet};

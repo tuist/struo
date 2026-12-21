@@ -6,7 +6,8 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::Serialize;
 use struo_core::evidence_findings::{
-    Exclusion, FindingsFilter, FindingsGroup, FindingsRecord, Freshness, FreshnessCheck, Repository,
+    About, Exclusion, FindingsFilter, FindingsGroup, FindingsRecord, Freshness, FreshnessCheck,
+    Repository,
 };
 use struo_core::EvidenceStore;
 
@@ -23,6 +24,9 @@ pub struct FindingsQuery {
     pub stale: bool,
     pub all: bool,
     pub limit: usize,
+    /// Whether a successful exclusion check is stored for later queries.
+    /// Read-only callers such as MCP tools leave it off.
+    pub remember_checks: bool,
 }
 
 #[derive(Debug, Serialize)]
@@ -118,7 +122,7 @@ pub async fn query(workspace: &Path, request: FindingsQuery) -> Result<FindingsA
         }));
     };
     let repository = Repository::open(workspace)?;
-    let mut checker = Checker::new(workspace, &repository, &store, &at)?;
+    let mut checker = Checker::new(workspace, &repository, &store, &at, request.remember_checks)?;
     let at_commit = checker.check.query_commit().map(str::to_string);
     if request.all {
         let records = store
@@ -129,7 +133,9 @@ pub async fn query(workspace: &Path, request: FindingsQuery) -> Result<FindingsA
             .await?;
         let mut views = Vec::with_capacity(records.len());
         for record in records {
-            views.push(checker.view(record).await?);
+            let mut view = checker.view(record).await?;
+            checker.list_changes(&mut view)?;
+            views.push(view);
         }
         return Ok(FindingsAnswer::Records(RecordsReport {
             schema: "struo.evidence_findings_query.v1",
@@ -146,6 +152,7 @@ pub async fn query(workspace: &Path, request: FindingsQuery) -> Result<FindingsA
         })
         .await?;
     let mut views = Vec::new();
+    let mut groups_total = 0;
     for group in groups {
         let Some(view) = checker.group(&group).await? else {
             continue;
@@ -160,11 +167,16 @@ pub async fn query(workspace: &Path, request: FindingsQuery) -> Result<FindingsA
         {
             continue;
         }
-        views.push(view);
+        // Only the groups shown keep their records in memory.
+        groups_total += 1;
+        if views.len() < request.limit {
+            views.push(view);
+        }
     }
-    let groups_total = views.len();
+    for view in &mut views {
+        checker.list_group_changes(view)?;
+    }
     let truncated = groups_total > request.limit;
-    views.truncate(request.limit);
     Ok(FindingsAnswer::Groups(GroupsReport {
         schema: "struo.evidence_findings_groups.v1",
         at: at_commit,
@@ -179,9 +191,10 @@ struct Checker<'a> {
     repository: &'a Repository,
     store: &'a EvidenceStore,
     check: FreshnessCheck<'a>,
+    remember_checks: bool,
     /// Coverage recomputed at a record's own revision, by revision and
     /// exclusions.
-    verified_about: HashMap<(String, Vec<Exclusion>), Option<String>>,
+    verified_about: HashMap<(String, Vec<Exclusion>), Option<About>>,
     /// Exclusions Struo derives at a clean query `HEAD`, per subject, or why
     /// it could not.
     derived: BTreeMap<String, std::result::Result<Vec<Exclusion>, String>>,
@@ -193,12 +206,14 @@ impl<'a> Checker<'a> {
         repository: &'a Repository,
         store: &'a EvidenceStore,
         at: &str,
+        remember_checks: bool,
     ) -> Result<Self> {
         Ok(Self {
             workspace,
             repository,
             store,
             check: FreshnessCheck::new(repository, at)?,
+            remember_checks,
             verified_about: HashMap::new(),
             derived: BTreeMap::new(),
         })
@@ -210,11 +225,14 @@ impl<'a> Checker<'a> {
             .load_findings(&FindingsFilter {
                 subject: Some(group.subject.clone()),
                 concluded_by: Some(format!("{}:{}", group.kind, group.identity)),
-                limit: Some(GROUP_SCAN_CAP),
+                limit: Some(GROUP_SCAN_CAP + 1),
                 ..FindingsFilter::default()
             })
             .await?;
-        let scanned_all = (records.len() as u64) < GROUP_SCAN_CAP;
+        let scanned_all = (records.len() as u64) <= GROUP_SCAN_CAP;
+        let records = records
+            .into_iter()
+            .take(usize::try_from(GROUP_SCAN_CAP).unwrap_or(usize::MAX));
         let mut newest: Option<RecordView> = None;
         let mut newer_unknown: Option<String> = None;
         for record in records {
@@ -266,35 +284,73 @@ impl<'a> Checker<'a> {
         }))
     }
 
+    /// Lists the changed paths of a group that is stale, which it is only
+    /// through its representative.
+    fn list_group_changes(&self, view: &mut GroupView) -> Result<()> {
+        self.list_changes(&mut view.representative)?;
+        if let (Freshness::Stale { .. }, Some(listed)) =
+            (&view.freshness, &view.representative.freshness)
+        {
+            view.freshness = listed.clone();
+        }
+        Ok(())
+    }
+
+    fn list_changes(&self, view: &mut RecordView) -> Result<()> {
+        if let Some(freshness) = &mut view.freshness {
+            self.check
+                .list_changes(freshness, &view.record.about, &view.record.revision)?;
+        }
+        Ok(())
+    }
+
     async fn view(&mut self, record: FindingsRecord) -> Result<RecordView> {
-        let mut freshness = self.check.freshness(&record.about, &record.revision)?;
+        // An imported record's `about` is the exporter's claim. Struo trusts
+        // it only once it recomputes the same `about` at the record's
+        // revision; until the revision arrives, `covered` still has to match
+        // at the query revision, but a matching `root` alone proves nothing.
         let mut about_reported = false;
+        let mut mismatch = false;
         if record.imported_from.is_some() {
             match self.repository.resolve_commit(&record.revision)? {
                 None => about_reported = true,
                 Some(commit) => {
-                    // Import checked coverage when the revision was here; a
-                    // revision that arrived later is checked now.
                     let key = (commit.clone(), record.about.excluded.clone());
-                    let covered = if let Some(covered) = self.verified_about.get(&key) {
-                        covered.clone()
+                    let recomputed = if let Some(about) = self.verified_about.get(&key) {
+                        about.clone()
                     } else {
-                        let covered = self.repository.covered(&commit, &record.about.excluded)?;
-                        self.verified_about.insert(key, covered.clone());
-                        covered
+                        let about = self
+                            .repository
+                            .recompute_about(&commit, record.about.excluded.clone())?;
+                        self.verified_about.insert(key, about.clone());
+                        about
                     };
-                    if covered.as_deref() != Some(record.about.covered.as_str()) {
-                        freshness = Freshness::Unknown {
-                            reason: "about_mismatch".to_string(),
-                        };
+                    match recomputed {
+                        Some(about) if about == record.about => {}
+                        Some(_) => mismatch = true,
+                        None => about_reported = true,
                     }
                 }
             }
         }
+        let mut freshness = if mismatch {
+            Freshness::Unknown {
+                reason: "about_mismatch".to_string(),
+            }
+        } else {
+            self.check.freshness(&record.about, !about_reported)?
+        };
         let exclusions_reported = exclusions_reported(&record);
         if exclusions_reported && freshness == Freshness::Fresh {
             freshness = self.check_exclusions(&record).await?;
         }
+        tracing::debug!(
+            id = %record.id,
+            freshness = ?freshness,
+            about_reported,
+            exclusions_reported,
+            "checked findings freshness"
+        );
         Ok(RecordView {
             record,
             freshness: Some(freshness),
@@ -334,6 +390,7 @@ impl<'a> Checker<'a> {
                     self.repository,
                     &subject,
                 )
+                .map(|scope| scope.excluded)
                 .map_err(|error| format!("{error:#}")),
             };
             self.derived.insert(subject.clone(), derived);
@@ -349,13 +406,15 @@ impl<'a> Checker<'a> {
                 if !subset {
                     return Ok(unverified("they exclude directories this graph does not"));
                 }
-                self.store
-                    .record_exclusions_checked(
-                        &subject,
-                        &record.about.covered,
-                        chrono::Utc::now().timestamp_millis(),
-                    )
-                    .await?;
+                if self.remember_checks {
+                    self.store
+                        .record_exclusions_checked(
+                            &subject,
+                            &record.about.covered,
+                            chrono::Utc::now().timestamp_millis(),
+                        )
+                        .await?;
+                }
                 Ok(Freshness::Fresh)
             }
         }
@@ -409,16 +468,12 @@ pub fn render_human(answer: &FindingsAnswer) -> String {
                 let record = &view.record;
                 let _ = writeln!(
                     out,
-                    "  {} {} ({}) by {} ({}){}{} at {} id={}",
+                    "  {} {} ({}) by {} ({}){} at {} id={}",
                     record.subject.as_deref().unwrap_or("(workspace)"),
                     record.status.as_str(),
                     count(record.findings.len(), "finding", "findings"),
                     record.concluded_by.group_key(),
-                    record.recorded_by.as_str(),
-                    record
-                        .imported_from
-                        .as_deref()
-                        .map_or_else(String::new, |from| format!(" from {from}")),
+                    provenance(record),
                     describe(&view.freshness),
                     &record.revision[..12.min(record.revision.len())],
                     record.id,
@@ -448,7 +503,7 @@ pub fn render_human(answer: &FindingsAnswer) -> String {
                     describe(&Some(group.freshness.clone())),
                     record.status.as_str(),
                     count(record.findings.len(), "finding", "findings"),
-                    record.recorded_by.as_str(),
+                    provenance(record),
                     record.id,
                 );
                 if let Some(newer) = &group.newer_unverified {
@@ -467,4 +522,12 @@ pub fn render_human(answer: &FindingsAnswer) -> String {
         }
     }
     out
+}
+
+/// Who supplied a record, and the import it arrived through.
+fn provenance(record: &FindingsRecord) -> String {
+    match &record.imported_from {
+        Some(from) => format!("{}, imported from {from}", record.recorded_by.as_str()),
+        None => record.recorded_by.as_str().to_string(),
+    }
 }

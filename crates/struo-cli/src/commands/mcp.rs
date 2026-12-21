@@ -583,6 +583,7 @@ impl Server {
                     stale: args.stale,
                     all: args.all,
                     default_findings_limit: args.limit,
+                    remember_checks: false,
                 },
             )
             .await

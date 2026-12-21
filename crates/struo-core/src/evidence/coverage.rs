@@ -6,8 +6,9 @@
 //! repository.
 
 use std::collections::{BTreeMap, HashMap};
+use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Output};
+use std::process::{Command, Output, Stdio};
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
@@ -153,23 +154,65 @@ impl Repository {
 
     /// Why the working tree differs from `HEAD`, or `None` when it matches.
     pub fn dirty_reason(&self) -> Result<Option<String>> {
-        let status = self
-            .stdout(&["status", "--porcelain", "--untracked-files=all"])?
-            .unwrap_or_default();
-        if let Some(first) = status.lines().next() {
+        if let Some(first) = self
+            .first_line(&["status", "--porcelain", "--untracked-files=all"], |_| {
+                true
+            })?
+        {
             return Ok(Some(format!(
                 "the working tree has uncommitted or untracked changes, such as `{}`",
-                first.get(3..).unwrap_or(first)
+                first.get(3..).unwrap_or(&first)
             )));
         }
-        let flagged = self.stdout(&["ls-files", "-v"])?.unwrap_or_default();
-        if let Some(line) = flagged.lines().find(|line| {
+        if let Some(line) = self.first_line(&["ls-files", "-v"], |line| {
             line.starts_with('S') || line.chars().next().is_some_and(char::is_lowercase)
-        }) {
+        })? {
             return Ok(Some(format!(
                 "`{}` is marked skip-worktree or assume-unchanged, so Git may hide edits to it",
-                line.get(2..).unwrap_or(line)
+                line.get(2..).unwrap_or(&line)
             )));
+        }
+        Ok(None)
+    }
+
+    /// The first line Git prints for `args` that `wanted` accepts, reading
+    /// as Git prints and stopping there, so a large listing stays out of
+    /// memory.
+    fn first_line(&self, args: &[&str], wanted: impl Fn(&str) -> bool) -> Result<Option<String>> {
+        // Nobody reads stderr while stdout streams, so Git could block on a
+        // full stderr pipe; a failure reruns the command for its message.
+        let mut child = Command::new("git")
+            .current_dir(&self.workspace)
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args(args)
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .with_context(|| format!("running git {}", args.join(" ")))?;
+        let reader = BufReader::new(child.stdout.take().context("git stdout")?);
+        let mut found = Ok(None);
+        for line in reader.lines() {
+            match line {
+                Ok(line) if wanted(&line) => {
+                    found = Ok(Some(line));
+                    break;
+                }
+                Ok(_) => {}
+                Err(error) => {
+                    found = Err(error);
+                    break;
+                }
+            }
+        }
+        if !matches!(found, Ok(None)) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return found.with_context(|| format!("reading git {}", args.join(" ")));
+        }
+        if !child.wait()?.success() {
+            self.git(args)?;
+            bail!("git {} failed", args.join(" "));
         }
         Ok(None)
     }
@@ -184,6 +227,18 @@ impl Repository {
             .collect())
     }
 
+    /// Workspace-relative paths of the symbolic links tracked at `HEAD`.
+    pub fn tracked_symlinks(&self) -> Result<Vec<String>> {
+        let output = self.git(&["ls-files", "-s", "-z", "--", "."])?;
+        Ok(String::from_utf8_lossy(&output)
+            .split('\0')
+            .filter_map(|entry| {
+                let (meta, path) = entry.split_once('\t')?;
+                meta.starts_with("120000 ").then(|| path.to_string())
+            })
+            .collect())
+    }
+
     /// Whether `path` is a directory in the workspace tree at `commit`.
     pub fn is_directory(&self, commit: &str, path: &str) -> Result<bool> {
         let spec = format!("{commit}:{}", self.repository_path(path));
@@ -191,22 +246,29 @@ impl Repository {
     }
 
     /// Computes what a review at `commit` covers outside `excluded`.
-    pub fn about(&self, commit: &str, mut excluded: Vec<Exclusion>) -> Result<About> {
-        excluded = normalize_exclusions(excluded)?;
-        let root = self.workspace_tree(commit)?.with_context(|| {
-            format!("the workspace tree at `{commit}` is not in this repository")
-        })?;
-        let covered = self.covered(commit, &excluded)?.with_context(|| {
-            format!("objects under `{commit}` are missing from this repository")
-        })?;
-        Ok(About {
+    pub fn about(&self, commit: &str, excluded: Vec<Exclusion>) -> Result<About> {
+        self.recompute_about(commit, excluded)?
+            .with_context(|| format!("objects under `{commit}` are missing from this repository"))
+    }
+
+    /// The `About` Struo computes at `commit` for `excluded`, or `None` when
+    /// a needed object is missing.
+    pub fn recompute_about(&self, commit: &str, excluded: Vec<Exclusion>) -> Result<Option<About>> {
+        let excluded = normalize_exclusions(excluded)?;
+        let Some(root) = self.workspace_tree(commit)? else {
+            return Ok(None);
+        };
+        let Some(covered) = self.covered(commit, &excluded)? else {
+            return Ok(None);
+        };
+        Ok(Some(About {
             excluded,
             root: GitObject {
                 format: self.object_format.clone(),
                 id: root,
             },
             covered,
-        })
+        }))
     }
 
     /// The pruned digest at `commit`, or `None` when a needed object is
@@ -240,28 +302,51 @@ impl Repository {
         to: &str,
         excluded: &[Exclusion],
     ) -> Result<Option<ChangedPaths>> {
-        if self.resolve_commit(from)?.is_none() {
+        let (Some(from), Some(to)) = (self.resolve_commit(from)?, self.resolve_commit(to)?) else {
             return Ok(None);
-        }
+        };
         let pathspec = format!(":(top,literal){}", self.prefix);
-        let output = self.run(&[
-            "diff-tree",
-            "-r",
-            "--no-renames",
-            "--name-only",
-            "-z",
-            from,
-            to,
-            "--",
-            &pathspec,
-        ])?;
-        if !output.status.success() {
-            return Ok(None);
-        }
+        // A large change lists many paths, so read them as Git prints them
+        // and stop once the limit is reached.
+        let mut child = Command::new("git")
+            .current_dir(&self.workspace)
+            .env("GIT_NO_LAZY_FETCH", "1")
+            .env("GIT_TERMINAL_PROMPT", "0")
+            .args([
+                "diff-tree",
+                "-r",
+                "--no-renames",
+                "--name-only",
+                "-z",
+                &from,
+                &to,
+                "--",
+                &pathspec,
+            ])
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .context("running git diff-tree")?;
+        let mut reader = BufReader::new(child.stdout.take().context("git diff-tree stdout")?);
         let mut paths = Vec::new();
         let mut more = false;
-        for path in String::from_utf8_lossy(&output.stdout).split('\0') {
-            let Some(path) = self.workspace_path(path) else {
+        let mut raw = Vec::new();
+        loop {
+            raw.clear();
+            match reader.read_until(b'\0', &mut raw) {
+                Ok(0) => break,
+                Ok(_) => {}
+                Err(error) => {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    return Err(error).context("reading git diff-tree output");
+                }
+            }
+            if raw.last() == Some(&b'\0') {
+                raw.pop();
+            }
+            let raw = String::from_utf8_lossy(&raw);
+            let Some(path) = self.workspace_path(&raw) else {
                 continue;
             };
             if excluded
@@ -275,6 +360,12 @@ impl Repository {
                 break;
             }
             paths.push(path.to_string());
+        }
+        if more {
+            let _ = child.kill();
+            let _ = child.wait();
+        } else if !child.wait()?.success() {
+            return Ok(None);
         }
         Ok(Some(ChangedPaths { paths, more }))
     }
@@ -480,10 +571,10 @@ impl<'a> FreshnessCheck<'a> {
         self.query.as_deref()
     }
 
-    /// Whether `about`, recorded at `revision`, still describes the code at
-    /// the query revision. The record's own revision is needed only to list
-    /// changed paths.
-    pub fn freshness(&mut self, about: &About, revision: &str) -> Result<Freshness> {
+    /// Whether `about` still describes the code at the query revision.
+    /// `root_computed` says whether Struo computed `about.root` itself; only
+    /// then does a matching root prove freshness.
+    pub fn freshness(&mut self, about: &About, root_computed: bool) -> Result<Freshness> {
         let Some(query) = self.query.clone() else {
             return Ok(Freshness::Unknown {
                 reason: "query_revision_missing".to_string(),
@@ -494,7 +585,7 @@ impl<'a> FreshnessCheck<'a> {
                 reason: "object_format_differs".to_string(),
             });
         }
-        if self.query_root.as_deref() == Some(about.root.id.as_str()) {
+        if root_computed && self.query_root.as_deref() == Some(about.root.id.as_str()) {
             return Ok(Freshness::Fresh);
         }
         let covered = if let Some(covered) = self.covered.get(&about.excluded) {
@@ -509,12 +600,26 @@ impl<'a> FreshnessCheck<'a> {
                 reason: "objects_missing".to_string(),
             }),
             Some(covered) if covered == about.covered => Ok(Freshness::Fresh),
-            Some(_) => Ok(Freshness::Stale {
-                changed: self
-                    .repository
-                    .changed_paths(revision, &query, &about.excluded)?,
-            }),
+            // Listing changed paths runs `git diff-tree`, so callers ask for
+            // it only for the records they show.
+            Some(_) => Ok(Freshness::Stale { changed: None }),
         }
+    }
+
+    /// Fills in the changed paths of a stale `freshness` for a record with
+    /// `about` at `revision`.
+    pub fn list_changes(
+        &self,
+        freshness: &mut Freshness,
+        about: &About,
+        revision: &str,
+    ) -> Result<()> {
+        if let (Freshness::Stale { changed }, Some(query)) = (freshness, &self.query) {
+            *changed = self
+                .repository
+                .changed_paths(revision, query, &about.excluded)?;
+        }
+        Ok(())
     }
 }
 

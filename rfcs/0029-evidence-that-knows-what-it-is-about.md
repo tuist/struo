@@ -62,9 +62,9 @@ With no subject, or with `--whole-tree`, `excluded` is empty. With a target as t
 - no input pattern of a target inside the closure has a root at it, above it, or below it;
 - no workspace graph input, such as a Starlark module, the root manifest, or a resolver's manifest, lies under it.
 
-Input patterns include every family affected-test selection reads: sources, extra sources, build script data, and provider-declared inputs, ignoring resolver narrowing and exclude patterns. Struo excludes nothing when the closure declares content mentions, which affected-test selection searches for across the workspace, or when any closure pattern has no workspace-relative root.
+Input patterns include every family affected-test selection reads: sources, extra sources, build script data, and provider-declared inputs, ignoring resolver narrowing and exclude patterns. Before anything else, Struo refuses to record when an input pattern of any target in the closure, never an exclude pattern, has no workspace-relative form, or when a tracked symbolic link under a closure root leaves the workspace or resolves nowhere; the refusal holds whatever else the closure declares. Struo excludes nothing when the closure declares content mentions, which affected-test selection searches for across the workspace, or when a provider in the closure fails to report its inputs. The refusal's diagnostic names the pattern or link and suggests a workspace that contains it or `--whole-tree`, because no exclusion set can cover files outside the workspace. A candidate directory is kept when a tracked symbolic link outside it resolves, in the clean working tree, into or above it, since Git hashes only the link's text. Roots are compared without regard to case, so a case-insensitive file system never drops a subject's own directory.
 
-Exclusion is therefore sound with respect to declared inputs, the same guarantee affected-test selection gives, and it can only cover more than a target uses. Files no target owns, such as lockfiles, toolchain pins, and project modules, always count. The rule relies on one invariant: any change that alters the subject's closure touches a covered file, such as a manifest or module. Prelude tests cover a closure glob rooted above an unrelated target, a tool dependency, and a resolver-declared edge.
+Exclusion is therefore sound with respect to declared inputs, the same guarantee affected-test selection gives, and it can only cover more than a target uses. Files no target owns, such as lockfiles, toolchain pins, and project modules, always count. The rule relies on one invariant: any change that alters the subject's closure touches a covered file, such as a manifest or module. Tests of the exclusion rule cover a closure glob rooted above an unrelated target, a tool dependency, and a resolver-declared edge.
 
 The exclusions come from the graph as loaded when recording, which can depend on host resolvers; every output shows `excluded` so it can be audited. Freshness of a record whose exclusions Struo derived or already checked never loads the graph; only checking imported exclusions does, once (see Querying). Deriving exclusions requires `revision` to be `HEAD`, a working tree with nothing modified or untracked under `git status --porcelain --untracked-files=all`, and no `skip-worktree` or `assume-unchanged` entries in `git ls-files -v`. Struo checks that `HEAD` has not moved after the graph loads. Otherwise recording fails with a diagnostic that suggests checking out the revision or passing `--whole-tree`. When `excluded` would push the record past the size cap, Struo records the whole tree instead and says so.
 
@@ -102,11 +102,12 @@ Writing gets its own `struo evidence` command rather than a `struo edit` subcomm
 
 - Each line is read with a size cap before parsing.
 - Import rejects a record whose `workspace_prefix` or object format differs from this checkout's.
-- It rejects an `excluded` list that is not normalized. When the record's revision is present locally, it also rejects an entry that is not a directory at that revision or that has a workspace graph input under it; otherwise these checks wait until the revision arrives, and the exclusions are checked at query time.
+- It rejects an `excluded` list that is not normalized. When the record's revision is present locally, it also rejects an entry that is not a directory at that revision. Whether an entry holds a graph input is checked at query time, when Struo compares the exclusions with those its own graph derives.
 - It recomputes `root` and `covered` from `excluded` at the record's revision and rejects the record on any mismatch. When the revision is missing locally, it stores the record with those values shown as `about: reported`, and verifies them if the revision arrives later.
 - It recomputes `status` and `content_digest` and rejects a mismatch.
 - It cannot verify that the excluded directories belonged to unrelated targets, so a non-empty `excluded` on an imported record shows as `exclusions: reported` (see Querying for how such records count).
-- It sets `recorded_by` to `caller` and `imported_from` to the label.
+- It sets `recorded_by` to `caller` and `imported_from` to the label, and lowers `created_at_unix_ms` to the import time when the record claims a later one, so an import cannot win "newest" by claiming the future.
+- It stores every record in one transaction, so a refused record leaves the store unchanged.
 - It skips records whose `id` already exists with the same `content_digest`, and rejects an existing `id` with a different one, so importing the same file twice is safe.
 
 This is how a CI bot's reviews reach a developer's checkout. The guide shows both sides: CI records and exports its reviews and uploads the file as a build artifact, and the developer downloads and imports it after pulling.
@@ -127,7 +128,7 @@ The docs state these limits:
 
 - `--stale` reports only targets that have a review and never lists unreviewed ones.
 - Groups follow the subject name, so after a target is renamed or deleted its old group stays stale until retention exists, and the new name starts with no reviews.
-- `concluded_by` and the creation time are whatever the recorder says, and the creation time decides which record is newest, so `--stale` is only as trustworthy as everyone who can write to this checkout's evidence store.
+- `concluded_by` and the creation time are whatever the recorder says, and the creation time decides which record is newest, so `--stale` is only as trustworthy as everyone who can write to this checkout's evidence store. Importing a file extends that trust to whoever produced it: an imported record is dated no later than its import, but can still be newer than every local record from the same reviewer, and its output line names the import label.
 
 No gate in this step reads findings. When RFC 0028's gates arrive, they accept only records Struo produced in the same run; a `caller` record never satisfies a gate.
 

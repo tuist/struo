@@ -31,11 +31,16 @@ pub struct Finding {
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct FindingLocation {
-    pub path: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub path: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<u64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_line: Option<u64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub end_column: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq, PartialOrd, Ord)]
@@ -44,6 +49,8 @@ pub enum Severity {
     Error,
     Warning,
     Note,
+    /// Informational, as lint results report a passing check.
+    None,
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -119,9 +126,13 @@ impl ConcludedBy {
             "person" => ConcluderKind::Person,
             other => bail!("unknown concluder kind `{other}`; use `tool`, `model`, or `person`"),
         };
-        let (identity, version) = match rest.split_once('@') {
-            Some((identity, version)) => (identity, Some(version.to_string())),
-            None => (rest, None),
+        // Identities such as an email address hold `@`, so only a suffix
+        // after the last `@` that starts like a version is one.
+        let (identity, version) = match rest.rsplit_once('@') {
+            Some((identity, version)) if looks_like_version(version) => {
+                (identity, Some(version.to_string()))
+            }
+            _ => (rest, None),
         };
         if identity.trim().is_empty() {
             bail!("concluder identity must not be empty in `{raw}`");
@@ -138,6 +149,16 @@ impl ConcludedBy {
     pub fn group_key(&self) -> String {
         format!("{}:{}", self.kind.as_str(), self.identity)
     }
+}
+
+/// A version starts with a digit, optionally after `v`, and does not end in
+/// a letters-only label after a dot the way a domain such as `2fa.dev` does.
+fn looks_like_version(raw: &str) -> bool {
+    let digits = raw.strip_prefix('v').unwrap_or(raw);
+    let domain = digits.rsplit_once('.').is_some_and(|(_, last)| {
+        !last.is_empty() && last.bytes().all(|byte| byte.is_ascii_alphabetic())
+    });
+    digits.starts_with(|character: char| character.is_ascii_digit()) && !domain
 }
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize, PartialEq, Eq)]
@@ -261,7 +282,7 @@ pub fn sort_findings(findings: &mut [Finding]) -> Result<()> {
             finding
                 .location
                 .as_ref()
-                .map(|location| location.path.clone()),
+                .and_then(|location| location.path.clone()),
             finding.location.as_ref().and_then(|location| location.line),
             finding.message.clone(),
             canonical,
@@ -376,6 +397,18 @@ mod tests {
         assert_eq!(parsed.kind, ConcluderKind::Model);
         assert_eq!(parsed.identity, "review-bot");
         assert_eq!(parsed.version.as_deref(), Some("3"));
+        let person = ConcludedBy::parse("person:alice@example.com").unwrap();
+        assert_eq!(person.identity, "alice@example.com");
+        assert_eq!(person.version, None);
+        let versioned = ConcludedBy::parse("person:alice@example.com@v2").unwrap();
+        assert_eq!(versioned.identity, "alice@example.com");
+        assert_eq!(versioned.version.as_deref(), Some("v2"));
+        let digit_domain = ConcludedBy::parse("person:alice@2fa.dev").unwrap();
+        assert_eq!(digit_domain.identity, "alice@2fa.dev");
+        assert_eq!(digit_domain.version, None);
+        let semver = ConcludedBy::parse("tool:lint@1.4.0-rc.2").unwrap();
+        assert_eq!(semver.identity, "lint");
+        assert_eq!(semver.version.as_deref(), Some("1.4.0-rc.2"));
         assert!(ConcludedBy::parse("robot:x").is_err());
         assert!(ConcludedBy::parse("tool:").is_err());
     }
