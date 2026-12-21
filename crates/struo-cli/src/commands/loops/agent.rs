@@ -240,6 +240,18 @@ impl Layout {
     }
 }
 
+#[cfg(unix)]
+fn listen(proxy: &StepProxy, socket: &Path) -> Result<(), String> {
+    proxy
+        .listen_unix(socket)
+        .map_err(|error| format!("the step proxy could not listen for the sandbox: {error}"))
+}
+
+#[cfg(not(unix))]
+fn listen(_proxy: &StepProxy, _socket: &Path) -> Result<(), String> {
+    Err("agent steps need a Unix host, because the step proxy reaches the sandbox over a Unix socket".to_owned())
+}
+
 /// Runs the harness in the sandbox and fills in the outcome. Returns the
 /// infrastructure problems found after it ran.
 async fn execute(
@@ -251,10 +263,8 @@ async fn execute(
 ) -> Result<Refused<Vec<String>>> {
     let agent = run.agent;
     let layout = Layout::create(&run.scratch)?;
-    if let Err(error) = proxy.listen_unix(&layout.socket) {
-        return Ok(Err(format!(
-            "the step proxy could not listen for the sandbox: {error}"
-        )));
+    if let Err(problem) = listen(proxy, &layout.socket) {
+        return Ok(Err(problem));
     }
     std::fs::write(&layout.request_file, serde_json::to_vec(&run.request)?)
         .with_context(|| format!("writing `{}`", layout.request_file.display()))?;
