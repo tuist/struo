@@ -1,3 +1,4 @@
+use std::fmt::Write as _;
 use std::io;
 use std::path::Path;
 
@@ -61,10 +62,11 @@ pub(super) fn command(profile: &SandboxProfile, spec: &Path) -> io::Result<Comma
     // Hidden system paths come first, so a toolchain listed under one, such
     // as a Homebrew prefix in `/usr/local`, is allowed by a later rule.
     for path in HIDDEN_SYSTEM_PATHS {
-        rules.push_str(&format!(
+        let _ = write!(
+            rules,
             " (deny file-read* (subpath {}))",
             param(Path::new(path))?
-        ));
+        );
     }
     let system = SYSTEM_PATHS
         .iter()
@@ -72,39 +74,48 @@ pub(super) fn command(profile: &SandboxProfile, spec: &Path) -> io::Result<Comma
         .filter(|path| path.exists())
         .chain([helper.as_path()]);
     for path in system {
-        rules.push_str(&format!(" (allow file-read* (subpath {}))", param(path)?));
+        let _ = write!(rules, " (allow file-read* (subpath {}))", param(path)?);
     }
     // Later rules win, and declared paths come shallowest first, so the
     // deeper path decides whether a nested one is writable.
     for (path, writable) in super::mounts(profile) {
         let path = param(path)?;
         if writable {
-            rules.push_str(&format!(" (allow file-read* file-write* (subpath {path}))"));
+            let _ = write!(rules, " (allow file-read* file-write* (subpath {path}))");
         } else {
-            rules.push_str(&format!(
+            let _ = write!(
+                rules,
                 " (allow file-read* (subpath {path})) (deny file-write* (subpath {path}))"
-            ));
+            );
         }
     }
     for layer in &profile.caches {
         clone(&layer.source, &layer.path())?;
         let path = param(&layer.path())?;
-        rules.push_str(&format!(" (allow file-read* file-write* (subpath {path}))"));
+        let _ = write!(rules, " (allow file-read* file-write* (subpath {path}))");
     }
     for root in profile.writable.iter().chain(&profile.read_only) {
         for name in HIDDEN_STATE {
             let path = param(&root.join(name))?;
-            rules.push_str(&format!(" (deny file-read* file-write* (subpath {path}))"));
+            let _ = write!(rules, " (deny file-read* file-write* (subpath {path}))");
         }
     }
+    // Marks the step's processes for `reap_sandboxed_processes`. Nothing
+    // provides the service, so allowing it grants nothing.
+    let _ = write!(
+        rules,
+        " (allow mach-lookup (global-name \"{}\"))",
+        super::step_tag(&profile.temp)
+    );
     for service in MACH_SERVICES {
-        rules.push_str(&format!(" (allow mach-lookup (global-name \"{service}\"))"));
+        let _ = write!(rules, " (allow mach-lookup (global-name \"{service}\"))");
     }
     if let Some(proxy) = &profile.proxy {
-        rules.push_str(&format!(
+        let _ = write!(
+            rules,
             " (allow network-outbound (remote ip \"localhost:{}\"))",
             proxy.port
-        ));
+        );
     }
     let mut command = Command::new("/usr/bin/sandbox-exec");
     for value in params {

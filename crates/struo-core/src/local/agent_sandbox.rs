@@ -18,6 +18,9 @@ use tokio::process::Command;
 mod linux;
 #[cfg(target_os = "macos")]
 mod macos;
+#[cfg(target_os = "macos")]
+#[allow(unsafe_code)]
+mod reap;
 #[cfg(test)]
 mod tests;
 mod toolchain;
@@ -79,6 +82,41 @@ pub struct SandboxProxy {
 }
 
 pub use toolchain::toolchain_sandbox_paths;
+
+/// Ends every process the step in `profile` started that is still running,
+/// and fails when one survives, so a step that daemonized a child can't keep
+/// changing its worktree after Struo checks it. Call it once the step's
+/// command has exited and before deleting `profile.temp`.
+///
+/// On Linux the sandbox has its own process namespace, and the kernel ends
+/// every process in it when the step's command exits, so this does nothing.
+#[cfg_attr(not(target_os = "macos"), allow(clippy::unnecessary_wraps))]
+pub fn reap_sandboxed_processes(profile: &SandboxProfile) -> crate::Result<()> {
+    #[cfg(target_os = "macos")]
+    {
+        let reaped = profile
+            .temp
+            .canonicalize()
+            .and_then(|temp| reap::reap(&step_tag(&temp)));
+        reaped.map_err(|source| crate::Error::Spawn {
+            program: "sandboxed step".into(),
+            source,
+        })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = profile;
+        Ok(())
+    }
+}
+
+/// A Mach service name only this step's sandbox allows, derived from its
+/// private temporary directory, which no other step shares.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn step_tag(temp: &Path) -> String {
+    let hash = blake3::hash(temp.as_os_str().as_encoded_bytes());
+    format!("run.struo.step.{}", &hash.to_hex()[..32])
+}
 
 /// System paths every sandbox sees read-only: binaries, libraries, and the
 /// `/etc` entries that name resolution, users, and TLS need. Missing ones

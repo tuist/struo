@@ -99,8 +99,6 @@ async fn sandbox_shows_only_declared_paths() {
         env | grep -q LEAKED && exit 18
         cat "$IN/.git/config" 2>/dev/null && exit 19
         echo x 2>/dev/null > "$W/protected/settings.json" && exit 20
-        getent hosts localhost >/dev/null || exit 21
-        grep -qv localhost /etc/hosts && exit 22
         echo ok
     "#;
     std::env::set_var("LEAKED", "1");
@@ -143,6 +141,8 @@ async fn sandbox_hides_unlisted_system_paths() {
         test -e /home && exit 12
         test -d /usr/local && ls -A /usr/local | grep -q . && exit 13
         ls /usr/bin/env >/dev/null || exit 14
+        getent hosts localhost >/dev/null || exit 15
+        grep -qv localhost /etc/hosts && exit 16
         echo ok
     ";
     let Some((code, output)) = run(&profile, worktree.path(), script, &[]).await else {
@@ -288,6 +288,64 @@ async fn cache_scratch_the_sandbox_can_see_is_refused() {
         format!("{error:?}").contains("overlaps sandbox path"),
         "{error:?}"
     );
+}
+
+#[cfg(target_os = "macos")]
+fn alive(pid: i32) -> bool {
+    std::process::Command::new("/bin/kill")
+        .args(["-0", &pid.to_string()])
+        .stderr(std::process::Stdio::null())
+        .status()
+        .unwrap()
+        .success()
+}
+
+#[cfg(target_os = "macos")]
+#[tokio::test]
+async fn reaping_ends_daemonized_children_and_spares_other_processes() {
+    let worktree = private_dir();
+    let (profile, _dirs) = profile(&[], &[worktree.path()]);
+    // A detached child, and a grandchild whose parent exits so launchd
+    // adopts it.
+    let script = r#"
+        nohup /bin/sleep 300 >/dev/null 2>&1 &
+        echo $! > "$TMPDIR/pids"
+        /bin/sh -c '/bin/sleep 301 >/dev/null 2>&1 & echo $! >> "$TMPDIR/pids"' </dev/null >/dev/null 2>&1
+        echo ok
+    "#;
+    let other_sandbox = std::process::Command::new("/usr/bin/sandbox-exec")
+        .args(["-p", "(version 1) (allow default)", "/bin/sleep", "302"])
+        .spawn()
+        .unwrap();
+    let unsandboxed = std::process::Command::new("/bin/sleep")
+        .arg("303")
+        .spawn()
+        .unwrap();
+    let (code, output) = run(&profile, worktree.path(), script, &[]).await.unwrap();
+    assert_eq!(code, 0, "{output}");
+    let pids: Vec<i32> = std::fs::read_to_string(profile.temp.join("pids"))
+        .unwrap()
+        .lines()
+        .map(|line| line.trim().parse().unwrap())
+        .collect();
+    assert_eq!(pids.len(), 2, "{pids:?}");
+    assert!(
+        pids.iter().all(|&pid| alive(pid)),
+        "the step's children ended on their own"
+    );
+
+    reap_sandboxed_processes(&profile).unwrap();
+
+    assert!(pids.iter().all(|&pid| !alive(pid)), "{pids:?} survived");
+    for mut other in [other_sandbox, unsandboxed] {
+        // A killed child stays a zombie until waited on, so `alive` can't tell.
+        assert!(
+            other.try_wait().unwrap().is_none(),
+            "an unrelated process was killed"
+        );
+        other.kill().unwrap();
+        other.wait().unwrap();
+    }
 }
 
 #[tokio::test]
