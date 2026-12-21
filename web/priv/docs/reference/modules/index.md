@@ -4725,8 +4725,8 @@ budgeting. Mutable state is neither an output nor a shared CAS artifact.
 Stateful results and their dependent targets stay workspace-local; pure
 prerequisites remain shareable. Local-state builds wait for successful
 producers before releasing dependents, while independent actions still run
-concurrently within the resource pool. The initial implementation requires
-Linux local execution. Commands and their descendants must preserve inherited
+concurrently within the resource pool. It requires local execution
+on Linux or macOS. Commands and their descendants must preserve inherited
 lease descriptors and stop writing before reporting success; this contract
 does not isolate hostile commands. Unsupported executor, sandbox and platform
 combinations fail closed. See the

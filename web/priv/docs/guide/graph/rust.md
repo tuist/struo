@@ -925,7 +925,7 @@ in the build consumes, such as a final executable, is stored in the local cache
 uncompressed. This takes more disk than a compressed copy but finishes sooner
 after each edit, and Struo still restores the file if it is deleted or changed.
 
-This mode currently requires Linux local execution and a supported sandbox
+This mode requires local execution on Linux or macOS and a supported sandbox
 policy. Compiler descendants must preserve inherited lease descriptors and
 finish writing before reporting success. Leases prevent a later invocation
 from reusing state while a surviving compiler still writes after the CLI exits.

@@ -1,9 +1,21 @@
 use super::*;
 
 fn compile(enabled: bool, flags: &[&str], compiler: &str, sources: &[&str]) -> DeclaredAction {
+    compile_on("linux", enabled, flags, compiler, sources)
+}
+
+fn compile_on(
+    host: &str,
+    enabled: bool,
+    flags: &[&str],
+    compiler: &str,
+    sources: &[&str],
+) -> DeclaredAction {
     let root = TempDir::new().unwrap();
     let source = format!(
         r#"{prelude}
+def host_os():
+    return {host:?}
 def _apple_module_toolchain_identity(swiftc):
     return {compiler:?}
 sources = json_decode({sources:?})
@@ -33,6 +45,11 @@ fn swift_local_state_is_opt_in_and_keeps_compiler_outputs_private() {
     assert!(plain.local_state.is_none());
     assert!(!plain.argv.iter().any(|arg| arg == "-incremental"));
     let managed = compile(true, &[], "v1", &["A.swift", "B.swift"]);
+    assert!(
+        compile_on("macos", true, &[], "v1", &["A.swift", "B.swift"])
+            .local_state
+            .is_none()
+    );
     let state = managed.local_state.as_ref().unwrap();
     assert_eq!(state.timestamp_inputs, ["A.swift", "B.swift"]);
     assert_eq!(

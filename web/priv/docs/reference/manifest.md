@@ -205,7 +205,9 @@ declare portable state can seed empty state on the first edit by cloning from
 an idle compatible checkout on the same machine. Pure prerequisites remain
 shareable everywhere. Local-state builds wait for a producer to
 finish before releasing its dependents; independent actions still run
-concurrently within the resource pool. Struo refuses unsupported executor,
+concurrently within the resource pool. Local execution state runs on Linux
+and macOS, and seeding clones state copy-on-write where the filesystem
+supports it, such as APFS, Btrfs and XFS. Struo refuses unsupported executor,
 sandbox or platform combinations rather than dropping the state contract.
 
 See [Rust and Cargo](/guide/graph/rust#local-incremental-compilation) for the

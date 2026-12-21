@@ -2740,7 +2740,7 @@ mod handoff_tests {
         let mut child_resolved = resolved.clone();
         child_resolved.discovery = child_configuration.discovery;
         assert_eq!(child_resolved.load_graph(workspace.path()).unwrap(), graph);
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let gate = struo_core::WorkspaceExecutionLease::acquire(workspace.path(), true)
             .await
             .unwrap();
@@ -2751,9 +2751,9 @@ mod handoff_tests {
             &child_resolved,
             &KnownChanges::Unknown,
         ));
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         let mut child_load = child_load;
-        #[cfg(target_os = "linux")]
+        #[cfg(any(target_os = "linux", target_os = "macos"))]
         {
             assert!(
                 tokio::time::timeout(std::time::Duration::from_millis(75), &mut child_load)

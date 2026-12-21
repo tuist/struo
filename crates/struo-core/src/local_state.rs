@@ -1,4 +1,4 @@
-//! Workspace-private mutable execution state, with Linux writer-lifetime leases.
+//! Workspace-private mutable execution state, with Unix writer-lifetime leases.
 //!
 //! Acquire an exclusive [`WorkspaceExecutionLease`] before opening state, and
 //! retain it through output capture. Stateless readers acquire a shared lease.
@@ -10,7 +10,7 @@
 //! Unlike the RFC's supervisor, an inherited kernel lock waits for orphan
 //! writers after client SIGKILL instead of eagerly cancelling them. No recovery
 //! or eviction can pass the gate until those writers close their descriptors.
-//! Only Linux is supported, with a local filesystem supporting flock and fsync.
+//! Linux and macOS are supported, with a local filesystem supporting flock and fsync.
 //! Retention and growth reservations are not a hard filesystem quota. Callers
 //! poll [`LocalStateTransaction::check_capacity`] during execution and stop and
 //! reap writers on failure. This module does not spawn or cancel commands.
@@ -49,5 +49,5 @@ pub fn inherit_workspace_execution_lease(
     Ok(())
 }
 
-#[cfg(all(test, target_os = "linux"))]
+#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
 mod tests;

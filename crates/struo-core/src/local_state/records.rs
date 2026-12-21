@@ -1,3 +1,5 @@
+#![allow(unsafe_code)]
+
 use std::fs::{self, File};
 use std::io::{Read, Write};
 use std::path::Path;
@@ -77,8 +79,37 @@ pub(super) fn boot() -> Result<String> {
         );
         Ok(value.to_owned())
     }
-    #[cfg(not(target_os = "linux"))]
-    bail!("cannot establish host boot continuity; local execution state requires Linux")
+    #[cfg(target_os = "macos")]
+    {
+        let mut buffer = [0_u8; 64];
+        let mut len = buffer.len();
+        // SAFETY: the name is a NUL-terminated literal, and sysctlbyname writes
+        // at most `len` bytes into the live buffer and updates `len`.
+        let rc = unsafe {
+            libc::sysctlbyname(
+                c"kern.bootsessionuuid".as_ptr(),
+                buffer.as_mut_ptr().cast(),
+                &mut len,
+                std::ptr::null_mut(),
+                0,
+            )
+        };
+        if rc != 0 {
+            bail!(
+                "cannot establish host boot continuity: {}",
+                std::io::Error::last_os_error()
+            );
+        }
+        ensure!(len <= buffer.len(), "cannot establish host boot continuity");
+        let value = std::str::from_utf8(&buffer[..len])?.trim_end_matches('\0');
+        ensure!(
+            uuid::Uuid::parse_str(value).is_ok(),
+            "cannot establish host boot continuity"
+        );
+        Ok(value.to_owned())
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+    bail!("cannot establish host boot continuity; local execution state requires Linux or macOS")
 }
 
 pub(super) fn usage(path: &Path, depth: usize) -> Result<u64> {
@@ -87,12 +118,12 @@ pub(super) fn usage(path: &Path, depth: usize) -> Result<u64> {
         "local execution state exceeds maximum directory depth"
     );
     let meta = fs::symlink_metadata(path)?;
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     let own_size = {
         use std::os::unix::fs::MetadataExt;
         meta.len().max(meta.blocks().saturating_mul(512))
     };
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     let own_size = meta.len();
     if !meta.is_dir() {
         return Ok(own_size);

@@ -1,7 +1,7 @@
 #![allow(unsafe_code)]
 
 use std::fs::File;
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 use std::fs::OpenOptions;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -20,7 +20,7 @@ fn registry() -> &'static Mutex<Vec<Weak<KernelLease>>> {
 
 #[derive(Debug)]
 pub(crate) struct KernelLease {
-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
+    #[cfg_attr(not(unix), allow(dead_code))]
     pub(super) file: File,
     workspace: PathBuf,
     gate: bool,
@@ -36,11 +36,19 @@ impl KernelLease {
         exclusive: bool,
     ) -> Result<Arc<Self>> {
         let file = lock_file(path)?;
-        try_lock(&file, exclusive).with_context(|| {
-            format!(
-                "execution lease {} is busy; wait for its writers to finish",
-                path.display()
-            )
+        try_lock(&file, exclusive).map_err(|error| {
+            let message = if error.kind() == io::ErrorKind::WouldBlock {
+                format!(
+                    "execution lease {} is busy; wait for its writers to finish",
+                    path.display()
+                )
+            } else {
+                format!(
+                    "cannot lock execution lease {}; local execution state needs a local volume that supports flock",
+                    path.display()
+                )
+            };
+            anyhow::Error::new(error).context(message)
         })?;
         let lease = Arc::new(Self {
             file,
@@ -65,7 +73,7 @@ impl KernelLease {
 }
 
 pub(super) fn lock_file(path: &Path) -> Result<File> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         use std::os::fd::{AsRawFd, FromRawFd};
         use std::os::unix::fs::OpenOptionsExt;
@@ -85,15 +93,15 @@ pub(super) fn lock_file(path: &Path) -> Result<File> {
         // SAFETY: fcntl returned a newly owned descriptor.
         Ok(unsafe { File::from_raw_fd(fd) })
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     {
         let _ = path;
-        bail!("local execution leases require Linux; disable local execution state")
+        bail!("local execution leases require a Unix host; disable local execution state")
     }
 }
 
 pub(super) fn try_lock(file: &File, exclusive: bool) -> io::Result<()> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         use std::os::fd::AsRawFd;
         let operation = if exclusive {
@@ -109,10 +117,10 @@ pub(super) fn try_lock(file: &File, exclusive: bool) -> io::Result<()> {
             Err(io::Error::last_os_error())
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     {
         let _ = (file, exclusive);
-        Err(io::Error::other("execution leases require Linux"))
+        Err(io::Error::other("execution leases require a Unix host"))
     }
 }
 
@@ -121,7 +129,7 @@ pub(super) fn try_lock(file: &File, exclusive: bool) -> io::Result<()> {
 /// Acquire before output locks and RAM reservations. Acquiring is cancellable;
 /// descriptors remain CLOEXEC in the parent and are inherited only by local
 /// commands for this workspace. Never unlink `.struo/locks` while writers live.
-/// Linux only. Unlike a supervisor, the kernel lock waits for orphan writers
+/// Unix only (Linux and macOS). Unlike a supervisor, the kernel lock waits for orphan writers
 /// after client SIGKILL rather than cancelling them. Trusted commands must not
 /// close their inherited leases or delegate writes to unmanaged services.
 /// On other hosts shared acquisition is a no-op; exclusive acquisition fails.
@@ -138,11 +146,11 @@ impl WorkspaceExecutionLease {
 
     /// Wait for a shared (stateless) or exclusive (stateful) workspace gate.
     pub async fn acquire(workspace: &Path, exclusive: bool) -> Result<Arc<Self>> {
-        if !cfg!(target_os = "linux") {
+        if !cfg!(unix) {
             if !exclusive {
                 return Ok(Arc::new(Self { lease: None }));
             }
-            bail!("local execution leases require Linux; disable local execution state");
+            bail!("local execution leases require a Unix host; disable local execution state");
         }
         let workspace = workspace.canonicalize()?;
         directory(&workspace.join(".struo"))?;
@@ -163,6 +171,20 @@ impl WorkspaceExecutionLease {
                     if error
                         .downcast_ref::<io::Error>()
                         .is_some_and(|e| e.kind() == io::ErrorKind::WouldBlock) => {}
+                // No exclusive holder can exist on a volume that refuses
+                // flock, so stateless builds there run without a gate.
+                Err(error)
+                    if !exclusive
+                        && error
+                            .downcast_ref::<io::Error>()
+                            .and_then(io::Error::raw_os_error)
+                            .is_some_and(|code| {
+                                [libc::ENOTSUP, libc::EOPNOTSUPP].contains(&code)
+                            }) =>
+                {
+                    tracing::debug!(%error, "workspace volume does not support flock");
+                    return Ok(Arc::new(Self { lease: None }));
+                }
                 Err(error) => return Err(error),
             }
             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
@@ -215,7 +237,7 @@ pub(crate) fn inheritance_scoped(
     Ok(leases)
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 impl KernelLease {
     pub(crate) fn fd(&self) -> std::os::fd::RawFd {
         use std::os::fd::AsRawFd;
@@ -224,7 +246,7 @@ impl KernelLease {
 }
 
 pub(crate) fn attach(command: &mut tokio::process::Command, leases: Vec<Arc<KernelLease>>) {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     if !leases.is_empty() {
         // SAFETY: only async-signal-safe fcntl operations run after fork. The
         // captured Arcs keep every borrowed descriptor live through spawn.
@@ -239,11 +261,11 @@ pub(crate) fn attach(command: &mut tokio::process::Command, leases: Vec<Arc<Kern
             });
         }
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     let _ = (command, leases);
 }
 
-#[cfg(all(test, not(target_os = "linux")))]
+#[cfg(all(test, not(unix)))]
 mod tests {
     use super::*;
 

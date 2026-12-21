@@ -232,7 +232,7 @@ fn try_seed_from(
 }
 
 fn open_shared_lock(path: &Path) -> Option<File> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         use std::os::unix::fs::OpenOptionsExt;
         let file = fs::OpenOptions::new()
@@ -246,7 +246,7 @@ fn open_shared_lock(path: &Path) -> Option<File> {
         try_lock(&file, false).ok()?;
         Some(file)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     {
         let _ = (path, try_lock);
         None
@@ -291,7 +291,7 @@ fn clone_dir(src: &Path, dst: &Path, depth: usize, limits: &mut CloneLimits) -> 
 }
 
 fn clone_file(src: &Path, dst: &Path, limits: &mut CloneLimits) -> Result<()> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         use std::os::fd::AsRawFd;
         use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
@@ -311,6 +311,29 @@ fn clone_file(src: &Path, dst: &Path, limits: &mut CloneLimits) -> Result<()> {
             limits.bytes <= limits.max_bytes,
             "donor state exceeded byte budget"
         );
+        #[cfg(target_os = "macos")]
+        if limits.reflink_supported {
+            use std::os::unix::ffi::OsStrExt;
+            let target = std::ffi::CString::new(dst.as_os_str().as_bytes())?;
+            // SAFETY: the source descriptor is an open regular file and the
+            // target a live NUL-terminated path. fclonefileat creates the
+            // target, failing if it exists, and shares extents copy-on-write.
+            let rc = unsafe {
+                libc::fclonefileat(src_file.as_raw_fd(), libc::AT_FDCWD, target.as_ptr(), 0)
+            };
+            if rc == 0 {
+                return Ok(());
+            }
+            let error = io::Error::last_os_error();
+            if matches!(
+                error.raw_os_error(),
+                Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::EXDEV | libc::EINVAL | libc::ENOSYS)
+            ) {
+                limits.reflink_supported = false;
+            } else {
+                return Err(error.into());
+            }
+        }
         let mode = meta.mode() & 0o777;
         let mut dst_file = fs::OpenOptions::new()
             .write(true)
@@ -321,6 +344,7 @@ fn clone_file(src: &Path, dst: &Path, limits: &mut CloneLimits) -> Result<()> {
         if meta.len() == 0 {
             return Ok(());
         }
+        #[cfg(target_os = "linux")]
         if limits.reflink_supported {
             // SAFETY: both descriptors are open regular files; FICLONE clones
             // extents atomically without sharing mutable inodes.
@@ -349,9 +373,9 @@ fn clone_file(src: &Path, dst: &Path, limits: &mut CloneLimits) -> Result<()> {
         );
         Ok(())
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     {
         let _ = (src, dst, limits);
-        bail!("donor state seeding requires Linux")
+        bail!("donor state seeding requires a Unix host")
     }
 }

@@ -23,7 +23,7 @@ pub(super) struct Identity {
 }
 
 pub(super) fn root_identity(workspace: &Path) -> Result<String> {
-    #[cfg(target_os = "linux")]
+    #[cfg(unix)]
     {
         use std::os::unix::fs::MetadataExt;
         let meta = fs::metadata(workspace)?;
@@ -34,7 +34,7 @@ pub(super) fn root_identity(workspace: &Path) -> Result<String> {
             meta.ino()
         ))
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(not(unix))]
     {
         let _ = workspace;
         Ok(String::new())
@@ -172,8 +172,8 @@ impl LocalExecutionState {
         donor_dir: PathBuf,
     ) -> Result<Self> {
         ensure!(
-            cfg!(target_os = "linux"),
-            "local execution state requires Linux; disable local execution state on this host"
+            cfg!(any(target_os = "linux", target_os = "macos")),
+            "local execution state requires Linux or macOS; disable local execution state on this host"
         );
         ensure!(
             max_size > 0,

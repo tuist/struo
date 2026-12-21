@@ -1,4 +1,4 @@
-#![cfg(target_os = "linux")]
+#![cfg(any(target_os = "linux", target_os = "macos"))]
 
 use std::path::Path;
 use std::process::{Command, Output};
@@ -546,6 +546,8 @@ fn rust_workspace_edits_and_reverts_produce_current_executable_behavior() {
     }
 }
 
+// Waits on /proc for the build to hold its locks; macOS has no equivalent.
+#[cfg(target_os = "linux")]
 #[test]
 fn a_source_edited_while_queued_cannot_publish_under_its_previous_key() {
     use std::process::Stdio;

@@ -202,16 +202,29 @@ async fn shared_gates_coexist_but_exclusive_wait_is_cancellable() {
 async fn unrelated_exec_does_not_inherit_leases_and_commit_waits_for_writers() {
     let (workspace, lease, state) = setup().await;
     let transaction = state.begin(A, "same", 0, false).await.unwrap();
-    let output = Command::new("/bin/sh")
-        .args(["-c", "ls -l /proc/self/fd"])
-        .output()
+    // /proc names each open descriptor's file; macOS has no equivalent.
+    #[cfg(target_os = "linux")]
+    {
+        let output = Command::new("/bin/sh")
+            .args(["-c", "ls -l /proc/self/fd"])
+            .output()
+            .unwrap();
+        let lease_path = workspace
+            .path()
+            .join(".struo/locks/workspace-build.lock")
+            .canonicalize()
+            .unwrap();
+        assert!(!String::from_utf8_lossy(&output.stdout).contains(lease_path.to_str().unwrap()));
+    }
+    // A child that leaked family B's lease descriptor would hold its lock and delay the commit.
+    let other = state.begin(B, "same", 0, false).await.unwrap();
+    let mut unrelated = Command::new("/bin/sleep").arg("5").spawn().unwrap();
+    tokio::time::timeout(Duration::from_secs(1), other.commit())
+        .await
+        .expect("an unrelated child must not hold family leases")
         .unwrap();
-    let lease_path = workspace
-        .path()
-        .join(".struo/locks/workspace-build.lock")
-        .canonicalize()
-        .unwrap();
-    assert!(!String::from_utf8_lossy(&output.stdout).contains(lease_path.to_str().unwrap()));
+    unrelated.kill().unwrap();
+    unrelated.wait().unwrap();
     let mut command = tokio::process::Command::new("/bin/sleep");
     command.arg("0.3");
     inherit_workspace_execution_lease(workspace.path(), &mut command).unwrap();
@@ -557,4 +570,11 @@ async fn portable_state_seeds_new_checkout_without_sharing_inodes_or_blocking_bu
         "receiver-edit"
     );
     drop(tx);
+}
+
+#[test]
+fn boot_identity_is_a_stable_uuid_on_supported_hosts() {
+    let boot = records::boot().unwrap();
+    assert!(uuid::Uuid::parse_str(&boot).is_ok(), "{boot}");
+    assert_eq!(boot, records::boot().unwrap());
 }

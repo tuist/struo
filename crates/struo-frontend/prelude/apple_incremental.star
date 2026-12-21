@@ -1,5 +1,5 @@
 def _apple_incremental_action(ctx, attrs, swiftc, action):
-    if not local_execution_state_enabled() or attrs.get("explicit_modules"):
+    if not local_execution_state_enabled() or host_os() != "linux" or attrs.get("explicit_modules"):
         return action
     if not action.get("identifier", "").startswith("swift_module_compile_"):
         return action

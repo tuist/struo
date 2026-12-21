@@ -31,9 +31,26 @@ fn available(path: &Path) -> Result<u64> {
     Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
 }
 
-#[cfg(not(target_os = "linux"))]
+// macOS's statvfs reports 32-bit block counts; statfs reports 64-bit ones.
+#[cfg(target_os = "macos")]
+fn available(path: &Path) -> Result<u64> {
+    use std::os::unix::ffi::OsStrExt;
+    let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
+    let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
+    // SAFETY: statfs writes this valid storage on success; the path is a live
+    // NUL-terminated string and the result is checked before reading storage.
+    let stat = unsafe {
+        if libc::statfs(path.as_ptr(), stat.as_mut_ptr()) != 0 {
+            return Err(std::io::Error::last_os_error().into());
+        }
+        stat.assume_init()
+    };
+    Ok(stat.f_bavail.saturating_mul(u64::from(stat.f_bsize)))
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn available(_path: &Path) -> Result<u64> {
-    anyhow::bail!("local execution state capacity monitoring requires Linux")
+    anyhow::bail!("local execution state capacity monitoring requires Linux or macOS")
 }
 
 #[cfg(test)]
