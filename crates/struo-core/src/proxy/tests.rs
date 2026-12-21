@@ -85,6 +85,16 @@ fn policy(url: &str) -> ProxyPolicy {
             max_bytes_received: 1 << 20,
             wall_time: Duration::from_secs(30),
         },
+        attribution: attribution(),
+    }
+}
+
+fn attribution() -> crate::Attribution {
+    crate::Attribution {
+        run_id: "run-7".into(),
+        step: "review".into(),
+        attempt: 2,
+        action_digest: None,
     }
 }
 
@@ -149,6 +159,7 @@ async fn upstream_adds_the_credential_the_sandbox_never_holds() {
         (audit[0].status, audit[0].bytes_received),
         (Some(200), received as u64)
     );
+    assert_eq!(audit[0].attribution, attribution());
     assert!(!format!("{audit:?}").contains(SECRET));
     assert!(!serde_json::to_string(&audit).unwrap().contains(SECRET));
 }
@@ -309,6 +320,10 @@ async fn requests_without_the_token_cannot_crowd_forwarded_ones_out_of_the_audit
     let audit = proxy.audit();
     assert!(audit.iter().any(|record| record.status == Some(200)));
     assert!(audit.len() < 100, "{}", audit.len());
+    // Refused requests are attributed to the step too.
+    assert!(audit
+        .iter()
+        .all(|record| record.attribution == attribution()));
 }
 
 #[tokio::test]

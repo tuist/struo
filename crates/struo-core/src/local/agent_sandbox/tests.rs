@@ -437,6 +437,7 @@ async fn network_reaches_only_the_step_proxy() {
             max_bytes_received: 1 << 20,
             wall_time: Duration::from_secs(30),
         },
+        attribution: crate::Attribution::default(),
     })
     .await
     .unwrap();

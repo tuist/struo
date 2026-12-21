@@ -9,6 +9,15 @@ use super::*;
 
 const TOKEN: &str = "tok-3f9a1c77e2";
 
+fn attribution() -> crate::Attribution {
+    crate::Attribution {
+        run_id: "run-7".into(),
+        step: "review".into(),
+        attempt: 2,
+        action_digest: Some("sha256:ab12".into()),
+    }
+}
+
 fn env_source(name: &str) -> SecretSource {
     SecretSource::Env { name: name.into() }
 }
@@ -40,6 +49,7 @@ async fn resolve(
             user_sources: user,
             excluded_dirs: excluded,
             providers: &(),
+            attribution: &attribution(),
         },
     )
     .await
@@ -62,7 +72,11 @@ async fn first_available_source_wins_and_a_failing_one_never_falls_back() {
         .await
         .unwrap();
     assert_eq!(resolved.value.expose(), TOKEN);
-    assert_eq!(resolved.source_index, 1);
+    assert_eq!(resolved.access.source_index, 1);
+    assert_eq!(resolved.access.attribution, attribution());
+    assert_eq!(resolved.access.secret, "forge-write");
+    let record = serde_json::to_string(&resolved.access).unwrap();
+    assert!(!record.contains(TOKEN), "{record}");
 
     // CI_TOKEN is set but empty: it is available, so it fails instead of
     // quietly handing over the laptop's credential.
@@ -112,13 +126,16 @@ async fn user_configuration_applies_only_where_the_declaration_opts_in() {
 
     let resolved = resolve(&spec, &env, &BTreeMap::new(), &[]).await.unwrap();
     assert_eq!(resolved.value.expose(), "ci-token-value");
-    assert!(!resolved.from_user_config);
+    assert!(!resolved.access.from_user_config);
 
     let user = BTreeMap::from([("forge-write".to_string(), env_source("KEYCHAIN"))]);
     let resolved = resolve(&spec, &env, &user, &[]).await.unwrap();
     assert_eq!(resolved.value.expose(), TOKEN);
-    assert!(resolved.from_user_config);
-    assert_eq!((resolved.source_index, resolved.source_kind), (0, "env"));
+    assert!(resolved.access.from_user_config);
+    assert_eq!(
+        (resolved.access.source_index, resolved.access.source_kind),
+        (0, "env")
+    );
 
     let other = SecretSpec {
         name: "model".into(),
@@ -420,6 +437,7 @@ async fn provider_references_resolve_through_the_generic_source_they_name() {
                     user_sources: &BTreeMap::new(),
                     excluded_dirs: &excluded,
                     providers: &team,
+                    attribution: &attribution(),
                 },
             )
             .await
@@ -433,8 +451,8 @@ async fn provider_references_resolve_through_the_generic_source_they_name() {
     .await
     .unwrap();
     assert_eq!(resolved.value.expose(), TOKEN);
-    assert_eq!(resolved.provider.as_deref(), Some("team"));
-    assert_eq!(resolved.source_kind, "env");
+    assert_eq!(resolved.access.provider.as_deref(), Some("team"));
+    assert_eq!(resolved.access.source_kind, "env");
 
     // The provider's program exists only in the workspace, so it's skipped
     // like any command source, and the next source is used.
@@ -446,7 +464,7 @@ async fn provider_references_resolve_through_the_generic_source_they_name() {
     .await
     .unwrap();
     assert_eq!(resolved.value.expose(), "fallback-value");
-    assert_eq!(resolved.provider, None);
+    assert_eq!(resolved.access.provider, None);
     let error = resolve_with(
         vec![provider("run:team-cli")],
         environment(&[("PATH", &path)]),

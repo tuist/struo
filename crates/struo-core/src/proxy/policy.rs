@@ -1,6 +1,6 @@
 use std::time::Duration;
 
-use crate::SecretValue;
+use crate::{Attribution, SecretValue};
 
 use super::address::{classify, normalize_host, AddressClass};
 
@@ -10,6 +10,8 @@ pub struct ProxyPolicy {
     pub upstreams: Vec<UpstreamPolicy>,
     pub allow: Vec<AllowedHost>,
     pub budgets: ProxyBudgets,
+    /// Copied into every audit record.
+    pub attribution: Attribution,
 }
 
 /// A service the proxy adds a credential for.

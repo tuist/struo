@@ -58,9 +58,11 @@ pub use outputs::{
     capture_output_file_uncompressed, capture_output_file_uncompressed_with_workers,
     digest_output_file, existing_directory_output_matches_digest, existing_output_matches_digest,
 };
+mod attribution;
 mod path;
 pub mod persistent_worker;
 mod plan;
+pub use attribution::Attribution;
 mod proxy;
 mod remote;
 pub use remote::toolchain::{
@@ -163,8 +165,8 @@ pub use runner::{
 };
 pub use secrets::{
     resolve_secret, valid_provider_name, validate_user_secret_sources, Redactor, ResolvedSecret,
-    SecretContext, SecretError, SecretProviders, SecretSource, SecretSpec, SecretValue,
-    MIN_SECRET_BYTES,
+    SecretAccess, SecretContext, SecretError, SecretProviders, SecretSource, SecretSpec,
+    SecretValue, MIN_SECRET_BYTES,
 };
 pub use source_transaction::{
     SourceChange, SourceDirectory, SourceGuard, SourceProposal, SourceRead, SourceState,

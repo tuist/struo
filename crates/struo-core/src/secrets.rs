@@ -14,7 +14,7 @@ mod source;
 mod tests;
 
 pub use redact::Redactor;
-pub use resolve::{resolve_secret, ResolvedSecret, SecretContext, SecretValue};
+pub use resolve::{resolve_secret, ResolvedSecret, SecretAccess, SecretContext, SecretValue};
 pub use source::{
     valid_provider_name, validate_user_secret_sources, SecretError, SecretProviders, SecretSource,
     SecretSpec, MIN_SECRET_BYTES,

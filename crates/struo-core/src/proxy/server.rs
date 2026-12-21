@@ -79,7 +79,7 @@ impl StepProxy {
             token,
             upstreams,
             allow: policy.allow,
-            ledger: Ledger::new(policy.budgets),
+            ledger: Ledger::new(policy.budgets, policy.attribution),
             cancel: CancellationToken::new(),
             slots: Arc::new(tokio::sync::Semaphore::new(MAX_CONNECTIONS)),
         });

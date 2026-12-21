@@ -4,6 +4,7 @@ use std::time::{Instant, SystemTime, UNIX_EPOCH};
 use serde::Serialize;
 
 use super::policy::ProxyBudgets;
+use crate::Attribution;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -15,6 +16,7 @@ pub enum ProxyRequestKind {
 /// One request through the proxy. Holds no credential or body.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct ProxyAuditRecord {
+    pub attribution: Attribution,
     pub at_unix_ms: u64,
     pub kind: ProxyRequestKind,
     /// The upstream name, or `host:port` for a tunnel.
@@ -33,6 +35,7 @@ pub struct ProxyAuditRecord {
 impl ProxyAuditRecord {
     pub(super) fn new(kind: ProxyRequestKind, target: String) -> Self {
         Self {
+            attribution: Attribution::default(),
             at_unix_ms: SystemTime::now()
                 .duration_since(UNIX_EPOCH)
                 .map_or(0, |elapsed| {
@@ -61,6 +64,7 @@ struct Usage {
 /// The step's budgets, usage, and audit log, shared by every connection.
 pub(super) struct Ledger {
     budgets: ProxyBudgets,
+    attribution: Attribution,
     started: Instant,
     usage: Mutex<Usage>,
     records: Mutex<Records>,
@@ -73,9 +77,10 @@ struct Records {
 }
 
 impl Ledger {
-    pub(super) fn new(budgets: ProxyBudgets) -> Self {
+    pub(super) fn new(budgets: ProxyBudgets, attribution: Attribution) -> Self {
         Self {
             budgets,
+            attribution,
             started: Instant::now(),
             usage: Mutex::default(),
             records: Mutex::default(),
@@ -184,6 +189,7 @@ impl Ledger {
             return usize::MAX;
         }
         records.without_token += u64::from(without_token);
+        record.attribution = self.attribution.clone();
         records.kept.push(record);
         records.kept.len() - 1
     }

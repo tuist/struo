@@ -183,12 +183,13 @@ settings = { vault = "ci" }
                 user_sources: &BTreeMap::new(),
                 excluded_dirs: &[workspace],
                 providers: &providers,
+                attribution: &struo_core::Attribution::default(),
             },
         )
         .await
         .unwrap();
         assert_eq!(resolved.value.expose(), "tok-3f9a1c77e2");
-        assert_eq!(resolved.provider.as_deref(), Some("team"));
-        assert_eq!(resolved.source_kind, "command");
+        assert_eq!(resolved.access.provider.as_deref(), Some("team"));
+        assert_eq!(resolved.access.source_kind, "command");
     }
 }

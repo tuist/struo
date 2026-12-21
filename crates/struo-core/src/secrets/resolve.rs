@@ -4,11 +4,13 @@ use std::ffi::OsString;
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::Duration;
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
+use serde::Serialize;
 use tokio::io::AsyncReadExt;
 
 use super::source::{SecretError, SecretProviders, SecretSource, SecretSpec, MIN_SECRET_BYTES};
+use crate::Attribution;
 
 const MAX_SECRET_SOURCE_BYTES: u64 = 64 * 1024;
 
@@ -49,12 +51,25 @@ pub struct SecretContext<'a> {
     /// The workspace's `[secret_providers.*]`, which turn provider
     /// references into generic sources.
     pub providers: &'a (dyn SecretProviders + Sync),
+    /// The part of the run the secret is resolved for, copied into its
+    /// access record.
+    pub attribution: &'a Attribution,
 }
 
-/// A resolved secret and the source it came from, for the run's audit.
+/// A resolved secret and the record of reading it.
 #[derive(Debug, Clone)]
 pub struct ResolvedSecret {
     pub value: SecretValue,
+    pub access: SecretAccess,
+}
+
+/// One secret read, for the run's audit. It holds no value, so the runtime
+/// can store and publish it with the run.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct SecretAccess {
+    pub attribution: Attribution,
+    /// The secret's declared name.
+    pub secret: String,
     /// Index into the declaration's sources.
     pub source_index: usize,
     /// The kind of generic source that produced the value. When the
@@ -64,6 +79,7 @@ pub struct ResolvedSecret {
     pub from_user_config: bool,
     /// The `[secret_providers.<name>]` entry the value came through.
     pub provider: Option<String>,
+    pub at_unix_ms: u64,
 }
 
 /// Resolves `spec` with the first source available on this machine.
@@ -155,12 +171,22 @@ pub async fn resolve_secret(
                 format!("the value is shorter than {MIN_SECRET_BYTES} bytes"),
             ));
         }
+        let at_unix_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |elapsed| {
+                u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
+            });
         return Ok(ResolvedSecret {
             value: SecretValue(value),
-            source_index: index,
-            source_kind: reader.kind(),
-            from_user_config,
-            provider,
+            access: SecretAccess {
+                attribution: context.attribution.clone(),
+                secret: spec.name.clone(),
+                source_index: index,
+                source_kind: reader.kind(),
+                from_user_config,
+                provider,
+                at_unix_ms,
+            },
         });
     }
     Err(SecretError::Unavailable {
