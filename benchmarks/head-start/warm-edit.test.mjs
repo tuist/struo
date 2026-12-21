@@ -5,7 +5,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync, execFileSync } from 'node:child_process';
-import { stats, summarize, sha256 } from './warm-edit-summary.mjs';
+import { stats, summarize, sha256, peakRss } from './warm-edit-summary.mjs';
 
 const root = path.dirname(fileURLToPath(import.meta.url));
 const sample = (tool, round, seconds) => ({ scenario: 'first-edit-0', tool, round, seconds, exit_code: 0, signal: null });
@@ -154,4 +154,112 @@ warm_edit_drop_state() { rm compiler-state; }
   assert.equal(JSON.parse(fs.readFileSync(path.join(failedRaw, 'time.json'))).exit_code, 7);
   assert.match(fs.readFileSync(path.join(failedRaw, 'stderr'), 'utf8'), /wrapper-failure/);
   assert.equal(fs.existsSync(path.join(failureResults, 'RESULTS.md')), false);
+});
+test('peak RSS parses BSD bytes and GNU kibibytes', () => {
+  assert.equal(peakRss('        1.00 real\n  2149007360  maximum resident set size\n'), 2149007360);
+  assert.equal(peakRss('\tMaximum resident set size (kbytes): 2048\n'), 2 * 1024 * 1024);
+  assert.equal(peakRss('no timing here'), null);
+});
+// A toy competitor that counts its builds in its own store and does background
+// store work after each build, as Blaze's gc does. Returns a runner.
+function competitorFixture(t) {
+  const dir = temp(t);
+  const harness = path.join(dir, 'harness');
+  const prepared = path.join(dir, 'prepared');
+  const bins = path.join(dir, 'bin');
+  const store = path.join(dir, 'competitor-store');
+  fs.mkdirSync(path.join(harness, 'toy'), { recursive: true });
+  fs.mkdirSync(prepared);
+  fs.mkdirSync(bins);
+  for (const file of ['warm-edit.sh', 'warm-edit-summary.mjs']) fs.copyFileSync(path.join(root, file), path.join(harness, file));
+  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
+  for (const cwd of [harness, prepared]) {
+    git(cwd, 'init', '-q');
+    git(cwd, 'config', 'user.name', 'Test');
+    git(cwd, 'config', 'user.email', 'test@example.invalid');
+    git(cwd, 'config', 'commit.gpgsign', 'false');
+  }
+  fs.writeFileSync(path.join(prepared, 'leaf.rs'), 'fn leaf() {\n}\n');
+  fs.writeFileSync(path.join(prepared, 'core.rs'), 'fn core() {\n}\n');
+  git(prepared, 'add', '.');
+  git(prepared, 'commit', '-qm', 'fixture');
+  const revision = git(prepared, 'rev-parse', 'HEAD');
+  const fake = path.join(bins, 'fake');
+  fs.writeFileSync(fake, '#!/bin/sh\n[ "$1" = --version ] && echo fake 1\nexit 0\n', { mode: 0o755 });
+  fs.writeFileSync(path.join(bins, 'rustc'), '#!/bin/sh\necho fake-rustc\n', { mode: 0o755 });
+  // The competitor counts its builds in its own store, so each observation
+  // records how many builds the restored state had already seen.
+  fs.writeFileSync(path.join(harness, 'toy', 'project.sh'), `revision=${revision}
+root_target=toy
+edits='leaf.rs core.rs'
+native_fetch=true
+native_version='echo fake-native'
+native_build=true
+setup_notes='prepared fixture'
+isolate_env() { :; }
+warm_edit_mutate() { sed -i.bak "2i\\\\
+  black_box($2);" "$1" && rm "$1.bak"; }
+warm_edit_exercise() { echo "$1" >>"$WARM_EDIT_RESULTS/exercise.log"; }
+competitor_name=toy-competitor
+competitor_version='echo toy-competitor 9'
+competitor_state='${store}'
+competitor_reset() { rm -f '${store}/builds'; }
+competitor_settle() { while kill -0 "$(cat '${store}.gc' 2>/dev/null)" 2>/dev/null; do sleep 0.05; done; }
+competitor_build() {
+  [ -e '${store}/settled' ] && echo 1 >>"$WARM_EDIT_RESULTS/settled.log" || echo 0 >>"$WARM_EDIT_RESULTS/settled.log"
+  # Background work on the store after the build returns, as Blaze's gc does.
+  (sleep 0.3; touch '${store}/settled') >/dev/null 2>&1 &
+  echo $! >'${store}.gc'
+  n=$(cat '${store}/builds' 2>/dev/null || echo 0)
+  echo $((n + 1)) >'${store}/builds'
+  printf '%s %s\\n' "$n" "$(grep -c black_box leaf.rs),$(grep -c black_box core.rs)" >>"$WARM_EDIT_RESULTS/competitor.log"
+}
+`);
+  git(harness, 'add', '.');
+  git(harness, 'commit', '-qm', 'harness');
+  // State an earlier run left behind must not reach the cold baseline.
+  fs.mkdirSync(store);
+  fs.writeFileSync(path.join(store, 'builds'), '5\n');
+  return extra => {
+    const results = path.join(dir, 'results');
+    const env = { ...process.env, PATH: `${bins}:${process.env.PATH}`, STRUO_BINARY: fake, BASELINE_STRUO_BINARY: '', RUNS: '2', PROFILES: '', WARM_EDIT_COLD: '1', ...extra };
+    const run = spawnSync('bash', [path.join(harness, 'warm-edit.sh'), 'toy', prepared, results], { env, encoding: 'utf8' });
+    assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
+    return { results, store };
+  };
+}
+
+test('competitor variant: own state restored per scenario, repeated cold, semantic edit hook', t => {
+  const { results, store } = competitorFixture(t)({});
+  const summary = JSON.parse(fs.readFileSync(path.join(results, 'summary.json')));
+  assert.deepEqual(summary.meta.competitor, { name: 'toy-competitor', version: 'toy-competitor 9', state: store });
+  assert.deepEqual(summary.cells.map(c => c.scenario), ['cold', 'no-op', 'first-edit-0', 'sequence-edit-0', 'first-edit-1', 'sequence-edit-1']);
+  assert.ok(summary.cells.every(c => c.tools.competitor.n === 2 && c.paired_ratios['competitor/native']));
+  // Seed, then per round: cold sees the pre-seed store, every other scenario a seeded one.
+  const log = fs.readFileSync(path.join(results, 'competitor.log'), 'utf8').trim().split('\n');
+  assert.deepEqual(log, ['0 0,0', '0 0,0', '1 0,0', '1 1,0', '1 1,0', '1 0,1', '1 0,1',
+    '0 0,0', '1 0,0', '1 1,0', '2 2,0', '1 0,1', '2 0,2']);
+  // Snapshots wait for background store work, so every seeded state holds it.
+  const settled = fs.readFileSync(path.join(results, 'settled.log'), 'utf8').trim().split('\n');
+  assert.deepEqual(settled, ['0', '0', '1', '1', '1', '1', '1', '0', '1', '1', '1', '1', '1']);
+  const patch = fs.readFileSync(path.join(results, 'raw', 'sequence-edit-0--native--2.patch'), 'utf8');
+  assert.match(patch, /\+  black_box\(1\);/);
+  assert.match(patch, /\+  black_box\(2\);/);
+  assert.match(fs.readFileSync(path.join(results, 'RESULTS.md'), 'utf8'), /competitor variant is toy-competitor/);
+  const exercised = fs.readFileSync(path.join(results, 'exercise.log'), 'utf8').trim().split('\n');
+  for (const tool of ['native', 'patched', 'competitor']) assert.equal(exercised.filter(x => x === tool).length, 13);
+});
+
+test('live mode keeps one checkout and state per tool without restoring', t => {
+  const { results } = competitorFixture(t)({ WARM_EDIT_LIVE: '1' });
+  const summary = JSON.parse(fs.readFileSync(path.join(results, 'summary.json')));
+  assert.deepEqual(summary.cells.map(c => c.scenario), ['live-no-op', 'live-edit-0', 'live-edit-1']);
+  // Builds and edits accumulate in the competitor's own store and checkout.
+  const log = fs.readFileSync(path.join(results, 'competitor.log'), 'utf8').trim().split('\n');
+  assert.deepEqual(log, ['0 0,0', '1 0,0', '2 1,0', '3 1,1', '4 1,1', '5 2,1', '6 2,2']);
+  // Background store work finishes before every later timed build.
+  assert.deepEqual(fs.readFileSync(path.join(results, 'settled.log'), 'utf8').trim().split('\n'), ['0', '1', '1', '1', '1', '1', '1']);
+  const patch = fs.readFileSync(path.join(results, 'raw', 'live-edit-1--patched--2.patch'), 'utf8');
+  assert.equal(patch.match(/black_box/g).length, 4);
+  assert.match(fs.readFileSync(path.join(results, 'RESULTS.md'), 'utf8'), /Live run: each tool keeps one checkout/);
 });

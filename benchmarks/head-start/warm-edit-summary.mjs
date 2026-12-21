@@ -39,6 +39,8 @@ export function summarize(samples, expectedRuns, variants) {
       const group = samples.filter(s => s.scenario === scenario && s.tool === tool);
       if (group.length !== expectedRuns) throw new Error(`Incomplete cell: ${scenario}/${tool}`);
       cell.tools[tool] = stats(group.map(s => s.seconds));
+      const rss = group.map(s => s.peak_rss_bytes).filter(Number.isFinite);
+      if (rss.length === group.length) cell.tools[tool].peak_rss_bytes = stats(rss);
       if (tool !== 'native') {
         const pairs = group.map(s => {
           const native = samples.find(n => n.scenario === scenario && n.tool === 'native' && n.round === s.round);
@@ -54,6 +56,14 @@ export function summarize(samples, expectedRuns, variants) {
   if (!cells.length) throw new Error('No measurements');
   return cells;
 }
+// BSD time -l prints bytes; GNU time -v prints kibibytes. Either covers the
+// waited process tree only, not daemons the build detaches.
+export function peakRss(stderr) {
+  const bsd = stderr.match(/^\s*(\d+)\s+maximum resident set size\s*$/m);
+  if (bsd) return Number(bsd[1]);
+  const gnu = stderr.match(/Maximum resident set size \(kbytes\): (\d+)/);
+  return gnu ? Number(gnu[1]) * 1024 : null;
+}
 async function measure(args) {
   const [results, cwd, tool, scenario, round, command, ...argv] = args;
   const label = `${scenario}--${tool}--${round}`;
@@ -62,13 +72,16 @@ async function measure(args) {
   const start = process.hrtime.bigint();
   const started = new Date().toISOString();
   let failure;
-  const child = spawn(command, argv, { cwd, stdio: ['ignore', out, err] });
+  const rss = process.env.WARM_EDIT_PEAK_RSS === '1';
+  const [file, fileArgs] = rss ? ['/usr/bin/time', [os.platform() === 'darwin' ? '-l' : '-v', command, ...argv]] : [command, argv];
+  const child = spawn(file, fileArgs, { cwd, stdio: ['ignore', out, err] });
   child.on('error', e => { failure = e.message; });
   const result = await new Promise(resolve => child.on('close', (code, signal) => resolve({ code, signal })));
   const seconds = Number(process.hrtime.bigint() - start) / 1e9;
   fs.closeSync(out);
   fs.closeSync(err);
   const sample = { tool, scenario, round: Number(round), started, seconds, exit_code: result.code, signal: result.signal, error: failure ?? null };
+  if (rss) sample.peak_rss_bytes = peakRss(fs.readFileSync(path.join(results, 'raw', label, 'stderr'), 'utf8'));
   write(path.join(results, 'raw', label, 'time.json'), sample);
   fs.appendFileSync(path.join(results, 'samples.jsonl'), JSON.stringify(sample) + '\n');
   if (failure || result.code !== 0 || result.signal) throw new Error(`Wrapper failed: ${label}; see raw logs and time.json`);
@@ -91,6 +104,11 @@ async function metadata(args) {
       ? { symlink: fs.readlinkSync(full) } : await sha256(full);
   }
   write(path.join(results, 'source-hashes.json'), hashes);
+  const competitorName = path.join(results, 'competitor-name.txt');
+  const competitor = fs.existsSync(competitorName) ? {
+    name: fs.readFileSync(competitorName, 'utf8').trim(),
+    version: fs.readFileSync(path.join(results, 'competitor-version.txt'), 'utf8').trim(),
+    state: process.env.WARM_EDIT_COMPETITOR_STATE || 'checkout only' } : null;
   const evidenceHashes = {};
   for (const file of ['project.sh', 'setup.patch', 'harness-source.patch', 'warm-edit.sh', 'warm-edit-summary.mjs', 'source-hashes.json']) {
     evidenceHashes[file] = await sha256(path.join(results, file));
@@ -98,12 +116,12 @@ async function metadata(args) {
   write(path.join(results, 'meta.json'), {
     date: new Date().toISOString(), publication: 'unpublished experiment', revision, root_target: target, runs: Number(runs), setup,
     edit_files: editFiles.split(/\s+/).filter(Boolean),
-    native_build: nativeBuild, binaries, evidence_sha256: evidenceHashes, stable_working_path: work,
+    native_build: nativeBuild, binaries, competitor, evidence_sha256: evidenceHashes, stable_working_path: work,
     machine: { hostname: os.hostname(), platform: os.platform(), release: os.release(), arch: os.arch(), cpus: os.cpus().length,
       cpu_model: os.cpus()[0]?.model, host_memory_bytes: os.totalmem() },
     native_version: fs.readFileSync(path.join(results, 'native-version.txt'), 'utf8').trim(),
     rustc: fs.readFileSync(path.join(results, 'rustc-version.txt'), 'utf8').trim(),
-    config: { local_execution_state: { enabled: true, max_size: '2GiB', applies_to: 'patched only' }, shared_cache: false,
+    config: { local_execution_state: process.env.WARM_EDIT_LOCAL_STATE === '0' ? { enabled: false } : { enabled: true, max_size: '2GiB', applies_to: 'patched only' }, shared_cache: false,
       change_tracker: false, comment_prefix: process.env.WARM_EDIT_COMMENT_PREFIX ?? '//',
       cargo_incremental: process.env.CARGO_INCREMENTAL ?? 'unset; native profile default',
       memory_limit: 'CLI default for both Struo variants; native tool default', snapshot_method: 'tar, preserving timestamps; same root inode and path; independent tool caches',
@@ -121,21 +139,25 @@ async function metadata(args) {
 function report(results) {
   const meta = JSON.parse(fs.readFileSync(path.join(results, 'meta.json')));
   const samples = fs.readFileSync(path.join(results, 'samples.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
-  const variants = ['native', ...Object.keys(meta.binaries)];
+  const variants = ['native', ...Object.keys(meta.binaries), ...(meta.competitor ? ['competitor'] : [])];
   const cells = summarize(samples, meta.runs, variants);
   const fixtures = fs.readFileSync(path.join(results, 'fixtures.txt'), 'utf8').trim();
   write(path.join(results, 'summary.json'), { meta, fixtures, cells, samples });
   const fmt = x => x === null ? 'insufficient samples' : x.toFixed(3);
   const lines = ['# Paired warm-edit experiment', '',
-    'Unpublished. Descriptive statistics only; no parity claim or confidence interval. Ratios below 1 favor Struo. Ranges are not uncertainty bounds.', '',
+    'Unpublished. Descriptive statistics only; no parity claim or confidence interval. Ratios are each tool over the native tool in the same round; below 1 is faster than native. Ranges are not uncertainty bounds.', '',
     meta.runs < 20 ? 'SMOKE RUN: insufficient for p95 or parity.' : 'Exploratory nearest-rank build p95, at least 20 observations per cell.', '',
-    'First edits restore the independent seeded snapshot. Sequence edits accumulate per tool and file across rounds; round one is the first edit. No-op retains outputs and seeded compiler state. Output-only-local scenarios, if present, are not compiler-warm or shared-cache restores.', '',
+    cells.some(c => c.scenario.startsWith('live-'))
+      ? 'Live run: each tool keeps one checkout, its daemons and its caches for the whole run, with no snapshot or restore. Edits accumulate per tool across rounds and files, so later rounds depend on earlier ones.'
+      : 'First edits restore the independent seeded snapshot. Sequence edits accumulate per tool and file across rounds; round one is the first edit. No-op retains outputs and seeded compiler state. Output-only-local scenarios, if present, are not compiler-warm or shared-cache restores.', '',
     'Missing behavior/output-only hooks are unsupported fixtures, not successful correctness checks:', '', '```', fixtures, '```', '',
-    '| Scenario | Tool | n | Median s | Build p95 s | Paired ratio median | Paired ratio min to max |',
-    '| --- | --- | ---: | ---: | ---: | ---: | --- |'];
+    ...(meta.competitor ? [`The competitor variant is ${meta.competitor.name} (${meta.competitor.version}).`, ''] : []),
+    '| Scenario | Tool | n | Median s | Build p95 s | Paired ratio median | Paired ratio min to max | Median peak RSS MiB |',
+    '| --- | --- | ---: | ---: | ---: | ---: | --- | ---: |'];
   for (const cell of cells) for (const [tool, st] of Object.entries(cell.tools)) {
     const ratio = cell.paired_ratios[`${tool}/native`];
-    lines.push(`| ${cell.scenario} | ${tool} | ${st.n} | ${fmt(st.median)} | ${fmt(st.p95)} | ${ratio ? fmt(ratio.median) : '-'} | ${ratio ? `${fmt(ratio.min)} to ${fmt(ratio.max)}` : '-'} |`);
+    const rss = st.peak_rss_bytes ? (st.peak_rss_bytes.median / 2 ** 20).toFixed(0) : '-';
+    lines.push(`| ${cell.scenario} | ${tool} | ${st.n} | ${fmt(st.median)} | ${fmt(st.p95)} | ${ratio ? fmt(ratio.median) : '-'} | ${ratio ? `${fmt(ratio.min)} to ${fmt(ratio.max)}` : '-'} | ${rss} |`);
   }
   lines.push('', '## Controls and unsupported conditions', '', ...meta.limitations.map(x => `- ${x}`), '',
     'See summary.json for samples, per-round paired ratios and provenance; source-hashes.json and setup.patch identify the prepared sources. Raw stdout/stderr, session logs, edit patches and monotonic time.json files are retained without removing failed evidence.', '');
