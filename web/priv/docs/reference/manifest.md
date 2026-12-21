@@ -205,6 +205,8 @@ means editing this entry, not every secret.
 Every kind also takes `timeout_seconds`, 30 by default. A secret that should
 use a different manager on some machines lists more sources, or
 `secret_from_user_config()`; see [Secrets](/reference/modules/#secrets).
+For choosing between managers and other sources, see
+[Secret Sources](/guide/security/secret-sources).
 
 ## Local execution state
 

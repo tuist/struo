@@ -293,7 +293,12 @@ defmodule StruoSiteWeb.Docs.Sidebar do
       },
       %Group{
         label: "Security",
-        items: [%Item{label: "Secrets", slug: "/docs/guide/security/secrets"}]
+        slug: "/docs/guide/security",
+        items: [
+          %Item{label: "Secrets", slug: "/docs/guide/security/secrets"},
+          %Item{label: "Secret Sources", slug: "/docs/guide/security/secret-sources"},
+          %Item{label: "Access Records", slug: "/docs/guide/security/access-records"}
+        ]
       },
       %Group{
         label: "Coding Agents",

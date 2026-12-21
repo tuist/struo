@@ -4770,7 +4770,7 @@ where its value can come from. The value is never part of the declaration:
 printing a secret shows only `secret("name")`, and Struo reads the value on
 the machine that uses it, when a consumer needs it. Declaring a secret reads
 nothing. Consumers take the secret value itself, never its name as a string.
-For a walkthrough, see [Secrets](/guide/security/secrets).
+For a walkthrough, see the [Security](/guide/security) guide.
 
 ```python
 forge_write = secret("forge-write", sources = [
@@ -4873,7 +4873,7 @@ The rules:
 - Every hand-over is recorded with the secret's name, the action that
   received it (target, verb, and action index), the kind of source, and the
   provider. Run event servers that support it receive the same record; see
-  [Run events](/reference/events/).
+  [Access Records](/guide/security/access-records).
 
 ## Deferred Action Planning
 

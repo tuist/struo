@@ -1,73 +1,37 @@
 # Secrets
 
-Declare each credential once, by what it's for, and list where its value can
-come from. Struo reads the value only on the machine that needs it, when it
-needs it. The value never appears in your manifests, and nothing that prints
-or records a declaration shows it.
+A secret is a credential a build step needs, such as the token a release
+step uses to publish to your package registry. You declare it once, by what
+it's for, and give it to the steps that need it. The value never appears in
+your project: anything that prints or saves a declaration shows only its
+name, such as `secret("registry")`.
 
-A declaration names a secret and its sources in order. On each machine, Struo
-uses the first source that's available there:
+## Declare a secret
+
+Declare a secret in a Starlark module with a name and the places its value can
+come from:
 
 ```python
-forge_write = secret("forge-write", sources = [
-    secret_from_provider("team", "struo-bot/token"),
-    secret_from_env("STRUO_FORGE_WRITE"),
+registry = secret("registry", sources = [
+    secret_from_provider("team", "ci/registry-token"),
+    secret_from_env("CI_REGISTRY_TOKEN"),
 ])
 ```
 
-On a CI runner signed in to your secrets manager, the first source answers.
-On a machine that only has `STRUO_FORGE_WRITE` set, the second one does. You
-write the declaration once and every machine finds its own way to the value.
+The name is lowercase and says what the secret is for. Struo tries the
+sources in order on each machine and uses the first one available there:
+here, the team's password manager, and otherwise a `CI_REGISTRY_TOKEN`
+variable. With a single place, write `source = ...` instead of `sources`.
+[Secret Sources](/guide/security/secret-sources) covers every kind of source
+and how to pick them.
 
-## Read secrets from your team's manager
+Declaring a secret reads nothing. Struo reads the value only when a step that
+uses it starts.
 
-If your team keeps credentials in 1Password, HashiCorp Vault, AWS Secrets
-Manager, or Google Secret Manager, declare the manager once in the root
-`struo.toml`:
+## Give it to a build step
 
-```toml
-[secret_providers.team]
-kind = "onepassword"
-settings = { vault = "ci" }
-```
-
-Secrets then name items in it with `secret_from_provider("team", ...)`.
-Struo reads the item with the manager's own command-line tool, such as `op`
-for 1Password, so that tool must be installed and signed in on the machine.
-Moving to another manager means changing this entry, not every secret.
-[Secret providers](/reference/manifest/#secret-providers) lists each kind,
-its reference format, and its settings.
-
-## Use a different source on your machine
-
-Sometimes one machine needs its own source, such as your laptop's keychain
-while CI reads the team's manager. List `secret_from_user_config()` in the
-declaration where that override may apply:
-
-```python
-forge_write = secret("forge-write", sources = [
-    secret_from_user_config(),
-    secret_from_provider("team", "struo-bot/token"),
-])
-```
-
-Then set the source for that machine in `~/.config/struo/config.toml`:
-
-```toml
-[secrets.forge-write]
-source = { command = ["/usr/bin/security", "find-generic-password", "-s", "struo-bot", "-w"] }
-```
-
-Machines without the entry skip it and use the next source. Your user
-configuration can only override secrets whose declaration lists
-`secret_from_user_config()`. An entry for any other declared secret is an
-error, so a machine never silently swaps a credential the project didn't
-allow it to.
-
-## Give a secret to a build step
-
-A target kind passes a secret to the command that needs it, such as a publish
-step, through `run_action`:
+In the same module, the [target kind](/guide/graph/starlark#write-your-own-target-kind) that runs the
+step passes the secret to its command as an environment variable:
 
 ```python
 def _publish(ctx):
@@ -81,40 +45,38 @@ def _publish(ctx):
     return {}
 ```
 
-The command sees the value as `REGISTRY_TOKEN`. Struo reads it when the step
-starts, once per run however many steps use it, and replaces it with `***`
-in the output Struo shows you. A step that uses a secret always runs and
-never stores its result in the cache, because the cache can't tell one
-credential from another. It also runs on the machine that read the value,
-never on a remote worker.
+The `publish` command reads the value from `REGISTRY_TOKEN`, as it would from
+any variable you set yourself.
 
-Each time a step receives a secret, Struo records which step it was, which
-secret, and which kind of source the value came from. When your run events
-go to a server that records secret access, such as Tuist, that record goes
-there too, so you can later answer who used which credential, and where.
+## What happens when the step runs
 
-## What Struo refuses
+- **Struo reads the value when the step starts.** It reads each secret at
+  most once per run, however many steps use it, and not at all when no step
+  that uses it runs.
+- **The step always runs.** Its result depends on a credential the cache
+  can't see, so Struo never stores it in the cache or reuses a cached one.
+  That's why the step must say `cacheable = False`.
+- **The step runs on your machine.** If the target is set to run on a remote
+  execution provider, Struo stops with an error instead of sending the value
+  there.
+- **Struo hides the value.** Wherever the step's output appears, in your
+  terminal, in a failure message, in logs, or in the output Struo keeps for
+  later, the value and its common encodings, such as base64, show as `***`.
+- **Struo records the hand-over.** See
+  [Access Records](/guide/security/access-records).
 
-- **A broken source never falls back.** If a source is available but fails,
-  for example an expired manager session or a value shorter than 8 bytes, the
-  secret fails. Struo doesn't quietly try the next source, so you never end up
-  on a different credential than you expect.
-- **Nothing from the repository runs.** Struo looks up a command's program,
-  and any program that command starts by name, on a `PATH` with the
-  repository's directories removed. A `bin/op` committed to the repository
-  never runs, even when your shell puts `bin` on `PATH`.
-- **Files must live outside the repository.** A file source inside the
-  workspace is refused.
-- **Commands are bounded.** A command must finish within its timeout, 30
-  seconds by default and at most 300, and print at most 64 KiB.
+## Rules Struo enforces
 
-## Where values never go
+- **A secret is a whole environment variable.** It can't go into a command's
+  arguments, which other programs on the machine can read and which appear in
+  run reports, or into part of a longer value.
+- **One name means one credential.** Every step in a build that uses a secret
+  must declare it with the same sources. Struo refuses a build where the same
+  name points to two different places.
+- **Values must be at least 8 bytes.** Struo can't reliably hide shorter
+  values, so it refuses them.
+- **Dynamic loader variables are off limits.** A secret can't use a variable
+  name starting with `LD_` or `DYLD_`.
 
-A declaration holds a secret's name and sources, never its value, so printing
-one shows only `secret("forge-write")`. Error messages name the secret and the
-source that failed, never the value. When Struo records that a secret was
-read, the record names the secret, the kind of source, and the provider, and
-holds no value.
-
-See [Secrets](/reference/modules/#secrets) in the modules reference for
-every source and its exact rules.
+For the exact behavior of `secret`, each source, and `run_action`, see
+[Secrets](/reference/modules/#secrets) in the modules reference.
