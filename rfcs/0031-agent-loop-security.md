@@ -88,7 +88,7 @@ Package managers write into their own homes, such as Cargo's index and package l
 
 Some tests need a host service the sandbox can't contain. iOS simulator tests, for example, ask CoreSimulatorService to launch the code under test in a process that runs as the user, outside Struo's sandbox. Through it, candidate code could read the user's forge credentials or install a login item. A target kind declares the host services its actions need, by Mach service name or socket path. At a candidate, Struo runs those actions only on a remote provider whose machines are single-use, such as Tuist's macOS sandboxes, and refuses them on the loop host with a diagnostic that says so. No loop setting lifts this.
 
-On macOS, Seatbelt has no process namespace, so a child that daemonizes can outlive its step. When a step ends, Struo kills every process the step started, tracking descendants that left its process group, and fails the run if any survives. Before each verb step, it checks that the worktree's tree id still matches the commit.
+On macOS, Seatbelt has no process namespace, so a child that daemonizes can outlive its step, and launchd adopts it, so parentage can't find it. Its sandbox stays, though: each step's profile allows lookups of one Mach service name derived from the step, which nothing provides and no other sandbox allows. When a step ends, Struo finds every sandboxed process that is allowed that name and denied a control name next to it, which rules out sandboxes that allow every name. It stops and then kills those processes until none is left, and fails the run if any survives five seconds. Before each verb step, it checks that the worktree's tree id still matches the commit.
 
 ### Harness configuration
 
