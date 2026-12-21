@@ -38,6 +38,32 @@ pub struct SandboxProfile {
     pub temp: PathBuf,
     /// The step's proxy. Without it the step has no network at all.
     pub proxy: Option<SandboxProxy>,
+    /// Package manager caches the step may write to through a throwaway
+    /// layer, such as a toolchain's downloaded packages.
+    pub caches: Vec<CacheLayer>,
+}
+
+/// A cache the step sees writable while the cache itself never changes.
+/// Writes land in `scratch`, which the caller deletes when the step ends, so
+/// a step can't plant a modified package for a later step or a trusted
+/// build. Linux uses an overlay mount and macOS a clonefile copy; where
+/// neither works, the step refuses to run rather than copying the cache.
+#[derive(Debug, Clone)]
+pub struct CacheLayer {
+    /// The cache only trusted steps fill.
+    pub source: PathBuf,
+    /// A fresh, empty, canonical directory owned by the caller with mode
+    /// 0700, outside every path the sandbox shows.
+    pub scratch: PathBuf,
+}
+
+impl CacheLayer {
+    /// Where the step sees the cache, such as the value for the tool's
+    /// cache or home variable.
+    #[must_use]
+    pub fn path(&self) -> PathBuf {
+        self.scratch.join("cache")
+    }
 }
 
 /// How the sandbox reaches its step proxy.
@@ -152,6 +178,7 @@ pub fn sandboxed_command(
                 .iter()
                 .chain([&profile.home, &profile.temp])
                 .cloned()
+                .chain(profile.caches.iter().map(CacheLayer::path))
                 .collect(),
             relay_port: profile.proxy.as_ref().map(|proxy| proxy.port),
         };
@@ -303,7 +330,7 @@ fn validate(profile: &SandboxProfile, cwd: &Path) -> io::Result<SandboxProfile> 
     let all = |paths: &[PathBuf]| -> io::Result<Vec<PathBuf>> {
         paths.iter().map(|path| canonical(path)).collect()
     };
-    let checked = SandboxProfile {
+    let mut checked = SandboxProfile {
         read_only: all(&profile.read_only)?,
         writable: all(&profile.writable)?,
         home: private_dir(&canonical(&profile.home)?)?,
@@ -315,7 +342,9 @@ fn validate(profile: &SandboxProfile, cwd: &Path) -> io::Result<SandboxProfile> 
             }),
             None => None,
         },
+        caches: Vec::new(),
     };
+    checked.caches = cache_layers(&profile.caches, &checked, &canonical)?;
     // A read-only path inside a writable one must be its direct child: the
     // agent could otherwise rename a directory between them and put its own
     // file where the protected one was.
@@ -337,11 +366,13 @@ fn validate(profile: &SandboxProfile, cwd: &Path) -> io::Result<SandboxProfile> 
         }
     }
     let cwd = canonical(cwd)?;
+    let layers: Vec<PathBuf> = checked.caches.iter().map(CacheLayer::path).collect();
     if !checked
         .writable
         .iter()
         .chain(&checked.read_only)
         .chain([&checked.home, &checked.temp])
+        .chain(&layers)
         .any(|root| cwd.starts_with(root))
     {
         return Err(invalid(format!(
@@ -350,6 +381,53 @@ fn validate(profile: &SandboxProfile, cwd: &Path) -> io::Result<SandboxProfile> 
         )));
     }
     Ok(checked)
+}
+
+/// Checks each cache layer: a directory to read, and a private scratch the
+/// sandbox can't see, which holds the layer's writes.
+fn cache_layers(
+    layers: &[CacheLayer],
+    checked: &SandboxProfile,
+    canonical: &dyn Fn(&Path) -> io::Result<PathBuf>,
+) -> io::Result<Vec<CacheLayer>> {
+    let visible: Vec<&PathBuf> = checked
+        .writable
+        .iter()
+        .chain(&checked.read_only)
+        .chain([&checked.home, &checked.temp])
+        .collect();
+    layers
+        .iter()
+        .map(|layer| {
+            let source = canonical(&layer.source)?;
+            if !source.is_dir() {
+                return Err(invalid(format!(
+                    "cache `{}` must be a directory",
+                    source.display()
+                )));
+            }
+            if layer.scratch.canonicalize()? != layer.scratch {
+                return Err(invalid(format!(
+                    "cache scratch `{}` must be a canonical path",
+                    layer.scratch.display()
+                )));
+            }
+            if let Some(path) = visible
+                .iter()
+                .find(|path| layer.scratch.starts_with(path) || path.starts_with(&layer.scratch))
+            {
+                return Err(invalid(format!(
+                    "cache scratch `{}` overlaps sandbox path `{}`",
+                    layer.scratch.display(),
+                    path.display()
+                )));
+            }
+            Ok(CacheLayer {
+                source,
+                scratch: private_dir(&layer.scratch)?,
+            })
+        })
+        .collect()
 }
 
 fn private_dir(path: &Path) -> io::Result<PathBuf> {

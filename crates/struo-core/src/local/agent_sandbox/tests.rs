@@ -35,6 +35,7 @@ fn profile(read_only: &[&Path], writable: &[&Path]) -> (SandboxProfile, [tempfil
         home: home.path().into(),
         temp: temp.path().into(),
         proxy: None,
+        caches: Vec::new(),
     };
     (profile, [home, temp])
 }
@@ -54,7 +55,12 @@ async fn run(
         .collect();
     let mut command =
         match sandboxed_command(profile, "/bin/sh", &["-c".into(), script.into()], &env, cwd) {
-            Err(error) if format!("{error:?}").contains("requires Landlock") => return None,
+            Err(error)
+                if format!("{error:?}").contains("requires Landlock")
+                    || format!("{error:?}").contains("bubblewrap 0.10") =>
+            {
+                return None
+            }
             command => command.unwrap(),
         };
     let output = command.output().await.unwrap();
@@ -211,6 +217,75 @@ async fn read_only_path_deep_inside_a_writable_root_is_refused() {
     .unwrap();
     assert!(
         format!("{error:?}").contains("nested inside writable"),
+        "{error:?}"
+    );
+}
+
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+#[tokio::test]
+async fn cache_layer_is_writable_but_never_changes_the_cache() {
+    let (cache, scratch, worktree) = (private_dir(), private_dir(), private_dir());
+    std::fs::create_dir(cache.path().join("registry")).unwrap();
+    std::fs::write(cache.path().join("registry/crate.rs"), "trusted").unwrap();
+    let (mut profile, _dirs) = profile(&[], &[worktree.path()]);
+    let layer = CacheLayer {
+        source: cache.path().into(),
+        scratch: scratch.path().into(),
+    };
+    let view = layer.path();
+    profile.caches.push(layer);
+    let script = r#"
+        test "$(cat "$C/registry/crate.rs")" = trusted || exit 10
+        echo poisoned > "$C/registry/crate.rs" || exit 11
+        echo new > "$C/registry/new.rs" || exit 12
+        test "$(cat "$C/registry/crate.rs")" = poisoned || exit 13
+        cat "$SRC/registry/crate.rs" 2>/dev/null && exit 14
+        echo ok
+    "#;
+    let Some((code, output)) = run(
+        &profile,
+        worktree.path(),
+        script,
+        &[("C", &view), ("SRC", cache.path())],
+    )
+    .await
+    else {
+        return;
+    };
+    assert_eq!(code, 0, "{output}");
+    assert_eq!(
+        std::fs::read_to_string(cache.path().join("registry/crate.rs")).unwrap(),
+        "trusted"
+    );
+    assert!(!cache.path().join("registry/new.rs").exists());
+}
+
+#[tokio::test]
+async fn cache_scratch_the_sandbox_can_see_is_refused() {
+    let (cache, worktree) = (private_dir(), private_dir());
+    let scratch = worktree.path().join("layer");
+    std::fs::create_dir(&scratch).unwrap();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        std::fs::set_permissions(&scratch, std::fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    let (mut profile, _dirs) = profile(&[], &[worktree.path()]);
+    profile.caches.push(CacheLayer {
+        source: cache.path().into(),
+        scratch,
+    });
+    let error = sandboxed_command(
+        &profile,
+        "/bin/true",
+        &[],
+        &BTreeMap::new(),
+        worktree.path(),
+    )
+    .err()
+    .unwrap();
+    assert!(
+        format!("{error:?}").contains("overlaps sandbox path"),
         "{error:?}"
     );
 }

@@ -86,6 +86,11 @@ pub(super) fn command(profile: &SandboxProfile, spec: &Path) -> io::Result<Comma
             ));
         }
     }
+    for layer in &profile.caches {
+        clone(&layer.source, &layer.path())?;
+        let path = param(&layer.path())?;
+        rules.push_str(&format!(" (allow file-read* file-write* (subpath {path}))"));
+    }
     for root in profile.writable.iter().chain(&profile.read_only) {
         for name in HIDDEN_STATE {
             let path = param(&root.join(name))?;
@@ -115,4 +120,22 @@ pub(super) fn command(profile: &SandboxProfile, spec: &Path) -> io::Result<Comma
     }
     descriptors::arm(&mut command)?;
     Ok(command)
+}
+
+/// Clones `source` to `destination` with copy-on-write, which needs APFS.
+/// Struo refuses rather than copying the whole cache.
+#[allow(unsafe_code)]
+fn clone(source: &Path, destination: &Path) -> io::Result<()> {
+    use std::os::unix::ffi::OsStrExt;
+    let source = std::ffi::CString::new(source.as_os_str().as_bytes())?;
+    let target = std::ffi::CString::new(destination.as_os_str().as_bytes())?;
+    // SAFETY: both pointers are NUL-terminated strings that outlive the call.
+    if unsafe { libc::clonefile(source.as_ptr(), target.as_ptr(), 0) } != 0 {
+        let error = io::Error::last_os_error();
+        return Err(invalid(format!(
+            "cloning the cache `{}` failed ({error}); cache layers need APFS, and Struo doesn't fall back to copying",
+            destination.display()
+        )));
+    }
+    Ok(())
 }

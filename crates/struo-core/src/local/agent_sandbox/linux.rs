@@ -18,12 +18,12 @@ const PROXY_SOCKET: &str = "/run/struo-proxy.sock";
 /// socket, relayed to the proxy's port on the namespace's loopback.
 pub(super) fn command(profile: &SandboxProfile, spec: &Path) -> io::Result<Command> {
     landlock::require()?;
-    let executable = ["/usr/bin/bwrap", "/bin/bwrap"]
-        .into_iter()
-        .find(|path| Path::new(path).is_file())
-        .ok_or_else(|| {
-            invalid("the agent sandbox needs bubblewrap; no unconfined fallback".into())
-        })?;
+    let executable = bubblewrap()?;
+    if !profile.caches.is_empty() && !supports_overlays(&executable)? {
+        return Err(invalid(
+            "cache layers need bubblewrap 0.10 or later for overlay mounts; Struo doesn't fall back to copying the cache".into(),
+        ));
+    }
     let helper = std::env::current_exe()?;
     let mut command = Command::new(executable);
     command.args([
@@ -63,6 +63,18 @@ pub(super) fn command(profile: &SandboxProfile, spec: &Path) -> io::Result<Comma
     for (path, writable) in super::mounts(profile) {
         let flag = if writable { "--bind" } else { "--ro-bind" };
         command.arg(flag).arg(path).arg(path);
+    }
+    for layer in &profile.caches {
+        let (upper, work) = (layer.scratch.join("upper"), layer.scratch.join("work"));
+        std::fs::create_dir(&upper)?;
+        std::fs::create_dir(&work)?;
+        command
+            .arg("--overlay-src")
+            .arg(&layer.source)
+            .arg("--overlay")
+            .arg(&upper)
+            .arg(&work)
+            .arg(layer.path());
     }
     for root in profile.writable.iter().chain(&profile.read_only) {
         for name in HIDDEN_STATE {
@@ -110,6 +122,35 @@ pub(super) fn command(profile: &SandboxProfile, spec: &Path) -> io::Result<Comma
         command.args(["--exact", super::TEST_HELPER, "--nocapture"]);
     }
     Ok(command)
+}
+
+fn bubblewrap() -> io::Result<std::path::PathBuf> {
+    #[cfg(test)]
+    if let Some(path) = std::env::var_os("STRUO_TEST_BWRAP") {
+        return Ok(path.into());
+    }
+    ["/usr/bin/bwrap", "/bin/bwrap"]
+        .into_iter()
+        .map(std::path::PathBuf::from)
+        .find(|path| path.is_file())
+        .ok_or_else(|| invalid("the agent sandbox needs bubblewrap; no unconfined fallback".into()))
+}
+
+/// Whether `executable` is bubblewrap 0.10 or later, which mounts overlays
+/// inside its user namespace.
+fn supports_overlays(executable: &Path) -> io::Result<bool> {
+    let output = std::process::Command::new(executable)
+        .arg("--version")
+        .env_clear()
+        .output()?;
+    let text = String::from_utf8_lossy(&output.stdout);
+    let mut parts = text
+        .trim()
+        .strip_prefix("bubblewrap ")
+        .unwrap_or_default()
+        .split('.')
+        .map(|part| part.parse::<u32>().unwrap_or(0));
+    Ok((parts.next().unwrap_or(0), parts.next().unwrap_or(0)) >= (0, 10))
 }
 
 /// An unlinked file in `scratch` holding `contents`, for `--ro-bind-data`.
