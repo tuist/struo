@@ -2309,7 +2309,7 @@ def _rust_compile(ctx, crate_type, default_root, output_name, test = False, prov
             rustc_args.append("--test")
         else:
             rustc_args.extend(["--cfg", "test"])
-    if _rust_attr(ctx, "coverage", False) or (test and _rust_attr(ctx, "coverage_per_test", False)):
+    if _rust_attr(ctx, "coverage", False) or (test and _rust_coverage_per_test(ctx)):
         rustc_args.extend(["-C", "instrument-coverage", "-C", "link-dead-code"])
     rustc_args.extend(_rust_extra_filename_args(ctx, crate_type))
     rustc_args.extend(_rust_output_args(crate_type, output))
@@ -2832,7 +2832,7 @@ def _rust_test_info(ctx, test_binary, results, log, native_results, test_dir):
             "default_attempts": 1,
         },
         "execution": {
-            "cacheable": not _rust_attr(ctx, "coverage_per_test", False) and _rust_attr(ctx, "cacheable", True),
+            "cacheable": not _rust_coverage_per_test(ctx) and _rust_attr(ctx, "cacheable", True),
             "timeout_ms": timeout_ms,
             "run_from_workspace_root": True,
         },
@@ -3477,7 +3477,7 @@ def _rust_test_impl(ctx):
     _, _, host_triple = _rustc_toolchain(_rust_target(ctx))
     provider["test_info"] = _rust_test_info(ctx, provider["test_binary"], results, log, native_results, test_dir)
 
-    measured = _rust_attr(ctx, "coverage_per_test", False)
+    measured = _rust_coverage_per_test(ctx, warn = True)
     coverage_tools, coverage_sources = None, []
     if measured:
         coverage_rustc, _, coverage_triple = _rustc_toolchain("")
@@ -5636,7 +5636,7 @@ def _cargo_workspace_emit(ctx, resolved):
     test_roots = []
 
     # Only coverage needs each test's package and the members' roots.
-    measured = _rust_attr(ctx, "coverage_per_test", False)
+    measured = _rust_coverage_per_test(ctx, warn = True)
     spec_packages = {}
     member_roots = {}
     member_directories = []
@@ -5755,7 +5755,7 @@ def _cargo_workspace_emit(ctx, resolved):
             spec["attrs"]["test_env"] = _rust_attr(ctx, "test_env", {})
             spec["attrs"]["env_inherit"] = _rust_attr(ctx, "test_env_inherit", [])
             spec["attrs"]["cacheable"] = _rust_attr(ctx, "test_cacheable", True)
-            if _rust_attr(ctx, "coverage_per_test", False) and not spec["attrs"].get("doctest"):
+            if measured and not spec["attrs"].get("doctest"):
                 sources = _cargo_compiled_coverage_sources(spec_packages.get(spec["name"]), member_roots, member_directories, nodes, _rust_attr(ctx, "coverage_sources", []))
                 if sources:
                     spec["attrs"]["coverage_per_test"] = True
@@ -5764,7 +5764,7 @@ def _cargo_workspace_emit(ctx, resolved):
                     for tool in ["llvm_cov", "llvm_profdata"]:
                         if _rust_attr(ctx, tool, ""):
                             spec["attrs"][tool] = _rust_attr(ctx, tool, "")
-        elif spec["kind"] in ["rust_library", "rust_binary"] and _rust_attr(ctx, "coverage_per_test", False):
+        elif spec["kind"] in ["rust_library", "rust_binary"] and measured:
             spec["attrs"]["coverage"] = True
 
     return {

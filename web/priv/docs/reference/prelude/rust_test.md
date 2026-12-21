@@ -100,9 +100,10 @@ failed or skipped observations. Coverage runs bypass execution caching.
 
 The collector requires Python 3 and the compiler's `llvm-tools` component,
 plus strace on Linux or a C compiler on macOS, where Struo injects a small
-library into the test process to see the processes it starts. Windows is not
-supported yet. You can override the matching `llvm-cov` and
-`llvm-profdata` executables. Instrument dependency crates with `coverage = true`.
+library into the test process to see the processes it starts. Windows has no
+collector yet, so there Struo warns, ignores `coverage_per_test` (including on
+a `cargo_workspace`), and builds and runs the tests as usual. You can override
+the matching `llvm-cov` and `llvm-profdata` executables. Instrument dependency crates with `coverage = true`.
 Struo includes the entire test crate in compatibility inputs because Rust can
 declare tests beside product code. Use a separate integration test crate to
 allow coverage exclusion for changes to a product dependency. Changes inside

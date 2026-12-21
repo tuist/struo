@@ -55,6 +55,18 @@ output.write_text(json.dumps(report))
 raise SystemExit(execution.returncode)
 '''
 
+# Isolated coverage needs to see the processes a test starts: strace on Linux,
+# the injected process hook on macOS. Other hosts have no collector, so there
+# coverage_per_test is ignored and tests build and run as if it were off.
+def _rust_coverage_per_test(ctx, warn = False):
+    if not _rust_attr(ctx, "coverage_per_test", False):
+        return False
+    if host_os() in ["linux", "macos"]:
+        return True
+    if warn:
+        analysis_warning(ctx["label"]["id"] + ": coverage_per_test is ignored on " + host_os() + ", which has no isolated coverage collector yet")
+    return False
+
 def _rust_coverage_tools(ctx, rustc, triple):
     sysroot = host_command([rustc, "--print", "sysroot"]).strip()
     tools = sysroot + "/lib/rustlib/" + triple + "/bin/"

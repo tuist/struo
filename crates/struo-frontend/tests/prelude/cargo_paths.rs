@@ -56,12 +56,18 @@ package = {{
 }}
 def resolved_metadata():
     return {{"metadata": {{"packages": [package], "workspace_members": ["app"]}}, "specs": [], "split_host": False}}
+HOST = ["linux"]
+def host_os():
+    return HOST[0]
 def configurations():
     results = []
-    for enabled in [False, True]:
+    # Windows has no isolated coverage collector, so the opt-in is ignored there.
+    for host, enabled in [("linux", False), ("linux", True), ("windows", True)]:
+        HOST[0] = host
         ctx = {{"label": {{"package": "", "name": "cargo", "id": "cargo"}},
             "attr": {{"coverage_per_test": enabled, "coverage_sources": ["src/product.rs"], "llvm_cov": "cov", "llvm_profdata": "profdata"}},
-            "files": {{"Cargo.toml": "[workspace]"}}}}
+            "files": {{"Cargo.toml": "[workspace]"}},
+            "_cargo_shared_attrs": {{"build_script_tools": [], "cargo_config_env": {{}}, "rustflags": {{"host": [], "target": []}}}}}}
         targets = _cargo_workspace_emit(ctx, resolved_metadata())["targets"]
         results.append([[target["kind"], target["attrs"].get("coverage"), target["attrs"].get("coverage_per_test"),
             target["attrs"].get("coverage_sources"), target["attrs"].get("llvm_cov"), target["attrs"].get("llvm_profdata")] for target in targets])
@@ -77,7 +83,7 @@ result = repr(configurations())
     .unwrap();
     assert_eq!(
         result,
-        r#"[[["rust_library", None, None, None, None, None], ["rust_test", None, None, None, None, None]], [["rust_library", True, None, None, None, None], ["rust_test", None, True, ["src/product.rs"], "cov", "profdata"]]]"#
+        r#"[[["rust_library", None, None, None, None, None], ["rust_test", None, None, None, None, None]], [["rust_library", True, None, None, None, None], ["rust_test", None, True, ["src/product.rs"], "cov", "profdata"]], [["rust_library", None, None, None, None, None], ["rust_test", None, None, None, None, None]]]"#
     );
 }
 
