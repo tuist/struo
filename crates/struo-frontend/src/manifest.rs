@@ -25,6 +25,7 @@ struct ManifestData<Targets> {
     local_execution_state: Option<LocalExecutionStateToml>,
     toolchains: BTreeMap<String, crate::toolchains::ToolchainToml>,
     secret_providers: BTreeMap<String, crate::secret_providers::SecretProviderToml>,
+    secret_fingerprints: Option<SecretFingerprintsToml>,
     coverage: Option<CoverageToml>,
     test_selection: Option<TestSelectionToml>,
     modules: Option<ModulesToml>,
@@ -35,6 +36,30 @@ struct ManifestData<Targets> {
     platforms: BTreeMap<String, crate::build_settings::PlatformToml>,
     package: PackageToml,
     target: Targets,
+}
+
+/// `[secret_fingerprints]`: where every machine reads the key that makes
+/// their secret fingerprints match.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct SecretFingerprintsToml {
+    key_env: String,
+}
+
+impl SecretFingerprintsToml {
+    fn validate(&self, path: &str) -> Result<()> {
+        let name = &self.key_env;
+        if name.is_empty()
+            || name.starts_with(|c: char| c.is_ascii_digit())
+            || !name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        {
+            return Err(Error::ManifestSchema {
+                path: path.to_string(),
+                kind: ManifestSchemaError::SecretFingerprintKeyEnvInvalid { name: name.clone() },
+            });
+        }
+        Ok(())
+    }
 }
 
 /// Defaults for every target in the package.
@@ -90,6 +115,15 @@ impl<Targets: Default + serde::de::DeserializeOwned> ManifestData<Targets> {
                 });
             }
             crate::secret_providers::validate(path, &manifest.secret_providers)?;
+        }
+        if let Some(fingerprints) = &manifest.secret_fingerprints {
+            if !package.is_empty() {
+                return Err(Error::ManifestSchema {
+                    path: path.to_string(),
+                    kind: ManifestSchemaError::SecretFingerprintsInPackage,
+                });
+            }
+            fingerprints.validate(path)?;
         }
         if (manifest.coverage.is_some() || manifest.test_selection.is_some()) && !package.is_empty()
         {
@@ -247,6 +281,15 @@ pub fn load_secret_providers_toml_str(
 ) -> Result<crate::secret_providers::SecretProviders> {
     let manifest = ManifestData::<serde::de::IgnoredAny>::parse(path, src, "")?;
     crate::secret_providers::validate(path, &manifest.secret_providers)
+}
+
+/// Root `[secret_fingerprints] key_env`, the variable holding the shared
+/// fingerprint key.
+pub fn load_secret_fingerprint_key_env_toml_str(path: &str, src: &str) -> Result<Option<String>> {
+    let manifest = ManifestData::<serde::de::IgnoredAny>::parse(path, src, "")?;
+    Ok(manifest
+        .secret_fingerprints
+        .map(|fingerprints| fingerprints.key_env))
 }
 
 /// A size written as a byte count or as text such as `"50GB"`, checked

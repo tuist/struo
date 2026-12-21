@@ -78,6 +78,9 @@ pub struct SecretAccess {
     pub from_user_config: bool,
     /// The `[secret_providers.<name>]` entry the value came through.
     pub provider: Option<String>,
+    /// The value's version, when its source reports one, such as a secrets
+    /// manager's version number.
+    pub version: Option<String>,
     pub at_unix_ms: u64,
 }
 
@@ -120,42 +123,12 @@ pub async fn resolve_secret(
             kind,
             reason,
         };
-        let (reader, provider) = match source {
-            SecretSource::Provider {
-                provider,
-                reference,
-            } => {
-                let lowered = context
-                    .providers
-                    .source(provider, reference)
-                    .map_err(|reason| failed("provider", reason))?;
-                if matches!(
-                    lowered,
-                    SecretSource::Provider { .. } | SecretSource::UserConfig
-                ) {
-                    return Err(failed(
-                        "provider",
-                        format!(
-                            "provider `{provider}` must return an environment, command, or file source, not a {} source",
-                            lowered.kind()
-                        ),
-                    ));
-                }
-                lowered.validate().map_err(|error| {
-                    failed(
-                        "provider",
-                        format!("provider `{provider}` returned {error}"),
-                    )
-                })?;
-                (Cow::Owned(lowered), Some(provider.clone()))
-            }
-            source => (Cow::Borrowed(source), None),
-        };
-        let value = match read_source(&reader, context)
+        let (reader, provider) = lower_provider(source, context, &failed)?;
+        let (value, version) = match read_source(&reader, context)
             .await
             .map_err(|reason| failed(reader.kind(), reason))?
         {
-            Read::Value(value) => value,
+            Read::Value(value, version) => (value, version),
             Read::Unavailable(why) => {
                 tried.push(match &provider {
                     Some(provider) => format!("provider `{provider}`: {why}"),
@@ -184,6 +157,7 @@ pub async fn resolve_secret(
                 source_kind: reader.kind(),
                 from_user_config,
                 provider,
+                version,
                 at_unix_ms,
             },
         });
@@ -194,8 +168,48 @@ pub async fn resolve_secret(
     })
 }
 
+/// Turns a provider source into the generic source its provider returns,
+/// with the provider's name; any other source passes through unchanged.
+fn lower_provider<'a>(
+    source: &'a SecretSource,
+    context: &SecretContext<'_>,
+    failed: &impl Fn(&'static str, String) -> SecretError,
+) -> Result<(Cow<'a, SecretSource>, Option<String>), SecretError> {
+    let SecretSource::Provider {
+        provider,
+        reference,
+    } = source
+    else {
+        return Ok((Cow::Borrowed(source), None));
+    };
+    let lowered = context
+        .providers
+        .source(provider, reference)
+        .map_err(|reason| failed("provider", reason))?;
+    if matches!(
+        lowered,
+        SecretSource::Provider { .. } | SecretSource::UserConfig
+    ) {
+        return Err(failed(
+            "provider",
+            format!(
+                "provider `{provider}` must return an environment, command, or file source, not a {} source",
+                lowered.kind()
+            ),
+        ));
+    }
+    lowered.validate().map_err(|error| {
+        failed(
+            "provider",
+            format!("provider `{provider}` returned {error}"),
+        )
+    })?;
+    Ok((Cow::Owned(lowered), Some(provider.clone())))
+}
+
 enum Read {
-    Value(String),
+    /// The value, and its version when the source reports one.
+    Value(String, Option<String>),
     /// Why the source isn't available on this machine.
     Unavailable(String),
 }
@@ -210,10 +224,14 @@ async fn read_source(source: &SecretSource, context: &SecretContext<'_>) -> Resu
             };
             value
                 .to_str()
-                .map(|value| Read::Value(value.to_owned()))
+                .map(|value| Read::Value(value.to_owned(), None))
                 .ok_or_else(|| format!("`{name}` is not valid UTF-8"))
         }
-        SecretSource::File { path, json_path } => {
+        SecretSource::File {
+            path,
+            json_path,
+            version_json_path,
+        } => {
             let path = Path::new(path);
             if !path.exists() {
                 return Ok(Read::Unavailable(format!(
@@ -227,11 +245,22 @@ async fn read_source(source: &SecretSource, context: &SecretContext<'_>) -> Resu
                     path.display()
                 ));
             }
-            read_file(path, json_path.as_deref()).await.map(Read::Value)
+            let file = tokio::fs::File::open(path)
+                .await
+                .map_err(|error| format!("opening `{}` failed: {error}", path.display()))?;
+            let text = read_bounded(file).await?;
+            select(
+                text,
+                json_path.as_deref(),
+                version_json_path.as_deref(),
+                &format!("`{}`", path.display()),
+            )
         }
         SecretSource::Command {
             argv,
             timeout_seconds,
+            json_path,
+            version_json_path,
         } => {
             let Some(program) = find_program(&argv[0], context) else {
                 return Ok(Read::Unavailable(format!(
@@ -246,7 +275,14 @@ async fn read_source(source: &SecretSource, context: &SecretContext<'_>) -> Resu
                 &command_environment(context),
             )
             .await
-            .map(Read::Value)
+            .and_then(|text| {
+                select(
+                    text,
+                    json_path.as_deref(),
+                    version_json_path.as_deref(),
+                    &format!("the output of `{}`", argv[0]),
+                )
+            })
         }
         SecretSource::UserConfig | SecretSource::Provider { .. } => {
             Err(format!("a {} source can't be read directly", source.kind()))
@@ -349,28 +385,57 @@ async fn read_bounded(reader: impl tokio::io::AsyncRead + Unpin) -> Result<Strin
     String::from_utf8(bytes).map_err(|_| "the output is not valid UTF-8".into())
 }
 
-async fn read_file(path: &Path, json_path: Option<&str>) -> Result<String, String> {
-    let file = tokio::fs::File::open(path)
-        .await
-        .map_err(|error| format!("opening `{}` failed: {error}", path.display()))?;
-    let text = read_bounded(file).await?;
+/// The value in `text`, or the string field at `json_path` when `text` is
+/// JSON, and the version at `version_json_path`. A version may be a string
+/// or a number. Errors name fields, never values.
+/// The longest version Struo records.
+const MAX_VERSION_BYTES: usize = 128;
+
+fn select(
+    text: String,
+    json_path: Option<&str>,
+    version_json_path: Option<&str>,
+    what: &str,
+) -> Result<Read, String> {
     let Some(json_path) = json_path else {
-        return Ok(trim_line_ending(text));
+        return Ok(Read::Value(trim_line_ending(text), None));
     };
     let document: serde_json::Value =
-        serde_json::from_str(&text).map_err(|_| format!("`{}` is not JSON", path.display()))?;
-    let mut field = &document;
-    for key in json_path.split('.') {
-        field = field
-            .get(key)
-            .ok_or_else(|| format!("`{}` has no field `{json_path}`", path.display()))?;
+        serde_json::from_str(&text).map_err(|_| format!("{what} is not JSON"))?;
+    let field = |path: &str| {
+        path.split('.')
+            .try_fold(&document, |field, key| field.get(key))
+            .ok_or_else(|| format!("{what} has no field `{path}`"))
+    };
+    let value = field(json_path)?
+        .as_str()
+        .map(str::to_owned)
+        .ok_or_else(|| format!("field `{json_path}` in {what} is not a string"))?;
+    let version = version_json_path
+        .map(|path| match field(path)? {
+            serde_json::Value::String(version) => Ok(version.clone()),
+            serde_json::Value::Number(version) => Ok(version.to_string()),
+            _ => Err(format!(
+                "field `{path}` in {what} is not a string or a number"
+            )),
+        })
+        .transpose()?;
+    // Records carry the version in the clear, so it must look like a
+    // version and never like a credential.
+    if let Some(version) = &version {
+        if version.len() > MAX_VERSION_BYTES
+            || !version
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '_' | ':' | '-'))
+            || (!value.is_empty() && version.contains(value.as_str()))
+        {
+            return Err(format!(
+                "field `{}` in {what} doesn't look like a version: use at most {MAX_VERSION_BYTES} letters, digits, `.`, `_`, `:`, or `-`",
+                version_json_path.unwrap_or_default()
+            ));
+        }
     }
-    field.as_str().map(str::to_owned).ok_or_else(|| {
-        format!(
-            "field `{json_path}` in `{}` is not a string",
-            path.display()
-        )
-    })
+    Ok(Read::Value(value, version))
 }
 
 async fn run_command(

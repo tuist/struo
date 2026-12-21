@@ -538,10 +538,26 @@ message SecretAccessed {
   bool from_user_config = 5;
   // Why the request was refused. Names sources, never values.
   string reason = 6;
+  // When granted, `hmac-sha256:` and the hex HMAC-SHA256 of the value. The
+  // same value has the same fingerprint on every machine that shares the
+  // fingerprint key, so a server holding that key can match a leaked value
+  // to the runs that used it.
+  string fingerprint = 7;
+  SecretFingerprintScope fingerprint_scope = 8;
+  // The value's version, when its source reports one.
+  string version = 9;
   oneof subject {
     SecretActionSubject action = 10;
     SecretStepSubject step = 11;
   }
+}
+
+enum SecretFingerprintScope {
+  SECRET_FINGERPRINT_SCOPE_UNSPECIFIED = 0;
+  // Every machine configured with the workspace's shared key.
+  SECRET_FINGERPRINT_SCOPE_SHARED = 1;
+  // Only the machine that reported it.
+  SECRET_FINGERPRINT_SCOPE_MACHINE = 2;
 }
 
 enum SecretAccessOutcome {

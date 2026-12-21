@@ -55,11 +55,12 @@ These tables are read only from the root manifest:
 | `[local_execution_state]` | Opts into managed workspace-local compiler state with an explicit disk budget. |
 | `[toolchains.<name>]` | Selects one installation of a toolchain family and names its committed facts file. See below. |
 | `[secret_providers.<name>]` | Names the secrets manager a `secret_from_provider` source reads from. See below. |
+| `[secret_fingerprints]` | Names the variable holding the key that makes secret fingerprints match across machines. See below. |
 | `[coverage]` | Limits Tuist coverage and coverage-based test selection to the files matching `paths`. |
 | `[test_selection]` | Adds or excludes (`!`) files whose change runs every test, with `tracked_files`. |
 
 Package manifests that declare `[modules]`, `[reporting]`, `[local_cache]`, `[local_execution_state]`,
-`[coverage]`, `[test_selection]`, `[toolchains.<name>]`, `[secret_providers.<name>]`, `[flags.<name>]`,
+`[coverage]`, `[test_selection]`, `[toolchains.<name>]`, `[secret_providers.<name>]`, `[secret_fingerprints]`, `[flags.<name>]`,
 `[config_settings.<name>]` or `[platforms.<name>]` are rejected. Keep shared module
 and infrastructure configuration at the workspace root so every package sees
 the same definitions.
@@ -198,7 +199,7 @@ means editing this entry, not every secret.
 | `kind` | Reference | Settings |
 | --- | --- | --- |
 | `onepassword` | `op://vault/item/field`, or `item/field` with `vault` set | `account`, `vault` |
-| `vault` | `path#field` in a KV secrets engine | `mount` (default `secret`), `address`, `namespace` |
+| `vault` | `path#field` in a KV secrets engine | `mount` (default `secret`), `kv_version` (`1` or `2`, default `2`), `address`, `namespace` |
 | `aws_secrets_manager` | The secret's name or ARN | `region`, `profile` |
 | `gcp_secret_manager` | `name`, or `name@version` (default `latest`) | `project` |
 
@@ -207,6 +208,25 @@ use a different manager on some machines lists more sources, or
 `secret_from_user_config()`; see [Secrets](/reference/modules/#secrets).
 For choosing between managers and other sources, see
 [Secret Sources](/guide/security/secret-sources).
+
+### Secret fingerprints
+
+Access records and `secret_caching = "identity"` name a secret value by its
+fingerprint, an HMAC-SHA256 of the value. Machines produce the same
+fingerprint for the same value only when they share the key:
+
+```toml
+[secret_fingerprints]
+key_env = "STRUO_SECRET_FINGERPRINT_KEY"
+```
+
+`key_env` names an environment variable holding at least 32 bytes. Where it
+is set, fingerprints are shared, and identity-keyed results can reach the
+shared cache. Where it isn't, or without this table, Struo creates a key for
+the machine under its state directory, and fingerprints and identity-keyed
+results stay on that machine. Treat the key as a secret: anyone holding it
+and the records can test a guessed value. See
+[Access Records](/guide/security/access-records#fingerprints).
 
 ## Local execution state
 

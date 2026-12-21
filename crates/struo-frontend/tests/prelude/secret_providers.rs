@@ -63,8 +63,8 @@ fn secret_providers_turn_references_into_their_manager_commands() {
             "vault",
             "kv",
             "get",
+            "-format=json",
             "-mount=kv",
-            "-field=token",
             "-address=https://vault.example.com",
             "ci/forge"
         ]
@@ -81,10 +81,8 @@ fn secret_providers_turn_references_into_their_manager_commands() {
             "get-secret-value",
             "--secret-id",
             "ci/forge",
-            "--query",
-            "SecretString",
             "--output",
-            "text",
+            "json",
             "--region",
             "eu-west-1"
         ]
@@ -115,6 +113,57 @@ fn secret_providers_turn_references_into_their_manager_commands() {
         SecretSource::Command {
             timeout_seconds, ..
         } => assert_eq!(timeout_seconds, 90),
+        other => panic!("{other:?}"),
+    }
+}
+
+/// Managers whose CLI prints the value and its version in one JSON document
+/// report the version in access records.
+#[test]
+fn secret_providers_read_the_version_their_manager_reports() {
+    for (kind, reference, value, version) in [
+        (
+            "vault",
+            "ci/forge#token",
+            "data.data.token",
+            "data.metadata.version",
+        ),
+        (
+            "aws_secrets_manager",
+            "ci/forge",
+            "SecretString",
+            "VersionId",
+        ),
+    ] {
+        match secret_provider_source(kind, &settings(serde_json::json!({})), reference).unwrap() {
+            SecretSource::Command {
+                json_path,
+                version_json_path,
+                ..
+            } => {
+                assert_eq!(json_path.as_deref(), Some(value), "{kind}");
+                assert_eq!(version_json_path.as_deref(), Some(version), "{kind}");
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+    // Version 1 of Vault's KV engine keeps the field directly under `data`
+    // and has no versions.
+    match secret_provider_source(
+        "vault",
+        &settings(serde_json::json!({"kv_version": 1})),
+        "ci/forge#token",
+    )
+    .unwrap()
+    {
+        SecretSource::Command {
+            json_path,
+            version_json_path,
+            ..
+        } => {
+            assert_eq!(json_path.as_deref(), Some("data.token"));
+            assert_eq!(version_json_path, None);
+        }
         other => panic!("{other:?}"),
     }
 }

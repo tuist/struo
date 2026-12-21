@@ -560,9 +560,20 @@ One request for a secret by a part of the run. Holds names and sources, never a 
 | `provider` | `string` | 4 | The [secret_providers.<name>] entry the value came through, if any. |
 | `from_user_config` | `bool` | 5 |  |
 | `reason` | `string` | 6 | Why the request was refused. Names sources, never values. |
+| `fingerprint` | `string` | 7 | When granted, `hmac-sha256:` and the hex HMAC-SHA256 of the value. The same value has the same fingerprint on every machine that shares the fingerprint key, so a server holding that key can match a leaked value to the runs that used it. |
+| `fingerprint_scope` | `SecretFingerprintScope` | 8 |  |
+| `version` | `string` | 9 | The value's version, when its source reports one. |
 | *subject* | one of | | |
 | `action` | `SecretActionSubject` | 10 |  |
 | `step` | `SecretStepSubject` | 11 |  |
+
+## enum `SecretFingerprintScope`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `SECRET_FINGERPRINT_SCOPE_UNSPECIFIED` | value | 0 |  |
+| `SECRET_FINGERPRINT_SCOPE_SHARED` | value | 1 | Every machine configured with the workspace's shared key. |
+| `SECRET_FINGERPRINT_SCOPE_MACHINE` | value | 2 | Only the machine that reported it. |
 
 ## enum `SecretAccessOutcome`
 

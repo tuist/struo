@@ -96,6 +96,18 @@ Struo runs the command and uses what it prints, which suits tools without a
 built-in manager entry, such as the macOS keychain or `gh auth token`. The
 command must finish within 30 seconds; pass `timeout_seconds` for up to 300.
 
+When the command prints JSON, `json_path` picks the field that holds the
+value, and `version_json_path` the field that holds its version, for
+[access records](/guide/security/access-records#versions):
+
+```python
+secret_from_command(
+    ["vault", "kv", "get", "-format=json", "ci/registry"],
+    json_path = "data.data.token",
+    version_json_path = "data.metadata.version",
+)
+```
+
 ### Files
 
 ```python
@@ -103,7 +115,8 @@ secret_from_file("/etc/ci/registry.json", json_path = "token")
 ```
 
 Struo reads the whole file, or one string field of a JSON file with
-`json_path`. The path must be absolute.
+`json_path`, and the value's version with `version_json_path`. The path must
+be absolute.
 
 ### Per-machine overrides
 

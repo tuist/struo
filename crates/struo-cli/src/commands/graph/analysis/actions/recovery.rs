@@ -393,6 +393,13 @@ impl Producers {
         self.inner.execution.get()
     }
 
+    /// Whether an action in this invocation read a secret. A result found
+    /// by a secret's fingerprint depends on a credential the watcher can't
+    /// see change, so its build must not be skipped on a later run.
+    pub(in crate::commands::graph::analysis) fn read_secrets(&self) -> bool {
+        self.inner.secrets.get().is_some()
+    }
+
     /// The broker that hands this invocation's actions their secrets and
     /// reports each hand-over on the run's event bus. Built once, from this
     /// process's environment, the user configuration, and the root
@@ -417,6 +424,26 @@ impl Producers {
                     struo_frontend::load_secret_providers(workspace).map_err(|error| {
                         format!("reading secret providers from the root manifest: {error:#}")
                     })?;
+                let key_env = struo_frontend::load_secret_fingerprint_key_env(workspace).map_err(
+                    |error| {
+                        format!("reading [secret_fingerprints] from the root manifest: {error:#}")
+                    },
+                )?;
+                let shared_key = key_env
+                    .clone()
+                    .and_then(|name| std::env::var_os(&name).map(|key| (name, key)));
+                let fingerprinter = if let Some((name, key)) = shared_key {
+                    struo_core::Fingerprinter::shared(key.as_encoded_bytes())
+                        .map_err(|error| format!("`{name}`: {error}"))?
+                } else {
+                    let path = xdg.state_home.join("struo").join("secret-fingerprint-key");
+                    struo_core::Fingerprinter::machine(&path).map_err(|error| {
+                        format!(
+                            "reading this machine's fingerprint key at {}: {error}",
+                            path.display()
+                        )
+                    })?
+                };
                 let bus = self
                     .inner
                     .reporting
@@ -424,10 +451,15 @@ impl Producers {
                     .map(|reporting| reporting.bus.clone());
                 Ok(Arc::new(struo_core::SecretBroker::new(
                     struo_core::SecretEnvironment {
-                        environment: std::env::vars_os().collect(),
+                        // Sources and the commands they run never see the
+                        // fingerprint key.
+                        environment: std::env::vars_os()
+                            .filter(|(name, _)| key_env.as_deref() != name.to_str())
+                            .collect(),
                         user_sources,
                         excluded_dirs: vec![workspace.to_path_buf()],
                         providers: Arc::new(providers),
+                        fingerprinter,
                     },
                     bus,
                 )))

@@ -53,9 +53,11 @@ any variable you set yourself.
 - **Struo reads the value when the step starts.** It reads each secret at
   most once per run, however many steps use it, and not at all when no step
   that uses it runs.
-- **The step always runs.** Its result depends on a credential the cache
-  can't see, so Struo never stores it in the cache or reuses a cached one.
-  That's why the step must say `cacheable = False`.
+- **The step always runs, unless you choose otherwise.** By default its
+  result depends on a credential the cache can't see, so Struo never reuses
+  it, and the step must say `cacheable = False`. See
+  [Reuse a step's result](#reuse-a-steps-result) for steps that can be
+  reused.
 - **The step runs on your machine.** If the target is set to run on a remote
   execution provider, Struo stops with an error instead of sending the value
   there.
@@ -65,6 +67,40 @@ any variable you set yourself.
 - **Struo records the hand-over.** See
   [Access Records](/guide/security/access-records).
 
+## Reuse a step's result
+
+Some steps that use a secret produce the same result every time, such as
+downloading a private package at a pinned version. Running them again on
+every build wastes time, so `secret_caching` says when Struo may reuse their
+result:
+
+```python
+run_action(
+    argv = ["fetch", "--version", "2.3.4"],
+    secrets = {"REGISTRY_TOKEN": registry},
+    secret_caching = "local",
+    outputs = [package],
+)
+```
+
+- **`"never"`**, the default, never reuses the result, so the step always
+  runs. Use it for steps whose effect is the point, such as publishing. The
+  step must say `cacheable = False`. Files it writes stay in this machine's
+  cache and are never shared.
+- **`"local"`** reuses the result on this machine, whatever credential
+  fetched it. Use it for downloads that don't depend on whose token fetched
+  them. Struo leaves the secret out of the cache key and never shares the
+  result, so nobody without the credential can get a private download
+  through your cache.
+- **`"identity"`** reuses the result wherever the same credential is used.
+  Use it for results that depend on the credential, such as signing. Struo
+  puts the secret's
+  [fingerprint](/guide/security/access-records#fingerprints) in the cache
+  key, never the value, so a different credential runs the step again. It
+  reads the secret before checking the cache, even when it reuses the
+  result. Results reach other machines only when the workspace sets a shared
+  fingerprint key; otherwise they stay on this machine.
+
 ## Rules Struo enforces
 
 - **A secret is a whole environment variable.** It can't go into a command's
@@ -73,6 +109,9 @@ any variable you set yourself.
 - **One name means one credential.** Every step in a build that uses a secret
   must declare it with the same sources. Struo refuses a build where the same
   name points to two different places.
+- **A step's output goes through Struo.** A step that uses a secret can't
+  send its standard output or error straight to a file, because Struo hides
+  the value only in output it handles itself.
 - **Values must be at least 8 bytes.** Struo can't reliably hide shorter
   values, so it refuses them.
 - **Dynamic loader variables are off limits.** A secret can't use a variable

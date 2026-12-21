@@ -1246,7 +1246,7 @@ impl BuildSession {
     }
 
     pub(super) fn performed_uncached_work(&self) -> bool {
-        self.uncached_work.load(Ordering::Relaxed)
+        self.uncached_work.load(Ordering::Relaxed) || self.producers.read_secrets()
     }
 
     /// The digests recorded for a build's outputs, so a receipt can name what
@@ -2512,8 +2512,12 @@ async fn build_one(
     .await
     .context("joining graph analysis task")??;
     let observations = std::mem::take(&mut analysis.observations);
+    // A result found by a secret's fingerprint must be looked up again with
+    // the current credential, so the target's outcome can't stand in for it.
     let requires_action_replay = analysis.actions.iter().any(|action| {
         action.inherit_parent_env
+            || (!action.secrets.is_empty()
+                && action.secrets.caching == struo_frontend::analysis::SecretCaching::Identity)
             || matches!(
                 action.operation,
                 Some(

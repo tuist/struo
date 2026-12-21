@@ -1017,9 +1017,15 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<DeclaredActio
     if workspace_local {
         producers.mark_workspace_outputs(&declared.outputs);
     }
+    let secrets_stay_local =
+        secret_cache_identity(workspace, target_id, verb, index, &mut declared, producers).await?;
     let input_cache = cache;
     let local_cache = cache.local_tier();
-    let cache = if workspace_local { &local_cache } else { cache };
+    let cache = if workspace_local || secrets_stay_local {
+        &local_cache
+    } else {
+        cache
+    };
     local_reuse::scope_action(producers, target_id, &mut declared)?;
     if declared.private_artifact_outputs {
         let mut action = lowering::lower_command(&declared, None, sandbox)?;
@@ -1222,6 +1228,57 @@ async fn run_declared_action(run: DeclaredActionRun<'_>) -> Result<DeclaredActio
         o.execute_ms = execute_ms;
         o
     })
+}
+
+/// Prepares a cached action's secrets for its cache key, and says whether
+/// its results must stay in this machine's cache. With `identity`, each
+/// marker gains the value's fingerprint, so the key changes with the
+/// credential; results are shared only when every machine computes the same
+/// fingerprints. With `local`, the key leaves the secret out, so results stay
+/// on this machine, where nobody without the credential can reuse them. With
+/// `never`, the action is uncached, and the outputs it stores still stay on
+/// this machine, since they can hold what only the credential could fetch.
+async fn secret_cache_identity(
+    workspace: &Path,
+    target_id: &str,
+    verb: &str,
+    index: usize,
+    declared: &mut DeclaredAction,
+    producers: &Producers,
+) -> Result<bool> {
+    use struo_frontend::analysis::SecretCaching;
+    if declared.secrets.is_empty() {
+        return Ok(false);
+    }
+    anyhow::ensure!(
+        producers.execution().is_none(),
+        "action {index} of {target_id} uses secrets, so it can't run on a remote execution provider; Struo never sends a secret to another machine"
+    );
+    match declared.secrets.caching {
+        SecretCaching::Never | SecretCaching::Local => Ok(true),
+        SecretCaching::Identity => {
+            let broker = producers.secret_broker(workspace).map_err(|reason| {
+                anyhow::anyhow!("secrets are unavailable in this run: {reason}")
+            })?;
+            let subject = struo_core::AccessSubject::Action {
+                target_id: target_id.to_owned(),
+                verb: verb.to_owned(),
+                action_index: u32::try_from(index).unwrap_or(u32::MAX),
+                attempt: 1,
+            };
+            for (variable, spec) in &declared.secrets.by_variable {
+                let fingerprint = broker
+                    .fingerprint(spec, subject.clone())
+                    .await
+                    .map_err(|error| anyhow::anyhow!("{error}"))?;
+                declared.env.insert(
+                    variable.clone(),
+                    struo_core::secret_marker_with_fingerprint(&spec.name, &fingerprint),
+                );
+            }
+            Ok(broker.fingerprint_scope() == struo_core::FingerprintScope::Machine)
+        }
+    }
 }
 
 fn is_toolchain_unavailable(error: &anyhow::Error) -> bool {

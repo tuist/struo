@@ -73,7 +73,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             "write_path content cannot contain toolchain placeholders; only argv, env and argument files resolve them"
         );
         let action = DeclaredAction {
-            secrets: BTreeMap::new(),
+            secrets: crate::analysis::ActionSecrets::default(),
             input_discovery: None,
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
@@ -159,7 +159,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
         inputs.sort();
         inputs.dedup();
         let action = DeclaredAction {
-            secrets: BTreeMap::new(),
+            secrets: crate::analysis::ActionSecrets::default(),
             input_discovery: None,
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
@@ -248,7 +248,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             mode: source_mode,
         });
         let action = DeclaredAction {
-            secrets: BTreeMap::new(),
+            secrets: crate::analysis::ActionSecrets::default(),
             input_discovery: None,
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
@@ -338,7 +338,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             sha256: source_sha256.clone(),
         });
         let action = DeclaredAction {
-            secrets: BTreeMap::new(),
+            secrets: crate::analysis::ActionSecrets::default(),
             input_discovery: None,
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
@@ -405,7 +405,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             return Err(anyhow!("link_path source and destination must differ"));
         }
         let action = DeclaredAction {
-            secrets: BTreeMap::new(),
+            secrets: crate::analysis::ActionSecrets::default(),
             input_discovery: None,
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
@@ -474,7 +474,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             DeclaredPreparePathMode::Directory => vec![path.to_string()],
         };
         let action = DeclaredAction {
-            secrets: BTreeMap::new(),
+            secrets: crate::analysis::ActionSecrets::default(),
             input_discovery: None,
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
@@ -557,7 +557,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
         inputs.sort();
         inputs.dedup();
         let action = DeclaredAction {
-            secrets: BTreeMap::new(),
+            secrets: crate::analysis::ActionSecrets::default(),
             input_discovery: None,
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
@@ -649,7 +649,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             outputs.push(path.clone());
         }
         let action = DeclaredAction {
-            secrets: BTreeMap::new(),
+            secrets: crate::analysis::ActionSecrets::default(),
             input_discovery: None,
             ready_outputs: Vec::new(),
             presentation: unpack_presentation(presentation),
@@ -782,7 +782,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             create_dirs: Vec::new(),
             cwd: None,
             env: BTreeMap::new(),
-            secrets: BTreeMap::new(),
+            secrets: crate::analysis::ActionSecrets::default(),
             sandbox: None,
             network: None,
             timeout_ms: None,
@@ -857,7 +857,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
             create_dirs: Vec::new(),
             cwd: None,
             env: BTreeMap::new(),
-            secrets: BTreeMap::new(),
+            secrets: crate::analysis::ActionSecrets::default(),
             sandbox: None,
             network: None,
             timeout_ms: None,
@@ -990,7 +990,7 @@ fn record_download(
         return Err(anyhow!("download authorization_env must not be empty"));
     }
     let action = DeclaredAction {
-        secrets: BTreeMap::new(),
+        secrets: crate::analysis::ActionSecrets::default(),
         input_discovery: None,
         ready_outputs: Vec::new(),
         presentation: unpack_presentation(presentation),

@@ -54,7 +54,7 @@ pub(super) fn extract_globals(builder: &mut GlobalsBuilder) {
             create_dirs: Vec::new(),
             cwd: None,
             env: BTreeMap::new(),
-            secrets: BTreeMap::new(),
+            secrets: crate::analysis::ActionSecrets::default(),
             sandbox: None,
             network: None,
             timeout_ms: None,

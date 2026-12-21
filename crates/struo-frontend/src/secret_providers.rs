@@ -120,6 +120,8 @@ settings = { vault = "ci" }
         assert_eq!(
             providers.source("team", "forge/token").unwrap(),
             SecretSource::Command {
+                json_path: None,
+                version_json_path: None,
                 argv: vec!["op".into(), "read".into(), "op://ci/forge/token".into()],
                 timeout_seconds: 30,
             }

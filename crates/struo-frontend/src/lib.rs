@@ -106,10 +106,10 @@ pub use infrastructure_editor::{apply_infrastructure_binding, InfrastructureBind
 pub use infrastructure_snapshot::InfrastructureSnapshot;
 pub use manifest::{
     load_cache_provider_toml_str, load_coverage_selection, load_infrastructure_toml_str,
-    load_local_execution_state, load_secret_providers_toml_str, load_toml_str,
-    load_toolchains_toml_str, load_workspace_configuration, load_workspace_configuration_recorded,
-    parse_size, BuildConfiguration, ConfigurationOverrides, CoverageSelectionConfig,
-    LocalExecutionStateConfig,
+    load_local_execution_state, load_secret_fingerprint_key_env_toml_str,
+    load_secret_providers_toml_str, load_toml_str, load_toolchains_toml_str,
+    load_workspace_configuration, load_workspace_configuration_recorded, parse_size,
+    BuildConfiguration, ConfigurationOverrides, CoverageSelectionConfig, LocalExecutionStateConfig,
 };
 pub use manifest_editor::{
     apply_operations, apply_operations_with_schemas, EditOperation, TargetSpec, TargetUpdate,
@@ -144,9 +144,9 @@ pub use triggers::{
 };
 pub use workspace::{
     load_cache_provider, load_cache_provider_override, load_declared_targets, load_file,
-    load_infrastructure_config, load_local_cache_max_size, load_secret_providers, load_workspace,
-    load_workspace_with_configuration, load_workspace_with_configuration_recorded,
-    load_workspace_with_native_seeds,
+    load_infrastructure_config, load_local_cache_max_size, load_secret_fingerprint_key_env,
+    load_secret_providers, load_workspace, load_workspace_with_configuration,
+    load_workspace_with_configuration_recorded, load_workspace_with_native_seeds,
 };
 pub use workspace_validator::{
     missing_dependency_diagnostic, validate_workspace, validate_workspace_graph,

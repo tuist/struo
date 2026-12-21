@@ -164,11 +164,12 @@ pub use runner::{
     run_with_cache, run_with_cache_streaming, CacheState, Outcome, RunOpts, Runner,
 };
 pub use secrets::{
-    contains_secret_marker, resolve_secret, secret_marker, secret_marker_name, valid_provider_name,
-    validate_user_secret_sources, AccessOutcome, Redactor, ResolvedSecret, SecretAccess,
+    contains_secret_marker, resolve_secret, secret_marker, secret_marker_name,
+    secret_marker_with_fingerprint, valid_provider_name, validate_user_secret_sources,
+    AccessOutcome, FingerprintScope, Fingerprinter, Redactor, ResolvedSecret, SecretAccess,
     SecretAccessEvent, SecretBroker, SecretContext, SecretEnvironment, SecretError,
-    SecretProviders, SecretSource, SecretSpec, SecretValue, MIN_SECRET_BYTES,
-    SECRET_ACCESS_FEATURE,
+    SecretProviders, SecretSource, SecretSpec, SecretValue, MIN_FINGERPRINT_KEY_BYTES,
+    MIN_SECRET_BYTES, SECRET_ACCESS_FEATURE,
 };
 pub use source_transaction::{
     SourceChange, SourceDirectory, SourceGuard, SourceProposal, SourceRead, SourceState,

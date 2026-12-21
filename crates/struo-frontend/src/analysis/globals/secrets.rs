@@ -95,6 +95,21 @@ pub fn secret_provider_source(
     })
 }
 
+/// `run_action(secret_caching = ...)`.
+pub(super) fn unpack_secret_caching(
+    value: Option<&str>,
+) -> anyhow::Result<crate::analysis::SecretCaching> {
+    use crate::analysis::SecretCaching;
+    Ok(match value {
+        None | Some("never") => SecretCaching::Never,
+        Some("local") => SecretCaching::Local,
+        Some("identity") => SecretCaching::Identity,
+        Some(other) => anyhow::bail!(
+            "run_action secret_caching must be \"never\", \"local\", or \"identity\", got `{other}`"
+        ),
+    })
+}
+
 /// `run_action(secrets = {...})`: environment variable names to `secret(...)`
 /// values.
 pub(super) fn unpack_action_secrets(
@@ -164,10 +179,14 @@ pub(super) fn secret_globals(builder: &mut GlobalsBuilder) {
     }
 
     /// A source that runs a command on the machine running the loop and reads
-    /// its standard output, without a trailing line ending.
+    /// its standard output, without a trailing line ending, or one string
+    /// field of it with `json_path`. `version_json_path` names the field
+    /// holding the value's version, for access records.
     fn secret_from_command<'v>(
         argv: Value<'v>,
         #[starlark(require = named, default = 30)] timeout_seconds: i32,
+        #[starlark(require = named)] json_path: Option<String>,
+        #[starlark(require = named)] version_json_path: Option<String>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         let timeout_seconds = u64::try_from(timeout_seconds)
@@ -175,20 +194,25 @@ pub(super) fn secret_globals(builder: &mut GlobalsBuilder) {
         let value = source(SecretSource::Command {
             argv: unpack_string_list(argv, "argv")?,
             timeout_seconds,
+            json_path,
+            version_json_path,
         })?;
         Ok(eval.heap().alloc(value))
     }
 
     /// A source that reads a file outside the workspace, or one string field
-    /// of a JSON file.
+    /// of a JSON file. `version_json_path` names the field holding the
+    /// value's version, for access records.
     fn secret_from_file<'v>(
         path: &str,
         #[starlark(require = named)] json_path: Option<String>,
+        #[starlark(require = named)] version_json_path: Option<String>,
         eval: &mut Evaluator<'v, '_, '_>,
     ) -> anyhow::Result<Value<'v>> {
         let value = source(SecretSource::File {
             path: path.into(),
             json_path,
+            version_json_path,
         })?;
         Ok(eval.heap().alloc(value))
     }

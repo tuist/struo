@@ -16,10 +16,10 @@ use crate::proto::{
     ActionAttemptCompleted, ActionAttemptStarted, ActionCompleted, CacheDownload, CacheUpload,
     ContentRef, HashAlgorithm, LogChunk, LogScope, Phase as WirePhase, ResourceScope, RunCompleted,
     RunHeartbeat, RunResult as WireRunResult, SecretAccessOutcome, SecretAccessed,
-    SecretActionSubject, SecretStepSubject, Stream as WireStream, SystemSampled, TargetCompleted,
-    TargetPhase, TargetQueued, TargetResult as WireResult, TargetStarted, TestCaseCompleted,
-    TestCaseResult as WireCaseResult, TestCaseStarted, TestFailure, TestSuiteCompleted,
-    TestSuiteStarted, TestTotals as WireTestTotals,
+    SecretActionSubject, SecretFingerprintScope, SecretStepSubject, Stream as WireStream,
+    SystemSampled, TargetCompleted, TargetPhase, TargetQueued, TargetResult as WireResult,
+    TargetStarted, TestCaseCompleted, TestCaseResult as WireCaseResult, TestCaseStarted,
+    TestFailure, TestSuiteCompleted, TestSuiteStarted, TestTotals as WireTestTotals,
 };
 
 /// Result of translating one internal event.
@@ -442,6 +442,13 @@ fn wire_secret_access(access: struo_core::SecretAccessEvent) -> SecretAccessed {
         provider: access.provider.unwrap_or_default(),
         from_user_config: access.from_user_config,
         reason: access.reason.unwrap_or_default(),
+        fingerprint: access.fingerprint.unwrap_or_default(),
+        fingerprint_scope: match access.fingerprint_scope {
+            None => SecretFingerprintScope::Unspecified,
+            Some(struo_core::FingerprintScope::Shared) => SecretFingerprintScope::Shared,
+            Some(struo_core::FingerprintScope::Machine) => SecretFingerprintScope::Machine,
+        } as i32,
+        version: access.version.unwrap_or_default(),
         subject: Some(subject),
     }
 }

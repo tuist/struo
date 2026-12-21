@@ -143,6 +143,10 @@ pub enum ManifestSchemaError {
     ToolchainInvalid { instance: String, message: String },
     #[error("secret providers are only loaded from the root struo.toml")]
     SecretProvidersInPackage,
+    #[error("[secret_fingerprints] is only loaded from the root struo.toml")]
+    SecretFingerprintsInPackage,
+    #[error("[secret_fingerprints] key_env `{name}` must be a variable name of letters, digits, and underscores")]
+    SecretFingerprintKeyEnvInvalid { name: String },
     #[error("[secret_providers.{provider}] {message}")]
     SecretProviderInvalid { provider: String, message: String },
     #[error("use either [modules] or [rules], not both")]

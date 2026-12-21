@@ -613,6 +613,11 @@ async fn secret_access_reaches_only_servers_that_record_it() {
                     source_kind: reason.is_none().then_some("env"),
                     provider: None,
                     from_user_config: false,
+                    fingerprint: reason.is_none().then(|| "hmac-sha256:ab12".to_owned()),
+                    fingerprint_scope: reason
+                        .is_none()
+                        .then_some(struo_core::FingerprintScope::Shared),
+                    version: reason.is_none().then(|| "7".to_owned()),
                     reason,
                 },
             )));
@@ -640,6 +645,13 @@ async fn secret_access_reaches_only_servers_that_record_it() {
         assert_eq!(accesses.len(), 2, "{accesses:?}");
         assert_eq!(accesses[0].secret, "registry");
         assert_eq!(accesses[0].source_kind, "env");
+        assert_eq!(accesses[0].fingerprint, "hmac-sha256:ab12");
+        assert_eq!(
+            accesses[0].fingerprint_scope,
+            struo_events_client::proto::SecretFingerprintScope::Shared as i32
+        );
+        assert_eq!(accesses[0].version, "7");
+        assert_eq!(accesses[1].fingerprint, "");
         assert_eq!(
             accesses[0].subject,
             Some(Subject::Action(

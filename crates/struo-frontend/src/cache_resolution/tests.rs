@@ -157,6 +157,8 @@ source = { file = "/home/dev/.codex/auth.json", json_path = "tokens.access" }
     assert_eq!(
         sources["forge-write"],
         struo_core::SecretSource::Command {
+            json_path: None,
+            version_json_path: None,
             argv: vec![
                 "/usr/bin/security".into(),
                 "find-generic-password".into(),
@@ -168,6 +170,7 @@ source = { file = "/home/dev/.codex/auth.json", json_path = "tokens.access" }
     assert_eq!(
         sources["model"],
         struo_core::SecretSource::File {
+            version_json_path: None,
             path: "/home/dev/.codex/auth.json".into(),
             json_path: Some("tokens.access".into()),
         }

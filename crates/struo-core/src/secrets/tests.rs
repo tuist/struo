@@ -167,6 +167,8 @@ async fn programs_in_the_workspace_never_run() {
     script(&tools.join("op"), "op-helper");
     script(&tools.join("op-helper"), &format!("printf '%s\\n' {TOKEN}"));
     let spec = spec(vec![SecretSource::Command {
+        json_path: None,
+        version_json_path: None,
         argv: vec!["op".into(), "read".into()],
         timeout_seconds: 5,
     }]);
@@ -188,6 +190,8 @@ async fn programs_in_the_workspace_never_run() {
     let absolute = super::SecretSpec {
         name: "forge-write".into(),
         sources: vec![SecretSource::Command {
+            json_path: None,
+            version_json_path: None,
             argv: vec![workspace.join("bin/op").to_str().unwrap().into()],
             timeout_seconds: 5,
         }],
@@ -208,6 +212,8 @@ async fn commands_run_outside_the_workspace() {
         r#"printf '%s|%s|%s\n' "$(pwd -P)" "${NODE_OPTIONS:-unset}" "$KEPT""#,
     );
     let spec = spec(vec![SecretSource::Command {
+        json_path: None,
+        version_json_path: None,
         argv: vec![program.to_str().unwrap().into()],
         timeout_seconds: 5,
     }]);
@@ -231,6 +237,8 @@ async fn commands_that_fail_or_hang_fail_the_secret() {
     let env = environment(&[]);
     for (program, expected) in [("slow", "did not finish"), ("broken", "exited with")] {
         let spec = spec(vec![SecretSource::Command {
+            json_path: None,
+            version_json_path: None,
             argv: vec![root.path().join(program).to_str().unwrap().into()],
             timeout_seconds: 1,
         }]);
@@ -255,6 +263,7 @@ async fn file_sources_read_json_fields_outside_the_workspace_only() {
     std::fs::write(workspace.join("token"), format!("{TOKEN}\n")).unwrap();
     let file = |path: &Path, json_path: Option<&str>| {
         spec(vec![SecretSource::File {
+            version_json_path: None,
             path: path.to_str().unwrap().into(),
             json_path: json_path.map(Into::into),
         }])
@@ -299,18 +308,24 @@ fn declarations_are_validated() {
         spec(vec![SecretSource::UserConfig, SecretSource::UserConfig]),
         spec(vec![env_source("1BAD")]),
         spec(vec![SecretSource::Command {
+            json_path: None,
+            version_json_path: None,
             argv: vec!["./bin/op".into()],
             timeout_seconds: 5,
         }]),
         spec(vec![SecretSource::Command {
+            json_path: None,
+            version_json_path: None,
             argv: vec!["op".into()],
             timeout_seconds: 0,
         }]),
         spec(vec![SecretSource::File {
+            version_json_path: None,
             path: "token".into(),
             json_path: None,
         }]),
         spec(vec![SecretSource::File {
+            version_json_path: None,
             path: "/token".into(),
             json_path: Some("a..b".into()),
         }]),
@@ -409,6 +424,8 @@ impl SecretProviders for Team {
         Ok(match reference.split_once(':') {
             Some(("env", name)) => env_source(name),
             Some(("run", program)) => SecretSource::Command {
+                json_path: None,
+                version_json_path: None,
                 argv: vec![program.into(), self.0.display().to_string()],
                 timeout_seconds: 5,
             },
@@ -500,12 +517,18 @@ async fn the_broker_resolves_once_per_run_and_reports_every_hand_over() {
     let calls = root.path().join("calls");
     script(
         &program,
-        &format!("echo x >> {}; printf '{TOKEN}'", calls.display()),
+        &format!(
+            r#"echo x >> {}; printf '{{"item": {{"token": "{TOKEN}", "meta": {{"version": 7}}}}}}'"#,
+            calls.display()
+        ),
     );
     let declared = spec(vec![SecretSource::Command {
+        json_path: Some("item.token".into()),
+        version_json_path: Some("item.meta.version".into()),
         argv: vec![program.to_str().unwrap().into()],
         timeout_seconds: 5,
     }]);
+    let key = [7u8; MIN_FINGERPRINT_KEY_BYTES];
     let bus = crate::RunEventBus::new(16);
     let mut events = bus.subscribe();
     let broker = SecretBroker::new(
@@ -514,6 +537,7 @@ async fn the_broker_resolves_once_per_run_and_reports_every_hand_over() {
             user_sources: BTreeMap::new(),
             excluded_dirs: Vec::new(),
             providers: std::sync::Arc::new(()),
+            fingerprinter: Fingerprinter::shared(&key).unwrap(),
         },
         Some(bus),
     );
@@ -528,7 +552,23 @@ async fn the_broker_resolves_once_per_run_and_reports_every_hand_over() {
         let value = broker.grant(&declared, action(index)).await.unwrap();
         assert_eq!(value.expose(), TOKEN);
     }
+    let fingerprint = broker.fingerprint(&declared, action(9)).await.unwrap();
     assert_eq!(std::fs::read_to_string(&calls).unwrap().lines().count(), 1);
+    // Another machine with the same key names the same value the same way.
+    let value = resolve(&declared, &BTreeMap::new(), &BTreeMap::new(), &[])
+        .await
+        .unwrap()
+        .value;
+    assert_eq!(
+        Fingerprinter::shared(&key).unwrap().fingerprint(&value),
+        fingerprint
+    );
+    assert_ne!(
+        Fingerprinter::shared(&[8u8; MIN_FINGERPRINT_KEY_BYTES])
+            .unwrap()
+            .fingerprint(&value),
+        fingerprint
+    );
 
     // The same name from another place in the graph with another source
     // would make one name stand for two credentials.
@@ -540,17 +580,72 @@ async fn the_broker_resolves_once_per_run_and_reports_every_hand_over() {
     while let Ok(crate::RunEvent::SecretAccessed(event)) = events.try_recv() {
         let record = serde_json::to_string(&event).unwrap();
         assert!(!record.contains(TOKEN), "{record}");
-        seen.push((event.subject.clone(), event.outcome, event.source_kind));
+        seen.push((
+            event.subject.clone(),
+            event.outcome,
+            event.source_kind,
+            event.fingerprint.clone(),
+            event.fingerprint_scope,
+            event.version.clone(),
+        ));
     }
+    let granted = |index| {
+        (
+            action(index),
+            AccessOutcome::Granted,
+            Some("command"),
+            Some(fingerprint.clone()),
+            Some(FingerprintScope::Shared),
+            Some("7".to_owned()),
+        )
+    };
     assert_eq!(
         seen,
         vec![
-            (action(0), AccessOutcome::Granted, Some("command")),
-            (action(1), AccessOutcome::Granted, Some("command")),
-            (action(2), AccessOutcome::Failed, None),
+            granted(0),
+            granted(1),
+            granted(9),
+            (action(2), AccessOutcome::Failed, None, None, None, None),
         ]
     );
     assert_eq!(broker.redact(&format!("token={TOKEN}")), "token=***");
+}
+
+#[tokio::test]
+async fn a_version_field_that_holds_a_credential_is_refused() {
+    let root = tempfile::tempdir().unwrap();
+    let file = root.path().join("auth.json");
+    for (version_path, document) in [
+        // A refresh token in the version field.
+        (
+            "tokens.refresh",
+            format!(r#"{{"tokens": {{"access": "{TOKEN}", "refresh": "rt/9xQ+aa=="}}}}"#),
+        ),
+        // A version that embeds the value itself.
+        (
+            "tokens.id",
+            format!(r#"{{"tokens": {{"access": "{TOKEN}", "id": "v1-{TOKEN}"}}}}"#),
+        ),
+    ] {
+        std::fs::write(&file, document).unwrap();
+        let declared = spec(vec![SecretSource::File {
+            path: file.to_str().unwrap().into(),
+            json_path: Some("tokens.access".into()),
+            version_json_path: Some(version_path.into()),
+        }]);
+        let error = resolve(&declared, &BTreeMap::new(), &BTreeMap::new(), &[])
+            .await
+            .err()
+            .unwrap();
+        assert!(matches!(error, SecretError::Failed { .. }), "{error}");
+        assert!(!error.to_string().contains(TOKEN), "{error}");
+    }
+    let repeated = spec(vec![SecretSource::File {
+        path: file.to_str().unwrap().into(),
+        json_path: Some("tokens.access".into()),
+        version_json_path: Some("tokens.access".into()),
+    }]);
+    assert!(repeated.sources[0].validate().is_err());
 }
 
 #[tokio::test]
@@ -580,4 +675,42 @@ async fn a_stream_redactor_finds_values_split_across_reads() {
         out.extend(stream.finish());
         assert_eq!(out, expected, "split at {split}");
     }
+}
+
+#[test]
+fn a_machine_key_is_kept_private_and_reused() {
+    let root = tempfile::tempdir().unwrap();
+    let path = root.path().join("state/struo/secret-fingerprint-key");
+    let value = SecretValue::for_test(TOKEN);
+    let first = Fingerprinter::machine(&path).unwrap();
+    assert_eq!(first.scope(), FingerprintScope::Machine);
+    let again = Fingerprinter::machine(&path).unwrap();
+    assert_eq!(first.fingerprint(&value), again.fingerprint(&value));
+    assert!(first.fingerprint(&value).starts_with("hmac-sha256:"));
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(&path).unwrap().permissions().mode();
+        assert_eq!(mode & 0o777, 0o600);
+        // A key others can read, such as one restored from a backup, is
+        // refused rather than trusted.
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o644)).unwrap();
+        let error = Fingerprinter::machine(&path).err().unwrap();
+        assert!(error.to_string().contains("chmod 600"), "{error}");
+        std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o600)).unwrap();
+    }
+    std::fs::write(&path, b"short").unwrap();
+    assert!(Fingerprinter::machine(&path).is_err());
+    assert!(Fingerprinter::shared(b"short").is_err());
+}
+
+#[test]
+fn markers_with_a_fingerprint_still_name_their_secret() {
+    let marker = secret_marker_with_fingerprint("registry", "hmac-sha256:ab12");
+    assert_eq!(secret_marker_name(&marker), Some("registry"));
+    assert_eq!(
+        secret_marker_name(&secret_marker("registry")),
+        Some("registry")
+    );
+    assert_eq!(secret_marker_name("{{struo.secret:@x}}"), None);
 }

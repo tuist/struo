@@ -1,3 +1,5 @@
+use struo_frontend::analysis::SecretCaching;
+
 use super::*;
 
 #[test]
@@ -90,9 +92,31 @@ run_action(
     let action = action_by_identifier(&store, "publish");
     assert_eq!(action.env["REGISTRY_TOKEN"], "{{struo.secret:registry}}");
     assert_eq!(action.env["MODE"], "release");
-    assert_eq!(action.secrets["REGISTRY_TOKEN"].name, "registry");
+    assert_eq!(
+        action.secrets.by_variable["REGISTRY_TOKEN"].name,
+        "registry"
+    );
+    assert_eq!(action.secrets.caching, SecretCaching::Never);
     assert!(!action.cacheable);
 
+    let store = declare(
+        r#"
+run_action(
+    argv = ["fetch"],
+    secrets = {"TOKEN": secret("registry", source = secret_from_env("CI_REGISTRY_TOKEN"))},
+    secret_caching = "identity",
+    identifier = "fetch",
+)
+"#,
+    )
+    .unwrap();
+    let action = action_by_identifier(&store, "fetch");
+    assert_eq!(action.secrets.caching, SecretCaching::Identity);
+    assert!(action.cacheable);
+}
+
+#[test]
+fn run_action_refuses_secrets_where_struo_cannot_keep_them_hidden() {
     let declared = r#"secret("registry", source = secret_from_env("CI_REGISTRY_TOKEN"))"#;
     for (call, expected) in [
         (
@@ -104,6 +128,34 @@ run_action(
                 r#"run_action(argv = ["publish"], env = {{"TOKEN": "x"}}, secrets = {{"TOKEN": {declared}}}, cacheable = False)"#
             ),
             "both env and secrets",
+        ),
+        (
+            format!(
+                r#"run_action(argv = ["fetch"], secrets = {{"TOKEN": {declared}}}, secret_caching = "local", cacheable = False)"#
+            ),
+            "reuses results",
+        ),
+        (
+            format!(
+                r#"run_action(argv = ["fetch"], secrets = {{"TOKEN": {declared}}}, secret_caching = "always")"#
+            ),
+            "\"never\", \"local\", or \"identity\"",
+        ),
+        (
+            format!(
+                r#"run_action(argv = ["fetch"], secrets = {{"TOKEN": {declared}}}, secret_caching = "identity", inherit_parent_env = True, sandbox = "off")"#
+            ),
+            "inherit_parent_env",
+        ),
+        (
+            format!(
+                r#"run_action(argv = ["publish"], secrets = {{"TOKEN": {declared}}}, cacheable = False, outputs = ["publish.log"], stderr = "publish.log")"#
+            ),
+            "stdout or stderr",
+        ),
+        (
+            r#"run_action(argv = ["fetch"], secret_caching = "local")"#.to_owned(),
+            "secret_caching needs secrets",
         ),
         (
             r#"run_action(argv = ["publish"], secrets = {"TOKEN": "CI_REGISTRY_TOKEN"}, cacheable = False)"#

@@ -16,9 +16,10 @@ every time a build step uses one.
   already keep it.
 - **Struo reads a value only on the machine that needs it, when it needs
   it.** A step that never runs never reads its secrets.
-- **A step that uses a secret always runs, on that machine.** Struo never
-  stores its result in the cache and never sends the value to a remote
-  machine, so a credential can't travel with a cached result.
+- **A credential never travels with a result.** A step that uses a secret
+  runs on the machine that read it, and Struo reuses its result only in the
+  way you choose: never, only on that machine, or only for someone with the
+  same credential.
 - **Struo hides the value in everything it shows or keeps.** Terminal output,
   logs, failure messages, and saved output show `***` instead.
 - **Every use is recorded.** Struo records which step asked for which secret

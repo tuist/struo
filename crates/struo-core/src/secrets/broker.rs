@@ -17,6 +17,7 @@ use std::time::{SystemTime, UNIX_EPOCH};
 
 use serde::Serialize;
 
+use super::fingerprint::{FingerprintScope, Fingerprinter};
 use super::redact::Redactor;
 use super::resolve::{resolve_secret, ResolvedSecret, SecretContext, SecretValue};
 use super::source::{SecretError, SecretProviders, SecretSource, SecretSpec};
@@ -36,13 +37,22 @@ pub fn secret_marker(name: &str) -> String {
     format!("{MARKER_PREFIX}{name}{MARKER_SUFFIX}")
 }
 
+/// A marker that also carries the value's fingerprint, so an action's
+/// cache key changes when the value does, without holding the value.
+#[must_use]
+pub fn secret_marker_with_fingerprint(name: &str, fingerprint: &str) -> String {
+    format!("{MARKER_PREFIX}{name}@{fingerprint}{MARKER_SUFFIX}")
+}
+
 /// The secret a whole environment value names, if it is a marker.
 #[must_use]
 pub fn secret_marker_name(value: &str) -> Option<&str> {
-    value
+    let inner = value
         .strip_prefix(MARKER_PREFIX)?
         .strip_suffix(MARKER_SUFFIX)
-        .filter(|name| !name.is_empty() && !name.contains(MARKER_SUFFIX))
+        .filter(|inner| !inner.contains(MARKER_SUFFIX))?;
+    let name = inner.split_once('@').map_or(inner, |(name, _)| name);
+    (!name.is_empty()).then_some(name)
 }
 
 /// Whether `value` holds a marker anywhere, including one embedded in other
@@ -76,6 +86,11 @@ pub struct SecretAccessEvent {
     /// The `[secret_providers.<name>]` entry the value came through.
     pub provider: Option<String>,
     pub from_user_config: bool,
+    /// The value's fingerprint, when granted. See [`Fingerprinter`].
+    pub fingerprint: Option<String>,
+    pub fingerprint_scope: Option<FingerprintScope>,
+    /// The value's version, when its source reports one.
+    pub version: Option<String>,
     /// Why the request was refused. Names sources, never values.
     pub reason: Option<String>,
 }
@@ -87,9 +102,11 @@ pub struct SecretEnvironment {
     pub user_sources: BTreeMap<String, SecretSource>,
     pub excluded_dirs: Vec<PathBuf>,
     pub providers: Arc<dyn SecretProviders + Send + Sync>,
+    pub fingerprinter: Fingerprinter,
 }
 
-type Resolution = tokio::sync::OnceCell<Result<ResolvedSecret, SecretError>>;
+/// A resolved secret and its fingerprint.
+type Resolution = tokio::sync::OnceCell<Result<(ResolvedSecret, String), SecretError>>;
 
 /// The run's single authority for secret values.
 pub struct SecretBroker {
@@ -113,6 +130,12 @@ impl SecretBroker {
         }
     }
 
+    /// Who else computes the fingerprints this broker reports.
+    #[must_use]
+    pub fn fingerprint_scope(&self) -> FingerprintScope {
+        self.machine.fingerprinter.scope()
+    }
+
     /// Hands `spec`'s value to `subject`, resolving it the first time any
     /// part of the run asks, and publishes the request. Every part of a run
     /// that names a secret must declare it the same way, so one name never
@@ -122,6 +145,26 @@ impl SecretBroker {
         spec: &SecretSpec,
         subject: AccessSubject,
     ) -> Result<SecretValue, SecretError> {
+        self.request(spec, subject).await.map(|(value, _)| value)
+    }
+
+    /// The fingerprint of `spec`'s value, for `subject`'s cache key. Reading
+    /// the value is a request like [`Self::grant`], and is published as one.
+    pub async fn fingerprint(
+        &self,
+        spec: &SecretSpec,
+        subject: AccessSubject,
+    ) -> Result<String, SecretError> {
+        self.request(spec, subject)
+            .await
+            .map(|(_, fingerprint)| fingerprint)
+    }
+
+    async fn request(
+        &self,
+        spec: &SecretSpec,
+        subject: AccessSubject,
+    ) -> Result<(SecretValue, String), SecretError> {
         let resolution = {
             let mut resolved = self.resolved.lock().expect("secret broker lock");
             match resolved.get(&spec.name) {
@@ -157,17 +200,19 @@ impl SecretBroker {
                         }
                         Err(error) => Err(error),
                     };
-                    if let Ok(secret) = &outcome {
+                    outcome.map(|secret| {
                         self.redactor
                             .write()
                             .expect("secret redactor lock")
                             .add(&spec.name, &secret.value);
-                    }
-                    outcome
+                        let fingerprint = self.machine.fingerprinter.fingerprint(&secret.value);
+                        (secret, fingerprint)
+                    })
                 })
                 .await
                 .clone(),
         };
+        let granted = outcome.as_ref().ok();
         let event = SecretAccessEvent {
             at_epoch_ms: now_epoch_ms(),
             subject,
@@ -177,30 +222,27 @@ impl SecretBroker {
                 Err(SecretError::Unavailable { .. }) => AccessOutcome::Unavailable,
                 Err(_) => AccessOutcome::Failed,
             },
-            source_kind: outcome
-                .as_ref()
-                .ok()
-                .map(|secret| secret.access.source_kind),
-            provider: outcome
-                .as_ref()
-                .ok()
-                .and_then(|secret| secret.access.provider.clone()),
-            from_user_config: outcome
-                .as_ref()
-                .is_ok_and(|secret| secret.access.from_user_config),
+            source_kind: granted.map(|(secret, _)| secret.access.source_kind),
+            provider: granted.and_then(|(secret, _)| secret.access.provider.clone()),
+            from_user_config: granted.is_some_and(|(secret, _)| secret.access.from_user_config),
+            fingerprint: granted.map(|(_, fingerprint)| fingerprint.clone()),
+            fingerprint_scope: granted.map(|_| self.fingerprint_scope()),
+            version: granted.and_then(|(secret, _)| secret.access.version.clone()),
             reason: outcome.as_ref().err().map(ToString::to_string),
         };
         tracing::info!(
             secret = %event.secret,
             outcome = ?event.outcome,
             source_kind = event.source_kind,
+            fingerprint = event.fingerprint.as_deref(),
+            version = event.version.as_deref(),
             subject = ?event.subject,
             "secret requested"
         );
         if let Some(bus) = &self.bus {
             bus.publish(RunEvent::SecretAccessed(Box::new(event)));
         }
-        outcome.map(|secret| secret.value)
+        outcome.map(|(secret, fingerprint)| (secret.value, fingerprint))
     }
 
     /// `text` with every value this run has granted replaced, in any of

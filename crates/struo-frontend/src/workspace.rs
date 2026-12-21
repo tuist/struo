@@ -471,6 +471,15 @@ pub fn load_secret_providers(root: &Path) -> Result<crate::SecretProviders> {
     }
 }
 
+/// The variable `[secret_fingerprints] key_env` in the root manifest names,
+/// if it names one.
+pub fn load_secret_fingerprint_key_env(root: &Path) -> Result<Option<String>> {
+    match crate::starlark_manifest::read_manifest_unrecorded(root, "")? {
+        Some(src) => crate::load_secret_fingerprint_key_env_toml_str(TOML_BUILD_FILE_NAME, &src),
+        None => Ok(None),
+    }
+}
+
 /// `[local_cache] max_size` from the root `struo.toml` in bytes, or `None`
 /// when the file or setting is absent.
 pub fn load_local_cache_max_size(root: &Path) -> Result<Option<u64>> {

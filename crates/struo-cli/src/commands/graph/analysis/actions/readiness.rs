@@ -250,16 +250,42 @@ pub(super) async fn execute(
                 .is_some_and(|state| !state.outputs.is_empty())
             || use_raw_capture);
     let (observer, mut receiver) = Observer::new(&declared.ready_outputs, context.output_observer);
+    let forward = if local && !declared.ready_outputs.is_empty() {
+        Some(&observer as &dyn ActionOutputObserver)
+    } else if local {
+        context.output_observer
+    } else {
+        None
+    };
+    // A cached action that uses secrets asks this observer for them when
+    // its process starts; a cache hit never gets here.
+    let secrets = if declared.secrets.is_empty() {
+        None
+    } else {
+        Some(super::secret_grants::SecretObserver::new(
+            context
+                .producers
+                .secret_broker(context.workspace)
+                .map_err(|reason| {
+                    anyhow::anyhow!("secrets are unavailable in this run: {reason}")
+                })?,
+            &declared.secrets.by_variable,
+            struo_core::AccessSubject::Action {
+                target_id: context.target_id.to_owned(),
+                verb: context.verb.to_owned(),
+                action_index: u32::try_from(context.index).unwrap_or(u32::MAX),
+                attempt: 1,
+            },
+            forward,
+        ))
+    };
     let execution = provider::execute(
         action,
         context.workspace,
         context.cache,
-        if local && !declared.ready_outputs.is_empty() {
-            Some(&observer)
-        } else if local {
-            context.output_observer
-        } else {
-            None
+        match &secrets {
+            Some(secrets) => Some(secrets as &dyn ActionOutputObserver),
+            None => forward,
         },
         lease.clone(),
         &declared.clean_paths,

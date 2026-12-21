@@ -180,7 +180,7 @@ async fn execute_with_secrets(
         .map_err(|reason| anyhow::anyhow!("secrets are unavailable in this run: {reason}"))?;
     let observer = super::secret_grants::SecretObserver::new(
         broker,
-        &declared.secrets,
+        &declared.secrets.by_variable,
         struo_core::AccessSubject::Action {
             target_id: context.target_id.to_owned(),
             verb: context.verb.to_owned(),

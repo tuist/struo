@@ -244,6 +244,37 @@ pub enum DeclaredPreparePathMode {
     Unlink,
 }
 
+/// The secrets a command receives.
+#[derive(Debug, Clone, Default, Deserialize, Serialize, PartialEq, Eq)]
+pub struct ActionSecrets {
+    /// Declarations by environment variable.
+    pub by_variable: BTreeMap<String, struo_core::SecretSpec>,
+    pub caching: SecretCaching,
+}
+
+impl ActionSecrets {
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.by_variable.is_empty()
+    }
+}
+
+/// How an action's secrets affect reusing its result.
+#[derive(Debug, Clone, Copy, Default, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum SecretCaching {
+    /// The action always runs. For steps whose effect is the point, such as
+    /// publishing.
+    #[default]
+    Never,
+    /// The secret is left out of the cache key and results stay in this
+    /// machine's cache, so nobody without the credential can reuse them.
+    Local,
+    /// The value's fingerprint is part of the cache key, so a result is
+    /// reused only with the same credential.
+    Identity,
+}
+
 /// A single action declared by a target kind impl.
 #[derive(Debug, Clone, Deserialize, Serialize, PartialEq, Eq)]
 #[allow(
@@ -287,10 +318,11 @@ pub struct DeclaredAction {
     pub cwd: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
-    /// Secrets the command receives, by environment variable. Holds the
-    /// declarations, never values; `env` holds a marker for each.
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub secrets: BTreeMap<String, struo_core::SecretSpec>,
+    /// Secrets the command receives, by environment variable, and how they
+    /// affect caching. Holds the declarations, never values; `env` holds a
+    /// marker for each.
+    #[serde(default, skip_serializing_if = "ActionSecrets::is_empty")]
+    pub secrets: ActionSecrets,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<String>,
     /// Network policy the action declares. `None` keeps the default

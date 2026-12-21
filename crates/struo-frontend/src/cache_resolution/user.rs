@@ -64,10 +64,16 @@ impl UserConfig {
                             argv,
                             timeout_seconds: timeout_seconds
                                 .unwrap_or(DEFAULT_SECRET_COMMAND_TIMEOUT_SECONDS),
+                            json_path: None,
+                            version_json_path: None,
                         }
                     }
                     (None, None, Some(path)) if timeout_seconds.is_none() => {
-                        struo_core::SecretSource::File { path, json_path }
+                        struo_core::SecretSource::File {
+                            path,
+                            json_path,
+                            version_json_path: None,
+                        }
                     }
                     _ => {
                         return Err(invalid(

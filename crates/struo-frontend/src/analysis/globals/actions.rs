@@ -119,7 +119,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                     create_dirs: Vec::new(),
                     cwd: None,
                     env: BTreeMap::new(),
-                    secrets: BTreeMap::new(),
+                    secrets: crate::analysis::ActionSecrets::default(),
                     sandbox: None,
                     network: None,
                     timeout_ms: None,
@@ -271,6 +271,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] relocatable: Option<bool>,
         #[starlark(require = named)] normalize_roots: Option<Value<'v>>,
         #[starlark(require = named)] secrets: Option<Value<'v>>,
+        #[starlark(require = named)] secret_caching: Option<String>,
     ) -> anyhow::Result<NoneType> {
         validate_sandbox(sandbox.as_deref())?;
         validate_network(network.as_deref())?;
@@ -370,7 +371,10 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
         )?;
         let cacheable = cacheable.unwrap_or(true);
         let inherit_parent_env = inherit_parent_env.unwrap_or(false);
-        let secrets = super::secrets::unpack_action_secrets(secrets)?;
+        let secrets = crate::analysis::ActionSecrets {
+            by_variable: super::secrets::unpack_action_secrets(secrets)?,
+            caching: super::secrets::unpack_secret_caching(secret_caching.as_deref())?,
+        };
         anyhow::ensure!(
             // Set contents stay unexpanded here; the executor refuses a
             // marker anywhere in the final argv.
@@ -382,12 +386,34 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                 .any(struo_core::contains_secret_marker),
             "run_action argv and env can't name a secret directly; pass it through secrets = {{\"VAR\": secret(...)}}"
         );
-        if !secrets.is_empty() {
+        if secrets.is_empty() {
             anyhow::ensure!(
-                !cacheable,
-                "run_action secrets require cacheable = False: an action that uses a secret always runs, so its output never reaches the cache"
+                secret_caching.is_none(),
+                "run_action secret_caching needs secrets; remove it or pass secrets = {{\"VAR\": secret(...)}}"
             );
-            for (variable, spec) in &secrets {
+        } else {
+            anyhow::ensure!(
+                !inherit_parent_env && !private_artifact_outputs.unwrap_or(false),
+                "run_action secrets can't be combined with inherit_parent_env or private_artifact_outputs: the step would see credentials Struo can't hide, or write output it can't redact"
+            );
+            anyhow::ensure!(
+                stdout.is_none() && stderr.is_none(),
+                "run_action secrets can't be combined with stdout or stderr: Struo hides secret values in the output it shows and keeps, not in streams sent to a file"
+            );
+            match secrets.caching {
+                crate::analysis::SecretCaching::Never => anyhow::ensure!(
+                    !cacheable,
+                    "run_action secrets require cacheable = False unless secret_caching is \"local\" or \"identity\": an action that uses a secret always runs by default, and Struo never reuses its result"
+                ),
+                crate::analysis::SecretCaching::Local | crate::analysis::SecretCaching::Identity => {
+                    anyhow::ensure!(
+                        cacheable,
+                        "run_action secret_caching = {:?} reuses results; remove cacheable = False",
+                        secret_caching.as_deref().unwrap_or_default()
+                    );
+                }
+            }
+            for (variable, spec) in &secrets.by_variable {
                 anyhow::ensure!(
                     !env.contains_key(variable),
                     "run_action sets `{variable}` in both env and secrets; keep it in secrets"

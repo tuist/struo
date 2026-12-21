@@ -10,8 +10,13 @@ def _settings(kind, settings, allowed):
         fail("{} provider settings {} are unknown; use: {}".format(kind, unknown, ", ".join(allowed)))
     return settings
 
-def _command(argv, settings):
-    return secret_from_command(argv, timeout_seconds = settings.get("timeout_seconds", 30))
+def _command(argv, settings, json_path = None, version_json_path = None):
+    fields = {}
+    if json_path:
+        fields["json_path"] = json_path
+    if version_json_path:
+        fields["version_json_path"] = version_json_path
+    return secret_from_command(argv, timeout_seconds = settings.get("timeout_seconds", 30), **fields)
 
 def _onepassword(settings, reference):
     settings = _settings("onepassword", settings, ["account", "vault", "timeout_seconds"])
@@ -26,25 +31,32 @@ def _onepassword(settings, reference):
     return _command(argv + [reference], settings)
 
 def _vault(settings, reference):
-    settings = _settings("vault", settings, ["address", "namespace", "mount", "timeout_seconds"])
+    settings = _settings("vault", settings, ["address", "namespace", "mount", "kv_version", "timeout_seconds"])
+    kv_version = settings.get("kv_version", 2)
+    if kv_version not in (1, 2):
+        fail("vault provider kv_version is 1 or 2, got `{}`".format(kv_version))
     path, separator, field = reference.partition("#")
-    if not separator or not path or not field:
-        fail("vault references are `path#field`, such as `ci/forge#token`, got `{}`".format(reference))
-    argv = ["vault", "kv", "get", "-mount=" + settings.get("mount", "secret"), "-field=" + field]
+    if not separator or not path or not field or "." in field:
+        fail("vault references are `path#field`, such as `ci/forge#token`, with no `.` in the field, got `{}`".format(reference))
+    argv = ["vault", "kv", "get", "-format=json", "-mount=" + settings.get("mount", "secret")]
     if settings.get("address"):
         argv.append("-address=" + settings["address"])
     if settings.get("namespace"):
         argv.append("-namespace=" + settings["namespace"])
-    return _command(argv + [path], settings)
+    # Version 2 of the KV engine nests the secret under `data.data` and
+    # numbers each write; version 1 keeps it under `data`, unversioned.
+    if kv_version == 1:
+        return _command(argv + [path], settings, "data." + field)
+    return _command(argv + [path], settings, "data.data." + field, "data.metadata.version")
 
 def _aws_secrets_manager(settings, reference):
     settings = _settings("aws_secrets_manager", settings, ["region", "profile", "timeout_seconds"])
-    argv = ["aws", "secretsmanager", "get-secret-value", "--secret-id", reference, "--query", "SecretString", "--output", "text"]
+    argv = ["aws", "secretsmanager", "get-secret-value", "--secret-id", reference, "--output", "json"]
     if settings.get("region"):
         argv += ["--region", settings["region"]]
     if settings.get("profile"):
         argv += ["--profile", settings["profile"]]
-    return _command(argv, settings)
+    return _command(argv, settings, "SecretString", "VersionId")
 
 def _gcp_secret_manager(settings, reference):
     settings = _settings("gcp_secret_manager", settings, ["project", "timeout_seconds"])

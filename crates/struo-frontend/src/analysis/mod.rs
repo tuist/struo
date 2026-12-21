@@ -56,11 +56,11 @@ pub use globals::{secret_provider_kinds, secret_provider_source, secret_spec};
 pub use provider::SharedProvider;
 pub(crate) use store::analysis_active;
 pub use store::{
-    with_active_store, AnalysisObservations, AnalysisStore, CachedToolCommand, CommandPolicy,
-    DeclaredAction, DeclaredActionOperation, DeclaredArchiveEntry, DeclaredArchiveEntryKind,
-    DeclaredArchiveFormat, DeclaredArgFile, DeclaredArgFileFormat, DeclaredCopyPathMode,
-    DeclaredInputDiscovery, DeclaredLocalState, DeclaredPreparePathMode, DeclaredReadyOutput,
-    Observation, ReceiptHostObservations,
+    with_active_store, ActionSecrets, AnalysisObservations, AnalysisStore, CachedToolCommand,
+    CommandPolicy, DeclaredAction, DeclaredActionOperation, DeclaredArchiveEntry,
+    DeclaredArchiveEntryKind, DeclaredArchiveFormat, DeclaredArgFile, DeclaredArgFileFormat,
+    DeclaredCopyPathMode, DeclaredInputDiscovery, DeclaredLocalState, DeclaredPreparePathMode,
+    DeclaredReadyOutput, Observation, ReceiptHostObservations, SecretCaching,
 };
 pub use transitive_set::{transitive_sets_available, Node, TransitiveSets};
 pub(crate) use values::json_to_value;

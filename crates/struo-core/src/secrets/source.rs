@@ -15,17 +15,26 @@ const MAX_COMMAND_TIMEOUT_SECONDS: u64 = 300;
 pub enum SecretSource {
     /// A variable in the environment of the process running the loop.
     Env { name: String },
-    /// A command run on the loop host; its standard output is the value.
-    /// `argv[0]` is an absolute path or a bare program name looked up on a
-    /// `PATH` without workspace directories.
+    /// A command run on the loop host; its standard output, or one string
+    /// field of it when it prints JSON, is the value. `argv[0]` is an
+    /// absolute path or a bare program name looked up on a `PATH` without
+    /// workspace directories.
     Command {
         argv: Vec<String>,
         timeout_seconds: u64,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        json_path: Option<String>,
+        /// The field of the same JSON that holds the value's version, for
+        /// access records.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version_json_path: Option<String>,
     },
     /// A file outside the workspace, or one string field of a JSON file.
     File {
         path: String,
         json_path: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        version_json_path: Option<String>,
     },
     /// The source the user's configuration names for this secret on this
     /// machine.
@@ -66,7 +75,14 @@ impl SecretSource {
             Self::Command {
                 argv,
                 timeout_seconds,
+                json_path,
+                version_json_path,
             } => {
+                validate_json_paths(
+                    "command",
+                    json_path.as_deref(),
+                    version_json_path.as_deref(),
+                )?;
                 let Some(program) = argv.first() else {
                     return invalid("command source needs a program".into());
                 };
@@ -83,19 +99,15 @@ impl SecretSource {
                     ));
                 }
             }
-            Self::File { path, json_path } => {
+            Self::File {
+                path,
+                json_path,
+                version_json_path,
+            } => {
                 if !Path::new(path).is_absolute() {
                     return invalid(format!("file source path `{path}` must be absolute"));
                 }
-                if json_path
-                    .as_deref()
-                    .is_some_and(|json_path| json_path.split('.').any(str::is_empty))
-                {
-                    return invalid(
-                        "file source json_path must be dot-separated field names, such as `tokens.access`"
-                            .into(),
-                    );
-                }
+                validate_json_paths("file", json_path.as_deref(), version_json_path.as_deref())?;
             }
             Self::Provider {
                 provider,
@@ -116,6 +128,34 @@ impl SecretSource {
         }
         Ok(())
     }
+}
+
+fn validate_json_paths(
+    kind: &str,
+    json_path: Option<&str>,
+    version_json_path: Option<&str>,
+) -> Result<(), SecretError> {
+    for (argument, path) in [
+        ("json_path", json_path),
+        ("version_json_path", version_json_path),
+    ] {
+        if path.is_some_and(|path| path.split('.').any(str::is_empty)) {
+            return Err(SecretError::Invalid(format!(
+                "{kind} source {argument} must be dot-separated field names, such as `tokens.access`"
+            )));
+        }
+    }
+    if version_json_path.is_some() && version_json_path == json_path {
+        return Err(SecretError::Invalid(format!(
+            "{kind} source version_json_path must name a different field than json_path"
+        )));
+    }
+    if version_json_path.is_some() && json_path.is_none() {
+        return Err(SecretError::Invalid(format!(
+            "{kind} source version_json_path needs json_path, so the value and its version come from one JSON document"
+        )));
+    }
+    Ok(())
 }
 
 /// Whether `name` can name a `[secret_providers.<name>]` entry.

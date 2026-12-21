@@ -4785,16 +4785,23 @@ model_key = secret("model", source = secret_from_env("ANTHROPIC_API_KEY"))
   or `sources`. Names are lowercase letters, digits, `-` and `_`.
 - `secret_from_env(name)` reads a variable from the environment Struo started
   with.
-- `secret_from_command(argv, timeout_seconds = 30)` runs a command and reads
-  its standard output, up to 64 KiB, without the trailing line ending. The
+- `secret_from_command(argv, timeout_seconds = 30, json_path = None,
+  version_json_path = None)` runs a command and reads its standard output, up
+  to 64 KiB, without the trailing line ending, or the string field at a
+  dot-separated `json_path` when it prints JSON. `version_json_path`, which
+  needs `json_path` and a different field, names the string or number field
+  holding the value's version, which access records carry. A version is at
+  most 128 letters, digits, `.`, `_`, `:`, or `-`, and never contains the
+  value; anything else fails the read. The
   program is an absolute path or a bare name. A bare name is looked up on
   `PATH` with the workspace's directories left out, so a program committed to
   the repository never runs. The program runs from the filesystem root with
   that same `PATH`, and without variables that name a workspace directory, so
   a helper or interpreter it starts can't come from the repository either. The
   command must exit with status 0 within the timeout, at most 300 seconds.
-- `secret_from_file(path, json_path = None)` reads an absolute path outside the
-  workspace, or the string field at a dot-separated `json_path` of a JSON file.
+- `secret_from_file(path, json_path = None, version_json_path = None)` reads an
+  absolute path outside the workspace, or the string field at a dot-separated
+  `json_path` of a JSON file, with the value's version at `version_json_path`.
 - `secret_from_user_config()` uses the source this machine's user configuration
   names for the secret.
 - `secret_from_provider(provider, reference)` reads `reference` from the
@@ -4852,12 +4859,28 @@ action's identity and everything that prints or records it hold only the
 name. Struo reads the value when the command starts, and only if it starts.
 The rules:
 
-- An action with `secrets` must set `cacheable = False`. Its output depends
-  on a credential the cache key can't see, so it always runs and its outputs
-  never reach the cache.
+- `secret_caching` sets how the secrets affect reusing the action's result:
+  - `"never"`, the default, requires `cacheable = False`. The action always
+    runs, and the outputs it keeps stay in this machine's local cache, so
+    nothing it fetched with the credential reaches a shared cache.
+  - `"local"` leaves the secrets out of the cache key and keeps results in
+    this machine's local cache only, so a result is never shared with anyone
+    who lacks the credential.
+  - `"identity"` reads each secret before the cache lookup and puts its
+    fingerprint in the cache key in place of the value. Results reach the
+    shared cache only when the root manifest sets
+    [`[secret_fingerprints]`](/reference/manifest#secret-fingerprints) and its
+    variable is set; with a machine key they stay in the local cache. A
+    later build never skips the action because nothing changed on disk, so
+    a rotated credential always gets its own lookup.
+  
+  `"local"` and `"identity"` refuse `cacheable = False`, and `secret_caching`
+  without `secrets` is an error.
 - It runs on this machine. An action with secrets refuses a remote execution
   binding, private artifact outputs, and `inherit_parent_env`, so the value
-  never leaves the machine that read it.
+  never leaves the machine that read it. It also refuses `stdout` and
+  `stderr`, since Struo hides secret values in the output it shows and keeps,
+  not in streams sent to a file.
 - A secret is always a whole environment variable. `argv`, `env`, and
   argument files can't name a secret, and a variable can't be in both `env`
   and `secrets`.

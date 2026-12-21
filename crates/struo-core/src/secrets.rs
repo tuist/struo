@@ -8,6 +8,7 @@
 //! Starlark module turns it into a generic reader.
 
 mod broker;
+mod fingerprint;
 mod redact;
 mod resolve;
 mod source;
@@ -15,9 +16,10 @@ mod source;
 mod tests;
 
 pub use broker::{
-    contains_secret_marker, secret_marker, secret_marker_name, AccessOutcome, SecretAccessEvent,
-    SecretBroker, SecretEnvironment, SECRET_ACCESS_FEATURE,
+    contains_secret_marker, secret_marker, secret_marker_name, secret_marker_with_fingerprint,
+    AccessOutcome, SecretAccessEvent, SecretBroker, SecretEnvironment, SECRET_ACCESS_FEATURE,
 };
+pub use fingerprint::{FingerprintScope, Fingerprinter, MIN_FINGERPRINT_KEY_BYTES};
 pub use redact::Redactor;
 pub(crate) use redact::StreamRedactor;
 pub use resolve::{resolve_secret, ResolvedSecret, SecretAccess, SecretContext, SecretValue};
