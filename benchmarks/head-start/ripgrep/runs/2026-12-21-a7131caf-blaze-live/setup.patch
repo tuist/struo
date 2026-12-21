@@ -1,0 +1,11 @@
+diff --git a/Cargo.toml b/Cargo.toml
+index 9ed5768..691e46d 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -115,3 +115,6 @@ ripgrep (rg) recursively searches your current directory for a regex pattern.
+ By default, ripgrep will respect your .gitignore and automatically skip hidden
+ files/directories and binary files.
+ """
++
++[profile.dev]
++debug = 0

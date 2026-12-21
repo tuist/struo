@@ -1,0 +1,68 @@
+{
+  "date": "2026-12-21T08:05:48.827Z",
+  "publication": "unpublished experiment",
+  "revision": "af60c2de9d85e7f3d81c78601669468cf02dabab",
+  "root_target": "cargo_ripgrep_bin_rg",
+  "runs": 10,
+  "setup": "Sets debug = 0 in the dev profile, which Struo applies only when a profile names it. Every tool builds the default dev profile without PCRE2.",
+  "edit_files": [
+    "crates/core/main.rs",
+    "crates/matcher/src/lib.rs"
+  ],
+  "native_build": "cargo build --locked --quiet --bin rg",
+  "binaries": {
+    "patched": {
+      "sha256": "27e3b3f9e323eda3edcfdf18ea885796797564f63606d114899fa2e8aa3af5c0",
+      "version": "struo 0.0.0",
+      "source_revision": "a7131caf+b73d3415",
+      "build_origin": "cargo build --release of a7131caf plus uncommitted macOS local-state port (crates and web diff sha256 b73d3415)"
+    }
+  },
+  "competitor": {
+    "name": "blaze",
+    "version": "blaze 0.20261202.1 (src-c3c8603f, nightly-2026-10-27)",
+    "state": "/Users/runner/.blaze/store /Users/runner/.blaze/v2 /Users/runner/.blaze/run /Users/runner/.blaze/runs /Users/runner/.blaze/cache /Users/runner/.blaze/c-cache /Users/runner/.blaze/profiles /Users/runner/.blaze/test /Users/runner/.blaze/build-script /Users/runner/.blaze/native-code-v1 /Users/runner/.blaze/native-work /Users/runner/.blaze/native-sysroot-v1 /Users/runner/.blaze/sources /Users/runner/.blaze/sdk-answers /Users/runner/.blaze/proc-macro /Users/runner/.blaze/warm-toolchain "
+  },
+  "evidence_sha256": {
+    "project.sh": "9a1100800a17f364160310b1b8512b2e3f444a048a015a8a2798ac4f6771ca19",
+    "setup.patch": "a29df665ba718a6dde9a989384af445b691239c8e61373f854bbd98883ec8383",
+    "harness-source.patch": "28cd540a14294593c997fba92396488d26496617a251d07a55cf05a5206c09a4",
+    "warm-edit.sh": "2f5c16f816a5e50ff528da17e2d47358ff022118541fbf15def530631782dfd1",
+    "warm-edit-summary.mjs": "8bc42d6838b52f1aa74edcaa6ef17e1b1fa51bf151ae91577026435a25fd0567",
+    "source-hashes.json": "f95d077744b0b482248b5ed97e62def6d6b7e7f92116833dcd7e72f1e1fc7c18"
+  },
+  "stable_working_path": "/private/tmp/head-start-warm.x9JkhkjH/work",
+  "machine": {
+    "hostname": "sbx-0501f966",
+    "platform": "darwin",
+    "release": "27.2.0",
+    "arch": "arm64",
+    "cpus": 8,
+    "cpu_model": "Apple M5 Pro (Virtual)",
+    "host_memory_bytes": 25769803776
+  },
+  "native_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+  "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: aarch64-apple-darwin\nrelease: 1.100.1\nLLVM version: 23.1.5",
+  "config": {
+    "local_execution_state": {
+      "enabled": true,
+      "max_size": "2GiB",
+      "applies_to": "patched only"
+    },
+    "shared_cache": false,
+    "change_tracker": false,
+    "comment_prefix": "//",
+    "cargo_incremental": "unset; native profile default",
+    "memory_limit": "CLI default for both Struo variants; native tool default",
+    "snapshot_method": "tar, preserving timestamps; same root inode and path; independent tool caches",
+    "setup_contract": "Input is already prepared. Copy pinned tracked tree plus recorded setup.patch; do not call setup() twice."
+  },
+  "limitations": [
+    "Descriptive statistics only. Twenty observations permit an exploratory build p95, not parity or equivalence.",
+    "OS page caches are not flushed; snapshot I/O can warm them. Snapshot/fetch/assertion time is excluded.",
+    "No network proxy profiles, shared-output restore, remote publication check, failure recovery, compatibility or disk-pressure matrix.",
+    "Compiler warmth is seeded, not asserted from elapsed time. Inspect raw compiler/state telemetry; no compile count or stage timing is fabricated.",
+    "Optional behavior hooks compare changed and reverted behavior only; no automatic clean-build semantic oracle.",
+    "Source file hashing and binary hashing are streaming. Full disk snapshots need space beyond the 2GiB runtime state budget."
+  ]
+}

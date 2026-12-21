@@ -1,0 +1,3030 @@
+{
+  "meta": {
+    "date": "2026-12-21T08:05:48.827Z",
+    "publication": "unpublished experiment",
+    "revision": "af60c2de9d85e7f3d81c78601669468cf02dabab",
+    "root_target": "cargo_ripgrep_bin_rg",
+    "runs": 10,
+    "setup": "Sets debug = 0 in the dev profile, which Struo applies only when a profile names it. Every tool builds the default dev profile without PCRE2.",
+    "edit_files": [
+      "crates/core/main.rs",
+      "crates/matcher/src/lib.rs"
+    ],
+    "native_build": "cargo build --locked --quiet --bin rg",
+    "binaries": {
+      "patched": {
+        "sha256": "27e3b3f9e323eda3edcfdf18ea885796797564f63606d114899fa2e8aa3af5c0",
+        "version": "struo 0.0.0",
+        "source_revision": "a7131caf+b73d3415",
+        "build_origin": "cargo build --release of a7131caf plus uncommitted macOS local-state port (crates and web diff sha256 b73d3415)"
+      }
+    },
+    "competitor": {
+      "name": "blaze",
+      "version": "blaze 0.20261202.1 (src-c3c8603f, nightly-2026-10-27)",
+      "state": "/Users/runner/.blaze/store /Users/runner/.blaze/v2 /Users/runner/.blaze/run /Users/runner/.blaze/runs /Users/runner/.blaze/cache /Users/runner/.blaze/c-cache /Users/runner/.blaze/profiles /Users/runner/.blaze/test /Users/runner/.blaze/build-script /Users/runner/.blaze/native-code-v1 /Users/runner/.blaze/native-work /Users/runner/.blaze/native-sysroot-v1 /Users/runner/.blaze/sources /Users/runner/.blaze/sdk-answers /Users/runner/.blaze/proc-macro /Users/runner/.blaze/warm-toolchain "
+    },
+    "evidence_sha256": {
+      "project.sh": "9a1100800a17f364160310b1b8512b2e3f444a048a015a8a2798ac4f6771ca19",
+      "setup.patch": "a29df665ba718a6dde9a989384af445b691239c8e61373f854bbd98883ec8383",
+      "harness-source.patch": "28cd540a14294593c997fba92396488d26496617a251d07a55cf05a5206c09a4",
+      "warm-edit.sh": "2f5c16f816a5e50ff528da17e2d47358ff022118541fbf15def530631782dfd1",
+      "warm-edit-summary.mjs": "8bc42d6838b52f1aa74edcaa6ef17e1b1fa51bf151ae91577026435a25fd0567",
+      "source-hashes.json": "f95d077744b0b482248b5ed97e62def6d6b7e7f92116833dcd7e72f1e1fc7c18"
+    },
+    "stable_working_path": "/private/tmp/head-start-warm.x9JkhkjH/work",
+    "machine": {
+      "hostname": "sbx-0501f966",
+      "platform": "darwin",
+      "release": "27.2.0",
+      "arch": "arm64",
+      "cpus": 8,
+      "cpu_model": "Apple M5 Pro (Virtual)",
+      "host_memory_bytes": 25769803776
+    },
+    "native_version": "cargo 1.100.1 (3acc79c0c 2026-11-05)",
+    "rustc": "rustc 1.100.1 (20ddd0171 2026-11-25)\nbinary: rustc\ncommit-hash: 20ddd01716a87c0fcf06ae4752d85a4abc15bcdf\ncommit-date: 2026-11-25\nhost: aarch64-apple-darwin\nrelease: 1.100.1\nLLVM version: 23.1.5",
+    "config": {
+      "local_execution_state": {
+        "enabled": true,
+        "max_size": "2GiB",
+        "applies_to": "patched only"
+      },
+      "shared_cache": false,
+      "change_tracker": false,
+      "comment_prefix": "//",
+      "cargo_incremental": "unset; native profile default",
+      "memory_limit": "CLI default for both Struo variants; native tool default",
+      "snapshot_method": "tar, preserving timestamps; same root inode and path; independent tool caches",
+      "setup_contract": "Input is already prepared. Copy pinned tracked tree plus recorded setup.patch; do not call setup() twice."
+    },
+    "limitations": [
+      "Descriptive statistics only. Twenty observations permit an exploratory build p95, not parity or equivalence.",
+      "OS page caches are not flushed; snapshot I/O can warm them. Snapshot/fetch/assertion time is excluded.",
+      "No network proxy profiles, shared-output restore, remote publication check, failure recovery, compatibility or disk-pressure matrix.",
+      "Compiler warmth is seeded, not asserted from elapsed time. Inspect raw compiler/state telemetry; no compile count or stage timing is fabricated.",
+      "Optional behavior hooks compare changed and reverted behavior only; no automatic clean-build semantic oracle.",
+      "Source file hashing and binary hashing are streaming. Full disk snapshots need space beyond the 2GiB runtime state budget."
+    ]
+  },
+  "fixtures": "behavioral_fixture=false\noutput_only_local_fixture=false\nshared_restore=false",
+  "cells": [
+    {
+      "scenario": "cold",
+      "tools": {
+        "native": {
+          "n": 10,
+          "median": 3.233423396,
+          "p95": null,
+          "min": 3.109588917,
+          "max": 3.300196542,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 373891072,
+            "p95": null,
+            "min": 373424128,
+            "max": 377716736,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        },
+        "patched": {
+          "n": 10,
+          "median": 6.0321926875,
+          "p95": null,
+          "min": 5.614109416,
+          "max": 7.407690292,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 354238464,
+            "p95": null,
+            "min": 348536832,
+            "max": 358957056,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        },
+        "competitor": {
+          "n": 10,
+          "median": 78.56410391649999,
+          "p95": null,
+          "min": 76.534342209,
+          "max": 79.141602041,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 2010365952,
+            "p95": null,
+            "min": 1938948096,
+            "max": 2163523584,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        }
+      },
+      "paired_ratios": {
+        "patched/native": {
+          "n": 10,
+          "median": 1.8555923153538167,
+          "p95": null,
+          "min": 1.7669903938126976,
+          "max": 2.310213273220343,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "pairs": [
+            {
+              "round": 1,
+              "ratio": 1.8209748221198718
+            },
+            {
+              "round": 2,
+              "ratio": 1.8402571154378995
+            },
+            {
+              "round": 3,
+              "ratio": 1.854345590219231
+            },
+            {
+              "round": 4,
+              "ratio": 1.7669903938126976
+            },
+            {
+              "round": 5,
+              "ratio": 1.8568390404884025
+            },
+            {
+              "round": 6,
+              "ratio": 1.8650459030727158
+            },
+            {
+              "round": 7,
+              "ratio": 1.9392382307795049
+            },
+            {
+              "round": 8,
+              "ratio": 1.8774812144836244
+            },
+            {
+              "round": 9,
+              "ratio": 1.7707438434737928
+            },
+            {
+              "round": 10,
+              "ratio": 2.310213273220343
+            }
+          ],
+          "uncertainty": "No inferential interval: rounds share host and seed history. Range is descriptive, not a confidence interval. No equivalence/parity claim."
+        },
+        "competitor/native": {
+          "n": 10,
+          "median": 24.093890080468107,
+          "p95": null,
+          "min": 23.521983519103077,
+          "max": 25.14634742313111,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "pairs": [
+            {
+              "round": 1,
+              "ratio": 25.14634742313111
+            },
+            {
+              "round": 2,
+              "ratio": 24.10919059308439
+            },
+            {
+              "round": 3,
+              "ratio": 24.07858956785183
+            },
+            {
+              "round": 4,
+              "ratio": 24.909106715812964
+            },
+            {
+              "round": 5,
+              "ratio": 23.94434616908772
+            },
+            {
+              "round": 6,
+              "ratio": 24.28291089271027
+            },
+            {
+              "round": 7,
+              "ratio": 23.979995356010395
+            },
+            {
+              "round": 8,
+              "ratio": 23.521983519103077
+            },
+            {
+              "round": 9,
+              "ratio": 23.898964121149607
+            },
+            {
+              "round": 10,
+              "ratio": 24.572232760770717
+            }
+          ],
+          "uncertainty": "No inferential interval: rounds share host and seed history. Range is descriptive, not a confidence interval. No equivalence/parity claim."
+        }
+      }
+    },
+    {
+      "scenario": "no-op",
+      "tools": {
+        "native": {
+          "n": 10,
+          "median": 0.0719875835,
+          "p95": null,
+          "min": 0.065547125,
+          "max": 0.07764125,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 41852928,
+            "p95": null,
+            "min": 41664512,
+            "max": 41943040,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        },
+        "patched": {
+          "n": 10,
+          "median": 0.26854306299999997,
+          "p95": null,
+          "min": 0.255579208,
+          "max": 0.305610625,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 106594304,
+            "p95": null,
+            "min": 105431040,
+            "max": 107790336,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        },
+        "competitor": {
+          "n": 10,
+          "median": 18.062300646,
+          "p95": null,
+          "min": 17.970875083,
+          "max": 18.108534375,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 938459136,
+            "p95": null,
+            "min": 917307392,
+            "max": 955924480,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        }
+      },
+      "paired_ratios": {
+        "patched/native": {
+          "n": 10,
+          "median": 3.714354322077616,
+          "p95": null,
+          "min": 3.3400787415744526,
+          "max": 4.432319200005802,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "pairs": [
+            {
+              "round": 1,
+              "ratio": 3.4229501070629342
+            },
+            {
+              "round": 2,
+              "ratio": 3.72303615651141
+            },
+            {
+              "round": 3,
+              "ratio": 3.7056724876438216
+            },
+            {
+              "round": 4,
+              "ratio": 3.5322264943536403
+            },
+            {
+              "round": 5,
+              "ratio": 3.743420018029008
+            },
+            {
+              "round": 6,
+              "ratio": 3.3400787415744526
+            },
+            {
+              "round": 7,
+              "ratio": 4.432319200005802
+            },
+            {
+              "round": 8,
+              "ratio": 4.102208281446364
+            },
+            {
+              "round": 9,
+              "ratio": 3.5218751462271354
+            },
+            {
+              "round": 10,
+              "ratio": 4.059084549681226
+            }
+          ],
+          "uncertainty": "No inferential interval: rounds share host and seed history. Range is descriptive, not a confidence interval. No equivalence/parity claim."
+        },
+        "competitor/native": {
+          "n": 10,
+          "median": 251.09222281925958,
+          "p95": null,
+          "min": 231.46040388324505,
+          "max": 275.0690082288125,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "pairs": [
+            {
+              "round": 1,
+              "ratio": 231.46040388324505
+            },
+            {
+              "round": 2,
+              "ratio": 250.73502193701663
+            },
+            {
+              "round": 3,
+              "ratio": 251.4494237015025
+            },
+            {
+              "round": 4,
+              "ratio": 236.55136688384965
+            },
+            {
+              "round": 5,
+              "ratio": 252.72569737592048
+            },
+            {
+              "round": 6,
+              "ratio": 235.81903227929897
+            },
+            {
+              "round": 7,
+              "ratio": 261.9760861052494
+            },
+            {
+              "round": 8,
+              "ratio": 275.0690082288125
+            },
+            {
+              "round": 9,
+              "ratio": 237.16543258457384
+            },
+            {
+              "round": 10,
+              "ratio": 259.8899259860844
+            }
+          ],
+          "uncertainty": "No inferential interval: rounds share host and seed history. Range is descriptive, not a confidence interval. No equivalence/parity claim."
+        }
+      }
+    },
+    {
+      "scenario": "first-edit-0",
+      "tools": {
+        "native": {
+          "n": 10,
+          "median": 0.3724670835,
+          "p95": null,
+          "min": 0.367228208,
+          "max": 0.382240042,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 234496000,
+            "p95": null,
+            "min": 233701376,
+            "max": 235290624,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        },
+        "patched": {
+          "n": 10,
+          "median": 0.8288697709999999,
+          "p95": null,
+          "min": 0.817475459,
+          "max": 0.853167042,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 230252544,
+            "p95": null,
+            "min": 228573184,
+            "max": 230457344,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        },
+        "competitor": {
+          "n": 10,
+          "median": 18.910108771,
+          "p95": null,
+          "min": 18.838241792,
+          "max": 19.005854,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 956448768,
+            "p95": null,
+            "min": 933953536,
+            "max": 975208448,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        }
+      },
+      "paired_ratios": {
+        "patched/native": {
+          "n": 10,
+          "median": 2.2203536921488887,
+          "p95": null,
+          "min": 2.1391475072096187,
+          "max": 2.2971071642480587,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "pairs": [
+            {
+              "round": 1,
+              "ratio": 2.2384500082692265
+            },
+            {
+              "round": 2,
+              "ratio": 2.1945782880503772
+            },
+            {
+              "round": 3,
+              "ratio": 2.252358898394382
+            },
+            {
+              "round": 4,
+              "ratio": 2.1973433764572117
+            },
+            {
+              "round": 5,
+              "ratio": 2.238149852459483
+            },
+            {
+              "round": 6,
+              "ratio": 2.189449237191339
+            },
+            {
+              "round": 7,
+              "ratio": 2.1391475072096187
+            },
+            {
+              "round": 8,
+              "ratio": 2.261825499526986
+            },
+            {
+              "round": 9,
+              "ratio": 2.202557531838295
+            },
+            {
+              "round": 10,
+              "ratio": 2.2971071642480587
+            }
+          ],
+          "uncertainty": "No inferential interval: rounds share host and seed history. Range is descriptive, not a confidence interval. No equivalence/parity claim."
+        },
+        "competitor/native": {
+          "n": 10,
+          "median": 50.736295130350896,
+          "p95": null,
+          "min": 49.409869256973344,
+          "max": 51.55744689688979,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "pairs": [
+            {
+              "round": 1,
+              "ratio": 50.49356353635483
+            },
+            {
+              "round": 2,
+              "ratio": 50.667004211824185
+            },
+            {
+              "round": 3,
+              "ratio": 51.29758019396656
+            },
+            {
+              "round": 4,
+              "ratio": 51.08702278585809
+            },
+            {
+              "round": 5,
+              "ratio": 49.54151432804337
+            },
+            {
+              "round": 6,
+              "ratio": 50.27348215833756
+            },
+            {
+              "round": 7,
+              "ratio": 49.409869256973344
+            },
+            {
+              "round": 8,
+              "ratio": 51.55744689688979
+            },
+            {
+              "round": 9,
+              "ratio": 50.80558604887761
+            },
+            {
+              "round": 10,
+              "ratio": 50.95787354391045
+            }
+          ],
+          "uncertainty": "No inferential interval: rounds share host and seed history. Range is descriptive, not a confidence interval. No equivalence/parity claim."
+        }
+      }
+    },
+    {
+      "scenario": "sequence-edit-0",
+      "tools": {
+        "native": {
+          "n": 10,
+          "median": 0.37287258300000004,
+          "p95": null,
+          "min": 0.368446666,
+          "max": 0.386127459,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 231596032,
+            "p95": null,
+            "min": 230899712,
+            "max": 234651648,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        },
+        "patched": {
+          "n": 10,
+          "median": 0.8388876665,
+          "p95": null,
+          "min": 0.796394959,
+          "max": 0.859067208,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 226304000,
+            "p95": null,
+            "min": 225968128,
+            "max": 231063552,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        },
+        "competitor": {
+          "n": 10,
+          "median": 18.047611103999998,
+          "p95": null,
+          "min": 17.801844042,
+          "max": 18.952937083,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 889544704,
+            "p95": null,
+            "min": 849313792,
+            "max": 965033984,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        }
+      },
+      "paired_ratios": {
+        "patched/native": {
+          "n": 10,
+          "median": 2.252333769308937,
+          "p95": null,
+          "min": 2.1365773056818527,
+          "max": 2.2933033497368944,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "pairs": [
+            {
+              "round": 1,
+              "ratio": 2.277232914356185
+            },
+            {
+              "round": 2,
+              "ratio": 2.2043279043265325
+            },
+            {
+              "round": 3,
+              "ratio": 2.1401502981924896
+            },
+            {
+              "round": 4,
+              "ratio": 2.1365773056818527
+            },
+            {
+              "round": 5,
+              "ratio": 2.2627537992837246
+            },
+            {
+              "round": 6,
+              "ratio": 2.272999303648775
+            },
+            {
+              "round": 7,
+              "ratio": 2.2563841934371145
+            },
+            {
+              "round": 8,
+              "ratio": 2.24828334518076
+            },
+            {
+              "round": 9,
+              "ratio": 2.2933033497368944
+            },
+            {
+              "round": 10,
+              "ratio": 2.199403291242954
+            }
+          ],
+          "uncertainty": "No inferential interval: rounds share host and seed history. Range is descriptive, not a confidence interval. No equivalence/parity claim."
+        },
+        "competitor/native": {
+          "n": 10,
+          "median": 48.27926617476402,
+          "p95": null,
+          "min": 46.42733463304406,
+          "max": 51.44011014880509,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "pairs": [
+            {
+              "round": 1,
+              "ratio": 51.44011014880509
+            },
+            {
+              "round": 2,
+              "ratio": 47.81400048675747
+            },
+            {
+              "round": 3,
+              "ratio": 47.838853579260906
+            },
+            {
+              "round": 4,
+              "ratio": 46.42733463304406
+            },
+            {
+              "round": 5,
+              "ratio": 48.522720174351164
+            },
+            {
+              "round": 6,
+              "ratio": 48.1118834553027
+            },
+            {
+              "round": 7,
+              "ratio": 48.45948453985599
+            },
+            {
+              "round": 8,
+              "ratio": 47.83923230806503
+            },
+            {
+              "round": 9,
+              "ratio": 48.44664889422534
+            },
+            {
+              "round": 10,
+              "ratio": 48.757621487000485
+            }
+          ],
+          "uncertainty": "No inferential interval: rounds share host and seed history. Range is descriptive, not a confidence interval. No equivalence/parity claim."
+        }
+      }
+    },
+    {
+      "scenario": "first-edit-1",
+      "tools": {
+        "native": {
+          "n": 10,
+          "median": 0.6091454795,
+          "p95": null,
+          "min": 0.603940917,
+          "max": 0.612676792,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 238436352,
+            "p95": null,
+            "min": 238026752,
+            "max": 239190016,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        },
+        "patched": {
+          "n": 10,
+          "median": 1.29195,
+          "p95": null,
+          "min": 1.254642875,
+          "max": 1.314417917,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 227123200,
+            "p95": null,
+            "min": 226983936,
+            "max": 227229696,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        },
+        "competitor": {
+          "n": 10,
+          "median": 18.167362,
+          "p95": null,
+          "min": 18.073410875,
+          "max": 18.262441542,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 943546368,
+            "p95": null,
+            "min": 937590784,
+            "max": 950747136,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        }
+      },
+      "paired_ratios": {
+        "patched/native": {
+          "n": 10,
+          "median": 2.1128998173806304,
+          "p95": null,
+          "min": 2.071159252819861,
+          "max": 2.1764014988903297,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "pairs": [
+            {
+              "round": 1,
+              "ratio": 2.1409575844311304
+            },
+            {
+              "round": 2,
+              "ratio": 2.0768346116917633
+            },
+            {
+              "round": 3,
+              "ratio": 2.1081863290390253
+            },
+            {
+              "round": 4,
+              "ratio": 2.071159252819861
+            },
+            {
+              "round": 5,
+              "ratio": 2.117613305722235
+            },
+            {
+              "round": 6,
+              "ratio": 2.126171970500677
+            },
+            {
+              "round": 7,
+              "ratio": 2.087943050403646
+            },
+            {
+              "round": 8,
+              "ratio": 2.1764014988903297
+            },
+            {
+              "round": 9,
+              "ratio": 2.147608409420124
+            },
+            {
+              "round": 10,
+              "ratio": 2.090861796834063
+            }
+          ],
+          "uncertainty": "No inferential interval: rounds share host and seed history. Range is descriptive, not a confidence interval. No equivalence/parity claim."
+        },
+        "competitor/native": {
+          "n": 10,
+          "median": 29.85042591359028,
+          "p95": null,
+          "min": 29.616921699194677,
+          "max": 30.23017262057388,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "pairs": [
+            {
+              "round": 1,
+              "ratio": 29.90530538088821
+            },
+            {
+              "round": 2,
+              "ratio": 30.23017262057388
+            },
+            {
+              "round": 3,
+              "ratio": 29.616921699194677
+            },
+            {
+              "round": 4,
+              "ratio": 29.895501776718962
+            },
+            {
+              "round": 5,
+              "ratio": 29.760072504921247
+            },
+            {
+              "round": 6,
+              "ratio": 29.8053500504616
+            },
+            {
+              "round": 7,
+              "ratio": 29.63865482601796
+            },
+            {
+              "round": 8,
+              "ratio": 30.03967066864589
+            },
+            {
+              "round": 9,
+              "ratio": 29.93130702136556
+            },
+            {
+              "round": 10,
+              "ratio": 29.719781206323155
+            }
+          ],
+          "uncertainty": "No inferential interval: rounds share host and seed history. Range is descriptive, not a confidence interval. No equivalence/parity claim."
+        }
+      }
+    },
+    {
+      "scenario": "sequence-edit-1",
+      "tools": {
+        "native": {
+          "n": 10,
+          "median": 0.607971021,
+          "p95": null,
+          "min": 0.59809725,
+          "max": 0.671555417,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 235626496,
+            "p95": null,
+            "min": 235143168,
+            "max": 238682112,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        },
+        "patched": {
+          "n": 10,
+          "median": 1.2922428955,
+          "p95": null,
+          "min": 1.240412292,
+          "max": 1.447812333,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 226975744,
+            "p95": null,
+            "min": 226787328,
+            "max": 227065856,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        },
+        "competitor": {
+          "n": 10,
+          "median": 16.828314062,
+          "p95": null,
+          "min": 16.356715875,
+          "max": 18.07953325,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "peak_rss_bytes": {
+            "n": 10,
+            "median": 845529088,
+            "p95": null,
+            "min": 822427648,
+            "max": 945029120,
+            "interpretation": "smoke run: insufficient for p95 or parity"
+          }
+        }
+      },
+      "paired_ratios": {
+        "patched/native": {
+          "n": 10,
+          "median": 2.1492052891197333,
+          "p95": null,
+          "min": 1.9154644090973063,
+          "max": 2.3588683553264653,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "pairs": [
+            {
+              "round": 1,
+              "ratio": 2.1704585516820214
+            },
+            {
+              "round": 2,
+              "ratio": 2.20504412502689
+            },
+            {
+              "round": 3,
+              "ratio": 2.0766663878655756
+            },
+            {
+              "round": 4,
+              "ratio": 1.9154644090973063
+            },
+            {
+              "round": 5,
+              "ratio": 2.3560740834056886
+            },
+            {
+              "round": 6,
+              "ratio": 2.169275594583999
+            },
+            {
+              "round": 7,
+              "ratio": 2.3588683553264653
+            },
+            {
+              "round": 8,
+              "ratio": 2.1291349836554674
+            },
+            {
+              "round": 9,
+              "ratio": 2.0164597766762364
+            },
+            {
+              "round": 10,
+              "ratio": 2.034896124930006
+            }
+          ],
+          "uncertainty": "No inferential interval: rounds share host and seed history. Range is descriptive, not a confidence interval. No equivalence/parity claim."
+        },
+        "competitor/native": {
+          "n": 10,
+          "median": 27.676888326079222,
+          "p95": null,
+          "min": 25.225182819126903,
+          "max": 30.228417284981663,
+          "interpretation": "smoke run: insufficient for p95 or parity",
+          "pairs": [
+            {
+              "round": 1,
+              "ratio": 30.228417284981663
+            },
+            {
+              "round": 2,
+              "ratio": 28.719683386503004
+            },
+            {
+              "round": 3,
+              "ratio": 27.68458652266458
+            },
+            {
+              "round": 4,
+              "ratio": 25.225182819126903
+            },
+            {
+              "round": 5,
+              "ratio": 27.363209901852873
+            },
+            {
+              "round": 6,
+              "ratio": 27.669190129493867
+            },
+            {
+              "round": 7,
+              "ratio": 28.526011800396613
+            },
+            {
+              "round": 8,
+              "ratio": 27.71913561243988
+            },
+            {
+              "round": 9,
+              "ratio": 26.5900780354885
+            },
+            {
+              "round": 10,
+              "ratio": 26.894973040725745
+            }
+          ],
+          "uncertainty": "No inferential interval: rounds share host and seed history. Range is descriptive, not a confidence interval. No equivalence/parity claim."
+        }
+      }
+    }
+  ],
+  "samples": [
+    {
+      "tool": "native",
+      "scenario": "seed",
+      "round": 0,
+      "started": "2026-12-21T08:06:08.224Z",
+      "seconds": 3.003115084,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 373719040
+    },
+    {
+      "tool": "patched",
+      "scenario": "seed",
+      "round": 0,
+      "started": "2026-12-21T08:06:52.299Z",
+      "seconds": 5.88567575,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 356794368
+    },
+    {
+      "tool": "competitor",
+      "scenario": "seed",
+      "round": 0,
+      "started": "2026-12-21T08:07:59.098Z",
+      "seconds": 76.692033625,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 1985429504
+    },
+    {
+      "tool": "native",
+      "scenario": "cold",
+      "round": 1,
+      "started": "2026-12-21T08:09:39.169Z",
+      "seconds": 3.109588917,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 373424128
+    },
+    {
+      "tool": "patched",
+      "scenario": "cold",
+      "round": 1,
+      "started": "2026-12-21T08:09:44.317Z",
+      "seconds": 5.662483125,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 355663872
+    },
+    {
+      "tool": "competitor",
+      "scenario": "cold",
+      "round": 1,
+      "started": "2026-12-21T08:09:51.129Z",
+      "seconds": 78.19480325,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 1963982848
+    },
+    {
+      "tool": "native",
+      "scenario": "no-op",
+      "round": 1,
+      "started": "2026-12-21T08:11:12.006Z",
+      "seconds": 0.07764125,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 41943040
+    },
+    {
+      "tool": "patched",
+      "scenario": "no-op",
+      "round": 1,
+      "started": "2026-12-21T08:11:14.703Z",
+      "seconds": 0.265762125,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 107233280
+    },
+    {
+      "tool": "competitor",
+      "scenario": "no-op",
+      "round": 1,
+      "started": "2026-12-21T08:11:16.811Z",
+      "seconds": 17.970875083,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 955924480
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-0",
+      "round": 1,
+      "started": "2026-12-21T08:11:37.728Z",
+      "seconds": 0.373082042,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 234160128
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-0",
+      "round": 1,
+      "started": "2026-12-21T08:11:40.684Z",
+      "seconds": 0.8351255,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 228573184
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-0",
+      "round": 1,
+      "started": "2026-12-21T08:11:43.301Z",
+      "seconds": 18.838241792,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 944799744
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-0",
+      "round": 1,
+      "started": "2026-12-21T08:12:05.274Z",
+      "seconds": 0.368446666,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 234651648
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-0",
+      "round": 1,
+      "started": "2026-12-21T08:12:18.471Z",
+      "seconds": 0.839038875,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 231063552
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-0",
+      "round": 1,
+      "started": "2026-12-21T08:12:31.612Z",
+      "seconds": 18.952937083,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 965033984
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-1",
+      "round": 1,
+      "started": "2026-12-21T08:13:00.593Z",
+      "seconds": 0.604354667,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 238665728
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-1",
+      "round": 1,
+      "started": "2026-12-21T08:13:03.854Z",
+      "seconds": 1.293897708,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226983936
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-1",
+      "round": 1,
+      "started": "2026-12-21T08:13:06.954Z",
+      "seconds": 18.073410875,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 940343296
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-1",
+      "round": 1,
+      "started": "2026-12-21T08:13:28.121Z",
+      "seconds": 0.59809725,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 238682112
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-1",
+      "round": 1,
+      "started": "2026-12-21T08:13:41.422Z",
+      "seconds": 1.298145291,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 227065856
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-1",
+      "round": 1,
+      "started": "2026-12-21T08:13:55.059Z",
+      "seconds": 18.07953325,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 945029120
+    },
+    {
+      "tool": "competitor",
+      "scenario": "cold",
+      "round": 2,
+      "started": "2026-12-21T08:14:21.817Z",
+      "seconds": 78.365824041,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 2112667648
+    },
+    {
+      "tool": "patched",
+      "scenario": "cold",
+      "round": 2,
+      "started": "2026-12-21T08:15:42.379Z",
+      "seconds": 5.981671792,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 350928896
+    },
+    {
+      "tool": "native",
+      "scenario": "cold",
+      "round": 2,
+      "started": "2026-12-21T08:15:50.427Z",
+      "seconds": 3.250454375,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 375635968
+    },
+    {
+      "tool": "competitor",
+      "scenario": "no-op",
+      "round": 2,
+      "started": "2026-12-21T08:15:55.404Z",
+      "seconds": 18.100467208,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 942489600
+    },
+    {
+      "tool": "patched",
+      "scenario": "no-op",
+      "round": 2,
+      "started": "2026-12-21T08:16:16.561Z",
+      "seconds": 0.268764584,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 106725376
+    },
+    {
+      "tool": "native",
+      "scenario": "no-op",
+      "round": 2,
+      "started": "2026-12-21T08:16:19.416Z",
+      "seconds": 0.072189625,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 41861120
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-0",
+      "round": 2,
+      "started": "2026-12-21T08:16:21.214Z",
+      "seconds": 18.893987667,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 954400768
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-0",
+      "round": 2,
+      "started": "2026-12-21T08:16:43.437Z",
+      "seconds": 0.818369583,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 230260736
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-0",
+      "round": 2,
+      "started": "2026-12-21T08:16:46.856Z",
+      "seconds": 0.372905167,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 235159552
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-0",
+      "round": 2,
+      "started": "2026-12-21T08:16:48.955Z",
+      "seconds": 18.01904475,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 904527872
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-0",
+      "round": 2,
+      "started": "2026-12-21T08:17:16.379Z",
+      "seconds": 0.830716584,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226983936
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-0",
+      "round": 2,
+      "started": "2026-12-21T08:17:30.431Z",
+      "seconds": 0.376857083,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 232177664
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-1",
+      "round": 2,
+      "started": "2026-12-21T08:17:42.641Z",
+      "seconds": 18.262441542,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 942309376
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-1",
+      "round": 2,
+      "started": "2026-12-21T08:18:04.044Z",
+      "seconds": 1.254642875,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 227115008
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-1",
+      "round": 2,
+      "started": "2026-12-21T08:18:07.852Z",
+      "seconds": 0.604113042,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 238174208
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-1",
+      "round": 2,
+      "started": "2026-12-21T08:18:10.182Z",
+      "seconds": 17.282394958,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 865140736
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-1",
+      "round": 2,
+      "started": "2026-12-21T08:18:36.808Z",
+      "seconds": 1.326910292,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226967552
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-1",
+      "round": 2,
+      "started": "2026-12-21T08:18:51.400Z",
+      "seconds": 0.601761333,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 235945984
+    },
+    {
+      "tool": "patched",
+      "scenario": "cold",
+      "round": 3,
+      "started": "2026-12-21T08:19:04.270Z",
+      "seconds": 6.065665875,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 353697792
+    },
+    {
+      "tool": "competitor",
+      "scenario": "cold",
+      "round": 3,
+      "started": "2026-12-21T08:19:11.480Z",
+      "seconds": 78.762383792,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 1962426368
+    },
+    {
+      "tool": "native",
+      "scenario": "cold",
+      "round": 3,
+      "started": "2026-12-21T08:20:32.535Z",
+      "seconds": 3.271054709,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 375848960
+    },
+    {
+      "tool": "patched",
+      "scenario": "no-op",
+      "round": 3,
+      "started": "2026-12-21T08:20:38.387Z",
+      "seconds": 0.266013708,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 107790336
+    },
+    {
+      "tool": "competitor",
+      "scenario": "no-op",
+      "round": 3,
+      "started": "2026-12-21T08:20:40.453Z",
+      "seconds": 18.050433166,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 937476096
+    },
+    {
+      "tool": "native",
+      "scenario": "no-op",
+      "round": 3,
+      "started": "2026-12-21T08:21:01.577Z",
+      "seconds": 0.071785542,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 41746432
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-0",
+      "round": 3,
+      "started": "2026-12-21T08:21:04.309Z",
+      "seconds": 0.832277209,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 230326272
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-0",
+      "round": 3,
+      "started": "2026-12-21T08:21:06.942Z",
+      "seconds": 18.955152708,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 949993472
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-0",
+      "round": 3,
+      "started": "2026-12-21T08:21:29.026Z",
+      "seconds": 0.369513584,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 234258432
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-0",
+      "round": 3,
+      "started": "2026-12-21T08:21:32.023Z",
+      "seconds": 0.796394959,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 225968128
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-0",
+      "round": 3,
+      "started": "2026-12-21T08:21:45.293Z",
+      "seconds": 17.801844042,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 888078336
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-0",
+      "round": 3,
+      "started": "2026-12-21T08:22:12.493Z",
+      "seconds": 0.372121042,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 231505920
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-1",
+      "round": 3,
+      "started": "2026-12-21T08:22:25.679Z",
+      "seconds": 1.290578791,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 227131392
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-1",
+      "round": 3,
+      "started": "2026-12-21T08:22:28.775Z",
+      "seconds": 18.130736583,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 943308800
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-1",
+      "round": 3,
+      "started": "2026-12-21T08:22:49.796Z",
+      "seconds": 0.612174917,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 238665728
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-1",
+      "round": 3,
+      "started": "2026-12-21T08:22:53.031Z",
+      "seconds": 1.261065875,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 227049472
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-1",
+      "round": 3,
+      "started": "2026-12-21T08:23:06.722Z",
+      "seconds": 16.811601291,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 824999936
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-1",
+      "round": 3,
+      "started": "2026-12-21T08:23:33.132Z",
+      "seconds": 0.607254917,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 235405312
+    },
+    {
+      "tool": "patched",
+      "scenario": "cold",
+      "round": 4,
+      "started": "2026-12-21T08:23:45.969Z",
+      "seconds": 5.614109416,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 354779136
+    },
+    {
+      "tool": "native",
+      "scenario": "cold",
+      "round": 4,
+      "started": "2026-12-21T08:23:53.656Z",
+      "seconds": 3.177215584,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 373555200
+    },
+    {
+      "tool": "competitor",
+      "scenario": "cold",
+      "round": 4,
+      "started": "2026-12-21T08:23:57.924Z",
+      "seconds": 79.141602041,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 1938948096
+    },
+    {
+      "tool": "patched",
+      "scenario": "no-op",
+      "round": 4,
+      "started": "2026-12-21T08:25:19.870Z",
+      "seconds": 0.269693292,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 105758720
+    },
+    {
+      "tool": "native",
+      "scenario": "no-op",
+      "round": 4,
+      "started": "2026-12-21T08:25:22.723Z",
+      "seconds": 0.076352208,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 41795584
+    },
+    {
+      "tool": "competitor",
+      "scenario": "no-op",
+      "round": 4,
+      "started": "2026-12-21T08:25:24.529Z",
+      "seconds": 18.061219167,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 929792000
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-0",
+      "round": 4,
+      "started": "2026-12-21T08:25:45.686Z",
+      "seconds": 0.817475459,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 229883904
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-0",
+      "round": 4,
+      "started": "2026-12-21T08:25:49.106Z",
+      "seconds": 0.372029,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 234438656
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-0",
+      "round": 4,
+      "started": "2026-12-21T08:25:51.203Z",
+      "seconds": 19.005854,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 965525504
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-0",
+      "round": 4,
+      "started": "2026-12-21T08:26:13.256Z",
+      "seconds": 0.824991166,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226689024
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-0",
+      "round": 4,
+      "started": "2026-12-21T08:26:27.472Z",
+      "seconds": 0.386127459,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 231211008
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-0",
+      "round": 4,
+      "started": "2026-12-21T08:26:39.713Z",
+      "seconds": 17.92686875,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 871399424
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-1",
+      "round": 4,
+      "started": "2026-12-21T08:27:07.784Z",
+      "seconds": 1.26451625,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 227229696
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-1",
+      "round": 4,
+      "started": "2026-12-21T08:27:11.707Z",
+      "seconds": 0.6105355,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 238223360
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-1",
+      "round": 4,
+      "started": "2026-12-21T08:27:14.047Z",
+      "seconds": 18.252265125,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 943783936
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-1",
+      "round": 4,
+      "started": "2026-12-21T08:27:35.525Z",
+      "seconds": 1.2863405,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226951168
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-1",
+      "round": 4,
+      "started": "2026-12-21T08:27:50.416Z",
+      "seconds": 0.671555417,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 235143168
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-1",
+      "round": 4,
+      "started": "2026-12-21T08:28:03.061Z",
+      "seconds": 16.940108167,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 822427648
+    },
+    {
+      "tool": "competitor",
+      "scenario": "cold",
+      "round": 5,
+      "started": "2026-12-21T08:28:28.570Z",
+      "seconds": 78.7865415,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 1976516608
+    },
+    {
+      "tool": "native",
+      "scenario": "cold",
+      "round": 5,
+      "started": "2026-12-21T08:29:49.523Z",
+      "seconds": 3.290402709,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 377716736
+    },
+    {
+      "tool": "patched",
+      "scenario": "cold",
+      "round": 5,
+      "started": "2026-12-21T08:29:54.867Z",
+      "seconds": 6.109748209,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 356401152
+    },
+    {
+      "tool": "competitor",
+      "scenario": "no-op",
+      "round": 5,
+      "started": "2026-12-21T08:30:02.860Z",
+      "seconds": 18.101930959,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 925974528
+    },
+    {
+      "tool": "native",
+      "scenario": "no-op",
+      "round": 5,
+      "started": "2026-12-21T08:30:24.151Z",
+      "seconds": 0.071626792,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 41861120
+    },
+    {
+      "tool": "patched",
+      "scenario": "no-op",
+      "round": 5,
+      "started": "2026-12-21T08:30:26.855Z",
+      "seconds": 0.268129167,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 105725952
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-0",
+      "round": 5,
+      "started": "2026-12-21T08:30:28.969Z",
+      "seconds": 18.850758834,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 933953536
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-0",
+      "round": 5,
+      "started": "2026-12-21T08:30:51.095Z",
+      "seconds": 0.380504292,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 233701376
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-0",
+      "round": 5,
+      "started": "2026-12-21T08:30:54.074Z",
+      "seconds": 0.851625625,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 230326272
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-0",
+      "round": 5,
+      "started": "2026-12-21T08:30:56.778Z",
+      "seconds": 18.081023208,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 891011072
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-0",
+      "round": 5,
+      "started": "2026-12-21T08:31:25.295Z",
+      "seconds": 0.372630041,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 230899712
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-0",
+      "round": 5,
+      "started": "2026-12-21T08:31:38.492Z",
+      "seconds": 0.843170041,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226443264
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-1",
+      "round": 5,
+      "started": "2026-12-21T08:31:51.894Z",
+      "seconds": 18.175808042,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 941342720
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-1",
+      "round": 5,
+      "started": "2026-12-21T08:32:12.960Z",
+      "seconds": 0.61074475,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 238108672
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-1",
+      "round": 5,
+      "started": "2026-12-21T08:32:16.152Z",
+      "seconds": 1.293321209,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 227115008
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-1",
+      "round": 5,
+      "started": "2026-12-21T08:32:19.317Z",
+      "seconds": 16.814748333,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 859111424
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-1",
+      "round": 5,
+      "started": "2026-12-21T08:32:46.836Z",
+      "seconds": 0.614502041,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 235421696
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-1",
+      "round": 5,
+      "started": "2026-12-21T08:33:00.463Z",
+      "seconds": 1.447812333,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226918400
+    },
+    {
+      "tool": "native",
+      "scenario": "cold",
+      "round": 6,
+      "started": "2026-12-21T08:33:14.872Z",
+      "seconds": 3.216392417,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 373735424
+    },
+    {
+      "tool": "competitor",
+      "scenario": "cold",
+      "round": 6,
+      "started": "2026-12-21T08:33:19.163Z",
+      "seconds": 78.103370458,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 2099347456
+    },
+    {
+      "tool": "patched",
+      "scenario": "cold",
+      "round": 6,
+      "started": "2026-12-21T08:34:39.400Z",
+      "seconds": 5.9987195,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 351404032
+    },
+    {
+      "tool": "native",
+      "scenario": "no-op",
+      "round": 6,
+      "started": "2026-12-21T08:34:48.013Z",
+      "seconds": 0.076518917,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 41844736
+    },
+    {
+      "tool": "competitor",
+      "scenario": "no-op",
+      "round": 6,
+      "started": "2026-12-21T08:34:49.881Z",
+      "seconds": 18.044616958,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 917307392
+    },
+    {
+      "tool": "patched",
+      "scenario": "no-op",
+      "round": 6,
+      "started": "2026-12-21T08:35:10.945Z",
+      "seconds": 0.255579208,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 105431040
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-0",
+      "round": 6,
+      "started": "2026-12-21T08:35:13.813Z",
+      "seconds": 0.3777815,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 234733568
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-0",
+      "round": 6,
+      "started": "2026-12-21T08:35:15.986Z",
+      "seconds": 18.9923915,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 973766656
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-0",
+      "round": 6,
+      "started": "2026-12-21T08:35:38.028Z",
+      "seconds": 0.827133417,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 230277120
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-0",
+      "round": 6,
+      "started": "2026-12-21T08:35:41.613Z",
+      "seconds": 0.377944334,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 231391232
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-0",
+      "round": 6,
+      "started": "2026-12-21T08:35:54.151Z",
+      "seconds": 18.18361375,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 885260288
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-0",
+      "round": 6,
+      "started": "2026-12-21T08:36:24.037Z",
+      "seconds": 0.859067208,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226623488
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-1",
+      "round": 6,
+      "started": "2026-12-21T08:36:38.236Z",
+      "seconds": 0.610123292,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 238026752
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-1",
+      "round": 6,
+      "started": "2026-12-21T08:36:40.616Z",
+      "seconds": 18.184938292,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 950337536
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-1",
+      "round": 6,
+      "started": "2026-12-21T08:37:01.891Z",
+      "seconds": 1.297227042,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 227229696
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-1",
+      "round": 6,
+      "started": "2026-12-21T08:37:06.186Z",
+      "seconds": 0.608687125,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 235454464
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-1",
+      "round": 6,
+      "started": "2026-12-21T08:37:18.971Z",
+      "seconds": 16.841879791,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 837844992
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-1",
+      "round": 6,
+      "started": "2026-12-21T08:37:47.458Z",
+      "seconds": 1.320410125,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226983936
+    },
+    {
+      "tool": "native",
+      "scenario": "cold",
+      "round": 7,
+      "started": "2026-12-21T08:38:01.996Z",
+      "seconds": 3.209559292,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 375242752
+    },
+    {
+      "tool": "patched",
+      "scenario": "cold",
+      "round": 7,
+      "started": "2026-12-21T08:38:07.179Z",
+      "seconds": 6.224100083,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 353058816
+    },
+    {
+      "tool": "competitor",
+      "scenario": "cold",
+      "round": 7,
+      "started": "2026-12-21T08:38:14.556Z",
+      "seconds": 76.965216917,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 2039627776
+    },
+    {
+      "tool": "native",
+      "scenario": "no-op",
+      "round": 7,
+      "started": "2026-12-21T08:39:34.402Z",
+      "seconds": 0.0689505,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 41861120
+    },
+    {
+      "tool": "patched",
+      "scenario": "no-op",
+      "round": 7,
+      "started": "2026-12-21T08:39:37.014Z",
+      "seconds": 0.305610625,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 107610112
+    },
+    {
+      "tool": "competitor",
+      "scenario": "no-op",
+      "round": 7,
+      "started": "2026-12-21T08:39:39.142Z",
+      "seconds": 18.063382125,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 937852928
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-0",
+      "round": 7,
+      "started": "2026-12-21T08:40:00.163Z",
+      "seconds": 0.382240042,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 235290624
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-0",
+      "round": 7,
+      "started": "2026-12-21T08:40:03.193Z",
+      "seconds": 0.817667833,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 230244352
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-0",
+      "round": 7,
+      "started": "2026-12-21T08:40:05.793Z",
+      "seconds": 18.8864305,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 952745984
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-0",
+      "round": 7,
+      "started": "2026-12-21T08:40:28.133Z",
+      "seconds": 0.371717042,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 231768064
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-0",
+      "round": 7,
+      "started": "2026-12-21T08:40:41.386Z",
+      "seconds": 0.838736458,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226050048
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-0",
+      "round": 7,
+      "started": "2026-12-21T08:40:55.166Z",
+      "seconds": 18.01321625,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 906379264
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-1",
+      "round": 7,
+      "started": "2026-12-21T08:41:24.225Z",
+      "seconds": 0.612676792,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 238190592
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-1",
+      "round": 7,
+      "started": "2026-12-21T08:41:27.438Z",
+      "seconds": 1.27923425,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 227065856
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-1",
+      "round": 7,
+      "started": "2026-12-21T08:41:30.708Z",
+      "seconds": 18.158915958,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 949665792
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-1",
+      "round": 7,
+      "started": "2026-12-21T08:41:52.246Z",
+      "seconds": 0.60247975,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 235700224
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-1",
+      "round": 7,
+      "started": "2026-12-21T08:42:05.889Z",
+      "seconds": 1.421170417,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 227049472
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-1",
+      "round": 7,
+      "started": "2026-12-21T08:42:20.514Z",
+      "seconds": 17.186344458,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 852754432
+    },
+    {
+      "tool": "competitor",
+      "scenario": "cold",
+      "round": 8,
+      "started": "2026-12-21T08:42:47.322Z",
+      "seconds": 76.534342209,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 2163523584
+    },
+    {
+      "tool": "patched",
+      "scenario": "cold",
+      "round": 8,
+      "started": "2026-12-21T08:44:06.025Z",
+      "seconds": 6.108829625,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 358957056
+    },
+    {
+      "tool": "native",
+      "scenario": "cold",
+      "round": 8,
+      "started": "2026-12-21T08:44:14.213Z",
+      "seconds": 3.25373675,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 373768192
+    },
+    {
+      "tool": "competitor",
+      "scenario": "no-op",
+      "round": 8,
+      "started": "2026-12-21T08:44:19.199Z",
+      "seconds": 18.029982666,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 945471488
+    },
+    {
+      "tool": "patched",
+      "scenario": "no-op",
+      "round": 8,
+      "started": "2026-12-21T08:44:40.489Z",
+      "seconds": 0.268887959,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 106463232
+    },
+    {
+      "tool": "native",
+      "scenario": "no-op",
+      "round": 8,
+      "started": "2026-12-21T08:44:43.378Z",
+      "seconds": 0.065547125,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 41664512
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-0",
+      "round": 8,
+      "started": "2026-12-21T08:44:45.197Z",
+      "seconds": 18.933348833,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 975208448
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-0",
+      "round": 8,
+      "started": "2026-12-21T08:45:07.322Z",
+      "seconds": 0.830606125,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 230047744
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-0",
+      "round": 8,
+      "started": "2026-12-21T08:45:10.739Z",
+      "seconds": 0.367228208,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 234553344
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-0",
+      "round": 8,
+      "started": "2026-12-21T08:45:13.035Z",
+      "seconds": 17.968846208,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 915161088
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-0",
+      "round": 8,
+      "started": "2026-12-21T08:45:42.548Z",
+      "seconds": 0.844475459,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226050048
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-0",
+      "round": 8,
+      "started": "2026-12-21T08:45:57.141Z",
+      "seconds": 0.375609,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 230998016
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-1",
+      "round": 8,
+      "started": "2026-12-21T08:46:09.472Z",
+      "seconds": 18.14218625,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 949125120
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-1",
+      "round": 8,
+      "started": "2026-12-21T08:46:30.773Z",
+      "seconds": 1.314417917,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 227213312
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-1",
+      "round": 8,
+      "started": "2026-12-21T08:46:34.692Z",
+      "seconds": 0.603940917,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 238649344
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-1",
+      "round": 8,
+      "started": "2026-12-21T08:46:37.254Z",
+      "seconds": 16.686998167,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 833110016
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-1",
+      "round": 8,
+      "started": "2026-12-21T08:47:05.309Z",
+      "seconds": 1.281745292,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226918400
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-1",
+      "round": 8,
+      "started": "2026-12-21T08:47:20.790Z",
+      "seconds": 0.602002833,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 236371968
+    },
+    {
+      "tool": "patched",
+      "scenario": "cold",
+      "round": 9,
+      "started": "2026-12-21T08:47:33.784Z",
+      "seconds": 5.843802709,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 357122048
+    },
+    {
+      "tool": "competitor",
+      "scenario": "cold",
+      "round": 9,
+      "started": "2026-12-21T08:47:40.765Z",
+      "seconds": 78.87127875,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 1981104128
+    },
+    {
+      "tool": "native",
+      "scenario": "cold",
+      "round": 9,
+      "started": "2026-12-21T08:49:01.920Z",
+      "seconds": 3.300196542,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 374013952
+    },
+    {
+      "tool": "patched",
+      "scenario": "no-op",
+      "round": 9,
+      "started": "2026-12-21T08:49:07.821Z",
+      "seconds": 0.268321542,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 105676800
+    },
+    {
+      "tool": "competitor",
+      "scenario": "no-op",
+      "round": 9,
+      "started": "2026-12-21T08:49:09.866Z",
+      "seconds": 18.068952458,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 943636480
+    },
+    {
+      "tool": "native",
+      "scenario": "no-op",
+      "round": 9,
+      "started": "2026-12-21T08:49:30.985Z",
+      "seconds": 0.076187125,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 41762816
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-0",
+      "round": 9,
+      "started": "2026-12-21T08:49:33.686Z",
+      "seconds": 0.818890792,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 230014976
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-0",
+      "round": 9,
+      "started": "2026-12-21T08:49:36.296Z",
+      "seconds": 18.889053292,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 966328320
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-0",
+      "round": 9,
+      "started": "2026-12-21T08:49:58.161Z",
+      "seconds": 0.371790875,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 234405888
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-0",
+      "round": 9,
+      "started": "2026-12-21T08:50:01.195Z",
+      "seconds": 0.855666166,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226066432
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-0",
+      "round": 9,
+      "started": "2026-12-21T08:50:15.265Z",
+      "seconds": 18.076177458,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 849313792
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-0",
+      "round": 9,
+      "started": "2026-12-21T08:50:45.700Z",
+      "seconds": 0.373115125,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 231686144
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-1",
+      "round": 9,
+      "started": "2026-12-21T08:50:58.934Z",
+      "seconds": 1.305190041,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 227065856
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-1",
+      "round": 9,
+      "started": "2026-12-21T08:51:02.121Z",
+      "seconds": 18.190487459,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 950747136
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-1",
+      "round": 9,
+      "started": "2026-12-21T08:51:23.538Z",
+      "seconds": 0.607741167,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 238796800
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-1",
+      "round": 9,
+      "started": "2026-12-21T08:51:26.889Z",
+      "seconds": 1.240412292,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226787328
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-1",
+      "round": 9,
+      "started": "2026-12-21T08:51:41.461Z",
+      "seconds": 16.356715875,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 867893248
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-1",
+      "round": 9,
+      "started": "2026-12-21T08:52:10.285Z",
+      "seconds": 0.615143583,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 235552768
+    },
+    {
+      "tool": "patched",
+      "scenario": "cold",
+      "round": 10,
+      "started": "2026-12-21T08:52:23.425Z",
+      "seconds": 7.407690292,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 348536832
+    },
+    {
+      "tool": "native",
+      "scenario": "cold",
+      "round": 10,
+      "started": "2026-12-21T08:52:32.950Z",
+      "seconds": 3.206496291,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 373571584
+    },
+    {
+      "tool": "competitor",
+      "scenario": "cold",
+      "round": 10,
+      "started": "2026-12-21T08:52:37.240Z",
+      "seconds": 78.790773209,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 2061025280
+    },
+    {
+      "tool": "patched",
+      "scenario": "no-op",
+      "round": 10,
+      "started": "2026-12-21T08:53:58.906Z",
+      "seconds": 0.282827708,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 107200512
+    },
+    {
+      "tool": "native",
+      "scenario": "no-op",
+      "round": 10,
+      "started": "2026-12-21T08:54:01.789Z",
+      "seconds": 0.069677708,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 41893888
+    },
+    {
+      "tool": "competitor",
+      "scenario": "no-op",
+      "round": 10,
+      "started": "2026-12-21T08:54:03.597Z",
+      "seconds": 18.108534375,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 939065344
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-0",
+      "round": 10,
+      "started": "2026-12-21T08:54:24.979Z",
+      "seconds": 0.853167042,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 230457344
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-0",
+      "round": 10,
+      "started": "2026-12-21T08:54:28.436Z",
+      "seconds": 0.371409334,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 234602496
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-0",
+      "round": 10,
+      "started": "2026-12-21T08:54:30.549Z",
+      "seconds": 18.926229875,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 958496768
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-0",
+      "round": 10,
+      "started": "2026-12-21T08:54:52.624Z",
+      "seconds": 0.815409708,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 226164736
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-0",
+      "round": 10,
+      "started": "2026-12-21T08:55:07.391Z",
+      "seconds": 0.370741333,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 231718912
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-0",
+      "round": 10,
+      "started": "2026-12-21T08:55:20.222Z",
+      "seconds": 18.076465584,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 881868800
+    },
+    {
+      "tool": "patched",
+      "scenario": "first-edit-1",
+      "round": 10,
+      "started": "2026-12-21T08:55:50.844Z",
+      "seconds": 1.271594541,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 227229696
+    },
+    {
+      "tool": "native",
+      "scenario": "first-edit-1",
+      "round": 10,
+      "started": "2026-12-21T08:55:54.709Z",
+      "seconds": 0.608167667,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 239190016
+    },
+    {
+      "tool": "competitor",
+      "scenario": "first-edit-1",
+      "round": 10,
+      "started": "2026-12-21T08:55:57.057Z",
+      "seconds": 18.07461,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 937590784
+    },
+    {
+      "tool": "patched",
+      "scenario": "sequence-edit-1",
+      "round": 10,
+      "started": "2026-12-21T08:56:18.328Z",
+      "seconds": 1.246385917,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 227016704
+    },
+    {
+      "tool": "native",
+      "scenario": "sequence-edit-1",
+      "round": 10,
+      "started": "2026-12-21T08:56:34.220Z",
+      "seconds": 0.612505917,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 235831296
+    },
+    {
+      "tool": "competitor",
+      "scenario": "sequence-edit-1",
+      "round": 10,
+      "started": "2026-12-21T08:56:47.450Z",
+      "seconds": 16.473330125,
+      "exit_code": 0,
+      "signal": null,
+      "error": null,
+      "peak_rss_bytes": 838303744
+    }
+  ]
+}

@@ -1,0 +1,4 @@
+
+[local_execution_state]
+enabled = true
+max_size = "2GiB"

@@ -1,0 +1,1187 @@
+diff --git a/benchmarks/head-start/helix/project.sh b/benchmarks/head-start/helix/project.sh
+index 4bbc9034..46993349 100644
+--- a/benchmarks/head-start/helix/project.sh
++++ b/benchmarks/head-start/helix/project.sh
+@@ -5,7 +5,7 @@ name_display=Helix
+ repository=https://github.com/helix-editor/helix
+ revision=1a3fdfda6dfdda4567af6093a6249bb2bb422fc6
+ root_target=cargo_helix_term_bin_hx
+-edits="helix-term/src/commands.rs helix-core/src/lib.rs"
++edits="helix-term/src/health.rs helix-core/src/lib.rs"
+ manifests="Cargo.lock"
+ 
+ native_name=cargo
+@@ -30,3 +30,78 @@ setup() {
+   printf '\n[env]\nHELIX_DISABLE_AUTO_GRAMMAR_BUILD = "1"\n' >>.cargo/config.toml
+   printf '\n[profile.dev]\ndebug = 0\n' >>Cargo.toml
+ }
++
++# Warm-edit hooks. The leaf edit changes the body of print_health, which the
++# exercise runs. The core edit adds an unused public function to helix-core,
++# changing its interface: crate-level tools rebuild dependents, while a tool
++# that caches per item may compile nothing new.
++warm_edit_mutate() {
++  case $1 in
++    helix-term/src/health.rs)
++      A='pub fn print_health(health_arg: Option<String>) -> std::io::Result<()> {' N="$2" awk '{ print } !done && index($0, ENVIRON["A"]) { print "    std::hint::black_box(" ENVIRON["N"] ");"; done = 1 }' "$1" >"$1.edit"
++      grep -q "black_box($2);" "$1.edit" && mv "$1.edit" "$1" ;;
++    helix-core/src/lib.rs) printf '\npub fn warm_edit_%s() -> u32 {\n    %s\n}\n' "$2" "$2" >>"$1" ;;
++    *) return 1 ;;
++  esac
++}
++
++# Runs the built hx inside the timer, since a JIT tool compiles on first call.
++warm_edit_exercise() {
++  local hx
++  case $1 in
++    native) hx=target/debug/hx ;;
++    competitor) hx=.warm-edit/hx ;;
++    *) hx=".struo/out/$root_target/hx" ;;
++  esac
++  "$hx" --version
++  "$hx" --health rust
++}
++
++# Blaze (https://github.com/indexable-inc/blaze) keeps one store per machine
++# under ~/.blaze; see ../ripgrep/project.sh for how its state is isolated.
++competitor_name=blaze
++competitor_version="blaze version"
++# Blaze reads BLAZE_HOME. The harness takes over this home's build state, so
++# point it at a disposable machine or a dedicated home.
++blaze_home="${BLAZE_HOME:-$HOME/.blaze}"
++competitor_state=""
++for blaze_dir in store v2 run runs cache c-cache profiles test build-script native-code-v1 native-work native-sysroot-v1 sources sdk-answers proc-macro warm-toolchain; do
++  competitor_state+="$blaze_home/$blaze_dir "
++done
++# Blaze names its daemons after its resolved executable, such as
++# blaze-0.20261202.1 on Linux, so match any blaze binary in the home.
++blaze_daemon="^$blaze_home/bin/blaze[^ /]* "
++# The change-journal daemon ignores SIGTERM. Stopping it before a restore keeps
++# it from answering for a store it no longer matches, and from piling up.
++competitor_stop() {
++  pkill -KILL -f "${blaze_daemon}journal-helper" || true
++  local i
++  for i in 1 2 3 4 5 6 7 8 9 10; do
++    pgrep -f "${blaze_daemon}journal-helper" >/dev/null || break
++    sleep 0.2
++  done
++  ! pgrep -f "${blaze_daemon}journal-helper" >/dev/null || { echo 'blaze journal-helper survived SIGKILL' >&2; return 1; }
++  rm -f "$blaze_home"/journal/*.sock
++}
++# After a command answers, Blaze may start `blaze gc --background`, which
++# compacts and seals store segments. Archiving the store meanwhile yields a
++# snapshot that names missing segments, and in live runs it would overlap the
++# next tool's timed build, so wait for it outside the timer.
++competitor_settle() {
++  while pgrep -f "${blaze_daemon}gc --background" >/dev/null; do sleep 0.2; done
++}
++# Cold baseline: an empty store plus the standard library's records, as Cargo
++# and Struo start with a prebuilt standard library.
++competitor_reset() {
++  competitor_settle
++  competitor_stop
++  for dir in $competitor_state; do
++    mkdir -p "$dir"
++    find "$dir" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
++  done
++  blaze warm-toolchain
++}
++# Blaze may not read Cargo's [env] table, so pass setup()'s variable directly.
++competitor_build() {
++  HELIX_DISABLE_AUTO_GRAMMAR_BUILD=1 blaze build -p helix-term --bin hx -o .warm-edit/hx
++}
+diff --git a/benchmarks/head-start/warm-edit-summary.mjs b/benchmarks/head-start/warm-edit-summary.mjs
+index aff3f348..57c97f4e 100644
+--- a/benchmarks/head-start/warm-edit-summary.mjs
++++ b/benchmarks/head-start/warm-edit-summary.mjs
+@@ -39,6 +39,8 @@ export function summarize(samples, expectedRuns, variants) {
+       const group = samples.filter(s => s.scenario === scenario && s.tool === tool);
+       if (group.length !== expectedRuns) throw new Error(`Incomplete cell: ${scenario}/${tool}`);
+       cell.tools[tool] = stats(group.map(s => s.seconds));
++      const rss = group.map(s => s.peak_rss_bytes).filter(Number.isFinite);
++      if (rss.length === group.length) cell.tools[tool].peak_rss_bytes = stats(rss);
+       if (tool !== 'native') {
+         const pairs = group.map(s => {
+           const native = samples.find(n => n.scenario === scenario && n.tool === 'native' && n.round === s.round);
+@@ -54,6 +56,14 @@ export function summarize(samples, expectedRuns, variants) {
+   if (!cells.length) throw new Error('No measurements');
+   return cells;
+ }
++// BSD time -l prints bytes; GNU time -v prints kibibytes. Either covers the
++// waited process tree only, not daemons the build detaches.
++export function peakRss(stderr) {
++  const bsd = stderr.match(/^\s*(\d+)\s+maximum resident set size\s*$/m);
++  if (bsd) return Number(bsd[1]);
++  const gnu = stderr.match(/Maximum resident set size \(kbytes\): (\d+)/);
++  return gnu ? Number(gnu[1]) * 1024 : null;
++}
+ async function measure(args) {
+   const [results, cwd, tool, scenario, round, command, ...argv] = args;
+   const label = `${scenario}--${tool}--${round}`;
+@@ -62,13 +72,16 @@ async function measure(args) {
+   const start = process.hrtime.bigint();
+   const started = new Date().toISOString();
+   let failure;
+-  const child = spawn(command, argv, { cwd, stdio: ['ignore', out, err] });
++  const rss = process.env.WARM_EDIT_PEAK_RSS === '1';
++  const [file, fileArgs] = rss ? ['/usr/bin/time', [os.platform() === 'darwin' ? '-l' : '-v', command, ...argv]] : [command, argv];
++  const child = spawn(file, fileArgs, { cwd, stdio: ['ignore', out, err] });
+   child.on('error', e => { failure = e.message; });
+   const result = await new Promise(resolve => child.on('close', (code, signal) => resolve({ code, signal })));
+   const seconds = Number(process.hrtime.bigint() - start) / 1e9;
+   fs.closeSync(out);
+   fs.closeSync(err);
+   const sample = { tool, scenario, round: Number(round), started, seconds, exit_code: result.code, signal: result.signal, error: failure ?? null };
++  if (rss) sample.peak_rss_bytes = peakRss(fs.readFileSync(path.join(results, 'raw', label, 'stderr'), 'utf8'));
+   write(path.join(results, 'raw', label, 'time.json'), sample);
+   fs.appendFileSync(path.join(results, 'samples.jsonl'), JSON.stringify(sample) + '\n');
+   if (failure || result.code !== 0 || result.signal) throw new Error(`Wrapper failed: ${label}; see raw logs and time.json`);
+@@ -91,6 +104,11 @@ async function metadata(args) {
+       ? { symlink: fs.readlinkSync(full) } : await sha256(full);
+   }
+   write(path.join(results, 'source-hashes.json'), hashes);
++  const competitorName = path.join(results, 'competitor-name.txt');
++  const competitor = fs.existsSync(competitorName) ? {
++    name: fs.readFileSync(competitorName, 'utf8').trim(),
++    version: fs.readFileSync(path.join(results, 'competitor-version.txt'), 'utf8').trim(),
++    state: process.env.WARM_EDIT_COMPETITOR_STATE || 'checkout only' } : null;
+   const evidenceHashes = {};
+   for (const file of ['project.sh', 'setup.patch', 'harness-source.patch', 'warm-edit.sh', 'warm-edit-summary.mjs', 'source-hashes.json']) {
+     evidenceHashes[file] = await sha256(path.join(results, file));
+@@ -98,12 +116,12 @@ async function metadata(args) {
+   write(path.join(results, 'meta.json'), {
+     date: new Date().toISOString(), publication: 'unpublished experiment', revision, root_target: target, runs: Number(runs), setup,
+     edit_files: editFiles.split(/\s+/).filter(Boolean),
+-    native_build: nativeBuild, binaries, evidence_sha256: evidenceHashes, stable_working_path: work,
++    native_build: nativeBuild, binaries, competitor, evidence_sha256: evidenceHashes, stable_working_path: work,
+     machine: { hostname: os.hostname(), platform: os.platform(), release: os.release(), arch: os.arch(), cpus: os.cpus().length,
+       cpu_model: os.cpus()[0]?.model, host_memory_bytes: os.totalmem() },
+     native_version: fs.readFileSync(path.join(results, 'native-version.txt'), 'utf8').trim(),
+     rustc: fs.readFileSync(path.join(results, 'rustc-version.txt'), 'utf8').trim(),
+-    config: { local_execution_state: { enabled: true, max_size: '2GiB', applies_to: 'patched only' }, shared_cache: false,
++    config: { local_execution_state: process.env.WARM_EDIT_LOCAL_STATE === '0' ? { enabled: false } : { enabled: true, max_size: '2GiB', applies_to: 'patched only' }, shared_cache: false,
+       change_tracker: false, comment_prefix: process.env.WARM_EDIT_COMMENT_PREFIX ?? '//',
+       cargo_incremental: process.env.CARGO_INCREMENTAL ?? 'unset; native profile default',
+       memory_limit: 'CLI default for both Struo variants; native tool default', snapshot_method: 'tar, preserving timestamps; same root inode and path; independent tool caches',
+@@ -121,21 +139,25 @@ async function metadata(args) {
+ function report(results) {
+   const meta = JSON.parse(fs.readFileSync(path.join(results, 'meta.json')));
+   const samples = fs.readFileSync(path.join(results, 'samples.jsonl'), 'utf8').trim().split('\n').map(JSON.parse);
+-  const variants = ['native', ...Object.keys(meta.binaries)];
++  const variants = ['native', ...Object.keys(meta.binaries), ...(meta.competitor ? ['competitor'] : [])];
+   const cells = summarize(samples, meta.runs, variants);
+   const fixtures = fs.readFileSync(path.join(results, 'fixtures.txt'), 'utf8').trim();
+   write(path.join(results, 'summary.json'), { meta, fixtures, cells, samples });
+   const fmt = x => x === null ? 'insufficient samples' : x.toFixed(3);
+   const lines = ['# Paired warm-edit experiment', '',
+-    'Unpublished. Descriptive statistics only; no parity claim or confidence interval. Ratios below 1 favor Struo. Ranges are not uncertainty bounds.', '',
++    'Unpublished. Descriptive statistics only; no parity claim or confidence interval. Ratios are each tool over the native tool in the same round; below 1 is faster than native. Ranges are not uncertainty bounds.', '',
+     meta.runs < 20 ? 'SMOKE RUN: insufficient for p95 or parity.' : 'Exploratory nearest-rank build p95, at least 20 observations per cell.', '',
+-    'First edits restore the independent seeded snapshot. Sequence edits accumulate per tool and file across rounds; round one is the first edit. No-op retains outputs and seeded compiler state. Output-only-local scenarios, if present, are not compiler-warm or shared-cache restores.', '',
++    cells.some(c => c.scenario.startsWith('live-'))
++      ? 'Live run: each tool keeps one checkout, its daemons and its caches for the whole run, with no snapshot or restore. Edits accumulate per tool across rounds and files, so later rounds depend on earlier ones.'
++      : 'First edits restore the independent seeded snapshot. Sequence edits accumulate per tool and file across rounds; round one is the first edit. No-op retains outputs and seeded compiler state. Output-only-local scenarios, if present, are not compiler-warm or shared-cache restores.', '',
+     'Missing behavior/output-only hooks are unsupported fixtures, not successful correctness checks:', '', '```', fixtures, '```', '',
+-    '| Scenario | Tool | n | Median s | Build p95 s | Paired ratio median | Paired ratio min to max |',
+-    '| --- | --- | ---: | ---: | ---: | ---: | --- |'];
++    ...(meta.competitor ? [`The competitor variant is ${meta.competitor.name} (${meta.competitor.version}).`, ''] : []),
++    '| Scenario | Tool | n | Median s | Build p95 s | Paired ratio median | Paired ratio min to max | Median peak RSS MiB |',
++    '| --- | --- | ---: | ---: | ---: | ---: | --- | ---: |'];
+   for (const cell of cells) for (const [tool, st] of Object.entries(cell.tools)) {
+     const ratio = cell.paired_ratios[`${tool}/native`];
+-    lines.push(`| ${cell.scenario} | ${tool} | ${st.n} | ${fmt(st.median)} | ${fmt(st.p95)} | ${ratio ? fmt(ratio.median) : '-'} | ${ratio ? `${fmt(ratio.min)} to ${fmt(ratio.max)}` : '-'} |`);
++    const rss = st.peak_rss_bytes ? (st.peak_rss_bytes.median / 2 ** 20).toFixed(0) : '-';
++    lines.push(`| ${cell.scenario} | ${tool} | ${st.n} | ${fmt(st.median)} | ${fmt(st.p95)} | ${ratio ? fmt(ratio.median) : '-'} | ${ratio ? `${fmt(ratio.min)} to ${fmt(ratio.max)}` : '-'} | ${rss} |`);
+   }
+   lines.push('', '## Controls and unsupported conditions', '', ...meta.limitations.map(x => `- ${x}`), '',
+     'See summary.json for samples, per-round paired ratios and provenance; source-hashes.json and setup.patch identify the prepared sources. Raw stdout/stderr, session logs, edit patches and monotonic time.json files are retained without removing failed evidence.', '');
+diff --git a/benchmarks/head-start/warm-edit.sh b/benchmarks/head-start/warm-edit.sh
+index 1b3e482c..138c8908 100755
+--- a/benchmarks/head-start/warm-edit.sh
++++ b/benchmarks/head-start/warm-edit.sh
+@@ -8,6 +8,24 @@
+ # warm_edit_apply ROUND; warm_edit_revert ROUND; warm_edit_assert TOOL changed|restored
+ # warm_edit_drop_state TOOL: remove compiler state ONLY, preserving outputs/receipts.
+ # The latter enables output-only-local-first-edit, NOT a shared-cache restore.
++# warm_edit_mutate FILE ROUND: make the round's edit to FILE instead of appending a
++# comment, such as a semantic change inside a function body.
++# Another build tool joins as the `competitor` variant when project.sh defines
++# competitor_name, competitor_version (a command printing its version),
++# competitor_build (a function run in the working directory) and, optionally,
++# competitor_state: absolute directories outside the checkout that hold its caches.
++# The driver snapshots, restores and EMPTIES them, so name dedicated directories.
++# An optional competitor_stop function stops its daemons before each restore and
++# fails if one survives;
++# an optional competitor_reset function returns that state to the tool's cold
++# baseline before its seed build, so state left by an earlier run cannot leak in.
++# An optional competitor_settle function waits, untimed, for work the tool keeps
++# doing on its state after a build returns: before each snapshot and restore,
++# and in live runs before every timed build.
++# WARM_EDIT_COLD=1 adds a repeated cold scenario that restores each tool's state
++# from before its seed build. WARM_EDIT_PEAK_RSS=1 records each build's peak
++# resident set size through /usr/bin/time. WARM_EDIT_LOCAL_STATE=0 leaves the
++# patched variant without [local_execution_state].
+ set -euo pipefail
+ root="$(CDPATH= cd -- "$(dirname "$0")" && pwd)"
+ die() { printf '%s\n' "$*" >&2; exit 2; }
+@@ -28,7 +46,8 @@ prepared="$(realpath "$2")"
+ [[ ! -e $3 && ! -L $3 ]] || die 'Results path exists; refusing to overwrite evidence.'
+ mkdir "$3"
+ results="$(realpath "$3")"
+-state="$(mktemp -d "${TMPDIR:-/tmp}/head-start-warm.XXXXXXXX")"
++# Resolve symlinks such as macOS's /var -> /private/var, so edit paths compare.
++state="$(realpath "$(mktemp -d "${TMPDIR:-/tmp}/head-start-warm.XXXXXXXX")")"
+ # Only the mktemp directory is disposable. Preserve caller input and results,
+ # including failed measurements. The root inode survives every snapshot restore.
+ trap 'rm -rf -- "$state"' EXIT
+@@ -40,6 +59,15 @@ if [[ -n ${BASELINE_STRUO_BINARY:-} ]]; then
+   cp "$BASELINE_STRUO_BINARY" "$state/bin/baseline"
+   variants+=(baseline)
+ fi
++competitor_dirs=()
++if declare -F competitor_build >/dev/null; then
++  [[ -n ${competitor_name:-} && -n ${competitor_version:-} ]] || die 'competitor_build needs competitor_name and competitor_version.'
++  read -r -a competitor_dirs <<<"${competitor_state:-}"
++  for dir in "${competitor_dirs[@]}"; do
++    [[ $dir == /* && $dir != *..* && $dir != / && $dir != "$HOME" && ! -L $dir ]] || die "Unsafe competitor_state directory: $dir"
++  done
++  variants+=(competitor)
++fi
+ cp "$project/project.sh" "$results/project.sh"
+ cp "$root/warm-edit.sh" "$root/warm-edit-summary.mjs" "$results/"
+ git -C "$prepared" diff HEAD --binary >"$results/setup.patch"
+@@ -65,34 +93,63 @@ export WARM_EDIT_RESULTS="$results"
+ (cd "$work" && sh -c "$native_fetch") >"$results/raw/fetch.stdout" 2>"$results/raw/fetch.stderr"
+ (cd "$work" && sh -c "$native_version") >"$results/native-version.txt" 2>&1
+ rustc --version --verbose >"$results/rustc-version.txt" 2>&1
++if [[ " ${variants[*]} " == *" competitor "* ]]; then
++  printf '%s\n' "$competitor_name" >"$results/competitor-name.txt"
++  (cd "$work" && sh -c "$competitor_version") >"$results/competitor-version.txt" 2>&1
++  for dir in "${competitor_dirs[@]}"; do mkdir -p "$dir"; done
++  export WARM_EDIT_COMPETITOR_STATE="${competitor_state:-}"
++fi
+ node "$root/warm-edit-summary.mjs" meta "$results" "$state/bin" "$work" \
+   "$revision" "$root_target" "$runs" "$setup_notes" "$native_build" "$edits"
+ [[ -s $results/meta.json ]] || die 'Metadata wrapper produced no evidence.'
++settle_competitor() {
++  if declare -F competitor_settle >/dev/null; then competitor_settle; fi
++}
+ snapshot() {
++  settle_competitor
+   mkdir -p "$state/snapshots/$1"
+   tar --format pax -cpf - -C "$work" . | gzip -1 >"$state/snapshots/$1/work.tar.gz"
+   tar --format pax -cpf - -C "$state/cache" . | gzip -1 >"$state/snapshots/$1/cache.tar.gz"
++  for i in "${!competitor_dirs[@]}"; do
++    tar --format pax -cpf - -C "${competitor_dirs[$i]}" . | gzip -1 >"$state/snapshots/$1/competitor-$i.tar.gz"
++  done
+ }
+ restore() {
+   [[ $work == "$state/work" && -d $state/snapshots/$1 ]] || die 'Unsafe snapshot destination.'
++  settle_competitor
++  if declare -F competitor_stop >/dev/null; then competitor_stop; fi
+   find "$work" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+   find "$state/cache" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
+   gzip -dc "$state/snapshots/$1/work.tar.gz" | tar -xpf - -C "$work"
+   gzip -dc "$state/snapshots/$1/cache.tar.gz" | tar -xpf - -C "$state/cache"
++  for i in "${!competitor_dirs[@]}"; do
++    find "${competitor_dirs[$i]}" -mindepth 1 -maxdepth 1 -exec rm -rf -- {} +
++    gzip -dc "$state/snapshots/$1/competitor-$i.tar.gz" | tar -xpf - -C "${competitor_dirs[$i]}"
++  done
+ }
+ measure() {
+-  local tool=$1 scenario=$2 round=$3 label="$2--$1--$3"
++  local tool=$1 scenario=$2 round=$3 label="$2--$1--$3" build
+   mkdir "$results/raw/$label"
+   export XDG_STATE_HOME="$results/raw/$label/logs"
+-  if [[ $tool == native ]]; then
+-    node "$root/warm-edit-summary.mjs" measure "$results" "$work" "$tool" "$scenario" "$round" sh -c "$native_build"
+-  else
+-    node "$root/warm-edit-summary.mjs" measure "$results" "$work" "$tool" "$scenario" "$round" "$state/bin/$tool" -C "$work" build "$root_target" --quiet
++  if [[ $tool == native ]]; then build=(sh -c "$native_build")
++  elif [[ $tool == competitor ]]; then build=(bash -c 'source "$1"; isolate_env; competitor_build' competitor "$results/project.sh")
++  else build=("$state/bin/$tool" -C "$work" build "$root_target" --quiet); fi
++  # warm_edit_exercise TOOL runs the built program inside the timer, for tools
++  # that defer compilation until the program runs.
++  if declare -F warm_edit_exercise >/dev/null; then
++    build=(bash -c '"${@:3}" && { source "$1"; warm_edit_exercise "$2"; }' exercise "$results/project.sh" "$tool" "${build[@]}")
+   fi
++  node "$root/warm-edit-summary.mjs" measure "$results" "$work" "$tool" "$scenario" "$round" "${build[@]}"
+   [[ -s $results/raw/$label/time.json ]] || die 'Measurement wrapper produced no timing evidence.'
+ }
++edit_round() {
++  if declare -F warm_edit_mutate >/dev/null; then warm_edit_mutate "$1" "$2"
++  else printf '\n%s paired warm edit %s\n' "${WARM_EDIT_COMMENT_PREFIX:-//}" "$2" >>"$1"; fi
++}
+ snapshot source
+-scenarios=(no-op)
++scenarios=()
++[[ ${WARM_EDIT_COLD:-0} == 1 ]] && scenarios+=(cold)
++scenarios+=(no-op)
+ read -r -a edit_files <<<"$edits"
+ [[ ${#edit_files[@]} -ge 2 ]] || die 'Configure at least a leaf and a core edit.'
+ for i in "${!edit_files[@]}"; do
+@@ -112,48 +169,98 @@ if declare -F warm_edit_drop_state >/dev/null; then
+   scenarios+=(output-only-local-first-edit)
+ fi
+ printf 'behavioral_fixture=%s\noutput_only_local_fixture=%s\nshared_restore=false\n' "$behavior" "$output_only" >"$results/fixtures.txt"
+-for tool in "${variants[@]}"; do
+-  restore source
+-  if [[ $tool == patched ]]; then
++prepare_tool() {
++  if [[ $1 == patched && ${WARM_EDIT_LOCAL_STATE:-1} == 1 ]]; then
+     printf '\n[local_execution_state]\nenabled = true\nmax_size = "2GiB"\n' >>"$work/struo.toml"
+   fi
+-  if [[ -f $work/struo.toml ]]; then cp "$work/struo.toml" "$results/$tool-struo.toml"; fi
+-  measure "$tool" seed 0
+-  snapshot "$tool-seed"
+-  for i in "${!edit_files[@]}"; do snapshot "$tool-sequence-$i"; done
+-done
+-for ((round=1; round<=runs; round++)); do
++  if [[ -f $work/struo.toml ]]; then cp "$work/struo.toml" "$results/$1-struo.toml"; fi
++  if [[ $1 == competitor ]] && declare -F competitor_reset >/dev/null; then
++    (cd "$work" && competitor_reset) >"$results/raw/competitor-reset.log" 2>&1
++  fi
++}
++round_order() {
+   # Rotate a forward/reversed tool order. Every two-tool pair changes direction;
+   # with an optional third tool use a six-round balanced Latin/reverse cycle.
+   order=()
+-  n=${#variants[@]}
++  local n=${#variants[@]} j index
+   for ((j=0; j<n; j++)); do
+-    index=$(( (j + (round-1)/2) % n ))
+-    if (( round % 2 == 0 )); then index=$(( n-1-index )); fi
++    index=$(( (j + ($1-1)/2) % n ))
++    if (( $1 % 2 == 0 )); then index=$(( n-1-index )); fi
+     order+=("${variants[$index]}")
+   done
++}
++record_patch() {
++  # Source-only patch evidence must match across tools, excluding the opt-in config.
++  git -C "$work" diff HEAD --binary -- . ':!struo.toml' >"$results/raw/$1--$2--$3.patch"
++  if [[ $2 == "${order[0]}" ]]; then reference="$results/raw/$1--$2--$3.patch";
++  else cmp "$reference" "$results/raw/$1--$2--$3.patch" || die 'Tools received different source edits.'; fi
++}
++# WARM_EDIT_LIVE=1 keeps one checkout per tool for the whole run and never
++# snapshots or restores it, so daemons, inodes and caches a tool keeps between
++# commands survive, as in daily use. Edits accumulate across rounds. Each tool
++# also keeps its own cache directory, so Struo variants never share a CAS.
++if [[ ${WARM_EDIT_LIVE:-0} == 1 ]]; then
++  restore source
++  for tool in "${variants[@]}"; do
++    mkdir "$state/live-$tool" "$state/live-cache-$tool"
++    tar --format pax -cpf - -C "$state/work" . | tar -xpf - -C "$state/live-$tool"
++  done
++  for tool in "${variants[@]}"; do
++    work="$state/live-$tool"
++    export XDG_CACHE_HOME="$state/live-cache-$tool"
++    prepare_tool "$tool"
++    settle_competitor
++    measure "$tool" seed 0
++  done
++  for ((round=1; round<=runs; round++)); do
++    round_order "$round"
++    for scenario in live-no-op "${scenarios[@]}"; do
++      [[ $scenario == live-no-op || $scenario == sequence-edit-* ]] || continue
++      [[ $scenario == live-no-op ]] || scenario="live-edit-${scenario##*-}"
++      for tool in "${order[@]}"; do
++        work="$state/live-$tool"
++        export XDG_CACHE_HOME="$state/live-cache-$tool"
++        settle_competitor
++        if [[ $scenario == live-edit-* ]]; then (cd "$work" && edit_round "${edit_files[${scenario##*-}]}" "$round"); fi
++        record_patch "$scenario" "$tool" "$round"
++        measure "$tool" "$scenario" "$round"
++      done
++    done
++  done
++  work="$state/work"
++  node "$root/warm-edit-summary.mjs" summarize "$results"
++  printf 'Results: %s/RESULTS.md\n' "$results"
++  exit 0
++fi
++for tool in "${variants[@]}"; do
++  restore source
++  prepare_tool "$tool"
++  snapshot "$tool-cold"
++  measure "$tool" seed 0
++  snapshot "$tool-seed"
++  for i in "${!edit_files[@]}"; do snapshot "$tool-sequence-$i"; done
++done
++for ((round=1; round<=runs; round++)); do
++  round_order "$round"
+   for scenario in "${scenarios[@]}"; do
+     for tool in "${order[@]}"; do
+       seed="$tool-seed"
+       if [[ $scenario == sequence-edit-* ]]; then seed="$tool-sequence-${scenario##*-}"; fi
++      if [[ $scenario == cold ]]; then seed="$tool-cold"; fi
+       restore "$seed"
+       (
+         cd "$work"
+         case "$scenario" in
+-          first-edit-*|sequence-edit-*)
+-            printf '\n%s paired warm edit %s\n' "${WARM_EDIT_COMMENT_PREFIX:-//}" "$round" >>"${edit_files[${scenario##*-}]}" ;;
++          first-edit-*|sequence-edit-*) edit_round "${edit_files[${scenario##*-}]}" "$round" ;;
+           output-only-local-first-edit)
+             warm_edit_drop_state "$tool" >"$results/raw/drop-state--$tool--$round.log" 2>&1
+             # Reuse outputs without claiming compiler warmth; restoration is untimed.
+             measure "$tool" output-only-local-no-op "$round"
+-            printf '\n%s paired warm edit %s\n' "${WARM_EDIT_COMMENT_PREFIX:-//}" "$round" >>"${edit_files[0]}" ;;
++            edit_round "${edit_files[0]}" "$round" ;;
+           behavior) warm_edit_apply "$round" >"$results/raw/apply--$tool--$round.log" 2>&1 ;;
+         esac
+       )
+-      # Source-only patch evidence must match across tools, excluding the opt-in config.
+-      git -C "$work" diff HEAD --binary -- . ':!struo.toml' >"$results/raw/$scenario--$tool--$round.patch"
+-      if [[ $tool == "${order[0]}" ]]; then reference="$results/raw/$scenario--$tool--$round.patch";
+-      else cmp "$reference" "$results/raw/$scenario--$tool--$round.patch" || die 'Tools received different source edits.'; fi
++      record_patch "$scenario" "$tool" "$round"
+       measure "$tool" "$scenario" "$round"
+       if [[ $scenario == behavior ]]; then
+         (cd "$work" && warm_edit_assert "$tool" changed && warm_edit_revert "$round") >"$results/raw/revert--$tool--$round.log" 2>&1
+diff --git a/benchmarks/head-start/warm-edit.test.mjs b/benchmarks/head-start/warm-edit.test.mjs
+index d8380192..4c306498 100644
+--- a/benchmarks/head-start/warm-edit.test.mjs
++++ b/benchmarks/head-start/warm-edit.test.mjs
+@@ -5,7 +5,7 @@ import os from 'node:os';
+ import path from 'node:path';
+ import { fileURLToPath } from 'node:url';
+ import { spawnSync, execFileSync } from 'node:child_process';
+-import { stats, summarize, sha256 } from './warm-edit-summary.mjs';
++import { stats, summarize, sha256, peakRss } from './warm-edit-summary.mjs';
+ 
+ const root = path.dirname(fileURLToPath(import.meta.url));
+ const sample = (tool, round, seconds) => ({ scenario: 'first-edit-0', tool, round, seconds, exit_code: 0, signal: null });
+@@ -155,3 +155,111 @@ warm_edit_drop_state() { rm compiler-state; }
+   assert.match(fs.readFileSync(path.join(failedRaw, 'stderr'), 'utf8'), /wrapper-failure/);
+   assert.equal(fs.existsSync(path.join(failureResults, 'RESULTS.md')), false);
+ });
++test('peak RSS parses BSD bytes and GNU kibibytes', () => {
++  assert.equal(peakRss('        1.00 real\n  2149007360  maximum resident set size\n'), 2149007360);
++  assert.equal(peakRss('\tMaximum resident set size (kbytes): 2048\n'), 2 * 1024 * 1024);
++  assert.equal(peakRss('no timing here'), null);
++});
++// A toy competitor that counts its builds in its own store and does background
++// store work after each build, as Blaze's gc does. Returns a runner.
++function competitorFixture(t) {
++  const dir = temp(t);
++  const harness = path.join(dir, 'harness');
++  const prepared = path.join(dir, 'prepared');
++  const bins = path.join(dir, 'bin');
++  const store = path.join(dir, 'competitor-store');
++  fs.mkdirSync(path.join(harness, 'toy'), { recursive: true });
++  fs.mkdirSync(prepared);
++  fs.mkdirSync(bins);
++  for (const file of ['warm-edit.sh', 'warm-edit-summary.mjs']) fs.copyFileSync(path.join(root, file), path.join(harness, file));
++  const git = (cwd, ...args) => execFileSync('git', ['-C', cwd, ...args], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'pipe'] }).trim();
++  for (const cwd of [harness, prepared]) {
++    git(cwd, 'init', '-q');
++    git(cwd, 'config', 'user.name', 'Test');
++    git(cwd, 'config', 'user.email', 'test@example.invalid');
++    git(cwd, 'config', 'commit.gpgsign', 'false');
++  }
++  fs.writeFileSync(path.join(prepared, 'leaf.rs'), 'fn leaf() {\n}\n');
++  fs.writeFileSync(path.join(prepared, 'core.rs'), 'fn core() {\n}\n');
++  git(prepared, 'add', '.');
++  git(prepared, 'commit', '-qm', 'fixture');
++  const revision = git(prepared, 'rev-parse', 'HEAD');
++  const fake = path.join(bins, 'fake');
++  fs.writeFileSync(fake, '#!/bin/sh\n[ "$1" = --version ] && echo fake 1\nexit 0\n', { mode: 0o755 });
++  fs.writeFileSync(path.join(bins, 'rustc'), '#!/bin/sh\necho fake-rustc\n', { mode: 0o755 });
++  // The competitor counts its builds in its own store, so each observation
++  // records how many builds the restored state had already seen.
++  fs.writeFileSync(path.join(harness, 'toy', 'project.sh'), `revision=${revision}
++root_target=toy
++edits='leaf.rs core.rs'
++native_fetch=true
++native_version='echo fake-native'
++native_build=true
++setup_notes='prepared fixture'
++isolate_env() { :; }
++warm_edit_mutate() { sed -i.bak "2i\\\\
++  black_box($2);" "$1" && rm "$1.bak"; }
++warm_edit_exercise() { echo "$1" >>"$WARM_EDIT_RESULTS/exercise.log"; }
++competitor_name=toy-competitor
++competitor_version='echo toy-competitor 9'
++competitor_state='${store}'
++competitor_reset() { rm -f '${store}/builds'; }
++competitor_settle() { while kill -0 "$(cat '${store}.gc' 2>/dev/null)" 2>/dev/null; do sleep 0.05; done; }
++competitor_build() {
++  [ -e '${store}/settled' ] && echo 1 >>"$WARM_EDIT_RESULTS/settled.log" || echo 0 >>"$WARM_EDIT_RESULTS/settled.log"
++  # Background work on the store after the build returns, as Blaze's gc does.
++  (sleep 0.3; touch '${store}/settled') >/dev/null 2>&1 &
++  echo $! >'${store}.gc'
++  n=$(cat '${store}/builds' 2>/dev/null || echo 0)
++  echo $((n + 1)) >'${store}/builds'
++  printf '%s %s\\n' "$n" "$(grep -c black_box leaf.rs),$(grep -c black_box core.rs)" >>"$WARM_EDIT_RESULTS/competitor.log"
++}
++`);
++  git(harness, 'add', '.');
++  git(harness, 'commit', '-qm', 'harness');
++  // State an earlier run left behind must not reach the cold baseline.
++  fs.mkdirSync(store);
++  fs.writeFileSync(path.join(store, 'builds'), '5\n');
++  return extra => {
++    const results = path.join(dir, 'results');
++    const env = { ...process.env, PATH: `${bins}:${process.env.PATH}`, STRUO_BINARY: fake, BASELINE_STRUO_BINARY: '', RUNS: '2', PROFILES: '', WARM_EDIT_COLD: '1', ...extra };
++    const run = spawnSync('bash', [path.join(harness, 'warm-edit.sh'), 'toy', prepared, results], { env, encoding: 'utf8' });
++    assert.equal(run.status, 0, `${run.stdout}\n${run.stderr}`);
++    return { results, store };
++  };
++}
++
++test('competitor variant: own state restored per scenario, repeated cold, semantic edit hook', t => {
++  const { results, store } = competitorFixture(t)({});
++  const summary = JSON.parse(fs.readFileSync(path.join(results, 'summary.json')));
++  assert.deepEqual(summary.meta.competitor, { name: 'toy-competitor', version: 'toy-competitor 9', state: store });
++  assert.deepEqual(summary.cells.map(c => c.scenario), ['cold', 'no-op', 'first-edit-0', 'sequence-edit-0', 'first-edit-1', 'sequence-edit-1']);
++  assert.ok(summary.cells.every(c => c.tools.competitor.n === 2 && c.paired_ratios['competitor/native']));
++  // Seed, then per round: cold sees the pre-seed store, every other scenario a seeded one.
++  const log = fs.readFileSync(path.join(results, 'competitor.log'), 'utf8').trim().split('\n');
++  assert.deepEqual(log, ['0 0,0', '0 0,0', '1 0,0', '1 1,0', '1 1,0', '1 0,1', '1 0,1',
++    '0 0,0', '1 0,0', '1 1,0', '2 2,0', '1 0,1', '2 0,2']);
++  // Snapshots wait for background store work, so every seeded state holds it.
++  const settled = fs.readFileSync(path.join(results, 'settled.log'), 'utf8').trim().split('\n');
++  assert.deepEqual(settled, ['0', '0', '1', '1', '1', '1', '1', '0', '1', '1', '1', '1', '1']);
++  const patch = fs.readFileSync(path.join(results, 'raw', 'sequence-edit-0--native--2.patch'), 'utf8');
++  assert.match(patch, /\+  black_box\(1\);/);
++  assert.match(patch, /\+  black_box\(2\);/);
++  assert.match(fs.readFileSync(path.join(results, 'RESULTS.md'), 'utf8'), /competitor variant is toy-competitor/);
++  const exercised = fs.readFileSync(path.join(results, 'exercise.log'), 'utf8').trim().split('\n');
++  for (const tool of ['native', 'patched', 'competitor']) assert.equal(exercised.filter(x => x === tool).length, 13);
++});
++
++test('live mode keeps one checkout and state per tool without restoring', t => {
++  const { results } = competitorFixture(t)({ WARM_EDIT_LIVE: '1' });
++  const summary = JSON.parse(fs.readFileSync(path.join(results, 'summary.json')));
++  assert.deepEqual(summary.cells.map(c => c.scenario), ['live-no-op', 'live-edit-0', 'live-edit-1']);
++  // Builds and edits accumulate in the competitor's own store and checkout.
++  const log = fs.readFileSync(path.join(results, 'competitor.log'), 'utf8').trim().split('\n');
++  assert.deepEqual(log, ['0 0,0', '1 0,0', '2 1,0', '3 1,1', '4 1,1', '5 2,1', '6 2,2']);
++  // Background store work finishes before every later timed build.
++  assert.deepEqual(fs.readFileSync(path.join(results, 'settled.log'), 'utf8').trim().split('\n'), ['0', '1', '1', '1', '1', '1', '1']);
++  const patch = fs.readFileSync(path.join(results, 'raw', 'live-edit-1--patched--2.patch'), 'utf8');
++  assert.equal(patch.match(/black_box/g).length, 4);
++  assert.match(fs.readFileSync(path.join(results, 'RESULTS.md'), 'utf8'), /Live run: each tool keeps one checkout/);
++});
+diff --git a/crates/struo-cli/src/commands/graph/analysis.rs b/crates/struo-cli/src/commands/graph/analysis.rs
+index d5255c0f..a240210a 100644
+--- a/crates/struo-cli/src/commands/graph/analysis.rs
++++ b/crates/struo-cli/src/commands/graph/analysis.rs
+@@ -2740,7 +2740,7 @@ mod handoff_tests {
+         let mut child_resolved = resolved.clone();
+         child_resolved.discovery = child_configuration.discovery;
+         assert_eq!(child_resolved.load_graph(workspace.path()).unwrap(), graph);
+-        #[cfg(target_os = "linux")]
++        #[cfg(any(target_os = "linux", target_os = "macos"))]
+         let gate = struo_core::WorkspaceExecutionLease::acquire(workspace.path(), true)
+             .await
+             .unwrap();
+@@ -2751,9 +2751,9 @@ mod handoff_tests {
+             &child_resolved,
+             &KnownChanges::Unknown,
+         ));
+-        #[cfg(target_os = "linux")]
++        #[cfg(any(target_os = "linux", target_os = "macos"))]
+         let mut child_load = child_load;
+-        #[cfg(target_os = "linux")]
++        #[cfg(any(target_os = "linux", target_os = "macos"))]
+         {
+             assert!(
+                 tokio::time::timeout(std::time::Duration::from_millis(75), &mut child_load)
+diff --git a/crates/struo-cli/tests/local_execution_state.rs b/crates/struo-cli/tests/local_execution_state.rs
+index 111e3d4d..7658080f 100644
+--- a/crates/struo-cli/tests/local_execution_state.rs
++++ b/crates/struo-cli/tests/local_execution_state.rs
+@@ -1,4 +1,4 @@
+-#![cfg(target_os = "linux")]
++#![cfg(any(target_os = "linux", target_os = "macos"))]
+ 
+ use std::path::Path;
+ use std::process::{Command, Output};
+@@ -546,6 +546,8 @@ fn rust_workspace_edits_and_reverts_produce_current_executable_behavior() {
+     }
+ }
+ 
++// Waits on /proc for the build to hold its locks; macOS has no equivalent.
++#[cfg(target_os = "linux")]
+ #[test]
+ fn a_source_edited_while_queued_cannot_publish_under_its_previous_key() {
+     use std::process::Stdio;
+diff --git a/crates/struo-core/src/local/process_group/native.rs b/crates/struo-core/src/local/process_group/native.rs
+index a7a9cc3a..e0ccf023 100644
+--- a/crates/struo-core/src/local/process_group/native.rs
++++ b/crates/struo-core/src/local/process_group/native.rs
+@@ -127,22 +127,14 @@ impl GroupChild {
+         let Some(actions) = sys::Actions::new(&cwd, &fds)? else {
+             return Ok(None);
+         };
+-        #[cfg(target_os = "linux")]
++        #[cfg(any(target_os = "linux", target_os = "macos"))]
+         let mut actions = actions;
+-        #[cfg(target_os = "linux")]
++        #[cfg(any(target_os = "linux", target_os = "macos"))]
+         for fd in leases.iter().map(|lease| lease.fd()).chain(inherited) {
+             actions.inherit(fd)?;
+         }
+-        #[cfg(target_os = "macos")]
+-        let mut actions = actions;
+-        #[cfg(target_os = "macos")]
+-        if let Some(fd) = inherited {
+-            actions.inherit(fd)?;
+-        }
+-        #[cfg(not(target_os = "linux"))]
+-        let _ = leases;
+         #[cfg(not(any(target_os = "linux", target_os = "macos")))]
+-        let _ = inherited;
++        let _ = (leases, inherited);
+         let stdout = stdout
+             .map(|fd| ChildStdout::from_std(fd.into()))
+             .transpose()?;
+diff --git a/crates/struo-core/src/local_state.rs b/crates/struo-core/src/local_state.rs
+index a6f0d52b..b4d2a2d6 100644
+--- a/crates/struo-core/src/local_state.rs
++++ b/crates/struo-core/src/local_state.rs
+@@ -1,4 +1,4 @@
+-//! Workspace-private mutable execution state, with Linux writer-lifetime leases.
++//! Workspace-private mutable execution state, with Unix writer-lifetime leases.
+ //!
+ //! Acquire an exclusive [`WorkspaceExecutionLease`] before opening state, and
+ //! retain it through output capture. Stateless readers acquire a shared lease.
+@@ -10,7 +10,7 @@
+ //! Unlike the RFC's supervisor, an inherited kernel lock waits for orphan
+ //! writers after client SIGKILL instead of eagerly cancelling them. No recovery
+ //! or eviction can pass the gate until those writers close their descriptors.
+-//! Only Linux is supported, with a local filesystem supporting flock and fsync.
++//! Linux and macOS are supported, with a local filesystem supporting flock and fsync.
+ //! Retention and growth reservations are not a hard filesystem quota. Callers
+ //! poll [`LocalStateTransaction::check_capacity`] during execution and stop and
+ //! reap writers on failure. This module does not spawn or cancel commands.
+@@ -49,5 +49,5 @@ pub fn inherit_workspace_execution_lease(
+     Ok(())
+ }
+ 
+-#[cfg(all(test, target_os = "linux"))]
++#[cfg(all(test, any(target_os = "linux", target_os = "macos")))]
+ mod tests;
+diff --git a/crates/struo-core/src/local_state/capacity.rs b/crates/struo-core/src/local_state/capacity.rs
+index ddbac835..f28a958e 100644
+--- a/crates/struo-core/src/local_state/capacity.rs
++++ b/crates/struo-core/src/local_state/capacity.rs
+@@ -31,9 +31,26 @@ fn available(path: &Path) -> Result<u64> {
+     Ok(stat.f_bavail.saturating_mul(stat.f_frsize))
+ }
+ 
+-#[cfg(not(target_os = "linux"))]
++// macOS's statvfs reports 32-bit block counts; statfs reports 64-bit ones.
++#[cfg(target_os = "macos")]
++fn available(path: &Path) -> Result<u64> {
++    use std::os::unix::ffi::OsStrExt;
++    let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
++    let mut stat = std::mem::MaybeUninit::<libc::statfs>::uninit();
++    // SAFETY: statfs writes this valid storage on success; the path is a live
++    // NUL-terminated string and the result is checked before reading storage.
++    let stat = unsafe {
++        if libc::statfs(path.as_ptr(), stat.as_mut_ptr()) != 0 {
++            return Err(std::io::Error::last_os_error().into());
++        }
++        stat.assume_init()
++    };
++    Ok(stat.f_bavail.saturating_mul(u64::from(stat.f_bsize)))
++}
++
++#[cfg(not(any(target_os = "linux", target_os = "macos")))]
+ fn available(_path: &Path) -> Result<u64> {
+-    anyhow::bail!("local execution state capacity monitoring requires Linux")
++    anyhow::bail!("local execution state capacity monitoring requires Linux or macOS")
+ }
+ 
+ #[cfg(test)]
+diff --git a/crates/struo-core/src/local_state/donors.rs b/crates/struo-core/src/local_state/donors.rs
+index db5f2165..e7e83790 100644
+--- a/crates/struo-core/src/local_state/donors.rs
++++ b/crates/struo-core/src/local_state/donors.rs
+@@ -232,7 +232,7 @@ fn try_seed_from(
+ }
+ 
+ fn open_shared_lock(path: &Path) -> Option<File> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(unix)]
+     {
+         use std::os::unix::fs::OpenOptionsExt;
+         let file = fs::OpenOptions::new()
+@@ -246,7 +246,7 @@ fn open_shared_lock(path: &Path) -> Option<File> {
+         try_lock(&file, false).ok()?;
+         Some(file)
+     }
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(unix))]
+     {
+         let _ = (path, try_lock);
+         None
+@@ -291,7 +291,7 @@ fn clone_dir(src: &Path, dst: &Path, depth: usize, limits: &mut CloneLimits) ->
+ }
+ 
+ fn clone_file(src: &Path, dst: &Path, limits: &mut CloneLimits) -> Result<()> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(unix)]
+     {
+         use std::os::fd::AsRawFd;
+         use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+@@ -311,6 +311,29 @@ fn clone_file(src: &Path, dst: &Path, limits: &mut CloneLimits) -> Result<()> {
+             limits.bytes <= limits.max_bytes,
+             "donor state exceeded byte budget"
+         );
++        #[cfg(target_os = "macos")]
++        if limits.reflink_supported {
++            use std::os::unix::ffi::OsStrExt;
++            let target = std::ffi::CString::new(dst.as_os_str().as_bytes())?;
++            // SAFETY: the source descriptor is an open regular file and the
++            // target a live NUL-terminated path. fclonefileat creates the
++            // target, failing if it exists, and shares extents copy-on-write.
++            let rc = unsafe {
++                libc::fclonefileat(src_file.as_raw_fd(), libc::AT_FDCWD, target.as_ptr(), 0)
++            };
++            if rc == 0 {
++                return Ok(());
++            }
++            let error = io::Error::last_os_error();
++            if matches!(
++                error.raw_os_error(),
++                Some(libc::ENOTSUP | libc::EOPNOTSUPP | libc::EXDEV | libc::EINVAL | libc::ENOSYS)
++            ) {
++                limits.reflink_supported = false;
++            } else {
++                return Err(error.into());
++            }
++        }
+         let mode = meta.mode() & 0o777;
+         let mut dst_file = fs::OpenOptions::new()
+             .write(true)
+@@ -321,6 +344,7 @@ fn clone_file(src: &Path, dst: &Path, limits: &mut CloneLimits) -> Result<()> {
+         if meta.len() == 0 {
+             return Ok(());
+         }
++        #[cfg(target_os = "linux")]
+         if limits.reflink_supported {
+             // SAFETY: both descriptors are open regular files; FICLONE clones
+             // extents atomically without sharing mutable inodes.
+@@ -349,9 +373,9 @@ fn clone_file(src: &Path, dst: &Path, limits: &mut CloneLimits) -> Result<()> {
+         );
+         Ok(())
+     }
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(unix))]
+     {
+         let _ = (src, dst, limits);
+-        bail!("donor state seeding requires Linux")
++        bail!("donor state seeding requires a Unix host")
+     }
+ }
+diff --git a/crates/struo-core/src/local_state/lease.rs b/crates/struo-core/src/local_state/lease.rs
+index b7eb5e44..c5c99992 100644
+--- a/crates/struo-core/src/local_state/lease.rs
++++ b/crates/struo-core/src/local_state/lease.rs
+@@ -1,7 +1,7 @@
+ #![allow(unsafe_code)]
+ 
+ use std::fs::File;
+-#[cfg(target_os = "linux")]
++#[cfg(unix)]
+ use std::fs::OpenOptions;
+ use std::io;
+ use std::path::{Path, PathBuf};
+@@ -20,7 +20,7 @@ fn registry() -> &'static Mutex<Vec<Weak<KernelLease>>> {
+ 
+ #[derive(Debug)]
+ pub(crate) struct KernelLease {
+-    #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
++    #[cfg_attr(not(unix), allow(dead_code))]
+     pub(super) file: File,
+     workspace: PathBuf,
+     gate: bool,
+@@ -36,11 +36,19 @@ impl KernelLease {
+         exclusive: bool,
+     ) -> Result<Arc<Self>> {
+         let file = lock_file(path)?;
+-        try_lock(&file, exclusive).with_context(|| {
+-            format!(
+-                "execution lease {} is busy; wait for its writers to finish",
+-                path.display()
+-            )
++        try_lock(&file, exclusive).map_err(|error| {
++            let message = if error.kind() == io::ErrorKind::WouldBlock {
++                format!(
++                    "execution lease {} is busy; wait for its writers to finish",
++                    path.display()
++                )
++            } else {
++                format!(
++                    "cannot lock execution lease {}; local execution state needs a local volume that supports flock",
++                    path.display()
++                )
++            };
++            anyhow::Error::new(error).context(message)
+         })?;
+         let lease = Arc::new(Self {
+             file,
+@@ -65,7 +73,7 @@ impl KernelLease {
+ }
+ 
+ pub(super) fn lock_file(path: &Path) -> Result<File> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(unix)]
+     {
+         use std::os::fd::{AsRawFd, FromRawFd};
+         use std::os::unix::fs::OpenOptionsExt;
+@@ -85,15 +93,15 @@ pub(super) fn lock_file(path: &Path) -> Result<File> {
+         // SAFETY: fcntl returned a newly owned descriptor.
+         Ok(unsafe { File::from_raw_fd(fd) })
+     }
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(unix))]
+     {
+         let _ = path;
+-        bail!("local execution leases require Linux; disable local execution state")
++        bail!("local execution leases require a Unix host; disable local execution state")
+     }
+ }
+ 
+ pub(super) fn try_lock(file: &File, exclusive: bool) -> io::Result<()> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(unix)]
+     {
+         use std::os::fd::AsRawFd;
+         let operation = if exclusive {
+@@ -109,10 +117,10 @@ pub(super) fn try_lock(file: &File, exclusive: bool) -> io::Result<()> {
+             Err(io::Error::last_os_error())
+         }
+     }
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(unix))]
+     {
+         let _ = (file, exclusive);
+-        Err(io::Error::other("execution leases require Linux"))
++        Err(io::Error::other("execution leases require a Unix host"))
+     }
+ }
+ 
+@@ -121,7 +129,7 @@ pub(super) fn try_lock(file: &File, exclusive: bool) -> io::Result<()> {
+ /// Acquire before output locks and RAM reservations. Acquiring is cancellable;
+ /// descriptors remain CLOEXEC in the parent and are inherited only by local
+ /// commands for this workspace. Never unlink `.struo/locks` while writers live.
+-/// Linux only. Unlike a supervisor, the kernel lock waits for orphan writers
++/// Unix only (Linux and macOS). Unlike a supervisor, the kernel lock waits for orphan writers
+ /// after client SIGKILL rather than cancelling them. Trusted commands must not
+ /// close their inherited leases or delegate writes to unmanaged services.
+ /// On other hosts shared acquisition is a no-op; exclusive acquisition fails.
+@@ -138,11 +146,11 @@ impl WorkspaceExecutionLease {
+ 
+     /// Wait for a shared (stateless) or exclusive (stateful) workspace gate.
+     pub async fn acquire(workspace: &Path, exclusive: bool) -> Result<Arc<Self>> {
+-        if !cfg!(target_os = "linux") {
++        if !cfg!(unix) {
+             if !exclusive {
+                 return Ok(Arc::new(Self { lease: None }));
+             }
+-            bail!("local execution leases require Linux; disable local execution state");
++            bail!("local execution leases require a Unix host; disable local execution state");
+         }
+         let workspace = workspace.canonicalize()?;
+         directory(&workspace.join(".struo"))?;
+@@ -163,6 +171,20 @@ impl WorkspaceExecutionLease {
+                     if error
+                         .downcast_ref::<io::Error>()
+                         .is_some_and(|e| e.kind() == io::ErrorKind::WouldBlock) => {}
++                // No exclusive holder can exist on a volume that refuses
++                // flock, so stateless builds there run without a gate.
++                Err(error)
++                    if !exclusive
++                        && error
++                            .downcast_ref::<io::Error>()
++                            .and_then(io::Error::raw_os_error)
++                            .is_some_and(|code| {
++                                [libc::ENOTSUP, libc::EOPNOTSUPP].contains(&code)
++                            }) =>
++                {
++                    tracing::debug!(%error, "workspace volume does not support flock");
++                    return Ok(Arc::new(Self { lease: None }));
++                }
+                 Err(error) => return Err(error),
+             }
+             tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+@@ -215,7 +237,7 @@ pub(crate) fn inheritance_scoped(
+     Ok(leases)
+ }
+ 
+-#[cfg(target_os = "linux")]
++#[cfg(unix)]
+ impl KernelLease {
+     pub(crate) fn fd(&self) -> std::os::fd::RawFd {
+         use std::os::fd::AsRawFd;
+@@ -224,7 +246,7 @@ impl KernelLease {
+ }
+ 
+ pub(crate) fn attach(command: &mut tokio::process::Command, leases: Vec<Arc<KernelLease>>) {
+-    #[cfg(target_os = "linux")]
++    #[cfg(unix)]
+     if !leases.is_empty() {
+         // SAFETY: only async-signal-safe fcntl operations run after fork. The
+         // captured Arcs keep every borrowed descriptor live through spawn.
+@@ -239,11 +261,11 @@ pub(crate) fn attach(command: &mut tokio::process::Command, leases: Vec<Arc<Kern
+             });
+         }
+     }
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(unix))]
+     let _ = (command, leases);
+ }
+ 
+-#[cfg(all(test, not(target_os = "linux")))]
++#[cfg(all(test, not(unix)))]
+ mod tests {
+     use super::*;
+ 
+diff --git a/crates/struo-core/src/local_state/manager.rs b/crates/struo-core/src/local_state/manager.rs
+index 1802ef36..6f2ec24d 100644
+--- a/crates/struo-core/src/local_state/manager.rs
++++ b/crates/struo-core/src/local_state/manager.rs
+@@ -23,7 +23,7 @@ pub(super) struct Identity {
+ }
+ 
+ pub(super) fn root_identity(workspace: &Path) -> Result<String> {
+-    #[cfg(target_os = "linux")]
++    #[cfg(unix)]
+     {
+         use std::os::unix::fs::MetadataExt;
+         let meta = fs::metadata(workspace)?;
+@@ -34,7 +34,7 @@ pub(super) fn root_identity(workspace: &Path) -> Result<String> {
+             meta.ino()
+         ))
+     }
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(unix))]
+     {
+         let _ = workspace;
+         Ok(String::new())
+@@ -172,8 +172,8 @@ impl LocalExecutionState {
+         donor_dir: PathBuf,
+     ) -> Result<Self> {
+         ensure!(
+-            cfg!(target_os = "linux"),
+-            "local execution state requires Linux; disable local execution state on this host"
++            cfg!(any(target_os = "linux", target_os = "macos")),
++            "local execution state requires Linux or macOS; disable local execution state on this host"
+         );
+         ensure!(
+             max_size > 0,
+diff --git a/crates/struo-core/src/local_state/records.rs b/crates/struo-core/src/local_state/records.rs
+index 401cacf3..97325157 100644
+--- a/crates/struo-core/src/local_state/records.rs
++++ b/crates/struo-core/src/local_state/records.rs
+@@ -1,3 +1,5 @@
++#![allow(unsafe_code)]
++
+ use std::fs::{self, File};
+ use std::io::{Read, Write};
+ use std::path::Path;
+@@ -77,8 +79,37 @@ pub(super) fn boot() -> Result<String> {
+         );
+         Ok(value.to_owned())
+     }
+-    #[cfg(not(target_os = "linux"))]
+-    bail!("cannot establish host boot continuity; local execution state requires Linux")
++    #[cfg(target_os = "macos")]
++    {
++        let mut buffer = [0_u8; 64];
++        let mut len = buffer.len();
++        // SAFETY: the name is a NUL-terminated literal, and sysctlbyname writes
++        // at most `len` bytes into the live buffer and updates `len`.
++        let rc = unsafe {
++            libc::sysctlbyname(
++                c"kern.bootsessionuuid".as_ptr(),
++                buffer.as_mut_ptr().cast(),
++                &mut len,
++                std::ptr::null_mut(),
++                0,
++            )
++        };
++        if rc != 0 {
++            bail!(
++                "cannot establish host boot continuity: {}",
++                std::io::Error::last_os_error()
++            );
++        }
++        ensure!(len <= buffer.len(), "cannot establish host boot continuity");
++        let value = std::str::from_utf8(&buffer[..len])?.trim_end_matches('\0');
++        ensure!(
++            uuid::Uuid::parse_str(value).is_ok(),
++            "cannot establish host boot continuity"
++        );
++        Ok(value.to_owned())
++    }
++    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
++    bail!("cannot establish host boot continuity; local execution state requires Linux or macOS")
+ }
+ 
+ pub(super) fn usage(path: &Path, depth: usize) -> Result<u64> {
+@@ -87,12 +118,12 @@ pub(super) fn usage(path: &Path, depth: usize) -> Result<u64> {
+         "local execution state exceeds maximum directory depth"
+     );
+     let meta = fs::symlink_metadata(path)?;
+-    #[cfg(target_os = "linux")]
++    #[cfg(unix)]
+     let own_size = {
+         use std::os::unix::fs::MetadataExt;
+         meta.len().max(meta.blocks().saturating_mul(512))
+     };
+-    #[cfg(not(target_os = "linux"))]
++    #[cfg(not(unix))]
+     let own_size = meta.len();
+     if !meta.is_dir() {
+         return Ok(own_size);
+diff --git a/crates/struo-core/src/local_state/tests.rs b/crates/struo-core/src/local_state/tests.rs
+index 102a711c..9d83f0d8 100644
+--- a/crates/struo-core/src/local_state/tests.rs
++++ b/crates/struo-core/src/local_state/tests.rs
+@@ -202,16 +202,29 @@ async fn shared_gates_coexist_but_exclusive_wait_is_cancellable() {
+ async fn unrelated_exec_does_not_inherit_leases_and_commit_waits_for_writers() {
+     let (workspace, lease, state) = setup().await;
+     let transaction = state.begin(A, "same", 0, false).await.unwrap();
+-    let output = Command::new("/bin/sh")
+-        .args(["-c", "ls -l /proc/self/fd"])
+-        .output()
+-        .unwrap();
+-    let lease_path = workspace
+-        .path()
+-        .join(".struo/locks/workspace-build.lock")
+-        .canonicalize()
++    // /proc names each open descriptor's file; macOS has no equivalent.
++    #[cfg(target_os = "linux")]
++    {
++        let output = Command::new("/bin/sh")
++            .args(["-c", "ls -l /proc/self/fd"])
++            .output()
++            .unwrap();
++        let lease_path = workspace
++            .path()
++            .join(".struo/locks/workspace-build.lock")
++            .canonicalize()
++            .unwrap();
++        assert!(!String::from_utf8_lossy(&output.stdout).contains(lease_path.to_str().unwrap()));
++    }
++    // A child that leaked family B's lease descriptor would hold its lock and delay the commit.
++    let other = state.begin(B, "same", 0, false).await.unwrap();
++    let mut unrelated = Command::new("/bin/sleep").arg("5").spawn().unwrap();
++    tokio::time::timeout(Duration::from_secs(1), other.commit())
++        .await
++        .expect("an unrelated child must not hold family leases")
+         .unwrap();
+-    assert!(!String::from_utf8_lossy(&output.stdout).contains(lease_path.to_str().unwrap()));
++    unrelated.kill().unwrap();
++    unrelated.wait().unwrap();
+     let mut command = tokio::process::Command::new("/bin/sleep");
+     command.arg("0.3");
+     inherit_workspace_execution_lease(workspace.path(), &mut command).unwrap();
+@@ -558,3 +571,10 @@ async fn portable_state_seeds_new_checkout_without_sharing_inodes_or_blocking_bu
+     );
+     drop(tx);
+ }
++
++#[test]
++fn boot_identity_is_a_stable_uuid_on_supported_hosts() {
++    let boot = records::boot().unwrap();
++    assert!(uuid::Uuid::parse_str(&boot).is_ok(), "{boot}");
++    assert_eq!(boot, records::boot().unwrap());
++}
+diff --git a/crates/struo-frontend/prelude/apple_incremental.star b/crates/struo-frontend/prelude/apple_incremental.star
+index 7be76783..acd17bf2 100644
+--- a/crates/struo-frontend/prelude/apple_incremental.star
++++ b/crates/struo-frontend/prelude/apple_incremental.star
+@@ -1,5 +1,5 @@
+ def _apple_incremental_action(ctx, attrs, swiftc, action):
+-    if not local_execution_state_enabled() or attrs.get("explicit_modules"):
++    if not local_execution_state_enabled() or host_os() != "linux" or attrs.get("explicit_modules"):
+         return action
+     if not action.get("identifier", "").startswith("swift_module_compile_"):
+         return action
+diff --git a/crates/struo-frontend/tests/prelude/swift_local_state.rs b/crates/struo-frontend/tests/prelude/swift_local_state.rs
+index 43589789..f2bcfabb 100644
+--- a/crates/struo-frontend/tests/prelude/swift_local_state.rs
++++ b/crates/struo-frontend/tests/prelude/swift_local_state.rs
+@@ -1,9 +1,21 @@
+ use super::*;
+ 
+ fn compile(enabled: bool, flags: &[&str], compiler: &str, sources: &[&str]) -> DeclaredAction {
++    compile_on("linux", enabled, flags, compiler, sources)
++}
++
++fn compile_on(
++    host: &str,
++    enabled: bool,
++    flags: &[&str],
++    compiler: &str,
++    sources: &[&str],
++) -> DeclaredAction {
+     let root = TempDir::new().unwrap();
+     let source = format!(
+         r#"{prelude}
++def host_os():
++    return {host:?}
+ def _apple_module_toolchain_identity(swiftc):
+     return {compiler:?}
+ sources = json_decode({sources:?})
+@@ -33,6 +45,11 @@ fn swift_local_state_is_opt_in_and_keeps_compiler_outputs_private() {
+     assert!(plain.local_state.is_none());
+     assert!(!plain.argv.iter().any(|arg| arg == "-incremental"));
+     let managed = compile(true, &[], "v1", &["A.swift", "B.swift"]);
++    assert!(
++        compile_on("macos", true, &[], "v1", &["A.swift", "B.swift"])
++            .local_state
++            .is_none()
++    );
+     let state = managed.local_state.as_ref().unwrap();
+     assert_eq!(state.timestamp_inputs, ["A.swift", "B.swift"]);
+     assert_eq!(
+diff --git a/web/priv/docs/guide/graph/rust.md b/web/priv/docs/guide/graph/rust.md
+index b4a2d9b3..8dfb0cd4 100644
+--- a/web/priv/docs/guide/graph/rust.md
++++ b/web/priv/docs/guide/graph/rust.md
+@@ -925,7 +925,7 @@ in the build consumes, such as a final executable, is stored in the local cache
+ uncompressed. This takes more disk than a compressed copy but finishes sooner
+ after each edit, and Struo still restores the file if it is deleted or changed.
+ 
+-This mode currently requires Linux local execution and a supported sandbox
++This mode requires local execution on Linux or macOS and a supported sandbox
+ policy. Compiler descendants must preserve inherited lease descriptors and
+ finish writing before reporting success. Leases prevent a later invocation
+ from reusing state while a surviving compiler still writes after the CLI exits.
+diff --git a/web/priv/docs/reference/manifest.md b/web/priv/docs/reference/manifest.md
+index 2f69af3e..d9837c25 100644
+--- a/web/priv/docs/reference/manifest.md
++++ b/web/priv/docs/reference/manifest.md
+@@ -205,7 +205,9 @@ declare portable state can seed empty state on the first edit by cloning from
+ an idle compatible checkout on the same machine. Pure prerequisites remain
+ shareable everywhere. Local-state builds wait for a producer to
+ finish before releasing its dependents; independent actions still run
+-concurrently within the resource pool. Struo refuses unsupported executor,
++concurrently within the resource pool. Local execution state runs on Linux
++and macOS, and seeding clones state copy-on-write where the filesystem
++supports it, such as APFS, Btrfs and XFS. Struo refuses unsupported executor,
+ sandbox or platform combinations rather than dropping the state contract.
+ 
+ See [Rust and Cargo](/guide/graph/rust#local-incremental-compilation) for the
+diff --git a/web/priv/docs/reference/modules/index.md b/web/priv/docs/reference/modules/index.md
+index 907cc6a1..cfe4316e 100644
+--- a/web/priv/docs/reference/modules/index.md
++++ b/web/priv/docs/reference/modules/index.md
+@@ -4725,8 +4725,8 @@ budgeting. Mutable state is neither an output nor a shared CAS artifact.
+ Stateful results and their dependent targets stay workspace-local; pure
+ prerequisites remain shareable. Local-state builds wait for successful
+ producers before releasing dependents, while independent actions still run
+-concurrently within the resource pool. The initial implementation requires
+-Linux local execution. Commands and their descendants must preserve inherited
++concurrently within the resource pool. It requires local execution
++on Linux or macOS. Commands and their descendants must preserve inherited
+ lease descriptors and stop writing before reporting success; this contract
+ does not isolate hostile commands. Unsupported executor, sandbox and platform
+ combinations fail closed. See the
