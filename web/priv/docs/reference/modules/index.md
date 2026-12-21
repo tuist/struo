@@ -4770,6 +4770,7 @@ where its value can come from. The value is never part of the declaration:
 printing a secret shows only `secret("name")`, and Struo reads the value on
 the machine that uses it, when a consumer needs it. Declaring a secret reads
 nothing. Consumers take the secret value itself, never its name as a string.
+For a walkthrough, see [Secrets](/guide/security/secrets).
 
 ```python
 forge_write = secret("forge-write", sources = [
