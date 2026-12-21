@@ -76,6 +76,11 @@ zip.workspace = true
 tokio = { workspace = true, features = ["test-util"] }
 bazel-remote-apis.workspace = true
 
+# A loop worker makes itself undumpable, so steps it starts cannot read its
+# per-run login from its memory.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1", features = ["process"] }
+
 [target.'cfg(unix)'.dev-dependencies]
 nix = { version = "0.30", features = ["term", "signal"] }
 rustix = { version = "1", features = ["process"] }

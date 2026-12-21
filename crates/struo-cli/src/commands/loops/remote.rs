@@ -66,19 +66,31 @@ fn handle_value(handle: &LoopRunHandle) -> Value {
     })
 }
 
-/// Advances the server's run `run_id` as its worker: takes the lease, reads
-/// the rules from the run's definition revision, checks the run's commit,
-/// writes the state back after every step, and gives the lease back.
+/// Advances the server's run `run_id` as its worker: takes the lease with
+/// the single-use launch token in `launch_token_file`, reads the rules from
+/// the run's definition revision, checks the run's commit, writes the state
+/// back after every step with the lease's worker token, and gives the lease
+/// back.
 pub(crate) async fn work(
     workspace: &Path,
     xdg: &Xdg,
     run_id: &str,
+    launch_token_file: &Path,
     limits: ResourceLimits,
     output: crate::cli::Output,
 ) -> Result<Value> {
     super::require_repository_root(workspace)?;
-    let server = LoopServer::connect(workspace, xdg).await?;
-    let lease = server.acquire(run_id).await?;
+    hide_memory()?;
+    let launch_token = take_launch_token(launch_token_file)?;
+    let launcher = LoopServer::connect_as(workspace, xdg, Some(launch_token)).await?;
+    let lease = launcher.acquire(run_id).await?;
+    if lease.worker_token.is_empty() {
+        bail!("the server leased run `{run_id}` without a worker token; it needs to mint one per run and epoch");
+    }
+    // Every later call, and the run's event stream, uses the worker token,
+    // which only this process holds and only this run and epoch accept.
+    let server = launcher.with_token(&lease.worker_token)?;
+    crate::live_run_reporter::use_token(lease.worker_token.clone());
     if lease.fenced {
         server
             .save(
@@ -208,6 +220,34 @@ fn lease_record(
         record.answers.extend(answers);
     }
     Ok(record)
+}
+
+/// Reads the launch token and deletes its file, so nothing the worker starts
+/// later can find it. The server accepts it once, so a copy is useless
+/// after the lease is taken.
+fn take_launch_token(path: &Path) -> Result<String> {
+    let token = std::fs::read_to_string(path)
+        .with_context(|| format!("reading the launch token at {}", path.display()))?;
+    std::fs::remove_file(path).with_context(|| {
+        format!(
+            "removing the launch token at {}; the worker needs a file it may delete",
+            path.display()
+        )
+    })?;
+    let token = token.trim().to_string();
+    if token.is_empty() {
+        bail!("the launch token at {} is empty", path.display());
+    }
+    Ok(token)
+}
+
+/// Keeps other processes of the same user, such as the steps this worker
+/// starts, from reading its memory and the worker token in it.
+fn hide_memory() -> Result<()> {
+    #[cfg(target_os = "linux")]
+    rustix::process::set_dumpable_behavior(rustix::process::DumpableBehavior::NotDumpable)
+        .context("making the worker's memory unreadable to its steps")?;
+    Ok(())
 }
 
 /// The data-only record of every loop at `HEAD`, which a server reads so it

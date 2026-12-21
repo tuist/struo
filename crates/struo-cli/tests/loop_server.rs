@@ -87,6 +87,10 @@ struct ServerRun {
     status: String,
     epoch: u64,
     answers: BTreeMap<String, Value>,
+    /// The single-use token the next worker acquires the lease with.
+    launch_token: String,
+    /// The current epoch's worker token.
+    worker_token: String,
 }
 
 #[derive(Default)]
@@ -100,6 +104,18 @@ struct State {
     grants: BTreeMap<(String, String), String>,
     /// Another worker takes the lease on the next save.
     steal_on_save: bool,
+    /// The bearer token of each event stream that reported a loop run.
+    loop_stream_tokens: Vec<String>,
+}
+
+fn bearer<T>(request: &Request<T>) -> String {
+    request
+        .metadata()
+        .get("authorization")
+        .and_then(|value| value.to_str().ok())
+        .unwrap_or_default()
+        .trim_start_matches("Bearer ")
+        .to_string()
 }
 
 #[derive(Clone, Default)]
@@ -108,6 +124,30 @@ struct Server {
 }
 
 impl Server {
+    /// Starts a worker for `run`: mints the launch token it acquires with.
+    fn launch(&self, run: &str) -> String {
+        let mut state = self.state.lock().unwrap();
+        let run_state = state.runs.get_mut(run).unwrap();
+        run_state.launch_token = format!("launch-{run}-{}", run_state.epoch + 1);
+        run_state.launch_token.clone()
+    }
+
+    /// Fails unless `request` carries the run's current worker token.
+    fn check_worker<T>(run: &ServerRun, request: &Request<T>) -> Result<(), Status> {
+        let token = bearer(request);
+        if !run.worker_token.is_empty() && token == run.worker_token {
+            Ok(())
+        } else if token.starts_with("worker-") {
+            Err(Status::failed_precondition(
+                "the lease passed to another worker",
+            ))
+        } else {
+            Err(Status::unauthenticated(
+                "loop run state takes only a worker token",
+            ))
+        }
+    }
+
     /// A maintainer grants exactly what the run asked for last.
     fn grant(&self, run: &str, name: &str) {
         let mut state = self.state.lock().unwrap();
@@ -218,6 +258,7 @@ impl LoopRunService for Server {
         &self,
         request: Request<AcquireLoopRunRequest>,
     ) -> Result<Response<LoopRunLease>, Status> {
+        let token = bearer(&request);
         let id = request.into_inner().loop_run_id;
         let mut guard = self.state.lock().unwrap();
         let state = &mut *guard;
@@ -225,7 +266,14 @@ impl LoopRunService for Server {
             .runs
             .get_mut(&id)
             .ok_or_else(|| Status::not_found("no such run"))?;
+        if run.launch_token.is_empty() || token != run.launch_token {
+            return Err(Status::unauthenticated(
+                "acquiring a run takes its launch token, once",
+            ));
+        }
+        run.launch_token.clear();
         run.epoch += 1;
+        run.worker_token = format!("worker-{id}-{}", run.epoch);
         Ok(Response::new(LoopRunLease {
             loop_run_id: id,
             lease_epoch: run.epoch,
@@ -236,6 +284,7 @@ impl LoopRunService for Server {
             inputs_json: run.inputs_json.clone(),
             state_json: run.state_json.clone(),
             answers_json: serde_json::to_string(&run.answers).unwrap(),
+            worker_token: run.worker_token.clone(),
             fenced: false,
             definition_digest: state
                 .activation
@@ -254,16 +303,18 @@ impl LoopRunService for Server {
         &self,
         request: Request<SaveLoopRunRequest>,
     ) -> Result<Response<SaveLoopRunResponse>, Status> {
-        let request = request.into_inner();
         let mut state = self.state.lock().unwrap();
         let steal = std::mem::take(&mut state.steal_on_save);
         let run = state
             .runs
-            .get_mut(&request.loop_run_id)
+            .get_mut(&request.get_ref().loop_run_id)
             .ok_or_else(|| Status::not_found("no such run"))?;
         if steal {
             run.epoch += 1;
+            run.worker_token = format!("worker-{}-{}", request.get_ref().loop_run_id, run.epoch);
         }
+        Self::check_worker(run, &request)?;
+        let request = request.into_inner();
         if request.lease_epoch != run.epoch {
             return Err(Status::failed_precondition(
                 "the lease passed to another worker",
@@ -278,8 +329,13 @@ impl LoopRunService for Server {
         &self,
         request: Request<CheckLoopGrantRequest>,
     ) -> Result<Response<LoopGrantState>, Status> {
-        let request = request.into_inner();
         let mut state = self.state.lock().unwrap();
+        let run = state
+            .runs
+            .get(&request.get_ref().loop_run_id)
+            .ok_or_else(|| Status::not_found("no such run"))?;
+        Self::check_worker(run, &request)?;
+        let request = request.into_inner();
         let key = (request.loop_run_id.clone(), request.name.clone());
         state.requests.insert(
             key.clone(),
@@ -350,17 +406,28 @@ impl RunEventService for Server {
         &self,
         request: Request<Streaming<RunEventBatch>>,
     ) -> Result<Response<Self::PublishRunEventsStream>, Status> {
+        let token = bearer(&request);
         let mut inbound = request.into_inner();
         let state = self.state.clone();
         let (mut tx, rx) = futures::channel::mpsc::channel(32);
         tokio::spawn(async move {
             while let Ok(Some(batch)) = inbound.message().await {
-                state.lock().unwrap().payloads.extend(
-                    batch
+                {
+                    let mut recorded = state.lock().unwrap();
+                    if batch
                         .events
                         .iter()
-                        .filter_map(|event| event.payload.clone()),
-                );
+                        .any(|event| matches!(event.payload, Some(Payload::LoopRunAdvanced(_))))
+                    {
+                        recorded.loop_stream_tokens.push(token.clone());
+                    }
+                    recorded.payloads.extend(
+                        batch
+                            .events
+                            .iter()
+                            .filter_map(|event| event.payload.clone()),
+                    );
+                }
                 let acked_seq = batch
                     .events
                     .last()
@@ -515,6 +582,30 @@ async fn struo(dir: &Path, home: &Path, args: &[&str]) -> (Output, Value) {
     (output, value)
 }
 
+/// Starts a worker for `run` the way a server does: with a launch token in a
+/// file the worker deletes.
+async fn work(server: &Server, dir: &Path, home: &Path, run: &str) -> (Output, Value) {
+    let token_file = home.join(format!("launch-{run}"));
+    fs::write(&token_file, server.launch(run)).unwrap();
+    let result = struo(
+        dir,
+        home,
+        &[
+            "loop",
+            "work",
+            run,
+            "--launch-token-file",
+            token_file.to_str().unwrap(),
+        ],
+    )
+    .await;
+    assert!(
+        !token_file.exists(),
+        "the worker leaves its launch token behind"
+    );
+    result
+}
+
 fn sandbox_unavailable(report: &Value) -> bool {
     let unavailable = report["reason"].as_str().is_some_and(|reason| {
         reason.contains("agent sandbox") || reason.contains("sandbox setup failed")
@@ -570,7 +661,7 @@ async fn a_server_run_waits_for_grants_and_reports_each_step() {
     let run = started["run"].as_str().unwrap().to_string();
 
     // Nothing runs before a maintainer grants what the guarded steps do.
-    let (_, report) = struo(dir, home, &["loop", "work", &run]).await;
+    let (_, report) = work(&server, dir, home, &run).await;
     assert_eq!(report["status"], "waiting", "{report:#}");
     assert!(
         report["reason"].as_str().unwrap().contains("write-code"),
@@ -585,7 +676,7 @@ async fn a_server_run_waits_for_grants_and_reports_each_step() {
     // The grant covers the first commit. The check fails, the run goes back
     // to `write` from a new commit, and asks again.
     server.grant(&run, "write-code");
-    let (_, report) = struo(dir, home, &["loop", "work", &run]).await;
+    let (_, report) = work(&server, dir, home, &run).await;
     if sandbox_unavailable(&report) {
         return;
     }
@@ -595,7 +686,7 @@ async fn a_server_run_waits_for_grants_and_reports_each_step() {
     assert_ne!(second["commit"], request["commit"]);
 
     server.grant(&run, "write-code");
-    let (output, report) = struo(dir, home, &["loop", "work", &run]).await;
+    let (output, report) = work(&server, dir, home, &run).await;
     assert_eq!(report["status"], "passed", "{report:#}");
     assert!(output.status.success());
 
@@ -678,7 +769,7 @@ async fn a_server_run_checks_a_commit_once_a_person_grants_it() {
     .await;
     let run = started["run"].as_str().unwrap().to_string();
 
-    let (_, report) = struo(dir, home, &["loop", "work", &run]).await;
+    let (_, report) = work(&server, dir, home, &run).await;
     assert_eq!(report["status"], "waiting", "{report:#}");
     let request = server.request(&run, "run-checks");
     assert_eq!(request["steps"][0]["step"], "test");
@@ -688,7 +779,7 @@ async fn a_server_run_checks_a_commit_once_a_person_grants_it() {
         .all(|payload| !matches!(payload, Payload::LoopStepStarted(_))));
 
     server.grant(&run, "run-checks");
-    let (output, report) = struo(dir, home, &["loop", "work", &run]).await;
+    let (output, report) = work(&server, dir, home, &run).await;
     assert_eq!(report["status"], "passed", "{report:#}");
     assert!(output.status.success());
 
@@ -746,6 +837,66 @@ async fn a_server_run_checks_a_commit_once_a_person_grants_it() {
         serde_json::from_str(&server.state.lock().unwrap().runs[&run].state_json).unwrap();
     assert_eq!(saved["status"], "passed");
     assert_eq!(saved["grants"]["run-checks"]["provenance"], "server");
+}
+
+/// The worker uses only the login its run gave it: a spent launch token is
+/// refused, its event stream carries its worker token, and `struo run` on the
+/// same machine never advances the server's run.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_worker_uses_only_its_runs_own_login() {
+    let server = Server::default();
+    let url = serve(server.clone()).await;
+    let workspace = workspace(&url);
+    let home = tempfile::tempdir().unwrap();
+    let (dir, home) = (workspace.path(), home.path());
+    struo(dir, home, &["loop", "activation", "--publish"]).await;
+    let (_, started) = struo(
+        dir,
+        home,
+        &[
+            "loop",
+            "start",
+            "loops/verify",
+            "--input",
+            r#"issue={"number": 3}"#,
+        ],
+    )
+    .await;
+    let run = started["run"].as_str().unwrap().to_string();
+    let (_, report) = work(&server, dir, home, &run).await;
+    assert_eq!(report["status"], "waiting", "{report:#}");
+
+    // The worker reported with its per-run worker tokens only, never with the
+    // general credential it also had in its environment.
+    let tokens = server.state.lock().unwrap().loop_stream_tokens.clone();
+    assert!(
+        !tokens.is_empty()
+            && tokens
+                .iter()
+                .all(|token| token.starts_with(&format!("worker-{run}-"))),
+        "{tokens:?}"
+    );
+
+    // A launch token works once: a copy a step might have read is useless.
+    let token = server.launch(&run);
+    let file = home.join("spent");
+    fs::write(&file, &token).unwrap();
+    let args = [
+        "loop",
+        "work",
+        run.as_str(),
+        "--launch-token-file",
+        file.to_str().unwrap(),
+    ];
+    assert!(struo(dir, home, &args).await.0.status.success());
+    fs::write(&file, &token).unwrap();
+    let (output, _) = struo(dir, home, &args).await;
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("launch token"),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
 
     // `struo run` on the worker's machine never advances the server's run
     // without its lease.
@@ -786,7 +937,7 @@ async fn a_worker_that_loses_the_lease_stops_without_overwriting_the_run() {
     let run = started["run"].as_str().unwrap().to_string();
 
     server.state.lock().unwrap().steal_on_save = true;
-    let (output, _) = struo(dir, home, &["loop", "work", &run]).await;
+    let (output, _) = work(&server, dir, home, &run).await;
     assert!(!output.status.success());
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(stderr.contains("lost the lease"), "{stderr}");

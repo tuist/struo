@@ -1,6 +1,6 @@
 # Loops on a server
 
-Status: implemented in Struo except worker credential isolation (see the run store section); servers implement the loop run service
+Status: implemented in Struo; servers implement the loop run service, including launch and worker tokens
 
 A loop should be able to run on a server the same way it runs on a laptop: someone asks the server to run `loops/fix-issue` at a commit, a worker advances the run, people watch each step in the dashboard, and a step that needs permission waits until someone with the right role grants it. The CLI stays the engine that advances a run. The server adds four things: an API that starts a run at a commit, a run store that every worker shares, a record of each run it can show, and grants that only a person on the server can give.
 
@@ -62,11 +62,20 @@ Locally, a run's state lives in the workspace and a file lock keeps two processe
 
 - A worker acquires the lease with a compare-and-set on its epoch before it advances the run, and renews it while it works.
 - It writes the run's state back after every step, conditional on the epoch it holds. A worker whose write fails has lost the lease, stops before the next step, and discards what it was doing. It also confirms the lease right before every action's `apply`, since an action changes something outside the repository.
-- The credentials a worker uses for the run store and for reading grants should be scoped to the run and its epoch and never visible to steps, which run project code and agents, as RFC 0002 keeps controller credentials out of workers. **Struo does not enforce this yet.** A worker uses the server credential it is configured with, and verb steps at the run's commit run without a sandbox, so code they build could read that credential and rewrite the run's state, including which commit a grant covers. Until workers isolate it, a server must start each worker with a credential that can acquire and save only that one run, and should run loops only on definitions whose build and test code it trusts.
+- The credentials a worker uses for the run store and for reading grants are scoped to the run and its epoch and never reach its steps, as RFC 0002 keeps controller credentials out of workers. The next section says how.
 - Each invocation's events belong to the epoch its `LoopRunAdvanced` names, and access records carry the epoch in their subject, so the server drops anything a worker sends after it lost the lease.
 - When a run waits, its worker writes the state and releases the lease. The server starts a new worker when what the run waits on changes: a grant, an answer, or an event the server receives, such as a pull request review. A run waiting on something the server cannot see stays waiting until someone calls `ContinueLoopRun`.
 
 The worker's calls are `AcquireLoopRun`, which returns the lease, the run's commit, definition revision, inputs, state, and answers; `SaveLoopRun`, which fails with `FAILED_PRECONDITION` once the epoch no longer holds; and `CheckLoopGrant`. These are the stale-attempt rule and lease epochs RFC 0002's acceptance criteria require of a controller. Missed-event convergence, the other criterion, matters only once triggers start runs, which this RFC defers.
+
+### Worker logins
+
+Verb steps at a person's commit run on the worker without a sandbox, as `struo test` does, so anything the worker machine can read, they can read too. If a worker advanced the run with a general credential, a build script could use it to rewrite the run's state, such as which commit a grant covers, or to take the lease. Two tokens keep the run's state out of their reach:
+
+- **A launch token** starts each worker. The server mints it for one run when it starts a worker, and `AcquireLoopRun` accepts it once. The worker runs `struo loop work <run> --launch-token-file <path>`, reads the token, and deletes the file before any step runs. A copy a step finds later is already spent.
+- **A worker token** comes back in the lease. It is bound to the run and the new epoch, and `SaveLoopRun`, `CheckLoopGrant`, and the run's event stream accept nothing else: a person's or a machine's general credential is refused with `UNAUTHENTICATED`, and a token from an older epoch with `FAILED_PRECONDITION`. The worker keeps it only in memory. On Linux the worker marks itself undumpable, so processes it starts, which run as the same user, cannot read its memory; on macOS, processes without a debugging entitlement cannot read another process's memory.
+
+`StartLoopRun`, `ContinueLoopRun`, and `AnswerLoopStep` keep using a person's credential and the project's `loops.start` permission; none of them writes run state directly. The tokens do not limit what else a step can reach with the worker machine's own credentials, such as a cache; a server gives workers only what their builds need.
 
 ### Run records
 
@@ -123,4 +132,3 @@ Each step is useful without the next. Triggers that start runs from forge events
 
 - How long does the server keep run records and access records, and can a project shorten it?
 - Should a server accept runs at a pull request head as candidates, and what does a person see before granting one?
-- How does a worker keep its server credential from verb steps: a per-run credential the server mints in `AcquireLoopRun` and the worker holds only in memory, with verb steps sandboxed away from the worker's configuration?

@@ -75,11 +75,16 @@ pub enum LoopCmd {
     /// Takes the run's lease, reads the rules from the run's definition
     /// revision, which must be checked out, writes the run's state back to
     /// the server after every step, and gives the lease back when the run
-    /// stops. Servers start this; people rarely need it.
+    /// stops. Servers start this with a launch token that works once; the
+    /// worker never uses a general credential for the run.
     Work {
         /// The run's id.
         #[usage(value_name = "RUN")]
         run: String,
+        /// A file holding the single-use launch token the server started
+        /// this worker with. The worker reads and deletes it.
+        #[usage(long, value_name = "PATH")]
+        launch_token_file: std::path::PathBuf,
     },
 
     /// Print the data-only record of every loop at HEAD.

@@ -4,9 +4,21 @@ This reference is generated from the versioned wire definition during the docume
 
 The client publishes ordered batches and the service acknowledges the contiguous durable frontier. The server may return a dashboard link after run creation.
 
-## service `RunEventService`
+## service `LoopRunService`
 
-Every call carries the bearer token in the `authorization` metadata. Clients also send the opaque project id, the same value as `RunStarted.project_id`, in the optional `once-project-id` metadata, because a reconnect does not always resend `RunStarted`. See RFC 0008, "Identity and redaction".
+Every call carries the bearer token in the `authorization` metadata. Clients also send the opaque project id, the same value as `RunStarted.project_id`, in the optional `once-project-id` metadata, because a reconnect does not always resend `RunStarted`. See RFC 0008, "Identity and redaction". Runs loops on the server. Every call carries the same `authorization` and `once-project-id` metadata as RunEventService. See RFC 0032.
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `rpc StartLoopRun(StartLoopRunRequest) returns (LoopRunHandle)` | call | |  |
+| `rpc ContinueLoopRun(ContinueLoopRunRequest) returns (LoopRunHandle)` | call | |  |
+| `rpc AnswerLoopStep(AnswerLoopStepRequest) returns (LoopRunHandle)` | call | |  |
+| `rpc AcquireLoopRun(AcquireLoopRunRequest) returns (LoopRunLease)` | call | |  |
+| `rpc SaveLoopRun(SaveLoopRunRequest) returns (SaveLoopRunResponse)` | call | |  |
+| `rpc CheckLoopGrant(CheckLoopGrantRequest) returns (LoopGrantState)` | call | |  |
+| `rpc PublishLoopActivation(PublishLoopActivationRequest) returns (PublishLoopActivationResponse)` | call | |  |
+
+## service `RunEventService`
 
 | Name | Type | Number | Description |
 | --- | --- | ---: | --- |
@@ -47,7 +59,7 @@ Every call carries the bearer token in the `authorization` metadata. Clients als
 | `finalization_grace_ms` | `uint32` | 9 |  |
 | `dedup_retention_seconds` | `uint32` | 10 |  |
 | `safe_literal_allowlist_version` | `string` | 11 |  |
-| `supported_features` | `repeated string` | 13 | Optional extensions the server can ingest AND project. Clients must not send dependency inventories unless this contains dependency_inventory.v1. Declared licenses also require dependency_inventory.declared_license.v1. Clients send secret access records only when this contains secret_access.v1. |
+| `supported_features` | `repeated string` | 13 | Optional extensions the server can ingest AND project. Clients must not send dependency inventories unless this contains dependency_inventory.v1. Declared licenses also require dependency_inventory.declared_license.v1. Clients send secret access records only when this contains secret_access.v1, and loop events only when it contains loop_runs.v1. |
 
 ## message `ArgvHashKey`
 
@@ -185,6 +197,13 @@ Every call carries the bearer token in the `authorization` metadata. Clients als
 | `diagnostic_emitted` | `DiagnosticEmitted` | 71 |  |
 | `system_sampled` | `SystemSampled` | 80 |  |
 | `secret_accessed` | `SecretAccessed` | 90 | Send only with the secret_access.v1 capability. 90 to 99 are reserved for security events. |
+| `loop_run_advanced` | `LoopRunAdvanced` | 100 | Send only with the loop_runs.v1 capability. 100 to 109 are reserved for loop runs. Every loop event carries the loop run's id; the server joins the invocations that advanced one run through it. |
+| `loop_step_started` | `LoopStepStarted` | 101 |  |
+| `loop_step_completed` | `LoopStepCompleted` | 102 |  |
+| `loop_sent_back` | `LoopSentBack` | 103 |  |
+| `loop_waiting` | `LoopWaiting` | 104 |  |
+| `loop_grant_requested` | `LoopGrantRequested` | 105 |  |
+| `loop_grant_observed` | `LoopGrantObserved` | 106 |  |
 
 ## message `DependencyInventoryChunk`
 
@@ -973,3 +992,219 @@ Periodic host-resource sample published while a run executes so the dashboard's 
 | `RESOURCE_SCOPE_CONTAINER` | value | 2 |  |
 | `RESOURCE_SCOPE_PROCESS` | value | 3 |  |
 | `RESOURCE_SCOPE_WORKER` | value | 4 |  |
+
+## message `LoopStepSubject`
+
+The same identity SecretStepSubject carries.
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_run_id` | `string` | 1 |  |
+| `step` | `string` | 2 |  |
+| `attempt` | `uint32` | 3 |  |
+| `action_digest` | `string` | 4 |  |
+| `lease_epoch` | `uint64` | 5 |  |
+
+## message `LoopRunAdvanced`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_run_id` | `string` | 1 |  |
+| `loop_target` | `string` | 2 |  |
+| `key` | `string` | 3 |  |
+| `definition_revision` | `string` | 4 |  |
+| `revision` | `string` | 5 |  |
+| `lease_epoch` | `uint64` | 6 |  |
+
+## message `LoopStepStarted`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `subject` | `LoopStepSubject` | 1 |  |
+| `revision` | `string` | 2 |  |
+
+## message `LoopStepCompleted`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `subject` | `LoopStepSubject` | 1 |  |
+| `status` | `string` | 2 | changed, passed, failed, errored, skipped, answered, or done. |
+| `revision` | `string` | 3 |  |
+| `actions` | `uint32` | 4 |  |
+| `actions_cached` | `uint32` | 5 |  |
+
+## message `LoopFinding`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `key` | `string` | 1 |  |
+| `severity` | `string` | 2 |  |
+
+## message `LoopReason`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `step` | `string` | 1 |  |
+| `condition` | `string` | 2 |  |
+| `findings` | `repeated LoopFinding` | 3 |  |
+
+## message `LoopSentBack`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_run_id` | `string` | 1 |  |
+| `from_step` | `string` | 2 |  |
+| `to_step` | `string` | 3 |  |
+| `retries` | `uint32` | 4 |  |
+| `reasons` | `repeated LoopReason` | 5 |  |
+
+## enum `LoopWaitKind`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `LOOP_WAIT_KIND_UNSPECIFIED` | value | 0 |  |
+| `LOOP_WAIT_KIND_ANSWER` | value | 1 |  |
+| `LOOP_WAIT_KIND_OBSERVED_CONDITION` | value | 2 |  |
+| `LOOP_WAIT_KIND_GRANT` | value | 3 |  |
+
+## message `LoopWaiting`
+
+Events on one invocation's stream belong to the lease epoch its LoopRunAdvanced names; the server drops them when that epoch lost the lease.
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_run_id` | `string` | 1 |  |
+| `kind` | `LoopWaitKind` | 2 |  |
+| `on` | `string` | 3 | The step or grant the run waits on. |
+
+## message `LoopGrantRequested`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_run_id` | `string` | 1 |  |
+| `name` | `string` | 2 |  |
+| `role` | `string` | 3 |  |
+| `digest` | `string` | 4 |  |
+| `request_json` | `string` | 5 | JSON listing what the guarded steps can do, by name only. |
+
+## message `LoopGrantObserved`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_run_id` | `string` | 1 |  |
+| `name` | `string` | 2 |  |
+| `digest` | `string` | 3 |  |
+| `granted_by` | `string` | 4 |  |
+
+## message `StartLoopRunRequest`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `project_id` | `string` | 1 |  |
+| `loop_target` | `string` | 2 |  |
+| `commit` | `string` | 3 |  |
+| `inputs_json` | `string` | 4 | A JSON object of the loop's inputs. |
+| `request_id` | `string` | 5 | The same id returns the same answer; with other parameters it is refused. |
+| `restart` | `bool` | 6 | Start a new run when the key's run has finished, failed, or was fenced. |
+
+## message `ContinueLoopRunRequest`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_run_id` | `string` | 1 |  |
+
+## message `AnswerLoopStepRequest`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_run_id` | `string` | 1 |  |
+| `step` | `string` | 2 |  |
+| `answer_json` | `string` | 3 |  |
+
+## message `LoopRunHandle`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_run_id` | `string` | 1 |  |
+| `key` | `string` | 2 |  |
+| `definition_revision` | `string` | 3 |  |
+| `status_url` | `string` | 4 |  |
+| `status` | `string` | 5 | queued, running, waiting, passed, failed, fenced, ... |
+
+## message `AcquireLoopRunRequest`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_run_id` | `string` | 1 |  |
+
+## message `LoopRunLease`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_run_id` | `string` | 1 |  |
+| `lease_epoch` | `uint64` | 2 |  |
+| `loop_target` | `string` | 3 |  |
+| `key` | `string` | 4 |  |
+| `commit` | `string` | 5 | The commit the run checks. |
+| `definition_revision` | `string` | 6 | The activated revision the run reads its rules from. |
+| `inputs_json` | `string` | 7 |  |
+| `state_json` | `string` | 8 | The run's state from the last SaveLoopRun, or empty for a new run. |
+| `answers_json` | `string` | 9 | Answers people gave through AnswerLoopStep, a JSON object by step. |
+| `fenced` | `bool` | 10 | An activation changed the loop's definition; the run must not advance. |
+| `definition_digest` | `string` | 11 | The activated record's digest for the loop. A worker whose own evaluation of the definition revision differs refuses to advance. |
+
+## message `SaveLoopRunRequest`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_run_id` | `string` | 1 |  |
+| `lease_epoch` | `uint64` | 2 |  |
+| `state_json` | `string` | 3 |  |
+| `status` | `string` | 4 | A short status such as running, waiting, or passed, for listings. |
+| `release` | `bool` | 5 |  |
+
+## message `SaveLoopRunResponse`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+
+## message `CheckLoopGrantRequest`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_run_id` | `string` | 1 |  |
+| `lease_epoch` | `uint64` | 2 |  |
+| `name` | `string` | 3 |  |
+| `role` | `string` | 4 |  |
+| `digest` | `string` | 5 |  |
+| `request_json` | `string` | 6 |  |
+
+## message `LoopGrantState`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `granted` | `bool` | 1 |  |
+| `granted_by` | `string` | 2 |  |
+| `granted_at_epoch_ms` | `int64` | 3 |  |
+
+## message `LoopActivation`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_target` | `string` | 1 |  |
+| `input_schemas_json` | `string` | 2 | Input name to its JSON Schema, as a JSON object. |
+| `key_path` | `string` | 3 | The input path the run's key comes from; empty for branch-keyed loops. |
+| `definition_digest` | `string` | 4 |  |
+
+## message `PublishLoopActivationRequest`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `project_id` | `string` | 1 |  |
+| `revision` | `string` | 2 |  |
+| `loops` | `repeated LoopActivation` | 3 |  |
+
+## message `PublishLoopActivationResponse`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |

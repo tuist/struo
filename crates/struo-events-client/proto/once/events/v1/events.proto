@@ -16,12 +16,16 @@ service LoopRunService {
   // Records a person's answer to an ask_person step and continues the run.
   rpc AnswerLoopStep(AnswerLoopStepRequest) returns (LoopRunHandle);
   // A worker takes the run's lease. The epoch grows with every acquisition.
+  // Accepts only the launch token the server started this worker with, and
+  // only once; never a person's or a machine's general credential.
   rpc AcquireLoopRun(AcquireLoopRunRequest) returns (LoopRunLease);
   // Writes the run's state, only while the caller's epoch holds the lease;
-  // otherwise FAILED_PRECONDITION. `release` gives the lease up.
+  // otherwise FAILED_PRECONDITION. `release` gives the lease up. Accepts
+  // only the lease's worker token.
   rpc SaveLoopRun(SaveLoopRunRequest) returns (SaveLoopRunResponse);
   // Records a grant request if it is new and returns whether a person with
-  // the role granted exactly this request. Never records a grant.
+  // the role granted exactly this request. Never records a grant. Accepts
+  // only the lease's worker token.
   rpc CheckLoopGrant(CheckLoopGrantRequest) returns (LoopGrantState);
   // Uploads the data-only record of an activated definition's loops.
   rpc PublishLoopActivation(PublishLoopActivationRequest) returns (PublishLoopActivationResponse);
@@ -1071,6 +1075,10 @@ message LoopRunLease {
   // The activated record's digest for the loop. A worker whose own
   // evaluation of the definition revision differs refuses to advance.
   string definition_digest = 11;
+  // A bearer token for this run and this epoch only. The worker keeps it in
+  // memory and uses it for SaveLoopRun, CheckLoopGrant, and the run's event
+  // stream. It stops working when the epoch loses the lease.
+  string worker_token = 12;
 }
 
 message SaveLoopRunRequest {

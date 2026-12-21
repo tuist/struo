@@ -168,6 +168,12 @@ Only one worker advances a run at a time. A worker that loses its hold on the
 run, for example because the server moved the run to another machine, stops
 before its next step and before pushing or opening anything.
 
+Each worker signs in with a login that works only for its run, and only while
+it holds the run. It keeps that login to itself, so builds and tests it runs
+cannot read it, and the server refuses any other login for the run's state.
+A build script that finds your own credentials on the worker still cannot
+change a run, skip a grant, or take a run over.
+
 ## Shape a workflow around what can be trusted
 
 Agents do not give the same answer twice, and builds and tests do. A loop keeps
@@ -258,9 +264,9 @@ it send?" after the run has ended.
   `struo loop start`.
 - **A server runs only what you published.** It starts runs at commits on the
   branch you published from, not at a pull request from someone else.
-- **Workers trust the code they build.** Builds and tests at a person's commit
-  run on the worker without a sandbox, so start workers with a credential that
-  can reach only the run they advance.
+- **Builds on a worker are not sandboxed.** Builds and tests at a person's
+  commit cannot touch the run, but they can use anything else the worker
+  machine can reach, so give workers only what their builds need.
 - **Agent steps run where the run does.** Builds and tests at an agent's
   commits run on that machine too, because no remote cache keeps their
   results apart yet.

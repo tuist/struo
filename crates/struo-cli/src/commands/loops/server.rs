@@ -46,31 +46,59 @@ pub(crate) struct LeaseLost(String);
 /// A connection to the server's loop run service.
 #[derive(Clone)]
 pub(crate) struct LoopServer {
+    channel: Channel,
     client: LoopRunServiceClient<InterceptedService<Channel, Credentials>>,
     project_id: String,
 }
 
 impl LoopServer {
+    /// Connects with the person's or machine's configured credential, for
+    /// starting, continuing, and answering runs.
     pub(crate) async fn connect(workspace: &Path, xdg: &Xdg) -> Result<Self> {
+        Self::connect_as(workspace, xdg, None).await
+    }
+
+    /// Connects with `token` instead of any configured credential.
+    pub(crate) async fn connect_as(
+        workspace: &Path,
+        xdg: &Xdg,
+        token: Option<String>,
+    ) -> Result<Self> {
         let (channel, token, project_id) =
-            crate::live_run_reporter::service_endpoint(workspace, xdg).await?;
+            crate::live_run_reporter::service_endpoint(workspace, xdg, token).await?;
+        Self::over(channel, &token, project_id.unwrap_or_default())
+    }
+
+    /// The same connection, signed in with `token`, such as a lease's
+    /// worker token.
+    pub(crate) fn with_token(&self, token: &str) -> Result<Self> {
+        Self::over(self.channel.clone(), token, self.project_id.clone())
+    }
+
+    fn over(channel: Channel, token: &str, project_id: String) -> Result<Self> {
         let mut authorization: MetadataValue<Ascii> = format!("Bearer {token}")
             .parse()
             .context("the server token is not valid request metadata")?;
         authorization.set_sensitive(true);
-        let project: Option<MetadataValue<Ascii>> = match &project_id {
-            Some(id) => Some(id.parse().context("the project id is not valid metadata")?),
-            None => None,
+        let project: Option<MetadataValue<Ascii>> = if project_id.is_empty() {
+            None
+        } else {
+            Some(
+                project_id
+                    .parse()
+                    .context("the project id is not valid metadata")?,
+            )
         };
         Ok(Self {
             client: LoopRunServiceClient::with_interceptor(
-                channel,
+                channel.clone(),
                 Credentials {
                     authorization,
                     project,
                 },
             ),
-            project_id: project_id.unwrap_or_default(),
+            channel,
+            project_id,
         })
     }
 

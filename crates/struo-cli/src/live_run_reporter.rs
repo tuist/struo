@@ -351,6 +351,7 @@ async fn stream_until_signal(
 pub(crate) async fn service_endpoint(
     workspace: &Path,
     xdg: &Xdg,
+    token: Option<String>,
 ) -> anyhow::Result<(Channel, String, Option<String>)> {
     use anyhow::Context as _;
     let ResolvedCacheProviderConfig::Tuist(config) = resolve_config(workspace, xdg)? else {
@@ -363,9 +364,12 @@ pub(crate) async fn service_endpoint(
         .with_context(|| format!("{} does not advertise an events endpoint", config.url))?;
     let token_xdg = xdg.clone();
     let token_config = config.clone();
-    let token = tokio::task::spawn_blocking(move || read_token(&token_config, &token_xdg))
-        .await?
-        .context("no credentials for the server; sign in with `struo auth login`")?;
+    let token = match token {
+        Some(token) => token,
+        None => tokio::task::spawn_blocking(move || read_token(&token_config, &token_xdg))
+            .await?
+            .context("no credentials for the server; sign in with `struo auth login`")?,
+    };
     let channel = build_channel(&url)
         .await
         .map_err(|error| anyhow::anyhow!("connecting to {url}: {}", error_chain(&error)))?;
@@ -434,7 +438,19 @@ fn normalize_grpc_url(url: &str) -> String {
     }
 }
 
+/// The only credential this process uses for the event service, when set.
+/// A loop worker sets its per-run worker token here, so its event stream
+/// never uses a general credential.
+static TOKEN_OVERRIDE: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+pub(crate) fn use_token(token: String) {
+    let _ = TOKEN_OVERRIDE.set(token);
+}
+
 fn read_token(config: &TuistCacheConfig, xdg: &Xdg) -> Option<String> {
+    if let Some(token) = TOKEN_OVERRIDE.get() {
+        return Some(token.clone());
+    }
     let auth = TuistAuth::new(credentials_root(xdg), config);
     let _ = std::env::var(TUIST_OAUTH_CLIENT_ID_ENV);
     auth.token().ok()

@@ -1515,9 +1515,19 @@ async fn run_loop_command(
         Some(cli::LoopCmd::Continue { run }) => {
             commands::loops::continue_run(workspace, xdg, &run).await?
         }
-        Some(cli::LoopCmd::Work { run }) => {
-            let value =
-                commands::loops::work(workspace, xdg, &run, resource_limits, output).await?;
+        Some(cli::LoopCmd::Work {
+            run,
+            launch_token_file,
+        }) => {
+            let value = commands::loops::work(
+                workspace,
+                xdg,
+                &run,
+                &launch_token_file,
+                resource_limits,
+                output,
+            )
+            .await?;
             write_loop_value(output, &value, true).await?;
             return Ok(match value["status"].as_str() {
                 Some("failed" | "needs_attention") => ExitCode::FAILURE,
