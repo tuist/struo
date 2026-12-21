@@ -129,11 +129,54 @@ fn bubblewrap() -> io::Result<std::path::PathBuf> {
     if let Some(path) = std::env::var_os("STRUO_TEST_BWRAP") {
         return Ok(path.into());
     }
-    ["/usr/bin/bwrap", "/bin/bwrap"]
+    let executable = ["/usr/bin/bwrap", "/bin/bwrap"]
         .into_iter()
         .map(std::path::PathBuf::from)
         .find(|path| path.is_file())
-        .ok_or_else(|| invalid("the agent sandbox needs bubblewrap; no unconfined fallback".into()))
+        .ok_or_else(|| {
+            invalid("the agent sandbox needs bubblewrap; no unconfined fallback".into())
+        })?;
+    require_namespaces(&executable)?;
+    Ok(executable)
+}
+
+/// Fails unless bubblewrap can create the sandbox's namespaces and mount a
+/// fresh `/proc` on this host. Some containers refuse the mount, and the
+/// sandbox would otherwise fail only once the step starts. Checked once per
+/// process.
+fn require_namespaces(executable: &Path) -> io::Result<()> {
+    static PROBE: std::sync::OnceLock<Result<(), String>> = std::sync::OnceLock::new();
+    PROBE
+        .get_or_init(|| {
+            let output = std::process::Command::new(executable)
+                .args([
+                    "--unshare-all",
+                    "--new-session",
+                    "--ro-bind",
+                    "/",
+                    "/",
+                    "--proc",
+                    "/proc",
+                    "--",
+                    "/bin/sh",
+                    "-c",
+                    ":",
+                ])
+                .env_clear()
+                .stdin(std::process::Stdio::null())
+                .output()
+                .map_err(|error| error.to_string())?;
+            if output.status.success() {
+                return Ok(());
+            }
+            Err(String::from_utf8_lossy(&output.stderr).trim().to_owned())
+        })
+        .clone()
+        .map_err(|reason| {
+            invalid(format!(
+                "the agent sandbox can't start on this host ({reason}); no unconfined fallback"
+            ))
+        })
 }
 
 /// Whether `executable` is bubblewrap 0.10 or later, which mounts overlays

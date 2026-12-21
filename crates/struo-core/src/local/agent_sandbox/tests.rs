@@ -41,7 +41,8 @@ fn profile(read_only: &[&Path], writable: &[&Path]) -> (SandboxProfile, [tempfil
 }
 
 /// Runs `script` in the sandbox, or returns `None` where the host can't
-/// enforce it, as on kernels without Landlock.
+/// enforce it, as on kernels without Landlock or in containers that refuse
+/// bubblewrap's `/proc` mount.
 async fn run(
     profile: &SandboxProfile,
     cwd: &Path,
@@ -57,7 +58,8 @@ async fn run(
         match sandboxed_command(profile, "/bin/sh", &["-c".into(), script.into()], &env, cwd) {
             Err(error)
                 if format!("{error:?}").contains("requires Landlock")
-                    || format!("{error:?}").contains("bubblewrap 0.10") =>
+                    || format!("{error:?}").contains("bubblewrap 0.10")
+                    || format!("{error:?}").contains("can't start on this host") =>
             {
                 return None
             }
