@@ -405,6 +405,7 @@ pub(super) fn tool_requirement_from_value(
     Ok(ToolRequirement {
         name: non_empty_field_string(value, path, "name")?,
         executables: field_string_list(value, path, "executables")?,
+        expose: field_string_list(value, path, "expose")?,
     })
 }
 

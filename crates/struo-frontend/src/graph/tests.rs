@@ -69,6 +69,7 @@ tools = [tool("rust", executables = ["rustc", "cargo"])],
         vec![ToolRequirement {
             name: "rust".to_string(),
             executables: vec!["rustc".to_string(), "cargo".to_string()],
+            expose: Vec::new(),
         }]
     );
 }
@@ -470,6 +471,7 @@ fn script_runtime_becomes_a_graph_tool_requirement() {
         vec![ToolRequirement {
             name: "python".to_string(),
             executables: vec!["python".to_string()],
+            expose: Vec::new(),
         }]
     );
 }
@@ -626,6 +628,7 @@ fn rust_schema_declares_its_mise_tool() {
 
     assert_eq!(schema.tools[0].name, "rust");
     assert_eq!(schema.tools[0].executables, ["rustc"]);
+    assert_eq!(schema.tools[0].expose, ["bin", "lib"]);
 }
 
 #[test]

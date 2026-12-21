@@ -155,6 +155,7 @@ mod tests {
                 .then(|| struo_frontend::ToolRequirement {
                     name: "test-toolchain".to_string(),
                     executables: vec!["swift".to_string()],
+                    expose: Vec::new(),
                 })
                 .into_iter()
                 .collect(),

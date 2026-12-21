@@ -72,10 +72,13 @@ def verb(name, output_groups, requires_outputs = []):
 def capability(name, output_groups, requires_outputs = []):
     return verb(name, output_groups, requires_outputs)
 
-def tool(name, executables = []):
+def tool(name, executables = [], expose = []):
+    if type(expose) != "list" or any([type(path) != "string" or not path or path.startswith("/") or ".." in path.split("/") for path in expose]):
+        fail("tool `" + name + "` expose must list relative subpaths of its install root, such as \"bin\"")
     return {
         "name": name,
         "executables": executables or [name],
+        "expose": expose,
     }
 
 def example(slug, name, use_when, path = None, platforms = None, entrypoint = None):

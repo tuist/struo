@@ -334,6 +334,7 @@ async fn graph_tool_resolution_defers_to_host_path_without_mise_config() {
     target.tools.push(struo_frontend::ToolRequirement {
         name: "rust".to_string(),
         executables: vec!["rustc".to_string(), "cargo".to_string()],
+        expose: Vec::new(),
     });
 
     let paths = resolve_graph_tools(workspace.path(), &[target])

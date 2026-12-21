@@ -20,6 +20,7 @@ mod linux;
 mod macos;
 #[cfg(test)]
 mod tests;
+mod toolchain;
 
 /// What one sandboxed step may see and reach.
 #[derive(Debug, Clone)]
@@ -50,6 +51,8 @@ pub struct SandboxProxy {
     /// The proxy URL, set as `HTTPS_PROXY` and `HTTP_PROXY`.
     pub url: String,
 }
+
+pub use toolchain::toolchain_sandbox_paths;
 
 /// System paths every sandbox sees read-only: binaries, libraries, and the
 /// `/etc` entries that name resolution, users, and TLS need. Missing ones

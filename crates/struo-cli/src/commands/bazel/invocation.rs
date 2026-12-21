@@ -131,6 +131,7 @@ mod tests {
             tools: vec![struo_frontend::ToolRequirement {
                 name: "test-toolchain".to_string(),
                 executables: vec!["bazel".to_string()],
+                expose: Vec::new(),
             }],
             diagnostics: Vec::new(),
         }

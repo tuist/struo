@@ -338,6 +338,7 @@ mod tests {
         other.tools.push(struo_frontend::ToolRequirement {
             name: "test-toolchain".into(),
             executables: vec!["xcrun".into()],
+            expose: Vec::new(),
         });
         let graph = vec![
             workspace,

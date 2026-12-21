@@ -99,7 +99,9 @@ def _ascii_env_key(value):
             out.append("_")
     return "".join(out)
 
-_RUST_TOOL = tool("rust", executables = ["rustc"])
+# A Rust sysroot's `lib/rustlib` holds the standard library. Cargo's home,
+# with its `credentials.toml`, is never an install root.
+_RUST_TOOL = tool("rust", executables = ["rustc"], expose = ["bin", "lib"])
 
 def _rust_metadata_suffix(ctx):
     return _ascii_env_key(ctx["label"]["id"])

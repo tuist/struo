@@ -2807,15 +2807,27 @@ trigger. For scripts, use the [`tool` header](/guide/scripted/caching/#use-a-too
 
 ## Tool Requirements
 
-`tool(name, executables = [])` adds a tool requirement to the target kind
-schema and to every loaded graph target of that kind. `name` matches a key in
-the workspace `mise.toml`. `executables` lists the commands the target kind may
-invoke and defaults to the tool name.
+`tool(name, executables = [], expose = [])` adds a tool requirement to the
+target kind schema and to every loaded graph target of that kind. `name`
+matches a key in the workspace `mise.toml`. `executables` lists the commands
+the target kind may invoke and defaults to the tool name.
+
+`expose` lists the subpaths of the tool's install root that an agent or
+candidate sandbox may read, such as `bin` and `lib`. The install root is the
+directory above the one holding the resolved executable, after following
+symbolic links, such as a Rust sysroot or a Node installation. Each entry must
+be a relative path without `..`, and one that resolves outside the install
+root is refused. Without `expose`, a sandbox sees only the executable itself.
+Expose the directories a tool runs from, never a tool's home with its
+credentials, such as Cargo's `credentials.toml`. A tool installed under a
+system path the sandbox already shows needs nothing more, and a tool that
+exposes subpaths of a root other software shares, such as `/usr/local`, is
+refused.
 
 ```python
 rust_binary = target_kind(
     docs = "Builds a Rust executable.",
-    tools = [tool("rust", executables = ["rustc"])],
+    tools = [tool("rust", executables = ["rustc"], expose = ["bin", "lib"])],
     verbs = [verb("build", ["binary"])],
     impl = _rust_binary_impl,
 )

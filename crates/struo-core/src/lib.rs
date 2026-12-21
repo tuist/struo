@@ -132,7 +132,7 @@ pub use lint_results::{
 #[doc(hidden)]
 pub use local::agent_sandbox::{
     maybe_run_helper as maybe_run_agent_sandbox_helper, sandboxed_command, system_paths,
-    SandboxProfile, SandboxProxy,
+    toolchain_sandbox_paths, SandboxProfile, SandboxProxy,
 };
 #[cfg(unix)]
 pub use local::process_group::signal_action_process_groups;

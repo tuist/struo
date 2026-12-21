@@ -1,4 +1,5 @@
-_JAVASCRIPT_TOOL = tool("node", executables = ["node"])
+# `lib/node_modules` holds the package managers Node ships, such as npm.
+_JAVASCRIPT_TOOL = tool("node", executables = ["node"], expose = ["bin", "lib"])
 _VITEST_TOOL = tool("vitest", executables = ["vitest"])
 _JEST_TOOL = tool("jest", executables = ["jest"])
 _JAVASCRIPT_TEST_CONFIG = ["package.json", "package-lock.json", "pnpm-lock.yaml", "yarn.lock"]

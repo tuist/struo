@@ -168,6 +168,12 @@ pub struct ToolRequirement {
     pub name: String,
     /// Executable names the target kind may invoke from this tool.
     pub executables: Vec<String>,
+    /// Subpaths of the tool's install root that a sandboxed step may read,
+    /// such as `bin` and `lib`. The install root is the directory above the
+    /// one holding the resolved executable. Empty exposes only the
+    /// executable itself.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub expose: Vec<String>,
 }
 
 /// Diagnostic emitted while constructing the typed graph.
@@ -1258,6 +1264,7 @@ fn graph_tools_from_parts(
                 tools.push(ToolRequirement {
                     name: runtime.clone(),
                     executables: vec![runtime.clone()],
+                    expose: Vec::new(),
                 });
             }
         }
