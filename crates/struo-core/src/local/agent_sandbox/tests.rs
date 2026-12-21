@@ -61,7 +61,11 @@ async fn run(
                     || format!("{error:?}").contains("bubblewrap 0.10")
                     || format!("{error:?}").contains("can't start on this host") =>
             {
-                return None
+                assert!(
+                    std::env::var_os("STRUO_REQUIRE_AGENT_SANDBOX").is_none(),
+                    "STRUO_REQUIRE_AGENT_SANDBOX is set, but the sandbox is unavailable: {error:?}"
+                );
+                return None;
             }
             command => command.unwrap(),
         };

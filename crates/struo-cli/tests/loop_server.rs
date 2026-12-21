@@ -611,6 +611,11 @@ fn sandbox_unavailable(report: &Value) -> bool {
         reason.contains("agent sandbox") || reason.contains("sandbox setup failed")
     });
     if unavailable {
+        assert!(
+            std::env::var_os("STRUO_REQUIRE_AGENT_SANDBOX").is_none(),
+            "STRUO_REQUIRE_AGENT_SANDBOX is set, but the sandbox is unavailable: {}",
+            report["reason"]
+        );
         eprintln!(
             "skipping: the agent sandbox is unavailable here: {}",
             report["reason"]

@@ -727,6 +727,47 @@ jobs:
           path: report/
           if-no-files-found: error
 
+  agent-sandbox:
+    name: agent sandbox
+    needs: changes
+    if: needs.changes.outputs.rust_ci == 'true'
+    # The Tuist Linux runners are containers that refuse bubblewrap's fresh
+    # /proc mount, so the agent sandbox and agent loop tests skip there. A
+    # GitHub-hosted VM runs them, and STRUO_REQUIRE_AGENT_SANDBOX turns any
+    # skip into a failure.
+    runs-on: ubuntu-26.04
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v7
+      - name: install pinned rust
+        env:
+          RUST_VERSION: ${{ needs.changes.outputs.rust_version }}
+        run: |
+          rustup toolchain install "$RUST_VERSION" --profile minimal --no-self-update
+          rustup default "$RUST_VERSION"
+      - run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev libasound2-dev bubblewrap
+      # Ubuntu confines unprivileged user namespaces with AppArmor, which
+      # stops bubblewrap from mounting inside the sandbox.
+      - name: Allow the agent sandbox
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          bwrap --version
+          sudo cat /sys/kernel/security/lsm
+          bwrap --unshare-all --new-session --ro-bind / / --proc /proc -- /bin/true
+      - uses: Swatinem/rust-cache@v2
+        with:
+          shared-key: agent-sandbox
+          cache-on-failure: true
+          cache-bin: false
+      - name: Test the agent sandbox and agent loops
+        run: |
+          cargo test -p struo-core --lib local::agent_sandbox
+          cargo test -p struo-cli --test loops --test loop_server
+        env:
+          STRUO_REQUIRE_AGENT_SANDBOX: "1"
+
   microsandbox:
     name: Microsandbox execution coverage
     needs: release-build

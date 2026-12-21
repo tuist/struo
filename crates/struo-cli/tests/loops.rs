@@ -108,6 +108,11 @@ fn a_failed_check_sends_the_run_back_until_the_edit_passes() {
     if report["reason"].as_str().is_some_and(|reason| {
         reason.contains("agent sandbox") || reason.contains("sandbox setup failed")
     }) {
+        assert!(
+            std::env::var_os("STRUO_REQUIRE_AGENT_SANDBOX").is_none(),
+            "STRUO_REQUIRE_AGENT_SANDBOX is set, but the sandbox is unavailable: {}",
+            report["reason"]
+        );
         eprintln!(
             "skipping: the agent sandbox is unavailable here: {}",
             report["reason"]
