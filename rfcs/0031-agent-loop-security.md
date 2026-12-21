@@ -210,6 +210,29 @@ In Starlark a secret is a handle that holds the secret's name and sources, never
 
 Secret values never go into argv, a file, a prompt, an action at a candidate, or a cache key. `fetch_response(authorization_env = ...)` already keeps the value out of Starlark this way; secrets generalize it.
 
+### Graph actions
+
+Secrets aren't only for loop steps. Any graph action can receive one, and every hand-over is recorded the same way, so a team can answer "who used the registry token, and where" for builds and loops alike:
+
+```python
+run_action(
+    argv = ["publish"],
+    secrets = {"REGISTRY_TOKEN": registry},
+    outputs = [receipt],
+    cacheable = False,
+)
+```
+
+Analysis stores the declaration, and the action's environment holds a marker, `{{struo.secret:registry}}`, in place of the value, so the action's identity, its digest, and everything that prints it hold only the name. The executor asks for the value when it starts the process, through the action's output observer, which knows which action it watches. A cache hit or a skipped action asks for nothing. The observer asks the run's **secret broker**, the one authority for values in a run:
+
+- It resolves each secret at most once per run, with the generic sources above, and remembers the values for redaction.
+- It refuses a second declaration of the same name with different sources, so one name never stands for two credentials within a run.
+- It publishes a `SecretAccessed` run event for every request, granted or not.
+
+Rust knows the marker and the broker; which tool needs which secret is the target kind's business, in Starlark.
+
+An action that uses a secret must be uncached, because its output depends on a credential its cache key can't see. It runs on the machine that read the value: Struo refuses a remote execution binding, private artifact outputs, and `inherit_parent_env` for it, and refuses a marker anywhere but as a whole environment value. The executor redacts the granted values from the action's output before it stores, shows, or reports any of it, holding back the end of each read so a value split across two reads is still caught; failure messages are redacted too. Files the action writes are its own, as they are for any build step, and so is a stream it sends to a file. The broker resolves each name independently, so a slow source, such as a manager waiting to be unlocked, holds up only the actions that need that secret. At a candidate the broker grants nothing: agent-written code can declare a secret, and every request fails and is recorded.
+
 ### Resolving and keeping
 
 Struo resolves a secret on the loop host when a consumer first needs it in a step, and holds it in memory until the step ends. It never writes a value to `.struo/`, run state, evidence, events, or CAS. A run waiting for approval holds no secrets, and resuming it resolves them again. In CI, `secret_from_env` reads the job's secrets. Struo refuses values shorter than eight bytes, because it can't scan for them reliably.
@@ -222,7 +245,14 @@ Cancelling or fencing a run closes its proxy listeners and session tokens at onc
 
 ### Audit
 
-Each resolution records the run, the step, the secret's name, its source kind, and the consumer, never the value. `struo query loop-audit` and an MCP read tool list these records alongside proxied requests and effects. Unlike swamp, which audits reads only when a vault opts in, Struo always records them: a loop resolves a few secrets per step, not thousands.
+Each resolution records the run, the step, the secret's name, its source kind, and the consumer, never the value.
+
+Every request for a secret is a `SecretAccessed` run event, field 90 of the run event payload; fields 90 to 99 are reserved for security events. The client sends it only to an event server that lists `secret_access.v1` in its supported features, so an older server never receives a payload it can't store. It carries the secret's name, the outcome (granted, unavailable, or failed), the source kind and provider when granted, the reason when refused, and its subject:
+
+- `SecretActionSubject`: the target, verb, action index, and attempt of a graph action, the identity `ActionAttemptStarted` carries.
+- `SecretStepSubject`: the loop run, step, attempt, action digest, and lease epoch of a loop step. The server mints the loop run id, joins the step's revision through `LoopStepStarted` (RFC 0032), and drops records whose lease epoch belongs to a worker that lost the run's lease.
+
+The server, such as Tuist, records these next to the run, so tracing a leak goes from the secret to every action and step that received it. `struo query loop-audit` and an MCP read tool list these records alongside proxied requests and effects. Unlike swamp, which audits reads only when a vault opts in, Struo always records them: a loop resolves a few secrets per step, not thousands.
 
 ### Why Struo has no vault
 
