@@ -296,6 +296,17 @@ fn loop_validation_reports_each_rule_as_a_diagnostic() {
         );
     }
 
+    let approved = format!(
+        "{write}\n        require(approved(), else_back_to = \"write\"),\n        merge(),"
+    );
+    analyze(root, &load_loop(root, &approved)).unwrap();
+}
+
+#[test]
+fn on_failure_accepts_only_actions() {
+    let workspace = TempDir::new().unwrap();
+    let root = workspace.path();
+    std::fs::create_dir_all(root.join("loops")).unwrap();
     std::fs::write(
         root.join("loops/struo.star"),
         "loop(name = \"fix\", steps = [test()], on_failure = [test(name = \"again\")])\n",
@@ -311,12 +322,13 @@ fn loop_validation_reports_each_rule_as_a_diagnostic() {
         AnalysisFailure::find(&error).unwrap().diagnostic.code,
         "loop_on_failure_not_action"
     );
+}
 
-    let approved = format!(
-        "{write}\n        require(approved(), else_back_to = \"write\"),\n        merge(),"
-    );
-    analyze(root, &load_loop(root, &approved)).unwrap();
-
+#[test]
+fn a_granted_require_parses_into_its_condition() {
+    let workspace = TempDir::new().unwrap();
+    let root = workspace.path();
+    let write = r#"        edit("write", agent = amp(prompt = "write.md")),"#;
     let granted = format!(
         "        require(granted(\"send-code\", by = \"maintainers\", for_run = True)),\n{write}"
     );
