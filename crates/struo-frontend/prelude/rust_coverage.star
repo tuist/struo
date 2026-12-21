@@ -38,7 +38,11 @@ unit = args.struo_test_unit[len(prefix):]
 directory = str(output.parent.resolve() / 'coverage')
 shutil.rmtree(directory, ignore_errors=True)
 pathlib.Path(directory).mkdir()
-env = {**os.environ, 'LLVM_PROFILE_FILE': directory + '/%p.profraw', 'STRUO_PROCESS_TRACE': options['trace'], 'STRUO_PROCESS_TRACE_OUTPUT': directory + '/processes'}
+env = {**os.environ, 'LLVM_PROFILE_FILE': directory + '/%p.profraw'}
+if options.get('hook'):
+    env.update({'STRUO_PROCESS_HOOK': str(pathlib.Path(options['hook']).resolve()), 'STRUO_COVERAGE_LOADED': directory + '/loaded', 'STRUO_COVERAGE_CHILD': directory + '/children'})
+else:
+    env.update({'STRUO_PROCESS_TRACE': options['trace'], 'STRUO_PROCESS_TRACE_OUTPUT': directory + '/processes'})
 log = str(output.parent.resolve() / 'runner.log')
 execution = subprocess.run([options['reporter'], binary, str(output.resolve()), log, native, options['target'], cwd, 'no-report-time', *options['args'], unit, '--exact'], env=env)
 report = json.loads(output.read_text())
@@ -57,11 +61,15 @@ def _rust_coverage_tools(ctx, rustc, triple):
     cov = _resolve_host_executable(_rust_attr(ctx, "llvm_cov", tools + "llvm-cov"))
     profdata = _resolve_host_executable(_rust_attr(ctx, "llvm_profdata", tools + "llvm-profdata"))
     python = _resolve_host_executable("python3")
+    # Linux sees the test's processes through strace; macOS through a process
+    # hook built with the host C compiler and injected into the test binary.
     trace = _resolve_host_executable("strace") if host_os() == "linux" else ""
-    if not cov or not profdata or not python or not trace:
-        fail(ctx["label"]["id"] + ": isolated LLVM coverage requires Python 3, Linux strace and matching llvm-cov/llvm-profdata; install the compiler's llvm-tools component or set llvm_cov and llvm_profdata")
+    cc = _resolve_host_executable("cc") if host_os() == "macos" else ""
+    if not cov or not profdata or not python or not (trace or cc):
+        fail(ctx["label"]["id"] + ": isolated LLVM coverage requires Python 3, matching llvm-cov/llvm-profdata, and strace on Linux or a C compiler on macOS; install the compiler's llvm-tools component or set llvm_cov and llvm_profdata")
     version = host_command([cov, "--version"]).strip() + " " + host_command([rustc, "--version"]).strip()
-    return {"cov": cov, "profdata": profdata, "python": python, "trace": trace, "version": version}
+    platform = host_command([python, "-c", "import platform;print(platform.system().lower() + '/' + platform.machine())"]).strip()
+    return {"cov": cov, "profdata": profdata, "python": python, "trace": trace, "cc": cc, "version": version, "platform": platform}
 
 def _rust_is_test_source(path):
     # Rust test code by Cargo's layout: integration tests, benchmarks and
@@ -105,7 +113,7 @@ def _rust_coverage_configuration(ctx, provider, rustc, triple):
     provider["coverage_selection"] = {
         "inputs": inputs, "test_sources": tools["test_sources"], "suite_separator": "::",
         "tracked_inputs": _unique([_package_relative(ctx, path) for path in _rust_attr(ctx, "_coverage_tracked_inputs", [])]), "tool": "llvm", "tool_version": tools["version"],
-        "platform": "linux/" + host_command([tools["python"], "-c", "import platform;print(platform.machine())"]).strip(),
+        "platform": tools["platform"],
         "configuration": {"instrumentation": sources, "target": triple, "runtime": _portable_test_configuration(ctx, [], [tools["version"]], _rust_test_env(ctx, _test_output_dir(ctx)))},
     }
     return tools, sources
@@ -116,8 +124,9 @@ def _rust_coverage_actions(ctx, provider, tools, sources, binary, reporter, inpu
     config = directory + "/coverage_config.json"
     inventory = directory + "/inventory.json"
     functions = directory + "/functions.json"
+    hook = directory + "/process_hook.dylib" if tools["cc"] else ""
     write_path(adapter, _rust_coverage_adapter())
-    write_path(config, _json_encode({"binary": binary, "reporter": reporter, "target": ctx["label"]["id"], "args": _rust_attr(ctx, "args", []), "cwd": _rust_test_cwd(ctx), "sources": sources, "test_sources": tools["test_sources"], "functions": functions, "cov": tools["cov"], "profdata": tools["profdata"], "trace": tools["trace"], "version": tools["version"]}))
+    write_path(config, _json_encode({"binary": binary, "reporter": reporter, "target": ctx["label"]["id"], "args": _rust_attr(ctx, "args", []), "cwd": _rust_test_cwd(ctx), "sources": sources, "test_sources": tools["test_sources"], "functions": functions, "cov": tools["cov"], "profdata": tools["profdata"], "trace": tools["trace"], "hook": hook, "version": tools["version"]}))
     base = [tools["python"], adapter, "--struo-config", config]
     inputs = _unique(inputs + sources + [adapter, config])
     run_action(
@@ -129,6 +138,12 @@ def _rust_coverage_actions(ctx, provider, tools, sources, binary, reporter, inpu
     )
     if ctx["verb"] == "test-discovery":
         return
+    if hook:
+        hook_source = directory + "/process_hook.c"
+        write_path(hook_source, _native_coverage_process_hook())
+        run_action(argv = [tools["cc"], "-dynamiclib", hook_source, "-o", hook], inputs = [hook_source], outputs = [hook],
+            env = _rust_process_env(), toolchain_identity = "struo.rust.coverage.hook.v1\x00" + tools["cc"], identifier = ctx["label"]["id"] + ":coverage-hook")
+        inputs = inputs + [hook]
     expand_actions(
         implementation = "isolated_test_coverage_plan", inputs = [inventory, functions], outputs = [directory + "/test_results.json"],
         args = {"target": ctx["label"]["id"], "inventory": inventory, "functions": functions, "directory": directory, "argv": base, "inputs": inputs,

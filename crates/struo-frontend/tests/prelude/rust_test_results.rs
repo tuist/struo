@@ -177,7 +177,7 @@ fn attempt<'a>(report: &'a serde_json::Value, name: &str) -> &'a serde_json::Val
     &attempts[0]
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 #[allow(clippy::too_many_lines)]
 fn isolated_llvm_coverage_preserves_case_ownership_and_rejects_child_execution() {
@@ -197,13 +197,41 @@ fn isolated_llvm_coverage_preserves_case_ownership_and_rejects_child_execution()
         .join("lib/rustlib")
         .join(host)
         .join("bin");
-    if !tools.join("llvm-cov").exists() || Command::new("strace").arg("--version").output().is_err()
+    let macos = cfg!(target_os = "macos");
+    if !tools.join("llvm-cov").exists()
+        || (!macos && Command::new("strace").arg("--version").output().is_err())
     {
-        eprintln!("requires rustup component add llvm-tools and Linux strace");
+        eprintln!("requires rustup component add llvm-tools, and strace on Linux");
         return;
     }
     let dir = tempfile::tempdir().unwrap();
     let runner = compile_runner(dir.path());
+    // macOS sees the test's processes through the injected process hook.
+    let hook = if macos {
+        let source = dir.path().join("process_hook.c");
+        std::fs::write(
+            &source,
+            eval_prelude_string_function_in(
+                all_prelude_source(),
+                "_native_coverage_process_hook",
+                "()",
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        let hook = dir.path().join("process_hook.dylib");
+        let build = Command::new("cc")
+            .arg("-dynamiclib")
+            .arg(&source)
+            .arg("-o")
+            .arg(&hook)
+            .output()
+            .unwrap();
+        assert!(build.status.success(), "{build:?}");
+        hook.display().to_string()
+    } else {
+        String::new()
+    };
     for (file, value) in [("first.rs", 41), ("second.rs", 17), ("unused.rs", 29)] {
         std::fs::write(
             dir.path().join(file),
@@ -214,7 +242,7 @@ fn isolated_llvm_coverage_preserves_case_ownership_and_rejects_child_execution()
     std::fs::write(dir.path().join("tests.rs"), r#"
 mod first; mod second; mod unused;
 #[test] fn first_case() {
-    if std::env::var_os("CHILD_WORK").is_some() { assert!(std::process::Command::new("/bin/true").status().unwrap().success()); }
+    if std::env::var_os("CHILD_WORK").is_some() { assert!(std::process::Command::new("true").status().unwrap().success()); }
     assert!(std::env::var_os("FAIL_CASE").is_none());
     assert_eq!(first::value(), 41);
 }
@@ -247,7 +275,8 @@ mod first; mod second; mod unused;
         serde_json::to_vec(&json!({
             "binary":binary,"reporter":runner,"target":"tests","cwd":null,"args":[],
             "sources":["first.rs","second.rs","unused.rs"], "functions":"out/functions.json", "version":"fixture",
-            "cov":tools.join("llvm-cov"),"profdata":tools.join("llvm-profdata"),"trace":"strace"
+            "cov":tools.join("llvm-cov"),"profdata":tools.join("llvm-profdata"),
+            "trace":if macos { "" } else { "strace" },"hook":hook
         }))
         .unwrap(),
     )

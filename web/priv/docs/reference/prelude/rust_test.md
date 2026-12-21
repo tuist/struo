@@ -98,8 +98,10 @@ one exact case per process with LLVM source coverage. The collector preserves
 zero-hit sources and rejects missing profiles, subprocess execution and
 failed or skipped observations. Coverage runs bypass execution caching.
 
-The initial collector requires Linux, Python 3, strace and the compiler's
-`llvm-tools` component. You can override the matching `llvm-cov` and
+The collector requires Python 3 and the compiler's `llvm-tools` component,
+plus strace on Linux or a C compiler on macOS, where Struo injects a small
+library into the test process to see the processes it starts. Windows is not
+supported yet. You can override the matching `llvm-cov` and
 `llvm-profdata` executables. Instrument dependency crates with `coverage = true`.
 Struo includes the entire test crate in compatibility inputs because Rust can
 declare tests beside product code. Use a separate integration test crate to

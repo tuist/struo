@@ -2936,6 +2936,17 @@ fn test_command(binary: &str, cwd: &str, report_time: bool, leading_args: &[&str
         if !leading_args.is_empty() { command.env("LLVM_PROFILE_FILE", "/dev/null"); }
         command
     } else { Command::new(binary) };
+    // On macOS the coverage process hook stands in for strace: only the
+    // measured run loads it, so listing leaves no process or profile behind.
+    if let Some(hook) = env::var_os("STRUO_PROCESS_HOOK") {
+        if leading_args.is_empty() {
+            let mut inserted = env::var_os("DYLD_INSERT_LIBRARIES").filter(|value| !value.is_empty()).map(|mut value| { value.push(":"); value }).unwrap_or_default();
+            inserted.push(hook);
+            command.env("DYLD_INSERT_LIBRARIES", inserted);
+        } else {
+            command.env("LLVM_PROFILE_FILE", "/dev/null");
+        }
+    }
     // rustdoc runs doctests itself and hands libtest only the arguments
     // that follow `--test-args`.
     let rustdoc = env::var_os("STRUO_RUSTDOC_ARGFILE");
