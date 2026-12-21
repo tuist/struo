@@ -4954,6 +4954,13 @@ whose outputs reach the step as data.
   forge modules do. `observe` prints `{"state": "holds"}`, `"fails"`, or
   `"pending"`, with the commit it describes as `"revision"`. `approval = True`
   counts it as an approval, which an action that merges needs.
+- `granted(name, by, for_run = False)`: a person with the role `by` allowed
+  what the steps after this `require` can do, up to the next `require`. Use it
+  only directly in a `require`; each grant needs its own `name`. A grant covers
+  the commit those steps start from and the commits they make, so a send-back
+  into them asks again, unless `for_run = True` keeps one grant for the whole
+  run. On a server, only a person on the server can grant; on this machine,
+  `struo loop grant` does at an interactive terminal.
 
 ### Effects and commands
 

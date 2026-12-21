@@ -5,6 +5,28 @@ package once.events.v1;
 // also send the opaque project id, the same value as `RunStarted.project_id`,
 // in the optional `once-project-id` metadata, because a reconnect does not
 // always resend `RunStarted`. See RFC 0008, "Identity and redaction".
+// Runs loops on the server. Every call carries the same `authorization` and
+// `once-project-id` metadata as RunEventService. See RFC 0032.
+service LoopRunService {
+  // Starts a run of an activated loop at a commit, or returns the run its
+  // key already has.
+  rpc StartLoopRun(StartLoopRunRequest) returns (LoopRunHandle);
+  // Asks the server to advance a waiting run now.
+  rpc ContinueLoopRun(ContinueLoopRunRequest) returns (LoopRunHandle);
+  // Records a person's answer to an ask_person step and continues the run.
+  rpc AnswerLoopStep(AnswerLoopStepRequest) returns (LoopRunHandle);
+  // A worker takes the run's lease. The epoch grows with every acquisition.
+  rpc AcquireLoopRun(AcquireLoopRunRequest) returns (LoopRunLease);
+  // Writes the run's state, only while the caller's epoch holds the lease;
+  // otherwise FAILED_PRECONDITION. `release` gives the lease up.
+  rpc SaveLoopRun(SaveLoopRunRequest) returns (SaveLoopRunResponse);
+  // Records a grant request if it is new and returns whether a person with
+  // the role granted exactly this request. Never records a grant.
+  rpc CheckLoopGrant(CheckLoopGrantRequest) returns (LoopGrantState);
+  // Uploads the data-only record of an activated definition's loops.
+  rpc PublishLoopActivation(PublishLoopActivationRequest) returns (PublishLoopActivationResponse);
+}
+
 service RunEventService {
   rpc GetServerCapabilities(GetServerCapabilitiesRequest) returns (ServerCapabilities);
   rpc GetArgvHashKey(GetArgvHashKeyRequest) returns (ArgvHashKey);
@@ -34,7 +56,7 @@ message ServerCapabilities {
   // send dependency inventories unless this contains dependency_inventory.v1.
   // Declared licenses also require dependency_inventory.declared_license.v1.
   // Clients send secret access records only when this contains
-  // secret_access.v1.
+  // secret_access.v1, and loop events only when it contains loop_runs.v1.
   repeated string supported_features = 13;
 }
 
@@ -168,6 +190,17 @@ message RunEvent {
     // Send only with the secret_access.v1 capability. 90 to 99 are reserved
     // for security events.
     SecretAccessed     secret_accessed     = 90;
+
+    // Send only with the loop_runs.v1 capability. 100 to 109 are reserved
+    // for loop runs. Every loop event carries the loop run's id; the server
+    // joins the invocations that advanced one run through it.
+    LoopRunAdvanced    loop_run_advanced   = 100;
+    LoopStepStarted    loop_step_started   = 101;
+    LoopStepCompleted  loop_step_completed = 102;
+    LoopSentBack       loop_sent_back      = 103;
+    LoopWaiting        loop_waiting        = 104;
+    LoopGrantRequested loop_grant_requested = 105;
+    LoopGrantObserved  loop_grant_observed = 106;
   }
 }
 
@@ -902,3 +935,183 @@ enum ResourceScope {
   RESOURCE_SCOPE_PROCESS = 3;
   RESOURCE_SCOPE_WORKER = 4;
 }
+
+// Loop runs (RFC 0032).
+
+// The same identity SecretStepSubject carries.
+message LoopStepSubject {
+  string loop_run_id = 1;
+  string step = 2;
+  uint32 attempt = 3;
+  string action_digest = 4;
+  uint64 lease_epoch = 5;
+}
+
+message LoopRunAdvanced {
+  string loop_run_id = 1;
+  string loop_target = 2;
+  string key = 3;
+  string definition_revision = 4;
+  string revision = 5;
+  uint64 lease_epoch = 6;
+}
+
+message LoopStepStarted {
+  LoopStepSubject subject = 1;
+  string revision = 2;
+}
+
+message LoopStepCompleted {
+  LoopStepSubject subject = 1;
+  // changed, passed, failed, errored, skipped, answered, or done.
+  string status = 2;
+  string revision = 3;
+  uint32 actions = 4;
+  uint32 actions_cached = 5;
+}
+
+message LoopFinding {
+  string key = 1;
+  string severity = 2;
+}
+
+message LoopReason {
+  string step = 1;
+  string condition = 2;
+  repeated LoopFinding findings = 3;
+}
+
+message LoopSentBack {
+  string loop_run_id = 1;
+  string from_step = 2;
+  string to_step = 3;
+  uint32 retries = 4;
+  repeated LoopReason reasons = 5;
+}
+
+enum LoopWaitKind {
+  LOOP_WAIT_KIND_UNSPECIFIED = 0;
+  LOOP_WAIT_KIND_ANSWER = 1;
+  LOOP_WAIT_KIND_OBSERVED_CONDITION = 2;
+  LOOP_WAIT_KIND_GRANT = 3;
+}
+
+// Events on one invocation's stream belong to the lease epoch its
+// LoopRunAdvanced names; the server drops them when that epoch lost the lease.
+message LoopWaiting {
+  string loop_run_id = 1;
+  LoopWaitKind kind = 2;
+  // The step or grant the run waits on.
+  string on = 3;
+}
+
+message LoopGrantRequested {
+  string loop_run_id = 1;
+  string name = 2;
+  string role = 3;
+  string digest = 4;
+  // JSON listing what the guarded steps can do, by name only.
+  string request_json = 5;
+}
+
+message LoopGrantObserved {
+  string loop_run_id = 1;
+  string name = 2;
+  string digest = 3;
+  string granted_by = 4;
+}
+
+message StartLoopRunRequest {
+  string project_id = 1;
+  string loop_target = 2;
+  string commit = 3;
+  // A JSON object of the loop's inputs.
+  string inputs_json = 4;
+  // The same id returns the same answer; with other parameters it is refused.
+  string request_id = 5;
+  // Start a new run when the key's run has finished, failed, or was fenced.
+  bool restart = 6;
+}
+
+message ContinueLoopRunRequest { string loop_run_id = 1; }
+
+message AnswerLoopStepRequest {
+  string loop_run_id = 1;
+  string step = 2;
+  string answer_json = 3;
+}
+
+message LoopRunHandle {
+  string loop_run_id = 1;
+  string key = 2;
+  string definition_revision = 3;
+  string status_url = 4;
+  // queued, running, waiting, passed, failed, fenced, ...
+  string status = 5;
+}
+
+message AcquireLoopRunRequest { string loop_run_id = 1; }
+
+message LoopRunLease {
+  string loop_run_id = 1;
+  uint64 lease_epoch = 2;
+  string loop_target = 3;
+  string key = 4;
+  // The commit the run checks.
+  string commit = 5;
+  // The activated revision the run reads its rules from.
+  string definition_revision = 6;
+  string inputs_json = 7;
+  // The run's state from the last SaveLoopRun, or empty for a new run.
+  string state_json = 8;
+  // Answers people gave through AnswerLoopStep, a JSON object by step.
+  string answers_json = 9;
+  // An activation changed the loop's definition; the run must not advance.
+  bool fenced = 10;
+  // The activated record's digest for the loop. A worker whose own
+  // evaluation of the definition revision differs refuses to advance.
+  string definition_digest = 11;
+}
+
+message SaveLoopRunRequest {
+  string loop_run_id = 1;
+  uint64 lease_epoch = 2;
+  string state_json = 3;
+  // A short status such as running, waiting, or passed, for listings.
+  string status = 4;
+  bool release = 5;
+}
+
+message SaveLoopRunResponse {}
+
+message CheckLoopGrantRequest {
+  string loop_run_id = 1;
+  uint64 lease_epoch = 2;
+  string name = 3;
+  string role = 4;
+  string digest = 5;
+  string request_json = 6;
+}
+
+message LoopGrantState {
+  bool granted = 1;
+  string granted_by = 2;
+  int64 granted_at_epoch_ms = 3;
+}
+
+message LoopActivation {
+  string loop_target = 1;
+  // Input name to its JSON Schema, as a JSON object.
+  string input_schemas_json = 2;
+  // The input path the run's key comes from; empty for branch-keyed loops.
+  string key_path = 3;
+  string definition_digest = 4;
+}
+
+message PublishLoopActivationRequest {
+  string project_id = 1;
+  string revision = 2;
+  repeated LoopActivation loops = 3;
+}
+
+message PublishLoopActivationResponse {}

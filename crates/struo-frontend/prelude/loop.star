@@ -1,6 +1,6 @@
 _LOOP_STEP_KINDS = ["edit", "review", "ask_agent", "ask_person", "verb", "require", "action"]
 _LOOP_STEP_CONDITIONS = ["passed", "failed", "clear", "answered"]
-_LOOP_CONDITIONS = _LOOP_STEP_CONDITIONS + ["touches", "any_of", "observed"]
+_LOOP_CONDITIONS = _LOOP_STEP_CONDITIONS + ["touches", "any_of", "observed", "granted"]
 _LOOP_FINDINGS_KINDS = ["review", "ask_agent", "ask_person"]
 
 def _loop_where(attribute, index, step):
@@ -57,6 +57,13 @@ def _loop_check_condition(steps, positions, attribute, where, limit, condition, 
                 "Use a condition helper, such as passed(\"test\"), clear(\"review\"), touches(\"src/**\"), or approved()",
             )
         kind = leaf["condition"]
+        if kind == "granted" and (context != "require" or condition.get("condition") == "any_of"):
+            _diagnostic_fail(
+                "loop_granted_placement",
+                attribute,
+                where + " uses granted(\"" + str(leaf.get("name")) + "\") inside " + ("any_of" if context == "require" else context) + "; a grant guards the steps after a require",
+                "Put require(granted(\"" + str(leaf.get("name")) + "\", by = \"" + str(leaf.get("by")) + "\")) right before the steps it should guard",
+            )
         if kind not in _LOOP_STEP_CONDITIONS:
             continue
         target = leaf.get("step")
@@ -142,6 +149,24 @@ def _loop_check_steps(entries, steps, positions, attribute):
                     "sees = [\"" + nearest[0] + "\"] (earlier steps: " + ", ".join(nearest) + ")" if nearest else "Remove `" + seen + "` from sees",
                 )
 
+def _loop_check_grants(steps):
+    seen = {}
+    for index, step in enumerate(steps):
+        if step["step"] != "require":
+            continue
+        for condition in step.get("conditions") or []:
+            if type(condition) != "dict" or condition.get("condition") != "granted":
+                continue
+            name = condition["name"]
+            if name in seen:
+                _diagnostic_fail(
+                    "loop_grant_name_duplicate",
+                    "steps",
+                    _loop_where("steps", index, step) + " asks for the grant `" + name + "`, which " + seen[name] + " already asks for; every grant needs its own name",
+                    "granted(\"" + name + "_2\", by = \"" + condition["by"] + "\")",
+                )
+            seen[name] = _loop_where("steps", index, step)
+
 def _loop_check_approvals(steps, on_failure):
     approved = False
     for index, step in enumerate(steps):
@@ -203,6 +228,7 @@ def _loop_impl(ctx):
     positions = {step["name"]: index for index, step in enumerate(steps)}
     _loop_check_steps(steps, steps, positions, "steps")
     _loop_check_steps(on_failure, steps, positions, "on_failure")
+    _loop_check_grants(steps)
     _loop_check_approvals(steps, on_failure)
     return {
         "label_id": ctx["label"]["id"],

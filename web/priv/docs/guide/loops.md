@@ -105,6 +105,69 @@ struo run loops/fix-issue --input issue=@issue.json
 
 `struo query loop-runs` lists runs and why each one stopped.
 
+## Ask a person before agents start
+
+Some steps should not run until someone agrees to them, such as sending your
+code to a model service or reading a production secret. Put a `require` with
+`granted` in front of those steps:
+
+```python
+steps = [
+    require(granted("send-code-to-claude", by = "maintainers")),
+    edit("write", agent = claude(prompt = "prompts/write.md")),
+    test(["app/tests"]),
+    require(passed("test"), else_back_to = "write"),
+]
+```
+
+The run stops before `write` and shows what the steps up to the next
+`require` can do: which services each agent talks to, which secrets they
+read, and whether anything pushes or merges. The list comes from your file,
+never from what an agent wrote. On your machine, a person grants it at a
+terminal:
+
+```sh
+struo loop grant loops/fix-issue send-code-to-claude --input issue=@issue.json
+```
+
+A grant covers the commit those steps start from and the commits they make.
+When a check sends the run back to `write`, the agent starts from a new
+commit, so the run asks again. Write `granted(..., for_run = True)` to ask
+once for the whole run.
+
+## Run loops on a server
+
+A server can run a loop for you, so a run keeps going after you close your
+laptop and the team can follow it. With a server configured for your
+workspace, publish the loops it may run from your main branch, then ask it for
+a run:
+
+```sh
+struo loop activation --publish
+struo loop start loops/fix-issue --at main --input issue=@issue.json
+```
+
+The server reads the loop's rules from what you published, never from the
+commit it checks, so a change to a loop takes effect only once you publish it
+again. It starts a worker that advances the run as `struo run` would, and the
+run's page shows each step as it happens: what an agent changed, which tests
+came from the cache, why a check sent the run back, and every secret a step
+read. The server keeps what the run needs to continue, such as what agents
+reported, but never receives prompts, diffs, or secret values.
+
+On a server, only a person on the server can grant a `granted` step, and
+only people with the role the file names. When a run waits for an answer,
+answer it there or from your terminal:
+
+```sh
+struo loop answer loops/fix-issue plan '"Go ahead"' --run <run>
+struo loop continue <run>
+```
+
+Only one worker advances a run at a time. A worker that loses its hold on the
+run, for example because the server moved the run to another machine, stops
+before its next step and before pushing or opening anything.
+
 ## Shape a workflow around what can be trusted
 
 Agents do not give the same answer twice, and builds and tests do. A loop keeps
@@ -123,7 +186,8 @@ the fix, these rules decide where each part goes:
   the commit it saw, so a new commit asks for a fresh one.
 - **Ask before anything leaves the repository.** Pushing, opening a pull
   request, and merging are actions, and an action that changes something
-  outside the repository needs a person's approval.
+  outside the repository needs a person's approval. Put `granted` in front of
+  agents that send your code to a model service.
 
 ## What the cache keeps
 
@@ -190,11 +254,16 @@ it send?" after the run has ended.
 ## What loops do not do yet
 
 - **Nothing starts a run for you.** A new issue does not start a run on its
-  own yet; you, a script, or a CI job runs `struo run`.
-- **Runs stay on this machine.** A server cannot start a run at a commit, show
-  its steps, or let someone grant a step permission from a dashboard yet.
-- **Agent steps run on this machine.** Builds and tests at an agent's commits
-  run locally too, because no remote cache keeps their results apart yet.
+  own yet; a person, a script, or a CI job runs `struo run` or
+  `struo loop start`.
+- **A server runs only what you published.** It starts runs at commits on the
+  branch you published from, not at a pull request from someone else.
+- **Workers trust the code they build.** Builds and tests at a person's commit
+  run on the worker without a sandbox, so start workers with a credential that
+  can reach only the run they advance.
+- **Agent steps run where the run does.** Builds and tests at an agent's
+  commits run on that machine too, because no remote cache keeps their
+  results apart yet.
 - **One edit at a time.** An `edit` makes one attempt per round.
 - **A first round at an agent's commit starts cold.** It does not read your
   shared cache yet, only what the run built before.

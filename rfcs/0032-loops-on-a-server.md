@@ -1,6 +1,6 @@
 # Loops on a server
 
-Status: proposed
+Status: implemented in Struo except worker credential isolation (see the run store section); servers implement the loop run service
 
 A loop should be able to run on a server the same way it runs on a laptop: someone asks the server to run `loops/fix-issue` at a commit, a worker advances the run, people watch each step in the dashboard, and a step that needs permission waits until someone with the right role grants it. The CLI stays the engine that advances a run. The server adds four things: an API that starts a run at a commit, a run store that every worker shares, a record of each run it can show, and grants that only a person on the server can give.
 
@@ -32,7 +32,7 @@ A week later someone wants to know why a commit was merged. The run's page answe
 
 ### The definition comes from activation
 
-A loop's rules come from its definition revision, never from the commit it checks (RFC 0028). On a server, that revision is the project's activated generation, as RFC 0002 defines activation. When a generation is activated, a worker evaluates it once and uploads a data-only record for each loop target: its label, the JSON Schema of each input, the input path its key comes from, and the definition digest, which covers every file the loop loads. The server reads only that record, so it never evaluates project code.
+A loop's rules come from its definition revision, never from the commit it checks (RFC 0028). On a server, that revision is the project's activated generation, as RFC 0002 defines activation. When a generation is activated, a worker evaluates it once and uploads a data-only record for each loop target with `struo loop activation --publish`: its label, the JSON Schema of each input, the input path its key comes from, and the definition digest, which covers the evaluated loop, including everything the modules it loads contribute, its package's files, and the root manifest. The server reads only that record, so it never evaluates project code.
 
 `StartLoopRun` admits only a commit reachable from the head of an activated branch, such as `main`. The run records the activated revision as its definition revision and reads its rules from there, never from the commit, which is only what the run checks. Starting at any other commit, such as a pull request head from a fork, is refused when the call is made. Accepting those as candidates, with the sandboxing RFC 0030 gives agent commits, is left for later.
 
@@ -50,7 +50,7 @@ StartLoopRun(project, loop = "loops/fix-issue", commit = "4be1c09d...", inputs =
 - The server serializes starts by loop and key. A request for a key whose run is still going returns that run when the inputs and commit match, and is refused with the difference otherwise. A request for a key whose run finished, failed, or was fenced returns that run unless it sets `restart`, which starts a new run under the same key.
 - `request_id` makes a retried call return the same answer, so a client that lost the response does not start a second run. The same `request_id` with different parameters is refused.
 - The server mints the loop run id. A worker cannot choose it, so state copied from another workspace cannot claim another run's grants.
-- A worker checks out the commit and advances the run with the same engine `struo run` uses, against the server's run store instead of the workspace's.
+- A worker checks out the run's definition revision and runs `struo loop work <run>`, which advances the run with the same engine `struo run` uses, checks the run's commit, and keeps the run's state in the server's run store instead of the workspace's.
 
 Two more calls act on a run that exists: `ContinueLoopRun(loop_run_id)` asks the server to advance a waiting run now, and `AnswerLoopStep(loop_run_id, step, answer)` records a person's answer to an `ask_person` step and continues the run. Both need the same permission as starting one.
 
@@ -62,11 +62,11 @@ Locally, a run's state lives in the workspace and a file lock keeps two processe
 
 - A worker acquires the lease with a compare-and-set on its epoch before it advances the run, and renews it while it works.
 - It writes the run's state back after every step, conditional on the epoch it holds. A worker whose write fails has lost the lease, stops before the next step, and discards what it was doing. It also confirms the lease right before every action's `apply`, since an action changes something outside the repository.
-- The credentials a worker uses for the run store and for reading grants are scoped to the run and its epoch and are never visible to steps, which run project code and agents. RFC 0002 keeps controller credentials out of workers the same way. Where Struo cannot keep them from steps, the worker refuses to run.
-- Every event and access record carries the epoch, so the server drops anything a worker sends after it lost the lease.
+- The credentials a worker uses for the run store and for reading grants should be scoped to the run and its epoch and never visible to steps, which run project code and agents, as RFC 0002 keeps controller credentials out of workers. **Struo does not enforce this yet.** A worker uses the server credential it is configured with, and verb steps at the run's commit run without a sandbox, so code they build could read that credential and rewrite the run's state, including which commit a grant covers. Until workers isolate it, a server must start each worker with a credential that can acquire and save only that one run, and should run loops only on definitions whose build and test code it trusts.
+- Each invocation's events belong to the epoch its `LoopRunAdvanced` names, and access records carry the epoch in their subject, so the server drops anything a worker sends after it lost the lease.
 - When a run waits, its worker writes the state and releases the lease. The server starts a new worker when what the run waits on changes: a grant, an answer, or an event the server receives, such as a pull request review. A run waiting on something the server cannot see stays waiting until someone calls `ContinueLoopRun`.
 
-These are the stale-attempt rule and lease epochs RFC 0002's acceptance criteria require of a controller. Missed-event convergence, the other criterion, matters only once triggers start runs, which this RFC defers.
+The worker's calls are `AcquireLoopRun`, which returns the lease, the run's commit, definition revision, inputs, state, and answers; `SaveLoopRun`, which fails with `FAILED_PRECONDITION` once the epoch no longer holds; and `CheckLoopGrant`. These are the stale-attempt rule and lease epochs RFC 0002's acceptance criteria require of a controller. Missed-event convergence, the other criterion, matters only once triggers start runs, which this RFC defers.
 
 ### Run records
 
@@ -84,7 +84,7 @@ A loop run spans several worker invocations, each of which is a run in RFC 0008'
 
 `StepSubject` is `{ loop_run_id, step, attempt, lease_epoch, action_digest }`, where `action_digest` is set only for an action a verb step ran. RFC 0031 proposes `SecretAccessed` as field 90 with the same subject, so the server attributes every secret read and proxied request to the step and attempt that made it. Actions a verb step runs are reported as ordinary action events; `LoopStepStarted` ties them to the step.
 
-The server never receives prompts, transcripts, diffs, file contents, secret values, or request bodies. Reasons are sent as finding keys and severities. Finding titles and messages are text an agent wrote, so they are sent only when the project turns that on, redacted like command output and cut to a bounded length.
+Events never carry prompts, transcripts, diffs, file contents, secret values, or request bodies. Reasons are sent as finding keys and severities; finding titles and messages are text an agent wrote, so events leave them out. The run store is different: it holds the run's full state, including the findings and outputs agents returned, because the next worker needs them to continue.
 
 An invocation that cannot reach the server stops before its next step, since it cannot write the run's state. It keeps retrying delivery of its undelivered events, under its own run id, for a bounded time before it exits. Events it still could not deliver leave a gap in the record, which the server shows as one rather than inventing what happened.
 
@@ -98,7 +98,7 @@ require(granted("send-code-to-claude", by = "maintainers"))
 
 - `name` identifies the grant, and the loop validator requires it to be unique within the loop. `by` names a role on the server; Struo passes it through without interpreting it.
 - A `require` with a `granted` condition **guards** the steps after it up to the next `require`. A grant binds to the commit the guarded steps start from and covers the commits they produce, so in the story it covers the agent's commit and the review of it. When a send-back re-enters a guarded step, the steps start from a new commit and need a new grant, unless the file says `granted(..., for_run = True)`, which keeps one grant for the whole run while the definition and the request stay the same.
-- While the condition is pending, the run sends `LoopGrantRequested` with what the guarded steps can do, taken from what Struo enforces: each agent's proxy upstreams and egress allowlist, each secret those steps can resolve and its source kind, each action and whether it pushes or merges, the names of the inputs and earlier findings each agent sees, never their contents, and any caveat the harness module declares, such as a hosted service that fetches URLs itself. Steps with a `when` are listed as "may run". The request also carries the run, the grant name, the definition revision, and the commit the guarded steps started from, except for `for_run` grants, and its digest covers all of them. Commits produced inside the guarded steps therefore keep the grant.
+- While the condition is pending, the run sends `LoopGrantRequested` with what the guarded steps can do, taken from what Struo enforces: each agent's proxy upstreams and egress allowlist, each secret those steps can resolve and the kinds of source it may come from, each action and whether it pushes or merges, and the names of the inputs and earlier steps each agent sees, never their contents. Steps with a `when` are listed as "may run". The request also carries the run, the grant name, the definition revision, and the commit the guarded steps started from, except for `for_run` grants, and its digest covers all of them. Commits produced inside the guarded steps therefore keep the grant.
 - The server shows the request to people with the role and records who granted it, when, and the request's digest.
 - The run reads the grant from the server before every guarded step, so a revoked grant stops the next one. A grant holds only when its digest matches the request the run would send now.
 - A run the server started accepts only grants recorded on the server. The CLI has no call that records a server grant, no MCP tool records any grant, and agents cannot reach run state.
@@ -123,3 +123,4 @@ Each step is useful without the next. Triggers that start runs from forge events
 
 - How long does the server keep run records and access records, and can a project shorten it?
 - Should a server accept runs at a pull request head as candidates, and what does a person see before granting one?
+- How does a worker keep its server credential from verb steps: a per-run credential the server mints in `AcquireLoopRun` and the worker holds only in memory, with verb steps sandboxed away from the worker's configuration?

@@ -55,6 +55,9 @@ pub(super) async fn run(run: &Run, step: &Step) -> Result<Executed> {
             });
         }
     }
+    // A worker that lost the run's lease must not change anything outside
+    // the repository, so it confirms the lease before pushing and applying.
+    run.save_on_server(false).await?;
     if effect.push {
         git::push(
             &run.workspace,
@@ -91,6 +94,7 @@ pub(super) async fn run(run: &Run, step: &Step) -> Result<Executed> {
         let result = run.result(step, StepStatus::Done, first.json, None);
         return Ok(Executed::plain(result, access));
     }
+    run.save_on_server(false).await?;
     let applied = super::command::run(
         &effect.apply,
         &values,

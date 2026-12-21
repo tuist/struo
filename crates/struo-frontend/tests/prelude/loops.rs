@@ -267,6 +267,21 @@ fn loop_validation_reports_each_rule_as_a_diagnostic() {
             "loop_action_without_approval",
             "without_approval = True",
         ),
+        (
+            format!("        require(granted(\"send\", by = \"maintainers\")),\n{write}\n        require(granted(\"send\", by = \"leads\")),\n        test(),"),
+            "loop_grant_name_duplicate",
+            "granted(\"send_2\", by = \"leads\")",
+        ),
+        (
+            format!("{write}\n        test(),\n        require(any_of(passed(\"test\"), granted(\"skip\", by = \"leads\"))),"),
+            "loop_granted_placement",
+            "require(granted(\"skip\", by = \"leads\"))",
+        ),
+        (
+            format!("{write}\n        test(when = granted(\"skip\", by = \"leads\")),"),
+            "loop_granted_placement",
+            "right before the steps it should guard",
+        ),
     ] {
         let target = load_loop(root, &steps);
         let error = analyze(root, &target).unwrap_err();
@@ -301,6 +316,24 @@ fn loop_validation_reports_each_rule_as_a_diagnostic() {
         "{write}\n        require(approved(), else_back_to = \"write\"),\n        merge(),"
     );
     analyze(root, &load_loop(root, &approved)).unwrap();
+
+    let granted = format!(
+        "        require(granted(\"send-code\", by = \"maintainers\", for_run = True)),\n{write}"
+    );
+    let target = load_loop(root, &granted);
+    analyze(root, &target).unwrap();
+    let spec = LoopSpec::from_attrs(&target.attrs).unwrap();
+    let Step::Require { conditions, .. } = &spec.steps[0] else {
+        panic!("{spec:?}");
+    };
+    assert_eq!(
+        conditions[0],
+        Condition::Granted {
+            name: "send-code".into(),
+            by: "maintainers".into(),
+            for_run: true,
+        }
+    );
 }
 
 #[test]

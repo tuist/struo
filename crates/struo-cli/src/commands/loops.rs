@@ -7,7 +7,10 @@ mod agent;
 mod command;
 mod engine;
 mod git;
+mod grants;
+mod remote;
 mod secrets;
+mod server;
 mod state;
 mod steps;
 mod template;
@@ -21,6 +24,8 @@ use serde_json::{json, Value};
 use struo_core::{ResourceLimits, Xdg};
 use struo_frontend::loops::LoopSpec;
 use struo_frontend::GraphTarget;
+
+pub(crate) use remote::{activation, answer as answer_on_server, continue_run, start, work};
 
 use engine::Run;
 use state::{now_ms, RunRecord, RunStatus, RunStore, RUN_SCHEMA};
@@ -150,6 +155,7 @@ pub(crate) async fn advance(
     id: &str,
     inputs: Value,
     limits: ResourceLimits,
+    output: crate::cli::Output,
 ) -> Result<Value> {
     engine::require_clean(workspace)?;
     require_repository_root(workspace)?;
@@ -167,6 +173,12 @@ pub(crate) async fn advance(
         .try_write()
         .context("another process is advancing this run")?;
     let existing = store.load(&id, &key)?;
+    if let Some(record) = existing.as_ref().filter(|record| record.server) {
+        bail!(
+            "a server keeps the run of `{id}` for `{key}`, so only its worker advances it; continue it with `struo loop continue {}`",
+            record.id
+        );
+    }
     let mut record = match existing {
         Some(mut record) if !record.status.is_final() => {
             if record.definition_digest == digest {
@@ -195,7 +207,7 @@ pub(crate) async fn advance(
                     &key,
                     &spec,
                     digest,
-                    &head,
+                    (&head, &head),
                     inputs,
                     branch_keyed,
                 )?
@@ -213,12 +225,28 @@ pub(crate) async fn advance(
             &key,
             &spec,
             digest,
-            &head,
+            (&head, &head),
             inputs,
             branch_keyed,
         )?,
     };
     store.save(&mut record)?;
+    let run = open_run(workspace, xdg, &target, spec, store, record, limits, None)?;
+    drive_reported(run, workspace, output).await
+}
+
+/// Everything a run's steps need, around its record.
+#[allow(clippy::too_many_arguments)]
+fn open_run(
+    workspace: &Path,
+    xdg: &Xdg,
+    target: &GraphTarget,
+    spec: LoopSpec,
+    store: RunStore,
+    record: RunRecord,
+    limits: ResourceLimits,
+    lease: Option<(server::LoopServer, u64)>,
+) -> Result<Run> {
     let scratch = store.scratch(&record.id);
     std::fs::create_dir_all(&scratch)?;
     let definition = scratch.join("definition");
@@ -230,7 +258,11 @@ pub(crate) async fn advance(
         &secrets::user_config_path(xdg),
         vec![workspace.to_path_buf(), scratch.clone()],
     )?;
-    let mut run = Run {
+    let (server, lease_epoch) = match lease {
+        Some((server, epoch)) => (Some(server), epoch),
+        None => (None, 0),
+    };
+    Ok(Run {
         workspace: workspace.to_path_buf(),
         xdg: xdg.clone(),
         // Agents reserve from the command's own budget, beside the verb
@@ -244,17 +276,74 @@ pub(crate) async fn advance(
         store,
         secrets,
         record,
-    };
-    tracing::info!(run = %run.record.id, loop_target = %id, key = %key, "advancing loop run");
+        server,
+        lease_epoch,
+        bus: None,
+    })
+}
+
+/// Advances `run` and reports it to the configured server, when there is
+/// one, as its own run on the event stream.
+async fn drive_reported(
+    mut run: Run,
+    workspace: &Path,
+    output: crate::cli::Output,
+) -> Result<Value> {
+    let bus = struo_core::RunEventBus::new(1024);
+    let reporter = crate::live_run_reporter::spawn(
+        &bus,
+        workspace,
+        run.xdg.clone(),
+        crate::cache_provider::account(workspace),
+        crate::cache_provider::project(workspace),
+        output,
+    )
+    .await;
+    if reporter.supports(struo_core::LOOP_RUNS_FEATURE) {
+        run.bus = Some(bus.clone());
+    }
+    // The event stream sends secret reads only to servers that take them.
+    run.secrets.bus = Some(bus.clone());
+    crate::bus_events::run_started(
+        &bus,
+        &run.record.loop_target,
+        i64::try_from(now_ms()).unwrap_or_default(),
+    );
+    tracing::info!(run = %run.record.id, loop_target = %run.record.loop_target, key = %run.record.key, "advancing loop run");
     let driven = run.drive().await;
-    if let Err(error) = &driven {
+    let failure = driven.err();
+    let mut saved = Ok(());
+    if let Some(error) = &failure {
         run.record.status = RunStatus::NeedsAttention;
         run.record.reason = Some(format!("{error:#}"));
-        run.store.save(&mut run.record)?;
+        saved = run.store.save(&mut run.record);
     }
+    // A worker gives the lease back whenever it stops, unless it lost it,
+    // so the next worker can continue the run.
+    let lost_lease = failure
+        .as_ref()
+        .is_some_and(anyhow::Error::is::<server::LeaseLost>);
+    let released = if run.server.is_some() && !lost_lease {
+        run.save_on_server(true).await
+    } else {
+        Ok(())
+    };
+    crate::bus_events::run_completed(
+        &bus,
+        match run.record.status {
+            RunStatus::Failed | RunStatus::NeedsAttention => 1,
+            _ => 0,
+        },
+    );
+    reporter.finish().await;
     if run.record.status.is_final() {
         cleanup(&run.store, &run.record);
     }
+    if lost_lease {
+        return Err(failure.expect("a lost lease is a failure"));
+    }
+    saved?;
+    released?;
     Ok(report(&run.record))
 }
 
@@ -280,7 +369,7 @@ fn new_record(
     key: &str,
     spec: &LoopSpec,
     digest: String,
-    head: &str,
+    (definition_revision, head): (&str, &str),
     inputs: Value,
     branch_keyed: bool,
 ) -> Result<RunRecord> {
@@ -304,7 +393,7 @@ fn new_record(
         loop_target: id.to_string(),
         key: key.to_string(),
         definition_digest: digest,
-        definition_revision: head.to_string(),
+        definition_revision: definition_revision.to_string(),
         inputs,
         base_branch,
         base,
@@ -330,6 +419,10 @@ fn new_record(
         reasons: Vec::new(),
         answers: BTreeMap::new(),
         approvals: Vec::new(),
+        grants: BTreeMap::new(),
+        guard_commits: BTreeMap::new(),
+        grant_requests: BTreeMap::new(),
+        server: false,
         approved_at: None,
         access: Vec::new(),
         access_dropped: 0,
@@ -478,6 +571,51 @@ pub(crate) fn rebase(workspace: &Path, id: &str, inputs: &Value) -> Result<Value
     record.base.clone_from(&base);
     store.save(&mut record)?;
     Ok(json!({"run": record.id, "base": base}))
+}
+
+/// Records a person's grant for a local run, at an interactive terminal, after
+/// showing them what the grant allows.
+pub(crate) fn grant(workspace: &Path, id: &str, inputs: &Value, name: &str) -> Result<Value> {
+    use std::io::{BufRead as _, IsTerminal as _, Write as _};
+    if !std::io::stdin().is_terminal() || !std::io::stderr().is_terminal() {
+        bail!("`struo loop grant` needs an interactive terminal, so no script or agent can grant for a person");
+    }
+    let (target, spec) =
+        find_loop(workspace, id)?.with_context(|| format!("`{id}` is not a loop target"))?;
+    let (key, _) = run_key(workspace, &spec, inputs)?;
+    let store = RunStore::new(workspace);
+    let mut lock = store.lock(&target.label.id, &key)?;
+    let _guard = lock
+        .try_write()
+        .context("another process is advancing this run")?;
+    let mut record = store.load(&target.label.id, &key)?.with_context(|| {
+        format!(
+            "loop `{}` has no run for `{key}`; start it with `struo run {}`",
+            target.label.id, target.label.id
+        )
+    })?;
+    if let Some(pending) = record.grant_requests.get(name) {
+        let mut stderr = std::io::stderr();
+        writeln!(
+            stderr,
+            "The grant `{name}` lets run {} do this:\n{}\nType `grant` to allow it: ",
+            record.id,
+            serde_json::to_string_pretty(&pending.request["steps"])?
+        )?;
+        let mut line = String::new();
+        std::io::stdin().lock().read_line(&mut line)?;
+        if line.trim() != "grant" {
+            bail!("not granted");
+        }
+    }
+    let pending = grants::grant_locally(&mut record, name, &whoami())?;
+    store.save(&mut record)?;
+    Ok(json!({
+        "run": record.id,
+        "granted": name,
+        "digest": pending.digest,
+        "next": format!("struo run {}", target.label.id),
+    }))
 }
 
 fn whoami() -> String {

@@ -134,6 +134,26 @@ pub(crate) struct Approval {
     pub(crate) at_unix_ms: u64,
 }
 
+/// A person's permission for the steps a `granted` condition guards.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct Grant {
+    /// The digest of the request it was given for.
+    pub(crate) digest: String,
+    pub(crate) by: String,
+    /// `local` for a grant given at this machine's terminal, `server` for
+    /// one a server reported.
+    pub(crate) provenance: String,
+    pub(crate) at_unix_ms: u64,
+}
+
+/// What a pending `granted` condition asks a person to allow.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(crate) struct GrantRequest {
+    pub(crate) role: String,
+    pub(crate) digest: String,
+    pub(crate) request: Value,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub(crate) struct RunRecord {
     pub(crate) schema: String,
@@ -177,6 +197,20 @@ pub(crate) struct RunRecord {
     pub(crate) answers: BTreeMap<String, Value>,
     #[serde(default)]
     pub(crate) approvals: Vec<Approval>,
+    /// Grants given at this machine, by grant name. A run a server started
+    /// never reads them.
+    #[serde(default)]
+    pub(crate) grants: BTreeMap<String, Grant>,
+    /// For each grant, the commit its guarded steps started from.
+    #[serde(default)]
+    pub(crate) guard_commits: BTreeMap<String, String>,
+    /// Grants the run waits for, by name.
+    #[serde(default)]
+    pub(crate) grant_requests: BTreeMap<String, GrantRequest>,
+    /// Whether a server started the run, so only the server's lease and
+    /// grants advance it.
+    #[serde(default)]
+    pub(crate) server: bool,
     /// The commit an observed approval last held at.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) approved_at: Option<String>,

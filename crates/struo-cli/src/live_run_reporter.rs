@@ -345,6 +345,37 @@ async fn stream_until_signal(
     termination::terminate(signal)
 }
 
+/// The event service's channel, bearer token, and project id, for calls
+/// other than the event stream, such as starting and advancing loop runs.
+/// Fails with the step that is missing, so the person can fix it.
+pub(crate) async fn service_endpoint(
+    workspace: &Path,
+    xdg: &Xdg,
+) -> anyhow::Result<(Channel, String, Option<String>)> {
+    use anyhow::Context as _;
+    let ResolvedCacheProviderConfig::Tuist(config) = resolve_config(workspace, xdg)? else {
+        anyhow::bail!(
+            "no server is configured; add an `[infrastructure.cache]` provider to the root `struo.toml`"
+        );
+    };
+    let url = resolve_events(&config)
+        .await
+        .with_context(|| format!("{} does not advertise an events endpoint", config.url))?;
+    let token_xdg = xdg.clone();
+    let token_config = config.clone();
+    let token = tokio::task::spawn_blocking(move || read_token(&token_config, &token_xdg))
+        .await?
+        .context("no credentials for the server; sign in with `struo auth login`")?;
+    let channel = build_channel(&url)
+        .await
+        .map_err(|error| anyhow::anyhow!("connecting to {url}: {}", error_chain(&error)))?;
+    let project_id = tuist_project_id(
+        &crate::cache_provider::account(workspace).unwrap_or_default(),
+        &crate::cache_provider::project(workspace).unwrap_or_default(),
+    );
+    Ok((channel, token, project_id))
+}
+
 /// The project id this provider's server expects. It is the only place the
 /// `account/project` shape lives; the transport and the protocol treat the id
 /// as opaque.

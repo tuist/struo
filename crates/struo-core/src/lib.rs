@@ -40,10 +40,12 @@ mod lint_results;
 mod local;
 pub use local::process_group::wait_bounded_command;
 mod local_state;
+mod loop_events;
 pub use local_state::{
     inherit_workspace_execution_lease, LocalExecutionState, LocalStateTransaction,
     WorkspaceExecutionLease,
 };
+pub use loop_events::{LoopEvent, LoopEventKind, LoopReason, LoopWait, LOOP_RUNS_FEATURE};
 #[cfg(target_os = "linux")]
 mod network;
 mod observation;

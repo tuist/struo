@@ -251,6 +251,16 @@ pub enum Condition {
         #[serde(default)]
         approval: bool,
     },
+    /// A person's permission for the steps after this `require`, up to the
+    /// next one. Only valid directly in a `require`.
+    Granted {
+        name: String,
+        /// The role that may grant it, passed to the server as written.
+        by: String,
+        /// Whether one grant covers every commit of the run.
+        #[serde(default)]
+        for_run: bool,
+    },
 }
 
 fn default_blocking() -> Vec<String> {

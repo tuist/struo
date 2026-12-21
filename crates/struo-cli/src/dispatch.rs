@@ -195,7 +195,16 @@ async fn run_command(
     match command {
         Cmd::Auth { cmd } => run_auth_command(workspace, xdg, output, cmd).await,
         Cmd::Evidence { cmd } => run_evidence_command(workspace, output, cmd).await,
-        Cmd::Loop { cmd } => run_loop_command(workspace, output, cmd).await,
+        Cmd::Loop { cmd } => {
+            Box::pin(run_loop_command(
+                workspace,
+                xdg,
+                output,
+                resource_limits.clone(),
+                cmd,
+            ))
+            .await
+        }
         Cmd::Artifact { cmd: Some(cmd) } => {
             let config = match &cmd {
                 cli::ArtifactCmd::Export { config, .. }
@@ -379,6 +388,7 @@ async fn run_command(
                         id,
                         inputs,
                         resource_limits.clone(),
+                        output,
                     )
                     .await?;
                     write_loop_value(output, &value, true).await?;
@@ -1464,7 +1474,9 @@ async fn run_auth_command(
 
 async fn run_loop_command(
     workspace: &Path,
+    xdg: &Xdg,
     output: Output,
+    resource_limits: ResourceLimits,
     command: Option<cli::LoopCmd>,
 ) -> Result<ExitCode> {
     let value = match command {
@@ -1473,16 +1485,55 @@ async fn run_loop_command(
             step,
             answer,
             input,
+            run,
+        }) => {
+            let answer = serde_json::from_str(&answer).unwrap_or(serde_json::Value::String(answer));
+            if let Some(run) = run {
+                commands::loops::answer_on_server(workspace, xdg, &run, &step, &answer).await?
+            } else {
+                let inputs = commands::loops::parse_inputs(&input)?;
+                commands::loops::answer(workspace, &loop_target, &inputs, &step, answer)?
+            }
+        }
+        Some(cli::LoopCmd::Grant {
+            loop_target,
+            grant,
+            input,
         }) => {
             let inputs = commands::loops::parse_inputs(&input)?;
-            let answer = serde_json::from_str(&answer).unwrap_or(serde_json::Value::String(answer));
-            commands::loops::answer(workspace, &loop_target, &inputs, &step, answer)?
+            commands::loops::grant(workspace, &loop_target, &inputs, &grant)?
+        }
+        Some(cli::LoopCmd::Start {
+            loop_target,
+            at,
+            input,
+            restart,
+        }) => {
+            let inputs = commands::loops::parse_inputs(&input)?;
+            commands::loops::start(workspace, xdg, &loop_target, &at, &inputs, restart).await?
+        }
+        Some(cli::LoopCmd::Continue { run }) => {
+            commands::loops::continue_run(workspace, xdg, &run).await?
+        }
+        Some(cli::LoopCmd::Work { run }) => {
+            let value =
+                commands::loops::work(workspace, xdg, &run, resource_limits, output).await?;
+            write_loop_value(output, &value, true).await?;
+            return Ok(match value["status"].as_str() {
+                Some("failed" | "needs_attention") => ExitCode::FAILURE,
+                _ => ExitCode::SUCCESS,
+            });
+        }
+        Some(cli::LoopCmd::Activation { publish }) => {
+            commands::loops::activation(workspace, xdg, publish).await?
         }
         Some(cli::LoopCmd::Rebase { loop_target, input }) => {
             let inputs = commands::loops::parse_inputs(&input)?;
             commands::loops::rebase(workspace, &loop_target, &inputs)?
         }
-        None => anyhow::bail!("loop subcommand required: answer or rebase"),
+        None => anyhow::bail!(
+            "loop subcommand required: answer, grant, start, continue, work, activation, or rebase"
+        ),
     };
     write_loop_value(output, &value, false).await?;
     Ok(ExitCode::SUCCESS)

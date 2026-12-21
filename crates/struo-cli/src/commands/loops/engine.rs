@@ -9,7 +9,9 @@ use std::sync::Arc;
 
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
-use struo_core::{Attribution, ResourcePool, Xdg};
+use struo_core::{
+    Attribution, LoopEvent, LoopEventKind, LoopReason, LoopWait, ResourcePool, RunEventBus, Xdg,
+};
 use struo_frontend::loops::{Condition, LoopSpec, Step};
 
 use super::git;
@@ -35,6 +37,11 @@ pub(super) struct Run {
     pub(super) store: RunStore,
     pub(super) secrets: Secrets,
     pub(super) record: RunRecord,
+    /// The server whose lease this process holds, for runs a server started.
+    pub(super) server: Option<super::server::LoopServer>,
+    pub(super) lease_epoch: u64,
+    /// Where loop events go, when the run reports to a server.
+    pub(super) bus: Option<RunEventBus>,
 }
 
 /// What a condition says about the latest commit.
@@ -59,8 +66,40 @@ impl Run {
             step: step.to_string(),
             attempt: self.record.attempt(step).max(1),
             action_digest: None,
-            lease_epoch: 0,
+            lease_epoch: self.lease_epoch,
         }
+    }
+
+    pub(super) fn emit(&self, kind: LoopEventKind) {
+        if let Some(bus) = &self.bus {
+            bus.publish(struo_core::RunEvent::Loop(Box::new(LoopEvent {
+                at_epoch_ms: i64::try_from(now_ms()).unwrap_or_default(),
+                loop_run_id: self.record.id.clone(),
+                kind,
+            })));
+        }
+    }
+
+    /// Saves the run's state. A run a server started saves it on the server
+    /// too, under this process's lease, and stops when the lease was lost.
+    pub(super) async fn persist(&mut self) -> Result<()> {
+        self.store.save(&mut self.record)?;
+        self.save_on_server(false).await
+    }
+
+    pub(super) async fn save_on_server(&self, release: bool) -> Result<()> {
+        let Some(server) = &self.server else {
+            return Ok(());
+        };
+        server
+            .save(
+                &self.record.id,
+                self.lease_epoch,
+                serde_json::to_string(&self.record)?,
+                self.record.status.as_str(),
+                release,
+            )
+            .await
     }
 
     /// Placeholder values for module commands.
@@ -120,18 +159,28 @@ impl Run {
     pub(super) async fn drive(&mut self) -> Result<()> {
         self.record.status = RunStatus::Running;
         self.record.reason = None;
+        self.emit(LoopEventKind::RunAdvanced {
+            loop_target: self.record.loop_target.clone(),
+            key: self.record.key.clone(),
+            definition_revision: self.record.definition_revision.clone(),
+            revision: self.record.latest.clone(),
+            lease_epoch: self.lease_epoch,
+        });
         while self.record.status == RunStatus::Running {
             if self.record.position >= self.spec.steps.len() {
                 self.finish();
                 break;
             }
             let step = self.spec.steps[self.record.position].clone();
+            if !matches!(step, Step::Require { .. }) && !self.guarded(self.record.position).await? {
+                break;
+            }
             if step.is_boundary() {
                 self.boundary(&step).await?;
             } else {
                 self.group().await?;
             }
-            self.store.save(&mut self.record)?;
+            self.persist().await?;
         }
         if self.record.status == RunStatus::Failed {
             // The failure is final; an action that reports it failing too
@@ -142,7 +191,7 @@ impl Run {
             }
             self.record.status = RunStatus::Failed;
         }
-        self.store.save(&mut self.record)?;
+        self.persist().await?;
         Ok(())
     }
 
@@ -190,6 +239,15 @@ impl Run {
         for wave in waves(&group) {
             let mut runnable = Vec::new();
             for step in wave {
+                // A grant revoked while the group runs stops its next wave;
+                // the group runs again from its start once it is granted.
+                let index = self
+                    .spec
+                    .step(step.name())
+                    .map_or(start, |(index, _)| index);
+                if !self.guarded(index).await? {
+                    return Ok(());
+                }
                 if self.when(&step).await? {
                     *self
                         .record
@@ -200,6 +258,9 @@ impl Run {
                 } else {
                     self.skip(&step);
                 }
+            }
+            for step in &runnable {
+                self.started(step);
             }
             let this = &*self;
             let outcomes =
@@ -242,13 +303,23 @@ impl Run {
                     self.record.results.insert(name.clone(), result);
                     self.record.position += 1;
                 } else {
-                    self.wait(&format!(
-                        "waiting for an answer to `{name}`; answer with `struo loop answer {} {name} <json>`",
-                        self.record.loop_target
-                    ));
+                    let how = if self.server.is_some() {
+                        "a person answers it on the server".to_string()
+                    } else {
+                        format!(
+                            "answer with `struo loop answer {} {name} <json>`",
+                            self.record.loop_target
+                        )
+                    };
+                    self.wait_on(
+                        LoopWait::Answer,
+                        name,
+                        &format!("waiting for an answer to `{name}`; {how}"),
+                    );
                 }
             }
             Step::Action { .. } => {
+                self.started(step);
                 let executed = super::actions::run(self, step).await?;
                 self.apply(executed);
                 if self.record.status == RunStatus::Running {
@@ -256,6 +327,7 @@ impl Run {
                 }
             }
             Step::Edit { .. } => {
+                self.started(step);
                 let executed = match self.execute(step).await {
                     Ok(executed) => executed,
                     Err(error) => Executed::errored(self, step, &format!("{error:#}")),
@@ -270,10 +342,21 @@ impl Run {
         Ok(())
     }
 
-    pub(super) fn wait(&mut self, reason: &str) {
+    pub(super) fn wait_on(&mut self, kind: LoopWait, on: &str, reason: &str) {
         self.record.status = RunStatus::Waiting;
         self.record.reason = Some(reason.to_string());
         self.record.note("waiting", json!({"reason": reason}));
+        self.emit(LoopEventKind::Waiting {
+            kind,
+            on: on.to_string(),
+        });
+    }
+
+    fn started(&self, step: &Step) {
+        self.emit(LoopEventKind::StepStarted {
+            subject: self.attribution(step.name()),
+            revision: self.record.latest.clone(),
+        });
     }
 
     fn skip(&mut self, step: &Step) {
@@ -314,7 +397,18 @@ impl Run {
             json!({"step": executed.result.step, "status": executed.result.status, "revision": executed.result.revision}),
         );
         let name = executed.result.step.clone();
-        self.record.results.insert(name, executed.result);
+        let cache = executed.result.cache.as_ref();
+        self.emit(LoopEventKind::StepCompleted {
+            subject: self.attribution(&name),
+            status: serde_json::to_value(executed.result.status)
+                .ok()
+                .and_then(|status| status.as_str().map(str::to_string))
+                .unwrap_or_default(),
+            revision: executed.result.revision.clone(),
+            actions: cache.map_or(0, |cache| u32::try_from(cache.total).unwrap_or(u32::MAX)),
+            actions_cached: cache.map_or(0, |cache| u32::try_from(cache.hits).unwrap_or(u32::MAX)),
+        });
+        self.record.results.insert(name.clone(), executed.result);
         match executed.effect {
             super::steps::Effect::None => {}
             super::steps::Effect::NewLatest { commit, tree } => {
@@ -332,7 +426,9 @@ impl Run {
                 self.record
                     .note("needs_attention", json!({"reason": reason}));
             }
-            super::steps::Effect::Wait(reason) => self.wait(&reason),
+            super::steps::Effect::Wait(reason) => {
+                self.wait_on(LoopWait::Condition, &name, &reason);
+            }
         }
     }
 
@@ -344,9 +440,25 @@ impl Run {
     ) -> Result<()> {
         let mut failures = Vec::new();
         let mut pending = Vec::new();
+        let mut waits_for_grant = None;
         let mut read = Vec::new();
+        let index = self.record.position;
+        self.bind_guard(index);
         for condition in conditions {
-            let verdict = self.evaluate(condition).await?;
+            let verdict = if let Condition::Granted { name, by, for_run } = condition {
+                let wanted = super::grants::Wanted {
+                    name: name.clone(),
+                    by: by.clone(),
+                    for_run: *for_run,
+                };
+                let verdict = self.check_grant(index, &wanted).await?;
+                if matches!(verdict, Verdict::Pending(_)) {
+                    waits_for_grant.get_or_insert_with(|| name.clone());
+                }
+                verdict
+            } else {
+                self.evaluate(condition).await?
+            };
             read.push(json!({"condition": condition, "verdict": match &verdict {
                 Verdict::Holds => json!("holds"),
                 Verdict::Fails(detail) => json!({"fails": detail}),
@@ -374,7 +486,10 @@ impl Run {
             return Ok(());
         }
         if failures.is_empty() {
-            self.wait(&pending.join("; "));
+            match waits_for_grant {
+                Some(grant) => self.wait_on(LoopWait::Grant, &grant, &pending.join("; ")),
+                None => self.wait_on(LoopWait::Condition, name, &pending.join("; ")),
+            }
             return Ok(());
         }
         let Some(target) = else_back_to else {
@@ -400,8 +515,19 @@ impl Run {
             .step(target)
             .with_context(|| format!("`else_back_to` names `{target}`, which is not a step"))?;
         self.record.retries += 1;
+        self.emit(LoopEventKind::SentBack {
+            from: name.to_string(),
+            to: target.to_string(),
+            retries: self.record.retries,
+            reasons: failures.iter().map(wire_reason).collect(),
+        });
         self.record.reasons = failures;
         self.record.position = index;
+        // Steps a grant guards start again from a new commit, which the
+        // grant has not covered yet.
+        if let Some(require) = super::grants::guard_of(&self.spec, index) {
+            self.bind_guard(require);
+        }
         self.record.note(
             "send_back",
             json!({"from": name, "to": target, "retries": self.record.retries}),
@@ -488,6 +614,11 @@ impl Run {
                     Verdict::Pending(format!("`{step}` has no answer yet"))
                 }
             }
+            // The validator allows `granted` only directly in a `require`,
+            // which decides it before it reaches here.
+            Condition::Granted { name, .. } => Verdict::Fails(
+                json!({"error": format!("granted(\"{name}\") is only valid directly in a require")}),
+            ),
             Condition::AnyOf { conditions } => {
                 let mut pending = None;
                 let mut failures = Vec::new();
@@ -605,6 +736,27 @@ fn waves(group: &[Step]) -> Vec<Vec<Step>> {
     waves
 }
 
+/// A reason as a server sees it: names, finding keys, and severities.
+fn wire_reason(reason: &Reason) -> LoopReason {
+    let findings = reason.detail["findings"]
+        .as_array()
+        .map_or_default(|findings| {
+            findings
+                .iter()
+                .map(|finding| {
+                    let text =
+                        |field: &str| finding[field].as_str().unwrap_or_default().to_string();
+                    (text("key"), text("severity"))
+                })
+                .collect()
+        });
+    LoopReason {
+        step: reason.step.clone(),
+        condition: reason.condition.clone(),
+        findings,
+    }
+}
+
 fn condition_step(condition: &Condition) -> Option<String> {
     match condition {
         Condition::Passed { step }
@@ -623,7 +775,7 @@ fn condition_name(condition: &Condition) -> String {
         Condition::Touches { .. } => "touches",
         Condition::Answered { .. } => "answered",
         Condition::AnyOf { .. } => "any_of",
-        Condition::Observed { name, .. } => return name.clone(),
+        Condition::Observed { name, .. } | Condition::Granted { name, .. } => return name.clone(),
     }
     .to_string()
 }

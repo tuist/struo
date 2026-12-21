@@ -357,6 +357,11 @@ pub fn translate(event: CoreEvent, mono_ns: i64) -> Translated {
                 payload: Payload::SecretAccessed(wire_secret_access(access)),
             }
         }
+        CoreEvent::Loop(event) => Translated::Ordinary {
+            epoch_ms: event.at_epoch_ms,
+            mono_ns,
+            payload: crate::loop_events::payload(*event),
+        },
         CoreEvent::CacheContentTransferred {
             at_epoch_ms,
             kind,

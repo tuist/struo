@@ -33,6 +33,7 @@ mod dependencies;
 
 mod bridge;
 mod buffer;
+mod loop_events;
 mod loss;
 mod metadata;
 mod presentation;

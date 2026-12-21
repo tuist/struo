@@ -171,6 +171,13 @@ def any_of(*conditions):
 def observed(name, observe, approval = False):
     return {"condition": "observed", "name": name, "observe": observe, "approval": approval}
 
+def granted(name, by, for_run = False):
+    if type(name) != "string" or not name:
+        fail("granted(name = ...) must be a non-empty string")
+    if type(by) != "string" or not by:
+        fail("granted(by = ...) must name the role that may grant it, such as \"maintainers\"")
+    return {"condition": "granted", "name": name, "by": by, "for_run": for_run == True}
+
 def agent(harness, program, args, prompt, env = {}, model = None, pins_model = True, upstreams = [], allow = [], read_only = [], home_files = [], timeout_seconds = 3600, memory_mb = 2048):
     return _loop_compact({
         "harness": harness,
