@@ -252,7 +252,7 @@ pub(super) struct RuntimeLogsArgs {
 #[derive(Deserialize, Default)]
 #[serde(deny_unknown_fields)]
 pub(super) struct LoopRunsArgs {
-    #[serde(default, rename = "loop")]
+    #[serde(default, rename = "target")]
     pub(super) loop_target: Option<String>,
     #[serde(default = "default_test_attempt_limit")]
     pub(super) limit: usize,

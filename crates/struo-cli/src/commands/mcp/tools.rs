@@ -659,11 +659,11 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
         ToolDefinition {
             name: "struo_query_loop_runs",
             description: "List agent loop runs in this workspace, newest first.",
-            long_description: "Returns the runs of `loop` targets that `struo run <loop>` started here. Each run reports its loop, key, status (`running`, `waiting`, `needs_attention`, `nothing_to_change`, `passed`, `failed`, or `fenced`, when a changed definition replaced it), the reason, the latest commit, how many send-backs it used, and each step's status. Pass `loop` to keep one loop's runs. Reading runs never advances them. The matching command-line operation is `struo query loop-runs --loop <loop> --limit <count> --format json`.",
+            long_description: "Returns the runs of `loop` targets that `struo run <loop>` started here. Each run reports its loop, key, status (`running`, `waiting`, `needs_attention`, `nothing_to_change`, `passed`, `failed`, or `fenced`, when a changed definition replaced it), the reason, the latest commit, how many send-backs it used, and each step's status. Pass `target` to keep one loop's runs. Reading runs never advances them. The matching command-line operation is `struo query loop-runs --loop <loop> --limit <count> --format json`.",
             input_schema: json!({
                 "type": "object",
                 "properties": {
-                    "loop": { "type": "string", "description": "Optional loop target id, such as `loops/fix-issue`." },
+                    "target": { "type": "string", "description": "Optional loop target id, such as `loops/fix-issue`." },
                     "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20, "description": "Newest runs to return." }
                 }
             }),

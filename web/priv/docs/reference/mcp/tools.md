@@ -1678,7 +1678,7 @@ Returns the same record shape as `struo query evidence --format json`: durable a
 
 List agent loop runs in this workspace, newest first.
 
-Returns the runs of `loop` targets that `struo run <loop>` started here. Each run reports its loop, key, status (`running`, `waiting`, `needs_attention`, `nothing_to_change`, `passed`, `failed`, or `fenced`, when a changed definition replaced it), the reason, the latest commit, how many send-backs it used, and each step's status. Pass `loop` to keep one loop's runs. Reading runs never advances them. The matching command-line operation is `struo query loop-runs --loop <loop> --limit <count> --format json`.
+Returns the runs of `loop` targets that `struo run <loop>` started here. Each run reports its loop, key, status (`running`, `waiting`, `needs_attention`, `nothing_to_change`, `passed`, `failed`, or `fenced`, when a changed definition replaced it), the reason, the latest commit, how many send-backs it used, and each step's status. Pass `target` to keep one loop's runs. Reading runs never advances them. The matching command-line operation is `struo query loop-runs --loop <loop> --limit <count> --format json`.
 
 **Input schema**
 
@@ -1686,7 +1686,7 @@ Returns the runs of `loop` targets that `struo run <loop>` started here. Each ru
 {
   "type": "object",
   "properties": {
-    "loop": {
+    "target": {
       "type": "string",
       "description": "Optional loop target id, such as `loops/fix-issue`."
     },
