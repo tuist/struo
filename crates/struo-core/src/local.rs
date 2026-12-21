@@ -313,6 +313,35 @@ pub(crate) async fn execute_command_observed(
     .await
 }
 
+/// Replaces each secret marker in `env` with the value the action's observer
+/// grants, and returns a redactor for the granted values. Without an
+/// observer nobody can attribute the grant, so it fails.
+async fn grant_secrets(
+    env: &mut BTreeMap<String, String>,
+    capture: Capture<'_>,
+) -> Result<crate::Redactor> {
+    let mut granted_values = crate::Redactor::default();
+    for value in env.values_mut() {
+        let Some(name) = crate::secret_marker_name(value).map(str::to_owned) else {
+            continue;
+        };
+        let Capture::Observed { observer, .. } = capture else {
+            return Err(Error::SecretsUnavailable {
+                reason: format!(
+                    "secret `{name}` needs a run that records who it is handed to; run the action as a graph target"
+                ),
+            });
+        };
+        let granted = observer
+            .grant_secret(&name)
+            .await
+            .map_err(|reason| Error::SecretsUnavailable { reason })?;
+        granted_values.add(&name, &granted);
+        granted.expose().clone_into(value);
+    }
+    Ok(granted_values)
+}
+
 /// Spawn one child under the workspace and collect its result.
 ///
 /// The cached and streaming paths differ only in how the two pipes are
@@ -337,6 +366,7 @@ async fn spawn_and_capture(
     } = invocation;
     let mut argv = resolve_execution_argv(argv, workspace_root);
     let mut env = resolve_execution_env(env, workspace_root);
+    let granted = grant_secrets(&mut env, capture).await?;
     let jobserver = invocation
         .lease
         .filter(|_| !read_only_workspace)
@@ -439,7 +469,14 @@ async fn spawn_and_capture(
     let stderr_pipe = group.take_stderr();
     // A remote upload can outlast the pipe drain deadline even after EOF.
     let local_cache = cache.local_tier();
-    let pipes = capture::capture_pipes(capture, &local_cache, stdout_pipe, stderr_pipe, redirect);
+    let pipes = capture::capture_pipes(
+        capture,
+        &local_cache,
+        stdout_pipe,
+        stderr_pipe,
+        redirect,
+        (!granted.is_empty()).then_some(&granted),
+    );
     let (status, (mut stdout, mut stderr)) =
         Box::pin(supervise::supervise(group, program, timeout_ms, pipes)).await?;
     if let Some(lease) = invocation.lease {

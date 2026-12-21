@@ -10,7 +10,7 @@ use serde::Serialize;
 use tokio::io::AsyncReadExt;
 
 use super::source::{SecretError, SecretProviders, SecretSource, SecretSpec, MIN_SECRET_BYTES};
-use crate::Attribution;
+use crate::AccessSubject;
 
 const MAX_SECRET_SOURCE_BYTES: u64 = 64 * 1024;
 
@@ -51,9 +51,8 @@ pub struct SecretContext<'a> {
     /// The workspace's `[secret_providers.*]`, which turn provider
     /// references into generic sources.
     pub providers: &'a (dyn SecretProviders + Sync),
-    /// The part of the run the secret is resolved for, copied into its
-    /// access record.
-    pub attribution: &'a Attribution,
+    /// What the secret is resolved for, copied into its access record.
+    pub subject: &'a AccessSubject,
 }
 
 /// A resolved secret and the record of reading it.
@@ -67,7 +66,7 @@ pub struct ResolvedSecret {
 /// can store and publish it with the run.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct SecretAccess {
-    pub attribution: Attribution,
+    pub subject: AccessSubject,
     /// The secret's declared name.
     pub secret: String,
     /// Index into the declaration's sources.
@@ -179,7 +178,7 @@ pub async fn resolve_secret(
         return Ok(ResolvedSecret {
             value: SecretValue(value),
             access: SecretAccess {
-                attribution: context.attribution.clone(),
+                subject: context.subject.clone(),
                 secret: spec.name.clone(),
                 source_index: index,
                 source_kind: reader.kind(),

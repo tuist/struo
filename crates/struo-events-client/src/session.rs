@@ -65,6 +65,7 @@ pub struct EventSession {
     source_files: crate::SourceFileSnapshot,
     pub(crate) dependency_inventory_enabled: bool,
     pub(crate) declared_license_enabled: bool,
+    pub(crate) secret_access_enabled: bool,
     pub(crate) dependency_scopes: HashMap<String, crate::dependencies::InventoryScope>,
 }
 
@@ -111,6 +112,7 @@ impl EventSession {
             source_files: crate::SourceFileSnapshot::default(),
             dependency_inventory_enabled: false,
             declared_license_enabled: false,
+            secret_access_enabled: false,
             dependency_scopes: HashMap::new(),
         }
     }

@@ -43,6 +43,7 @@ mod runner;
 
 use self::legacy_outputs::capture_step;
 mod scheduling;
+mod secret_grants;
 mod uncached;
 mod uncached_process;
 mod worker_lease;
@@ -2222,19 +2223,31 @@ async fn uncacheable_action_failure(
         result,
     )
     .await;
+    let mut message = declared_action_failure_message(DeclaredActionFailure {
+        cache: context.cache,
+        identifier: context.identifier,
+        index: context.index,
+        target: context.target_id,
+        exit_code: result.exit_code,
+        argv: context.argv,
+        arg_files: context.arg_files,
+        result,
+        ready_outputs: &declared.ready_outputs,
+    })
+    .await;
+    if !declared.secrets.is_empty() {
+        // The message quotes the captured output, which holds whatever the
+        // command printed, secrets included.
+        message = match context.producers.secret_broker(context.workspace) {
+            Ok(broker) => broker.redact(&message),
+            Err(_) => format!(
+                "{} ({}) failed for {} with exit code {}; its output is withheld because it may hold secrets",
+                context.identifier, context.index, context.target_id, result.exit_code
+            ),
+        };
+    }
     ActionExecutionFailure {
-        message: declared_action_failure_message(DeclaredActionFailure {
-            cache: context.cache,
-            identifier: context.identifier,
-            index: context.index,
-            target: context.target_id,
-            exit_code: result.exit_code,
-            argv: context.argv,
-            arg_files: context.arg_files,
-            result,
-            ready_outputs: &declared.ready_outputs,
-        })
-        .await,
+        message,
         exit_code: result.exit_code,
         was_cached: false,
     }

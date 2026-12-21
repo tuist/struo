@@ -62,7 +62,7 @@ mod attribution;
 mod path;
 pub mod persistent_worker;
 mod plan;
-pub use attribution::Attribution;
+pub use attribution::{AccessSubject, Attribution};
 mod proxy;
 mod remote;
 pub use remote::toolchain::{
@@ -164,16 +164,18 @@ pub use runner::{
     run_with_cache, run_with_cache_streaming, CacheState, Outcome, RunOpts, Runner,
 };
 pub use secrets::{
-    resolve_secret, valid_provider_name, validate_user_secret_sources, Redactor, ResolvedSecret,
-    SecretAccess, SecretContext, SecretError, SecretProviders, SecretSource, SecretSpec,
-    SecretValue, MIN_SECRET_BYTES,
+    contains_secret_marker, resolve_secret, secret_marker, secret_marker_name, valid_provider_name,
+    validate_user_secret_sources, AccessOutcome, Redactor, ResolvedSecret, SecretAccess,
+    SecretAccessEvent, SecretBroker, SecretContext, SecretEnvironment, SecretError,
+    SecretProviders, SecretSource, SecretSpec, SecretValue, MIN_SECRET_BYTES,
+    SECRET_ACCESS_FEATURE,
 };
 pub use source_transaction::{
     SourceChange, SourceDirectory, SourceGuard, SourceProposal, SourceRead, SourceState,
     SourceTransaction, SourceTransactionError, SourceTransactionResult, SourceUpdate,
 };
 pub use store::WorkspaceStore;
-pub use stream::{ActionOutputObserver, ActionOutputStream};
+pub use stream::{ActionOutputObserver, ActionOutputStream, SecretGrant};
 /// Describe a directory tree by the metadata of everything in it, so a caller
 /// can tell whether the tree is still the one it hashed without reading it
 /// again. See the module documentation for what the description does and does

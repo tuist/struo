@@ -41,6 +41,7 @@ async fn capture_stream_observed<R: AsyncRead + Unpin>(
     cache: &CacheProvider,
     stream_to_parent: bool,
     observer: &dyn ActionOutputObserver,
+    redactor: Option<&crate::Redactor>,
 ) -> Result<Option<Digest>> {
     match pipe {
         Some(pipe) => Ok(Some(
@@ -50,6 +51,7 @@ async fn capture_stream_observed<R: AsyncRead + Unpin>(
                 cache,
                 stream_to_parent,
                 Some(observer),
+                redactor,
             )
             .await?,
         )),
@@ -63,6 +65,7 @@ pub(super) async fn capture_pipes(
     stdout_pipe: Option<ChildStdout>,
     stderr_pipe: Option<ChildStderr>,
     redirect: super::Redirect<'_>,
+    redactor: Option<&crate::Redactor>,
 ) -> Result<(Option<Digest>, Option<Digest>)> {
     tokio::try_join!(
         capture_one(
@@ -70,14 +73,16 @@ pub(super) async fn capture_pipes(
             cache,
             stdout_pipe,
             Destination::Stdout,
-            redirect.stdout.is_some()
+            redirect.stdout.is_some(),
+            redactor,
         ),
         capture_one(
             capture,
             cache,
             stderr_pipe,
             Destination::Stderr,
-            redirect.stderr.is_some()
+            redirect.stderr.is_some(),
+            redactor,
         ),
     )
 }
@@ -88,6 +93,7 @@ async fn capture_one<R: AsyncRead + Unpin>(
     pipe: Option<R>,
     destination: Destination,
     redirected: bool,
+    redactor: Option<&crate::Redactor>,
 ) -> Result<Option<Digest>> {
     if redirected {
         return capture_stream(cache, pipe).await;
@@ -98,7 +104,17 @@ async fn capture_one<R: AsyncRead + Unpin>(
         Capture::Observed {
             stream_to_parent,
             observer,
-        } => capture_stream_observed(pipe, destination, cache, stream_to_parent, observer).await,
+        } => {
+            capture_stream_observed(
+                pipe,
+                destination,
+                cache,
+                stream_to_parent,
+                observer,
+                redactor,
+            )
+            .await
+        }
     }
 }
 
@@ -148,6 +164,7 @@ mod tests {
                     stdout: Some(&destination),
                     stderr: Some(&destination),
                 },
+                None,
             )
             .await
             .unwrap();

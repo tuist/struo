@@ -33,6 +33,8 @@ message ServerCapabilities {
   // Optional extensions the server can ingest AND project. Clients must not
   // send dependency inventories unless this contains dependency_inventory.v1.
   // Declared licenses also require dependency_inventory.declared_license.v1.
+  // Clients send secret access records only when this contains
+  // secret_access.v1.
   repeated string supported_features = 13;
 }
 
@@ -162,6 +164,10 @@ message RunEvent {
     DiagnosticEmitted  diagnostic_emitted  = 71;
 
     SystemSampled      system_sampled      = 80;
+
+    // Send only with the secret_access.v1 capability. 90 to 99 are reserved
+    // for security events.
+    SecretAccessed     secret_accessed     = 90;
   }
 }
 
@@ -518,6 +524,52 @@ enum SourceFileStatus {
   SOURCE_FILE_STATUS_NOT_COMMITTED = 2;
   // No usable commit tree, including failed or bounded-out lookups.
   SOURCE_FILE_STATUS_UNKNOWN = 3;
+}
+
+// One request for a secret by a part of the run. Holds names and sources,
+// never a value.
+message SecretAccessed {
+  string secret = 1;
+  SecretAccessOutcome outcome = 2;
+  // The kind of source that produced the value, such as env or command.
+  string source_kind = 3;
+  // The [secret_providers.<name>] entry the value came through, if any.
+  string provider = 4;
+  bool from_user_config = 5;
+  // Why the request was refused. Names sources, never values.
+  string reason = 6;
+  oneof subject {
+    SecretActionSubject action = 10;
+    SecretStepSubject step = 11;
+  }
+}
+
+enum SecretAccessOutcome {
+  SECRET_ACCESS_OUTCOME_UNSPECIFIED = 0;
+  SECRET_ACCESS_OUTCOME_GRANTED = 1;
+  // No source was available on the machine.
+  SECRET_ACCESS_OUTCOME_UNAVAILABLE = 2;
+  // A source was available and failed, or the declaration was invalid.
+  SECRET_ACCESS_OUTCOME_FAILED = 3;
+}
+
+// The same identity ActionAttemptStarted carries.
+message SecretActionSubject {
+  string target_execution_id = 1;
+  string capability = 2;
+  uint32 action_index = 3;
+  uint32 attempt = 4;
+}
+
+// A loop step. The server mints loop_run_id and joins the step's revision
+// through LoopStepStarted. It drops records whose lease_epoch belongs to a
+// worker that lost the run's lease.
+message SecretStepSubject {
+  string loop_run_id = 1;
+  string step = 2;
+  uint32 attempt = 3;
+  string action_digest = 4;
+  uint64 lease_epoch = 5;
 }
 
 // The tuple (target_execution_id, capability, action_index, attempt) is a

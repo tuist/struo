@@ -85,6 +85,7 @@ pub(super) fn git_globals(builder: &mut GlobalsBuilder) {
             create_dirs: Vec::new(),
             cwd: None,
             env: BTreeMap::new(),
+            secrets: BTreeMap::new(),
             sandbox: None,
             network: None,
             timeout_ms: None,

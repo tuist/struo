@@ -124,6 +124,23 @@ impl DeclaredArgs {
         hash.finalize().into()
     }
 
+    /// The strings written into the declaration itself, literal arguments
+    /// and fragment templates, without expanding any set.
+    pub fn literals(&self) -> impl Iterator<Item = &str> {
+        self.entries.iter().flat_map(|entry| match entry {
+            Entry::String(arg) => vec![arg.as_str()],
+            Entry::Fragment {
+                format,
+                before_each,
+                ..
+            } => format
+                .iter()
+                .chain(before_each)
+                .map(String::as_str)
+                .collect(),
+        })
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.iter().all(|entry| match entry {
             Entry::String(_) => false,

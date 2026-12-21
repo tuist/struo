@@ -68,6 +68,31 @@ impl Redactor {
         text
     }
 
+    #[must_use]
+    pub fn is_empty(&self) -> bool {
+        self.needles.is_empty()
+    }
+
+    fn redact_bytes(&self, bytes: &[u8]) -> Vec<u8> {
+        let mut bytes = bytes.to_vec();
+        for (needle, _) in &self.needles {
+            let needle = needle.as_bytes();
+            let mut out = Vec::with_capacity(bytes.len());
+            let mut rest = bytes.as_slice();
+            while let Some(at) = rest
+                .windows(needle.len())
+                .position(|window| window == needle)
+            {
+                out.extend_from_slice(&rest[..at]);
+                out.extend_from_slice(REDACTED.as_bytes());
+                rest = &rest[at + needle.len()..];
+            }
+            out.extend_from_slice(rest);
+            bytes = out;
+        }
+        bytes
+    }
+
     /// The name of a secret whose value, in any encoding, appears in
     /// `content`.
     #[must_use]
@@ -78,6 +103,42 @@ impl Redactor {
                 .any(|window| window == needle.as_bytes())
                 .then_some(name.as_str())
         })
+    }
+}
+
+/// Redacts a stream read in chunks. It holds back the last bytes of each
+/// chunk, one fewer than the longest pattern, so a value split across two
+/// reads is still found.
+pub(crate) struct StreamRedactor<'a> {
+    redactor: &'a Redactor,
+    held: Vec<u8>,
+}
+
+impl<'a> StreamRedactor<'a> {
+    pub(crate) fn new(redactor: &'a Redactor) -> Self {
+        Self {
+            redactor,
+            held: Vec::new(),
+        }
+    }
+
+    /// The redacted bytes that are safe to pass on after `bytes`.
+    pub(crate) fn push(&mut self, bytes: &[u8]) -> Vec<u8> {
+        self.held.extend_from_slice(bytes);
+        let mut redacted = self.redactor.redact_bytes(&self.held);
+        let keep = self
+            .redactor
+            .needles
+            .first()
+            .map_or(0, |(needle, _)| needle.len() - 1)
+            .min(redacted.len());
+        self.held = redacted.split_off(redacted.len() - keep);
+        redacted
+    }
+
+    /// What is left once the stream ends.
+    pub(crate) fn finish(self) -> Vec<u8> {
+        self.redactor.redact_bytes(&self.held)
     }
 }
 

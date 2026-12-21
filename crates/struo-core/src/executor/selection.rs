@@ -47,6 +47,28 @@ impl Executor {
             ..
         } = action
         {
+            if argv.iter().any(|arg| crate::contains_secret_marker(arg))
+                || env.values().any(|value| {
+                    crate::contains_secret_marker(value)
+                        && crate::secret_marker_name(value).is_none()
+                })
+            {
+                return Err(Error::SecretsUnavailable {
+                    reason: "a secret can only be a whole environment value, never part of an argument or of a longer value".into(),
+                });
+            }
+            let runs_elsewhere = remote.as_deref().is_some_and(|binding| {
+                Self::from_binding(binding).map_or(true, |executor| executor != Self::Local)
+            });
+            if runs_elsewhere
+                && env
+                    .values()
+                    .any(|value| crate::contains_secret_marker(value))
+            {
+                return Err(Error::SecretsUnavailable {
+                    reason: "actions that use secrets run only on this machine, so their values never leave it; run this target without a remote execution provider".into(),
+                });
+            }
             if toolchain_guard.is_none()
                 && crate::toolchain_path::contains_toolchain_placeholder(
                     argv.iter().chain(env.values()).map(String::as_str),

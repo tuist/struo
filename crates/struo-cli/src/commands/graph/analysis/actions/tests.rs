@@ -180,6 +180,7 @@ fn missing_declared_inputs_reports_only_absent_paths() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("present.rs"), b"fn main() {}").unwrap();
     let declared = DeclaredAction {
+        secrets: BTreeMap::new(),
         local_state: None,
         input_discovery: None,
         ready_outputs: Vec::new(),
@@ -262,6 +263,7 @@ async fn same_target_outputs_materialize_before_a_later_miss() {
 fn declared_action_uses_direct_argv_without_creating_output_parents() {
     let workspace = tempfile::tempdir().unwrap();
     let declared = DeclaredAction {
+        secrets: BTreeMap::new(),
         local_state: None,
         input_discovery: None,
         ready_outputs: Vec::new(),
@@ -375,6 +377,7 @@ async fn declared_command_setup_cleans_paths_and_creates_dirs() {
     .unwrap();
     std::fs::write(workspace.path().join(".struo/out/stale-file.txt"), b"stale").unwrap();
     let declared = DeclaredAction {
+        secrets: BTreeMap::new(),
         local_state: None,
         input_discovery: None,
         ready_outputs: Vec::new(),
@@ -1024,6 +1027,7 @@ async fn single_action_outcome_preserves_streams_for_verb_evidence() {
             create_dirs: Vec::new(),
             cwd: None,
             env: BTreeMap::new(),
+            secrets: BTreeMap::new(),
             sandbox: None,
             network: None,
             timeout_ms: None,
@@ -2203,6 +2207,7 @@ fn cached_test_analysis(dependency_path: &str) -> AnalysisResult {
             create_dirs: vec![".struo/out".to_string()],
             cwd: None,
             env: BTreeMap::new(),
+            secrets: BTreeMap::new(),
             sandbox: None,
             network: None,
             timeout_ms: None,
@@ -2662,6 +2667,7 @@ async fn declared_actions_record_success_evidence_per_action() {
         diagnostics: Vec::new(),
     };
     let action = |name: &str| DeclaredAction {
+        secrets: BTreeMap::new(),
         local_state: None,
         input_discovery: None,
         ready_outputs: Vec::new(),
@@ -2804,6 +2810,7 @@ async fn declared_action_can_skip_prior_same_target_digests() {
                 create_dirs: Vec::new(),
                 cwd: None,
                 env: BTreeMap::new(),
+                secrets: BTreeMap::new(),
                 sandbox: None,
                 network: None,
                 timeout_ms: None,
@@ -2845,6 +2852,7 @@ async fn declared_action_can_skip_prior_same_target_digests() {
                 create_dirs: Vec::new(),
                 cwd: None,
                 env: BTreeMap::new(),
+                secrets: BTreeMap::new(),
                 sandbox: None,
                 network: None,
                 timeout_ms: None,
@@ -2969,6 +2977,7 @@ fn input_digest_changes_with_toolchain_identity() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("input.txt"), b"content").unwrap();
     let declared = DeclaredAction {
+        secrets: BTreeMap::new(),
         local_state: None,
         input_discovery: None,
         ready_outputs: Vec::new(),
@@ -3141,6 +3150,7 @@ fn input_fingerprint_explains_inputs_without_exposing_values() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("input.txt"), b"content").unwrap();
     let declared = DeclaredAction {
+        secrets: BTreeMap::new(),
         local_state: None,
         input_discovery: None,
         ready_outputs: Vec::new(),
@@ -3278,6 +3288,7 @@ fn presentation_and_history_do_not_change_action_cache_identity() {
 fn input_digest_changes_with_command_setup_paths() {
     let workspace = tempfile::tempdir().unwrap();
     let declared = DeclaredAction {
+        secrets: BTreeMap::new(),
         local_state: None,
         input_discovery: None,
         ready_outputs: Vec::new(),
@@ -3331,6 +3342,7 @@ fn input_digest_changes_with_declared_arg_files() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("input.txt"), b"content").unwrap();
     let declared = DeclaredAction {
+        secrets: BTreeMap::new(),
         local_state: None,
         input_discovery: None,
         ready_outputs: Vec::new(),
@@ -3390,6 +3402,7 @@ fn input_digest_ignores_unrelated_module_source_changes() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("input.txt"), b"content").unwrap();
     let declared = DeclaredAction {
+        secrets: BTreeMap::new(),
         local_state: None,
         input_discovery: None,
         ready_outputs: Vec::new(),
@@ -3448,6 +3461,7 @@ fn same_target_generated_input_uses_its_content_digest() {
     let workspace = tempfile::tempdir().unwrap();
     let input = ".struo/out/fingerprint.txt";
     let declared = DeclaredAction {
+        secrets: BTreeMap::new(),
         local_state: None,
         input_discovery: None,
         ready_outputs: Vec::new(),
@@ -3521,6 +3535,7 @@ fn dependency_generated_input_uses_its_content_digest() {
     let workspace = tempfile::tempdir().unwrap();
     let input = ".struo/out/dependency.txt";
     let declared = DeclaredAction {
+        secrets: BTreeMap::new(),
         local_state: None,
         input_discovery: None,
         ready_outputs: Vec::new(),
@@ -3605,6 +3620,7 @@ fn input_digest_ignores_unconsumed_dependency_digests() {
     let workspace = tempfile::tempdir().unwrap();
     std::fs::write(workspace.path().join("input.txt"), b"content").unwrap();
     let declared = DeclaredAction {
+        secrets: BTreeMap::new(),
         local_state: None,
         input_discovery: None,
         ready_outputs: Vec::new(),
@@ -3956,6 +3972,7 @@ fn shell_action(
         create_dirs: vec![".struo/out".to_string()],
         cwd: None,
         env: BTreeMap::new(),
+        secrets: BTreeMap::new(),
         sandbox: None,
         network: None,
         timeout_ms: None,

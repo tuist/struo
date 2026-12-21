@@ -201,6 +201,8 @@ pub enum RunEvent {
         duration_known: bool,
         failure_message: Option<String>,
     },
+    /// A part of the run asked for a declared secret. Holds no value.
+    SecretAccessed(Box<crate::SecretAccessEvent>),
     /// Periodic host-resource sample published while a run executes so
     /// the dashboard's timeline can plot CPU, memory, and network
     /// usage over wall-clock. Published at 1 Hz from a single

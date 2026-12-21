@@ -28,6 +28,8 @@ pub enum Error {
     },
     #[error("toolchain_guard_unavailable: {reason}")]
     ToolchainGuardUnavailable { reason: String },
+    #[error("{reason}")]
+    SecretsUnavailable { reason: String },
     /// The toolchain guard, not the command, decided the outcome. `code` is
     /// `toolchain_unavailable`, `toolchain_changed`, `toolchain_path_leak`
     /// or `toolchain_guard_error`.

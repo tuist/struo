@@ -119,6 +119,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                     create_dirs: Vec::new(),
                     cwd: None,
                     env: BTreeMap::new(),
+                    secrets: BTreeMap::new(),
                     sandbox: None,
                     network: None,
                     timeout_ms: None,
@@ -269,6 +270,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] requires_toolchain: Option<Value<'v>>,
         #[starlark(require = named)] relocatable: Option<bool>,
         #[starlark(require = named)] normalize_roots: Option<Value<'v>>,
+        #[starlark(require = named)] secrets: Option<Value<'v>>,
     ) -> anyhow::Result<NoneType> {
         validate_sandbox(sandbox.as_deref())?;
         validate_network(network.as_deref())?;
@@ -368,6 +370,31 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
         )?;
         let cacheable = cacheable.unwrap_or(true);
         let inherit_parent_env = inherit_parent_env.unwrap_or(false);
+        let secrets = super::secrets::unpack_action_secrets(secrets)?;
+        anyhow::ensure!(
+            // Set contents stay unexpanded here; the executor refuses a
+            // marker anywhere in the final argv.
+            !argv
+                .args
+                .literals()
+                .chain(argv.arg_files.iter().flat_map(|file| file.args.literals()))
+                .chain(env.values().map(String::as_str))
+                .any(struo_core::contains_secret_marker),
+            "run_action argv and env can't name a secret directly; pass it through secrets = {{\"VAR\": secret(...)}}"
+        );
+        if !secrets.is_empty() {
+            anyhow::ensure!(
+                !cacheable,
+                "run_action secrets require cacheable = False: an action that uses a secret always runs, so its output never reaches the cache"
+            );
+            for (variable, spec) in &secrets {
+                anyhow::ensure!(
+                    !env.contains_key(variable),
+                    "run_action sets `{variable}` in both env and secrets; keep it in secrets"
+                );
+                env.insert(variable.clone(), struo_core::secret_marker(&spec.name));
+            }
+        }
         anyhow::ensure!(
             sandbox.as_deref() == Some("read-only-workspace")
                 || !env
@@ -486,6 +513,7 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
             );
         }
         let action = DeclaredAction {
+            secrets,
             local_state: crate::analysis::local_state::unpack(local_state)?,
             input_discovery,
             ready_outputs,

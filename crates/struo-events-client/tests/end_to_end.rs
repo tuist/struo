@@ -568,6 +568,98 @@ async fn dependency_inventory_obeys_frozen_provider_capabilities_and_byte_limits
 }
 
 #[tokio::test]
+async fn secret_access_reaches_only_servers_that_record_it() {
+    use struo_events_client::proto::{run_event::Payload, secret_accessed::Subject};
+    for enabled in [false, true] {
+        let (channel, recorded) = start_server().await;
+        recorded.lock().await.supported_features = if enabled {
+            vec![struo_core::SECRET_ACCESS_FEATURE.into()]
+        } else {
+            vec![]
+        };
+        let mut client = EventClient::authenticated(
+            channel,
+            TransportConfig {
+                run_id: format!("secret-access-{enabled}"),
+                batch_flush: std::time::Duration::from_millis(1),
+                ..Default::default()
+            },
+            "secret-token",
+        )
+        .unwrap();
+        client.capabilities().await.unwrap();
+        let bus = RunEventBus::new(16);
+        let delivery = client.run_with_bus(bus.clone());
+        bus.publish(RunEvent::RunStarted { at_epoch_ms: 1 });
+        for (index, outcome, reason) in [
+            (0, struo_core::AccessOutcome::Granted, None),
+            (
+                1,
+                struo_core::AccessOutcome::Unavailable,
+                Some("`CI_REGISTRY_TOKEN` is not set".to_owned()),
+            ),
+        ] {
+            bus.publish(RunEvent::SecretAccessed(Box::new(
+                struo_core::SecretAccessEvent {
+                    at_epoch_ms: 2,
+                    subject: struo_core::AccessSubject::Action {
+                        target_id: "app".into(),
+                        verb: "release".into(),
+                        action_index: index,
+                        attempt: 1,
+                    },
+                    secret: "registry".into(),
+                    outcome,
+                    source_kind: reason.is_none().then_some("env"),
+                    provider: None,
+                    from_user_config: false,
+                    reason,
+                },
+            )));
+        }
+        bus.publish(RunEvent::RunCompleted {
+            at_epoch_ms: 3,
+            exit_status: 0,
+        });
+        drop(bus);
+        delivery.await.unwrap();
+        let server = recorded.lock().await;
+        let accesses: Vec<_> = server
+            .batches
+            .iter()
+            .flat_map(|batch| &batch.events)
+            .filter_map(|event| match &event.payload {
+                Some(Payload::SecretAccessed(access)) => Some(access.clone()),
+                _ => None,
+            })
+            .collect();
+        if !enabled {
+            assert!(accesses.is_empty(), "{accesses:?}");
+            continue;
+        }
+        assert_eq!(accesses.len(), 2, "{accesses:?}");
+        assert_eq!(accesses[0].secret, "registry");
+        assert_eq!(accesses[0].source_kind, "env");
+        assert_eq!(
+            accesses[0].subject,
+            Some(Subject::Action(
+                struo_events_client::proto::SecretActionSubject {
+                    target_execution_id: "app".into(),
+                    capability: "release".into(),
+                    action_index: 0,
+                    attempt: 1,
+                }
+            ))
+        );
+        assert_eq!(
+            accesses[1].outcome,
+            struo_events_client::proto::SecretAccessOutcome::Unavailable as i32
+        );
+        assert_eq!(accesses[1].reason, "`CI_REGISTRY_TOKEN` is not set");
+    }
+}
+
+#[tokio::test]
 async fn rejects_unrecognized_argument_policy_before_publishing() {
     let (channel, recorded) = start_server().await;
     let client = EventClient::new(

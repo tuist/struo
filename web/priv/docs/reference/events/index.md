@@ -47,7 +47,7 @@ Every call carries the bearer token in the `authorization` metadata. Clients als
 | `finalization_grace_ms` | `uint32` | 9 |  |
 | `dedup_retention_seconds` | `uint32` | 10 |  |
 | `safe_literal_allowlist_version` | `string` | 11 |  |
-| `supported_features` | `repeated string` | 13 | Optional extensions the server can ingest AND project. Clients must not send dependency inventories unless this contains dependency_inventory.v1. Declared licenses also require dependency_inventory.declared_license.v1. |
+| `supported_features` | `repeated string` | 13 | Optional extensions the server can ingest AND project. Clients must not send dependency inventories unless this contains dependency_inventory.v1. Declared licenses also require dependency_inventory.declared_license.v1. Clients send secret access records only when this contains secret_access.v1. |
 
 ## message `ArgvHashKey`
 
@@ -184,6 +184,7 @@ Every call carries the bearer token in the `authorization` metadata. Clients als
 | `artifact_published` | `ArtifactPublished` | 70 |  |
 | `diagnostic_emitted` | `DiagnosticEmitted` | 71 |  |
 | `system_sampled` | `SystemSampled` | 80 |  |
+| `secret_accessed` | `SecretAccessed` | 90 | Send only with the secret_access.v1 capability. 90 to 99 are reserved for security events. |
 
 ## message `DependencyInventoryChunk`
 
@@ -546,6 +547,54 @@ Presentation only: these values must not affect action or cache identity.
 | `SOURCE_FILE_STATUS_COMMITTED` | value | 1 | A blob (regular file or symlink) at the path in RunStarted.git_rev. |
 | `SOURCE_FILE_STATUS_NOT_COMMITTED` | value | 2 | The commit tree was read successfully and contains no blob at the path. |
 | `SOURCE_FILE_STATUS_UNKNOWN` | value | 3 | No usable commit tree, including failed or bounded-out lookups. |
+
+## message `SecretAccessed`
+
+One request for a secret by a part of the run. Holds names and sources, never a value.
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `secret` | `string` | 1 |  |
+| `outcome` | `SecretAccessOutcome` | 2 |  |
+| `source_kind` | `string` | 3 | The kind of source that produced the value, such as env or command. |
+| `provider` | `string` | 4 | The [secret_providers.<name>] entry the value came through, if any. |
+| `from_user_config` | `bool` | 5 |  |
+| `reason` | `string` | 6 | Why the request was refused. Names sources, never values. |
+| *subject* | one of | | |
+| `action` | `SecretActionSubject` | 10 |  |
+| `step` | `SecretStepSubject` | 11 |  |
+
+## enum `SecretAccessOutcome`
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `SECRET_ACCESS_OUTCOME_UNSPECIFIED` | value | 0 |  |
+| `SECRET_ACCESS_OUTCOME_GRANTED` | value | 1 |  |
+| `SECRET_ACCESS_OUTCOME_UNAVAILABLE` | value | 2 | No source was available on the machine. |
+| `SECRET_ACCESS_OUTCOME_FAILED` | value | 3 | A source was available and failed, or the declaration was invalid. |
+
+## message `SecretActionSubject`
+
+The same identity ActionAttemptStarted carries.
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `target_execution_id` | `string` | 1 |  |
+| `capability` | `string` | 2 |  |
+| `action_index` | `uint32` | 3 |  |
+| `attempt` | `uint32` | 4 |  |
+
+## message `SecretStepSubject`
+
+A loop step. The server mints loop_run_id and joins the step's revision through LoopStepStarted. It drops records whose lease_epoch belongs to a worker that lost the run's lease.
+
+| Name | Type | Number | Description |
+| --- | --- | ---: | --- |
+| `loop_run_id` | `string` | 1 |  |
+| `step` | `string` | 2 |  |
+| `attempt` | `uint32` | 3 |  |
+| `action_digest` | `string` | 4 |  |
+| `lease_epoch` | `uint64` | 5 |  |
 
 ## message `ActionAttemptStarted`
 

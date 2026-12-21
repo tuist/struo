@@ -22,6 +22,9 @@ pub(super) async fn execute_declared(
     requested: &BTreeMap<String, u32>,
     artifacts: &mut BTreeMap<String, Digest>,
 ) -> Result<ActionResult> {
+    if !declared.secrets.is_empty() {
+        return execute_with_secrets(context, action, declared, lease, requested).await;
+    }
     if !requested.is_empty() {
         let limits = requested
             .iter()
@@ -146,6 +149,71 @@ pub(super) async fn execute_declared(
     )
     .await?;
     Ok(result)
+}
+
+/// Runs an action that declared secrets on this machine, through the one
+/// path that asks its observer for each value when the process starts. The
+/// executor redacts the output it stores and reports; this also redacts an
+/// error message.
+async fn execute_with_secrets(
+    context: &super::DeclaredActionContext<'_>,
+    action: &Action,
+    declared: &struo_frontend::analysis::DeclaredAction,
+    lease: &struo_core::ExecutionPermit,
+    requested: &BTreeMap<String, u32>,
+) -> Result<ActionResult> {
+    anyhow::ensure!(
+        requested.is_empty() && !declared.private_artifact_outputs,
+        "an action that uses secrets can't produce private artifacts; split the step that needs the secret into its own action"
+    );
+    anyhow::ensure!(
+        !declared.inherit_parent_env,
+        "an action that uses secrets can't inherit this process's environment; declare the variables it needs in env"
+    );
+    anyhow::ensure!(
+        struo_core::Executor::resolve(action)? == struo_core::Executor::Local,
+        "actions that use secrets run only on this machine, so their values never leave it; run this target without a remote execution provider"
+    );
+    let broker = context
+        .producers
+        .secret_broker(context.workspace)
+        .map_err(|reason| anyhow::anyhow!("secrets are unavailable in this run: {reason}"))?;
+    let observer = super::secret_grants::SecretObserver::new(
+        broker,
+        &declared.secrets,
+        struo_core::AccessSubject::Action {
+            target_id: context.target_id.to_owned(),
+            verb: context.verb.to_owned(),
+            action_index: u32::try_from(context.index).unwrap_or(u32::MAX),
+            attempt: 1,
+        },
+        context.output_observer,
+    );
+    let result = super::provider::execute(
+        action,
+        context.workspace,
+        context.cache,
+        Some(&observer),
+        lease.clone(),
+        &declared.clean_paths,
+        &declared.create_dirs,
+        &declared.arg_files,
+        struo_core::OutputCapture::Store,
+        false,
+        false,
+    )
+    .await;
+    result.map_err(|error| {
+        // Keep the error's type when it quotes no value, so callers can
+        // still tell, for example, an unavailable toolchain apart.
+        let message = format!("{error:#}");
+        let redacted = observer.redact(&message);
+        if redacted == message {
+            error
+        } else {
+            anyhow::anyhow!("{redacted}")
+        }
+    })
 }
 
 #[cfg(test)]

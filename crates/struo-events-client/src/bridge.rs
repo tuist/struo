@@ -12,11 +12,12 @@ use struo_core::{
 };
 
 use crate::proto::{
-    log_scope::Scope as LogScopeVariant, run_event::Payload, ActionAttemptCompleted,
-    ActionAttemptStarted, ActionCompleted, CacheDownload, CacheUpload, ContentRef, HashAlgorithm,
-    LogChunk, LogScope, Phase as WirePhase, ResourceScope, RunCompleted, RunHeartbeat,
-    RunResult as WireRunResult, Stream as WireStream, SystemSampled, TargetCompleted, TargetPhase,
-    TargetQueued, TargetResult as WireResult, TargetStarted, TestCaseCompleted,
+    log_scope::Scope as LogScopeVariant, run_event::Payload, secret_accessed,
+    ActionAttemptCompleted, ActionAttemptStarted, ActionCompleted, CacheDownload, CacheUpload,
+    ContentRef, HashAlgorithm, LogChunk, LogScope, Phase as WirePhase, ResourceScope, RunCompleted,
+    RunHeartbeat, RunResult as WireRunResult, SecretAccessOutcome, SecretAccessed,
+    SecretActionSubject, SecretStepSubject, Stream as WireStream, SystemSampled, TargetCompleted,
+    TargetPhase, TargetQueued, TargetResult as WireResult, TargetStarted, TestCaseCompleted,
     TestCaseResult as WireCaseResult, TestCaseStarted, TestFailure, TestSuiteCompleted,
     TestSuiteStarted, TestTotals as WireTestTotals,
 };
@@ -348,6 +349,14 @@ pub fn translate(event: CoreEvent, mono_ns: i64) -> Translated {
             epoch_ms: at_epoch_ms,
             mono_ns,
         },
+        CoreEvent::SecretAccessed(access) => {
+            let access = *access;
+            Translated::Ordinary {
+                epoch_ms: access.at_epoch_ms,
+                mono_ns,
+                payload: Payload::SecretAccessed(wire_secret_access(access)),
+            }
+        }
         CoreEvent::CacheContentTransferred {
             at_epoch_ms,
             kind,
@@ -396,6 +405,44 @@ pub fn translate(event: CoreEvent, mono_ns: i64) -> Translated {
             }
         }
         _ => Translated::Skip,
+    }
+}
+
+fn wire_secret_access(access: struo_core::SecretAccessEvent) -> SecretAccessed {
+    let subject = match access.subject {
+        struo_core::AccessSubject::Action {
+            target_id,
+            verb,
+            action_index,
+            attempt,
+        } => secret_accessed::Subject::Action(SecretActionSubject {
+            target_execution_id: target_id,
+            capability: verb,
+            action_index,
+            attempt,
+        }),
+        struo_core::AccessSubject::Step(step) => {
+            secret_accessed::Subject::Step(SecretStepSubject {
+                loop_run_id: step.run_id,
+                step: step.step,
+                attempt: step.attempt,
+                action_digest: step.action_digest.unwrap_or_default(),
+                lease_epoch: step.lease_epoch,
+            })
+        }
+    };
+    SecretAccessed {
+        secret: access.secret,
+        outcome: match access.outcome {
+            struo_core::AccessOutcome::Granted => SecretAccessOutcome::Granted,
+            struo_core::AccessOutcome::Unavailable => SecretAccessOutcome::Unavailable,
+            struo_core::AccessOutcome::Failed => SecretAccessOutcome::Failed,
+        } as i32,
+        source_kind: access.source_kind.unwrap_or_default().to_owned(),
+        provider: access.provider.unwrap_or_default(),
+        from_user_config: access.from_user_config,
+        reason: access.reason.unwrap_or_default(),
+        subject: Some(subject),
     }
 }
 

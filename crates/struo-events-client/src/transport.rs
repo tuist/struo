@@ -521,6 +521,10 @@ impl EventClient {
                     .supported_features
                     .iter()
                     .any(|feature| feature == struo_core::DECLARED_LICENSE_FEATURE);
+            session.secret_access_enabled = capabilities
+                .supported_features
+                .iter()
+                .any(|feature| feature == struo_core::SECRET_ACCESS_FEATURE);
             let mut backoff = policy.initial_backoff;
             for attempt in 0..policy.max_attempts.max(1) {
                 if attempt > 0 {
@@ -925,6 +929,9 @@ fn enqueue_event(
             return;
         }
         _ => {}
+    }
+    if matches!(event, CoreEvent::SecretAccessed(_)) && !session.secret_access_enabled {
+        return;
     }
     let mono_ns = 0; // Producers do not thread monotonic timing yet; RFC allows zero.
     match translate(event, mono_ns) {

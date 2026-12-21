@@ -9,13 +9,14 @@ use super::*;
 
 const TOKEN: &str = "tok-3f9a1c77e2";
 
-fn attribution() -> crate::Attribution {
-    crate::Attribution {
+fn subject() -> crate::AccessSubject {
+    crate::AccessSubject::Step(crate::Attribution {
         run_id: "run-7".into(),
         step: "review".into(),
         attempt: 2,
         action_digest: Some("sha256:ab12".into()),
-    }
+        lease_epoch: 3,
+    })
 }
 
 fn env_source(name: &str) -> SecretSource {
@@ -49,7 +50,7 @@ async fn resolve(
             user_sources: user,
             excluded_dirs: excluded,
             providers: &(),
-            attribution: &attribution(),
+            subject: &subject(),
         },
     )
     .await
@@ -73,7 +74,7 @@ async fn first_available_source_wins_and_a_failing_one_never_falls_back() {
         .unwrap();
     assert_eq!(resolved.value.expose(), TOKEN);
     assert_eq!(resolved.access.source_index, 1);
-    assert_eq!(resolved.access.attribution, attribution());
+    assert_eq!(resolved.access.subject, subject());
     assert_eq!(resolved.access.secret, "forge-write");
     let record = serde_json::to_string(&resolved.access).unwrap();
     assert!(!record.contains(TOKEN), "{record}");
@@ -437,7 +438,7 @@ async fn provider_references_resolve_through_the_generic_source_they_name() {
                     user_sources: &BTreeMap::new(),
                     excluded_dirs: &excluded,
                     providers: &team,
-                    attribution: &attribution(),
+                    subject: &subject(),
                 },
             )
             .await
@@ -488,5 +489,95 @@ async fn provider_references_resolve_through_the_generic_source_they_name() {
             .await
             .unwrap_err();
         assert!(matches!(error, SecretError::Failed { .. }), "{error}");
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn the_broker_resolves_once_per_run_and_reports_every_hand_over() {
+    let root = tempfile::tempdir().unwrap();
+    let program = root.path().join("tools/token");
+    let calls = root.path().join("calls");
+    script(
+        &program,
+        &format!("echo x >> {}; printf '{TOKEN}'", calls.display()),
+    );
+    let declared = spec(vec![SecretSource::Command {
+        argv: vec![program.to_str().unwrap().into()],
+        timeout_seconds: 5,
+    }]);
+    let bus = crate::RunEventBus::new(16);
+    let mut events = bus.subscribe();
+    let broker = SecretBroker::new(
+        SecretEnvironment {
+            environment: BTreeMap::new(),
+            user_sources: BTreeMap::new(),
+            excluded_dirs: Vec::new(),
+            providers: std::sync::Arc::new(()),
+        },
+        Some(bus),
+    );
+    let action = |index| crate::AccessSubject::Action {
+        target_id: "app".into(),
+        verb: "build".into(),
+        action_index: index,
+        attempt: 1,
+    };
+
+    for index in [0, 1] {
+        let value = broker.grant(&declared, action(index)).await.unwrap();
+        assert_eq!(value.expose(), TOKEN);
+    }
+    assert_eq!(std::fs::read_to_string(&calls).unwrap().lines().count(), 1);
+
+    // The same name from another place in the graph with another source
+    // would make one name stand for two credentials.
+    let other = spec(vec![env_source("OTHER_TOKEN")]);
+    let error = broker.grant(&other, action(2)).await.unwrap_err();
+    assert!(error.to_string().contains("different sources"), "{error}");
+
+    let mut seen = Vec::new();
+    while let Ok(crate::RunEvent::SecretAccessed(event)) = events.try_recv() {
+        let record = serde_json::to_string(&event).unwrap();
+        assert!(!record.contains(TOKEN), "{record}");
+        seen.push((event.subject.clone(), event.outcome, event.source_kind));
+    }
+    assert_eq!(
+        seen,
+        vec![
+            (action(0), AccessOutcome::Granted, Some("command")),
+            (action(1), AccessOutcome::Granted, Some("command")),
+            (action(2), AccessOutcome::Failed, None),
+        ]
+    );
+    assert_eq!(broker.redact(&format!("token={TOKEN}")), "token=***");
+}
+
+#[tokio::test]
+async fn a_stream_redactor_finds_values_split_across_reads() {
+    let resolved = resolve(
+        &spec(vec![env_source("TOKEN")]),
+        &environment(&[("TOKEN", TOKEN)]),
+        &BTreeMap::new(),
+        &[],
+    )
+    .await
+    .unwrap();
+    let mut redactor = Redactor::default();
+    redactor.add("forge-write", &resolved.value);
+    let mut output = format!("a{TOKEN}b").into_bytes();
+    output.push(0xff);
+    output.extend_from_slice(STANDARD.encode(TOKEN).as_bytes());
+    let mut whole = StreamRedactor::new(&redactor);
+    let mut expected = whole.push(&output);
+    expected.extend(whole.finish());
+    assert!(expected.starts_with(b"a***b\xff***"), "{expected:?}");
+    assert!(redactor.find(&expected).is_none());
+    for split in 0..=output.len() {
+        let mut stream = StreamRedactor::new(&redactor);
+        let mut out = stream.push(&output[..split]);
+        out.extend(stream.push(&output[split..]));
+        out.extend(stream.finish());
+        assert_eq!(out, expected, "split at {split}");
     }
 }

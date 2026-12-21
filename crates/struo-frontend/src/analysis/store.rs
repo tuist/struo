@@ -287,6 +287,10 @@ pub struct DeclaredAction {
     pub cwd: Option<String>,
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub env: BTreeMap<String, String>,
+    /// Secrets the command receives, by environment variable. Holds the
+    /// declarations, never values; `env` holds a marker for each.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub secrets: BTreeMap<String, struo_core::SecretSpec>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub sandbox: Option<String>,
     /// Network policy the action declares. `None` keeps the default

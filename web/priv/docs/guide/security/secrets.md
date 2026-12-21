@@ -64,6 +64,35 @@ configuration can only override secrets whose declaration lists
 error, so a machine never silently swaps a credential the project didn't
 allow it to.
 
+## Give a secret to a build step
+
+A target kind passes a secret to the command that needs it, such as a publish
+step, through `run_action`:
+
+```python
+def _publish(ctx):
+    receipt = declare_output("receipt")
+    run_action(
+        argv = ["publish", "--registry", "https://registry.example.com"],
+        secrets = {"REGISTRY_TOKEN": registry},
+        outputs = [receipt],
+        cacheable = False,
+    )
+    return {}
+```
+
+The command sees the value as `REGISTRY_TOKEN`. Struo reads it when the step
+starts, once per run however many steps use it, and replaces it with `***`
+in the output Struo shows you. A step that uses a secret always runs and
+never stores its result in the cache, because the cache can't tell one
+credential from another. It also runs on the machine that read the value,
+never on a remote worker.
+
+Each time a step receives a secret, Struo records which step it was, which
+secret, and which kind of source the value came from. When your run events
+go to a server that records secret access, such as Tuist, that record goes
+there too, so you can later answer who used which credential, and where.
+
 ## What Struo refuses
 
 - **A broken source never falls back.** If a source is available but fails,

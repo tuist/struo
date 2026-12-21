@@ -95,6 +95,46 @@ pub fn secret_provider_source(
     })
 }
 
+/// `run_action(secrets = {...})`: environment variable names to `secret(...)`
+/// values.
+pub(super) fn unpack_action_secrets(
+    value: Option<Value<'_>>,
+) -> anyhow::Result<std::collections::BTreeMap<String, SecretSpec>> {
+    let Some(value) = value.filter(|value| !value.is_none()) else {
+        return Ok(std::collections::BTreeMap::new());
+    };
+    let dict = DictRef::from_value(value).ok_or_else(|| {
+        anyhow!("run_action secrets must be a dict of variable names to secret(...) values")
+    })?;
+    dict.iter()
+        .map(|(key, value)| {
+            let variable = key
+                .unpack_str()
+                .ok_or_else(|| anyhow!("run_action secrets keys must be variable names"))?;
+            let valid = !variable.is_empty()
+                && !variable.starts_with(|c: char| c.is_ascii_digit())
+                && variable.chars().all(|c| c.is_ascii_alphanumeric() || c == '_');
+            anyhow::ensure!(
+                valid,
+                "run_action secrets key `{variable}` must be a variable name of letters, digits, and underscores"
+            );
+            // Struo passes loader variables to the sandbox on its command
+            // line, which other processes can read.
+            anyhow::ensure!(
+                !variable.starts_with("LD_") && !variable.starts_with("DYLD_"),
+                "run_action secrets key `{variable}` is a dynamic loader variable; give the secret another name"
+            );
+            let spec = secret_spec(value).ok_or_else(|| {
+                anyhow!(
+                    "run_action secrets[\"{variable}\"] must be a secret(...) value, got `{}`; declare it with secret(name, sources = [...])",
+                    value.get_type()
+                )
+            })?;
+            Ok((variable.to_owned(), spec))
+        })
+        .collect()
+}
+
 fn source(value: SecretSource) -> anyhow::Result<SecretSourceValue> {
     value.validate()?;
     Ok(SecretSourceValue(value))

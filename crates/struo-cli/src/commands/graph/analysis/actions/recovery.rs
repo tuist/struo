@@ -191,6 +191,9 @@ struct ProducersInner {
     /// it, instead of rewriting outputs another target may be reading. A
     /// declaration waits while the same action runs for another target.
     uncached: Mutex<HashMap<Digest, Arc<tokio::sync::Mutex<Option<ActionResult>>>>>,
+    /// The invocation's secret broker, built when the first action that
+    /// declares secrets starts, or why it could not be built.
+    secrets: OnceLock<std::result::Result<Arc<struo_core::SecretBroker>, String>>,
 }
 
 impl Default for Producers {
@@ -248,6 +251,7 @@ impl Producers {
                 reporting: OnceLock::new(),
                 executors: OnceLock::new(),
                 discovery_admission: Mutex::new(None),
+                secrets: OnceLock::new(),
                 execution: OnceLock::new(),
                 remote_concurrency: OnceLock::new(),
                 uncached: Mutex::new(HashMap::new()),
@@ -387,6 +391,48 @@ impl Producers {
         &self,
     ) -> Option<&struo_core::RemoteExecution> {
         self.inner.execution.get()
+    }
+
+    /// The broker that hands this invocation's actions their secrets and
+    /// reports each hand-over on the run's event bus. Built once, from this
+    /// process's environment, the user configuration, and the root
+    /// manifest's secret providers.
+    pub(in crate::commands::graph::analysis) fn secret_broker(
+        &self,
+        workspace: &Path,
+    ) -> std::result::Result<Arc<struo_core::SecretBroker>, String> {
+        self.inner
+            .secrets
+            .get_or_init(|| {
+                let xdg = struo_core::Xdg::from_env();
+                let user_config = xdg.config_home.join("struo").join("config.toml");
+                let user_sources =
+                    struo_frontend::user_secret_sources(&user_config).map_err(|error| {
+                        format!(
+                            "reading secret sources from {}: {error:#}",
+                            user_config.display()
+                        )
+                    })?;
+                let providers =
+                    struo_frontend::load_secret_providers(workspace).map_err(|error| {
+                        format!("reading secret providers from the root manifest: {error:#}")
+                    })?;
+                let bus = self
+                    .inner
+                    .reporting
+                    .get()
+                    .map(|reporting| reporting.bus.clone());
+                Ok(Arc::new(struo_core::SecretBroker::new(
+                    struo_core::SecretEnvironment {
+                        environment: std::env::vars_os().collect(),
+                        user_sources,
+                        excluded_dirs: vec![workspace.to_path_buf()],
+                        providers: Arc::new(providers),
+                    },
+                    bus,
+                )))
+            })
+            .clone()
     }
 
     /// Report repairs on `bus`, taking lanes from `workers`. The first

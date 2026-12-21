@@ -3597,7 +3597,7 @@ A walk rooted inside one of these directories returns an empty list.
   Repeated fragments, duplicate list entries, and empty arguments retain their
   execution order. Line-delimited files still reject arguments containing a
   newline, including newlines introduced by formatting or `before_each`.
-- `run_action(...)` records a command action for Struo to execute. Its optional keyword-only `history` reports a producer-owned logical identity for cross-run history, independently of execution and cache identity.
+- `run_action(...)` records a command action for Struo to execute. Its optional keyword-only `history` reports a producer-owned logical identity for cross-run history, independently of execution and cache identity. Its optional `secrets` hands declared secrets to the command as environment variables; see [Secrets in actions](#secrets-in-actions).
 - `action_history_key(namespace, components)` creates a bounded opaque descriptor for `run_action(history = ...)`. Use a versioned ASCII namespace (1–64 bytes) and 1–8 string components (2048 bytes total, no controls). Components are encoded as a canonical JSON array and SHA-256 hashed. Choose a stable owner, native operation and structural output variant; never use run IDs, action indices, cache digests, source revisions, display labels, absolute paths or credentials. Invalid optional metadata is omitted without failing analysis. Deferred children need their own explicit keys, while cached outcomes retain recorded keys. Older actions stay ungrouped.
 
 Built-in history currently covers Rust compilation/build scripts/test-runner compilation, Go compilation, Kotlin native/JVM/test compilation, Zig compilation and delegated CMake builds. Other actions still have occurrence details but do not claim cross-run equivalence. Rust registry/git dependencies use resolver-directory, resolver logical label and source identity without revision/requested-ref or userinfo, package and native target names, a Cargo-compatible version bucket, phase, output triple, host-tool role and mobile variant/consumer. Crates.io index protocols normalize to one origin. Stable `1.x` versions share a bucket, `0.x` versions use the minor range, and `0.0.x` and prereleases stay exact. Workspace labels are version-independent; source-less generated dependency origins remain ungrouped. Target renames and incompatible versions start new histories. Producer derivation changes require a namespace version bump. The server omits ambiguous within-run keys from historical comparisons and qualifies first observations using retained reports.
@@ -4827,6 +4827,53 @@ source = { command = ["/usr/bin/security", "find-generic-password", "-s", "struo
 only for a secret whose declaration lists `secret_from_user_config()`, and a
 consumer refuses an entry for a secret that doesn't, so the user configuration
 never overrides a definition that didn't ask for it.
+
+### Secrets in actions
+
+`run_action(secrets = {"VAR": secret_value})` hands a declared secret to a
+command as the environment variable `VAR`:
+
+```python
+registry = secret("registry", sources = [
+    secret_from_provider("team", "ci/registry-token"),
+    secret_from_env("CI_REGISTRY_TOKEN"),
+])
+
+run_action(
+    argv = ["publish", "--registry", "https://registry.example.com"],
+    secrets = {"REGISTRY_TOKEN": registry},
+    outputs = [receipt],
+    cacheable = False,
+)
+```
+
+Analysis records the secret's name and sources, never its value, so the
+action's identity and everything that prints or records it hold only the
+name. Struo reads the value when the command starts, and only if it starts.
+The rules:
+
+- An action with `secrets` must set `cacheable = False`. Its output depends
+  on a credential the cache key can't see, so it always runs and its outputs
+  never reach the cache.
+- It runs on this machine. An action with secrets refuses a remote execution
+  binding, private artifact outputs, and `inherit_parent_env`, so the value
+  never leaves the machine that read it.
+- A secret is always a whole environment variable. `argv`, `env`, and
+  argument files can't name a secret, and a variable can't be in both `env`
+  and `secrets`.
+- Each secret is read at most once per run. Every action that names a secret
+  must declare it with the same sources; one name never stands for two
+  credentials.
+- Struo replaces the value, raw or encoded, with `***` in the command's
+  output before it stores, shows, or reports it, and in failure messages.
+  Files the command writes are its own, including a stream sent to a file
+  with `stdout` or `stderr`; don't write the value into an output.
+- A secret can't use a dynamic loader variable name, such as one starting
+  with `LD_` or `DYLD_`.
+- Every hand-over is recorded with the secret's name, the action that
+  received it (target, verb, and action index), the kind of source, and the
+  provider. Run event servers that support it receive the same record; see
+  [Run events](/reference/events/).
 
 ## Deferred Action Planning
 

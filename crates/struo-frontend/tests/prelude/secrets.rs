@@ -55,3 +55,79 @@ result = repr([forge_write, model, forge_write == model, secret_from_env("A") ==
         assert!(error.contains(expected), "{source}: {error}");
     }
 }
+
+fn declare(source: &str) -> Result<AnalysisStore, String> {
+    let workspace = TempDir::new().unwrap();
+    let store = store_for(workspace.path(), "p");
+    let (store, result) = with_active_store(store, || {
+        Module::with_temp_heap(|module| {
+            let ast = AstModule::parse("secrets.star", source.to_string(), &Dialect::Standard)
+                .map_err(|error| error.to_string())?;
+            Evaluator::new(&module)
+                .eval_module(ast, &globals_for_prelude())
+                .map(|_| ())
+                .map_err(|error| error.to_string())
+        })
+    });
+    result.map(|()| store)
+}
+
+#[test]
+fn run_action_hands_secrets_over_as_markers_in_uncached_actions() {
+    let store = declare(
+        r#"
+run_action(
+    argv = ["publish"],
+    outputs = [".struo/out/p/receipt"],
+    env = {"MODE": "release"},
+    secrets = {"REGISTRY_TOKEN": secret("registry", source = secret_from_env("CI_REGISTRY_TOKEN"))},
+    cacheable = False,
+    identifier = "publish",
+)
+"#,
+    )
+    .unwrap();
+    let action = action_by_identifier(&store, "publish");
+    assert_eq!(action.env["REGISTRY_TOKEN"], "{{struo.secret:registry}}");
+    assert_eq!(action.env["MODE"], "release");
+    assert_eq!(action.secrets["REGISTRY_TOKEN"].name, "registry");
+    assert!(!action.cacheable);
+
+    let declared = r#"secret("registry", source = secret_from_env("CI_REGISTRY_TOKEN"))"#;
+    for (call, expected) in [
+        (
+            format!(r#"run_action(argv = ["publish"], secrets = {{"TOKEN": {declared}}})"#),
+            "cacheable = False",
+        ),
+        (
+            format!(
+                r#"run_action(argv = ["publish"], env = {{"TOKEN": "x"}}, secrets = {{"TOKEN": {declared}}}, cacheable = False)"#
+            ),
+            "both env and secrets",
+        ),
+        (
+            r#"run_action(argv = ["publish"], secrets = {"TOKEN": "CI_REGISTRY_TOKEN"}, cacheable = False)"#
+                .to_owned(),
+            "must be a secret(...) value",
+        ),
+        (
+            r#"run_action(argv = ["publish"], env = {"TOKEN": "{{struo.secret:registry}}"}, cacheable = False)"#
+                .to_owned(),
+            "can't name a secret directly",
+        ),
+        (
+            format!(
+                r#"run_action(argv = ["publish"], secrets = {{"LD_PRELOAD": {declared}}}, cacheable = False)"#
+            ),
+            "dynamic loader variable",
+        ),
+        (
+            r#"run_action(argv = ["curl", "-H", "{{struo.secret:registry}}"], cacheable = False)"#
+                .to_owned(),
+            "can't name a secret directly",
+        ),
+    ] {
+        let error = declare(&call).map(|_| ()).unwrap_err();
+        assert!(error.contains(expected), "{call}: {error}");
+    }
+}

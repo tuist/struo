@@ -183,7 +183,7 @@ settings = { vault = "ci" }
                 user_sources: &BTreeMap::new(),
                 excluded_dirs: &[workspace],
                 providers: &providers,
-                attribution: &struo_core::Attribution::default(),
+                subject: &struo_core::AccessSubject::Step(struo_core::Attribution::default()),
             },
         )
         .await

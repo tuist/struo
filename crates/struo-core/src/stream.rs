@@ -16,7 +16,29 @@ pub enum ActionOutputStream {
 /// must return promptly and must not retain unbounded output in memory.
 pub trait ActionOutputObserver: Send + Sync {
     fn observe(&self, stream: ActionOutputStream, bytes: &[u8]);
+
+    /// The value of declared secret `name` for this action, asked for only
+    /// when the executor starts the action's process, so a cache hit asks
+    /// for nothing. The observer knows which action it watches, so it is
+    /// the one that requests and records the grant. Observers that don't
+    /// grant secrets refuse.
+    fn grant_secret<'a>(&'a self, name: &'a str) -> SecretGrant<'a> {
+        Box::pin(async move {
+            Err(format!(
+                "this run can't hand secret `{name}` to an action; run it as a graph target"
+            ))
+        })
+    }
 }
+
+/// A pending secret grant. The error names the secret, never a value.
+pub type SecretGrant<'a> = std::pin::Pin<
+    Box<
+        dyn std::future::Future<Output = std::result::Result<crate::SecretValue, String>>
+            + Send
+            + 'a,
+    >,
+>;
 
 /// Bounded pipe size for connecting producers to CAS streaming writes.
 /// This keeps subprocess output memory bounded while letting the CAS
@@ -50,7 +72,7 @@ pub(crate) async fn to_cache<R>(
 where
     R: AsyncRead + Unpin,
 {
-    to_cache_with_observer(reader, destination, cache, stream_to_parent, None).await
+    to_cache_with_observer(reader, destination, cache, stream_to_parent, None, None).await
 }
 
 /// Forwards a stream to the CAS, optionally mirrors it to the parent, and
@@ -61,10 +83,24 @@ pub(crate) async fn to_cache_with_observer<R>(
     cache: &CacheProvider,
     stream_to_parent: bool,
     observer: Option<&dyn ActionOutputObserver>,
+    redactor: Option<&crate::Redactor>,
 ) -> Result<Digest>
 where
     R: AsyncRead + Unpin,
 {
+    let mut redacting = redactor.map(crate::secrets::StreamRedactor::new);
+    let mut pass_on = |bytes: &[u8], last: bool| -> Vec<u8> {
+        match redacting.as_mut() {
+            Some(stream) => {
+                let mut out = stream.push(bytes);
+                if last {
+                    out.extend(redacting.take().expect("redacting stream").finish());
+                }
+                out
+            }
+            None => bytes.to_vec(),
+        }
+    };
     let mut buf = [0_u8; 4 * 1024];
     let mut n = reader.read(&mut buf).await.map_err(|source| Error::Wait {
         program: "stream".to_string(),
@@ -79,18 +115,22 @@ where
     let (mut pipe_reader, mut pipe_writer) = tokio::io::duplex(PIPE_CAPACITY);
     let forward = async {
         loop {
-            write_parent(&buf[..n], destination, stream_to_parent).await?;
-            if let Some(observer) = observer {
-                observer.observe(destination.into(), &buf[..n]);
+            let last = n == 0;
+            let bytes = pass_on(&buf[..n], last);
+            if !bytes.is_empty() {
+                write_parent(&bytes, destination, stream_to_parent).await?;
+                if let Some(observer) = observer {
+                    observer.observe(destination.into(), &bytes);
+                }
+                write_pipe(&mut pipe_writer, &bytes).await?;
             }
-            write_pipe(&mut pipe_writer, &buf[..n]).await?;
+            if last {
+                break;
+            }
             n = reader.read(&mut buf).await.map_err(|source| Error::Wait {
                 program: "stream".to_string(),
                 source,
             })?;
-            if n == 0 {
-                break;
-            }
         }
         shutdown_pipe(&mut pipe_writer).await
     };
@@ -221,8 +261,14 @@ mod tests {
                 writer.write_all(&payload).await.unwrap();
                 writer.shutdown().await.unwrap();
             };
-            let capture =
-                to_cache_with_observer(reader, Destination::Stderr, &cache, false, Some(&output));
+            let capture = to_cache_with_observer(
+                reader,
+                Destination::Stderr,
+                &cache,
+                false,
+                Some(&output),
+                None,
+            );
             let (digest, ()) = tokio::join!(capture, send);
             let digest = digest.unwrap();
             assert_eq!(digest, Digest::of_bytes(&payload));
