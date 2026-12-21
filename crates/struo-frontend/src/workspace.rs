@@ -462,6 +462,15 @@ pub(crate) fn read_infrastructure_config(root: &Path) -> Result<InfrastructureCo
     }
 }
 
+/// The root manifest's `[secret_providers.<name>]` entries. A missing
+/// manifest declares none.
+pub fn load_secret_providers(root: &Path) -> Result<crate::SecretProviders> {
+    match crate::starlark_manifest::read_manifest_unrecorded(root, "")? {
+        Some(src) => crate::load_secret_providers_toml_str(TOML_BUILD_FILE_NAME, &src),
+        None => Ok(crate::SecretProviders::default()),
+    }
+}
+
 /// `[local_cache] max_size` from the root `struo.toml` in bytes, or `None`
 /// when the file or setting is absent.
 pub fn load_local_cache_max_size(root: &Path) -> Result<Option<u64>> {

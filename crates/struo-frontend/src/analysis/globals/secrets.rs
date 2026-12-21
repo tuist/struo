@@ -6,15 +6,22 @@
 // result.
 #![allow(clippy::unnecessary_wraps)]
 
-use anyhow::{anyhow, bail};
-use starlark::environment::GlobalsBuilder;
+use anyhow::{anyhow, bail, Context};
+use starlark::environment::{GlobalsBuilder, Module};
 use starlark::eval::Evaluator;
 use starlark::starlark_module;
+use starlark::syntax::{AstModule, Dialect};
+use starlark::values::dict::DictRef;
 use starlark::values::list::ListRef;
 use starlark::values::{Value, ValueLike};
 use struo_core::{SecretSource, SecretSpec};
 
-use crate::analysis::values::unpack_string_list;
+use crate::analysis::values::{json_to_value, unpack_string_list};
+
+/// The built-in secret provider modules. Each kind in its `SECRET_PROVIDERS`
+/// dictionary is a function from `(settings, reference)` to a generic source.
+const SECRET_PROVIDERS_PATH: &str = "secret_providers.star";
+const SECRET_PROVIDERS_SOURCE: &str = include_str!("../../../prelude/secret_providers.star");
 
 use value::{SecretHandle, SecretSourceValue};
 
@@ -25,6 +32,67 @@ pub fn secret_spec(value: Value<'_>) -> Option<SecretSpec> {
     value
         .downcast_ref::<SecretHandle>()
         .map(|handle| handle.0.clone())
+}
+
+/// Evaluates the secret provider modules and passes their
+/// `SECRET_PROVIDERS` dictionary to `with`.
+fn with_secret_providers<T>(
+    with: impl for<'v> FnOnce(DictRef<'v>, &mut Evaluator<'v, '_, '_>) -> anyhow::Result<T>,
+) -> anyhow::Result<T> {
+    Module::with_temp_heap(|module| {
+        let ast = AstModule::parse(
+            SECRET_PROVIDERS_PATH,
+            SECRET_PROVIDERS_SOURCE.to_owned(),
+            &Dialect::Standard,
+        )
+        .map_err(|error| anyhow!("{error}"))?;
+        let globals = super::globals_for_prelude();
+        let mut eval = Evaluator::new(&module);
+        eval.eval_module(ast, &globals)
+            .map_err(|error| anyhow!("{error}"))?;
+        let providers = module
+            .get("SECRET_PROVIDERS")
+            .context("secret_providers.star defines no SECRET_PROVIDERS")?;
+        let providers =
+            DictRef::from_value(providers).context("SECRET_PROVIDERS must be a dictionary")?;
+        with(providers, &mut eval)
+    })
+}
+
+/// The kinds a `[secret_providers.<name>]` entry may name, sorted.
+#[must_use]
+pub fn secret_provider_kinds() -> Vec<String> {
+    let mut kinds = with_secret_providers(|providers, _| {
+        Ok(providers
+            .keys()
+            .filter_map(|key| key.unpack_str().map(str::to_owned))
+            .collect::<Vec<_>>())
+    })
+    .expect("the built-in secret provider modules evaluate");
+    kinds.sort();
+    kinds
+}
+
+/// The generic source that reads `reference` from a secret provider of
+/// `kind` configured with `settings`.
+pub fn secret_provider_source(
+    kind: &str,
+    settings: &serde_json::Map<String, serde_json::Value>,
+    reference: &str,
+) -> anyhow::Result<SecretSource> {
+    with_secret_providers(|providers, eval| {
+        let function = providers
+            .get_str(kind)
+            .ok_or_else(|| anyhow!("`{kind}` is not a secret provider kind"))?;
+        let settings = json_to_value(eval.heap(), &serde_json::Value::Object(settings.clone()));
+        let reference = eval.heap().alloc(reference);
+        let returned = eval
+            .eval_function(function, &[settings, reference], &[])
+            .map_err(|error| anyhow!("{error}"))?;
+        let source = unpack_source(returned)?;
+        source.validate()?;
+        Ok(source)
+    })
 }
 
 fn source(value: SecretSource) -> anyhow::Result<SecretSourceValue> {
@@ -81,6 +149,20 @@ pub(super) fn secret_globals(builder: &mut GlobalsBuilder) {
         let value = source(SecretSource::File {
             path: path.into(),
             json_path,
+        })?;
+        Ok(eval.heap().alloc(value))
+    }
+
+    /// A source that reads `reference` from the secrets manager the workspace
+    /// root declares as `[secret_providers.<provider>]`.
+    fn secret_from_provider<'v>(
+        provider: &str,
+        reference: &str,
+        eval: &mut Evaluator<'v, '_, '_>,
+    ) -> anyhow::Result<Value<'v>> {
+        let value = source(SecretSource::Provider {
+            provider: provider.into(),
+            reference: reference.into(),
         })?;
         Ok(eval.heap().alloc(value))
     }
@@ -155,6 +237,10 @@ mod value {
                 SecretSource::Command { argv, .. } => write!(f, "secret_from_command({argv:?})"),
                 SecretSource::File { path, .. } => write!(f, "secret_from_file({path:?})"),
                 SecretSource::UserConfig => f.write_str("secret_from_user_config()"),
+                SecretSource::Provider {
+                    provider,
+                    reference,
+                } => write!(f, "secret_from_provider({provider:?}, {reference:?})"),
             }
         }
     }

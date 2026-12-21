@@ -24,6 +24,7 @@ struct ManifestData<Targets> {
     local_cache: Option<LocalCacheToml>,
     local_execution_state: Option<LocalExecutionStateToml>,
     toolchains: BTreeMap<String, crate::toolchains::ToolchainToml>,
+    secret_providers: BTreeMap<String, crate::secret_providers::SecretProviderToml>,
     coverage: Option<CoverageToml>,
     test_selection: Option<TestSelectionToml>,
     modules: Option<ModulesToml>,
@@ -80,6 +81,15 @@ impl<Targets: Default + serde::de::DeserializeOwned> ManifestData<Targets> {
                 });
             }
             crate::toolchains::validate(path, &manifest.toolchains)?;
+        }
+        if !manifest.secret_providers.is_empty() {
+            if !package.is_empty() {
+                return Err(Error::ManifestSchema {
+                    path: path.to_string(),
+                    kind: ManifestSchemaError::SecretProvidersInPackage,
+                });
+            }
+            crate::secret_providers::validate(path, &manifest.secret_providers)?;
         }
         if (manifest.coverage.is_some() || manifest.test_selection.is_some()) && !package.is_empty()
         {
@@ -228,6 +238,15 @@ pub fn load_toolchains_toml_str(
 ) -> Result<Vec<crate::toolchains::ToolchainInstance>> {
     let manifest = ManifestData::<serde::de::IgnoredAny>::parse(path, src, "")?;
     crate::toolchains::validate(path, &manifest.toolchains)
+}
+
+/// Root `[secret_providers.<name>]` entries, by name.
+pub fn load_secret_providers_toml_str(
+    path: &str,
+    src: &str,
+) -> Result<crate::secret_providers::SecretProviders> {
+    let manifest = ManifestData::<serde::de::IgnoredAny>::parse(path, src, "")?;
+    crate::secret_providers::validate(path, &manifest.secret_providers)
 }
 
 /// A size written as a byte count or as text such as `"50GB"`, checked

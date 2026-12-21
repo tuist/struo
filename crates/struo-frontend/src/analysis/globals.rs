@@ -53,7 +53,7 @@ pub(super) use observation::{
 pub(super) use expansion::{expand_globs, walk_package_files};
 pub use expansion::{expand_globs_reporting_external_links, expand_globs_with_excludes};
 pub use ignore_files::retain_unignored;
-pub use secrets::secret_spec;
+pub use secrets::{secret_provider_kinds, secret_provider_source, secret_spec};
 pub use tracked_reads::tracked_read_observations;
 
 const CMD_ARGS_MARKER: &str = "_struo_cmd_args";
@@ -858,6 +858,7 @@ mod observation_completeness_tests {
         "secret_from_command",
         "secret_from_env",
         "secret_from_file",
+        "secret_from_provider",
         "secret_from_user_config",
     ];
 

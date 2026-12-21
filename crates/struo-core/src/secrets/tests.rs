@@ -39,6 +39,7 @@ async fn resolve(
             environment,
             user_sources: user,
             excluded_dirs: excluded,
+            providers: &(),
         },
     )
     .await
@@ -295,6 +296,14 @@ fn declarations_are_validated() {
             path: "/token".into(),
             json_path: Some("a..b".into()),
         }]),
+        spec(vec![SecretSource::Provider {
+            provider: "team/ci".into(),
+            reference: "forge".into(),
+        }]),
+        spec(vec![SecretSource::Provider {
+            provider: "team".into(),
+            reference: "forge\n--account=other".into(),
+        }]),
     ];
     for spec in invalid {
         assert!(spec.validate().is_err(), "{spec:?}");
@@ -369,4 +378,97 @@ async fn redactor_finds_values_inside_encoded_text() {
         redactor.find(b"https://example.test/?token=p%40ss%2Fword%2Bkey%3D1"),
         Some("registry")
     );
+}
+
+/// Maps `team` references to the environment variable or program they name.
+struct Team(PathBuf);
+
+impl SecretProviders for Team {
+    fn source(&self, provider: &str, reference: &str) -> Result<SecretSource, String> {
+        if provider != "team" {
+            return Err(format!("no `[secret_providers.{provider}]`"));
+        }
+        Ok(match reference.split_once(':') {
+            Some(("env", name)) => env_source(name),
+            Some(("run", program)) => SecretSource::Command {
+                argv: vec![program.into(), self.0.display().to_string()],
+                timeout_seconds: 5,
+            },
+            _ => SecretSource::UserConfig,
+        })
+    }
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn provider_references_resolve_through_the_generic_source_they_name() {
+    let root = tempfile::tempdir().unwrap();
+    let workspace = root.path().join("workspace");
+    script(&workspace.join("bin/team-cli"), &format!("echo {TOKEN}"));
+    let provider = |reference: &str| SecretSource::Provider {
+        provider: "team".into(),
+        reference: reference.into(),
+    };
+    let resolve_with = |sources: Vec<SecretSource>, env: BTreeMap<OsString, OsString>| {
+        let excluded = [workspace.clone()];
+        let team = Team(root.path().to_path_buf());
+        async move {
+            resolve_secret(
+                &spec(sources),
+                &SecretContext {
+                    environment: &env,
+                    user_sources: &BTreeMap::new(),
+                    excluded_dirs: &excluded,
+                    providers: &team,
+                },
+            )
+            .await
+        }
+    };
+
+    let resolved = resolve_with(
+        vec![provider("env:TEAM_TOKEN")],
+        environment(&[("TEAM_TOKEN", TOKEN)]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(resolved.value.expose(), TOKEN);
+    assert_eq!(resolved.provider.as_deref(), Some("team"));
+    assert_eq!(resolved.source_kind, "env");
+
+    // The provider's program exists only in the workspace, so it's skipped
+    // like any command source, and the next source is used.
+    let path = workspace.join("bin").display().to_string();
+    let resolved = resolve_with(
+        vec![provider("run:team-cli"), env_source("FALLBACK")],
+        environment(&[("PATH", &path), ("FALLBACK", "fallback-value")]),
+    )
+    .await
+    .unwrap();
+    assert_eq!(resolved.value.expose(), "fallback-value");
+    assert_eq!(resolved.provider, None);
+    let error = resolve_with(
+        vec![provider("run:team-cli")],
+        environment(&[("PATH", &path)]),
+    )
+    .await
+    .unwrap_err();
+    assert!(error.to_string().contains("provider `team`"), "{error}");
+
+    // A wrong definition fails the secret instead of falling back.
+    for sources in [
+        vec![
+            SecretSource::Provider {
+                provider: "other".into(),
+                reference: "env:TEAM_TOKEN".into(),
+            },
+            env_source("FALLBACK"),
+        ],
+        vec![provider("anything-else"), env_source("FALLBACK")],
+    ] {
+        let error = resolve_with(sources, environment(&[("FALLBACK", "fallback-value")]))
+            .await
+            .unwrap_err();
+        assert!(matches!(error, SecretError::Failed { .. }), "{error}");
+    }
 }

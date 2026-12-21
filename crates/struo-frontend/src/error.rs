@@ -141,6 +141,10 @@ pub enum ManifestSchemaError {
     },
     #[error("[toolchains.{instance}] {message}")]
     ToolchainInvalid { instance: String, message: String },
+    #[error("secret providers are only loaded from the root struo.toml")]
+    SecretProvidersInPackage,
+    #[error("[secret_providers.{provider}] {message}")]
+    SecretProviderInvalid { provider: String, message: String },
     #[error("use either [modules] or [rules], not both")]
     ModulesAndRulesBothSet,
     #[error("target name is required")]

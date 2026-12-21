@@ -310,13 +310,14 @@ use_infrastructure(cache = {"provider": "remote"})
 | --- | --- |
 | `workspace(...)` | Packages to include or exclude, and the default configuration |
 | `toolchain(name = "...", ...)` | One toolchain instance |
+| `secret_provider(name = "...", kind = "...", settings = {...})` | One secrets manager that `secret_from_provider` reads from |
 | `infrastructure(name = "...", ...)` | One cache, execution, or artifact provider |
 | `use_infrastructure(cache = ..., execution = ..., artifacts = ...)` | Which providers the workspace uses |
 | `reporting(...)`, `local_cache(...)`, `local_execution_state(...)`, `coverage(...)`, `test_selection(...)` | The setting of the same name |
 | `trigger(...)` | One trigger |
 
 Only the root file can call these functions, and each one except
-`toolchain`, `infrastructure`, and `trigger` at most once. An empty root
+`toolchain`, `secret_provider`, `infrastructure`, and `trigger` at most once. An empty root
 `struo.star` is valid. Tool versions, such as the Rust compiler, come from the
 workspace `mise.toml`; see [Tool Requirements](/reference/modules/#tool-requirements).
 

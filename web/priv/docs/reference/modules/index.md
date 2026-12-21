@@ -4788,16 +4788,26 @@ model_key = secret("model", source = secret_from_env("ANTHROPIC_API_KEY"))
   its standard output, up to 64 KiB, without the trailing line ending. The
   program is an absolute path or a bare name. A bare name is looked up on
   `PATH` with the workspace's directories left out, so a program committed to
-  the repository never runs. The command must exit with status 0 within the
-  timeout, at most 300 seconds.
+  the repository never runs. The program runs from the filesystem root with
+  that same `PATH`, and without variables that name a workspace directory, so
+  a helper or interpreter it starts can't come from the repository either. The
+  command must exit with status 0 within the timeout, at most 300 seconds.
 - `secret_from_file(path, json_path = None)` reads an absolute path outside the
   workspace, or the string field at a dot-separated `json_path` of a JSON file.
 - `secret_from_user_config()` uses the source this machine's user configuration
   names for the secret.
+- `secret_from_provider(provider, reference)` reads `reference` from the
+  secrets manager the root manifest declares as
+  `[secret_providers.<provider>]`, such as `onepassword` or `vault`. The
+  provider's module turns the reference into one of the sources above,
+  usually a command, so those rules apply to it; see
+  [Secret providers](/reference/manifest/#secret-providers) for the kinds and
+  their references.
 
 Struo uses the first available source in order. An environment source is
 available when its variable is set, even to an empty value; a file source when
-the file exists; a command source when its program is found; and a user
+the file exists; a command source when its program is found; a provider
+source when the source its provider returns is available; and a user
 configuration source when the user configuration has an entry for the secret.
 An available source that fails, or returns fewer than 8 bytes, fails the
 secret. Struo never falls back to the next source after a failure, so a broken

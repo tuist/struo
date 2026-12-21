@@ -1,3 +1,4 @@
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::fmt;
@@ -7,7 +8,7 @@ use std::time::Duration;
 
 use tokio::io::AsyncReadExt;
 
-use super::source::{SecretError, SecretSource, SecretSpec, MIN_SECRET_BYTES};
+use super::source::{SecretError, SecretProviders, SecretSource, SecretSpec, MIN_SECRET_BYTES};
 
 const MAX_SECRET_SOURCE_BYTES: u64 = 64 * 1024;
 
@@ -45,6 +46,9 @@ pub struct SecretContext<'a> {
     /// Workspace and worktree roots. Programs on `PATH` under them never run,
     /// and file sources under them are refused.
     pub excluded_dirs: &'a [PathBuf],
+    /// The workspace's `[secret_providers.*]`, which turn provider
+    /// references into generic sources.
+    pub providers: &'a (dyn SecretProviders + Sync),
 }
 
 /// A resolved secret and the source it came from, for the run's audit.
@@ -53,20 +57,24 @@ pub struct ResolvedSecret {
     pub value: SecretValue,
     /// Index into the declaration's sources.
     pub source_index: usize,
-    /// The kind of source that produced the value. When the declaration's
-    /// `user_config` source was used, this is the kind the user configured.
+    /// The kind of generic source that produced the value. When the
+    /// declaration's `user_config` source was used, this is the kind the user
+    /// configured; for a provider, the kind its module returned.
     pub source_kind: &'static str,
     pub from_user_config: bool,
+    /// The `[secret_providers.<name>]` entry the value came through.
+    pub provider: Option<String>,
 }
 
 /// Resolves `spec` with the first source available on this machine.
 ///
 /// A source is available when its variable is set (even to an empty value),
 /// its file exists, its program is found, or, for `user_config`, when the
-/// user configuration has an entry for the secret. An available source that
-/// fails ends resolution with an error: Struo never falls back to the next
-/// source, so a broken session can't be silently replaced by another
-/// credential.
+/// user configuration has an entry for the secret. A provider source is
+/// available when the generic source its provider turns the reference into
+/// is. An available source that fails ends resolution with an error: Struo
+/// never falls back to the next source, so a broken session can't be
+/// silently replaced by another credential.
 pub async fn resolve_secret(
     spec: &SecretSpec,
     context: &SecretContext<'_>,
@@ -92,76 +100,133 @@ pub async fn resolve_secret(
             },
             source => (source, false),
         };
-        let failed = |reason: String| SecretError::Failed {
+        let failed = |kind: &'static str, reason: String| SecretError::Failed {
             name: spec.name.clone(),
-            kind: source.kind(),
+            kind,
             reason,
         };
-        let value = match source {
-            SecretSource::Env { name } => {
-                let Some(value) = context.environment.get(&OsString::from(name)) else {
-                    tried.push(format!("`{name}` is not set"));
-                    continue;
-                };
-                value
-                    .to_str()
-                    .map(str::to_owned)
-                    .ok_or_else(|| failed(format!("`{name}` is not valid UTF-8")))?
-            }
-            SecretSource::File { path, json_path } => {
-                let path = Path::new(path);
-                if !path.exists() {
-                    tried.push(format!("`{}` does not exist", path.display()));
-                    continue;
-                }
-                if is_excluded(path, context.excluded_dirs) {
-                    return Err(failed(format!(
-                        "`{}` is inside the workspace; file sources must be outside it",
-                        path.display()
-                    )));
-                }
-                read_file(path, json_path.as_deref())
-                    .await
-                    .map_err(failed)?
-            }
-            SecretSource::Command {
-                argv,
-                timeout_seconds,
+        let (reader, provider) = match source {
+            SecretSource::Provider {
+                provider,
+                reference,
             } => {
-                let Some(program) = find_program(&argv[0], context) else {
-                    tried.push(format!(
-                        "`{}` is not installed outside the workspace",
-                        argv[0]
+                let lowered = context
+                    .providers
+                    .source(provider, reference)
+                    .map_err(|reason| failed("provider", reason))?;
+                if matches!(
+                    lowered,
+                    SecretSource::Provider { .. } | SecretSource::UserConfig
+                ) {
+                    return Err(failed(
+                        "provider",
+                        format!(
+                            "provider `{provider}` must return an environment, command, or file source, not a {} source",
+                            lowered.kind()
+                        ),
                     ));
-                    continue;
-                };
-                run_command(
-                    &program,
-                    &argv[1..],
-                    *timeout_seconds,
-                    &command_environment(context),
-                )
-                .await
-                .map_err(failed)?
+                }
+                lowered.validate().map_err(|error| {
+                    failed(
+                        "provider",
+                        format!("provider `{provider}` returned {error}"),
+                    )
+                })?;
+                (Cow::Owned(lowered), Some(provider.clone()))
             }
-            SecretSource::UserConfig => unreachable!("user_config was replaced above"),
+            source => (Cow::Borrowed(source), None),
+        };
+        let value = match read_source(&reader, context)
+            .await
+            .map_err(|reason| failed(reader.kind(), reason))?
+        {
+            Read::Value(value) => value,
+            Read::Unavailable(why) => {
+                tried.push(match &provider {
+                    Some(provider) => format!("provider `{provider}`: {why}"),
+                    None => why,
+                });
+                continue;
+            }
         };
         if value.len() < MIN_SECRET_BYTES {
-            return Err(failed(format!(
-                "the value is shorter than {MIN_SECRET_BYTES} bytes"
-            )));
+            return Err(failed(
+                reader.kind(),
+                format!("the value is shorter than {MIN_SECRET_BYTES} bytes"),
+            ));
         }
         return Ok(ResolvedSecret {
             value: SecretValue(value),
             source_index: index,
-            source_kind: source.kind(),
+            source_kind: reader.kind(),
             from_user_config,
+            provider,
         });
     }
     Err(SecretError::Unavailable {
         name: spec.name.clone(),
         tried: tried.join("; "),
     })
+}
+
+enum Read {
+    Value(String),
+    /// Why the source isn't available on this machine.
+    Unavailable(String),
+}
+
+/// Reads one generic source. Provider and user configuration sources are
+/// replaced by generic ones before this.
+async fn read_source(source: &SecretSource, context: &SecretContext<'_>) -> Result<Read, String> {
+    match source {
+        SecretSource::Env { name } => {
+            let Some(value) = context.environment.get(&OsString::from(name)) else {
+                return Ok(Read::Unavailable(format!("`{name}` is not set")));
+            };
+            value
+                .to_str()
+                .map(|value| Read::Value(value.to_owned()))
+                .ok_or_else(|| format!("`{name}` is not valid UTF-8"))
+        }
+        SecretSource::File { path, json_path } => {
+            let path = Path::new(path);
+            if !path.exists() {
+                return Ok(Read::Unavailable(format!(
+                    "`{}` does not exist",
+                    path.display()
+                )));
+            }
+            if is_excluded(path, context.excluded_dirs) {
+                return Err(format!(
+                    "`{}` is inside the workspace; file sources must be outside it",
+                    path.display()
+                ));
+            }
+            read_file(path, json_path.as_deref()).await.map(Read::Value)
+        }
+        SecretSource::Command {
+            argv,
+            timeout_seconds,
+        } => {
+            let Some(program) = find_program(&argv[0], context) else {
+                return Ok(Read::Unavailable(format!(
+                    "`{}` is not installed outside the workspace",
+                    argv[0]
+                )));
+            };
+            run_command(
+                &program,
+                &argv[1..],
+                *timeout_seconds,
+                &command_environment(context),
+            )
+            .await
+            .map(Read::Value)
+        }
+        SecretSource::UserConfig | SecretSource::Provider { .. } => {
+            Err(format!("a {} source can't be read directly", source.kind()))
+        }
+    }
 }
 
 fn canonical(path: &Path) -> PathBuf {

@@ -47,12 +47,12 @@ pub use engine::{
 };
 pub use globals::expansion_could_differ;
 pub use globals::globals_for_prelude;
-pub use globals::secret_spec;
 pub use globals::StaleObservation;
 pub use globals::UnchangedWorkspace;
 pub use globals::{
     expand_globs_reporting_external_links, expand_globs_with_excludes, retain_unignored,
 };
+pub use globals::{secret_provider_kinds, secret_provider_source, secret_spec};
 pub use provider::SharedProvider;
 pub(crate) use store::analysis_active;
 pub use store::{

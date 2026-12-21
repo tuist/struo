@@ -663,6 +663,7 @@ attrs = { crate_root = "src/main.rs", edition = "2024" }
 workspace(include = ["apps/*/struo.star"], configuration = {"tokens": ["release"]})
 modules(paths = ["rules/*.star"])
 toolchain(name = "cc", family = "example", facts = "toolchains/cc.json", default = True)
+secret_provider(name = "team", kind = "onepassword", settings = {"vault": "ci"})
 infrastructure(name = "remote", kind = "reapi", url = "grpcs://cache.example.com")
 use_infrastructure(cache = {"provider": "remote"})
 "#,
@@ -678,6 +679,9 @@ paths = ["rules/*.star"]
 family = "example"
 facts = "toolchains/cc.json"
 default = true
+[secret_providers.team]
+kind = "onepassword"
+settings = { vault = "ci" }
 [infrastructures.remote]
 kind = "reapi"
 url = "grpcs://cache.example.com"

@@ -162,8 +162,9 @@ pub use runner::{
     run_with_cache, run_with_cache_streaming, CacheState, Outcome, RunOpts, Runner,
 };
 pub use secrets::{
-    resolve_secret, validate_user_secret_sources, Redactor, ResolvedSecret, SecretContext,
-    SecretError, SecretSource, SecretSpec, SecretValue, MIN_SECRET_BYTES,
+    resolve_secret, valid_provider_name, validate_user_secret_sources, Redactor, ResolvedSecret,
+    SecretContext, SecretError, SecretProviders, SecretSource, SecretSpec, SecretValue,
+    MIN_SECRET_BYTES,
 };
 pub use source_transaction::{
     SourceChange, SourceDirectory, SourceGuard, SourceProposal, SourceRead, SourceState,

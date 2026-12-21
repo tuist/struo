@@ -30,6 +30,10 @@ pub enum SecretSource {
     /// The source the user's configuration names for this secret on this
     /// machine.
     UserConfig,
+    /// A `reference`, such as an item path, in a secrets manager the
+    /// workspace root declares as `[secret_providers.<provider>]`. The
+    /// provider's module turns it into one of the generic sources above.
+    Provider { provider: String, reference: String },
 }
 
 impl SecretSource {
@@ -41,6 +45,7 @@ impl SecretSource {
             Self::Command { .. } => "command",
             Self::File { .. } => "file",
             Self::UserConfig => "user_config",
+            Self::Provider { .. } => "provider",
         }
     }
 
@@ -92,9 +97,53 @@ impl SecretSource {
                     );
                 }
             }
+            Self::Provider {
+                provider,
+                reference,
+            } => {
+                if !valid_provider_name(provider) {
+                    return invalid(format!(
+                        "secret provider `{provider}` must be ASCII letters, digits, `-`, `_`, or `.`"
+                    ));
+                }
+                if reference.is_empty() || reference.chars().any(char::is_control) {
+                    return invalid(format!(
+                        "provider `{provider}` needs a reference without control characters, such as `ci/forge-token`"
+                    ));
+                }
+            }
             Self::UserConfig => {}
         }
         Ok(())
+    }
+}
+
+/// Whether `name` can name a `[secret_providers.<name>]` entry.
+#[must_use]
+pub fn valid_provider_name(name: &str) -> bool {
+    !name.is_empty()
+        && name
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_' || c == '.')
+}
+
+/// Turns a provider reference into the generic source that reads it. The
+/// frontend implements this with each provider's Starlark module, so the
+/// core names no secrets manager.
+pub trait SecretProviders {
+    /// The source for `reference` in the workspace's `provider` entry. It
+    /// must be an environment, command, or file source. An error means the
+    /// definition is wrong, such as an undeclared provider, and fails the
+    /// secret.
+    fn source(&self, provider: &str, reference: &str) -> Result<SecretSource, String>;
+}
+
+/// No providers: every provider source fails, naming the missing entry.
+impl SecretProviders for () {
+    fn source(&self, provider: &str, _reference: &str) -> Result<SecretSource, String> {
+        Err(format!(
+            "the workspace declares no `[secret_providers.{provider}]`"
+        ))
     }
 }
 

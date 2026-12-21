@@ -54,11 +54,12 @@ These tables are read only from the root manifest:
 | `[local_cache]` | Caps the local cache on this machine with `max_size`. See below. |
 | `[local_execution_state]` | Opts into managed workspace-local compiler state with an explicit disk budget. |
 | `[toolchains.<name>]` | Selects one installation of a toolchain family and names its committed facts file. See below. |
+| `[secret_providers.<name>]` | Names the secrets manager a `secret_from_provider` source reads from. See below. |
 | `[coverage]` | Limits Tuist coverage and coverage-based test selection to the files matching `paths`. |
 | `[test_selection]` | Adds or excludes (`!`) files whose change runs every test, with `tracked_files`. |
 
 Package manifests that declare `[modules]`, `[reporting]`, `[local_cache]`, `[local_execution_state]`,
-`[coverage]`, `[test_selection]`, `[toolchains.<name>]`, `[flags.<name>]`,
+`[coverage]`, `[test_selection]`, `[toolchains.<name>]`, `[secret_providers.<name>]`, `[flags.<name>]`,
 `[config_settings.<name>]` or `[platforms.<name>]` are rejected. Keep shared module
 and infrastructure configuration at the workspace root so every package sees
 the same definitions.
@@ -176,6 +177,34 @@ set different values, the cleanup applies the value of the workspace whose
 command started it, so prefer `STRUO_CACHE_MAX_SIZE` when one machine works
 on several workspaces with different needs. See
 [Keep the local cache bounded](/guide/scripted/caching#keep-the-local-cache-bounded).
+
+### Secret providers
+
+A `[secret_providers.<name>]` entry names the secrets manager your team
+already uses, so a secret can name an item in it instead of a command:
+
+```toml
+[secret_providers.team]
+kind = "onepassword"
+settings = { vault = "ci", account = "acme.1password.com" }
+```
+
+A secret then reads `secret_from_provider("team", "struo-bot/token")`. Struo
+turns the reference into the manager's own command-line call and runs it on
+the machine that needs the value, with the same rules as any command source:
+the manager's CLI must be installed outside the workspace. Switching managers
+means editing this entry, not every secret.
+
+| `kind` | Reference | Settings |
+| --- | --- | --- |
+| `onepassword` | `op://vault/item/field`, or `item/field` with `vault` set | `account`, `vault` |
+| `vault` | `path#field` in a KV secrets engine | `mount` (default `secret`), `address`, `namespace` |
+| `aws_secrets_manager` | The secret's name or ARN | `region`, `profile` |
+| `gcp_secret_manager` | `name`, or `name@version` (default `latest`) | `project` |
+
+Every kind also takes `timeout_seconds`, 30 by default. A secret that should
+use a different manager on some machines lists more sources, or
+`secret_from_user_config()`; see [Secrets](/reference/modules/#secrets).
 
 ## Local execution state
 

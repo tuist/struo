@@ -26,7 +26,7 @@ pub(super) const TARGET_FIELDS: [&str; 5] = [
 
 /// Root settings, as `function name -> (table, keyed by name)`. Each one
 /// writes the `struo.toml` table of the same shape.
-pub(super) const ROOT_SETTINGS: [(&str, &str, bool); 12] = [
+pub(super) const ROOT_SETTINGS: [(&str, &str, bool); 13] = [
     ("workspace", "workspace", false),
     ("modules", "modules", false),
     ("reporting", "reporting", false),
@@ -37,6 +37,7 @@ pub(super) const ROOT_SETTINGS: [(&str, &str, bool); 12] = [
     ("use_infrastructure", "infrastructure", false),
     ("infrastructure", "infrastructures", true),
     ("toolchain", "toolchains", true),
+    ("secret_provider", "secret_providers", true),
     ("config_setting", "config_settings", true),
     ("platform", "platforms", true),
 ];
