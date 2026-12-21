@@ -31,9 +31,12 @@ defmodule StruoSiteWeb.Docs.Components do
     "apple" => "brand_apple",
     "bazel" => "brand_bazel",
     "containers" => "stack_2",
+    "database" => "database",
     "elixir" => "brand_elixir",
     "rust" => "brand_rust",
-    "swift" => "brand_swift"
+    "server" => "server",
+    "swift" => "brand_swift",
+    "tuist" => "brand_tuist"
   }
 
   attr :item, :map, required: true
@@ -78,7 +81,7 @@ defmodule StruoSiteWeb.Docs.Components do
 
   attr :item, :map, required: true
 
-  @doc "The notice at the top of a toolchain page whose support is not stable yet."
+  @doc "The notice at the top of a page whose support is not stable yet."
   def toolchain_status(assigns) do
     assigns = assign(assigns, :status, Sidebar.status(assigns.item.status))
 
@@ -90,7 +93,7 @@ defmodule StruoSiteWeb.Docs.Components do
         size="large"
         title={"#{@item.label} support is #{String.downcase(@status.label)}"}
       >
-        {@status.description}
+        {@item.status_note || @status.description}
         <:action>
           <.link_button
             label="Report what you find"

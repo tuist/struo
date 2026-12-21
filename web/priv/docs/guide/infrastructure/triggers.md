@@ -8,14 +8,11 @@ first. A trigger selects from that graph instead of describing the same work
 again as CI jobs, so changing a target's dependencies does not require editing a
 second pipeline.
 
-::: warning Experimental worker interface
-Triggers are experimental. No CI service reads them natively yet; you connect a
-service with your own adapter, such as the
+Connect a CI service with your own adapter, such as the
 [GitHub Actions](/guide/infrastructure/github-actions) or
 [Buildkite](/guide/infrastructure/buildkite) examples. Trigger runs execute real
-project code with the worker's permissions. Read the
+project code with the worker's permissions, so read the
 [limitations](#limitations) before using them in CI.
-:::
 
 ## Declare a trigger
 

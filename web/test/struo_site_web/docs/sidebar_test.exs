@@ -67,10 +67,12 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
 
     assert Enum.map(providers.items, & &1.label) == [
              "Tuist",
-             "Bazel Remote APIs",
              "HTTP Cache",
              "Object Storage"
            ]
+
+    assert Enum.all?(providers.items, &is_binary(&1.icon))
+    assert Enum.any?(infrastructure.items, &(&1.slug == "/docs/guide/infrastructure/reapi"))
 
     for provider <- providers.items do
       assert File.exists?(
@@ -84,6 +86,13 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
            )
 
     assert Enum.any?(infrastructure.items, &(&1.label == "Buildkite (Example)"))
+  end
+
+  test "statuses are badges, not part of a page's label" do
+    items = Enum.flat_map(Sidebar.guide_tree(), &flatten_items(&1.items))
+
+    refute Enum.any?(items, &(&1.label =~ ~r/\((Experimental|Beta)\)/))
+    assert Sidebar.status_item("/docs/guide/infrastructure/triggers").status == :experimental
   end
 
   test "natively supported toolchains live in their own group with logos" do

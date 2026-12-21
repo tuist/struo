@@ -12,7 +12,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
 
   defmodule Item do
     @moduledoc false
-    defstruct [:label, :slug, :url, :icon, :status, items: []]
+    defstruct [:label, :slug, :url, :icon, :status, :status_note, items: []]
   end
 
   defmodule Group do
@@ -40,8 +40,9 @@ defmodule StruoSiteWeb.Docs.Sidebar do
   }
 
   @doc """
-  How mature a toolchain's support is, set per item with `status:`. Items
-  without one are stable and show nothing.
+  How mature a toolchain's or feature's support is, set per item with
+  `status:`. Items without one are stable and show nothing. An item's
+  `status_note:` replaces the status description on its page.
   """
   def status(key) when is_map_key(@statuses, key), do: Map.put(@statuses[key], :key, key)
   def status(_key), do: nil
@@ -269,8 +270,16 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         slug: "/docs/guide/infrastructure",
         items: [
           %Item{label: "Remote Execution", slug: "/docs/guide/infrastructure/remote-execution"},
+          %Item{label: "Bazel Remote APIs", slug: "/docs/guide/infrastructure/reapi"},
           %Item{label: "Artifacts", slug: "/docs/guide/infrastructure/artifacts"},
-          %Item{label: "Triggers (Experimental)", slug: "/docs/guide/infrastructure/triggers"},
+          %Item{
+            label: "Triggers",
+            slug: "/docs/guide/infrastructure/triggers",
+            status: :experimental,
+            status_note:
+              "The trigger format and worker interface are still being built and may " <>
+                "change between releases. No CI service reads triggers natively yet."
+          },
           %Item{label: "Buildkite (Example)", slug: "/docs/guide/infrastructure/buildkite"},
           %Item{
             label: "GitHub Actions (Example)",
@@ -285,10 +294,17 @@ defmodule StruoSiteWeb.Docs.Sidebar do
       %Group{
         label: "Infrastructure Providers",
         items: [
-          %Item{label: "Tuist", slug: "/docs/guide/infrastructure/tuist"},
-          %Item{label: "Bazel Remote APIs", slug: "/docs/guide/infrastructure/reapi"},
-          %Item{label: "HTTP Cache", slug: "/docs/guide/infrastructure/http-cache"},
-          %Item{label: "Object Storage", slug: "/docs/guide/infrastructure/object-storage"}
+          %Item{label: "Tuist", slug: "/docs/guide/infrastructure/tuist", icon: "tuist"},
+          %Item{
+            label: "HTTP Cache",
+            slug: "/docs/guide/infrastructure/http-cache",
+            icon: "server"
+          },
+          %Item{
+            label: "Object Storage",
+            slug: "/docs/guide/infrastructure/object-storage",
+            icon: "database"
+          }
         ]
       },
       %Group{

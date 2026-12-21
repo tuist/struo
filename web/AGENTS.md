@@ -11,7 +11,9 @@ This is a Phoenix application that serves the Struo marketing site and the docum
 
 - Ship each new provider with its guide and an entry in the Infrastructure Providers sidebar: Tuist first, then the other providers in alphabetical order. Follow the guide's Capabilities, Prerequisites, Configuration, Usage, and Limits and cleanup structure; distinguish execution from cache support and unverified live behavior.
 - Start each provider guide's Capabilities section with a table covering at least shared cache, remote execution, artifact publication, project setup, and authentication. Provider-specific flows such as `struo connect` belong in that provider's guide, not in provider-neutral pages.
-- Give a provider's sidebar entry no icon, and do not vendor its official logo or favicon. Sidebar icons are single-color Noora or Tabler outline icons, and a provider gets one only when an icon in that style has been designed for it.
+- Give each provider's sidebar entry a single-color Noora outline icon, such as `brand_tuist`, or a generic one that names what it is, such as `server` or `database`. Do not vendor its official logo or favicon.
+- Protocols that many services implement, such as the Bazel Remote APIs, are not providers. List their guides under Infrastructure, not Infrastructure Providers.
+- Mark an experimental or beta page with `status:` on its sidebar item, which shows the badge in the sidebar and the notice under the page title. Do not put the status in the label.
 
 ## Links To Tuist
 
