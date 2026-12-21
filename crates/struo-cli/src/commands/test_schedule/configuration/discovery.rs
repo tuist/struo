@@ -12,7 +12,9 @@ mod admission;
 pub(super) use admission::usable_memory;
 pub(crate) use admission::DiscoveryAdmission;
 
-const CAPTURE_MEMORY_BYTES: u64 = MAX_SNAPSHOT_BYTES * 8;
+// Reserved before the size is known, so every test worker pays it. The writer
+// streams into a buffer whose doubling capacity stays below twice the limit.
+const CAPTURE_MEMORY_BYTES: u64 = MAX_SNAPSHOT_BYTES * 2;
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DiscoveryHandoff(Arc<Option<Retained>>);
@@ -137,6 +139,33 @@ mod tests {
             })
             .is_err());
             assert!(serde_json::from_str::<DiscoveryHandoff>("{}").is_err());
+        });
+    }
+
+    #[test]
+    fn large_workspace_discovery_reaches_a_worker_with_modest_memory() {
+        let resources = Arc::new(ResourcePool::new(ResourceLimits::new(1, 256 << 20)));
+        struo_frontend::analysis::with_analysis_resources_blocking(resources, || {
+            let graph = "x".repeat(20 << 20);
+            let snapshot = super::super::Configuration {
+                discovery: DiscoveryHandoff::capture(|| Ok(&graph)).unwrap(),
+                ..Default::default()
+            }
+            .snapshot()
+            .unwrap();
+            let worker = super::super::Configuration::read(snapshot.path()).unwrap();
+            assert_eq!(
+                worker
+                    .discovery
+                    .0
+                    .as_ref()
+                    .as_ref()
+                    .unwrap()
+                    .raw
+                    .get()
+                    .len(),
+                graph.len() + 2
+            );
         });
     }
 

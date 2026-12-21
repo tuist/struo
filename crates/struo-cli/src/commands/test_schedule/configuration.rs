@@ -10,7 +10,7 @@ mod schedule;
 pub(crate) use discovery::{DiscoveryAdmission, DiscoveryHandoff};
 pub(super) use schedule::ScheduleAdmission;
 
-const MAX_SNAPSHOT_BYTES: u64 = 16 * 1024 * 1024;
+const MAX_SNAPSHOT_BYTES: u64 = 64 * 1024 * 1024;
 
 struct BoundedWriter<W> {
     inner: W,
