@@ -360,6 +360,4 @@ way.
   shows a `select()` as `{"select": {...}}`, and a directory that
   `glob(exclude_directories = 0)` returns cannot be a source.
 - A `struo.star` does not read Bazel files. To build an unchanged Bazel
-  workspace, see [Bazel Workspaces](/guide/graph/bazel). To compare both
-  approaches with Bazel feature by feature, see
-  [Bazel Parity](/guide/graph/bazel-parity).
+  workspace, see [Bazel Workspaces](/guide/graph/bazel).

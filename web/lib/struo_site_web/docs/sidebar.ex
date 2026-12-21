@@ -172,7 +172,6 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           %Item{label: "Ecosystems", slug: "/docs/guide/graph/ecosystems"},
           %Item{label: "Starlark Build Files", slug: "/docs/guide/graph/starlark"},
           %Item{label: "System Dependencies", slug: "/docs/guide/graph/system-dependencies"},
-          %Item{label: "Bazel Parity", slug: "/docs/guide/graph/bazel-parity"},
           %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"},
           %Item{label: "Testing and Scheduling", slug: "/docs/guide/graph/testing"},
           %Item{label: "Linting", slug: "/docs/guide/graph/linting"}
