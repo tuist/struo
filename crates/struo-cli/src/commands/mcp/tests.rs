@@ -214,6 +214,8 @@ fn tools_list_advertises_the_full_tool_surface() {
             "struo_query_test_attempts".to_string(),
             "struo_query_verification".to_string(),
             "struo_query_evidence".to_string(),
+            "struo_query_loop_runs".to_string(),
+            "struo_query_loop_audit".to_string(),
             "struo_query_graph_fingerprint".to_string(),
             "struo_query_toolchain_facts".to_string(),
             "struo_check_toolchain_facts".to_string(),

@@ -1,0 +1,522 @@
+//! Agent loops: `struo run <loop>` starts or continues a run of a `loop`
+//! target, and `struo loop` and `struo query loop-*` answer, rebase, and
+//! inspect runs.
+
+mod actions;
+mod agent;
+mod command;
+mod engine;
+mod git;
+mod secrets;
+mod state;
+mod steps;
+mod template;
+
+use std::collections::BTreeMap;
+use std::fmt::Write as _;
+use std::path::Path;
+
+use anyhow::{bail, Context, Result};
+use serde_json::{json, Value};
+use struo_core::{ResourceLimits, Xdg};
+use struo_frontend::loops::LoopSpec;
+use struo_frontend::GraphTarget;
+
+use engine::Run;
+use state::{now_ms, RunRecord, RunStatus, RunStore, RUN_SCHEMA};
+
+/// The loop target `id` in the workspace graph at `HEAD`, or `None` when the
+/// target is not a loop.
+pub(crate) fn find_loop(workspace: &Path, id: &str) -> Result<Option<(GraphTarget, LoopSpec)>> {
+    let configuration = struo_frontend::load_workspace_configuration(workspace)?;
+    let graph =
+        crate::commands::graph::trigger_configuration(configuration).load_graph(workspace)?;
+    let id = id.trim_start_matches("//");
+    let Some(target) = graph.into_iter().find(|target| target.label.id == id) else {
+        return Ok(None);
+    };
+    if target.kind != "loop" {
+        return Ok(None);
+    }
+    let spec = LoopSpec::from_attrs(&target.attrs).map_err(|error| {
+        anyhow::anyhow!("loop `{id}` has attributes Struo cannot read: {error}")
+    })?;
+    Ok(Some((target, spec)))
+}
+
+/// Parses `--input name=value` pairs; a value is JSON, `@path` to a JSON
+/// file, or else a string.
+pub(crate) fn parse_inputs(pairs: &[String]) -> Result<Value> {
+    let mut inputs = serde_json::Map::new();
+    for pair in pairs {
+        let (name, value) = pair.split_once('=').with_context(|| {
+            format!(
+                "`--input {pair}` needs the form `name=value`, such as `--input issue=@issue.json`"
+            )
+        })?;
+        let value = if let Some(path) = value.strip_prefix('@') {
+            let bytes = std::fs::read(path).with_context(|| format!("reading `{path}`"))?;
+            serde_json::from_slice(&bytes).with_context(|| format!("`{path}` is not JSON"))?
+        } else {
+            serde_json::from_str(value).unwrap_or_else(|_| Value::String(value.to_string()))
+        };
+        inputs.insert(name.to_string(), value);
+    }
+    Ok(Value::Object(inputs))
+}
+
+/// The run's key: the loop's `key` read from the inputs, or the branch.
+fn run_key(workspace: &Path, spec: &LoopSpec, inputs: &Value) -> Result<(String, bool)> {
+    match &spec.key {
+        Some(path) => {
+            let key = template::input_at(inputs, path)?;
+            if key.trim().is_empty() {
+                bail!("the loop's key `{path}` is empty in these inputs; a run needs a key that names it");
+            }
+            Ok((key, false))
+        }
+        None => match git::current_branch(workspace) {
+            Some(branch) => Ok((branch, true)),
+            None => bail!("this loop has no `key`, so runs follow the current branch, but HEAD is detached; check out a branch or give the loop a `key`"),
+        },
+    }
+}
+
+fn check_inputs(spec: &LoopSpec, inputs: &Value, id: &str) -> Result<()> {
+    let given = inputs
+        .as_object()
+        .map_or_default(|map| map.keys().cloned().collect::<Vec<_>>());
+    for name in &given {
+        if !spec.inputs.contains_key(name) {
+            bail!(
+                "loop `{id}` has no input `{name}`; it takes {}",
+                if spec.inputs.is_empty() {
+                    "no inputs".to_string()
+                } else {
+                    spec.inputs
+                        .keys()
+                        .map(|key| format!("`{key}`"))
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                }
+            );
+        }
+    }
+    for name in spec.inputs.keys() {
+        if !given.contains(name) {
+            bail!("loop `{id}` needs `--input {name}=<json or @file>`");
+        }
+    }
+    Ok(())
+}
+
+/// The digest of a loop's definition at `revision`: the spec, the loop's
+/// package files, and the root manifest.
+fn definition_digest(
+    workspace: &Path,
+    revision: &str,
+    package: &str,
+    spec: &LoopSpec,
+) -> Result<String> {
+    let mut args = vec!["ls-tree", "-r", revision, "--", "struo.toml", "struo.star"];
+    if !package.is_empty() {
+        args.push(package);
+    }
+    let listing = git::git(workspace, &args)?;
+    let mut hasher = blake3::Hasher::new();
+    hasher.update(serde_json::to_string(spec)?.as_bytes());
+    hasher.update(b"\0");
+    hasher.update(listing.as_bytes());
+    Ok(format!("blake3:{}", hasher.finalize().to_hex()))
+}
+
+/// Commits, protected paths, and the steps' copies of the code are all paths
+/// from the repository root, so the workspace must be that root.
+fn require_repository_root(workspace: &Path) -> Result<()> {
+    let prefix = git::git(workspace, &["rev-parse", "--show-prefix"])?;
+    if !prefix.trim().is_empty() {
+        bail!(
+            "loops run from a workspace at the root of its Git repository, but this one is in `{}`; move the workspace's root `struo.toml` to the repository root",
+            prefix.trim().trim_end_matches('/')
+        );
+    }
+    Ok(())
+}
+
+/// Starts the run of `id` for these inputs, or continues it.
+pub(crate) async fn advance(
+    workspace: &Path,
+    xdg: &Xdg,
+    id: &str,
+    inputs: Value,
+    limits: ResourceLimits,
+) -> Result<Value> {
+    engine::require_clean(workspace)?;
+    require_repository_root(workspace)?;
+    let (target, spec) = find_loop(workspace, id)?.with_context(|| {
+        format!("`{id}` is not a loop target; list loops with `struo query targets --kind loop`")
+    })?;
+    let id = target.label.id.clone();
+    check_inputs(&spec, &inputs, &id)?;
+    let (key, branch_keyed) = run_key(workspace, &spec, &inputs)?;
+    let head = git::head(workspace)?;
+    let digest = definition_digest(workspace, &head, &target.label.package, &spec)?;
+    let store = RunStore::new(workspace);
+    let mut lock = store.lock(&id, &key)?;
+    let _guard = lock
+        .try_write()
+        .context("another process is advancing this run")?;
+    let existing = store.load(&id, &key)?;
+    let mut record = match existing {
+        Some(mut record) if !record.status.is_final() => {
+            if record.definition_digest == digest {
+                if branch_keyed && head != record.latest && head != record.start {
+                    // A commit the person made is checked from the first
+                    // step, like any other new commit, and is a candidate
+                    // only when it holds commits a run produced.
+                    record.start_is_candidate =
+                        git::holds_run_commits(workspace, &record.base, &head)?;
+                    record.start.clone_from(&head);
+                    record.latest.clone_from(&head);
+                    record.position = 0;
+                    record.reasons.clear();
+                    record.note("adopted", json!({"revision": head}));
+                }
+                record
+            } else {
+                record.status = RunStatus::Fenced;
+                record.reason =
+                    Some("the loop's definition changed; a new run replaces this one".to_string());
+                cleanup(&store, &record);
+                store.save(&mut record)?;
+                new_record(
+                    workspace,
+                    &id,
+                    &key,
+                    &spec,
+                    digest,
+                    &head,
+                    inputs,
+                    branch_keyed,
+                )?
+            }
+        }
+        Some(record)
+            if record.definition_digest == digest
+                && (!branch_keyed || head == record.start || head == record.latest) =>
+        {
+            return Ok(report(&record));
+        }
+        _ => new_record(
+            workspace,
+            &id,
+            &key,
+            &spec,
+            digest,
+            &head,
+            inputs,
+            branch_keyed,
+        )?,
+    };
+    store.save(&mut record)?;
+    let scratch = store.scratch(&record.id);
+    std::fs::create_dir_all(&scratch)?;
+    let definition = scratch.join("definition");
+    // Exported afresh on every advance, so nothing a step wrote there since
+    // the last one survives.
+    git::export_tree(workspace, &definition, &record.definition_revision)?;
+    let secrets = secrets::Secrets::load(
+        &definition,
+        &secrets::user_config_path(xdg),
+        vec![workspace.to_path_buf(), scratch.clone()],
+    )?;
+    let mut run = Run {
+        workspace: workspace.to_path_buf(),
+        xdg: xdg.clone(),
+        // Agents reserve from the command's own budget, beside the verb
+        // steps that run with them.
+        resources: crate::dispatch::resource_pool(&limits)
+            .unwrap_or_else(|| std::sync::Arc::new(struo_core::ResourcePool::new(limits))),
+        spec,
+        package: target.label.package.clone(),
+        definition,
+        scratch,
+        store,
+        secrets,
+        record,
+    };
+    tracing::info!(run = %run.record.id, loop_target = %id, key = %key, "advancing loop run");
+    let driven = run.drive().await;
+    if let Err(error) = &driven {
+        run.record.status = RunStatus::NeedsAttention;
+        run.record.reason = Some(format!("{error:#}"));
+        run.store.save(&mut run.record)?;
+    }
+    if run.record.status.is_final() {
+        cleanup(&run.store, &run.record);
+    }
+    Ok(report(&run.record))
+}
+
+/// One branch name segment for `value`: the value itself when Git takes it
+/// as is, or else a readable form with a digest, so two values never share a
+/// branch.
+fn branch_part(value: &str) -> String {
+    if !value.is_empty()
+        && !value.starts_with('-')
+        && value
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_')
+    {
+        return value.to_string();
+    }
+    state::path_component(value)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn new_record(
+    workspace: &Path,
+    id: &str,
+    key: &str,
+    spec: &LoopSpec,
+    digest: String,
+    head: &str,
+    inputs: Value,
+    branch_keyed: bool,
+) -> Result<RunRecord> {
+    let base_branch = match &spec.base_branch {
+        Some(branch) => branch.clone(),
+        None => git::default_branch(workspace),
+    };
+    let base_commit = git::resolve_branch(workspace, &base_branch)?;
+    let base = git::merge_base(workspace, head, &base_commit)?;
+    let start_is_candidate = git::holds_run_commits(workspace, &base, head)?;
+    let run_id = uuid::Uuid::now_v7().to_string();
+    let branch = if branch_keyed {
+        key.to_string()
+    } else {
+        let loop_path = id.split('/').map(branch_part).collect::<Vec<_>>().join("/");
+        format!("struo/{loop_path}/{}", branch_part(key))
+    };
+    let mut record = RunRecord {
+        schema: RUN_SCHEMA.to_string(),
+        id: run_id,
+        loop_target: id.to_string(),
+        key: key.to_string(),
+        definition_digest: digest,
+        definition_revision: head.to_string(),
+        inputs,
+        base_branch,
+        base,
+        branch,
+        start: head.to_string(),
+        start_is_candidate,
+        latest: head.to_string(),
+        status: RunStatus::Running,
+        reason: None,
+        position: 0,
+        retries: 0,
+        attempts: BTreeMap::new(),
+        results: BTreeMap::new(),
+        step_order: spec
+            .steps
+            .iter()
+            .chain(&spec.on_failure)
+            .map(|step| step.name().to_string())
+            .collect(),
+        // An edit that puts the code back where the run started makes no
+        // progress either.
+        produced_trees: vec![git::tree(workspace, head)?],
+        reasons: Vec::new(),
+        answers: BTreeMap::new(),
+        approvals: Vec::new(),
+        approved_at: None,
+        access: Vec::new(),
+        access_dropped: 0,
+        history: Vec::new(),
+        created_at_unix_ms: now_ms(),
+        updated_at_unix_ms: now_ms(),
+    };
+    record.note(
+        "admitted",
+        json!({"revision": head, "candidate": start_is_candidate}),
+    );
+    Ok(record)
+}
+
+/// Deletes a finished run's scratch files and cache store; its record,
+/// access log, and commits stay.
+fn cleanup(store: &RunStore, record: &RunRecord) {
+    let scratch = store.scratch(&record.id);
+    let _ = std::fs::remove_dir_all(&scratch);
+}
+
+/// What `struo run` reports about a run.
+fn report(record: &RunRecord) -> Value {
+    let ordered = record
+        .step_order
+        .iter()
+        .filter_map(|name| record.results.get(name));
+    let rest = record
+        .results
+        .values()
+        .filter(|result| !record.step_order.contains(&result.step));
+    let steps = ordered
+        .chain(rest)
+        .map(|result| {
+            json!({
+                "step": result.step,
+                "status": result.status,
+                "revision": result.revision,
+                "attempt": result.attempt,
+                "cache": result.cache,
+                "detail": result.detail,
+            })
+        })
+        .collect::<Vec<_>>();
+    json!({
+        "schema": "struo.loop_report.v1",
+        "run": record.id,
+        "loop": record.loop_target,
+        "key": record.key,
+        "status": record.status,
+        "reason": record.reason,
+        "latest": record.latest,
+        "branch": record.branch,
+        "retries": record.retries,
+        "steps": steps,
+    })
+}
+
+pub(crate) fn render_report(value: &Value) -> String {
+    let mut text = format!(
+        "loop {} ({}) {}: {}\n",
+        value["loop"].as_str().unwrap_or_default(),
+        value["key"].as_str().unwrap_or_default(),
+        value["status"].as_str().unwrap_or_default(),
+        value["reason"].as_str().unwrap_or("")
+    );
+    let _ = writeln!(
+        text,
+        "  latest {}  retries {}",
+        value["latest"].as_str().unwrap_or_default(),
+        value["retries"]
+    );
+    for step in value["steps"].as_array().into_iter().flatten() {
+        let cache = match (
+            step["cache"]["hits"].as_u64(),
+            step["cache"]["total"].as_u64(),
+        ) {
+            (Some(hits), Some(total)) => format!("  {hits}/{total} from cache"),
+            _ => String::new(),
+        };
+        let _ = writeln!(
+            text,
+            "  {:<24} {}{cache}",
+            step["step"].as_str().unwrap_or_default(),
+            step["status"].as_str().unwrap_or_default()
+        );
+    }
+    text
+}
+
+/// Records a person's answer to an `ask_person` step of a waiting run.
+pub(crate) fn answer(
+    workspace: &Path,
+    id: &str,
+    inputs: &Value,
+    step: &str,
+    answer: Value,
+) -> Result<Value> {
+    let (target, spec) =
+        find_loop(workspace, id)?.with_context(|| format!("`{id}` is not a loop target"))?;
+    let (key, _) = run_key(workspace, &spec, inputs)?;
+    if !matches!(
+        spec.step(step),
+        Some((_, struo_frontend::loops::Step::AskPerson { .. }))
+    ) {
+        bail!(
+            "loop `{}` has no `ask_person` step named `{step}`",
+            target.label.id
+        );
+    }
+    let store = RunStore::new(workspace);
+    let mut lock = store.lock(&target.label.id, &key)?;
+    let _guard = lock
+        .try_write()
+        .context("another process is advancing this run")?;
+    let mut record = store.load(&target.label.id, &key)?.with_context(|| {
+        format!(
+            "loop `{}` has no run for `{key}`; start it with `struo run {}`",
+            target.label.id, target.label.id
+        )
+    })?;
+    record.answers.insert(step.to_string(), answer);
+    record.note("answered", json!({"step": step, "by": whoami()}));
+    store.save(&mut record)?;
+    Ok(
+        json!({"run": record.id, "answered": step, "next": format!("struo run {}", target.label.id)}),
+    )
+}
+
+/// Moves a run's base to the current merge base with its base branch.
+pub(crate) fn rebase(workspace: &Path, id: &str, inputs: &Value) -> Result<Value> {
+    let (target, spec) =
+        find_loop(workspace, id)?.with_context(|| format!("`{id}` is not a loop target"))?;
+    let (key, _) = run_key(workspace, &spec, inputs)?;
+    let store = RunStore::new(workspace);
+    let mut lock = store.lock(&target.label.id, &key)?;
+    let _guard = lock
+        .try_write()
+        .context("another process is advancing this run")?;
+    let mut record = store
+        .load(&target.label.id, &key)?
+        .with_context(|| format!("loop `{}` has no run for `{key}`", target.label.id))?;
+    let base_commit = git::resolve_branch(workspace, &record.base_branch)?;
+    let base = git::merge_base(workspace, &record.latest, &base_commit)?;
+    record.note("rebased", json!({"from": record.base, "to": base}));
+    record.base.clone_from(&base);
+    store.save(&mut record)?;
+    Ok(json!({"run": record.id, "base": base}))
+}
+
+fn whoami() -> String {
+    std::env::var("USER")
+        .or_else(|_| std::env::var("USERNAME"))
+        .unwrap_or_else(|_| "unknown".to_string())
+}
+
+/// Runs, newest first.
+pub(crate) fn runs(workspace: &Path, loop_target: Option<&str>, limit: usize) -> Result<Value> {
+    let store = RunStore::new(workspace);
+    let runs = store.list(loop_target.map(|id| id.trim_start_matches("//")), limit)?;
+    Ok(json!({
+        "schema": "struo.loop_runs.v1",
+        "runs": runs.iter().map(report).collect::<Vec<_>>(),
+    }))
+}
+
+/// A run's access records: secret reads and proxied requests, optionally
+/// for one step.
+pub(crate) fn audit(workspace: &Path, run: &str, step: Option<&str>) -> Result<Value> {
+    let record = RunStore::new(workspace).find(run)?;
+    let records = record
+        .access
+        .iter()
+        .filter(|access| {
+            step.is_none_or(|step| {
+                // Secret reads name their step in `subject`, proxied requests in
+                // `attribution`.
+                let record = &access.record;
+                record["subject"]["step"] == step || record["attribution"]["step"] == step
+            })
+        })
+        .collect::<Vec<_>>();
+    Ok(json!({
+        "schema": "struo.loop_audit.v1",
+        "run": record.id,
+        "loop": record.loop_target,
+        "dropped": record.access_dropped,
+        "records": records,
+    }))
+}

@@ -76,6 +76,8 @@ fn write_prelude_index(root: &Path) -> io::Result<()> {
                 dependencies = string_lists(&assignment.rhs);
             }
             "PRELUDE_TARGET_KINDS" if kinds.is_none() => kinds = string_lists(&assignment.rhs),
+            // Read at run time; it does not change the composed prelude.
+            "MANIFEST_HELPER_SOURCES" => {}
             _ => return empty(),
         }
     }

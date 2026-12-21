@@ -1,3 +1,13 @@
+# Files whose public functions every manifest can call, in load order, such
+# as the step constructors `loop(...)` takes and the agent harnesses and
+# forges built on them. A function named like a target kind declares that
+# kind's targets itself.
+MANIFEST_HELPER_SOURCES = [
+    "loop_steps.star",
+    "loop_harnesses.star",
+    "loop_github.star",
+]
+
 PRELUDE_SOURCES = [
     "common.star",
     "test_coverage.star",
@@ -8,6 +18,7 @@ PRELUDE_SOURCES = [
     "artifact.star",
     "lint.star",
     "general.star",
+    "loop.star",
     "apple_incremental.star",
     "apple_modules.star",
     "apple_execution.star",
@@ -313,6 +324,7 @@ PRELUDE_TARGET_KINDS = {
     ],
     "c.star": ["c_library"],
     "general.star": ["genrule", "filegroup", "alias", "test_suite"],
+    "loop.star": ["loop"],
     "cmake.star": [
         "cmake_project",
         "cmake_test",

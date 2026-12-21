@@ -1674,6 +1674,90 @@ Returns the same record shape as `struo query evidence --format json`: durable a
 ]
 ```
 
+## `struo_query_loop_runs`
+
+List agent loop runs in this workspace, newest first.
+
+Returns the runs of `loop` targets that `struo run <loop>` started here. Each run reports its loop, key, status (`running`, `waiting`, `needs_attention`, `nothing_to_change`, `passed`, `failed`, or `fenced`, when a changed definition replaced it), the reason, the latest commit, how many send-backs it used, and each step's status. Pass `loop` to keep one loop's runs. Reading runs never advances them. The matching command-line operation is `struo query loop-runs --loop <loop> --limit <count> --format json`.
+
+**Input schema**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "loop": {
+      "type": "string",
+      "description": "Optional loop target id, such as `loops/fix-issue`."
+    },
+    "limit": {
+      "type": "integer",
+      "minimum": 1,
+      "maximum": 100,
+      "default": 20,
+      "description": "Newest runs to return."
+    }
+  }
+}
+```
+
+**Example return**
+
+```json
+{
+  "schema": "struo.loop_runs.v1",
+  "runs": [{
+    "schema": "struo.loop_report.v1",
+    "run": "019b3c5e-...",
+    "loop": "loops/fix-issue",
+    "key": "412",
+    "status": "waiting",
+    "reason": "`approved` is pending",
+    "retries": 1,
+    "steps": [{ "step": "write", "status": "changed" }]
+  }]
+}
+```
+
+## `struo_query_loop_audit`
+
+Show what a loop run's steps accessed, attributed to step, attempt, and action.
+
+Returns the access records of one loop run: each secret a step read and each outbound request its proxy allowed or refused, attributed to the run, step, attempt, and action. Records never contain secret values or URL query strings, and a run keeps a bounded number of them; `dropped` counts records that did not fit. Pass `step` to keep one step's records. The matching command-line operation is `struo query loop-audit <run> --step <step> --format json`.
+
+**Input schema**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "run": {
+      "type": "string",
+      "description": "Run id from struo_query_loop_runs."
+    },
+    "step": {
+      "type": "string",
+      "description": "Optional step name."
+    }
+  },
+  "required": [
+    "run"
+  ]
+}
+```
+
+**Example return**
+
+```json
+{
+  "schema": "struo.loop_audit.v1",
+  "run": "019b3c5e-...",
+  "loop": "loops/fix-issue",
+  "dropped": 0,
+  "records": [{ "kind": "secret", "record": { "secret": "forge-write", "source_kind": "env", "attribution": { "step": "open_pull_request", "attempt": 1 } } }]
+}
+```
+
 ## `struo_query_graph_fingerprint`
 
 Compute a deterministic, content-addressed digest of the whole graph.

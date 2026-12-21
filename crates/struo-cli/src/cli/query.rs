@@ -264,6 +264,32 @@ pub enum QueryCmd {
         all: bool,
     },
 
+    /// List agent loop runs in this workspace, newest first.
+    ///
+    /// Each run reports its loop, key, status, the reason it stopped, its
+    /// latest commit, and each step's result.
+    LoopRuns {
+        /// Only runs of this loop target.
+        #[usage(long = "loop", value_name = "LOOP")]
+        loop_target: Option<String>,
+        /// Return at most this many runs. Defaults to 20.
+        #[usage(long, value_name = "COUNT")]
+        limit: Option<usize>,
+    },
+
+    /// Show what a loop run's steps accessed: secrets and outbound requests,
+    /// each attributed to its step, attempt, and action.
+    ///
+    /// Records never include secret values or URL query strings.
+    LoopAudit {
+        /// Run id, as `query loop-runs` reports it.
+        #[usage(value_name = "RUN")]
+        run: String,
+        /// Only records from this step.
+        #[usage(long, value_name = "STEP")]
+        step: Option<String>,
+    },
+
     /// Inspect a retained reproducibility check without executing it again.
     Verification {
         /// Verification UUID printed by a build or script check.
@@ -335,6 +361,8 @@ impl QueryCmd {
             Self::TestManifest { .. } => vec!["test-manifest"],
             Self::TestAttempts { .. } => vec!["test-attempts"],
             Self::Evidence { .. } => vec!["evidence"],
+            Self::LoopRuns { .. } => vec!["loop-runs"],
+            Self::LoopAudit { .. } => vec!["loop-audit"],
             Self::Verification { .. } => vec!["verification"],
             Self::ValidateTarget { .. } => vec!["validate-target"],
             Self::Script { .. } => vec!["script"],

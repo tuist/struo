@@ -44,6 +44,9 @@ mod secret_providers;
 #[path = "prelude/secrets.rs"]
 mod secrets;
 
+#[path = "prelude/loops.rs"]
+mod loops;
+
 #[path = "prelude/swift_package_traits.rs"]
 mod swift_package_traits;
 

@@ -320,6 +320,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         label: "Coding Agents",
         items: [
           %Item{label: "Coding Harnesses", slug: "/docs/guide/harness"},
+          %Item{label: "Agent Loops", slug: "/docs/guide/loops"},
           %Item{
             label: "Memory",
             slug: "/docs/guide/memory",
@@ -398,7 +399,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         items: [
           target_group(
             "Core",
-            ~w(alias archive_download archive_extract artifact filegroup genrule script test_suite)
+            ~w(alias archive_download archive_extract artifact filegroup genrule loop script test_suite)
           ),
           target_group("Android", ~w(android_resource android_library android_local_test
                 android_instrumentation_test android_binary)),

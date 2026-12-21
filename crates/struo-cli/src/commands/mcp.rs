@@ -35,11 +35,11 @@ mod views;
 
 use args::{
     parse_args, tool_args, BuildTargetArgs, ChangedPathsArgs, CheckToolchainFactsArgs,
-    EvidenceQueryArgs, ExternalSourceArgs, GraphFingerprintArgs, MaterializeExampleArgs,
-    RunTargetArgs, RunTestsArgs, RuntimeLogsArgs, RuntimeSessionArgs, StartTargetArgs,
-    TargetExecutionArgs, TargetKindFilterArgs, TestAttemptQueryArgs, TestPlanQueryArgs,
-    ToolchainInstanceArgs, TriggerActivationArgs, TriggerEventArgs, TriggerListArgs,
-    ValidateActionsArgs, ValidateModuleArgs, VerificationQueryArgs,
+    EvidenceQueryArgs, ExternalSourceArgs, GraphFingerprintArgs, LoopAuditArgs, LoopRunsArgs,
+    MaterializeExampleArgs, RunTargetArgs, RunTestsArgs, RuntimeLogsArgs, RuntimeSessionArgs,
+    StartTargetArgs, TargetExecutionArgs, TargetKindFilterArgs, TestAttemptQueryArgs,
+    TestPlanQueryArgs, ToolchainInstanceArgs, TriggerActivationArgs, TriggerEventArgs,
+    TriggerListArgs, ValidateActionsArgs, ValidateModuleArgs, VerificationQueryArgs,
 };
 use jsonrpc::{
     text_content, tool_error, tool_error_from_error, JsonRpcRequest, JsonRpcResponse,
@@ -230,6 +230,10 @@ impl Server {
         }
     }
 
+    #[allow(
+        clippy::too_many_lines,
+        reason = "the tool routing table keeps every MCP tool name visible in one match"
+    )]
     fn handle_tool_call(&self, id: Value, params: Option<Value>) -> JsonRpcResponse {
         let Some(params) = params else {
             return JsonRpcResponse::error(id, INVALID_PARAMS, "tools/call requires params");
@@ -280,6 +284,8 @@ impl Server {
             "struo_query_test_manifest" => self.tool_query_test_manifest(&call.arguments),
             "struo_query_test_attempts" => self.tool_query_test_attempts(&call.arguments),
             "struo_query_evidence" => self.tool_query_evidence(&call.arguments),
+            "struo_query_loop_runs" => self.tool_query_loop_runs(&call.arguments),
+            "struo_query_loop_audit" => self.tool_query_loop_audit(&call.arguments),
             "struo_query_verification" => self.tool_query_verification(&call.arguments),
             "struo_query_graph_fingerprint" => self.tool_query_graph_fingerprint(&call.arguments),
             "struo_export_graph_repro" => {
@@ -562,6 +568,19 @@ impl Server {
             .await
         })?;
         Ok(serde_json::to_value(records)?)
+    }
+
+    fn tool_query_loop_runs(&self, args: &Value) -> Result<Value> {
+        let args: LoopRunsArgs = parse_args(args)?;
+        if !(1..=100).contains(&args.limit) {
+            anyhow::bail!("`limit` must be between 1 and 100");
+        }
+        crate::commands::loops::runs(&self.workspace, args.loop_target.as_deref(), args.limit)
+    }
+
+    fn tool_query_loop_audit(&self, args: &Value) -> Result<Value> {
+        let args: LoopAuditArgs = parse_args(args)?;
+        crate::commands::loops::audit(&self.workspace, &args.run, args.step.as_deref())
     }
 
     fn tool_query_evidence(&self, args: &Value) -> Result<Value> {

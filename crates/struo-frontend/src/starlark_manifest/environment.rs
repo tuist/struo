@@ -305,16 +305,42 @@ pub(super) static BUILT_INS: LazyLock<Result<FrozenModule, String>> = LazyLock::
         );
     }
     let kinds = || crate::modules::built_in_target_kind_names().filter(|kind| !is_reserved(kind));
-    source.push_str(&declarers(kinds().map(|kind| (kind, kind))));
+    // A helper named like a target kind, such as `loop(...)`, declares that
+    // kind's targets itself.
+    source.push_str(&declarers(
+        kinds()
+            .filter(|kind| !MANIFEST_HELPERS.contains(kind))
+            .map(|kind| (kind, kind)),
+    ));
+    for helper_source in crate::modules::MANIFEST_HELPER_SOURCES.iter() {
+        source.push('\n');
+        source.push_str(helper_source);
+    }
     source.push_str(&super::native::source(kinds()));
     freeze("struo//star/builtins.star", source)
+});
+
+/// Every public function the manifest helper sources define.
+static MANIFEST_HELPERS: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
+    crate::modules::MANIFEST_HELPER_SOURCES
+        .iter()
+        .flat_map(|source| source.lines())
+        .filter_map(|line| {
+            line.strip_prefix("def ")?
+                .split_once('(')
+                .map(|(name, _)| name.trim())
+        })
+        .filter(|name| !name.starts_with('_'))
+        .collect()
 });
 
 pub(super) fn is_reserved(name: &str) -> bool {
     matches!(
         name,
         "select" | "glob" | "package_name" | "package" | "trigger" | "native" | "depset"
-    ) || ROOT_SETTINGS.iter().any(|(function, ..)| *function == name)
+    ) || (MANIFEST_HELPERS.contains(&name)
+        && !crate::modules::built_in_target_kind_names().any(|kind| kind == name))
+        || ROOT_SETTINGS.iter().any(|(function, ..)| *function == name)
         || FLAG_DECLARERS.iter().any(|(function, _)| *function == name)
 }
 
@@ -483,6 +509,14 @@ mod tests {
             .collect::<Vec<_>>();
         assert!(shadowed.is_empty(), "{shadowed:?}");
         BUILT_INS.as_ref().unwrap();
+    }
+
+    #[test]
+    fn manifest_helpers_are_reserved_unless_they_declare_a_kind() {
+        assert!(is_reserved("edit"));
+        assert!(is_reserved("secret_from_env"));
+        assert!(!is_reserved("loop"));
+        assert!(MANIFEST_HELPERS.contains(&"loop"));
     }
 
     #[test]

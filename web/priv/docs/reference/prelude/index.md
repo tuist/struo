@@ -122,6 +122,8 @@ through the generic test verb with normalized results.
 - [`script`](/reference/prelude/script): adapter for annotated executable automation.
 - [`archive_download`](/reference/prelude/archive_download): checksum-pinned
   compressed archive materialized as a cacheable directory
+- [`loop`](/reference/prelude/loop): agent loop whose steps change code, check
+  it, and act on the result once checks and approvals pass
 
 ## Xcode target kinds
 

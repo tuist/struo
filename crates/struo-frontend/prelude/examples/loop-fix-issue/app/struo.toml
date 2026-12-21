@@ -1,0 +1,6 @@
+[[target]]
+name = "tests"
+kind = "node_test"
+
+[target.attrs]
+entry = "greeting.test.mjs"

@@ -1,0 +1,204 @@
+# Let Agents Change Code Under Your Rules
+
+A loop lets an agent change your code while Struo decides what happens next.
+You list the steps in a `struo.star` file: an agent writes the change, Struo
+builds and tests it, another agent reviews it, and the loop sends the work back
+with reasons until every check passes. Only then does it open a pull request.
+
+## Why a loop
+
+Say issue 412 reports that the greeting drops the user's name. You ask an agent
+to fix it. It edits two files and says it is done. Now you check its work by
+hand: you run the tests, read the diff, ask another agent to review it, paste
+the review back into the first agent, and run the tests again. Every round, you
+decide what runs next, and every round reruns tests the fix could not affect.
+
+A loop writes that routine down once:
+
+- **The rules come from your file, never from the agent.** An agent can change
+  code. It cannot skip a test, edit the loop, or decide that it is finished.
+- **The agent works on its own copy.** Each change lands as a commit on the
+  run's own branch. Your checkout and your main branch are untouched.
+- **Tests reuse the cache.** A second round reruns only the tests the fix could
+  reach and restores the rest, just like `struo test`.
+- **A review counts only for the commit it read.** After the agent changes the
+  code again, the loop asks for a fresh review.
+- **Nothing leaves the repository without approval.** Merging needs a person's
+  approval of the exact commit being merged.
+
+## Write a loop
+
+A loop is a target, so it lives in a `struo.star` file like any other:
+
+```python
+# loops/struo.star
+loop(
+    name = "fix-issue",
+    inputs = {"issue": "schemas/issue.json"},
+    key = "issue.number",
+    max_retries = 3,
+    steps = [
+        edit("write", agent = amp(prompt = "prompts/write.md")),
+        test(["app/tests"]),
+        review("review", agent = claude(prompt = "prompts/review.md"), target = "app/tests"),
+        require(passed("test"), clear("review"), else_back_to = "write"),
+        open_pull_request(title = "Fix #{input:issue.number}"),
+        require(approved(), no_requested_changes(), else_back_to = "write"),
+        merge(),
+    ],
+)
+```
+
+Read it top to bottom:
+
+1. `edit` asks an agent to change the code. Struo turns what it changed into a
+   commit.
+2. `test` and `review` check that commit. Nothing separates them, so they run
+   at the same time.
+3. `require` decides. When the tests fail or the review has findings, the run
+   goes back to `write` and hands the agent the reasons. `max_retries` caps how
+   many times that can happen.
+4. `open_pull_request` pushes the run's branch and opens a pull request.
+5. The second `require` waits until a person approves the pull request. If they
+   request changes, the run goes back to `write` once more.
+6. `merge` merges, but only the commit the person approved.
+
+`amp(...)` and `claude(...)` describe how to start each agent: the program, its
+prompt, and the model service it talks to. The prompt is a file next to the
+loop. `inputs` names a JSON Schema for each input, and `key` picks the input
+that names the run, so one issue is one run.
+
+The [loop reference](/reference/prelude/loop) lists every attribute, and the
+[loop helpers](/reference/modules/#loops) list every step and condition.
+
+## Run it
+
+Start a run, or continue it, with `struo run` and the loop's inputs:
+
+```sh
+struo run loops/fix-issue --input issue=@issue.json
+```
+
+```text
+loop loops/fix-issue (412) waiting: `approved` is pending
+  latest 4be1c09d2a71e5f3c0b8d9a6e2f417c3b5d8a901  retries 1
+  write                    changed
+  test                     passed  41/43 from cache
+  review                   passed
+  require                  passed
+  open_pull_request        done
+```
+
+This run went back to `write` once, because the first fix failed a test. The
+second round restored 41 of the 43 test actions from the cache. Run the same
+command again after the person approves, and the loop merges.
+
+A run stops whenever it has to wait, so you can close your terminal. It keeps
+its state in the workspace, and the next `struo run` picks up where it left
+off. When a run waits on a person's answer, such as an `ask_person` step
+named `plan`, give the answer and continue:
+
+```sh
+struo loop answer loops/fix-issue plan '"Go ahead"' --input issue=@issue.json
+struo run loops/fix-issue --input issue=@issue.json
+```
+
+`struo query loop-runs` lists runs and why each one stopped.
+
+## Shape a workflow around what can be trusted
+
+Agents do not give the same answer twice, and builds and tests do. A loop keeps
+the two apart, and the rest of this page follows from that. When you turn a
+workflow into a loop, such as investigating an issue, fixing it, and checking
+the fix, these rules decide where each part goes:
+
+- **An agent is a step.** Use `edit`, `review`, or `ask_agent`. What an agent
+  hands the rest of the loop is a commit or findings, never a cached result.
+- **Check the agent's work with builds and tests.** `build`, `test`, and `lint`
+  run the same cached actions as the commands of the same name, so the
+  repeatable part of the workflow stays fast.
+- **Let `require` decide.** An agent reports what it found; the loop's file
+  says what that means and where the run goes next.
+- **Tie every judgment to a commit.** A review or an approval counts only for
+  the commit it saw, so a new commit asks for a fresh one.
+- **Ask before anything leaves the repository.** Pushing, opening a pull
+  request, and merging are actions, and an action that changes something
+  outside the repository needs a person's approval.
+
+## What the cache keeps
+
+Builds and tests in a loop are the same actions `struo test` runs. At a commit
+a person made, they use the cache you already have, and share their results as
+usual.
+
+Commits an agent made are code no person has accepted yet, so their builds and
+tests use a cache of the run's own. Nothing from it reaches your shared or
+remote cache, and it is deleted when the run ends. The first round at an
+agent's commit builds what it needs from scratch. Later rounds reuse it: when
+the agent's second fix leaves a test's inputs unchanged, the test is restored,
+not rerun.
+
+A review is reused within a run only while the commit, the prompt, the model,
+and everything the review read are the same. Each review is recorded as a
+[review that knows what it covers](/docs/guide/memory/reviews), so you can tell
+later whether it still applies.
+
+## Agents never see secrets
+
+An agent never sees your model credentials. Struo starts each agent in a
+sandbox that can write only to its copy of the code, and routes its requests to
+the model service through a proxy that adds the credential on the way out.
+Where Struo cannot enforce the sandbox, the step does not run.
+
+Struo looks up each credential the first way that works. For the built-in
+agents, that is your Struo configuration on this machine, then an environment
+variable such as `ANTHROPIC_API_KEY`. To read one from a password manager
+instead, point it at a command in `~/.config/struo/config.toml`:
+
+```toml
+[secrets.anthropic]
+command = ["op", "read", "op://Engineering/Anthropic/api-key"]
+```
+
+A team can name a shared secrets service once in the root `struo.toml`, and
+loops ask it for secrets by reference:
+
+```toml
+[secret_providers.team-vault]
+kind = "vault"
+address = "https://vault.example.com"
+```
+
+```python
+secret("deploy", source = secret_from_provider("team-vault", "ci/deploy#token"))
+```
+
+## Every access is recorded
+
+Every time a step reads a secret or sends a request through its proxy, the run
+records it, attributed to the step and the attempt. The record names the secret
+and where it came from, or the host, method, path, and status of the request.
+It never holds a secret's value, a request body, or a query string.
+
+```sh
+struo query loop-audit 019b3c5e-7d2a-7c41-9e0b-2f6a8d1c4e77 --step open_pull_request
+```
+
+That answers questions such as "which step read the forge token, and what did
+it send?" after the run has ended.
+
+## What loops do not do yet
+
+- **Nothing starts a run for you.** A new issue does not start a run on its
+  own yet; you, a script, or a CI job runs `struo run`.
+- **Runs stay on this machine.** A server cannot start a run at a commit, show
+  its steps, or let someone grant a step permission from a dashboard yet.
+- **Agent steps run on this machine.** Builds and tests at an agent's commits
+  run locally too, because no remote cache keeps their results apart yet.
+- **One edit at a time.** An `edit` makes one attempt per round.
+- **A first round at an agent's commit starts cold.** It does not read your
+  shared cache yet, only what the run built before.
+- **A run does not follow your main branch.** It works from the commit it
+  started at; start a new run to pick up later changes.
+- **The loop cannot stop a merge elsewhere.** Someone can still merge the pull
+  request on the forge directly; branch protection stays the forge's job.

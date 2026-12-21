@@ -692,6 +692,39 @@ fn prelude_source(path: &str) -> &'static str {
         .unwrap_or_else(|| panic!("built-in prelude source `{path}` is not UTF-8"))
 }
 
+/// The sources of the prelude files the index's `MANIFEST_HELPER_SOURCES`
+/// lists, in order.
+pub(crate) static MANIFEST_HELPER_SOURCES: LazyLock<Vec<&'static str>> = LazyLock::new(|| {
+    let index = prelude_file(PRELUDE_INDEX_PATH)
+        .and_then(include_dir::File::contents_utf8)
+        .unwrap_or_else(|| panic!("built-in prelude index `{PRELUDE_INDEX_PATH}` is missing"));
+    Module::with_temp_heap(|module| {
+        let ast = AstModule::parse(PRELUDE_INDEX_PATH, index.to_string(), &Dialect::Standard)
+            .unwrap_or_else(|error| panic!("built-in prelude index parse failed: {error:?}"));
+        let globals = GlobalsBuilder::standard().build();
+        let mut eval = starlark::eval::Evaluator::new(&module);
+        eval.eval_module(ast, &globals)
+            .unwrap_or_else(|error| panic!("built-in prelude index eval failed: {error:?}"));
+        let list = module
+            .get("MANIFEST_HELPER_SOURCES")
+            .and_then(|value| {
+                ListRef::from_value(value).map(|list| list.iter().collect::<Vec<_>>())
+            })
+            .unwrap_or_else(|| {
+                panic!("built-in prelude index needs a MANIFEST_HELPER_SOURCES list")
+            });
+        list.into_iter()
+            .map(|value| {
+                let path = Value::unpack_str(value)
+                    .unwrap_or_else(|| panic!("MANIFEST_HELPER_SOURCES entries must be strings"));
+                prelude_file(path)
+                    .and_then(include_dir::File::contents_utf8)
+                    .unwrap_or_else(|| panic!("manifest helper source `{path}` is missing"))
+            })
+            .collect()
+    })
+});
+
 fn load_prelude_index() -> PreludeIndex {
     let index = PRELUDE_DIR
         .get_file(PRELUDE_INDEX_PATH)

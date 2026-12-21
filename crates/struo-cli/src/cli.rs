@@ -11,6 +11,7 @@ mod auth;
 mod cache;
 mod edit;
 mod evidence;
+mod loops;
 mod query;
 mod runtime;
 mod toolchain;
@@ -22,6 +23,7 @@ pub use cache::{CacheActionCmd, CacheBlobCmd, CacheCmd};
 pub(crate) use cache::{CacheSize, DEFAULT_CACHE_SIZE_CAP_BYTES};
 pub use edit::EditCmd;
 pub use evidence::EvidenceCmd;
+pub use loops::LoopCmd;
 pub use query::QueryCmd;
 pub use runtime::RuntimeCmd;
 pub use toolchain::ToolchainCmd;
@@ -393,6 +395,16 @@ pub enum Cmd {
         #[usage(long, value_name = "PATH", requires = "trigger")]
         event: Option<PathBuf>,
 
+        /// Input to a `loop` target as `name=value`, where the value is JSON,
+        /// `@path` to a JSON file, or a string. Repeat for each input.
+        #[usage(
+            long,
+            value_name = "NAME=VALUE",
+            requires = "target",
+            conflicts("trigger")
+        )]
+        input: Vec<String>,
+
         /// Local filesystem sandbox policy for command actions. Defaults to off.
         #[usage(long)]
         sandbox: Option<SandboxMode>,
@@ -702,6 +714,18 @@ pub enum Cmd {
         cmd: Option<EvidenceCmd>,
     },
 
+    /// Answer and rebase agent loop runs.
+    ///
+    /// `struo run <loop>` starts or continues a run of a `loop` target.
+    /// `loop answer` records a person's answer to an `ask_person` step, and
+    /// `loop rebase` moves a run's base after its commits took in the base
+    /// branch.
+    /// `query loop-runs` and `query loop-audit` inspect runs.
+    Loop {
+        #[usage(subcommand)]
+        cmd: Option<LoopCmd>,
+    },
+
     /// Provision a remote project and bind this workspace to it.
     ///
     /// Resolves an infrastructure provider by name, asks it to create or
@@ -950,6 +974,7 @@ impl Cli {
             } => Some(&["cache", "action"]),
             Cmd::Auth { cmd: None } => Some(&["auth"]),
             Cmd::Evidence { cmd: None } => Some(&["evidence"]),
+            Cmd::Loop { cmd: None } => Some(&["loop"]),
             Cmd::Artifact { cmd: None } => Some(&["artifact"]),
             Cmd::Toolchain { cmd: None } => Some(&["toolchain"]),
             Cmd::Query {
@@ -1009,6 +1034,13 @@ impl Cmd {
             }
             Self::Evidence { cmd } => {
                 let mut path = vec!["evidence"];
+                if let Some(cmd) = cmd {
+                    path.extend(cmd.surface_path());
+                }
+                path
+            }
+            Self::Loop { cmd } => {
+                let mut path = vec!["loop"];
                 if let Some(cmd) = cmd {
                     path.extend(cmd.surface_path());
                 }

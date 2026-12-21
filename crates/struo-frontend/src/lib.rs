@@ -15,6 +15,7 @@ mod graph;
 mod infrastructure_editor;
 mod infrastructure_snapshot;
 mod loading;
+pub mod loops;
 mod toolchain_editor;
 mod toolchain_family;
 mod toolchain_record;

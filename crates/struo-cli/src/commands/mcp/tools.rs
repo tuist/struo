@@ -657,6 +657,33 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
             example_return: "[\n  {\n    \"schema\": \"struo.evidence.v1\",\n    \"id\": \"8d65122cd9dcddc8d5d9a8458ff42a40fe3dd7acbd4e0563fd7f9e8fb19b0c44\",\n    \"kind\": \"action_result\",\n    \"subject\": { \"kind\": \"target\", \"id\": \"cli\", \"verb\": \"test\" },\n    \"status\": \"passed\",\n    \"action_digest\": \"0476bde2e7d8d1a64d9bd6f589ef5b443d0f60b71e2ad6f1c5bd7a2c4c41223f\",\n    \"input_digest\": \"8ed3f6ad685b959ead7022518e1af76cd816f8e8ec7ccd5f5814ccfb820e6a41\",\n    \"input_fingerprint\": {\n      \"schema\": \"struo.input_fingerprint.v1\",\n      \"input_digest\": \"8ed3f6ad685b959ead7022518e1af76cd816f8e8ec7ccd5f5814ccfb820e6a41\",\n      \"components\": [\n        {\n          \"category\": \"source\",\n          \"label\": \"src/lib.rs\",\n          \"digest\": \"1111111111111111111111111111111111111111111111111111111111111111\"\n        },\n        {\n          \"category\": \"dependency\",\n          \"label\": \"core\",\n          \"digest\": \"2222222222222222222222222222222222222222222222222222222222222222\"\n        }\n      ]\n    },\n    \"cache\": \"miss\",\n    \"exit_code\": 0,\n    \"stdout\": \"b439bb065d84034c2e7172c1709eb28797c9bd7f2c64c5d1a1d9c1118f6f9d7e\",\n    \"created_at_unix_ms\": 1812345678901\n  }\n]",
         },
         ToolDefinition {
+            name: "struo_query_loop_runs",
+            description: "List agent loop runs in this workspace, newest first.",
+            long_description: "Returns the runs of `loop` targets that `struo run <loop>` started here. Each run reports its loop, key, status (`running`, `waiting`, `needs_attention`, `nothing_to_change`, `passed`, `failed`, or `fenced`, when a changed definition replaced it), the reason, the latest commit, how many send-backs it used, and each step's status. Pass `loop` to keep one loop's runs. Reading runs never advances them. The matching command-line operation is `struo query loop-runs --loop <loop> --limit <count> --format json`.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "loop": { "type": "string", "description": "Optional loop target id, such as `loops/fix-issue`." },
+                    "limit": { "type": "integer", "minimum": 1, "maximum": 100, "default": 20, "description": "Newest runs to return." }
+                }
+            }),
+            example_return: "{\n  \"schema\": \"struo.loop_runs.v1\",\n  \"runs\": [{\n    \"schema\": \"struo.loop_report.v1\",\n    \"run\": \"019b3c5e-...\",\n    \"loop\": \"loops/fix-issue\",\n    \"key\": \"412\",\n    \"status\": \"waiting\",\n    \"reason\": \"`approved` is pending\",\n    \"retries\": 1,\n    \"steps\": [{ \"step\": \"write\", \"status\": \"changed\" }]\n  }]\n}",
+        },
+        ToolDefinition {
+            name: "struo_query_loop_audit",
+            description: "Show what a loop run's steps accessed, attributed to step, attempt, and action.",
+            long_description: "Returns the access records of one loop run: each secret a step read and each outbound request its proxy allowed or refused, attributed to the run, step, attempt, and action. Records never contain secret values or URL query strings, and a run keeps a bounded number of them; `dropped` counts records that did not fit. Pass `step` to keep one step's records. The matching command-line operation is `struo query loop-audit <run> --step <step> --format json`.",
+            input_schema: json!({
+                "type": "object",
+                "properties": {
+                    "run": { "type": "string", "description": "Run id from struo_query_loop_runs." },
+                    "step": { "type": "string", "description": "Optional step name." }
+                },
+                "required": ["run"]
+            }),
+            example_return: "{\n  \"schema\": \"struo.loop_audit.v1\",\n  \"run\": \"019b3c5e-...\",\n  \"loop\": \"loops/fix-issue\",\n  \"dropped\": 0,\n  \"records\": [{ \"kind\": \"secret\", \"record\": { \"secret\": \"forge-write\", \"source_kind\": \"env\", \"attribution\": { \"step\": \"open_pull_request\", \"attempt\": 1 } } }]\n}",
+        },
+        ToolDefinition {
             name: "struo_query_graph_fingerprint",
             description: "Compute a deterministic, content-addressed digest of the whole graph.",
             long_description: "Returns the same record as `struo query graph-fingerprint --format json`: a single stable digest that folds in every target declaration, the resolved contents of every declared source file, the pinned Mise toolchain (`mise.toml` and `mise.lock` when present), and the root workspace manifest. The digest changes whenever any of those inputs change, so two identical checkouts on different machines produce the same digest. `components` lists the categorized `(category, label, digest)` triples behind the digest, mirroring per-action input fingerprints, so a caller can see which target, source, toolchain, or manifest input contributed. Categories default to all on; set `include_sources`, `include_toolchain`, or `include_manifest` to false to scope the digest, for example to compare only graph structure across checkouts. The matching command-line operation is `struo query graph-fingerprint [--no-sources --no-toolchain --no-manifest]`.",

@@ -195,6 +195,7 @@ async fn run_command(
     match command {
         Cmd::Auth { cmd } => run_auth_command(workspace, xdg, output, cmd).await,
         Cmd::Evidence { cmd } => run_evidence_command(workspace, output, cmd).await,
+        Cmd::Loop { cmd } => run_loop_command(workspace, output, cmd).await,
         Cmd::Artifact { cmd: Some(cmd) } => {
             let config = match &cmd {
                 cli::ArtifactCmd::Export { config, .. }
@@ -326,6 +327,7 @@ async fn run_command(
         Cmd::Run {
             trigger,
             event,
+            input,
             target,
             sandbox,
             config,
@@ -346,6 +348,51 @@ async fn run_command(
                 } else {
                     ExitCode::SUCCESS
                 });
+            }
+            if let Some(id) = target.as_deref() {
+                // Only a loop takes `--input`, so a graph that fails to load
+                // here is this command's error only then; otherwise the
+                // target's own run reports it.
+                let is_loop = match commands::loops::find_loop(workspace, id) {
+                    Ok(found) => found.is_some(),
+                    Err(error) if !input.is_empty() => return Err(error),
+                    Err(_) => false,
+                };
+                if is_loop {
+                    let ignored = [
+                        ("--sandbox", sandbox.is_some()),
+                        ("--config", !config.is_empty()),
+                        ("--visible", visible),
+                        ("--runtime-rpc", runtime_rpc || runtime_rpc_socket.is_some()),
+                        ("--remote", remote || compute.is_some()),
+                        ("arguments after `--`", !arguments.is_empty()),
+                    ];
+                    if let Some((flag, _)) = ignored.iter().find(|(_, set)| *set) {
+                        anyhow::bail!(
+                            "`{id}` is a loop, which runs its own steps, so {flag} does not apply; pass its inputs with `--input name=value`"
+                        );
+                    }
+                    let inputs = commands::loops::parse_inputs(&input)?;
+                    let value = commands::loops::advance(
+                        workspace,
+                        xdg,
+                        id,
+                        inputs,
+                        resource_limits.clone(),
+                    )
+                    .await?;
+                    write_loop_value(output, &value, true).await?;
+                    return Ok(match value["status"].as_str() {
+                        Some("failed" | "needs_attention") => ExitCode::FAILURE,
+                        _ => ExitCode::SUCCESS,
+                    });
+                }
+            }
+            if !input.is_empty() {
+                anyhow::bail!(
+                    "`--input` applies only to `loop` targets, and `{}` is not one",
+                    target.as_deref().unwrap_or_default()
+                );
             }
             let resolved = resolve_configuration(&config)?;
             if !remote {
@@ -1194,6 +1241,17 @@ async fn run_query_command(
         )
         .await
         .map(|()| ExitCode::SUCCESS),
+        Some(cli::QueryCmd::LoopRuns { loop_target, limit }) => {
+            let value =
+                commands::loops::runs(workspace, loop_target.as_deref(), limit.unwrap_or(20))?;
+            write_loop_value(output, &value, false).await?;
+            Ok(ExitCode::SUCCESS)
+        }
+        Some(cli::QueryCmd::LoopAudit { run, step }) => {
+            let value = commands::loops::audit(workspace, &run, step.as_deref())?;
+            write_loop_value(output, &value, false).await?;
+            Ok(ExitCode::SUCCESS)
+        }
         Some(cli::QueryCmd::Verification { id }) => {
             let report = commands::verification::load(workspace, &id)?;
             let _ = commands::verification::write(&report, output).await?;
@@ -1402,6 +1460,45 @@ async fn run_auth_command(
         }
         None => anyhow::bail!("auth subcommand required"),
     }
+}
+
+async fn run_loop_command(
+    workspace: &Path,
+    output: Output,
+    command: Option<cli::LoopCmd>,
+) -> Result<ExitCode> {
+    let value = match command {
+        Some(cli::LoopCmd::Answer {
+            loop_target,
+            step,
+            answer,
+            input,
+        }) => {
+            let inputs = commands::loops::parse_inputs(&input)?;
+            let answer = serde_json::from_str(&answer).unwrap_or(serde_json::Value::String(answer));
+            commands::loops::answer(workspace, &loop_target, &inputs, &step, answer)?
+        }
+        Some(cli::LoopCmd::Rebase { loop_target, input }) => {
+            let inputs = commands::loops::parse_inputs(&input)?;
+            commands::loops::rebase(workspace, &loop_target, &inputs)?
+        }
+        None => anyhow::bail!("loop subcommand required: answer or rebase"),
+    };
+    write_loop_value(output, &value, false).await?;
+    Ok(ExitCode::SUCCESS)
+}
+
+async fn write_loop_value(output: Output, value: &serde_json::Value, report: bool) -> Result<()> {
+    if report && output.format == cli::Format::Human {
+        use tokio::io::AsyncWriteExt;
+        let mut stdout = tokio::io::stdout();
+        stdout
+            .write_all(commands::loops::render_report(value).as_bytes())
+            .await?;
+        stdout.flush().await?;
+        return Ok(());
+    }
+    commands::triggers::write(output, value).await
 }
 
 async fn run_evidence_command(
