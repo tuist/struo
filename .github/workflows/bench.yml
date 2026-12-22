@@ -5,7 +5,6 @@ on:
     paths:
       - 'Cargo.toml'
       - 'Cargo.lock'
-      - 'struo.lock/**'
       - 'crates/**'
       - 'benchmarks/**'
       - 'mise.toml'
@@ -94,6 +93,7 @@ jobs:
           suffix="$(printf '%s' "${host_target}" | tr '.-' '__')"
           target_id="crates/struo-cli/struo_cli_${suffix}"
           trap './mise/tasks/release/write-rust-release-manifests.sh --clear >/dev/null 2>&1 || true' EXIT
+          ./mise/tasks/release/prepare-rust-graph-deps.sh --target "${host_target}"
           ./mise/tasks/release/write-rust-release-manifests.sh --target "${host_target}" --version 0.0.0
           "${struo_bin}" build "${target_id}" --format json --quiet
           mkdir -p target/release

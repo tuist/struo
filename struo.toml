@@ -33,9 +33,19 @@ name = "cargo_dependencies"
 kind = "cargo_dependencies"
 srcs = [
   "Cargo.toml",
+  "Cargo.lock",
   "crates/*/Cargo.toml",
   "third_party/libsqlite3-sys/Cargo.toml",
+  "third_party/rust/src/metadata.json",
+  "third_party/rust/src/host-metadata.json",
 ]
+
+[target.attrs]
+manifest = "Cargo.toml"
+lockfile = "Cargo.lock"
+vendor_dir = "third_party/rust/vendor"
+metadata_file = "third_party/rust/src/metadata.json"
+host_metadata_file = "third_party/rust/src/host-metadata.json"
 
 [[target]]
 name = "web_image"

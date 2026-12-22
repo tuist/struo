@@ -68,6 +68,7 @@ trap cleanup EXIT
 
 mkdir -p dist
 struo_bin="$("${release_tasks_dir}/bootstrap-struo.sh")"
+"${release_tasks_dir}/prepare-rust-graph-deps.sh" --target "${target}"
 "${release_tasks_dir}/write-rust-release-manifests.sh" --target "${target}" --version "${version}"
 
 # Windows uses the .exe suffix; everything else ships a bare binary.

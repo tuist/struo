@@ -71,6 +71,7 @@ cleanup() {
 trap cleanup EXIT
 
 struo_bin="$("${release_tasks_dir}/bootstrap-struo.sh")"
+"${release_tasks_dir}/prepare-rust-graph-deps.sh" --target "${target}"
 "${release_tasks_dir}/write-rust-release-manifests.sh" --target "${target}" --version "${version}"
 
 suffix="$(target_suffix "${target}")"

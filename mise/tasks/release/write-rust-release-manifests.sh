@@ -116,11 +116,26 @@ name = "${dependency_target}"
 kind = "cargo_dependencies"
 srcs = [
   "Cargo.toml",
+  "Cargo.lock",
   "crates/*/Cargo.toml",
   "third_party/libsqlite3-sys/Cargo.toml",
+  "third_party/rust/src/formulas/**",
 ]
 
 [target.attrs]
+manifest = "Cargo.toml"
+lockfile = "Cargo.lock"
+vendor_dir = "third_party/rust/vendor"
+metadata_file = "third_party/rust/src/metadata-${target}.json"
+host_metadata_file = "third_party/rust/src/host-metadata-${target}.json"
+resolver_inputs = [
+  "Cargo.toml",
+  "Cargo.lock",
+  "crates/*/Cargo.toml",
+  "third_party/libsqlite3-sys/Cargo.toml",
+  "third_party/rust/src/metadata-${target}.json",
+  "third_party/rust/src/host-metadata-${target}.json",
+]
 target = "${target}"
 dep_rustc_flags = ${dependency_flags}
 # struo release generated targets end

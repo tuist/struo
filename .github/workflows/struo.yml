@@ -94,7 +94,7 @@ jobs:
           rust_ci="${{ github.event_name == 'push' && github.ref == 'refs/heads/main' }}"
           while IFS= read -r path; do
             case "$path" in
-              .github/workflows/struo.yml|.github/scripts/*|Cargo.toml|Cargo.lock|mise.toml|struo.toml|struo.lock/*|crates/*|spec/*|fixtures/*|mise/tasks/*|packages/bazel/*|.cargo/*)
+              .github/workflows/struo.yml|.github/scripts/*|Cargo.toml|Cargo.lock|mise.toml|struo.toml|crates/*|spec/*|fixtures/*|mise/tasks/*|packages/bazel/*|.cargo/*)
                 rust_ci=true
                 ;;
             esac
@@ -239,10 +239,8 @@ jobs:
         run: echo "bin=$(./mise/tasks/release/bootstrap-struo.sh)" >> "$GITHUB_OUTPUT"
         env:
           STRUO_BOOTSTRAP_SOURCE: source
-      - name: Check that struo.lock is current
-        run: '"${{ steps.bootstrap.outputs.bin }}" lock --check'
-        env:
-          STRUO_CACHE_PROVIDER: local
+      - name: Materialize Rust graph dependencies
+        run: ./mise/tasks/release/prepare-rust-graph-deps.sh
       - name: Provision Gradle for graph discovery
         run: |
           mise use --global gradle@8.14.3
@@ -376,6 +374,7 @@ jobs:
           target_id="crates/struo-cli/struo_cli_${suffix}"
           guard_target_id="crates/struo-toolchain-guard/struo_toolchain_guard_bin_${suffix}"
           trap './mise/tasks/release/write-rust-release-manifests.sh --clear >/dev/null 2>&1 || true' EXIT
+          ./mise/tasks/release/prepare-rust-graph-deps.sh --target "${host_target}"
           ./mise/tasks/release/write-rust-release-manifests.sh --target "${host_target}" --version 0.0.0
           "${struo_bin}" build "${target_id}" --format json --quiet
           "${struo_bin}" build "${guard_target_id}" --format json --quiet
@@ -938,6 +937,7 @@ jobs:
           suffix="$(printf '%s' "${target}" | tr '.-' '__')"
           target_id="crates/struo-cli/struo_cli_${suffix}"
           trap './mise/tasks/release/write-rust-release-manifests.sh --clear >/dev/null 2>&1 || true' EXIT
+          ./mise/tasks/release/prepare-rust-graph-deps.sh --target "${target}"
           ./mise/tasks/release/write-rust-release-manifests.sh --target "${target}" --version 0.0.0
           "${struo_bin}" build "${target_id}" --format json --quiet
           test -f ".struo/out/${target_id}/struo.exe"
