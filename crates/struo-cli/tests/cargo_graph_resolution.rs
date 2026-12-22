@@ -25,6 +25,8 @@ mod native_selection;
 mod remote;
 #[path = "cargo_graph_resolution/review_findings.rs"]
 mod review_findings;
+#[path = "cargo_graph_resolution/struo_lock.rs"]
+mod struo_lock;
 
 fn has_compiled_library(directory: &std::path::Path) -> bool {
     std::fs::read_dir(directory).is_ok_and(|entries| {

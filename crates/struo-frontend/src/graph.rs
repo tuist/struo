@@ -245,6 +245,10 @@ pub struct TargetKindSchema {
     #[serde(skip)]
     pub(crate) has_resolver: bool,
     pub resolver_metadata_only: bool,
+    /// Ecosystem directory under `struo.lock` whose files this kind's
+    /// resolver proposes. Kinds without one are not locked.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lock: Option<String>,
     /// Whether this target kind declares an analysis `impl`.
     #[serde(skip)]
     pub(crate) has_impl: bool,

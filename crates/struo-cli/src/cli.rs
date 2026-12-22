@@ -838,6 +838,29 @@ pub enum Cmd {
         cmd: Option<RuntimeCmd>,
     },
 
+    /// Pin the dependencies of every project in the workspace.
+    ///
+    /// Writes one small file per package under `struo.lock/`. Builds then use
+    /// only those versions, and stop when the manifests ask for something else.
+    /// Without options, `struo lock` keeps every pin the manifests still
+    /// accept, adds what is missing, removes what is unused, and prints each
+    /// change. The first run imports the versions of an existing native
+    /// lockfile.
+    Lock {
+        /// Move pins to the newest versions the manifests accept: the named
+        /// packages, or every package when none is named.
+        #[usage(long, conflicts = "check")]
+        update: bool,
+
+        /// Write nothing, and fail when `struo lock` would change a file.
+        #[usage(long)]
+        check: bool,
+
+        /// Packages to update, such as `serde` or `serde@1.0.228`.
+        #[usage(value_name = "NAME[@VERSION]", requires = "update")]
+        packages: Vec<String>,
+    },
+
     /// Mutate workspace manifests.
     ///
     /// `edit apply` runs a batch of `create` / `update` / `delete`
@@ -1061,6 +1084,7 @@ impl Cmd {
                 }
                 path
             }
+            Self::Lock { .. } => vec!["lock"],
             Self::Edit { cmd } => {
                 let mut path = vec!["edit"];
                 if let Some(cmd) = cmd {

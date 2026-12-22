@@ -216,6 +216,40 @@ def _cargo_retained_locks(roots, locked, budget, charged_paths, local_packages =
             by_parent[identity] = edges
     return {"by_parent": by_parent, "by_key": {key: sorted(values, key = lambda p: p["order"]) for key, values in grouped.items()}}
 
+# Pins as `struo.lock` states them. A request takes the version its parent
+# records, or else the highest pinned version it accepts.
+def _cargo_pinned_locks(locked, budget, local_packages):
+    local = {package["source"]: _cargo_solver_identity(package) for package in local_packages or []}
+    records = {}
+    by_key = {}
+    for package in locked:
+        if not _cargo_solver_spend(budget, 1 + len(package.get("dependencies") or [])):
+            return None
+        if package["source"].startswith("path+"):
+            continue
+        parsed = _cargo_version_parse(package["version"])
+        record = {"identity": _cargo_solver_identity(package), "parsed": parsed, "version": package["version"], "order": _cargo_version_key(parsed)}
+        records[package["id"]] = record
+        by_key.setdefault((package["name"], package["source"]), []).append(record)
+    newest_first = lambda values: sorted(values, key = lambda record: record["order"], reverse = True)
+    by_parent = {}
+    for package in locked:
+        parent = local.get(package["source"]) if package["source"].startswith("path+") else _cargo_solver_identity(package)
+        edges = {}
+        for dependency in package.get("dependencies") or []:
+            child = records.get(dependency)
+            if child != None:
+                edges.setdefault((child["identity"][0], child["identity"][2]), []).append(child)
+        if edges and parent != None:
+            by_parent[parent] = {key: newest_first(values) for key, values in edges.items()}
+    return {"by_parent": by_parent, "by_key": {key: newest_first(values) for key, values in by_key.items()}}
+
+def _cargo_release_pin(locks, identity):
+    key = (identity[0], identity[2])
+    for table in [locks["by_key"]] + list(locks["by_parent"].values()):
+        if key in table:
+            table[key] = [record for record in table[key] if record["identity"] != identity]
+
 def _cargo_retained_dependency(request, parent, locks, budget):
     key = (request["name"], request["source"])
     previous = locks["by_parent"].get(parent)

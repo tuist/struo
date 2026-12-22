@@ -14,6 +14,7 @@ mod contract;
 mod definitions;
 mod discovery;
 mod lint;
+pub(crate) mod lock;
 mod roots;
 mod trigger;
 mod verb;

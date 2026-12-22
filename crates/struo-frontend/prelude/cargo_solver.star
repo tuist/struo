@@ -99,6 +99,20 @@ def _cargo_solver_activate(state, request, package, budget, activate_features, d
         state["pending"].extend([(package["identity"], i, dep) for i, dep in enumerate(package["dependencies"])])
     return "activated"
 
+# The pin that keeps every version of a package from answering `request`: the
+# one the request itself is held to, or the one another request selected.
+def _cargo_solver_blocking_pin(request, parent, packages, state, locks, budget):
+    retained = _cargo_retained_dependency(request, parent, locks, budget)
+    if retained != None:
+        return retained
+    for package in packages.get((request["name"], request["source"]), []):
+        if package.get("yanked", False) or not _cargo_solver_version_matches(request, package, budget):
+            continue
+        for holder in [state["compatible"].get(package["activation"]), state["links"].get(package.get("links")) if package.get("links") else None]:
+            if holder != None and holder != package["identity"] and state["selected"][holder]["locked"]:
+                return holder
+    return None
+
 # The choices that rule out a request of `parent`: those that selected its
 # `blockers`, those that selected `parent` and turned on its features, and
 # whatever led to each of them. Any other choice can change without letting
@@ -219,7 +233,7 @@ def _cargo_solver_result(state, budget):
 def _cargo_solver_failure(status, request, message):
     return {"status": status, "diagnostic": {"code": "cargo.resolve." + status, "target": request.get("name", ""), "attribute": "dependencies", "message": message, "repairs": []}}
 
-def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max_work = 100000, activate_features = False, local_packages = None, dev_deps = True, budget = None, rust_versions = [], metadata_available = None, validated_registry = False, prepare_candidate = None, workspace_root = None, git_patches = []):
+def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max_work = 100000, activate_features = False, local_packages = None, dev_deps = True, budget = None, rust_versions = [], metadata_available = None, validated_registry = False, prepare_candidate = None, workspace_root = None, git_patches = [], pin_policy = "native"):
     budget = [max_work] if budget == None else budget
     if not _cargo_solver_spend(budget, len(packages) + len(roots) + len(locked) + len(rust_versions)):
         return _cargo_solver_failure("limit", {}, "Cargo version selection exhausted max_work=" + str(max_work))
@@ -280,7 +294,10 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
         if not _cargo_solver_spend(budget, len(request.get("req", "*")) + len(request["name"]) + _cargo_solver_source_cost(request["source"], charged_paths)):
             return _cargo_solver_failure("limit", request, "Cargo version selection exhausted max_work=" + str(max_work))
         initial.append((None, i, _cargo_solver_request(request, activate_features)))
-    locks = _cargo_retained_locks([request[2] for request in initial], locked, budget, charged_paths, local_packages = local_packages, dev_deps = dev_deps)
+    if pin_policy == "native":
+        locks = _cargo_retained_locks([request[2] for request in initial], locked, budget, charged_paths, local_packages = local_packages, dev_deps = dev_deps)
+    else:
+        locks = _cargo_pinned_locks(locked, budget, local_packages)
     if locks == None:
         return _cargo_solver_failure("limit", {}, "Cargo lock retention exhausted max_work=" + str(max_work))
     state = _cargo_solver_state(initial)
@@ -289,8 +306,23 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
     bindings = {}
     last_request = {}
     backtracked = False
+    released = None
     causes = None
     for _ in range(max_steps):
+        if released != None:
+            # Drop only the pin in the way and select again, so no other
+            # package moves.
+            _cargo_release_pin(locks, released)
+            for package in indexed.get((released[0], released[2]), []):
+                if package["identity"] == released:
+                    package["locked"] = False
+                    package["order"] = (False,) + package["order"][1:]
+            if not _cargo_solver_spend(budget, len(initial)):
+                return _cargo_solver_failure("limit", last_request, "Cargo version selection exhausted max_work=" + str(max_work))
+            released = None
+            frames = []
+            bindings = {}
+            state = _cargo_solver_state(initial)
         if state == None:
             backtracked = True
             if not _cargo_solver_backjump(frames, bindings, causes):
@@ -355,6 +387,12 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
         if not candidates:
             if state["metadata"]:
                 return _cargo_solver_metadata_request(state)
+            if pin_policy == "release":
+                released = _cargo_solver_blocking_pin(last_request, request[0], indexed, state, locks, budget)
+                if budget[0] < 0:
+                    return _cargo_solver_failure("limit", last_request, "Cargo version selection exhausted max_work=" + str(max_work))
+                if released != None:
+                    continue
             causes = _cargo_solver_causes(state, request[0], blockers, budget)
             state = None
             continue
@@ -381,5 +419,8 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
         if activation == "conflict":
             if state["metadata"]:
                 return _cargo_solver_metadata_request(state)
+            if pin_policy == "release" and package["locked"]:
+                released = package["identity"]
+                continue
             state = None
     return _cargo_solver_failure("limit", last_request, "Cargo version selection exhausted max_steps=" + str(max_steps) + "; increase the explicit search budget")

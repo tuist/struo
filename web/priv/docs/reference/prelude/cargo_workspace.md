@@ -8,6 +8,8 @@ Native Cargo project seed.
 dependencies through Struo graph actions, without invoking Cargo's dependency
 resolver. Struo retains compatible pins from an existing `Cargo.lock` and
 resolves dependencies without creating a lockfile when one is absent.
+When `struo lock` has pinned the workspace, Struo uses only those pins and
+ignores `Cargo.lock`. See [pin crate versions](/guide/graph/rust#pin-crate-versions).
 First-party packages become `rust_library`, `rust_binary`, `rust_test`, or
 `rust_proc_macro` targets. External packages compile as separate Rust targets.
 

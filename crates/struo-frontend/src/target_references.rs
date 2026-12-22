@@ -882,6 +882,7 @@ cmd = "echo > $@"
             attrs: Vec::new(),
             has_resolver: false,
             resolver_metadata_only: false,
+            lock: None,
             has_impl: false,
             accepts_ready_dependencies: false,
             deps,

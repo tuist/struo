@@ -5628,6 +5628,7 @@ def _cargo_workspace_emit(ctx, resolved):
     if relative_root and not _is_absolute_path(relative_root):
         root_prefix = cwd_prefix + (relative_root + "/" if relative_root != "." else "")
         workspace_inputs.extend([root_prefix + "Cargo.toml", root_prefix + "Cargo.lock"])
+    workspace_inputs.append(cwd_prefix + struo_lock_path(ctx, _CARGO_STRUO_LOCK) + "/*.toml")
     lockfile = _rust_attr(ctx, "lockfile", "Cargo.lock")
     lockfile_key = lockfile[2:] if lockfile.startswith("./") else lockfile
     if lockfile_key != "Cargo.lock" and any([glob_matches(pattern, lockfile_key) for pattern in resolver_patterns]):
@@ -5982,6 +5983,7 @@ cargo_workspace = target_kind(
         attr("_workspace_test_inputs", "list<string>", docs = "Resolver-owned package-relative globs for inputs shared by every first-party test.", configurable = False),
     ],
     resolver = _cargo_workspace_resolver,
+    lock = _CARGO_STRUO_LOCK,
     deps = [dep("deps", ["rust_crate", "rust_proc_macro", "rust_binary"], "Default first-party Cargo products emitted by native integration discovery.")],
     providers = ["cargo_workspace"],
     verbs = [verb("build", [])],

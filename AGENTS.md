@@ -27,7 +27,9 @@ script `# struo` headers. A `struo.star` evaluates to the document a
 `struo.toml` in its place would hold, so both share one schema and a
 package has one or the other. Add new manifest settings to that schema
 rather than to one format. Do not add a new Struo-owned dotfile, another
-config format, or a second layer that overrides the manifest. Ecosystem manifests that Struo reads
+config format, or a second layer that overrides the manifest. The one
+other Struo-owned path is `struo.lock/`, which `struo lock` generates: one file
+per package, holding pins and no settings (RFC 0005). Ecosystem manifests that Struo reads
 cooperatively (such as `Cargo.toml` and `Package.swift`) are not Struo
 configuration and are unaffected by this rule.
 
@@ -51,6 +53,7 @@ queryable, and structurally editable.
 Keep the current CLI surface centered on:
 
 - `struo exec` for literal commands and annotated script files
+- `struo lock` for pinning the dependencies of every project
 - `struo cache` for CAS and action-cache primitives
 - `struo runtime` for JSON-RPC runtime sessions
 - `struo auth` and `struo toolchain` for supporting infrastructure

@@ -1,5 +1,6 @@
 def _cargo_graph_name(ctx, value):
-    return ctx["label"]["name"] + "_resolve_" + content_sha256(_json_encode(value))[:24]
+    salt = ctx.get("_graph_salt")
+    return ctx["label"]["name"] + "_resolve_" + content_sha256(_json_encode([salt, value] if salt else value))[:24]
 
 def _cargo_pack_args(args):
     return {"_packed": _json_encode(args)}
@@ -243,7 +244,14 @@ def _cargo_graph_round(args):
         source, name = json_decode(key)
         available[(None if source.startswith("git+") else name, source)] = True
     answer = _cargo_graph_solve(args, packages, metadata_available = available)
-    if args.get("pinned") != None and (answer["status"] not in ["resolved", "needs_metadata"] or (answer["status"] == "resolved" and answer["selection"]["backtracked"])):
+    mode = args.get("lock_mode")
+    if mode in ["build", "check"]:
+        unpinned = _cargo_struo_lock_unpinned(args, answer)
+        if unpinned != None:
+            if mode == "check":
+                return _cargo_struo_lock_solve(args)
+            struo_lock_stale(original, _CARGO_STRUO_LOCK, "it pins no version of `" + unpinned + "` that the manifests accept.")
+    elif args.get("pinned") != None and (answer["status"] not in ["resolved", "needs_metadata"] or (answer["status"] == "resolved" and answer["selection"]["backtracked"])):
         return _cargo_graph_widen(args)
     if answer["status"] not in ["resolved", "needs_metadata"]:
         fail(answer["diagnostic"]["message"])
@@ -276,7 +284,7 @@ def _cargo_graph_round(args):
         # A lockfile names the packages a selection reaches, so their indexes
         # are observed together instead of one dependency level per round.
         ahead = {}
-        for key in args.get("pinned") or {}:
+        for key in args.get("pinned") or args.get("ahead") or {}:
             if key not in seen and key not in requests:
                 pinned_source, pinned_name = json_decode(key)
                 if pinned_source == source:
@@ -317,7 +325,7 @@ def _cargo_graph_round(args):
         seen[key] = True
     next_args = dict(args, pending = pending, round = args["round"] + 1)
     deferred = []
-    if args["round"] == 0 and args.get("pinned") != None and args.get("publication") == None:
+    if args["round"] == 0 and args.get("pinned") != None and args.get("publication") == None and args.get("locking") == None:
         next_args["source_sets"] = {consumer["name"]: {"build": _cargo_graph_name(original, ["sources", consumer["name"], "build"]), "test": _cargo_graph_name(original, ["sources", consumer["name"]])} for consumer in args["consumers"]}
         deferred.append(_cargo_locked_sources_request(next_args, read))
     deferred.append(_cargo_graph_metadata_defer(original, next_args, pending, sorted(read), args["round"]))
@@ -388,7 +396,7 @@ def _cargo_graph_solve(args, packages, metadata_available = None):
     # Registry observation already validates requirements, even for versions never tried by the solver.
     work = max(4000000, len(packages) * 32000)
     steps = max(10000, len(packages) * 16)
-    return _cargo_resolve_manifest_graph(packages, args["roots"], locked = args["locked"], resolver = args["resolver"], host = args["host"], target = args["target"], dev_units = True, incompatible_rust_versions = args["rust_policy"], rustc_version = args["rustc_version"], max_work = work, max_steps = steps, metadata_available = metadata_available, validated_registry = True, git_patches = args.get("git_patches", []))
+    return _cargo_resolve_manifest_graph(packages, args["roots"], locked = args["locked"], resolver = args["resolver"], host = args["host"], target = args["target"], dev_units = True, incompatible_rust_versions = args["rust_policy"], rustc_version = args["rustc_version"], max_work = work, max_steps = steps, metadata_available = metadata_available, validated_registry = True, git_patches = args.get("git_patches", []), pin_policy = {"build": "exact", "check": "exact", "solve": "release"}.get(args.get("lock_mode"), "native"))
 
 # Re-activates compile contexts over an already-settled version selection once
 # archive manifests reveal `proc_macro` targets, without repeating version selection.
@@ -1643,6 +1651,8 @@ def cargo_graph_lower_unit(ctx):
     return {"targets": targets}
 
 def _cargo_graph_acquire(args, answer):
+    if args.get("locking") != None:
+        return _cargo_struo_lock_output(args, answer)
     if args.get("publication") != None:
         return _cargo_graph_lock_output(args, answer)
     selected = {_cargo_solver_identity(package): True for package in answer["selection"]["packages"]}
@@ -1882,7 +1892,10 @@ def cargo_graph_lower(ctx):
 def _cargo_graph_resolver(ctx, publish = False):
     if not _rust_attr(ctx, "metadata_refresh", "retained-v1").strip():
         _diagnostic_fail("cargo.metadata_refresh", "metadata_refresh", "Cargo metadata_refresh must not be blank", "Set a nonblank observation identity, such as retained-v1 or refresh-v2.")
+    locking = struo_lock_request(ctx)
     if _rust_attr(ctx, "metadata_file", "") or _rust_attr(ctx, "vendor_dir", ""):
+        if locking != None:
+            _diagnostic_fail("lock.unsupported", "metadata_file", "`struo lock` cannot pin a Cargo workspace that imports metadata_file or vendor_dir", "Remove metadata_file and vendor_dir so Struo resolves the workspace.")
         return None
     local = _cargo_local_packages(ctx, _package_relative(ctx, _rust_attr(ctx, "manifest", "Cargo.toml")), external = True)
     # Builds apply `[patch]`; lockfile proposals cannot record it yet.
@@ -1890,7 +1903,9 @@ def _cargo_graph_resolver(ctx, publish = False):
         fail("Cargo graph patch/replace resolution is not implemented; native resolution will not be invoked")
     packages = local["packages"]
     if not publish and not any([dependency.get("source") and not dependency["source"].startswith("path+") for package in packages for dependency in package["dependencies"] if dependency.get("kind") != "dev" or package["workspace_member"]]):
-        return None
+        return None if locking == None else {"targets": [_cargo_struo_lock_target(ctx, {})]}
+    proposal = "cargo_lock_output" if publish else "lock_proposal"
+    proposing = publish or locking != None
     roots = _cargo_local_roots(ctx, local)
     ids = {_cargo_solver_identity(package): _json_encode(list(_cargo_solver_identity(package))) for package in packages}
     prepared = _cargo_selection_packages(packages, [max(1000000, len(packages) * 16000)])
@@ -1904,10 +1919,10 @@ def _cargo_graph_resolver(ctx, publish = False):
     rustc = sysroot + "/bin/" + _host_exe("rustc")
     version = host_cached_command([rustc, "--version", "--verbose"], inputs = [])
     host_triple = _rust_host_triple_from_version(version)
-    if not publish:
+    if not proposing:
         ctx = dict(ctx, _cargo_rustc = [rustc, host_triple])
         ctx = dict(ctx, _cargo_shared_attrs = _cargo_shared_attrs(ctx))
-    seed = {"targets": [{"name": ctx["label"]["name"] + "_proposal", "kind": "cargo_lock_output", "attrs": {}}], "roots": ["./" + ctx["label"]["name"] + "_proposal"], "attrs": {}} if publish else _cargo_workspace_emit(ctx, {"metadata": metadata, "specs": [], "split_host": False})
+    seed = {"targets": [{"name": ctx["label"]["name"] + "_proposal", "kind": proposal, "attrs": {}}], "roots": ["./" + ctx["label"]["name"] + "_proposal"], "attrs": {}} if proposing else _cargo_workspace_emit(ctx, {"metadata": metadata, "specs": [], "split_host": False})
     host = _cargo_local_platform(rustc, host_triple)
     document = local["document"]
     resolver = (document.get("workspace") or {}).get("resolver", document.get("package", {}).get("resolver"))
@@ -1920,7 +1935,9 @@ def _cargo_graph_resolver(ctx, publish = False):
     config_files = {path: raw_files[path] for path in _CARGO_CONFIG_PATHS if path in raw_files}
     resolver_ctx = dict(ctx, files = config_files, _cargo_manifest_profile = document.get("profile") or {})
     resolver_local = {"root": local["root"], "manifest_inputs": local["manifest_inputs"], "default_members": local["default_members"]}
-    args = {"ctx": resolver_ctx, "local": resolver_local, "packages": packages, "git_patches": local.get("git_patches", []), "roots": roots, "resolver": resolver, "host": host, "target": host if not _rust_target(ctx) or _rust_target(ctx) == host_triple else _cargo_local_platform(rustc, _rust_target(ctx)), "split_host": _cargo_requires_host_variants(ctx, _rust_target(ctx), host_triple), "rustc_version": version.split(" ")[1], "rust_policy": (_cargo_config_document(ctx).get("resolver") or {}).get("incompatible-rust-versions"), "locked": _cargo_lock_packages(toml_decode(lock), retain_replacements = True) if lock != None else [], "seen": {}, "registries": {}, "round": 0, "promises": {target["name"]: target["kind"] for target in seed["targets"]}}
+    pins = struo_lock_read(ctx, _CARGO_STRUO_LOCK) if not publish else None
+    locked = _cargo_struo_lock_packages(ctx, pins) if pins != None else (_cargo_lock_packages(toml_decode(lock), retain_replacements = True) if lock != None else [])
+    args = {"ctx": resolver_ctx, "local": resolver_local, "packages": packages, "git_patches": local.get("git_patches", []), "roots": roots, "resolver": resolver, "host": host, "target": host if not _rust_target(ctx) or _rust_target(ctx) == host_triple else _cargo_local_platform(rustc, _rust_target(ctx)), "split_host": _cargo_requires_host_variants(ctx, _rust_target(ctx), host_triple), "rustc_version": version.split(" ")[1], "rust_policy": (_cargo_config_document(ctx).get("resolver") or {}).get("incompatible-rust-versions"), "locked": locked, "seen": {}, "registries": {}, "round": 0, "promises": {target["name"]: target["kind"] for target in seed["targets"]}}
     args["registry_packages"] = []
     args["consumers"] = []
     for package in packages:
@@ -1938,10 +1955,21 @@ def _cargo_graph_resolver(ctx, publish = False):
         if policy == "all":
             args["locked"] = []
     else:
+        if locking != None:
+            args["locking"] = locking
+            args["publication_locked"] = locked
+            args["lock_mode"] = "check"
+            args["imported"] = _rust_attr(ctx, "lockfile", "Cargo.lock") if pins == None and lock != None else None
+        elif pins != None:
+            args["lock_mode"] = "build"
         args["pinned"] = _cargo_graph_pinned(args["locked"])
         if args["pinned"] and _rust_attr(ctx, "metadata_refresh", "retained-v1") == "retained-v1":
             args["ctx"] = dict(resolver_ctx, _cargo_cache_root = _cargo_cache_root())
-    result = _cargo_graph_round(args)
+    if locking != None and locking["update"]:
+        args["locked"] = _cargo_struo_lock_update(locked, locking["update"])
+        result = _cargo_struo_lock_solve(args)
+    else:
+        result = _cargo_graph_round(args)
     result["roots"] = seed["roots"]
     result["attrs"] = seed["attrs"]
     return result

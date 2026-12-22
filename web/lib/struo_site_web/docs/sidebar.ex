@@ -385,6 +385,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           %Item{label: "edit", slug: "/docs/reference/cli/edit"},
           %Item{label: "exec", slug: "/docs/reference/cli/exec"},
           %Item{label: "lint", slug: "/docs/reference/cli/lint"},
+          %Item{label: "lock", slug: "/docs/reference/cli/lock"},
           %Item{label: "mcp", slug: "/docs/reference/cli/mcp"},
           %Item{label: "query", slug: "/docs/reference/cli/query"},
           %Item{label: "run", slug: "/docs/reference/cli/run"},
@@ -465,7 +466,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             ~w(cargo_workspace cargo_dependencies rust_library rust_mobile_library
                 rust_binary rust_test rust_crate rust_proc_macro rust_build_script cargo_compile_unit
                 cargo_graph_definitions cargo_lock_output cargo_lockfile cargo_registry_metadata cargo_source
-                cargo_source_set)
+                cargo_source_set lock_proposal)
           ),
           target_group("Shell", ~w(shellspec_test)),
           target_group(

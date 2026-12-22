@@ -1196,6 +1196,24 @@ discovery.
   concrete deferred or fallback outputs; their producer must supply the resolved
   attributes because those outputs do not run load-time callbacks. `rule(...)`
   accepts the same option.
+- `lock`: `None` by default. Set the ecosystem's directory name, such as
+  `"crates"`, when the resolver can pin its project's dependencies. `struo lock`
+  then calls the resolver with a request, and the resolver returns or promises
+  one `lock_proposal` target as a root. Struo writes that target's `files` to
+  `struo.lock/<ecosystem>/<package>/` and removes files it no longer lists.
+  `rule(...)` accepts the same option.
+
+  `struo_lock_request(ctx)` returns `None` while building. During `struo lock`
+  it returns `update`, the packages to move as `name` or `name@version`, with
+  `"*"` for all of them, and `refresh`, an identity that makes registry
+  observations new. `struo_lock_read(ctx, ecosystem)` returns the tables of
+  every pinned package by package name, or `None` without pins.
+  `struo_lock_files(entries)` turns a list of `(package, table, fields)` into
+  file contents by file name. Name a table by its version, or `member` for a
+  package of the workspace itself. The fields are `source` and `sha256`, which
+  are strings, and `uses`, a list of strings. While building, a resolver must
+  use only these pins and call `struo_lock_stale(ctx, ecosystem, message)` when
+  they do not satisfy the manifests.
 - `accepts_ready_dependencies`: `False` by default. Set `True` only when
   analysis uses dependency providers as descriptions, without reading their
   generated files or probing whether those files exist. Struo may analyze
@@ -1927,6 +1945,11 @@ and its final targets retain their set through `acquisition_deps`. A set never d
 source by the same name, and a lockfile that selection cannot follow leaves the
 set smaller or holding sources that selection does not use. Lock updates and
 workspaces without registry pins declare no set.
+
+With pins under `struo.lock/crates/<package>/`, `cargo_workspace` reads them
+instead of `Cargo.lock` and fails with `lock.stale` when they do
+not satisfy the manifests. A crate takes the version its `uses` list names, or
+else the highest pinned version its requirement accepts.
 
 `cargo_lockfile` resolves the native package graph without compiling or fetching
 crate archives. It emits an immutable `Cargo.lock` and `proposal.json` through

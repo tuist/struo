@@ -125,6 +125,7 @@ fn command_runs_actions(command: &Cmd) -> bool {
             | Cmd::Run { .. }
             | Cmd::Test { .. }
             | Cmd::Exec { .. }
+            | Cmd::Lock { .. }
             | Cmd::Compatibility { .. }
             | Cmd::PackageCompatibility { .. }
             | Cmd::BazelCompatibility { .. }
@@ -589,6 +590,25 @@ async fn run_command(
                 cmd,
                 resource_limits.clone(),
             )
+            .await
+        }
+        Cmd::Lock {
+            update,
+            check,
+            packages,
+        } => {
+            let cache = crate::cache_provider::resolve(workspace, xdg)?;
+            Box::pin(commands::graph::lock::run(
+                workspace,
+                &cache,
+                output,
+                resource_limits,
+                &commands::graph::lock::LockRequest {
+                    update,
+                    check,
+                    packages,
+                },
+            ))
             .await
         }
         Cmd::Edit { cmd } => run_edit_command(workspace, output, cmd).await,

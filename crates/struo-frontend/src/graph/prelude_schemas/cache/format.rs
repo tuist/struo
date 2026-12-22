@@ -23,6 +23,8 @@ struct Schema {
     has_resolver: bool,
     #[serde(default)]
     resolver_metadata_only: bool,
+    #[serde(default)]
+    lock: Option<String>,
     has_impl: bool,
     #[serde(default)]
     accepts_ready_dependencies: bool,

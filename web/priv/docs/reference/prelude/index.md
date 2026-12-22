@@ -24,7 +24,8 @@ and action tests.
 
 ## Dependency resolution stages
 
-These target kinds cover dependency resolution entry points and intermediate
+[`lock_proposal`](/reference/prelude/lock_proposal) holds the pins `struo lock` writes.
+The other target kinds cover dependency resolution entry points and intermediate
 stages you may see when inspecting a resolved graph. Use the workspace or
 dependency guide for your ecosystem to choose which target to declare.
 

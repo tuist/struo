@@ -181,7 +181,11 @@ def _version_manager_tool(name, path):
 def _native_project_generated_dirs():
     return ["_build", "deps", "target", "third_party", "vendor"]
 
-def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False, capabilities = []):
+def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False, capabilities = [], lock = None):
+    if lock != None:
+        if type(lock) != "string" or not lock or "/" in lock or resolver == None:
+            fail("lock must be a directory name, and needs a resolver that proposes its files")
+        attrs = attrs + [attr("_lock", "map<string, list<string>>", default = "{}", docs = "Set by `struo lock`: the pins to move and the identity of its registry observations.", configurable = False)]
     if type(accepts_ready_dependencies) != "bool":
         fail("accepts_ready_dependencies must be a bool")
     if type(resolver_metadata_only) != "bool":
@@ -200,10 +204,11 @@ def target_kind(kind = None, docs = "", attrs = [], deps = [], providers = [], v
         "impl": impl,
         "resolver": resolver,
         "resolver_metadata_only": resolver_metadata_only,
+        "lock": lock,
         "accepts_ready_dependencies": accepts_ready_dependencies,
     }
 
-def rule(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False, capabilities = []):
+def rule(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = [], examples = [], impl = None, resolver = None, tools = [], source_references = [], accepts_ready_dependencies = False, resolver_metadata_only = False, capabilities = [], lock = None):
     return target_kind(
         kind = kind,
         docs = docs,
@@ -215,6 +220,7 @@ def rule(kind = None, docs = "", attrs = [], deps = [], providers = [], verbs = 
         impl = impl,
         resolver = resolver,
         resolver_metadata_only = resolver_metadata_only,
+        lock = lock,
         tools = tools,
         source_references = source_references,
         accepts_ready_dependencies = accepts_ready_dependencies,

@@ -274,6 +274,10 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Run an attrs-only resolver without reading srcs or resolver_inputs into ctx.files. It cannot add graph edges or targets and does not claim nested native projects. Deferred and fallback producers must supply its resolved attributes themselves; their concrete outputs do not run load-time callbacks.",
             ),
             entry(
+                "target_kind(lock = \"ecosystem\")",
+                "Let struo lock pin this project. When struo_lock_request(ctx) is not None, return or promise one lock_proposal target as a root; its files become struo.lock/<ecosystem>/<package>/. While building, use only the pins struo_lock_read returns and call struo_lock_stale when they do not satisfy the manifests.",
+            ),
+            entry(
                 "ctx[\"files\"]",
                 "Files selected by non-empty resolver_inputs, or srcs when resolver_inputs is empty or omitted, decoded as text and keyed relative to the owner package.",
             ),

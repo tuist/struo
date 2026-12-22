@@ -31,6 +31,39 @@ Synthetic targets use the same `name`, `kind`, `deps`, named dependencies,
 sources, and typed attributes as manifest targets. Duplicate labels and invalid
 references fail graph loading.
 
+## Projects Pinned By Struo
+
+An ecosystem whose resolver selects versions itself can keep its pins in
+`struo.lock/` instead of a native lockfile. Cargo is the first. The rest of this
+document applies to projects that have no file there.
+
+`struo.lock/` sits at the workspace root and holds one file per package, such as
+`struo.lock/crates/serde.toml`, or `struo.lock/crates/tools/cli/serde.toml` for a
+project in `tools/cli`. Projects keep separate pins, as they do with native
+lockfiles, so updating one never moves another. Files carry no dependency lists,
+because those cause most conflicts. Replaying 157 changes to this repository's
+`Cargo.lock` as merges gave 11 conflicts in the native format, 3 with one file
+per project without dependency lists, and none with one file per package. The
+price is about 700 small files for this repository.
+
+- The ecosystem comes before the project path. The other order would mix the root
+  project's `crates/` with projects kept in a folder of that name.
+- `struo lock` removes the pins of a project that no longer exists, and `--check`
+  reports them.
+- A file is named by its package and holds one table per pinned version, with
+  only facts about that package. A workspace member that has to record a choice
+  uses the table `member`.
+- A request takes the highest pinned version it accepts. When selection chose
+  another one, the requesting package records it under `uses`.
+- The first `struo lock` imports the native lockfile. Struo then neither reads
+  nor writes the native file for that project.
+- Builds never write pins, never select an unpinned version, and fail naming
+  `struo lock` when the pins do not satisfy the manifests.
+- `struo lock` keeps every pin that still fits. When a pin blocks a request, it
+  drops that pin alone and selects again.
+- A target kind opts in with `target_kind(lock = "crates")`. The command knows
+  no ecosystem: it asks each such resolver for a proposal and writes the files.
+
 ## Why Native Resolution Stays Authoritative
 
 Package resolution includes more than version ranges. An ecosystem may define
@@ -95,12 +128,14 @@ materialized exact sources. Source acquisition is a separate policy boundary:
 A later explicit dependency update command should own lockfile mutation,
 source acquisition, dry runs, whole-graph updates, and package-specific
 updates. It should invoke the native manager and then re-import the locked
-graph. Builds and graph queries must never silently rewrite locks.
+graph. `struo lock` is that command for the projects it pins, without the native
+manager. Builds and graph queries must never silently rewrite locks.
 
 ## Ecosystem Lowering
 
 ### Rust
 
+`struo lock` can pin a workspace, as described above. For imported snapshots,
 Cargo runs metadata in locked mode. Each resolved crate becomes a Rust crate or
 procedural macro target. Normal and build dependencies remain distinct.
 Checksums, source identifiers, features, target conditions, build scripts, and

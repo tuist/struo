@@ -627,8 +627,8 @@ fn export_filtered_links(
     Ok(())
 }
 
-/// Every manifest in the workspace and every `.star` file a `struo.star`
-/// loads, workspace-relative. The root manifest
+/// Every manifest in the workspace, every `.star` file a `struo.star` loads
+/// and every pin under `struo.lock`, workspace-relative. The root manifest
 /// is included even when the workspace scan cannot load, because a broken
 /// root manifest is worth reporting.
 fn workspace_manifests(workspace: &Path) -> Vec<String> {
@@ -647,6 +647,13 @@ fn workspace_manifests(workspace: &Path) -> Vec<String> {
             paths.push(root_manifest.to_string());
         }
     }
+    paths.extend(
+        walkdir::WalkDir::new(workspace.join("struo.lock"))
+            .into_iter()
+            .filter_map(std::result::Result::ok)
+            .filter(|entry| entry.file_type().is_file())
+            .filter_map(|entry| Some(slash_path(entry.path().strip_prefix(workspace).ok()?))),
+    );
     paths
 }
 
@@ -873,12 +880,16 @@ mod tests {
         write(root, "struo.toml", "[modules]\npaths = [\"defs.star\"]\n");
         write(root, "defs.star", "x = 1\n");
         write(root, "tools/Cargo.toml", "[package]\nname = \"tools\"\n");
+        write(root, "struo.lock/crates/tools/serde.toml", "[\"1.0.0\"]\n");
 
         let (export, output) = export(root);
 
         assert!(export.copied.contains(&"struo.toml".to_string()));
         assert!(export.copied.contains(&"defs.star".to_string()));
         assert!(output.path().join("struo.toml").is_file());
+        assert!(export
+            .copied
+            .contains(&"struo.lock/crates/tools/serde.toml".to_string()));
     }
 
     #[test]

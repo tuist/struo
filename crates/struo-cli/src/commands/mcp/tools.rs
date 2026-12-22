@@ -53,6 +53,7 @@ pub(super) fn tool_requires_allow_run(name: &str) -> bool {
             | "struo_export_graph_repro"
             | "struo_refresh_toolchain_facts"
             | "struo_edit_toolchain"
+            | "struo_lock"
     )
 }
 
@@ -97,7 +98,7 @@ fn tool_annotations(name: &str) -> Value {
         "readOnlyHint": read_only,
         "destructiveHint": destructive,
         "idempotentHint": idempotent,
-        "openWorldHint": matches!(name, "struo_fetch_external_source" | "struo_publish_artifacts"),
+        "openWorldHint": matches!(name, "struo_fetch_external_source" | "struo_publish_artifacts" | "struo_lock"),
     })
 }
 
@@ -749,6 +750,17 @@ pub fn tool_catalog() -> Vec<ToolDefinition> {
                 "prune_sets": {"type": "boolean"}
             }}),
             example_return: "{\"ok\": true, \"instances\": [{\"instance\": \"compiler-12\", \"outcome\": \"unchanged\", \"digest\": \"sha256:...\"}]}",
+        },
+        ToolDefinition {
+            name: "struo_lock",
+            description: "Pin the dependencies of every project in the workspace under struo.lock.",
+            long_description: "Requires `struo mcp --allow-run`. Matches `struo lock [--check] [--update [NAME[@VERSION]...]]`. Without arguments it keeps every pin the manifests still accept, adds missing ones and removes unused ones. `update` moves the packages named in `packages`, or every package when none is named, to the newest versions the manifests accept. `check` writes nothing and reports `ok: false` when a file is out of date. Call it when a build fails with `lock.stale`.",
+            input_schema: json!({"type": "object", "properties": {
+                "update": {"type": "boolean"},
+                "check": {"type": "boolean"},
+                "packages": {"type": "array", "items": {"type": "string"}}
+            }}),
+            example_return: "{\n  \"schema\": \"struo.lock.v1\",\n  \"ok\": true,\n  \"projects\": [\n    {\"path\": \"struo.lock/crates\", \"changed\": true, \"packages\": 12, \"changes\": [{\"name\": \"crates/serde\", \"from\": [\"1.0.219\"], \"to\": [\"1.0.228\"]}], \"notes\": []}\n  ]\n}",
         },
         ToolDefinition {
             name: "struo_edit_toolchain",

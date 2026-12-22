@@ -558,6 +558,7 @@ fn select_on_non_configurable_attribute_emits_a_diagnostic() {
         docs: "Demo kind".to_string(),
         has_resolver: false,
         resolver_metadata_only: false,
+        lock: None,
         has_impl: false,
         accepts_ready_dependencies: false,
         attrs: vec![attr(

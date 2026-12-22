@@ -309,6 +309,7 @@ impl Server {
             "struo_runtime_status" => self.tool_runtime_status(&call.arguments),
             "struo_runtime_logs" => self.tool_runtime_logs(&call.arguments),
             "struo_stop_runtime" => self.tool_stop_runtime(&call.arguments),
+            "struo_lock" => self.tool_lock(&call.arguments),
             "struo_apply_edit" => self.tool_apply_edit(&call.arguments),
             "struo_materialize_example" => self.tool_materialize_example(&call.arguments),
             "struo_query_schema" => tool_query_schema(&self.workspace, &call.arguments),
@@ -452,6 +453,21 @@ impl Server {
             "struo_refresh_toolchain_facts" => refresh_value(&self.workspace, &parse_args(args)?),
             _ => edit_value(&self.workspace, &parse_args(args)?),
         }
+    }
+
+    fn tool_lock(&self, args: &Value) -> Result<Value> {
+        let args: crate::commands::graph::lock::LockRequest = parse_args(args)?;
+        let mut arguments = vec!["lock".to_owned()];
+        arguments.extend(args.check.then(|| "--check".to_owned()));
+        arguments.extend(args.update.then(|| "--update".to_owned()));
+        arguments.push("--".to_owned());
+        arguments.extend(args.packages);
+        verification::execute_schema(
+            &self.workspace,
+            &self.resource_limits,
+            &arguments,
+            "struo.lock.v1",
+        )
     }
 
     fn tool_materialize_example(&self, args: &Value) -> Result<Value> {

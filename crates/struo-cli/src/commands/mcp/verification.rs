@@ -9,6 +9,21 @@ pub(super) fn execute(
     resource_limits: &ResourceLimits,
     arguments: &[String],
 ) -> Result<Value> {
+    execute_schema(
+        workspace,
+        resource_limits,
+        arguments,
+        "struo.verification.v1",
+    )
+}
+
+/// Runs this executable and returns its JSON report when it has `schema`.
+pub(super) fn execute_schema(
+    workspace: &Path,
+    resource_limits: &ResourceLimits,
+    arguments: &[String],
+    schema: &str,
+) -> Result<Value> {
     let executable = std::env::current_exe().context("resolving current struo executable")?;
     let mut command = std::process::Command::new(executable);
     command
@@ -26,11 +41,7 @@ pub(super) fn execute(
         anyhow::bail!("verification response exceeded the capture limit; inspect the retained report with struo query verification");
     }
     match serde_json::from_slice::<Value>(&output.stdout) {
-        Ok(report)
-            if report.get("schema").and_then(Value::as_str) == Some("struo.verification.v1") =>
-        {
-            Ok(report)
-        }
+        Ok(report) if report.get("schema").and_then(Value::as_str) == Some(schema) => Ok(report),
         _ => Ok(
             json!({ "success": false, "exit_code": output.status.code().unwrap_or(-1), "stderr": String::from_utf8_lossy(&output.stderr), "stderr_truncated": output.stderr_truncated }),
         ),

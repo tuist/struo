@@ -65,9 +65,10 @@ With a lockfile, Struo requests the registry index of every locked package
 together and reads only the pinned versions. If those versions do not satisfy
 the manifests, it reads the complete indexes and resolves again.
 Without a lockfile, Struo resolves dependencies without creating one. Dependency
-resolution leaves native manifests and lockfiles unchanged. To create or update
-a native lockfile, declare a `cargo_lockfile` target, build its proposal, and
-apply it with `struo edit sources`.
+resolution leaves native manifests and lockfiles unchanged. To make every build
+use the same versions, [pin them with `struo lock`](#pin-crate-versions). To
+keep a native lockfile instead, declare a `cargo_lockfile` target, build its
+proposal, and apply it with `struo edit sources`.
 
 Registry metadata and source acquisition can access the network during a build.
 A cold read-only query reports an incomplete graph when it needs metadata
@@ -79,6 +80,51 @@ requested package's manifests from the configured directory, retains its
 registry identity, and checks the captured sources against native checksum
 metadata before compiling them. Directory sources must stay inside the workspace
 and cannot contain symlinks.
+
+### Pin crate versions
+
+Run `struo lock` to choose a version for every crate and commit the result:
+
+```sh
+struo lock
+git add struo.lock
+```
+
+Struo writes one small file per crate, such as `struo.lock/crates/serde.toml`:
+
+```toml
+["1.0.230"]
+sha256 = "8437a8b4601ee770ce0c773480d21c760ee62f8fd64acfa662c4ab70a984f7a9"
+```
+
+Branches that change different crates touch different files, so they do not
+conflict in Git. A crate pinned at two versions has both in its file. A Cargo
+workspace in `tools/cli` keeps its own pins in `struo.lock/crates/tools/cli/`.
+
+The first run imports the versions in `Cargo.lock`. From then on Struo ignores
+`Cargo.lock` for that workspace, so delete it once nobody runs Cargo directly.
+If you keep both files, `cargo` commands can pick different versions than Struo.
+
+A build uses only pinned versions and never writes them. When you add a
+crate or change a requirement that the pins no longer satisfy, the build stops
+and asks you to run `struo lock`.
+
+| Command | What it does |
+| --- | --- |
+| `struo lock` | Adds missing crates, removes unused ones and those of deleted projects, and moves a pin only when a manifest or another crate rejects it |
+| `struo lock --update` | Moves every crate to the newest version that the manifests and the other crates accept |
+| `struo lock --update serde` | Moves `serde`, and other crates only when it needs them to move |
+| `struo lock --update serde@1.0.228` | Moves `serde` to that version |
+| `struo lock --check` | Writes nothing and fails when the pins are out of date, for continuous integration |
+
+Every command prints the versions it moved. When two branches move
+the same crate, Git reports a conflict in that crate's file: keep the versions
+from both sides and run `struo lock`, which removes the ones you do not need.
+
+`struo lock` does not support workspaces that set `metadata_file` or
+`vendor_dir`, or one crate version pinned from two sources. Bots that update
+`Cargo.lock` do not update `struo.lock`, so `struo lock --check` fails on their
+changes until someone runs `struo lock`.
 
 ### Inspect the derived graph
 

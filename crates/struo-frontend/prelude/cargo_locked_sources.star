@@ -7,7 +7,7 @@
 # decides what is built: it requests each source by the same name, and a
 # lockfile it cannot follow only means that some sources are requested later.
 
-def _cargo_locked_selection(prepared, locked, budget):
+def _cargo_locked_selection(prepared, locked, budget, newest = False):
     entries = {package["id"]: package for package in locked}
     pins = {}
     for package in locked:
@@ -24,7 +24,7 @@ def _cargo_locked_selection(prepared, locked, budget):
         if not _cargo_solver_spend(budget, 1 + len(dependencies)):
             return None
         local = package["source"].startswith("path+")
-        pin = pins.get((package["name"], package["version"], "" if local else package["source"]))
+        pin = pins.get((package["name"], package["version"], "" if local else package["source"])) or (pins.get((package["name"], "", "")) if local else None)
         pinned = {}
         for id in pin["dependencies"] if pin != None else []:
             dependency = entries[id]
@@ -32,13 +32,16 @@ def _cargo_locked_selection(prepared, locked, budget):
         edges = []
         for slot, request in enumerate(dependencies):
             versions = known.get((request["name"], request["source"]), [])
-            if not request["source"].startswith("path+"):
+            recorded = request["name"] in pinned or not newest
+            if not request["source"].startswith("path+") and recorded:
                 versions = [version for version in versions if version in pinned.get(request["name"], {})]
             if versions:
                 comparators = _cargo_version_requirement(request["req"], allow_invalid = True)
                 if comparators == None or not _cargo_solver_spend(budget, len(versions) * (1 + len(comparators))):
                     return None
                 versions = [version for version in versions if _cargo_version_matches(comparators, _cargo_version_parse(version))]
+            if len(versions) > 1 and newest:
+                versions = [sorted(versions, key = lambda version: _cargo_version_key(_cargo_version_parse(version)))[-1]]
             if len(versions) == 1:
                 edges.append({"slot": slot, "package": [request["name"], versions[0], request["source"]]})
         selection.append({"name": package["name"], "version": package["version"], "source": package["source"], "dependency_edges": edges})
@@ -47,12 +50,12 @@ def _cargo_locked_selection(prepared, locked, budget):
 # The compile units of a workspace whose lockfile is followed exactly, or None
 # when they cannot be told from the lockfile alone.
 # `dev_units` adds the development dependencies `cargo test` compiles.
-def _cargo_locked_units(packages, locked, roots, resolver, host, target, dev_units = True, max_work = 4000000):
+def _cargo_locked_units(packages, locked, roots, resolver, host, target, dev_units = True, max_work = 4000000, newest = False):
     budget = [max_work]
     prepared = _cargo_selection_packages(packages, budget)
     if prepared == None:
         return None
-    selection = _cargo_locked_selection(prepared, locked, budget)
+    selection = _cargo_locked_selection(prepared, locked, budget, newest)
     if selection == None:
         return None
     return _cargo_compile_contexts(prepared, selection, roots, resolver, host, target, dev_units, budget, partial = True)
@@ -175,7 +178,7 @@ def _cargo_locked_sources_defer(args, pending, all_after, chunk = 0):
 def _cargo_locked_sources_request(args, read):
     local = [{field: package[field] for field in ["name", "version", "source", "workspace_member", "proc_macro", "features", "dependencies"] if field in package} for package in args["packages"]]
     locked = [{field: package[field] for field in ["id", "name", "version", "source", "checksum", "dependencies"]} for package in args["locked"]]
-    base = {"ctx": {"label": {"name": args["ctx"]["label"]["name"]}, "_cargo_cache_root": args["ctx"].get("_cargo_cache_root"), "_cargo_materialize_sources": bool(_rust_attr(args["ctx"], "build_script_sources", {}))}, "source_sets": args["source_sets"], "consumers": [{"identity": consumer["identity"], "name": consumer["name"]} for consumer in args["consumers"]], "pinned": args["pinned"], "packages": local, "locked": locked, "roots": args["roots"], "resolver": args["resolver"], "host": args["host"], "target": args["target"], "registries": {}, "records": []}
+    base = {"ctx": {"label": {"name": args["ctx"]["label"]["name"]}, "_cargo_cache_root": args["ctx"].get("_cargo_cache_root"), "_cargo_materialize_sources": bool(_rust_attr(args["ctx"], "build_script_sources", {}))}, "source_sets": args["source_sets"], "consumers": [{"identity": consumer["identity"], "name": consumer["name"]} for consumer in args["consumers"]], "pinned": args["pinned"], "newest": args.get("lock_mode") != None, "packages": local, "locked": locked, "roots": args["roots"], "resolver": args["resolver"], "host": args["host"], "target": args["target"], "registries": {}, "records": []}
     return _cargo_locked_sources_defer(base, args["pending"], sorted(read), 0)
 
 def cargo_locked_sources(ctx):
@@ -216,7 +219,7 @@ def cargo_locked_sources(ctx):
     work = max(4000000, len(packages) * 32000)
     build_deps_by_consumer = {}
     for scope in ["build", "test"]:
-        units = _cargo_locked_units(packages, args["locked"], args["roots"], args["resolver"], args["host"], args["target"], dev_units = scope == "test", max_work = work) or []
+        units = _cargo_locked_units(packages, args["locked"], args["roots"], args["resolver"], args["host"], args["target"], dev_units = scope == "test", max_work = work, newest = args.get("newest", False)) or []
         consumer_deps = _cargo_locked_compose(args["ctx"], units, args["consumers"], records, registries, checksums, sources, shared_sets, set_targets)
         for consumer, deps in sorted(consumer_deps.items()):
             if scope == "build":

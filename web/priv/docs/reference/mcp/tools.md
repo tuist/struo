@@ -1950,6 +1950,46 @@ Requires `struo mcp --allow-run`. Matches `struo edit refresh-toolchain-facts [i
 {"ok": true, "instances": [{"instance": "compiler-12", "outcome": "unchanged", "digest": "sha256:..."}]}
 ```
 
+## `struo_lock`
+
+Pin the dependencies of every project in the workspace under struo.lock.
+
+Requires `struo mcp --allow-run`. Matches `struo lock [--check] [--update [NAME[@VERSION]...]]`. Without arguments it keeps every pin the manifests still accept, adds missing ones and removes unused ones. `update` moves the packages named in `packages`, or every package when none is named, to the newest versions the manifests accept. `check` writes nothing and reports `ok: false` when a file is out of date. Call it when a build fails with `lock.stale`.
+
+**Input schema**
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "update": {
+      "type": "boolean"
+    },
+    "check": {
+      "type": "boolean"
+    },
+    "packages": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      }
+    }
+  }
+}
+```
+
+**Example return**
+
+```json
+{
+  "schema": "struo.lock.v1",
+  "ok": true,
+  "projects": [
+    {"path": "struo.lock/crates", "changed": true, "packages": 12, "changes": [{"name": "crates/serde", "from": ["1.0.219"], "to": ["1.0.228"]}], "notes": []}
+  ]
+}
+```
+
 ## `struo_edit_toolchain`
 
 Add, change or remove one toolchain instance in the root struo.toml or struo.star.
