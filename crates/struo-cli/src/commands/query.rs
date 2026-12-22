@@ -171,11 +171,11 @@ fn ensure_graph_loaded(
         return Err(struo_frontend::analysis::AnalysisFailure {
             diagnostic: struo_frontend::Diagnostic::new(
                 "deferred_graph_incomplete",
-                "the deferred graph is incomplete; no valid settled graph is available for read-only inspection or test selection",
+                "some targets of this project are not known until it is built once",
             )
             .with_target(&target.label.id)
             .with_attribute("deferred")
-            .with_repair("Build the required targets or run test discovery to settle their definitions, then retry. Read-only queries never execute missing or stale metadata producers."),
+            .with_repair("Run `struo build`, or `struo test` when you need its tests, then retry. Queries only read; they never build."),
         }
         .into());
     }
@@ -499,6 +499,9 @@ fn render_workspace_validation(validation: &WorkspaceValidation) -> String {
     );
     for diagnostic in &validation.diagnostics {
         let _ = writeln!(out, "{}: {}", diagnostic.code, diagnostic.message);
+        for repair in &diagnostic.repairs {
+            let _ = writeln!(out, "  repair: {repair}");
+        }
     }
     out
 }
@@ -530,19 +533,13 @@ fn target_records(
 pub async fn verbs(workspace: &Path, output: Output, target_id: &str) -> Result<()> {
     let (_, graph) = crate::native_invocation::query_graph(workspace).context("loading graph")?;
     ensure_graph_discoverable(&graph)?;
-    let target = graph
-        .into_iter()
-        .find(|target| target.label.id == target_id)
-        .with_context(|| format!("no target matches `{target_id}`"))?;
-    ensure_graph_resolved(std::slice::from_ref(&target))?;
-    write_body(output, || render_verbs_human(&target), &target).await
+    let target = crate::commands::suggest::find_graph_target(&graph, target_id)?;
+    ensure_graph_resolved(std::slice::from_ref(target))?;
+    write_body(output, || render_verbs_human(target), target).await
 }
 
 pub async fn schema(workspace: &Path, output: Output, kind: &str) -> Result<()> {
-    let schema = struo_frontend::target_kind_schemas_for_workspace(workspace)?
-        .into_iter()
-        .find(|schema| schema.kind == kind)
-        .with_context(|| format!("no target kind schema matches `{kind}`"))?;
+    let schema = crate::commands::suggest::find_target_kind(workspace, kind)?;
     write_body(output, || render_schema_human(&schema), &schema).await
 }
 
@@ -564,10 +561,7 @@ pub(crate) fn example_bundle(
     slug: &str,
     starlark: bool,
 ) -> Result<struo_frontend::TargetKindExampleBundle> {
-    let schema = struo_frontend::target_kind_schemas_for_workspace(workspace)?
-        .into_iter()
-        .find(|schema| schema.kind == kind)
-        .with_context(|| format!("no target kind schema matches `{kind}`"))?;
+    let schema = crate::commands::suggest::find_target_kind(workspace, kind)?;
     let mut example = struo_frontend::load_target_kind_example(&schema, slug)?;
     if starlark {
         struo_frontend::convert_example_manifests_to_starlark(&mut example.files)?;
@@ -750,12 +744,9 @@ fn target_kind_matches_terms(schema: &struo_frontend::TargetKindSchema, terms: &
 pub async fn target(workspace: &Path, output: Output, target_id: &str) -> Result<()> {
     let (_, graph) = crate::native_invocation::query_graph(workspace).context("loading graph")?;
     ensure_graph_discoverable(&graph)?;
-    let target = graph
-        .into_iter()
-        .find(|target| target.label.id == target_id)
-        .with_context(|| format!("no target matches `{target_id}`"))?;
-    ensure_graph_resolved(std::slice::from_ref(&target))?;
-    write_body(output, || render_target_human(&target), &target).await
+    let target = crate::commands::suggest::find_graph_target(&graph, target_id)?;
+    ensure_graph_resolved(std::slice::from_ref(target))?;
+    write_body(output, || render_target_human(target), target).await
 }
 
 pub async fn graph_fingerprint(
@@ -1148,10 +1139,7 @@ fn derive_test_manifest_from_graph(
     target_id: &str,
     graph: &[struo_frontend::GraphTarget],
 ) -> Result<TestManifest> {
-    let target = graph
-        .iter()
-        .find(|target| target.label.id == target_id)
-        .with_context(|| format!("no target matches `{target_id}`"))?;
+    let target = crate::commands::suggest::find_graph_target(graph, target_id)?;
     derive_test_manifest_for_target(workspace, target)
 }
 
@@ -1433,6 +1421,19 @@ pub(crate) fn test_results_value(workspace: &Path, target_id: &str) -> Result<se
     test_results_value_at(workspace, target_id, None, &[])
 }
 
+/// A target's results, unless they are left over from before `since`.
+pub(crate) fn test_results_written_since(
+    workspace: &Path,
+    target_id: &str,
+    since: std::time::SystemTime,
+) -> Option<serde_json::Value> {
+    let path = workspace.join(test_results_path(target_id).ok()?);
+    let written = std::fs::metadata(path).ok()?.modified().ok()?;
+    (written >= since)
+        .then(|| test_results_value(workspace, target_id).ok())
+        .flatten()
+}
+
 pub(crate) fn test_results_summary_value(value: &serde_json::Value) -> Result<serde_json::Value> {
     let object = value
         .as_object()
@@ -1641,6 +1642,16 @@ fn render_example_human(example: &struo_frontend::TargetKindExampleBundle) -> St
     );
     for file in &example.files {
         writeln!(out, "  {}", file.path).expect("writing to string cannot fail");
+    }
+    for file in &example.files {
+        if file.contents_base64.is_some() {
+            continue;
+        }
+        write!(out, "\n--- {}\n{}", file.path, file.contents)
+            .expect("writing to string cannot fail");
+        if !file.contents.ends_with('\n') {
+            out.push('\n');
+        }
     }
     out
 }

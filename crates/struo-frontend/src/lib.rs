@@ -150,5 +150,6 @@ pub use workspace::{
     load_workspace_with_configuration_recorded, load_workspace_with_native_seeds,
 };
 pub use workspace_validator::{
-    missing_dependency_diagnostic, validate_workspace, validate_workspace_graph,
+    edit_distance, missing_dependency_diagnostic, nearest_name, validate_workspace,
+    validate_workspace_graph,
 };

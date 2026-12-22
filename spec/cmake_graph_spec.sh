@@ -212,7 +212,6 @@ PY
     When call reject_sandboxed_ctest
     The status should be failure
     The stderr should include 'requires execution at its original workspace path'
-    The stderr should include 'session failed'
   End
 
   timeout_ctest_suite() {

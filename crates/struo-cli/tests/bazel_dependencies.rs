@@ -1132,7 +1132,7 @@ fn bazel_module_metadata_converges_in_graph_and_replays_without_its_registry() {
             "stale resolution accepted: {args:?}"
         );
         assert!(
-            String::from_utf8_lossy(&stale.stderr).contains("deferred graph"),
+            String::from_utf8_lossy(&stale.stderr).contains("deferred_graph_incomplete"),
             "{}",
             String::from_utf8_lossy(&stale.stderr)
         );

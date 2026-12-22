@@ -370,7 +370,9 @@ impl Server {
 
     fn load_graph(&self) -> Result<Vec<struo_frontend::GraphTarget>> {
         struo_frontend::analysis::with_analysis_resources_blocking(self.resources.clone(), || {
-            struo_frontend::load_graph_workspace(&self.workspace).context("loading graph")
+            crate::native_invocation::query_graph(&self.workspace)
+                .map(|(_, graph)| graph)
+                .context("loading graph")
         })
     }
 
@@ -399,11 +401,8 @@ impl Server {
             .and_then(Value::as_str)
             .ok_or_else(|| anyhow::anyhow!("missing `target` argument"))?;
         let graph = self.load_graph()?;
-        let target = graph
-            .into_iter()
-            .find(|target| target.label.id == target_id)
-            .with_context(|| format!("no target matches `{target_id}`"))?;
-        Ok(serde_json::to_value(VerbView::from(target))?)
+        let target = crate::commands::suggest::find_graph_target(&graph, target_id)?;
+        Ok(serde_json::to_value(VerbView::from(target.clone()))?)
     }
 
     fn tool_get_target(&self, args: &Value) -> Result<Value> {
@@ -412,10 +411,7 @@ impl Server {
             .and_then(Value::as_str)
             .ok_or_else(|| anyhow::anyhow!("missing `target` argument"))?;
         let graph = self.load_graph()?;
-        let target = graph
-            .into_iter()
-            .find(|target| target.label.id == target_id)
-            .with_context(|| format!("no target matches `{target_id}`"))?;
+        let target = crate::commands::suggest::find_graph_target(&graph, target_id)?;
         Ok(serde_json::to_value(target)?)
     }
 
@@ -794,10 +790,7 @@ fn tool_query_schema(workspace: &Path, args: &Value) -> Result<Value> {
         .get("kind")
         .and_then(Value::as_str)
         .ok_or_else(|| anyhow::anyhow!("missing `kind` argument"))?;
-    let schema = struo_frontend::target_kind_schemas_for_workspace(workspace)?
-        .into_iter()
-        .find(|schema| schema.kind == kind)
-        .with_context(|| format!("no target kind schema matches `{kind}`"))?;
+    let schema = crate::commands::suggest::find_target_kind(workspace, kind)?;
     Ok(serde_json::to_value(schema)?)
 }
 

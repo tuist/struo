@@ -1376,19 +1376,23 @@ async fn run_cacheable_declared_action(
             &outcome.result,
         )
         .await;
+        let mut message = declared_action_failure_message(DeclaredActionFailure {
+            cache: context.cache,
+            identifier: context.identifier,
+            index: context.index,
+            target: context.target_id,
+            exit_code,
+            argv: context.argv,
+            arg_files: context.arg_files,
+            result: &outcome.result,
+            ready_outputs: &declared.ready_outputs,
+        })
+        .await;
+        if matches!(outcome.cache, struo_core::CacheState::Miss) {
+            append_redirected_output(context.workspace, &mut message, declared).await;
+        }
         return Err(ActionExecutionFailure {
-            message: declared_action_failure_message(DeclaredActionFailure {
-                cache: context.cache,
-                identifier: context.identifier,
-                index: context.index,
-                target: context.target_id,
-                exit_code,
-                argv: context.argv,
-                arg_files: context.arg_files,
-                result: &outcome.result,
-                ready_outputs: &declared.ready_outputs,
-            })
-            .await,
+            message,
             exit_code,
             was_cached: matches!(outcome.cache, struo_core::CacheState::Hit),
         }
@@ -2292,6 +2296,7 @@ async fn uncacheable_action_failure(
         ready_outputs: &declared.ready_outputs,
     })
     .await;
+    append_redirected_output(context.workspace, &mut message, declared).await;
     if !declared.secrets.is_empty() {
         // The message quotes the captured output, which holds whatever the
         // command printed, secrets included.
@@ -2445,6 +2450,47 @@ fn append_arg_file_arg_list<'a>(
     for arg in args {
         let _ = write!(message, "\n  {arg}");
     }
+}
+
+/// Quotes the end of the files the command's output went to, and names them,
+/// because nothing else reports what the command printed.
+async fn append_redirected_output(
+    workspace: &Path,
+    message: &mut String,
+    declared: &DeclaredAction,
+) {
+    let mut paths = [declared.stdout.as_deref(), declared.stderr.as_deref()]
+        .into_iter()
+        .flatten()
+        .collect::<Vec<_>>();
+    paths.dedup();
+    for path in paths {
+        match read_tail(&workspace.join(path)).await {
+            Ok(bytes) if bytes.is_empty() => {}
+            Ok(bytes) => {
+                let _ = write!(
+                    message,
+                    "\n\noutput ({path}):\n{}",
+                    String::from_utf8_lossy(&bytes)
+                );
+            }
+            Err(error) => tracing::debug!(path, %error, "no redirected command output to show"),
+        }
+    }
+}
+
+async fn read_tail(path: &Path) -> std::io::Result<Vec<u8>> {
+    use tokio::io::{AsyncReadExt, AsyncSeekExt};
+
+    let mut file = tokio::fs::File::open(path).await?;
+    let length = file.metadata().await?.len();
+    let start = length.saturating_sub(FAILURE_OUTPUT_LIMIT as u64);
+    file.seek(std::io::SeekFrom::Start(start)).await?;
+    let mut bytes = Vec::new();
+    file.take(FAILURE_OUTPUT_LIMIT as u64)
+        .read_to_end(&mut bytes)
+        .await?;
+    Ok(bytes)
 }
 
 async fn append_captured_output(

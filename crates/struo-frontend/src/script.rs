@@ -526,5 +526,16 @@ echo hi
                 "message should hint at accepted directive `{accepted}`:\n{err}"
             );
         }
+        assert!(!err.contains("did you mean"), "{err}");
+    }
+
+    #[test]
+    fn a_misspelled_directive_names_the_one_that_was_meant() {
+        let tmp = TempDir::new().unwrap();
+        let path = tmp.path().join("bad.sh");
+        fs::write(&path, "#!/bin/sh\n# struo inputs \"a.txt\"\n").unwrap();
+
+        let err = parse_script_annotations(&path, "bad.sh").unwrap_err();
+        assert!(err.to_string().contains("did you mean `input`?"), "{err}");
     }
 }

@@ -170,10 +170,7 @@ fn prepare_example(
     destination: &str,
     starlark: bool,
 ) -> Result<ExamplePreparation> {
-    let schema = struo_frontend::target_kind_schemas_for_workspace(workspace)?
-        .into_iter()
-        .find(|schema| schema.kind == kind)
-        .with_context(|| format!("no target kind schema matches `{kind}`"))?;
+    let schema = crate::commands::suggest::find_target_kind(workspace, kind)?;
     let bundle = struo_frontend::load_target_kind_example(&schema, slug)?;
     let entrypoint = schema
         .examples

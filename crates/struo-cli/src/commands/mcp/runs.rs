@@ -102,10 +102,7 @@ pub(super) fn validate_test_targets(workspace: &std::path::Path, targets: &[Stri
     let graph = struo_frontend::load_graph_workspace(workspace).context("loading graph")?;
     for target_id in targets {
         crate::commands::query::target_id_path(target_id)?;
-        let target = graph
-            .iter()
-            .find(|target| target.label.id == *target_id)
-            .with_context(|| format!("no target matches `{target_id}`"))?;
+        let target = crate::commands::suggest::find_graph_target(&graph, target_id)?;
         if !target.verbs.iter().any(|verb| verb.name == "test") {
             anyhow::bail!("target `{target_id}` does not expose the test verb");
         }

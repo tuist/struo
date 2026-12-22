@@ -54,6 +54,7 @@ impl<S: BuildHasher> TargetIndex for HashMap<String, Arc<GraphTarget>, S> {
 
 mod sources;
 use sources::validate_sources;
+pub use sources::{edit_distance, nearest_name};
 
 pub fn validate_workspace(workspace: &Path) -> crate::Result<Vec<Diagnostic>> {
     let graph = load_graph_workspace(workspace)?;

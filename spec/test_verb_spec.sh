@@ -1483,7 +1483,6 @@ JS
     The stderr should include '"schema":"struo.error.v1"'
     The stderr should include 'is not present in the current manifest'
     The stderr should include 'run the whole target to refresh discovery'
-    The stderr should include 'session failed'
   End
 
   It 'rejects a build-only target while planning tests'
@@ -1492,7 +1491,6 @@ JS
     When call struo --format json query test-plan --target hello
     The status should be failure
     The stderr should include 'target `hello` does not expose the test verb'
-    The stderr should include 'session failed'
   End
 
   It 'rejects unsupported test-unit filtering before execution'
@@ -1503,7 +1501,6 @@ JS
     The status should be failure
     The stderr should include '"schema":"struo.error.v1"'
     The stderr should include 'does not support explicit test-unit filtering'
-    The stderr should include 'session failed'
   End
 
   It 'runs Kotlin local test targets end to end'
@@ -1577,7 +1574,6 @@ JS
     The status should be failure
     The stderr should include '"schema":"struo.error.v1"'
     The stderr should include 'android_instrumentation_test'
-    The stderr should include 'session failed'
     The contents of file "$WORKSPACE/.struo/out/libs/greeting/GreetingDeviceTests/test/test_results.json" should include '"status":"failed"'
     The contents of file "$WORKSPACE/.struo/out/libs/greeting/GreetingDeviceTests/test/android-instrumentation-test.log" should include 'Process crashed'
   End

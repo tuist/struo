@@ -8,7 +8,7 @@ use std::path::Path;
 use std::process::{Command, ExitStatus, Stdio};
 use std::time::Duration;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result};
 use struo_cas::{CacheProvider, Digest};
 use struo_core::CacheState;
 use struo_frontend::Target;
@@ -145,7 +145,10 @@ pub fn find_target(workspace: &Path, target_id: &str) -> Result<(Vec<Target>, us
     let idx = targets
         .iter()
         .position(|t| t.id() == target_id)
-        .ok_or_else(|| anyhow!("no target matches `{target_id}`"))?;
+        .ok_or_else(|| {
+            let ids = targets.iter().map(Target::id).collect::<Vec<_>>();
+            super::suggest::unknown_target(target_id, ids.iter().map(AsRef::as_ref))
+        })?;
     Ok((targets, idx))
 }
 

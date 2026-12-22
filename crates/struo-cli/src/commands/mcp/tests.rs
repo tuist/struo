@@ -1465,3 +1465,27 @@ fn graph_queries_enforce_the_servers_memory_budget() {
         }
     }
 }
+
+#[test]
+fn graph_queries_read_a_project_without_a_struo_manifest() {
+    let tmp = TempDir::new().unwrap();
+    std::fs::write(
+        tmp.path().join("Cargo.toml"),
+        "[package]\nname = \"hello\"\nversion = \"0.1.0\"\nedition = \"2021\"\n",
+    )
+    .unwrap();
+    std::fs::create_dir(tmp.path().join("src")).unwrap();
+    std::fs::write(tmp.path().join("src/lib.rs"), "pub fn hello() {}\n").unwrap();
+    let response = server(tmp.path().to_path_buf())
+        .dispatch(request(
+            "tools/call",
+            json!({ "name": "struo_query_targets", "arguments": {} }),
+        ))
+        .result
+        .unwrap();
+    assert_ne!(response["isError"], true, "{response}");
+    assert_eq!(
+        response["structuredContent"]["result"][0]["id"], "cargo",
+        "{response}"
+    );
+}

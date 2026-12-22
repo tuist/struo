@@ -254,7 +254,20 @@ fn source_diagnostic(target: &GraphTarget, source: &str, message: &str) -> Diagn
     ))
 }
 
-fn edit_distance(left: &str, right: &str) -> usize {
+/// The name in `names` that someone who typed `wanted` most likely meant, when
+/// one is close enough to suggest.
+pub fn nearest_name<'a>(wanted: &str, names: impl IntoIterator<Item = &'a str>) -> Option<&'a str> {
+    let allowed = (wanted.chars().count() / 3).max(1);
+    names
+        .into_iter()
+        .map(|name| (edit_distance(name, wanted), name))
+        .filter(|(distance, _)| *distance <= allowed)
+        .min()
+        .map(|(_, name)| name)
+}
+
+/// How many single-character edits turn `left` into `right`.
+pub fn edit_distance(left: &str, right: &str) -> usize {
     let right = right.chars().collect::<Vec<_>>();
     let mut previous = (0..=right.len()).collect::<Vec<_>>();
     for (i, l) in left.chars().enumerate() {

@@ -200,7 +200,7 @@ JS
 
     When call struo build
     The status should be failure
-    The stderr should include 'no workspace-owned build target was discovered'
+    The stderr should include 'such as `struo build turbo`'
   End
 
   It 'fails the suite when its upstream build output changes the result'

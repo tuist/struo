@@ -2,6 +2,8 @@ use std::env;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
+use tracing_subscriber::filter::{filter_fn, FilterExt};
+use tracing_subscriber::registry::LookupSpan;
 use tracing_subscriber::{fmt, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter, Layer};
 use uuid::Uuid;
 
@@ -16,6 +18,9 @@ const STDERR_STRUO_TARGETS: &[&str] = &[
     "struo_cas",
     "struo_frontend",
 ];
+
+/// Name of the event that records why a session failed.
+pub(crate) const SESSION_FAILED: &str = "session failed";
 
 pub struct Logging {
     session_id: Uuid,
@@ -34,8 +39,6 @@ impl Logging {
 
 pub fn init(verbose: u8) -> Logging {
     let session_id = Uuid::now_v7();
-    let stderr_filter = stderr_filter(verbose);
-
     if let Ok((dir, writer)) =
         log_dir().and_then(|dir| file_writer(&dir, session_id).map(|writer| (dir, writer)))
     {
@@ -51,13 +54,9 @@ pub fn init(verbose: u8) -> Logging {
             .with_thread_names(true)
             .with_writer(writer)
             .with_filter(file_filter);
-        let stderr_layer = fmt::layer()
-            .with_writer(crate::terminal::ConsoleWriter::new())
-            .with_filter(stderr_filter);
-
         tracing_subscriber::registry()
             .with(file_layer)
-            .with(stderr_layer)
+            .with(stderr_layer(verbose))
             .init();
 
         let retention = retention::Retention::from_env();
@@ -75,15 +74,27 @@ pub fn init(verbose: u8) -> Logging {
         };
     }
 
-    fmt()
-        .with_env_filter(stderr_filter)
-        .with_writer(crate::terminal::ConsoleWriter::new())
+    tracing_subscriber::registry()
+        .with(stderr_layer(verbose))
         .init();
 
     Logging {
         session_id,
         log_path: None,
     }
+}
+
+fn stderr_layer<S>(verbose: u8) -> impl Layer<S>
+where
+    S: tracing::Subscriber + for<'span> LookupSpan<'span>,
+{
+    // `errors::write_dispatch_error` already tells the person what failed, so
+    // the event that closes the session only goes to the log file.
+    fmt::layer()
+        .with_writer(crate::terminal::ConsoleWriter::new())
+        .with_filter(
+            stderr_filter(verbose).and(filter_fn(|metadata| metadata.name() != SESSION_FAILED)),
+        )
 }
 
 fn file_writer(dir: &Path, session_id: Uuid) -> std::io::Result<Mutex<std::fs::File>> {

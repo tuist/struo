@@ -409,7 +409,7 @@ fn check_registered_workspace(dependency: &str) {
                 .unwrap();
             assert!(!output.status.success());
             let error = String::from_utf8_lossy(&output.stderr);
-            assert!(error.contains("deferred graph"), "{error}");
+            assert!(error.contains("deferred_graph_incomplete"), "{error}");
         }
         assert_eq!(std::fs::read_to_string(&lock).unwrap(), previous);
     }

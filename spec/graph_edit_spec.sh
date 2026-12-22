@@ -416,7 +416,6 @@ EOF
     The status should not equal 0
     The stderr should include '"schema":"struo.error.v1"'
     The stderr should include 'validate-target input'
-    The stderr should include 'session failed'
   End
 End
 
@@ -471,6 +470,46 @@ EOF
     The status should not equal 0
     The stderr should include '"schema":"struo.error.v1"'
     The stderr should include 'apply input'
-    The stderr should include 'session failed'
+  End
+End
+
+Describe 'struo build with a mistake in struo.toml'
+  BeforeEach 'setup_workspace'
+  AfterEach 'cleanup_workspace'
+
+  write_genrule() {
+    printf 'hello\n' > "$WORKSPACE/in.txt"
+    cat > "$WORKSPACE/struo.toml" <<TOML
+[[target]]
+name = "copy"
+kind = "$1"
+srcs = ["in.txt"]
+
+[target.attrs]
+$2 = ["out.txt"]
+cmd = "cp \$< \$@"
+TOML
+  }
+
+  It 'suggests the kind that a misspelled one meant'
+    write_genrule genrul outs
+    When call struo build copy
+    The status should be failure
+    The stderr should include 'did you mean `genrule`?'
+  End
+
+  It 'names the misspelled attribute and leaves out the traceback'
+    write_genrule genrule outz
+    When call struo build copy
+    The status should be failure
+    The stderr should include 'Rename it to `outs`'
+    The stderr should not include 'Traceback'
+  End
+
+  It 'names the declared targets that a build without a name leaves out'
+    write_genrule genrule outs
+    When call struo build
+    The status should be failure
+    The stderr should include 'struo build copy'
   End
 End

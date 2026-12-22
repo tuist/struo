@@ -71,6 +71,29 @@ pub enum Error {
     },
 }
 
+const SCRIPT_DIRECTIVES: [&str; 10] = [
+    "input",
+    "needs",
+    "tool",
+    "uncached",
+    "fingerprint",
+    "output",
+    "env",
+    "cwd",
+    "remote",
+    "output-symlinks",
+];
+
+fn suggested_directive(line: &str) -> String {
+    let typed = line.split_whitespace().next().unwrap_or_default();
+    SCRIPT_DIRECTIVES
+        .iter()
+        .map(|name| (crate::edit_distance(name, typed), name))
+        .min()
+        .filter(|(distance, _)| (1..=2).contains(distance))
+        .map_or_default(|(_, name)| format!(" (did you mean `{name}`?)"))
+}
+
 /// Structured detail for a `# struo` header failure. Kept as a typed
 /// enum (rather than a free-form message) so renderers can attach
 /// suggestions like the accepted directive list without re-parsing a
@@ -86,8 +109,10 @@ pub enum ScriptHeaderError {
     #[error("shebang must name a runtime after `env`, for example `#!/usr/bin/env python3`")]
     MissingRuntime,
     #[error(
-        "unknown struo directive `{directive}`; \
-         known directives: input, needs, tool, uncached, fingerprint, output, env, cwd, remote, output-symlinks"
+        "unknown struo directive `{directive}`{}; \
+         known directives: {}",
+        suggested_directive(directive),
+        SCRIPT_DIRECTIVES.join(", ")
     )]
     UnknownDirective { directive: String },
     #[error(

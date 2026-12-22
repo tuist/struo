@@ -33,10 +33,7 @@ pub(crate) fn discovery_fingerprint_recorded(
         if !seen.insert(id.clone()) {
             continue;
         }
-        let node = graph
-            .iter()
-            .find(|node| node.label.id == id)
-            .with_context(|| format!("no target matches `{id}`"))?;
+        let node = crate::commands::suggest::find_graph_target(graph, &id)?;
         queue.extend(node.dependency_ids().cloned());
         closure.push(node);
     }

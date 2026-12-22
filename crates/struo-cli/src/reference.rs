@@ -16,6 +16,7 @@ use std::process::ExitCode;
 
 use anyhow::{Context, Result};
 use usage_rs::spec::{ArgMeta, CommandMeta, FlagMeta};
+use usage_rs::DoubleDash;
 
 use crate::cli::Cli;
 
@@ -86,6 +87,7 @@ struct PositionalEntry {
     name: String,
     description: Option<String>,
     required: bool,
+    after_double_dash: bool,
 }
 
 fn walk(
@@ -179,6 +181,7 @@ fn positional_entry(arg: &ArgMeta<'_>) -> PositionalEntry {
             .to_string(),
         description: arg.help.map(ToString::to_string),
         required: arg.required,
+        after_double_dash: arg.arg.double_dash == DoubleDash::Required,
     }
 }
 
@@ -219,7 +222,9 @@ fn build_synopsis(command_path: &str, entry: &CommandEntry) -> String {
         synopsis.push_str(" [OPTIONS]");
     }
     for positional in &entry.positionals {
-        if positional.required {
+        if positional.after_double_dash {
+            write!(&mut synopsis, " [-- <{}>...]", positional.name).ok();
+        } else if positional.required {
             write!(&mut synopsis, " <{}>", positional.name).ok();
         } else {
             write!(&mut synopsis, " [{}]", positional.name).ok();

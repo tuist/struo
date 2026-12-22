@@ -1331,24 +1331,11 @@ impl BuildSession {
 
     pub(super) fn target(&self, target_id: &str) -> Result<&GraphTarget> {
         let Some(target) = self.targets.get(target_id).map(Arc::as_ref) else {
-            let package = target_id.rsplit_once('/').map(|(package, _)| package);
-            let mut candidates = self.targets.keys().collect::<Vec<_>>();
-            candidates.sort_by_key(|id| {
-                (
-                    package.is_some_and(|package| !id.starts_with(&format!("{package}/"))),
-                    *id,
-                )
-            });
-            let nearby = candidates
-                .into_iter()
-                .take(5)
-                .map(|id| format!("`{id}`"))
-                .collect::<Vec<_>>()
-                .join(", ");
-            let missing = format!(
-                "no target matches `{target_id}`; use one of these valid target selectors: {nearby}. Run `struo query targets` to list the available targets"
+            let missing = crate::commands::suggest::unknown_target(
+                target_id,
+                self.targets.keys().map(AsRef::as_ref),
             );
-            return Err(self.resolver_failure_or(target_id, anyhow::anyhow!(missing)));
+            return Err(self.resolver_failure_or(target_id, missing));
         };
         ensure_graph_target_valid(target)?;
         Ok(target)
@@ -2304,6 +2291,7 @@ fn analyze_with_memo(
             dependency_providers,
             verb,
         )
+        .map_err(|error| name_unknown_attributes(workspace, target, error))
         .with_context(|| format!("analysing {}", target.label.id))?;
     if let Some(key) = key.as_deref() {
         memo.write(key, &mut analysis);
@@ -2641,6 +2629,42 @@ async fn build_one(
         }
     }
     Ok((target_id, outcome))
+}
+
+/// A misspelled attribute reaches a target kind as a missing one, so its
+/// failure never mentions the name that is wrong. Say it instead.
+fn name_unknown_attributes(
+    workspace: &Path,
+    target: &GraphTarget,
+    mut error: anyhow::Error,
+) -> anyhow::Error {
+    let Some(failure) = error.downcast_mut::<struo_frontend::analysis::AnalysisFailure>() else {
+        return error;
+    };
+    let Ok(schemas) = struo_frontend::target_kind_schemas_for_workspace(workspace) else {
+        return error;
+    };
+    let Some(schema) = schemas.iter().find(|schema| schema.kind == target.kind) else {
+        return error;
+    };
+    let names = schema.attrs.iter().map(|attr| attr.name.as_str());
+    let repairs = target
+        .attrs
+        .keys()
+        .filter(|name| !names.clone().any(|known| known == name.as_str()))
+        .filter_map(|name| {
+            struo_frontend::nearest_name(name, names.clone()).map(|nearest| {
+                format!(
+                    "`{}` has no attribute `{name}`. Rename it to `{nearest}`",
+                    target.kind
+                )
+            })
+        })
+        .collect::<Vec<_>>();
+    if !repairs.is_empty() {
+        failure.diagnostic.repairs = repairs;
+    }
+    error
 }
 
 pub(super) fn ensure_graph_target_valid(target: &GraphTarget) -> Result<()> {

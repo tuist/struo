@@ -266,10 +266,11 @@ pub enum Cmd {
     /// else runs and lands its declared outputs in
     /// `<workspace>/.struo/out/<target>/`. Use `struo query targets` to
     /// list available ids. With no target and no `--all`, Struo builds
-    /// every workspace-owned target that exposes `build`, in id order,
-    /// and fails fast when one build fails. Pass `--all` to include
-    /// every build-capable target in the loaded graph, including targets
-    /// reached through vendored dependencies.
+    /// the targets it found in your own projects, in id order, and fails
+    /// fast when one build fails. A target that only `struo.toml` or
+    /// `struo.star` declares can be left out: name it, or pass `--all` to
+    /// build every target that exposes `build`, including those of
+    /// vendored dependencies.
     Build {
         /// Local filesystem sandbox policy for command actions.
         #[usage(long, default = "off")]
@@ -323,7 +324,7 @@ pub enum Cmd {
         graph_inventory_attrs: Vec<String>,
 
         /// Target id, such as `services/api/Api` or `./Api`. Omit it to
-        /// build every workspace-owned build target discovered in the graph.
+        /// build the targets Struo found in your own projects.
         target: Option<String>,
     },
 
@@ -444,9 +445,9 @@ pub enum Cmd {
 
     /// Test a declared target.
     ///
-    /// Builds the target as needed, then executes its `test`
-    /// verb through the action cache. Output paths and result
-    /// groups are owned by the target kind that exposes the verb.
+    /// Builds the target as needed, then runs its tests. Whether an
+    /// unchanged test is replayed from the cache or runs again depends
+    /// on its target kind.
     /// With `--changed-path` or `--all`, stable target batches are pulled
     /// from a duration-informed dynamic queue. `--jobs` caps local workers
     /// without changing the plan or batch identities. With no target or
@@ -628,7 +629,8 @@ pub enum Cmd {
         #[usage(long)]
         script: bool,
 
-        /// Pass an environment variable to the command. Repeatable.
+        /// Pass an environment variable to the command. Repeatable. Not
+        /// for secrets: a value the command prints is saved in the cache.
         #[usage(short = 'e')]
         env: Vec<EnvironmentAssignment>,
 
@@ -692,12 +694,9 @@ pub enum Cmd {
 
     /// Authenticate with a configured provider.
     ///
-    /// Stores or revokes the credentials Struo uses when talking to
-    /// remote cache providers (e.g. Tuist). `auth login` walks
-    /// through a provider's OAuth or token flow and saves the result
-    /// in the OS keychain; `auth logout` drops the stored token. The
-    /// cache provider configuration itself lives in workspace
-    /// `struo.toml`.
+    /// `auth login` signs you in to a provider, such as Tuist, and keeps
+    /// the session on this computer. `auth logout` removes it. The provider
+    /// itself is configured in the workspace `struo.toml`.
     Auth {
         #[usage(subcommand)]
         cmd: Option<AuthCmd>,

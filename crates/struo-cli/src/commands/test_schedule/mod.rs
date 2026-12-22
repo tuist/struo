@@ -22,6 +22,7 @@ use crate::cli::{Format, Output};
 use crate::render;
 
 pub(crate) use configuration::{Configuration, DiscoveryAdmission, DiscoveryHandoff};
+pub(crate) use report::render_failed_tests;
 
 pub(crate) const MAX_TEST_WORKERS: usize = 256;
 
@@ -53,7 +54,9 @@ pub(crate) async fn execute(
 ) -> Result<TestExecutionReport> {
     validate_workers(requested_workers)?;
     if plan.batches.is_empty() {
-        anyhow::bail!("test plan contains no batches");
+        anyhow::bail!(
+            "no tests to run. `struo query tests` lists the test targets Struo knows about"
+        );
     }
     let graph = match graph {
         Some(graph) => graph,

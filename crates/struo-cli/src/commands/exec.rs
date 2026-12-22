@@ -161,6 +161,7 @@ pub async fn exec(
         cache_failures: args.cache_failures,
     };
     let resource_limits = args.resource_limits.clone();
+    let program = args.argv.first().cloned().unwrap_or_default();
     let (workspace, plan) = plan_exec_action(workspace, xdg, args).await?;
 
     // Live run reporter. Build and test runs stream through the same
@@ -211,7 +212,32 @@ pub async fn exec(
     crate::bus_events::run_completed(&bus, finalize_exit_code);
     live_reporter.finish().await;
 
-    body_result.map(ExecOutcome::into_exit_code)
+    body_result
+        .map(ExecOutcome::into_exit_code)
+        .map_err(|error| explain_unstartable_script(&workspace, &program, error))
+}
+
+/// A script passed without its interpreter fails to start with a bare
+/// operating system error, so name the command that runs it.
+fn explain_unstartable_script(
+    workspace: &Path,
+    program: &str,
+    error: anyhow::Error,
+) -> anyhow::Error {
+    let failed_to_start = error.chain().any(|cause| {
+        matches!(
+            cause.downcast_ref::<struo_core::Error>(),
+            Some(struo_core::Error::Spawn { .. })
+        )
+    });
+    let is_script = || resolve_script_abs(workspace, program).is_ok_and(|path| path.is_file());
+    if !failed_to_start || !is_script() {
+        return error;
+    }
+    anyhow::anyhow!(
+        "`{program}` cannot start on its own. Name the interpreter that runs it, \
+         such as `struo exec -- bash {program}`"
+    )
 }
 
 struct ExecOutcome {
@@ -778,6 +804,14 @@ fn collect_script_node<'a>(
 
         stack.push(id.clone());
         for need in invocation.needs.clone() {
+            let path = need.resolve(&invocation.workspace);
+            if !path.exists() {
+                anyhow::bail!(
+                    "script `{id}` needs `{need}`, which does not exist: {}. \
+                     Paths in `# struo needs` are relative to the script's own directory",
+                    path.display()
+                );
+            }
             let dependency =
                 dependency_script_invocation(&invocation.workspace, graph_options, &need).await?;
             collect_script_node(dependency, graph_options, graph, stack).await?;
@@ -1564,6 +1598,14 @@ fn script_input_digest(
     };
     let mut builder = InputDigestBuilder::new(domain);
     for input in inputs {
+        // Scripts in `needs` have run by now, so whatever they generate exists.
+        let path = input.resolve(workspace);
+        anyhow::ensure!(
+            path.exists() || path.is_symlink(),
+            "`# struo input` names a file that does not exist: {}. \
+             Paths are relative to the script's own directory",
+            path.display()
+        );
         builder
             .push_source(workspace, input.as_str())
             .with_context(|| format!("hashing script input `{input}`"))?;

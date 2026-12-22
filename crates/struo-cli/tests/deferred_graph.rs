@@ -1205,7 +1205,7 @@ fn queries_never_present_unresolved_promises_as_a_complete_graph() {
                 String::from_utf8_lossy(&output.stdout)
             );
             assert!(
-                String::from_utf8_lossy(&output.stderr).contains("deferred graph"),
+                String::from_utf8_lossy(&output.stderr).contains("deferred_graph_incomplete"),
                 "args={args:?}: {}",
                 String::from_utf8_lossy(&output.stderr)
             );
@@ -1504,7 +1504,7 @@ def converge_ready(ctx):
             let output = workspace.invoke(args);
             assert!(!output.status.success(), "stale replay accepted: {args:?}");
             assert!(
-                String::from_utf8_lossy(&output.stderr).contains("deferred graph"),
+                String::from_utf8_lossy(&output.stderr).contains("deferred_graph_incomplete"),
                 "args={args:?}: {}",
                 String::from_utf8_lossy(&output.stderr)
             );
@@ -1530,7 +1530,7 @@ def converge_ready(ctx):
             !output.status.success(),
             "the second producer's stale evidence replayed"
         );
-        assert!(String::from_utf8_lossy(&output.stderr).contains("deferred graph"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("deferred_graph_incomplete"));
         assert!(!workspace.root.path().join(".struo/out").exists());
     }
 }
@@ -1945,7 +1945,7 @@ fn inherited_metadata_environment_cannot_replay_stale_definitions() {
             !query.status.success(),
             "inherited action environment requires fresh discovery"
         );
-        assert!(String::from_utf8_lossy(&query.stderr).contains("deferred graph"));
+        assert!(String::from_utf8_lossy(&query.stderr).contains("deferred_graph_incomplete"));
     }
 }
 
@@ -1969,7 +1969,7 @@ fn producer_host_commands_cannot_supply_read_only_replay_evidence() {
         !output.status.success(),
         "stale producer command output replayed"
     );
-    assert!(String::from_utf8_lossy(&output.stderr).contains("deferred graph"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("deferred_graph_incomplete"));
     assert_eq!(
         workspace.text(".struo/out/shared/build.txt"),
         "alpha,beta,gamma"
@@ -2004,7 +2004,7 @@ fn settled_replay_requires_original_loading_evidence() {
         !output.status.success(),
         "fresh loading reads replaced original replay evidence"
     );
-    assert!(String::from_utf8_lossy(&output.stderr).contains("deferred graph"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("deferred_graph_incomplete"));
 }
 
 #[test]
@@ -2028,7 +2028,7 @@ fn settled_replay_binds_original_resolver_text_and_input_membership() {
             !output.status.success(),
             "stale resolver {change} evidence replayed"
         );
-        assert!(String::from_utf8_lossy(&output.stderr).contains("deferred graph"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("deferred_graph_incomplete"));
     }
 }
 
@@ -2046,7 +2046,7 @@ fn settled_replay_binds_initial_resolver_observations() {
         !output.status.success(),
         "initial resolver observations were discarded"
     );
-    assert!(String::from_utf8_lossy(&output.stderr).contains("deferred graph"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("deferred_graph_incomplete"));
 }
 
 #[test]
@@ -2280,14 +2280,14 @@ fn tracked_read_only_metadata_supplies_replay_evidence() {
                 !output.status.success(),
                 "untracked uncached evidence replayed"
             );
-            assert!(String::from_utf8_lossy(&output.stderr).contains("deferred graph"));
+            assert!(String::from_utf8_lossy(&output.stderr).contains("deferred_graph_incomplete"));
             continue;
         }
         succeeds(output);
         std::fs::write(workspace.root.path().join("right.json"), "[\"changed\"]").unwrap();
         let output = workspace.invoke(&["query", "target", "shared"]);
         assert!(!output.status.success(), "a stale tracked read replayed");
-        assert!(String::from_utf8_lossy(&output.stderr).contains("deferred graph"));
+        assert!(String::from_utf8_lossy(&output.stderr).contains("deferred_graph_incomplete"));
         assert!(!workspace.root.path().join(".struo/out").exists());
     }
 }
@@ -2343,7 +2343,7 @@ project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", 
     assert_eq!(workspace.text(".struo/out/first/value.txt"), "alpha,gamma");
     let output = workspace.invoke(&["query", "target", "first"]);
     assert!(!output.status.success(), "a partly settled graph replayed");
-    assert!(String::from_utf8_lossy(&output.stderr).contains("deferred graph"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("deferred_graph_incomplete"));
     succeeds(workspace.invoke(&["build", "second"]));
     assert_eq!(workspace.text(".struo/out/second/value.txt"), "alpha,beta");
     std::fs::remove_dir_all(workspace.root.path().join(".struo/out")).unwrap();
@@ -2359,7 +2359,7 @@ project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", 
         !output.status.success(),
         "the earlier build's stale evidence replayed"
     );
-    assert!(String::from_utf8_lossy(&output.stderr).contains("deferred graph"));
+    assert!(String::from_utf8_lossy(&output.stderr).contains("deferred_graph_incomplete"));
     assert!(!workspace.root.path().join(".struo/out").exists());
 }
 
@@ -2454,7 +2454,7 @@ project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", 
         !query.status.success(),
         "query accepted a remote partial graph"
     );
-    assert!(String::from_utf8_lossy(&query.stderr).contains("deferred graph"));
+    assert!(String::from_utf8_lossy(&query.stderr).contains("deferred_graph_incomplete"));
 
     // Building `first` adopts the remote partial snapshot without running `left`.
     succeeds(invoke_with_remote(&second, &["build", "first"], &[]));
@@ -2470,7 +2470,7 @@ project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", 
         !query.status.success(),
         "adopted partial graph answered a query"
     );
-    assert!(String::from_utf8_lossy(&query.stderr).contains("deferred graph"));
+    assert!(String::from_utf8_lossy(&query.stderr).contains("deferred_graph_incomplete"));
 
     // Settling `second` merges seeded evidence from `first` and promotes to a complete snapshot.
     succeeds(invoke_with_remote(&second, &["build", "second"], &[]));
@@ -2492,7 +2492,7 @@ project = target_kind(deps = [dep("deps", ["product"])], verbs = [verb("build", 
         !stale.status.success(),
         "stale evidence from the remote partial snapshot still replayed"
     );
-    assert!(String::from_utf8_lossy(&stale.stderr).contains("deferred graph"));
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("deferred_graph_incomplete"));
 
     // Checkout 3 (fresh, empty local cache) adopts the promoted remote complete snapshot.
     let third = Workspace::new(module);

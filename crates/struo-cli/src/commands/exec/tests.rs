@@ -452,3 +452,14 @@ fn autodetection_rejects_malformed_struo_directives() {
 
     assert!(error.to_string().contains("unknown struo directive"));
 }
+
+#[test]
+fn a_script_input_that_does_not_exist_names_the_header() {
+    let tmp = TempDir::new().unwrap();
+    let input = WorkspacePath::try_from("missing.txt").unwrap();
+    let error = script_input_digest(tmp.path(), &[input], &[], &[])
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("# struo input"), "{error}");
+    assert!(error.contains("missing.txt"), "{error}");
+}

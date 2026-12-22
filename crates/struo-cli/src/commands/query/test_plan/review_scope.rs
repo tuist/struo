@@ -33,11 +33,8 @@ pub(crate) fn review_exclusions(
     link_targets: &[(String, Option<String>)],
     is_directory: impl Fn(&str) -> Result<bool>,
 ) -> Result<ReviewScope> {
-    if !graph.iter().any(|target| target.label.id == subject) {
-        bail!(
-            "no target matches `{subject}`; nearby targets: {}. Pass `--subject <target>` with one of them, or omit `--subject` to record a review of the whole workspace",
-            nearby_targets(graph, subject)
-        );
+    if let Err(missing) = crate::commands::suggest::find_graph_target(graph, subject) {
+        bail!("{missing}, or omit `--subject` to record a review of the whole workspace");
     }
     let inputs = target_input_patterns(workspace, graph);
     let closure = dependency_closure(graph, subject);
@@ -207,33 +204,6 @@ fn is_under(path: &str, directory: &str) -> bool {
         || path
             .strip_prefix(directory)
             .is_some_and(|rest| rest.starts_with('/'))
-}
-
-fn nearby_targets(graph: &[GraphTarget], subject: &str) -> String {
-    let wanted = subject.rsplit('/').next().unwrap_or(subject);
-    let mut scored = graph
-        .iter()
-        .map(|target| target.label.id.as_str())
-        .map(|id| {
-            let score = usize::from(id.contains(wanted)) * 2
-                + usize::from(
-                    id.split('/')
-                        .any(|part| subject.split('/').any(|other| other == part)),
-                );
-            (std::cmp::Reverse(score), id)
-        })
-        .collect::<Vec<_>>();
-    scored.sort();
-    let names = scored
-        .into_iter()
-        .take(5)
-        .map(|(_, id)| format!("`{id}`"))
-        .collect::<Vec<_>>();
-    if names.is_empty() {
-        "none, the graph has no targets".to_string()
-    } else {
-        names.join(", ")
-    }
 }
 
 #[cfg(test)]

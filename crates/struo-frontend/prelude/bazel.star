@@ -814,7 +814,7 @@ _BAZEL_TARGET_ATTRS = _DEPENDENCY_INVENTORY_ATTRS + [
 ]
 
 bazel_workspace = target_kind(
-    docs = "Bazel workspace seed. Supplied MODULE.bazel uses experimental Starlark-owned selection and demand-driven native analysis with explicit native_tool configuration. WORKSPACE-only seeds return a structured unsupported diagnostic before native discovery or resolution. Complete toolchain_inputs enable owned spawn caching; native evaluation remains uncached.",
+    docs = "Reads a Bazel workspace from MODULE.bazel, WORKSPACE or WORKSPACE.bazel and adds one target per rule. Struo loads, analyzes, builds, tests and runs the supported rules itself, without Bazel installed. Experimental. Unsupported rules and repositories fail explicitly.",
     attrs = [
         attr("native_tool", "map<string,string>", default = "{}", docs = "Pinned Bazel 9.3.3 graph-analysis installation: install_base, bridge, driver and python. Missing tools never fall back to native module selection.", configurable = False),
         attr("native_tool_env", "map<string,string>", default = "{}", docs = "Explicit native bridge launcher environment. Overrides `env` for the launcher only and is not sent to the Bazel client.", configurable = False),

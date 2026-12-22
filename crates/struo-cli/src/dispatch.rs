@@ -1795,6 +1795,9 @@ async fn dispatch_run(workspace: &Path, xdg: &Xdg, args: RunDispatchArgs) -> Res
         ))
         .await;
     }
+    if visible || !arguments.is_empty() {
+        commands::util::find_target(workspace, &resolved_target)?;
+    }
     if !arguments.is_empty() {
         anyhow::bail!("arguments after `--` are only supported for graph run targets");
     }
@@ -1964,13 +1967,45 @@ fn resolve_verb_targets(
         return Ok(selection.targets);
     }
     match selection.resolver_candidates.as_slice() {
-        [] => anyhow::bail!(
-            "no workspace-owned {verb} target was discovered; \
-             pass `struo {verb} <target>` using an id from `struo query targets`, \
-             or `struo {verb} --all` to include every {verb}-capable target in the graph",
-        ),
+        [] => {
+            let graph = resolved.load_graph(workspace)?;
+            if graph.is_empty() {
+                anyhow::bail!(
+                    "nothing to {verb}, because this workspace has no targets. {}",
+                    commands::suggest::NO_TARGETS_HELP
+                );
+            }
+            let declared = resolved.workspace_targets_recorded(workspace)?.0;
+            let named = declared
+                .iter()
+                .map(struo_frontend::Target::id)
+                .filter(|id| {
+                    graph.iter().any(|target| {
+                        &target.label.id == id
+                            && target.verbs.iter().any(|declared| declared.name == verb)
+                    })
+                })
+                .collect::<Vec<_>>();
+            if let Some(first) = named.first() {
+                anyhow::bail!(
+                    "`struo {verb}` without a name leaves out targets that only `struo.toml` or \
+                     `struo.star` declares: {}. \
+                     Name the ones you want, such as `struo {verb} {first}`, \
+                     or run `struo {verb} --all`",
+                    commands::suggest::quoted(
+                        &named.iter().take(5).map(String::as_str).collect::<Vec<_>>()
+                    ),
+                );
+            }
+            anyhow::bail!(
+                "nothing to {verb}: none of this workspace's own targets supports `{verb}`. \
+                 `struo query targets` shows what each target supports, \
+                 `struo query target-kinds --query {verb}` lists kinds that may, \
+                 and `struo {verb} --all` includes targets from dependencies",
+            )
+        }
         candidates => anyhow::bail!(
-            "multiple workspace-owned {verb} candidates were discovered; \
+            "more than one target could be the one to {verb}; \
              pass `struo {verb} <target>` using one of: {list}, \
              or `struo {verb} --all` to build every {verb}-capable target in the graph",
             list = candidates.join(", "),

@@ -1534,19 +1534,38 @@ fn analysis_failure(target: &GraphTarget, stage: &str, message: &str) -> anyhow:
             "Inspect the target kind schema, correct the target attributes or toolchain configuration, and retry",
         )
     };
-    let mut diagnostic = Diagnostic::new(
-        code,
-        format!(
-            "target kind {stage} failed for `{}`: {message}",
-            target.label.id
-        ),
-    )
-    .with_target(&target.label.id)
-    .with_repair(repair);
+    let id = &target.label.id;
+    let text = match failed_with(message) {
+        Some(reason) => {
+            tracing::info!(target_id = %id, stage, traceback = message, "target kind failed");
+            let reason = reason
+                .strip_prefix(id.as_str())
+                .and_then(|rest| rest.strip_prefix(": "))
+                .unwrap_or(reason);
+            format!("`{id}`: {reason}")
+        }
+        None => format!("target kind {stage} failed for `{id}`: {message}"),
+    };
+    let mut diagnostic = Diagnostic::new(code, text)
+        .with_target(&target.label.id)
+        .with_repair(repair);
     if let Some(attribute) = quoted_attribute(message) {
         diagnostic = diagnostic.with_attribute(attribute);
     }
     anyhow!(AnalysisFailure { diagnostic })
+}
+
+/// What a target kind passed to `fail`, without the traceback around it.
+///
+/// The author of the target kind wrote that text for whoever uses the target,
+/// and the traceback only shows how the target kind reached it.
+fn failed_with(message: &str) -> Option<&str> {
+    let (_, reason) = message.split_once("\nerror: fail: ")?;
+    let end = reason
+        .match_indices('\n')
+        .find(|(index, _)| reason[index + 1..].trim_start().starts_with("--> "))
+        .map(|(index, _)| index)?;
+    Some(reason[..end].trim_end())
 }
 
 fn quoted_attribute(message: &str) -> Option<String> {

@@ -261,7 +261,7 @@ fn validate_target_view<'a, V: AttrLike + 'a>(
             )
             .with_target(target.target_id)
             .with_attribute("kind")
-            .with_repair(suggest_known_kinds(schemas)),
+            .with_repair(suggest_known_kinds(target.kind, schemas)),
         );
         return;
     };
@@ -285,7 +285,7 @@ fn validate_target_view<'a, V: AttrLike + 'a>(
                 )
                 .with_target(target.target_id)
                 .with_attribute(attr_name)
-                .with_repair(suggest_known_attrs(schema)),
+                .with_repair(suggest_known_attrs(attr_name, schema)),
             );
             continue;
         };
@@ -751,12 +751,15 @@ fn split_map_params(inner: &str) -> Result<(&str, &str), String> {
     Ok((key, value))
 }
 
-fn suggest_known_kinds(schemas: &[TargetKindSchema]) -> String {
+fn suggest_known_kinds(kind: &str, schemas: &[TargetKindSchema]) -> String {
     let kinds: Vec<&str> = schemas.iter().map(|s| s.kind.as_str()).collect();
+    if let Some(nearest) = crate::nearest_name(kind, kinds.iter().copied()) {
+        return format!("Change `kind` to `{nearest}`");
+    }
     format!("known target kinds: {}", kinds.join(", "))
 }
 
-fn suggest_known_attrs(schema: &TargetKindSchema) -> String {
+fn suggest_known_attrs(attr: &str, schema: &TargetKindSchema) -> String {
     if schema.attrs.is_empty() {
         return format!("target kind `{}` declares no attributes", schema.kind);
     }
@@ -765,6 +768,9 @@ fn suggest_known_attrs(schema: &TargetKindSchema) -> String {
         .iter()
         .map(|a: &AttrSchema| a.name.as_str())
         .collect();
+    if let Some(nearest) = crate::nearest_name(attr, names.iter().copied()) {
+        return format!("Rename `{attr}` to `{nearest}`");
+    }
     format!(
         "attributes declared by target kind `{}`: {}",
         schema.kind,

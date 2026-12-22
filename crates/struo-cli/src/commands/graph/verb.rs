@@ -143,16 +143,34 @@ pub fn load_graph_for_verb_with_configuration(
     let (graph, loading) = resolved
         .load_graph_recorded(workspace)
         .context("loading graph")?;
-    let claimed = if graph.iter().any(|target| target.label.id == target_id) {
-        false
-    } else {
-        struo_frontend::deferred_graph::selector_anchor(
-            graph.iter().filter_map(|target| target.deferred.as_deref()),
-            target_id,
-        )?
-        .is_some()
+    if let Some(target) = graph.iter().find(|target| target.label.id == target_id) {
+        let (declared, _) = resolved.workspace_targets_recorded(workspace)?;
+        // Only a declared target can still run as a plain script or task.
+        if !declared.iter().any(|target| target.id() == target_id) {
+            ensure_verb(target, verb)?;
+        }
+        return Ok(graph_supports(&graph, target_id, verb).then_some((graph, loading)));
+    }
+    let claimed = struo_frontend::deferred_graph::selector_anchor(
+        graph.iter().filter_map(|target| target.deferred.as_deref()),
+        target_id,
+    )?
+    .is_some();
+    if claimed {
+        return Ok(Some((graph, loading)));
+    }
+    let ids = |supported: bool| {
+        graph
+            .iter()
+            .map(|target| target.label.id.as_str())
+            .filter(|id| !supported || graph_supports(&graph, id, verb))
+            .collect::<Vec<_>>()
     };
-    Ok((claimed || graph_supports(&graph, target_id, verb)).then_some((graph, loading)))
+    let mut names = ids(true);
+    if names.is_empty() {
+        names = ids(false);
+    }
+    Err(crate::commands::suggest::unknown_target(target_id, names))
 }
 
 pub(super) fn graph_supports(graph: &[GraphTarget], target_id: &str, verb: &str) -> bool {
@@ -266,6 +284,9 @@ pub(super) fn unsupported_verb(target: &GraphTarget, verb: &str) -> anyhow::Erro
         .map(|verb| verb.name.as_str())
         .collect::<Vec<_>>();
     if available.is_empty() {
+        if let Err(invalid) = super::analysis::ensure_graph_target_valid(target) {
+            return invalid;
+        }
         return anyhow!(
             "{} ({}) does not expose any verbs",
             target.label.id,
@@ -288,6 +309,28 @@ pub(super) async fn write_record(output: Output, record: &VerbRunRecord) -> Resu
     };
     let mut out = tokio::io::stdout();
     out.write_all(body.as_bytes()).await?;
+    out.flush().await?;
+    Ok(())
+}
+
+/// Copies what the program printed from the logs its run declares.
+pub(super) async fn write_program_output(workspace: &Path, record: &VerbRunRecord) -> Result<()> {
+    let mut out = tokio::io::stdout();
+    for path in &record.outputs {
+        let is_log = Path::new(path)
+            .file_name()
+            .is_some_and(|name| name == "stdout.log" || name == "stderr.log");
+        if !is_log {
+            continue;
+        }
+        let Ok(mut log) = tokio::fs::File::open(workspace.join(path)).await else {
+            continue;
+        };
+        if log.metadata().await?.len() > 0 {
+            out.write_all(b"\n").await?;
+            tokio::io::copy(&mut log, &mut out).await?;
+        }
+    }
     out.flush().await?;
     Ok(())
 }

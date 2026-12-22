@@ -106,11 +106,23 @@ fn render_script_validation(validation: &ScriptValidation) -> String {
             "valid script: {}\nruntime: {}\n",
             contract.path, contract.runtime
         );
-        if !contract.inputs.is_empty() {
-            let _ = writeln!(out, "inputs: {}", contract.inputs.join(", "));
+        for (label, values) in [
+            ("inputs", contract.inputs.as_slice()),
+            ("outputs", &contract.outputs),
+            ("env", &contract.env_vars),
+            ("needs", &contract.needs),
+            ("tools", &contract.tools),
+            ("fingerprints", &contract.fingerprints),
+            ("cwd", contract.cwd.as_slice()),
+            ("remote", contract.remote.as_slice()),
+            ("output-symlinks", contract.output_symlinks.as_slice()),
+        ] {
+            if !values.is_empty() {
+                let _ = writeln!(out, "{label}: {}", values.join(", "));
+            }
         }
-        if !contract.outputs.is_empty() {
-            let _ = writeln!(out, "outputs: {}", contract.outputs.join(", "));
+        if contract.uncached {
+            out.push_str("uncached: runs every time\n");
         }
         return out;
     }

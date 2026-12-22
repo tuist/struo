@@ -39,9 +39,9 @@ impl BuildSession {
                 continue;
             }
             let targets = self.graph_targets();
-            let target = targets
-                .get(&id)
-                .with_context(|| format!("no target matches `{id}`"))?;
+            let target = targets.get(&id).ok_or_else(|| {
+                crate::commands::suggest::unknown_target(&id, targets.keys().map(AsRef::as_ref))
+            })?;
             let target = self.resolve_definition(target).await?;
             if catalog {
                 if let Some(roots) = crate::commands::query::test_plan::catalog_roots(&target)? {

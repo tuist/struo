@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use struo_core::{TestManifest, TestPlan};
 use struo_frontend::GraphTarget;
 
@@ -26,9 +26,9 @@ pub(super) fn validate_plan_targets(
         .collect::<BTreeMap<_, _>>();
     let mut scopes = BTreeMap::<&str, BTreeSet<&str>>::new();
     for batch in &plan.batches {
-        let target = targets
-            .get(batch.target.as_str())
-            .with_context(|| format!("no target matches `{}`", batch.target))?;
+        let target = targets.get(batch.target.as_str()).ok_or_else(|| {
+            crate::commands::suggest::unknown_target(&batch.target, targets.keys().copied())
+        })?;
         ensure!(
             target.verbs.iter().any(|verb| verb.name == "test"),
             "target `{}` does not expose the test verb",

@@ -812,6 +812,7 @@ pub async fn test_with_filters(
         }
     }
     let started_at = Instant::now();
+    let started_time = std::time::SystemTime::now();
     let bus = RunEventBus::new(EVENT_BUS_CAPACITY);
     let command_label = format!("test {target_id}");
     let reporter = spawn_reporter(&bus, output, &command_label, "test", target_id);
@@ -1044,7 +1045,34 @@ pub async fn test_with_filters(
     }
     finish_live_reporter(live_reporter).await;
     finish_reporter(reporter).await;
-    result
+    result.map_err(|error| explain_failed_tests(workspace, target_id, started_time, output, error))
+}
+
+/// Says which tests failed when this run wrote results before it failed. The
+/// command that ran them stays in structured errors and the session log.
+fn explain_failed_tests(
+    workspace: &Path,
+    target_id: &str,
+    started: std::time::SystemTime,
+    output: Output,
+    error: anyhow::Error,
+) -> anyhow::Error {
+    if error.downcast_ref::<ForwardsTo>().is_some() {
+        return error;
+    }
+    let failed = crate::commands::query::test_results_written_since(workspace, target_id, started)
+        .map_or_default(|results| crate::commands::test_schedule::render_failed_tests(&results));
+    if failed.is_empty() {
+        return error;
+    }
+    tracing::info!(target = target_id, error = %format!("{error:#}"), "tests failed");
+    if output.format == Format::Human {
+        return anyhow!(
+            "tests failed in `{target_id}`\n\n{failed}\n\
+             Run `struo query test-results {target_id} --format json` for the full report"
+        );
+    }
+    error.context(format!("running tests; these failed:\n{failed}"))
 }
 
 // Fan the normalized `struo.test_results.v1` blob out onto the event
@@ -1251,6 +1279,9 @@ pub async fn run(
     };
     record_verb_run(workspace, &record).await;
     write_record(output, &record).await?;
+    if output.format == Format::Human {
+        verb::write_program_output(workspace, &record).await?;
+    }
     emit_verb_completion_sounds(&record);
     Ok(ExitCode::SUCCESS)
 }

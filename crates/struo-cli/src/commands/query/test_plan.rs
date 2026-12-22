@@ -12,7 +12,7 @@ pub(crate) use selection::catalog_roots;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 
-use anyhow::{ensure, Context, Result};
+use anyhow::{ensure, Result};
 use struo_core::{TestBatch, TestSelectionPolicy, TestSelectionReport, TEST_SELECTION_SCHEMA};
 use struo_frontend::GraphTarget;
 
@@ -34,7 +34,7 @@ fn ensure_target_closures_resolved<'a>(
         }
         let target = targets
             .get(id)
-            .with_context(|| format!("no target matches `{id}`"))?;
+            .ok_or_else(|| crate::commands::suggest::unknown_target(id, targets.keys().copied()))?;
         super::ensure_graph_resolved(std::slice::from_ref(*target))?;
         pending.extend(target.dependency_ids().map(String::as_str));
     }
@@ -117,9 +117,9 @@ pub(crate) fn explicit_plan(
     let tests = targets
         .iter()
         .map(|target_id| {
-            let target = by_id
-                .get(target_id.as_str())
-                .with_context(|| format!("no target matches `{target_id}`"))?;
+            let target = by_id.get(target_id.as_str()).ok_or_else(|| {
+                crate::commands::suggest::unknown_target(target_id, by_id.keys().copied())
+            })?;
             ensure!(
                 target.verbs.iter().any(|verb| verb.name == "test"),
                 "target `{target_id}` does not expose the test verb"
@@ -154,10 +154,7 @@ pub(crate) fn explicit_unit_plan(
     test_unit: &str,
 ) -> Result<TestPlan> {
     ensure_target_closures_resolved(graph, [target_id])?;
-    let target = graph
-        .iter()
-        .find(|target| target.label.id == target_id)
-        .with_context(|| format!("no target matches `{target_id}`"))?;
+    let target = crate::commands::suggest::find_graph_target(graph, target_id)?;
     let selection = TestSelectionReport {
         schema: TEST_SELECTION_SCHEMA.to_string(),
         policy: TestSelectionPolicy {

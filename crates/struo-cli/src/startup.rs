@@ -144,7 +144,7 @@ async fn run_cli(cli: Cli) -> ExitCode {
             code
         }
         Err(e) => {
-            tracing::error!(target: "struo", session_id = %session_id, error = %e, "session failed");
+            tracing::error!(name: logging::SESSION_FAILED, target: "struo", session_id = %session_id, error = %e, "session failed");
             sound::emit(sound::Event::Failed);
             errors::write_dispatch_error(format, verbose, &e);
             ExitCode::from(2)

@@ -3321,6 +3321,34 @@ custom = {
     assert_eq!(failure.diagnostic.repairs, vec!["set it right".to_string()]);
 }
 
+#[test]
+fn a_target_kind_that_fails_reports_its_reason_without_the_traceback() {
+    let message = |body: &str| {
+        let engine = AnalysisEngine::from_source(format!(
+            "def _impl(ctx):\n    {body}\n\ncustom = {{\"_struo_target_kind\": True, \"kind\": \"custom\", \"impl\": _impl}}\n"
+        ))
+        .unwrap();
+        let tmp = TempDir::new().unwrap();
+        let error = engine
+            .analyze_target(&target("custom"), tmp.path(), &[])
+            .unwrap_err();
+        error
+            .downcast_ref::<AnalysisFailure>()
+            .expect("structured analysis failure")
+            .diagnostic
+            .message
+            .clone()
+    };
+
+    assert_eq!(
+        message("fail(ctx[\"label\"][\"id\"] + \": set `outs`\\nor remove it\")"),
+        "`apps/ios/Sample`: set `outs`\nor remove it"
+    );
+    // A mistake in the target kind itself still shows where it is.
+    let mistake = message("[][0]");
+    assert!(mistake.contains("Traceback"), "{mistake}");
+}
+
 #[cfg(unix)]
 #[test]
 fn a_host_tool_that_refuses_to_run_is_reported_instead_of_the_traceback() {

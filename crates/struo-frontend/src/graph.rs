@@ -1007,6 +1007,27 @@ const UNKNOWN_KIND_REPAIR: &str = "check `struo query target-kinds` for the kind
 kind defined in a .star file is registered when a root `struo.star` loads it through a \
 package, or when the root `struo.toml` lists the file in `[modules] paths`";
 
+fn unknown_kind(kind: &str, schemas: &[TargetKindSchema]) -> Diagnostic {
+    // Loading keeps only the schemas its targets name, so look in all of them.
+    let built_in = built_in_target_kind_schemas();
+    let nearest = crate::nearest_name(
+        kind,
+        schemas
+            .iter()
+            .chain(&built_in)
+            .map(|schema| schema.kind.as_str()),
+    );
+    let suggestion = nearest.map_or_default(|nearest| format!("; did you mean `{nearest}`?"));
+    Diagnostic::new(
+        "unknown_target_kind",
+        format!("target kind `{kind}` has no target kind schema{suggestion}"),
+    )
+    .with_repair(nearest.map_or_else(
+        || UNKNOWN_KIND_REPAIR.to_owned(),
+        |nearest| format!("Change `kind` to `{nearest}`"),
+    ))
+}
+
 pub(crate) fn graph_target_from_schema(
     target: &Target,
     schemas: &[TargetKindSchema],
@@ -1016,12 +1037,7 @@ pub(crate) fn graph_target_from_schema(
     let mut diagnostics = if schema.is_some() {
         Vec::new()
     } else {
-        vec![Diagnostic::new(
-            "unknown_target_kind",
-            format!("target kind `{}` has no target kind schema", target.kind),
-        )
-        .with_target(target_id.as_str())
-        .with_repair(UNKNOWN_KIND_REPAIR)]
+        vec![unknown_kind(&target.kind, schemas).with_target(target_id.as_str())]
     };
     let attrs = graph_attrs(target);
     if let Some(schema) = schema {
@@ -1100,12 +1116,7 @@ fn graph_target_from_owned_schema(target: Target, schemas: &[TargetKindSchema]) 
     let mut diagnostics = if schema.is_some() {
         Vec::new()
     } else {
-        vec![Diagnostic::new(
-            "unknown_target_kind",
-            format!("target kind `{kind}` has no target kind schema"),
-        )
-        .with_target(target_id.as_str())
-        .with_repair(UNKNOWN_KIND_REPAIR)]
+        vec![unknown_kind(&kind, schemas).with_target(target_id.as_str())]
     };
     let attrs = graph_attrs_from_parts(attrs, typed_attrs);
     if let Some(schema) = schema {

@@ -256,7 +256,7 @@ fn check_registry_graph(native: bool, registered: bool) {
                 .output()
                 .unwrap();
             assert!(!output.status.success());
-            assert!(String::from_utf8_lossy(&output.stderr).contains("deferred graph"));
+            assert!(String::from_utf8_lossy(&output.stderr).contains("deferred_graph_incomplete"));
         }
     }
     let empty_home = tempfile::tempdir().unwrap();

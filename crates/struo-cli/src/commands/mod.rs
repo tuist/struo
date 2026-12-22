@@ -21,6 +21,7 @@ pub mod query;
 pub mod run;
 pub mod runtime;
 pub mod sound_seed;
+pub(crate) mod suggest;
 pub mod surface;
 pub mod swift;
 pub(crate) mod test_coverage;
