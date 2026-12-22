@@ -317,8 +317,13 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
             .transpose()?
             .unwrap_or_default();
         let sandbox = if let Some(policy) = env.get_mut(struo_core::TOOL_SANDBOX_POLICY) {
-            let mut runtimes: BTreeMap<String, String> = serde_json::from_str(policy)?;
+            let mut runtimes: struo_core::ToolPolicy = serde_json::from_str(policy)?;
             let entry = argv.args.iter().next().context("missing tool command")?;
+            let entry = if struo_core::runs_mounted_input(&runtimes, entry) {
+                "/bin/sh"
+            } else {
+                entry
+            };
             let paths = crate::analysis::store::with_store(|store| {
                 struo_core::tool_runtime_files(
                     entry,
@@ -326,9 +331,14 @@ pub(super) fn action_globals(builder: &mut GlobalsBuilder) {
                 )
             })?;
             for path in paths {
-                runtimes.entry(path).or_default();
+                runtimes
+                    .entry(path)
+                    .or_insert_with(|| struo_core::ToolGrant::Host(String::new()));
             }
-            for (path, digest) in &mut runtimes {
+            for (path, grant) in &mut runtimes {
+                let struo_core::ToolGrant::Host(digest) = grant else {
+                    continue;
+                };
                 if digest.is_empty() && path.ends_with('/') {
                     *digest =
                         super::host::observed_runtime_tree_sha256(path.trim_end_matches('/'))?;

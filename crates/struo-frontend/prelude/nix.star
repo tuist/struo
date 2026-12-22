@@ -58,10 +58,17 @@ def _nix_realize(ctx, source, root, closure = False):
         extract_archive(source = archive, destination = root, format = "nar.xz")
     return archive
 
-# Versioned names keep existing manifests pinned across Struo upgrades.
+# Versioned names keep existing manifests pinned across Struo upgrades. Each
+# pin is the cache URL and the hash of the uncompressed archive.
 _SYSTEM_PACKAGES = {
-    "musl-1.2.5-x86_64-linux": "0l8wqb5z0a4vklspr0dsmizsxklhxbr5imgx1hps1czsgbglxnkg",
-    "publicsuffix-list-2024-10-25": "0y3r7586r35jr6ddymgvcxpkqh8wsd7ac3d1i95j74qb2w7q4xbg",
+    "musl-1.2.5-x86_64-linux": {
+        "url": "nar/0l8wqb5z0a4vklspr0dsmizsxklhxbr5imgx1hps1czsgbglxnkg.nar.xz",
+        "sha256": "05m3wlzl3gmkm438wya81x86p1hzyz5cjqw89xb12h7pwfgffgcy",
+    },
+    "publicsuffix-list-2024-10-25": {
+        "url": "nar/0y3r7586r35jr6ddymgvcxpkqh8wsd7ac3d1i95j74qb2w7q4xbg.nar.xz",
+        "sha256": "0i3xzcn0xq1xlp7jqdri96d8br163jpb4zvvdb50lbca1ggvnadx",
+    },
 }
 
 def _system_dependency_impl(ctx):
@@ -83,45 +90,102 @@ def _system_dependency_impl(ctx):
             )
         return {"label_id": ctx["label"]["id"], "archives": archives, "default_output": archives.values()[0]}
     sources = glob(ctx["srcs"])
-    root = declare_output("root")
-    provider = {"label_id": ctx["label"]["id"], "artifact_root": root, "default_output": root}
     if ctx["attr"].get("derivation"):
         if len(sources) != 1 or ctx["attr"].get("binary_caches"):
             _diagnostic_fail("nix_derivation_input", "srcs", "A Nix source build needs one frozen store export and cannot specify binary cache mirrors.", "Point srcs to a nix-store --export bundle containing the .drv and its realized build inputs.")
+        root = declare_output("root")
         _nix_realize(ctx, sources[0], root)
-        return provider
-    if ctx["attr"].get("store_output") or ctx["attr"].get("system"):
-        _diagnostic_fail("nix_derivation_required", "derivation", "store_output and system only apply to a source build.", "Set derivation to the exact .drv path, or remove source-build attributes to import a .narinfo.")
-    if not package and len(sources) != 1:
+        return {"label_id": ctx["label"]["id"], "artifact_root": root, "default_output": root}
+    if ctx["attr"].get("system"):
+        _diagnostic_fail("nix_derivation_required", "derivation", "system only applies to a source build.", "Set derivation to the exact .drv path, or remove system to import .narinfo files.")
+    if not package and not sources:
         _diagnostic_fail("system_dependency_required", "package", "Select a system dependency.", "Set attrs.package to one of: " + ", ".join(_SYSTEM_PACKAGES.keys()) + ", or provide a custom pin in srcs.")
-    pin = _SYSTEM_PACKAGES[package] if package else _nix_custom_pin(sources[0])
+    if package and ctx["attr"].get("store_output"):
+        _diagnostic_fail("system_dependency_conflict", "store_output", "A named package already selects its output.", "Remove store_output, or remove attrs.package to use a custom input.")
     caches = ctx["attr"].get("binary_caches") or ["https://cache.nixos.org"]
-    download(
-        urls = [cache.rstrip("/") + "/nar/" + pin + ".nar.xz" for cache in caches],
-        integrity = {"sha256": _nix_sha256_hex("sha256:" + pin)},
-        extract = "nar.xz",
-        destination = root,
-        display_name = "Restore system dependency " + ctx["label"]["name"],
-    )
-    return provider
+    if package:
+        pins = {package: _SYSTEM_PACKAGES[package]}
+    else:
+        pins = _nix_closure_pins(sources, ctx["attr"].get("store_output"))
+        name = pins.keys()[0]
+        if len(pins) > 1 or pins[name]["references"]:
+            mounts = {}
+            for member, pin in pins.items():
+                # Targets that share a member unpack and cache it once.
+                mounts["/nix/store/" + member] = ".struo/out/nix-store/" + member
+                _nix_restore(pin, caches, mounts["/nix/store/" + member], "Restore " + member[33:], link_root = "/nix/store")
+            root = mounts["/nix/store/" + name]
+            return {"label_id": ctx["label"]["id"], "artifact_root": root, "default_output": root, "tool_mounts": mounts}
+    root = declare_output("root")
+    _nix_restore(pins.values()[0], caches, root, "Restore system dependency " + ctx["label"]["name"])
+    return {"label_id": ctx["label"]["id"], "artifact_root": root, "default_output": root}
 
-def _nix_custom_pin(source):
+def _nix_restore(pin, caches, destination, display_name, link_root = None):
+    download(
+        urls = [cache.rstrip("/") + "/" + pin["url"] for cache in caches],
+        integrity = {"sha256": _nix_sha256_hex("sha256:" + pin["sha256"])},
+        extract = "nar",
+        link_root = link_root,
+        destination = destination,
+        display_name = display_name,
+    )
+
+def _nix_narinfo(source):
     info = {}
     for line in host_file_read(workspace_root() + "/" + source).split("\n"):
         if ":" in line:
             key, value = line.split(":", 1)
-            if key in ["References", "Compression", "URL", "FileHash"]:
+            if key in ["StorePath", "References", "Compression", "URL", "NarHash"]:
                 if key in info:
-                    _diagnostic_fail("nix_narinfo_duplicate", "srcs", "The .narinfo repeats " + key + ".", "Use an unmodified export from the binary cache.")
+                    _diagnostic_fail("nix_narinfo_duplicate", "srcs", source + " repeats " + key + ".", "Use an unmodified export from the binary cache.")
                 info[key] = value.strip()
-    if info.get("References") != "":
-        _diagnostic_fail("nix_store_references_unsupported", "srcs", "This output does not declare an empty reference list.", "Use a relocatable Nixpkgs output with no references, such as a static tool.")
-    hash = info.get("FileHash", "")
-    integrity = _nix_sha256_hex(hash)
-    if not integrity or info.get("Compression") != "xz" or info.get("URL") != "nar/" + hash[7:] + ".nar.xz":
-        _diagnostic_fail("nix_narinfo_unsupported", "srcs", "Expected an xz NAR with a content-addressed SHA-256 file URL.", "Export this output using a Nix binary cache with xz compression.")
+    path = info.get("StorePath", "")
+    hash = info.get("NarHash", "")
+    url = info.get("URL", "")
+    if not _nix_store_path(path) or not _nix_sha256_hex(hash) or not url or url.startswith("/") or ":" in url or ".." in url.split("/") or info.get("Compression") not in ["xz", "zstd", "none"]:
+        _diagnostic_fail("nix_narinfo_unsupported", "srcs", source + " needs a StorePath, a base32 SHA-256 NarHash, a relative URL, and xz, zstd or no compression.", "Use an unmodified export from the binary cache.")
+    name = path.removeprefix("/nix/store/")
+    # Caches leave the field out when there is nothing to reference.
+    references = info.get("References", "").split()
+    for reference in references:
+        if not _nix_store_path("/nix/store/" + reference):
+            _diagnostic_fail("nix_narinfo_unsupported", "srcs", source + " has an invalid reference `" + reference + "`.", "Use an unmodified export from the binary cache.")
+    return name, {"url": url, "sha256": hash[7:], "references": references}
 
-    return hash[7:]
+# The selected package first, then everything it references.
+def _nix_closure_pins(sources, selected):
+    pins = {}
+    for source in sources:
+        name, pin = _nix_narinfo(source)
+        if name in pins:
+            _diagnostic_fail("nix_narinfo_duplicate", "srcs", "Two .narinfo files describe " + name + ".", "Keep one of them.")
+        pins[name] = pin
+    if selected:
+        root = selected.removeprefix("/nix/store/")
+        if "/nix/store/" + root != selected or root not in pins:
+            _diagnostic_fail("nix_closure_root", "store_output", "No .narinfo in srcs describes `" + selected + "`.", "Set store_output to one of: " + ", ".join(["/nix/store/" + name for name in pins]))
+    else:
+        referenced = {reference: True for name, pin in pins.items() for reference in pin["references"] if reference != name}
+        roots = [name for name in pins if name not in referenced]
+        if len(roots) != 1:
+            _diagnostic_fail("nix_closure_root", "store_output", "The .narinfo files in srcs hold more than one package.", "Set store_output to the package to use: " + ", ".join(["/nix/store/" + name for name in roots or pins]))
+        root = roots[0]
+    closure = {}
+    missing = {}
+    queue = [root]
+    for index in range(len(pins)):
+        if index == len(queue):
+            break
+        name = queue[index]
+        closure[name] = pins[name]
+        for reference in pins[name]["references"]:
+            if reference not in pins:
+                missing[reference] = True
+            elif reference not in queue:
+                queue.append(reference)
+    if missing:
+        _diagnostic_fail("nix_closure_incomplete", "srcs", "The package references store paths that srcs does not pin: " + ", ".join(sorted(missing)) + ".", "Add the .narinfo of each one, named by its first 32 characters in the binary cache: " + ", ".join([name[:32] + ".narinfo" for name in sorted(missing)]))
+    return closure
 
 system_dependency = target_kind(
     docs = "Provides a pinned system tool or library to the targets that depend on it. Select a package by name or supply a custom input.",
@@ -129,7 +193,7 @@ system_dependency = target_kind(
         attr("package", "string", docs = "Versioned package name, or rust to follow rust-toolchain.toml. Omit srcs for a named package.", configurable = False, allowed_values = _SYSTEM_PACKAGES.keys() + _RUST_PACKAGES),
         attr("binary_caches", "list<string>", docs = "Ordered binary cache URLs; defaults to https://cache.nixos.org in import mode.", configurable = False),
         attr("derivation", "string", docs = "Exact .drv store path in a frozen store export. Setting this selects remote source realization instead of binary-cache import.", configurable = False),
-        attr("store_output", "string", docs = "Exact store path of the reference-free output to publish from a source realization.", configurable = False),
+        attr("store_output", "string", docs = "Exact store path to use: the reference-free output of a source realization, or the package to select when srcs pins several.", configurable = False),
         attr("system", "string", docs = "Nix platform for source realization, such as x86_64-linux. Must match the selected worker's Nix platform.", configurable = False),
     ],
     providers = ["artifact"],

@@ -12,12 +12,13 @@ use base64::{engine::general_purpose::STANDARD, Engine as _};
 #[path = "support/tuist_execution.rs"]
 mod remote_cache;
 
+// Each package is the hash of its uncompressed NAR and the archive itself.
 const TOOL: (&str, &str) = (
-    "0njywahwjzsxy18dm766bk0rg3wmqr2gp1d6aspxxpahhi57i7lp",
+    "1m5ib7hsia8hk7kd43wfdc2si1lc620kvdrz3f48mx5mvryh0fnm",
     "/Td6WFoAAATm1rRGAgAhARAAAACocI6G4AFnAJ5dAAaANh/vps6/droaek8r6qRTEnNz/ErWDLf8PtHjb0av8+paSAJZFUgdU/Hs2lBAiPfcQeopVCY0hn67+nKpmDQ8I9Y6RZh6KVt3Wpr1GpyLqrRNip0ga/sBIl8QH/2DqVDZptqHRRd0oZ2hF4vq1Z9M01cKJxJQeMM+2aJRO3c9pOAf9381fnL91PcmV6yirVfXMNidZXQQU6PFT94gAAAAMEh0ZmOvyh4AAboB6AIAAMdwK1WxxGf7AgAAAAAEWVo=",
 );
 const ESCAPING_LINK: (&str, &str) = (
-    "1b3zjsxdnn8r11k8smvk0p7by9ag509xg8hmpapv4wkn7wbv12vg",
+    "0aj6cq8k3gswydqxal0qxlpmfkbfzsp2xhfgcgwlr6jbakij9wr6",
     "/Td6WFoAAATm1rRGAgAhARAAAACocI6G4AEnAHNdAAaANh/vps6/droaek8r6qRTEnNz/ErWDLf8PtHjb0av8+paSAJZFUgdU/Hs2lBAiPfcQeopVCY0hn67+nKpmDQ8I9Y6RZh6KVt3Wpr1GpyMFMLLq18aq+EfuWSn+m4VFj6mfPeej5VrYC6yVFbcccy1AAAAAJIzZ5Eaoc1UAAGPAagCAADkvoiascRn+wIAAAAABFla",
 );
 const CONSUMER: &str = r#"
@@ -104,12 +105,16 @@ artifact_tools = ["./package"]
         ),
     )
     .unwrap();
-    let narinfo =
-        format!("URL: nar/{hash}.nar.xz\nCompression: xz\nFileHash: sha256:{hash}\nReferences:");
+    // A cache that recompressed the archive leaves its old FileHash behind.
+    let narinfo = format!(
+        "StorePath: /nix/store/{zeros}-tool\nURL: nar/{hash}.nar.xz\nCompression: xz\nFileHash: sha256:{stale}\nNarHash: sha256:{hash}\nReferences:",
+        zeros = "0".repeat(32),
+        stale = "0".repeat(52),
+    );
     fs::write(root.join("output.narinfo"), format!("{narinfo}\n")).unwrap();
     fs::write(
         root.join("nonportable.narinfo"),
-        format!("{narinfo} libc\n"),
+        format!("{narinfo} {}-libc\n", "1".repeat(32)),
     )
     .unwrap();
     fs::write(root.join("consumer.star"), CONSUMER).unwrap();
@@ -872,8 +877,7 @@ async fn locked_nix_tool_runs_from_shared_cache_in_a_clean_workspace() {
             let output = build(root.path(), "unrelated", Some(&server));
             assert!(!output.status.success());
             assert!(
-                String::from_utf8_lossy(&output.stderr)
-                    .contains("nix_store_references_unsupported"),
+                String::from_utf8_lossy(&output.stderr).contains("nix_closure_incomplete"),
                 "{output:?}"
             );
         }
@@ -1858,4 +1862,212 @@ fn a_correctly_pinned_nar_cannot_publish_a_link_outside_its_root() {
         "{output:?}"
     );
     assert!(!root.path().join(".struo/out/package/root").exists());
+}
+
+/// One NAR field: its length, its bytes, and zero padding to eight bytes.
+#[cfg(target_os = "linux")]
+fn nar_fields(fields: &[&str]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for field in fields {
+        out.extend((field.len() as u64).to_le_bytes());
+        out.extend(field.as_bytes());
+        out.resize(out.len().next_multiple_of(8), 0);
+    }
+    out
+}
+
+/// Serve a package whose directory holds `entries` as zstd, and return the
+/// `.narinfo` that describes it.
+#[cfg(target_os = "linux")]
+fn publish_member(
+    mirror: &Path,
+    name: &str,
+    entries: &[(&str, &[&str])],
+    references: &str,
+) -> String {
+    use sha2::Digest as _;
+    let mut nar = nar_fields(&["nix-archive-1", "(", "type", "directory"]);
+    for (entry, node) in entries {
+        nar.extend(nar_fields(&[
+            "entry", "(", "name", entry, "node", "(", "type",
+        ]));
+        nar.extend(nar_fields(node));
+        nar.extend(nar_fields(&[")", ")"]));
+    }
+    nar.extend(nar_fields(&[")"]));
+    let digest = sha2::Sha256::digest(&nar);
+    let hash = (0..52)
+        .rev()
+        .map(|group| {
+            let bit = group * 5;
+            let byte = |index: usize| u16::from(digest.get(index).copied().unwrap_or_default());
+            let window = byte(bit / 8) | byte(bit / 8 + 1) << 8;
+            char::from(b"0123456789abcdfghijklmnpqrsvwxyz"[usize::from(window >> (bit % 8) & 31)])
+        })
+        .collect::<String>();
+    fs::create_dir_all(mirror.join("nar")).unwrap();
+    fs::write(
+        mirror.join(format!("nar/{hash}.nar.zst")),
+        zstd::encode_all(nar.as_slice(), 3).unwrap(),
+    )
+    .unwrap();
+    // A cache omits References when there are none.
+    let references = if references.is_empty() {
+        String::new()
+    } else {
+        format!("References: {references}\n")
+    };
+    format!("StorePath: /nix/store/{name}\nURL: nar/{hash}.nar.zst\nCompression: zstd\nNarHash: sha256:{hash}\n{references}")
+}
+
+#[cfg(target_os = "linux")]
+const GENERATOR: &str = "11111111111111111111111111111111-generator";
+#[cfg(target_os = "linux")]
+const RUNTIME: &str = "22222222222222222222222222222222-runtime";
+
+/// A project with a generator that names its runtime by absolute path, both in
+/// a program and through a link.
+#[cfg(target_os = "linux")]
+fn configure_closure(
+    root: &Path,
+    mirror: &Path,
+    marker: &str,
+    server: Option<&remote_cache::Server>,
+) {
+    configure(root, mirror, TOOL.0, marker, server);
+    fs::create_dir_all(root.join("closure")).unwrap();
+    let program = format!("#!/bin/sh\n. /nix/store/{RUNTIME}/greeting\nread -r linked < /nix/store/{GENERATOR}/linked\nprintf '%s %s %s\\n' \"$greeting\" \"$linked\" \"$1\"\n");
+    let link = format!("/nix/store/{RUNTIME}/note");
+    for (name, narinfo) in [
+        (
+            GENERATOR,
+            publish_member(
+                mirror,
+                GENERATOR,
+                &[
+                    ("linked", &["symlink", "target", &link]),
+                    ("tool", &["regular", "executable", "", "contents", &program]),
+                ],
+                &format!("{GENERATOR} {RUNTIME}"),
+            ),
+        ),
+        (
+            RUNTIME,
+            publish_member(
+                mirror,
+                RUNTIME,
+                &[
+                    ("greeting", &["regular", "contents", "greeting=hello\n"]),
+                    ("note", &["regular", "contents", "linked\n"]),
+                ],
+                "",
+            ),
+        ),
+    ] {
+        fs::write(
+            root.join(format!("closure/{}.narinfo", &name[..32])),
+            narinfo,
+        )
+        .unwrap();
+    }
+    let manifest = root.join("struo.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        manifest,
+        text.replace(
+            "srcs = [\"output.narinfo\"]",
+            "srcs = [\"closure/*.narinfo\"]",
+        ),
+    )
+    .unwrap();
+}
+
+#[cfg(target_os = "linux")]
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_package_runs_with_everything_it_references() {
+    let server = remote_cache::start().await;
+    for remote in [None, Some(&server)] {
+        let mirror = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir().unwrap();
+        for marker in ["cold", "restored"] {
+            let root = tempfile::tempdir().unwrap();
+            configure_closure(root.path(), mirror.path(), marker, remote);
+            if marker == "restored" {
+                fs::remove_dir_all(mirror.path().join("nar")).unwrap();
+            }
+            let run = |args: &[&str]| {
+                let mut args = args.to_vec();
+                if remote.is_some() {
+                    args.insert(1, "--remote");
+                }
+                let output =
+                    tokio::task::block_in_place(|| cli(root.path(), home.path(), &args, remote));
+                assert!(output.status.success(), "{args:?}: {output:?}");
+                output
+            };
+            let result = run(&["build", "report"]);
+            let record: serde_json::Value = serde_json::from_slice(&result.stdout).unwrap();
+            assert_eq!(
+                fs::read_to_string(root.path().join(record["outputs"][0].as_str().unwrap()))
+                    .unwrap(),
+                format!("hello linked {marker}\n")
+            );
+            fs::write(
+                root.path().join("use.sh"),
+                format!("#!/bin/sh\n# struo tool \"GEN=package\"\n\"$GEN/tool\" {marker}\n"),
+            )
+            .unwrap();
+            let output = run(&["exec", "--", "/bin/sh", "use.sh"]);
+            assert_eq!(
+                String::from_utf8(output.stdout).unwrap(),
+                format!("hello linked {marker}\n")
+            );
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn an_incomplete_or_ambiguous_package_names_what_to_add() {
+    let root = tempfile::tempdir().unwrap();
+    let mirror = tempfile::tempdir().unwrap();
+    configure_closure(root.path(), mirror.path(), "unused", None);
+    let runtime = root
+        .path()
+        .join(format!("closure/{}.narinfo", &RUNTIME[..32]));
+    let described = fs::read_to_string(&runtime).unwrap();
+    fs::remove_file(&runtime).unwrap();
+    let output = build(root.path(), "package", None);
+    let error = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(
+        error.contains("nix_closure_incomplete") && error.contains(RUNTIME),
+        "{error}"
+    );
+
+    fs::write(&runtime, &described).unwrap();
+    let other = "33333333333333333333333333333333-other";
+    fs::write(
+        root.path().join("closure/other.narinfo"),
+        described.replace(RUNTIME, other),
+    )
+    .unwrap();
+    let output = build(root.path(), "package", None);
+    let error = String::from_utf8_lossy(&output.stderr).into_owned();
+    assert!(
+        error.contains("nix_closure_root") && error.contains(other) && error.contains(GENERATOR),
+        "{error}"
+    );
+
+    let manifest = root.path().join("struo.toml");
+    let text = fs::read_to_string(&manifest).unwrap();
+    fs::write(
+        &manifest,
+        text.replace(
+            "[target.attrs]\nbinary_caches",
+            &format!("[target.attrs]\nstore_output = \"/nix/store/{GENERATOR}\"\nbinary_caches"),
+        ),
+    )
+    .unwrap();
+    let output = build(root.path(), "report", None);
+    assert!(output.status.success(), "{output:?}");
 }

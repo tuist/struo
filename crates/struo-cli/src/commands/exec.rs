@@ -702,7 +702,7 @@ async fn provision_script_tools(
             .iter()
             .flat_map(|script| script.tools.iter().map(|(_, target)| target.clone()))
             .collect::<BTreeSet<_>>();
-        let paths = super::graph::build_script_tools(
+        let tools = super::graph::build_script_tools(
             &group[0].workspace,
             cache,
             options.sandbox,
@@ -713,7 +713,7 @@ async fn provision_script_tools(
         )
         .await?;
         for invocation in group {
-            let mut runtimes = BTreeMap::new();
+            let mut policy = struo_core::ToolPolicy::new();
             if !uses_provider_environment(invocation.remote.as_ref())? {
                 anyhow::ensure!(
                     invocation.sandbox != SandboxMode::ReadOnlyWorkspace,
@@ -725,23 +725,33 @@ async fn provision_script_tools(
                 struo_core::tool_runtime_files(&invocation.runtime, invocation.remote.as_ref())?
             {
                 let digest = struo_core::file_sha256_hex(Path::new(&path))?;
-                runtimes.insert(path, digest);
+                policy.insert(path, struo_core::ToolGrant::Host(digest));
             }
             invocation.env.insert("PATH".into(), "/nonexistent".into());
-            invocation.env.insert(
-                struo_core::TOOL_SANDBOX_POLICY.into(),
-                serde_json::to_string(&runtimes)?,
-            );
             for (name, target) in &invocation.tools {
-                let path = paths
+                let tool = tools
                     .get(target)
                     .with_context(|| format!("script tool `{target}` did not build"))?;
-                invocation.env.insert(
-                    name.to_owned(),
-                    relative_path(invocation.cwd.as_str(), path.as_str()),
-                );
-                invocation.inputs.push(path.clone());
+                let mut root = relative_path(invocation.cwd.as_str(), tool.root.as_str());
+                invocation.inputs.push(tool.root.clone());
+                for (mount, input) in &tool.mounts {
+                    if *input == tool.root {
+                        root.clone_from(mount);
+                    }
+                    invocation.inputs.push(input.clone());
+                    policy.insert(
+                        mount.clone(),
+                        struo_core::ToolGrant::Input {
+                            input: input.clone(),
+                        },
+                    );
+                }
+                invocation.env.insert(name.to_owned(), root);
             }
+            invocation.env.insert(
+                struo_core::TOOL_SANDBOX_POLICY.into(),
+                serde_json::to_string(&policy)?,
+            );
             invocation.inputs.sort_by(|a, b| a.as_str().cmp(b.as_str()));
             invocation.inputs.dedup();
         }

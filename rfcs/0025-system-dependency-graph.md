@@ -1,6 +1,6 @@
 # System dependencies in the build graph
 
-Status: pinned Nixpkgs output import, script and native tool bindings, and remote scheduling of frozen, single-system derivation graphs implemented. Native library linking, automatic substitute selection, and mixed-platform execution remain proposed.
+Status: pinned Nixpkgs output import, Linux runtime closures from a binary cache, script and native tool bindings, and remote scheduling of frozen, single-system derivation graphs implemented. Native library linking, automatic substitute selection, and mixed-platform execution remain proposed.
 
 Struo should provision a tool or library only when a selected action needs it.
 Use Nixpkgs as the package source and Struo to schedule and cache the selected
@@ -91,8 +91,12 @@ configuration. Normal graph loading must not evaluate moving registry heads
 or contact the evaluator.
 
 Today `system_dependency` selects a versioned pin from the Starlark catalog
-through `attrs.package` or reads a custom `.narinfo` from `srcs`. It verifies the
-compressed file hash, and extracts a reference-free output into the workspace.
+through `attrs.package` or reads custom `.narinfo` files from `srcs`. It verifies
+the hash of the uncompressed archive, which survives recompression by the cache,
+and extracts the output into the workspace. An output with references needs the
+`.narinfo` of every store path in its runtime closure. Each path is its own
+action and cache entry. Isolated Linux actions mount the closure read-only at
+its logical `/nix/store` paths; macOS has no equivalent and rejects it.
 The Nix cache URL defaults to `https://cache.nixos.org`. A worker can also build
 a pinned Nixpkgs output and export it to a mirror using `nix copy`. The ordinary
 build uses the built-in or project-supplied pin and stores the extracted

@@ -151,6 +151,13 @@ pub(crate) async fn build_bootstrap_archives(
     Ok(serde_json::from_value(archives.clone())?)
 }
 
+/// A tool a script binds: its directory, and the declared outputs it needs
+/// mounted at absolute paths.
+pub(super) struct ScriptTool {
+    pub root: struo_core::WorkspacePath,
+    pub mounts: std::collections::BTreeMap<String, struo_core::WorkspacePath>,
+}
+
 pub(super) async fn build_script_tools(
     workspace: &Path,
     cache: &CacheProvider,
@@ -159,7 +166,7 @@ pub(super) async fn build_script_tools(
     targets: Vec<String>,
     execution: Option<struo_core::RemoteExecution>,
     bus: Option<&struo_core::RunEventBus>,
-) -> Result<std::collections::BTreeMap<String, struo_core::WorkspacePath>> {
+) -> Result<std::collections::BTreeMap<String, ScriptTool>> {
     let mut configuration = resolve_invocation_configuration(workspace, &[])?;
     if let Some(execution) = execution {
         configuration = configuration.with_execution(execution)?;
@@ -212,7 +219,27 @@ pub(super) async fn build_script_tools(
                 path.resolve(workspace).is_dir(),
                 "script tool `{id}` did not materialize its artifact directory"
             );
-            Ok((id.clone(), path))
+            let mounts = outcome
+                .provider
+                .get("tool_mounts")
+                .map(|mounts| {
+                    serde_json::from_value::<
+                        std::collections::BTreeMap<String, struo_core::WorkspacePath>,
+                    >(mounts.clone())
+                })
+                .transpose()
+                .with_context(|| format!("script tool `{id}` has invalid tool_mounts"))?
+                .unwrap_or_default();
+            for mount in mounts.values() {
+                anyhow::ensure!(
+                    outcome
+                        .outputs
+                        .iter()
+                        .any(|output| output == mount.as_str()),
+                    "script tool `{id}` can only mount its declared outputs"
+                );
+            }
+            Ok((id.clone(), ScriptTool { root: path, mounts }))
         })
         .collect()
 }

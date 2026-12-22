@@ -2598,19 +2598,35 @@ this compiler run locally, with one compiler selection per invocation. Use
 `struo run` for binaries that depend on the private loader.
 
 For a custom Nixpkgs output, omit `attrs.package` and put its reviewed
-binary-cache `.narinfo` in `srcs`. Struo accepts
-an xz-compressed NAR with a SHA-256 `FileHash`, a content-addressed `URL`, and
-an explicitly empty `References` field. It verifies the downloaded bytes and
-expands them into a private build directory. It uses `https://cache.nixos.org`
-by default; set `attrs.binary_caches` to point at other mirrors of the same
-bytes. It never updates `/nix/store` or resolves a moving Nixpkgs revision.
+binary-cache `.narinfo` in `srcs`. Struo reads the `StorePath`, `References`,
+`URL`, and SHA-256 `NarHash` from it, and accepts archives compressed with xz
+or zstd as well as uncompressed ones. `NarHash` covers the uncompressed
+archive, so a cache can recompress a package without breaking the pin. Struo
+expands the archive into the workspace's output directory. It uses
+`https://cache.nixos.org` by default; set `attrs.binary_caches` to try other
+mirrors. It never updates `/nix/store` or resolves a moving Nixpkgs revision.
+
+If the output references other store paths, put the `.narinfo` of each one in
+`srcs` too, including the paths those reference. Struo uses the one package
+that no other references. Set `attrs.store_output` to its full store path when
+`srcs` holds several. If a file is missing, the error names it. Struo
+downloads the store paths in parallel and caches each one separately, so
+targets that share glibc fetch it once.
 
 Select the package only from targets that need it. A Starlark target kind
 declares an `artifact` dependency, reads its `artifact_root`, and lists the
 consumed paths as action inputs. Invoke a tool for the execution platform;
 link a library built for the target architecture and ABI. The package does
-not change the workspace's `PATH`. Products with Nix store references require
-a compatible store layout and are not supported by this import.
+not change the workspace's `PATH`.
+
+A package with references finds them by absolute path, so it runs only where
+each one is mounted under `/nix/store`. Its provider lists them in
+`tool_mounts`, a dictionary from absolute path to declared output. Scripts,
+Cargo build scripts, and `artifact_tools` bindings mount them read-only for
+that one action, and the `_ROOT` variable holds the `/nix/store` path. This
+works on Linux only. On macOS an action that binds such a package fails.
+The sandbox does not mount `/proc`, so the few tools that read
+`/proc/self/exe` or system statistics do not run in it.
 
 For an executable, declare `dep("artifact_tools", ["artifact"])` and pass
 the same environment and inputs to the action:
@@ -2619,7 +2635,7 @@ the same environment and inputs to the action:
 env = {}
 roots = _artifact_tool_inputs(ctx, {"GEN_ROOT": "tools/generator"}, env)
 out = declare_output("generated.txt")
-run_action(argv = [roots[0] + "/bin/generate"], env = env, inputs = roots, outputs = [out], stdout = out)
+run_action(argv = [env["GEN_ROOT"] + "/bin/generate"], env = env, inputs = roots, outputs = [out], stdout = out)
 ```
 
 This binding requests tool isolation, as do the Cargo and Xcode
@@ -2651,10 +2667,10 @@ test -f .struo/out/musl/root/lib/libc.a
 ```
 
 With a fresh cache the first build misses and the second restores the deleted
-library from Struo's cache. For a custom package, evaluate a pinned Nixpkgs
-revision on a Nix-capable machine and build the exact output. Export it with
-`nix copy --to 'file:///absolute/cache?compression=xz' <store-path>`, commit the
-resulting `.narinfo`, and serve its `nar/` directory as a mirror. Use trusted
+library from Struo's cache. For a package that no public cache has, evaluate a
+pinned Nixpkgs revision on a Nix-capable machine and build the exact output.
+Export it with `nix copy --to 'file:///absolute/cache' <store-path>`, commit the
+resulting `.narinfo` files, and serve the `nar/` directory as a mirror. Use trusted
 metadata from that worker or verify substitutes with Nix before committing
 their metadata. Struo trusts the checked-in pin; it does not verify Nix
 substituter signatures or fetch metadata from the mirror during an ordinary
@@ -3795,7 +3811,7 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
   The guarantee lasts while the observation record is retained. Streaming, staging and runtime
   byte and deadline budgets bound acquisition. Publication is atomic, and output
   paths cannot traverse symbolic links or overlap local source storage.
-- `download(*, urls, destination, integrity, extract = None, strip_components = 0, authorization_env = None, memory_bytes = None)`
+- `download(*, urls, destination, integrity, extract = None, strip_components = 0, link_root = None, authorization_env = None, memory_bytes = None)`
   fetches content pinned by `integrity` into a declared output. `memory_bytes`
   is the memory the download reserves instead of the default action estimate;
   it decides how many downloads run at once and bounds an archive's entry
@@ -3809,14 +3825,20 @@ Built-in history currently covers Rust compilation/build scripts/test-runner com
   alternatives for the strongest algorithm are rejected rather than silently
   selecting one. `sha1`,
   `sha256`, `sha384`, and `sha512` are supported. With `extract = None` the
-  file is kept byte for byte; `"zip"`, `"tar"`, `"tar.gz"`, and `"nar.xz"` expand it into
+  file is kept byte for byte; `"zip"`, `"tar"`, `"tar.gz"`, `"nar.xz"`, and `"nar"` expand it into
   a directory, dropping the first `strip_components` path components of every
   entry and skipping entries left empty. NAR extraction requires a Unix host,
   a directory root, zero stripped components, and relative symlinks that stay
-  inside the output. Tar extraction skips hard links,
+  inside the output. With `"nar"`, `integrity` pins the uncompressed archive
+  instead of the downloaded bytes. Mirrors can then serve it as xz, zstd, or
+  uncompressed, and one that serves other content moves on to the next.
+  `link_root` requires `"nar"` and names the absolute directory that the
+  destination's parent stands for. Absolute links into that directory become
+  relative links to neighboring outputs, other absolute links fail, and the
+  archive can hold a single file. Tar extraction skips hard links,
   keeps symbolic links only inside the destination, and normalizes file modes
   to 0755 or 0644 by their execute bit. The cache key covers the integrity,
-  extraction, and destination, never the URLs or the credential, so a pinned
+  extraction, `link_root`, and destination, never the URLs or the credential, so a pinned
   fetch hits the cache across machines whatever mirrors each one lists.
   `authorization_env` names an environment variable holding the whole
   Authorization header value, read only while the action executes.

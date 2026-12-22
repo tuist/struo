@@ -541,6 +541,7 @@ async fn blake3_integrity_parses_and_download_verifies_content() {
             integrity: &integrity,
             extract: None,
             strip_components: 0,
+            link_root: None,
             destination: &destination,
             authorization_env: None,
         },

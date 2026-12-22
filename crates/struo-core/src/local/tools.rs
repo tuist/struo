@@ -8,6 +8,26 @@ use crate::NetworkPolicy;
 
 pub const POLICY: &str = "STRUO_TOOL_SANDBOX_V3";
 
+/// What the tool sandbox puts at an absolute path. The policy maps paths to
+/// grants, and an older launcher rejects a policy with a grant it cannot read.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(untagged)]
+pub enum ToolGrant {
+    /// The host's own file or directory, with the digest it must have.
+    Host(String),
+    /// A read-only view of a declared input, named by its workspace path.
+    Input { input: crate::WorkspacePath },
+}
+
+pub type ToolPolicy = BTreeMap<String, ToolGrant>;
+
+/// Whether `program` comes from an input the policy mounts, not from the host.
+pub fn runs_mounted_input(policy: &ToolPolicy, program: &str) -> bool {
+    policy.iter().any(|(path, grant)| {
+        matches!(grant, ToolGrant::Input { .. }) && Path::new(program).starts_with(path)
+    })
+}
+
 /// Resolve an isolated entry point without searching the caller's PATH.
 fn runtime_path(program: &str) -> io::Result<String> {
     if program.contains('/') {
@@ -101,10 +121,27 @@ pub(crate) fn command(
     env: &mut BTreeMap<String, String>,
 ) -> io::Result<Command> {
     let program = runtime_path(program)?;
-    let executables: BTreeMap<String, String> = serde_json::from_str(helpers)?;
+    let policy: ToolPolicy = serde_json::from_str(helpers)?;
+    let mounted = runs_mounted_input(&policy, &program);
+    let mut executables = BTreeMap::new();
+    let mut mounts = Vec::new();
+    for (path, grant) in policy {
+        match grant {
+            ToolGrant::Host(digest) => {
+                executables.insert(path, digest);
+            }
+            ToolGrant::Input { input } => {
+                check_mount(root, Path::new(&path))?;
+                mounts.push((input.resolve(root), path));
+            }
+        }
+    }
     let entry = Path::new(&program);
     if !executables.contains_key("/bin/sh")
-        || (entry.is_absolute() && !entry.starts_with(root) && !executables.contains_key(&program))
+        || (entry.is_absolute()
+            && !entry.starts_with(root)
+            && !mounted
+            && !executables.contains_key(&program))
     {
         return Err(io::Error::other("missing isolated runtime identity"));
     }
@@ -119,7 +156,7 @@ pub(crate) fn command(
             )));
         }
     }
-    let mut command = platform(root, executables.keys(), network)?;
+    let mut command = platform(root, executables.keys(), &mounts, network)?;
     // Apply loader overrides only inside the new mount namespace.
     if cfg!(target_os = "linux") {
         for (key, value) in env.extract_if(.., |key, _| key.starts_with("LD_")) {
@@ -131,10 +168,28 @@ pub(crate) fn command(
     Ok(command)
 }
 
+/// A mount must name one place and leave the action's own root visible.
+fn check_mount(root: &Path, target: &Path) -> io::Result<()> {
+    use std::path::Component;
+    let plain = target.is_absolute()
+        && target
+            .components()
+            .skip(1)
+            .all(|part| matches!(part, Component::Normal(_)));
+    if !plain || root.starts_with(target) || target.starts_with(root) {
+        return Err(io::Error::other(format!(
+            "an input cannot be mounted at `{}`",
+            target.display()
+        )));
+    }
+    Ok(())
+}
+
 #[cfg(target_os = "linux")]
 fn platform<'a>(
     root: &Path,
     executables: impl Iterator<Item = &'a String>,
+    mounts: &[(std::path::PathBuf, String)],
     network: NetworkPolicy,
 ) -> io::Result<Command> {
     let mut command = Command::new("/usr/bin/bwrap");
@@ -175,6 +230,9 @@ fn platform<'a>(
         let path = path.strip_suffix('/').unwrap_or(path);
         command.args(["--ro-bind", path, path]);
     }
+    for (source, target) in mounts {
+        command.arg("--ro-bind").arg(source).arg(target);
+    }
     command.arg("--bind").arg(root).arg(root);
     Ok(command)
 }
@@ -183,8 +241,14 @@ fn platform<'a>(
 fn platform<'a>(
     root: &Path,
     executables: impl Iterator<Item = &'a String>,
+    mounts: &[(std::path::PathBuf, String)],
     network: NetworkPolicy,
 ) -> io::Result<Command> {
+    if let Some((_, target)) = mounts.first() {
+        return Err(io::Error::other(format!(
+            "this action mounts an input at `{target}`, which requires Linux"
+        )));
+    }
     let mut command = Command::new("/usr/bin/sandbox-exec");
     // Workers can spell the canonical action root through the /var or /tmp symlink.
     let mut profile = String::from(
@@ -225,6 +289,7 @@ fn platform<'a>(
 fn platform<'a>(
     _: &Path,
     _: impl Iterator<Item = &'a String>,
+    _: &[(std::path::PathBuf, String)],
     _: NetworkPolicy,
 ) -> io::Result<Command> {
     Err(io::Error::other(

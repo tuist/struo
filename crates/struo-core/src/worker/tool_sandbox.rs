@@ -98,11 +98,16 @@ fn run() -> io::Result<()> {
         .remove(tools::POLICY)
         .ok_or_else(|| io::Error::other("missing tool policy"))?;
     if image_runtime {
-        let mut files: BTreeMap<String, String> = serde_json::from_str(&helpers)?;
-        for path in tools::tool_runtime_files(program, None)? {
+        let mut files: tools::ToolPolicy = serde_json::from_str(&helpers)?;
+        let entry = if tools::runs_mounted_input(&files, program) {
+            "/bin/sh"
+        } else {
+            program
+        };
+        for path in tools::tool_runtime_files(entry, None)? {
             if !Path::new(&path).starts_with(root) && !files.contains_key(&path) {
                 let digest = crate::file_sha256_hex(Path::new(&path))?;
-                files.insert(path, digest);
+                files.insert(path, tools::ToolGrant::Host(digest));
             }
         }
         helpers = serde_json::to_string(&files)?;

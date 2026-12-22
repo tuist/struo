@@ -577,6 +577,7 @@ async fn execute_portable_action(
             integrity,
             extract,
             strip_components,
+            link_root,
             destination,
             authorization_env,
             ..
@@ -587,6 +588,7 @@ async fn execute_portable_action(
                     integrity,
                     extract: *extract,
                     strip_components: *strip_components,
+                    link_root: link_root.as_deref(),
                     destination,
                     authorization_env: authorization_env.as_deref(),
                 },
@@ -594,13 +596,22 @@ async fn execute_portable_action(
                 lease,
             )
             .await?;
-            capture_file_action_outputs(
+            let mut result = empty_file_action_result();
+            result.outputs = outputs::capture_admitted(
                 std::slice::from_ref(destination),
                 workspace_root,
                 cache,
+                // What a link to a sibling archive reaches depends on whether
+                // that archive is unpacked yet, so keep the link itself.
+                if link_root.is_some() {
+                    OutputSymlinkMode::Preserve
+                } else {
+                    OutputSymlinkMode::default()
+                },
                 lease,
             )
-            .await
+            .await?;
+            Ok(result)
         }
         Action::ExtractZip {
             source,

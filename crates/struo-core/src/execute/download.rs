@@ -41,6 +41,7 @@ pub(super) async fn download_file(
             integrity: &integrity,
             extract: None,
             strip_components: 0,
+            link_root: None,
             destination,
             authorization_env,
         },
@@ -65,8 +66,16 @@ pub(super) struct DownloadRequest<'a> {
     pub integrity: &'a Integrity,
     pub extract: Option<ExtractFormat>,
     pub strip_components: u32,
+    pub link_root: Option<&'a str>,
     pub destination: &'a WorkspacePath,
     pub authorization_env: Option<&'a str>,
+}
+
+impl DownloadRequest<'_> {
+    /// The pin covers the uncompressed archive, so only unpacking checks it.
+    fn pins_content(&self) -> bool {
+        self.extract == Some(ExtractFormat::Nar)
+    }
 }
 
 /// Fetch the pinned content from the first mirror that serves it, then keep
@@ -75,7 +84,8 @@ pub(super) struct DownloadRequest<'a> {
 /// A mirror that is missing, unreachable, or serves other bytes only moves
 /// the download on to the next one. Once the bytes match the pin, every
 /// mirror would serve the same archive, so an extraction failure ends the
-/// action instead.
+/// action instead. A pin on the uncompressed content is only checked while
+/// unpacking, so there a failure moves on as well.
 pub(super) async fn download(
     request: DownloadRequest<'_>,
     workspace_root: &Path,
@@ -86,6 +96,14 @@ pub(super) async fn download(
     }
     if request.extract.is_none() && request.strip_components > 0 {
         return Err(invalid("strip_components needs an archive to extract"));
+    }
+    if request
+        .link_root
+        .is_some_and(|root| !request.pins_content() || !Path::new(root).is_absolute())
+    {
+        return Err(invalid(
+            "link_root must be an absolute path and needs a content-pinned archive",
+        ));
     }
     let absolute_destination = request.destination.resolve(workspace_root);
     let destination_parent = absolute_destination
@@ -104,25 +122,40 @@ pub(super) async fn download(
     .await?;
 
     let mut failures = Vec::new();
-    let mut fetched = None;
     for url in request.urls {
-        match fetch_verified(url, &request, &destination_parent, lease).await {
-            Ok(archive) => {
-                fetched = Some(archive);
-                break;
+        let error = match fetch_verified(url, &request, &destination_parent, lease).await {
+            Ok((archive, declared)) => {
+                match publish(archive, declared, &request, &absolute_destination, lease).await {
+                    Err(error) if request.pins_content() => error,
+                    result => return result,
+                }
             }
             Err(error @ Error::DownloadAuthorizationMissing { .. }) => return Err(error),
-            Err(error) if request.urls.len() == 1 => return Err(error),
-            Err(error) => failures.push(error.to_string()),
+            Err(error) => error,
+        };
+        if request.urls.len() == 1 {
+            return Err(error);
         }
+        failures.push(error.to_string());
     }
-    let Some((archive, declared)) = fetched else {
-        return Err(invalid(format!(
-            "no mirror served the pinned content: {}",
-            failures.join("; ")
-        )));
-    };
+    Err(invalid(format!(
+        "no mirror served the pinned content: {}",
+        failures.join("; ")
+    )))
+}
 
+/// Keep or unpack a fetched archive, then move the result into place.
+async fn publish(
+    archive: Arc<DownloadedArchive>,
+    declared: Option<u64>,
+    request: &DownloadRequest<'_>,
+    destination: &Path,
+    lease: Option<&ExecutionPermit>,
+) -> Result<()> {
+    let absolute_destination = destination.to_path_buf();
+    let destination_parent = destination.parent().unwrap_or(destination).to_path_buf();
+    let link_root = request.link_root.map(PathBuf::from);
+    let content_pin = request.pins_content().then(|| request.integrity.clone());
     let limits = lease.map_or_else(RemoteIoLimits::default, ExecutionPermit::io_limits);
     let extract = request.extract;
     let strip_components = request.strip_components;
@@ -141,6 +174,14 @@ pub(super) async fn download(
                     .map_err(|source| file_error(&staged_output, source))?;
                 set_mode(&staged_output, 0o644)?;
             }
+            Some(ExtractFormat::Nar) if strip_components == 0 => nar::extract(
+                archive.file.path(),
+                &staged_output,
+                limits,
+                expansion_bound(declared, limits),
+                link_root.as_deref(),
+                content_pin.as_ref(),
+            )?,
             Some(format) => extract_archive_contents(
                 archive.file.path(),
                 format,
@@ -213,7 +254,7 @@ async fn fetch_verified(
             ));
         }
     };
-    if digest != request.integrity.hex {
+    if !request.pins_content() && digest != request.integrity.hex {
         return Err(Error::DownloadChecksumMismatch {
             url: display_url,
             expected: format!(
@@ -877,10 +918,12 @@ pub(super) fn extract_archive_contents(
     expansion: u64,
 ) -> Result<()> {
     match format {
-        ExtractFormat::NarXz if strip_components != 0 => {
+        ExtractFormat::NarXz | ExtractFormat::Nar if strip_components != 0 => {
             Err(invalid("NAR cannot strip components"))
         }
-        ExtractFormat::NarXz => nar::extract(archive, destination, limits, expansion),
+        ExtractFormat::NarXz | ExtractFormat::Nar => {
+            nar::extract(archive, destination, limits, expansion, None, None)
+        }
         ExtractFormat::Zip => {
             extract_zip_archive(archive, destination, strip_components, limits, expansion)
         }

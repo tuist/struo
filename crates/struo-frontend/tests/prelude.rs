@@ -17825,6 +17825,7 @@ result = repr("ok")
             .unwrap(),
             extract: Some(struo_core::ExtractFormat::Zip),
             strip_components: 0,
+            link_root: None,
             destination: ".struo/out/downloads/Vendor/archive".to_string(),
             authorization_env: None,
         })

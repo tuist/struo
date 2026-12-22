@@ -41,6 +41,7 @@ sysinfo.workspace = true
 thiserror.workspace = true
 tar.workspace = true
 flate2.workspace = true
+zstd.workspace = true
 liblzma = { version = "0.4", default-features = false, features = ["static"] }
 zip.workspace = true
 tempfile.workspace = true

@@ -2462,6 +2462,7 @@ fn download_and_extract_records_a_checksum_pinned_operation() {
             .unwrap(),
             extract: Some(struo_core::ExtractFormat::Zip),
             strip_components: 0,
+            link_root: None,
             destination: ".struo/out/p/archive".to_string(),
             authorization_env: Some("VENDOR_AUTHORIZATION".to_string()),
         })
@@ -2499,6 +2500,7 @@ fn download_records_mirrors_and_an_sri_pin() {
             .unwrap(),
             extract: Some(struo_core::ExtractFormat::TarGz),
             strip_components: 1,
+            link_root: None,
             destination: ".struo/out/p/left-pad".to_string(),
             authorization_env: None,
         })

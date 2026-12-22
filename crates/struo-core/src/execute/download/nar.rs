@@ -1,18 +1,27 @@
 use std::fs::{self, File};
-use std::io::{self, BufReader, Read as _};
+use std::io::{self, BufRead as _, BufReader, Read as _};
 use std::path::Path;
 
-use crate::{RemoteIoLimits, Result};
+use crate::{Integrity, RemoteIoLimits, Result};
 
-use super::{extract_zip_symlink, file_error, invalid, set_mode};
+use super::{extract_zip_symlink, file_error, invalid, set_mode, IntegrityHasher};
 
 pub(super) fn extract(
     archive: &Path,
     destination: &Path,
     limits: RemoteIoLimits,
     expansion: u64,
+    link_root: Option<&Path>,
+    integrity: Option<&Integrity>,
 ) -> Result<()> {
-    unpack(archive, destination, limits, expansion, None)
+    unpack(
+        archive,
+        destination,
+        limits,
+        expansion,
+        link_root,
+        integrity,
+    )
 }
 
 /// Unpack one member of a private archive forest. Absolute links must name
@@ -37,6 +46,7 @@ pub fn unpack_nar_member(
         limits,
         super::expansion_bound(Some(len), limits),
         Some(mount),
+        None,
     )
 }
 
@@ -46,18 +56,18 @@ fn unpack(
     limits: RemoteIoLimits,
     expansion: u64,
     mount: Option<&Path>,
+    integrity: Option<&Integrity>,
 ) -> Result<()> {
     if !cfg!(unix) {
         return Err(invalid("portable NAR extraction requires a Unix host"));
     }
     let file = File::open(archive).map_err(|error| file_error(archive, error))?;
-    let decoder = liblzma::stream::Stream::new_stream_decoder(
-        limits.max_metadata_bytes,
-        liblzma::stream::CONCATENATED,
-    )
-    .map_err(|error| invalid(format!("opening NAR XZ stream: {error}")))?;
     let mut reader = NarReader {
-        input: liblzma::bufread::XzDecoder::new_stream(BufReader::new(file), decoder),
+        input: HashingReader {
+            input: decompress(BufReader::new(file), limits.max_metadata_bytes)
+                .map_err(|error| invalid(format!("opening NAR: {error}")))?,
+            hasher: integrity.map(|pin| IntegrityHasher::new(pin.algorithm)),
+        },
         metadata: limits.max_metadata_bytes,
         entries: limits.max_archive_entries,
         contents: expansion,
@@ -72,7 +82,51 @@ fn unpack(
     {
         return Err(invalid("trailing bytes in NAR"));
     }
+    if let (Some(pin), Some(hasher)) = (integrity, reader.input.hasher) {
+        let actual = hasher.finish();
+        if actual != pin.hex {
+            let algorithm = pin.algorithm.name();
+            return Err(invalid(format!(
+                "uncompressed NAR does not match its pin: expected {algorithm}:{}, got {algorithm}:{actual}",
+                pin.hex
+            )));
+        }
+    }
     Ok(())
+}
+
+/// Decode by the stream's own signature, because a mirror can recompress an
+/// archive without changing its content. Decoder memory stays within `memory`.
+fn decompress(mut input: BufReader<File>, memory: u64) -> io::Result<Box<dyn io::Read>> {
+    let head = input.fill_buf()?;
+    if head.starts_with(b"\xfd7zXZ\0") {
+        let stream =
+            liblzma::stream::Stream::new_stream_decoder(memory, liblzma::stream::CONCATENATED)?;
+        return Ok(Box::new(liblzma::bufread::XzDecoder::new_stream(
+            input, stream,
+        )));
+    }
+    if head.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
+        let mut decoder = zstd::stream::read::Decoder::with_buffer(input)?;
+        decoder.window_log_max(memory.max(1024).ilog2().clamp(10, 31))?;
+        return Ok(Box::new(decoder));
+    }
+    Ok(Box::new(input))
+}
+
+struct HashingReader {
+    input: Box<dyn io::Read>,
+    hasher: Option<IntegrityHasher>,
+}
+
+impl io::Read for HashingReader {
+    fn read(&mut self, buffer: &mut [u8]) -> io::Result<usize> {
+        let read = self.input.read(buffer)?;
+        if let Some(hasher) = &mut self.hasher {
+            hasher.update(&buffer[..read]);
+        }
+        Ok(read)
+    }
 }
 
 struct NarReader<R> {
@@ -156,10 +210,15 @@ impl<R: io::Read> NarReader<R> {
         self.expect("(")?;
         self.expect("type")?;
         let kind = self.field()?;
-        if depth == 0 && kind != "directory" {
+        // Only a member of an archive forest can be a single file.
+        if depth == 0 && kind != "directory" && !(mount.is_some() && kind == "regular") {
             return Err(invalid("NAR root must be a directory"));
         }
-        let output = root.join(relative);
+        let output = if depth == 0 {
+            root.to_owned()
+        } else {
+            root.join(relative)
+        };
         match kind.as_str() {
             "directory" => {
                 fs::create_dir(&output).map_err(|error| file_error(&output, error))?;

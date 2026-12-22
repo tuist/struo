@@ -705,10 +705,13 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
     /// tried in order. `integrity` is an SRI string such as `sha512-<base64>`
     /// or a one-entry dict `{"sha256": hex}` (also sha1, sha384, sha512).
     /// `extract` is `None` to keep the file, or `"zip"`, `"tar"`, `"tar.gz"`,
-    /// or `"nar.xz"`; the last format does not support `strip_components`.
+    /// `"nar.xz"`, or `"nar"`; the NAR formats do not support
+    /// `strip_components`. With `"nar"` the integrity pins the uncompressed
+    /// archive, which may arrive as xz, zstd, or uncompressed. `link_root`
+    /// then names the absolute directory the destination's parent stands for.
     /// `authorization_env` names an environment variable holding the whole
     /// Authorization header value, read only when the action executes. The
-    /// cache key covers integrity, extract, `strip_components`, and
+    /// cache key covers integrity, extract, `strip_components`, `link_root`, and
     /// destination, never the URLs or the credential.
     #[allow(clippy::too_many_arguments)]
     fn download<'v>(
@@ -717,6 +720,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
         #[starlark(require = named)] integrity: Value<'v>,
         #[starlark(require = named)] extract: Option<Value<'v>>,
         #[starlark(require = named)] strip_components: Option<i32>,
+        #[starlark(require = named)] link_root: Option<Value<'v>>,
         #[starlark(require = named)] authorization_env: Option<String>,
         #[starlark(require = named)] memory_bytes: Option<i64>,
         #[starlark(require = named)] identifier: Option<String>,
@@ -733,9 +737,18 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
         let extract = match extract.filter(|value| !value.is_none()) {
             None => None,
             Some(value) => Some(parse_extract_format(value.unpack_str().ok_or_else(
-                || anyhow!("download extract must be None, zip, tar, tar.gz, or nar.xz"),
+                || anyhow!("download extract must be None, zip, tar, tar.gz, nar.xz, or nar"),
             )?)?),
         };
+        let link_root = link_root
+            .filter(|value| !value.is_none())
+            .map(|value| {
+                value
+                    .unpack_str()
+                    .map(ToString::to_string)
+                    .context("download link_root must be None or a string")
+            })
+            .transpose()?;
         let strip_components = u32::try_from(strip_components.unwrap_or(0))
             .map_err(|_| anyhow!("download strip_components must not be negative"))?;
         record_download(
@@ -744,6 +757,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
                 integrity,
                 extract,
                 strip_components,
+                link_root,
                 destination,
                 authorization_env,
                 identifier,
@@ -911,6 +925,7 @@ pub(super) fn file_action_globals(builder: &mut GlobalsBuilder) {
                 integrity,
                 extract: Some(struo_core::ExtractFormat::Zip),
                 strip_components: 0,
+                link_root: None,
                 destination,
                 authorization_env,
                 identifier,
@@ -929,6 +944,7 @@ struct DownloadDeclaration<'a> {
     integrity: struo_core::Integrity,
     extract: Option<struo_core::ExtractFormat>,
     strip_components: u32,
+    link_root: Option<String>,
     destination: &'a str,
     authorization_env: Option<String>,
     identifier: Option<String>,
@@ -967,12 +983,20 @@ fn record_download(
         integrity,
         extract,
         strip_components,
+        link_root,
         destination,
         authorization_env,
         identifier,
         cacheable,
         memory_bytes,
     } = declaration;
+    if link_root.as_deref().is_some_and(|root| {
+        extract != Some(struo_core::ExtractFormat::Nar) || !root.starts_with('/')
+    }) {
+        return Err(anyhow!(
+            "download link_root must be an absolute path and requires extract = \"nar\""
+        ));
+    }
     if urls.is_empty() || urls.iter().any(|url| url.trim().is_empty()) {
         return Err(anyhow!(
             "download urls must be a non-empty list of non-empty URLs"
@@ -1002,6 +1026,7 @@ fn record_download(
             integrity,
             extract,
             strip_components,
+            link_root,
             destination: destination.to_string(),
             authorization_env,
         }),
@@ -1063,8 +1088,9 @@ pub(super) fn parse_extract_format(value: &str) -> anyhow::Result<struo_core::Ex
         "tar" => Ok(struo_core::ExtractFormat::Tar),
         "tar.gz" => Ok(struo_core::ExtractFormat::TarGz),
         "nar.xz" => Ok(struo_core::ExtractFormat::NarXz),
+        "nar" => Ok(struo_core::ExtractFormat::Nar),
         other => Err(anyhow!(
-            "archive format must be zip, tar, tar.gz, or nar.xz, got `{other}`"
+            "archive format must be zip, tar, tar.gz, nar.xz, or nar, got `{other}`"
         )),
     }
 }

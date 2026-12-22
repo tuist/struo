@@ -588,6 +588,7 @@ async fn fetch(
             integrity,
             extract,
             strip_components,
+            link_root: None,
             destination: &WorkspacePath::try_from("vendor/out").unwrap(),
             authorization_env: None,
         },
@@ -1168,4 +1169,126 @@ fn a_download_reuses_nothing_from_a_runtime_that_has_ended() {
             BODY
         );
     }
+}
+
+#[cfg(unix)]
+fn nar_fields(fields: &[&str]) -> Vec<u8> {
+    let mut out = Vec::new();
+    for field in fields {
+        out.extend((field.len() as u64).to_le_bytes());
+        out.extend(field.as_bytes());
+        out.resize(out.len().next_multiple_of(8), 0);
+    }
+    out
+}
+
+#[cfg(unix)]
+fn nar_with_link(target: &str) -> Vec<u8> {
+    nar_fields(&[
+        "nix-archive-1",
+        "(",
+        "type",
+        "directory",
+        "entry",
+        "(",
+        "name",
+        "link",
+        "node",
+        "(",
+        "type",
+        "symlink",
+        "target",
+        target,
+        ")",
+        ")",
+        ")",
+    ])
+}
+
+#[cfg(unix)]
+async fn fetch_member(
+    workspace: &std::path::Path,
+    mirrors: &[Vec<u8>],
+    integrity: &Integrity,
+) -> crate::Result<()> {
+    let urls = mirrors
+        .iter()
+        .enumerate()
+        .map(|(index, bytes)| {
+            let path = workspace.join(format!("mirror-{index}"));
+            std::fs::write(&path, bytes).unwrap();
+            reqwest::Url::from_file_path(path).unwrap().to_string()
+        })
+        .collect::<Vec<_>>();
+    let lease = lease(RemoteIoLimits::default()).await;
+    super::download(
+        super::DownloadRequest {
+            urls: &urls,
+            integrity,
+            extract: Some(ExtractFormat::Nar),
+            strip_components: 0,
+            link_root: Some("/store"),
+            destination: &WorkspacePath::try_from("members/one").unwrap(),
+            authorization_env: None,
+        },
+        workspace,
+        Some(&lease),
+    )
+    .await
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_content_pin_accepts_any_compression_and_only_the_pinned_content() {
+    use std::io::Write as _;
+
+    let nar = nar_with_link("/store/two/file");
+    let other = nar_with_link("/store/two/other");
+    let integrity = sha256_integrity(&nar);
+    let mut xz = liblzma::write::XzEncoder::new(Vec::new(), 1);
+    xz.write_all(&nar).unwrap();
+    let zstd = |bytes: &[u8]| zstd::encode_all(bytes, 3).unwrap();
+    let mut trailing = nar.clone();
+    trailing.push(0);
+    for served in [
+        vec![nar.clone()],
+        vec![xz.finish().unwrap()],
+        vec![zstd(&nar)],
+        // A mirror with other content moves on to the next one.
+        vec![zstd(&other), zstd(&nar)],
+    ] {
+        let workspace = tempfile::tempdir().unwrap();
+        fetch_member(workspace.path(), &served, &integrity)
+            .await
+            .unwrap();
+        assert_eq!(
+            std::fs::read_link(workspace.path().join("members/one/link")).unwrap(),
+            std::path::Path::new("../two/file")
+        );
+    }
+    for (served, message) in [
+        (vec![zstd(&other)], "does not match its pin"),
+        (vec![zstd(&trailing)], "trailing bytes"),
+        (vec![zstd(&nar)[..40].to_vec()], "reading NAR"),
+    ] {
+        let workspace = tempfile::tempdir().unwrap();
+        let error = fetch_member(workspace.path(), &served, &integrity)
+            .await
+            .unwrap_err()
+            .to_string();
+        assert!(error.contains(message), "{error}");
+        assert!(!workspace.path().join("members/one").exists());
+    }
+    // The pin does not make a link that leaves the store acceptable.
+    let outside = nar_with_link("/elsewhere/file");
+    let workspace = tempfile::tempdir().unwrap();
+    let error = fetch_member(
+        workspace.path(),
+        std::slice::from_ref(&outside),
+        &sha256_integrity(&outside),
+    )
+    .await
+    .unwrap_err()
+    .to_string();
+    assert!(error.contains("outside archive forest"), "{error}");
 }
