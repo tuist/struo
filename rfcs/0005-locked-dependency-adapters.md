@@ -108,7 +108,8 @@ target attributes and labels.
 
 ## Lock And Source Model
 
-The native lockfile remains the ecosystem source of truth. Checked-in graph
+For projects without pins in `struo.lock/`, the native lockfile remains the
+ecosystem source of truth. Checked-in graph
 snapshots bind the exact manifest and lock text that produced them. Cargo
 metadata snapshots also bind every resolver input plus feature and target
 selection. These records supplement rather than replace the native lock.
@@ -135,7 +136,9 @@ manager. Builds and graph queries must never silently rewrite locks.
 
 ### Rust
 
-`struo lock` can pin a workspace, as described above. For imported snapshots,
+`struo lock` can pin a workspace, as described above, both for
+`cargo_workspace` and for `cargo_dependencies`, whose Rust targets the manifest
+declares. Struo builds itself through the second form. For imported snapshots,
 Cargo runs metadata in locked mode. Each resolved crate becomes a Rust crate or
 procedural macro target. Normal and build dependencies remain distinct.
 Checksums, source identifiers, features, target conditions, build scripts, and

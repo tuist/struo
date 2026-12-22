@@ -9,6 +9,7 @@ on:
       - "Cargo.toml"
       - "crates/**"
       - "infra/**"
+      - "struo.lock/**"
       - "struo.toml"
       - "web/**"
       - "mise.toml"
@@ -20,6 +21,7 @@ on:
       - "Cargo.toml"
       - "crates/**"
       - "infra/**"
+      - "struo.lock/**"
       - "struo.toml"
       - "web/**"
       - "mise.toml"
@@ -65,9 +67,6 @@ jobs:
 
       - name: Bootstrap Struo from source
         run: mise exec -- cargo build --locked --package struo-cli
-
-      - name: Prepare explicit Rust bootstrap snapshots
-        run: ./mise/tasks/release/prepare-rust-graph-deps.sh
 
       - name: Materialize locked Elixir dependency sources
         working-directory: web
@@ -145,9 +144,6 @@ jobs:
 
       - name: Bootstrap Struo from source
         run: mise exec -- cargo build --locked --package struo-cli
-
-      - name: Prepare explicit Rust bootstrap snapshots
-        run: ./mise/tasks/release/prepare-rust-graph-deps.sh
 
       - name: Materialize locked Elixir dependency sources
         working-directory: web

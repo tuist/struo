@@ -155,7 +155,6 @@ graph_bootstrap() {
   if [[ -z "${host}" ]]; then
     return 1
   fi
-  "${release_tasks_dir}/prepare-rust-graph-deps.sh" --target "${host}" >&2 || return 1
   "${release_tasks_dir}/write-rust-release-manifests.sh" --bootstrap --target "${host}" >&2 || return 1
   suffix="$(printf '%s' "${host}" | tr '.-' '__')"
   target_id="crates/struo-cli/struo_cli_bootstrap_${suffix}"

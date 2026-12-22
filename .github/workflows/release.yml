@@ -150,8 +150,7 @@ jobs:
         shell: pwsh
         run: '"HOME=$env:USERPROFILE" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append'
       # Tuist runners keep the Cargo-built bootstrap on a cache volume, so
-      # only changed crates rebuild. The prepared dependencies stay in the
-      # checkout: Struo rejects resolver sources that resolve outside it.
+      # only changed crates rebuild.
       - name: Attach cache volume
         if: startsWith(matrix.runner, 'tuist-')
         uses: tuist/cache-volume@f47b1f7f1fcd82f77116cc42d7c17250e8db89a6 # v1.14.1
@@ -177,12 +176,6 @@ jobs:
         with:
           shared-key: release-${{ matrix.target }}
           cache-on-failure: true
-      - name: Cache prepared Rust dependencies
-        if: ${{ !startsWith(matrix.runner, 'tuist-') }}
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
-        with:
-          path: third_party/rust
-          key: release-deps-${{ matrix.runner }}-${{ matrix.target }}-${{ hashFiles('Cargo.lock', 'Cargo.toml', 'crates/*/Cargo.toml', 'mise/tasks/release/prepare-rust-graph-deps.sh') }}
       - name: Add Rust target
         run: rustup target add ${{ matrix.target }}
       - name: Select Struo cache
