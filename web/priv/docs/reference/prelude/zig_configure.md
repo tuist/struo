@@ -27,6 +27,7 @@ settings, and auxiliary output settings. It also accepts:
 | Attribute | Type | Required | Default | Description |
 | --- | --- | --- | --- | --- |
 | `output` | string | no | `static` | `static` or `shared` |
+| `emit_docs` | bool | no | `true` | Generate documentation with the library. Set to `false` to build only the library |
 | `emit_bin` | bool | no | `true` | Emit the static library when `output` is `static` |
 | `shared_lib_name` | string | no | platform name | Exact shared library output file name when `output` is `shared` |
 | `android_abi` | string | no | empty | Android [Application Binary Interface](https://developer.android.com/ndk/guides/abis) directory for shared library packaging |

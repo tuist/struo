@@ -1,43 +1,56 @@
 # Nx Workspaces
 
-Build and test an existing Nx workspace with Struo: it reads projects and tasks from Nx, then caches each task and runs it without `nx run`.
-
-You do not translate anything into `struo.toml`. Nx stays the source of truth
-for projects, tasks, and `dependsOn`; Struo schedules and caches the work.
+Build and test an existing Nx workspace with Struo, and skip the tasks whose files
+haven't changed. Nx still decides which projects and tasks exist, so there is
+nothing to translate.
 
 ## Prerequisites
 
-Struo invokes Node.js and the workspace's Nx binary. Confirm both are
-available:
+You need Node.js and the workspace's installed packages, on Linux, macOS, or
+Windows. You don't need Docker. Struo uses the copy of Nx in `node_modules`, so
+install your packages with the package manager you use today:
 
 ```sh
 node --version
-nx --version
+npm install
 ```
 
-If the repository pins Node.js with [mise](https://mise.jdx.dev/) or a similar
-tool, install and activate it first. Struo prefers the workspace copy of Nx
-under `node_modules/nx`, so install dependencies with your package manager
-(`npm install`, `pnpm install`, or `yarn install`).
+Struo never installs packages or changes your lockfile.
 
 ## Start from an existing project
 
-### Inspect the derived graph
+### List the targets
 
-From the directory that contains `nx.json`, check the match and list the
-targets:
+Go to the directory that contains `nx.json`. You don't need a `struo.toml`:
 
 ```sh
-struo query workspace
-struo query targets --kind nx_task
+struo query targets
 ```
 
-These commands do not write a `struo.toml`. Struo emits one target per project
-and task pair, such as `my_app__build`: `nx_test` for tasks named `test` and
-`nx_task` for the rest. Dependencies follow Nx's `dependsOn`, including the
-upstream `^` form, explicit `project:target` references, and the object form.
-An exact target name in the current project takes precedence over a project
-prefix. Root dotenv files load the same way the installed Nx version loads them.
+For a workspace with an app that uses a library, you see:
+
+```text
+targets:
+  nx (nx_workspace) [build]
+    tool node: node
+    tool nx: nx
+  my_app__build (nx_task) [build]
+    tool node: node
+    tool nx: nx
+  my_app__test (nx_test) [build, test, test-discovery, affected-inputs]
+    tool node: node
+    tool nx: nx
+  core__build (nx_task) [build]
+    tool node: node
+    tool nx: nx
+  core__test (nx_test) [build, test, test-discovery, affected-inputs]
+    tool node: node
+    tool nx: nx
+```
+
+Each Nx task is one [target](/guide/concepts#target), named after the project and
+the task. The task `build` of the project `my-app` is `my_app__build`. `nx` stands
+for the whole workspace.
 
 ### Build a task
 
@@ -45,47 +58,75 @@ prefix. Root dotenv files load the same way the installed Nx version loads them.
 struo build my_app__build
 ```
 
-The first run is a cache miss and executes the task. A second run with
-unchanged inputs is a cache hit and restores the task's outputs without
-rerunning it.
+```text
+  ✓ core__build                                              built      383ms
+  ✓ my_app__build                                            built      314ms
+```
+
+Struo follows `dependsOn`, so it builds the library first. Run the same command
+again and both lines say `cached`.
+
+Name what each task writes in its `outputs`, in `nx.json` or in the project. If you
+then delete `dist/`, Struo puts it back without running the task:
+
+```json
+{
+  "targetDefaults": {
+    "build": { "outputs": ["{projectRoot}/dist"] }
+  }
+}
+```
+
+Don't rely on the directories Nx assumes when `outputs` is missing. Struo doesn't
+save those, so a cache hit would leave them empty.
+
+To build every project, name the workspace:
+
+```sh
+struo build nx
+```
+
+`struo build` without a name runs the `test` tasks too.
 
 ### Run tests
 
 ```sh
 struo test
+struo test my_app__test
 ```
 
-Each project's `test` task becomes one cacheable suite. Both application and
-library suites run by default. Struo records the exit status, duration, and
-log; a failed command produces a failed suite.
+The first command runs the `test` task of every project, and the second runs one.
+Struo treats each task as one test suite: it passes or fails as a whole, and you
+can't pick single test cases. When it fails, Struo prints what the test runner
+printed.
 
-To list only the suites a change can affect, pass the changed files:
+### Run only the affected tests
+
+Pass the files you changed:
 
 ```sh
-struo query affected-tests --changed-path libs/core/src/index.ts
+struo query affected-tests --changed-path libs/core/src/index.js
+struo test --changed-path libs/core/src/index.js
 ```
 
-Like `nx affected`, a change to a project selects its own tests and the tests
-of every project that depends on it, directly or through other projects.
-Workspace-relative file patterns in a project's task inputs, including named
-inputs, also select that project's tests and its dependents. A file no project
-owns or names does not select Nx tests in a live graph. Lockfiles, workspace
-definitions, and root TypeScript configs still select all suites. Patterns
-Struo cannot match precisely select conservatively. A project rooted at the workspace root
-does not pass its ordinary source changes on to the projects that depend on
-it, because it would otherwise claim every file.
+The first command lists the tests, and the second runs them. As with
+`nx affected`, a change to a project selects its tests and the tests of the
+projects that depend on it. A change to a lockfile, a workspace file, or a root
+TypeScript configuration selects every test.
+
+### Run other tasks
+
+Run any listed task with `struo build`, including `lint`:
+
+```sh
+struo build my_app__lint
+```
 
 ## Choose which tasks to include
 
-By default Struo emits the `build`, `test`, and `lint` tasks of every project,
-plus every task they depend on. A build that depends on `compile` keeps that
-prerequisite even though `compile` is not in the list. Upstream `^`
-dependencies, and the equivalent `{"target": "build", "dependencies": true}`,
-pass through projects that do not define the task, as Nx does: every upstream
-entry of the task applies again from that project's dependencies.
-
-To change the selection, declare an [`nx_workspace`](/reference/prelude/nx_workspace)
-target and set `targets`. An empty list includes every task:
+Struo lists the `build`, `test`, and `lint` tasks, and the tasks they depend on. To
+choose others, add a `struo.toml` next to `nx.json` and name them in `targets`. An
+empty list includes every task:
 
 ```toml
 [[target]]
@@ -98,105 +139,73 @@ resolver_inputs = ["nx.json", "package.json", "**/project.json", "**/package.jso
 targets = []
 ```
 
-Tasks named `test` are test suites that `struo test` and
-`struo query affected-tests` select. When a workspace names its suites
-differently, such as `test:lib` or `test:unit`, list them in `test_targets`.
-The list replaces the default, so include `test` if some projects still use it:
+`struo test` runs only tasks named `test`. If yours have other names, list them in
+`test_targets`, and include `test` if some projects still use it:
 
 ```toml
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-srcs = ["nx.json", "package.json"]
-
 [target.attrs]
 resolver_inputs = ["nx.json", "package.json", "**/project.json", "**/package.json"]
 test_targets = ["test", "test:lib"]
 ```
 
-Set `graph_file` to a checked-in Nx project-graph JSON snapshot to load the
-graph without Node.js or `node_modules/nx`. Include external package nodes in
-the snapshot when tasks use plugin executors.
+## Inputs and environment
+
+Struo runs a task again when a file in the workspace or an installed package
+changes. It looks at more files than the task's Nx `inputs`, so a change can rerun
+more tasks than Nx would. It leaves out the outputs of your tasks and the files
+that `.gitignore` or `.nxignore` exclude.
+
+This has two consequences to know about:
+
+- A task that reads an ignored file, such as `.env.local`, doesn't run again when
+  that file changes. Add the file to the task's Nx `inputs`.
+- Struo reads only the ignore files inside the workspace, not your global Git
+  excludes. Add personal files to the workspace's `.gitignore` if you don't want
+  them to affect the result.
+
+Tasks don't see your shell's `PATH` or `HOME`. They find the tools in
+`node_modules/.bin`, Node.js, your package manager, and the system directories. If
+a task needs a tool installed elsewhere, add the variable to its `inputs`:
+
+```json
+{
+  "targetDefaults": {
+    "build": { "inputs": ["default", { "env": "PATH" }] }
+  }
+}
+```
+
+Install SDKs, NuGet packages, and test browsers yourself before you run tasks that
+need them.
 
 ## How tasks run
 
-Struo runs each task itself and never calls `nx build`, `nx test`, or Nx's
-task runner. How it runs depends on the task's executor:
+Struo runs tasks itself and doesn't use Nx's task runner or its cache. Command and
+script tasks run directly. Tasks that use a plugin run through the installed Nx
+with their default configuration.
 
-- `nx:run-commands` and its aliases (`@nx/run-commands:run-commands`,
-  `@nrwl/run-commands:run-commands`, `@nx/workspace:run-commands`,
-  `@nrwl/workspace:run-commands`) run the command from `options.command` or
-  `options.commands` in a POSIX shell on Linux and macOS, or `cmd.exe` on
-  Windows. `options.args` are forwarded unless `forwardAllArgs` is false.
-- `nx:run-script` runs the package-manager command Nx resolved in
-  `metadata.runCommand`, from the project directory.
-- Other executors, including plugins, run through the installed Nx
-  `runExecutor` API with the task's default configuration. A direct workspace
-  dependency on `@nx/devkit` is not required.
+When you change `nx.json`, add a project, or edit `dependsOn`, the next command
+uses the new version.
 
-Nx `outputs` are treated as possible outputs. Struo caches the paths that exist
-after a run and restores them to the same place; a missing match, such as a
-coverage directory when coverage is off, is not an error.
+## Load the project graph from a file
 
-## Inputs and environment
-
-Struo hashes the workspace sources and installed dependencies, excluding
-declared outputs (including exact output paths under `node_modules`), install
-records and tool caches inside `node_modules`, and files that `.nxignore` or
-`.gitignore` exclude, as Nx's file map does. A test that writes
-gitignored fixtures into the source tree therefore stays cached. Installed
-dependencies at the workspace root, the task's project and command working
-directory, and their ancestors are tracked separately, even when ignored.
-Other ignored files are neither hashed nor sent to remote workers, so a task that reads one, such
-as `.env.local`, does not rerun when it changes; add it to the task's Nx
-`inputs` if it should. Unlike Nx, Struo reads only the ignore files inside the
-workspace, not `.git/info/exclude`, your global excludes file, or a
-`.gitignore` above the workspace root, so every checkout gets the same cache
-keys.
-
-Inside `node_modules`, install records and tool caches are not inputs: pnpm's
-`.modules.yaml` and `.pnpm-workspace-state` files, which hold the checkout
-path, npm's `.package-lock.json`, Yarn's `.yarn-state.yml`, and caches such as
-`.vite`, `.vitest`, and `.cache`. TypeScript `.tsbuildinfo` files there are not
-inputs either. Nx identifies installed packages by their lockfile version and
-does not hash these files. Package stores such as `.pnpm`, `.bun`, and `.deno`,
-and generated code such as `.prisma`, stay inputs. This is more
-conservative than Nx's named inputs, so a change can rerun more tasks than Nx
-would.
-
-Tasks do not inherit your shell's `PATH`, so changing it does not invalidate
-the cache. Their `PATH` holds the `node_modules/.bin` directories, the
-directories of Node.js and of the workspace's package manager, and the system
-directories. To use a tool installed elsewhere, add `{"env": "PATH"}` to the
-task's Nx `inputs`; your `PATH` then becomes part of the cache key. `HOME` is
-not passed either; add `{"env": "HOME"}` when a task needs it.
-
-## Keep Nx authoritative
-
-When you edit `nx.json`, add or remove a project, or change `dependsOn`, Struo
-picks up the change on the next graph load. Your package manager
-still installs dependencies and updates lock files.
-
-## Limitations
-
-- Test suites do not support case listing, case filtering, or sharding within
-  a suite. Individual assertions are not imported; native output stays in the
-  log.
-- Struo does not install SDKs, restore NuGet packages, or download browser
-  binaries that tasks expect.
+If a computer can't run Nx, save the graph with `nx graph --file=graph.json`, commit
+it, and set `graph_file = "graph.json"` on the `nx_workspace` target. Save it again
+whenever your projects change, because Struo then ignores your live
+configuration. The [`nx_workspace` reference](/reference/prelude/nx_workspace)
+lists what the file must contain when your tasks use plugins.
 
 ## Target kinds
 
-- [`nx_workspace`](/reference/prelude/nx_workspace): the workspace seed and
-  its `targets` and `graph_file` attributes.
-- [`nx_task`](/reference/prelude/nx_task): one project task.
-- [`nx_test`](/reference/prelude/nx_test): one project's test suite.
+- [`nx_workspace`](/reference/prelude/nx_workspace) is the whole workspace, and the
+  only one you declare yourself.
+- [`nx_task`](/reference/prelude/nx_task) is one task of a project.
+- [`nx_test`](/reference/prelude/nx_test) is the tests of a project.
 
 ## Next steps
 
-- [Turborepo](/guide/graph/turborepo): the same workflow for Turborepo
-  workspaces.
-- [Testing and scheduling](/guide/graph/testing): plan affected tests and
-  replay them on CI workers.
-- [Remote execution](/guide/infrastructure/remote-execution): send uncached
-  work to a configured execution provider.
+- [Use Struo in CI](/guide/ci): let CI and your team reuse each other's results.
+- [Run Tests](/guide/graph/testing): read past results and run tests at the same
+  time.
+- [Remote Execution](/guide/infrastructure/remote-execution): send slow tasks to
+  other computers.

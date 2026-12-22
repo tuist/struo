@@ -6,8 +6,10 @@ Android local test target.
 
 Compiles Android Java and Kotlin test sources, then runs them on the host
 [Java virtual machine](https://docs.oracle.com/javase/specs/jvms/se21/html/index.html)
-through Struo's generic test verb. This target is for local unit tests,
-not device or emulator instrumentation tests.
+through Struo's generic test verb. It does not install an application or start
+a device. For tests that need Android framework behavior, run them with
+Robolectric as described below, or on a device with
+[`android_instrumentation_test`](/reference/prelude/android_instrumentation_test).
 
 The runner scans compiled test classes and invokes zero-argument methods whose
 name starts with `test`, or methods annotated with `org.junit.Test` or
@@ -127,14 +129,6 @@ The target emits `android_local_test` and `struo_test_info`.
 | Test results | `.struo/out/<target>/test/test_results.json` |
 | Test log | `.struo/out/<target>/test/android-local-test.log` |
 | Native runner output | `.struo/out/<target>/test/native_results.txt` |
-
-## Limitations
-
-`android_local_test` runs on the host Java virtual machine. It does not install
-an application package, start an Android device, or run instrumentation tests.
-Tests that depend on Android framework behavior usually need a local framework
-adapter such as Robolectric or
-[`android_instrumentation_test`](/reference/prelude/android_instrumentation_test).
 
 ## Example
 

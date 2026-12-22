@@ -1,48 +1,34 @@
 # Build Xcode Projects
 
-Point Struo at an existing Xcode project or workspace to build, test, and cache
-its targets without migrating it or restating its targets in `struo.toml`.
-
-The `.xcodeproj` stays the source of truth for targets, build settings, and
-file membership. Struo reads it, derives a build graph, and compiles what it
-finds there.
-
-If a Run Script phase needs a tool, [declare a system dependency for that
-phase](/guide/graph/system-dependencies#xcode) in `struo.toml`.
+Build and test an existing Xcode project with Struo, and skip the targets that
+haven't changed. Your `.xcodeproj` stays as it is, and you keep editing it in
+Xcode.
 
 ## Prerequisites
 
-Reading an Xcode project requires a macOS host with Xcode and its command-line
-tools. Struo reads `project.pbxproj` itself and uses `xcrun` to locate
-compilers and software development kits:
+You need a Mac with Xcode. Check that its Swift compiler is selected:
 
 ```sh
 xcrun --find swiftc
 ```
 
-Struo reads the project as it stands on disk. It selects Swift package
-dependencies itself and acquires their immutable Git sources as graph actions.
-It does not run other package managers or bootstrap scripts. Run `pod install`
-and fetch vendored binaries before pointing Struo at the result.
+Struo compiles the project itself instead of calling `xcodebuild`. It downloads
+Swift packages, but it doesn't run other package managers or setup scripts. If
+your project uses CocoaPods or downloads prebuilt libraries, run `pod install` or
+your setup script first.
 
 ## Start from an existing project
 
-### Inspect the derived graph
+Go to the directory that holds your `.xcodeproj` or `.xcworkspace`. You don't
+need a `struo.toml`.
 
-An Xcode project or workspace at the repository root is discovered
-automatically, so there is nothing to write. A root workspace whose projects
-all live in subdirectories is discovered as one seed for the whole workspace.
-From the directory holding the `.xcodeproj` or `.xcworkspace`:
+### List the targets
 
 ```sh
-struo query workspace
 struo query targets
 ```
 
-Struo detects the project, supplies an `xcode_workspace` seed, and resolves the
-graph. Discovery does not write `struo.toml`. The output contains the seed plus
-one target per native target. A browser-style application project resolves
-into something like this:
+An app with a few modules looks like this:
 
 ```text
 targets:
@@ -51,125 +37,60 @@ targets:
   Client (apple_application) [build, run]
   BrowserKit (apple_library) [build]
   Tabs (apple_library) [build]
-  Bookmarks (apple_library) [build]
   ResourceBundle (apple_resource_bundle) [build]
   ClientTests (apple_test_bundle) [build, test]
-  XCFramework_RustComponents.xcframework (apple_xcframework_import) [build]
 ```
 
-Resolving an Xcode project needs Xcode's `xcrun`. On a host without it, such as
-Linux, the `xcode` seed stays in `struo query targets` marked as not loaded, and
-the rest of the workspace lists and builds as usual. A bare `struo build` or
-`struo build --all` skips it with a warning, while naming it, as in
-`struo build mobile/ios/xcode`, fails with the missing-tool diagnostic.
-`struo query validate-workspace` reports that diagnostic too.
+`xcode` is the whole project. The others are your Xcode
+[targets](/guide/concepts#target), with the commands each one accepts in
+brackets.
 
-Projects with Swift package dependencies use experimental deferred discovery.
-Their read-only graph and affected-test queries currently fail with an
-incomplete-graph diagnostic rather than presenting partial package definitions.
-See [Swift package limitations](/guide/graph/swift-packages#limitations).
-
-Each native target becomes the Apple target kind that matches its product type
-(see [Target kinds](#target-kinds)). Inspect one derived target and the
-contract it satisfies:
+`struo query` can't list a project that uses Swift packages, and says that its
+targets are not known yet. Building and testing still work, so continue with the
+next step. This command builds the project and prints the names:
 
 ```sh
-struo query target Client
-struo query verbs BrowserKit
+struo --format json build xcode --graph-inventory \
+  | jq -r '.graph_inventory.targets[] | "\(.id) (\(.kind))"'
 ```
 
 ### Build and test
 
-Build the discovered project. Application projects build their application
-roots; library-only projects build their non-test products:
-
 ```sh
 struo build
+struo test
 ```
 
-No scheme or target name is needed when the directory contains one discovered
-Xcode project. If Struo discovers several project roots, pick one with an
-identifier from `struo query targets`. Building one derived target builds only
-that target and its dependencies:
+`struo build` builds your apps, or every library when the project has no app. Run
+it again without changing anything and Struo reports cache hits.
+
+`struo test` runs the project's own tests. Add `--all` to include the tests of
+your dependencies.
+
+### Build, run, or test one target
+
+Use the name Xcode shows. Struo builds that target and what it depends on:
 
 ```sh
 struo build BrowserKit
-```
-
-Run the same command twice. The second run is a cache hit.
-
-Test bundles carry the `test` verb and schedule like any other Struo test
-target:
-
-```sh
 struo test ClientTests
+struo run --visible Client
 ```
 
-Like `xcodebuild test -scheme`, a test bundle builds with the configuration of
-its schemes' Test action, such as a `Test` configuration that defines `TEST`.
-The bundle and everything it reaches whose settings differ under that
-configuration are built as separate targets named with the configuration as a
-suffix, such as `App_Test`, so `struo build` still builds the project
-configuration. Targets with script phases count as differing, since scripts
-receive `CONFIGURATION`. A bundle builds with the project configuration when
-the schemes that test it name different configurations, when it reaches a
-target in another project, or when it or a target it reaches has no sources
-in the Test action configuration.
+`struo run` opens a macOS app on your Mac and an iOS app in a simulator. It
+doesn't launch apps on a physical device.
 
-`struo test` with no target runs the first-party test bundles of the discovered
-project. `struo test --all` includes tests from the complete resolved graph.
-See [Testing and Scheduling](/guide/graph/testing) for selection and reporting.
-
-### Keep xcodebuild commands
-
-Struo can sit behind the familiar `xcodebuild` command when a project uses
-[mise](https://mise.jdx.dev/) command wrappers. Add this to the project's
-`mise.toml`, then run `mise reshim` and activate mise in the shell that starts
-the build:
-
-```toml
-[wrappers.xcodebuild]
-command = "struo"
-args = ["xcodebuild", "--"]
-```
-
-The wrapper preserves the original arguments; the `--` separator belongs to
-Struo and is not passed to Xcode. For example:
-
-```sh
-xcodebuild -project Client.xcodeproj -scheme Client -configuration Debug build
-```
-
-Struo builds through its graph only when the request is equivalent to one:
-
-- one resolved Xcode workspace seed for a discovered project;
-- a scheme that exactly matches one reachable Struo build target;
-- an explicit `-configuration` matching the seed's `configuration` attribute
-  (default `Debug`), so custom names such as `Development` work when the seed
-  selects them;
-- the default or explicit `build` action;
-- an explicit `-project` or `-workspace`, if given, naming the selected project
-  or workspace relative to the Struo workspace root.
-
-Every other request, including tests, archives, exports, destinations, package
-resolution, custom build settings, help, and version queries, invokes the
-system `xcodebuild` with the same arguments and exit status. Editors,
-continuous integration, and coding agents keep their existing commands.
-
-To troubleshoot without mise, call the compatibility command directly and put
-the separator before the Xcode arguments:
-
-```sh
-struo xcodebuild -- -project Client.xcodeproj -scheme Client -configuration Debug build
-```
+If the repository contains several projects, each one has its own name, such as
+`mobile/ios/xcode`. Pass that name to `struo build`.
 
 ## Configure the seed
 
+Add a `struo.toml` when you want to choose a different project, build
+configuration, or SDK.
+
 ### Declare the seed explicitly
 
-Declare the `xcode_workspace` target yourself when the project is not at the
-repository root, when a directory holds more than one project, or when you want
-to pin a configuration:
+This declares the whole project as one target, which Struo calls the seed:
 
 ```toml
 [[target]]
@@ -181,24 +102,18 @@ srcs = ["App.xcodeproj/project.pbxproj"]
 project = "App.xcodeproj"
 ```
 
-`project` can be omitted when the package contains exactly one top-level
-`*.xcworkspace`, which Struo resolves the way Xcode opens it, or otherwise
-exactly one top-level `*.xcodeproj`. Projects nested deeper, such as demo apps
-and tools, never make the choice ambiguous. When a directory holds several
-top-level workspaces, or several top-level projects and no workspace, the
-`xcode` seed reports a `native_entry_point_ambiguous` diagnostic whose repairs
-give the exact target to add to `struo.toml` for each candidate; other seeds in
-the repository still load. For a project in a subdirectory, declare the target
-in the workspace root package and point `project` at the nested path.
+You need it when a directory holds several projects, or several workspaces. Struo
+then prints the exact lines to add for each candidate. To declare a project in a
+subdirectory, keep `struo.toml` at the root of the repository and put the nested
+path in `project`.
 
-Editing a file in `srcs` re-resolves the graph. Keep `srcs` to
-`project.pbxproj` and other text files such as `.xcconfig` and `.xcscheme`: a
-glob that matches binary assets fails resolution, because resolver inputs must
-be UTF-8 text.
+List only text files in `srcs`, such as `project.pbxproj`, `.xcconfig`, and
+`.xcscheme`. A pattern that matches an image or another binary file stops the
+project from loading.
 
 ### Work from a workspace
 
-Point `project` at an `.xcworkspace` to resolve every project it references:
+Point `project` at an `.xcworkspace` to include every project it references:
 
 ```toml
 [[target]]
@@ -210,15 +125,10 @@ srcs = ["App.xcworkspace/contents.xcworkspacedata", "App.xcodeproj/project.pbxpr
 project = "App.xcworkspace"
 ```
 
-Struo merges the targets of every referenced `.xcodeproj` into one graph, so
-dependencies that cross project boundaries are wired. A referenced project that
-is not on disk yet, such as `Pods.xcodeproj` before `pod install`, is skipped
-instead of failing the graph. A project you configure directly is always
-attempted, so a typo surfaces as an error.
+Struo skips a referenced project that isn't on disk, such as `Pods.xcodeproj`
+before `pod install`. If targets are missing from the list, check that first.
 
 ### Choose settings
-
-The seed's attributes select which slice of the project is read:
 
 ```toml
 [target.attrs]
@@ -227,119 +137,127 @@ configuration = "Release"
 sdk_variant = "device"
 ```
 
-- `configuration` picks the Xcode build configuration. It defaults to `Debug`,
-  with test bundles built with their schemes' Test action configuration. When
-  set, it applies to test bundles too, as `xcodebuild -configuration` does.
-- `sdk_variant` selects `simulator` or `device` for targets on platforms other
-  than macOS.
-- `xcode_developer_dir` pins a `DEVELOPER_DIR` and includes it in the derived
-  targets' cache keys.
-- `resolver_inputs` overrides the text globs read during resolution when they
-  should differ from `srcs`.
-- `explicit_modules = true` enables explicit modules across the project's Swift
-  targets and resolved packages, and `dependency_check = "error"` rejects
-  undeclared workspace imports. Imports that Struo infers do not count as
-  declarations. Native targets also honor `SWIFT_ENABLE_EXPLICIT_MODULES = YES`.
-  See [explicit modules](/guide/graph/apple#explicit-modules-and-dependency-checks)
-  for requirements and limits.
+- `configuration` is the Xcode build configuration. The default is `Debug`.
+- `sdk_variant` is `simulator`, the default, or `device`. macOS ignores it.
+- `xcode_developer_dir` selects a specific Xcode installation.
 
-## What the resolver reads
+The [`xcode_workspace` reference](/reference/prelude/xcode_workspace) lists the
+rest, including overrides for single build settings.
 
-Use this list to explain a target that resolves differently than expected:
+Tests use the configuration of your scheme's Test action, as they do in Xcode. If
+it differs from the one you build with, you see a second copy of some targets,
+such as `App_Test`. When several schemes test the same bundle with different
+configurations, Struo uses the project's configuration. Set `configuration` to
+use one configuration for everything.
 
-- Layered build settings from the project, the target, and any `.xcconfig`
-  files, including `#include` directives, `$(inherited)`, variable expansion,
-  and conditional keys such as `SWIFT_FLAGS[sdk=iphonesimulator*]`.
-- File references from classic build phases and from Xcode 16 file-system
-  synchronized groups, including per-target membership exceptions and
-  exclusion patterns.
-- Schemes, which identify testable targets so a test bundle is wired to its
-  host application.
-- Shell script build phases (see [Script build phases](#script-build-phases)).
-- Core Data models and Intents definitions, whose generated sources are
-  compiled with the target.
-- Swift package dependencies, both local packages in the repository and remote
-  packages, built as Apple library targets. A project with both macOS and
-  iPhone targets gets separate package targets for each destination. Local
-  products referenced without a package reference are discovered from the
-  repository's package manifests. Remote packages are pinned by the project's
-  or workspace's `Package.resolved`. When the project commits no
-  `Package.resolved`, Struo resolves the project's package requirements with
-  `xcodebuild -resolvePackageDependencies`, which writes `Package.resolved` the
-  way opening the project in Xcode does. A committed `Package.resolved` is never
-  rewritten; a remote package it does not pin is reported as a warning.
+## Manage Swift packages
+
+Struo builds the local and remote Swift packages your project uses. Commit
+`Package.resolved` so that everyone gets the same versions. Struo reads the file
+and never changes it, so add and update packages in Xcode.
+
+[Swift Packages](/guide/graph/swift-packages#remote-packages) says which package
+sources Struo can download.
 
 ## Script build phases
 
-Struo runs imported shell script phases, including phases without declared
-outputs, with their declared shell and the selected build configuration.
-Preparation and source generators run before compilation. Scripts that feed
-resource phases run after linking and before packaging. Product scripts run
-after assembly and before final signing. Installation-only phases do not run
-during `struo build`.
+Struo runs your Run Script phases during `struo build`, in the order that code
+generation, resources, and packaging need them. It skips phases marked for
+installation only.
 
-Project and target settings, including custom settings from configuration
-files, are expanded into the script environment and take precedence over the
-caller's environment. Directory settings such as `SRCROOT`, `PROJECT_DIR`,
-`TARGET_BUILD_DIR`, `BUILT_PRODUCTS_DIR`, `DERIVED_FILE_DIR`, and
-`TARGET_TEMP_DIR` point to Struo's workspace and products, not an Xcode derived
-data directory. Product settings such as `EXECUTABLE_PATH`, `INFOPLIST_PATH`,
-and `UNLOCALIZED_RESOURCES_FOLDER_PATH` describe the bundle Struo creates.
-`DWARF_DSYM_FOLDER_PATH` and `DWARF_DSYM_FILE_NAME` identify the configured
-symbol-bundle location. Dependency products are staged alongside the current
-product for scripts that use `BUILT_PRODUCTS_DIR`.
+Declare every input and output of a phase in Xcode, including file lists. Struo
+can then skip the script when nothing changed. It runs a script every time when a
+declaration is missing, when an input is outside the workspace, or when you turn
+off dependency analysis for the phase. A script that reads a file it doesn't
+declare can leave you with an old result.
 
-Scripts receive the `SCRIPT_INPUT_FILE_*`, `SCRIPT_OUTPUT_FILE_*`, and
-`SCRIPT_*_FILE_LIST_*` variables described in
-[Apple's script documentation](https://developer.apple.com/documentation/xcode/running-custom-scripts-during-a-build).
-Their input and output paths, including file-list contents, become graph inputs
-and outputs.
+Scripts receive the usual Xcode variables, such as `SRCROOT`,
+`BUILT_PRODUCTS_DIR`, and the
+[`SCRIPT_INPUT_FILE_*` and `SCRIPT_OUTPUT_FILE_*` variables](https://developer.apple.com/documentation/xcode/running-custom-scripts-during-a-build).
+The directories are Struo's, not Xcode's derived data, so don't hard-code
+`DerivedData` paths.
 
-Scripts run in the workspace, not an isolated sandbox, so caching depends on
-complete declarations. A script with workspace-contained inputs and outputs can
-be cached. A script with incomplete declarations, external inputs,
-`alwaysOutOfDate`, or dependency analysis disabled runs every time, and its
-target reports a cache bypass, although individual compile actions can still
-hit the cache. Files that a product script creates or deletes are reflected in
-the final bundle.
+If a phase uses a file list that a tool generates, such as CocoaPods, run the tool
+before you build. If a target mixes several copy phases and scripts whose exact
+order matters, check the built app. Struo keeps the broad order, not every
+position.
+
+To give a phase a tool that isn't installed on the Mac, see
+[System Dependencies](/guide/graph/system-dependencies#xcode).
+
+## Check the result against Xcode
+
+Compare the built app with Xcode's before you rely on it. Two cases differ:
+
+- A watch app embedded in an iOS app needs a Copy Files phase to its `Watch`
+  directory. A target dependency alone builds the watch app without embedding
+  it.
+- Struo skips a target that has no source files, such as an extension made only
+  of scripts.
+
+When a project contains a product type Struo doesn't know, it stops with
+`xcode_product_type_unsupported` and names the target. Build that project with
+Xcode, or [declare the targets you need](/guide/graph/apple).
+
+## Keep xcodebuild commands
+
+You can keep typing `xcodebuild` and let Struo answer the builds it supports. This
+uses a [mise](https://mise.jdx.dev/) command wrapper. Add it to the project's
+`mise.toml`, then run `mise reshim`:
+
+```toml
+[wrappers.xcodebuild]
+command = "struo"
+args = ["xcodebuild", "--"]
+```
+
+```sh
+xcodebuild -project Client.xcodeproj -scheme Client -configuration Debug build
+```
+
+Struo handles a plain build that names a `-configuration` and a scheme with the
+same name as a target. The configuration must match the one Struo uses, `Debug`
+unless you changed it. Everything else goes to Xcode's own `xcodebuild` with the
+same arguments, including tests, archives, destinations, and custom build
+settings.
+
+Without mise, call it directly:
+
+```sh
+struo xcodebuild -- -project Client.xcodeproj -scheme Client -configuration Debug build
+```
+
+## Find undeclared imports
+
+To fail the build when a file imports a module its target doesn't depend on, add
+these settings to the `xcode_workspace` target:
+
+```toml
+explicit_modules = true
+dependency_check = "error"
+```
+
+See [Explicit modules and dependency checks](/guide/graph/apple#explicit-modules-and-dependency-checks).
 
 ## Debug information
 
-Compiled objects and debug maps record source and object paths relative to the
-workspace root, and Swift modules leave out the compiler's search paths, the way
-rules_swift and apple_support configure them. Builds from different checkouts
-therefore produce identical outputs and share cache entries. A debugger
-attached to a Struo-built product resolves those paths from the workspace root.
-Because Swift modules leave out search paths, give LLDB the framework and
-module directories of the product when evaluating expressions, with
-`target.swift-framework-search-paths` and `target.swift-module-search-paths`.
-To debug from elsewhere, map the root in LLDB:
+A debugger finds your source files when you start it from the root of the
+workspace. From another directory, tell LLDB where the root is:
 
 ```text
 settings set target.source-map . /path/to/workspace
 ```
 
-## Limitations
+If LLDB can't evaluate an expression because it can't find a module, add the
+product's framework and module directories to `target.swift-framework-search-paths`
+and `target.swift-module-search-paths`.
 
-- Struo compiles the project itself rather than delegating to `xcodebuild`. It
-  acquires Swift package Git dependencies, but does not install CocoaPods or
-  bootstrap external native toolchains, so run tools such as `pod install` first.
-- Swift package selection runs in Struo, never through `swift package resolve`.
-  Proposed native lock bytes do not change the source `Package.resolved`.
-  Registry acquisition, guarded lock publication, selected package plugins and
-  retained executable-manifest replay remain incomplete.
-- Unresolved file-list settings generated by a dependency tool do not block
-  graph import, but building the affected target reports the missing setup. A
-  resolved file-list path that does not exist is an import error.
-- Script ordering uses preparation, pre-package, and post-package stages.
-  Projects that interleave repeated copy or resource phases with scripts may
-  need explicit graph declarations to preserve finer ordering.
-- App extensions build as `.appex` bundles embedded under `PlugIns`
-  (`Contents/PlugIns` on macOS). Supply extension-point metadata through the
-  extension's `Info.plist`. Embedded watch applications are built as
-  application bundles, without their native embedded layout.
-- Targets with no compilable sources, such as a script-only extension, are
-  skipped, and dependency edges to them are dropped.
+## Use a repository on computers without Xcode
+
+On Linux, or on a Mac without Xcode, `struo query targets` lists the project as
+not loaded. The rest of the repository still builds. `struo build` skips the Xcode
+project with a warning when there is something else to build, and fails when you
+name it.
 
 ## Target kinds
 
@@ -352,19 +270,10 @@ settings set target.source-map . /path/to/workspace
 | Resource-only bundle | [`apple_resource_bundle`](/reference/prelude/apple_resource_bundle) |
 | Referenced `.xcframework` | [`apple_xcframework_import`](/reference/prelude/apple_xcframework_import) |
 
-The seed itself is an [`xcode_workspace`](/reference/prelude/xcode_workspace)
-target.
-
-An unrecognized native product type stops graph loading with
-`xcode_product_type_unsupported`, naming the target and product type. Struo does
-not silently omit that target or present the remaining graph as complete.
-Use an explicitly declared graph instead of native discovery, or add support
-for the Xcode product type.
-
 ## Next steps
 
-- [Apple](/guide/graph/apple): declare the same target kinds directly and ship
-  macOS applications.
-- [Swift Packages](/guide/graph/swift-packages): understand how package
-  dependencies are resolved and cached.
-- [Testing and Scheduling](/guide/graph/testing): select and report test runs.
+- [Run Tests](/guide/graph/testing): find out why a test failed, or run a single
+  one.
+- [Use Struo in CI](/guide/ci): let CI and your team reuse each other's builds.
+- [Apple Apps and Libraries](/guide/graph/apple): sign and distribute a macOS
+  app, or describe an app without an Xcode project.

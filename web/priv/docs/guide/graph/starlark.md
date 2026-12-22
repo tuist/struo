@@ -263,16 +263,21 @@ a text file:
 def _stamp_impl(ctx):
     out = declare_output(ctx["label"]["name"] + ".txt")
     write_path(out, ctx["attr"]["text"] + "\n")
-    return {"label_id": ctx["label"]["id"], "default_output": out}
+    return {"label_id": ctx["label"]["id"], "default_output": out, "files": [out]}
 
 stamp = target_kind(
     docs = "Writes `text` to <name>.txt.",
     attrs = [attr("text", "string", required = True, docs = "Text to write.")],
-    providers = ["default_output"],
+    providers = ["default_output", "files"],
     verbs = [verb("build", ["default"])],
     impl = _stamp_impl,
 )
 ```
+
+`providers` names what other targets can use. `files` lets them name a `stamp`
+target in their `srcs`. If your kind has an attribute called `name`, `srcs`,
+`deps`, `dependencies`, or `visibility`, set it through `attrs = {...}`, because
+those names belong to every target.
 
 Load it like a macro and call it like a built-in kind:
 
@@ -321,44 +326,22 @@ Only the root file can call these functions, and each one except
 `struo.star` is valid. Tool versions, such as the Rust compiler, come from the
 workspace `mise.toml`; see [Tool Requirements](/reference/modules/#tool-requirements).
 
-## Let agents author the graph
+## Edit the file from a tool
 
-Agents author and maintain a Starlark graph through the
-[MCP server](/guide/harness) or the matching CLI commands, in this loop:
+`struo edit apply` and its [MCP tool](/guide/agent-playbook#create-and-run-a-typed-graph)
+add, change, and remove targets in a `struo.star`. They keep your comments and
+rewrite only what changes. A target that a macro or a loop creates has to be
+edited by hand.
 
-1. Find a target kind with `struo_list_target_kinds` and read its contract
-   with `struo_query_schema` (`struo query target-kinds`,
-   `struo query schema <kind>`).
-2. Start from a runnable starter with `struo_materialize_example` and
-   `starlark: true` (`struo edit materialize-example <kind> <slug> --starlark`).
-   To read a starter before adapting it, call `struo_query_example` with
-   `starlark: true` (`struo query example <kind> <slug> --starlark`).
-3. Add, change, or remove targets with `struo_apply_edit` (`struo edit apply`).
-   In a `struo.star` it rewrites only the arguments that change, so `glob()`,
-   `select()`, and comments elsewhere stay as written. Targets that a macro or
-   loop declares are refused with `declared_indirectly`; change those calls,
-   and the macros in `.star` files, by editing the files directly. Check a new
-   target kind with `struo_validate_module` (`struo query validate-module <path>`).
-4. Check the whole graph with `struo_validate_workspace`
-   (`struo query validate-workspace`) and repair each diagnostic.
-5. Confirm what loaded with `struo_query_targets` (`struo query targets`),
-   then build, run, or test.
+To start from a working example in this format, add `--starlark`:
 
-Every built-in starter can be written as `struo.star`, and it declares the
-same targets as its `struo.toml` form. A new package in a workspace whose root
-uses `struo.star` gets a `struo.star` too. `struo edit toolchain`,
-`struo edit triggers`, and `struo connect` edit the root `struo.star` the same
-way.
+```sh
+struo edit materialize-example rust_binary rust-binary-minimal --starlark
+```
 
-## Limits
+## Next steps
 
-- Structural edits change only calls written directly in a `struo.star`. A
-  target that a macro, a loop, or `**kwargs` declares is edited by hand.
-- Attributes named `name`, `srcs`, `deps`, `dependencies`, or `visibility`
-  mean the target fields of those names. A target kind attribute with one of
-  those names goes in `attrs = {...}` instead.
-- `package()` takes only `default_visibility`. `native.existing_rules()`
-  shows a `select()` as `{"select": {...}}`, and a directory that
-  `glob(exclude_directories = 0)` returns cannot be a source.
-- A `struo.star` does not read Bazel files. To build an unchanged Bazel
-  workspace, see [Bazel Workspaces](/guide/graph/bazel).
+- [Modules reference](/reference/modules/): everything a target kind can do.
+- [Configurations](/guide/graph/configuration): platforms, flags, and `select`.
+- [Bazel](/guide/graph/bazel): build a workspace that has Bazel files. A
+  `struo.star` doesn't read them.

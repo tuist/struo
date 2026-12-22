@@ -1,160 +1,198 @@
 # React Native Apps
 
-Build, run, and cache React Native iOS and Android apps with Struo: dependency
-installs, Metro bundles, Hermes bytecode, codegen, and native builds.
-
-Struo models an application as separate dependency, discovery, code generation,
-JavaScript bundle, native application, and development-server targets. The
-package managers stay authoritative: [npm](https://www.npmjs.com/),
-[pnpm](https://pnpm.io/), [Yarn](https://yarnpkg.com/), or
-[Bun](https://bun.sh/) installs the JavaScript lockfile,
-[CocoaPods](https://cocoapods.org/) integrates Apple native dependencies, and
-[Gradle](https://gradle.org/) integrates Android native dependencies. Struo runs
-their work as explicit, cacheable actions without replacing their resolution.
+Build and run React Native apps and libraries with Struo, and skip the installs,
+bundles, and native builds that haven't changed. Fast Refresh keeps working while
+you develop.
 
 ## Prerequisites
 
-- Node.js and the package manager that matches the project's lockfile.
-- For Apple builds, Xcode with `xcodebuild` and Bundler, which runs CocoaPods.
-  `struo run` launches on a booted iOS Simulator.
-- For Android builds, `java` and an Android SDK found through the
-  `android_sdk` attribute or `ANDROID_HOME`, plus the
-  [Android Debug Bridge](https://developer.android.com/tools/adb) and a
-  connected device or emulator for `struo run`.
+You need Node.js and a project with a lockfile from npm, pnpm, Yarn, or Bun. What
+else you need depends on what you build:
 
-A first native build may fetch missing CocoaPods sources, a Gradle
-distribution, or Gradle artifacts.
+| To build | You need |
+| --- | --- |
+| A library or a JavaScript bundle | Any computer with Node.js |
+| An iOS app | A Mac with Xcode, and Bundler for CocoaPods. To run it, a booted iOS Simulator |
+| An Android app | A Java Development Kit and the Android SDK, with `ANDROID_HOME` set. To run it, a connected device or emulator |
 
-## Build a Bob library without a Struo manifest
+You don't need Docker. The first build of an app can download CocoaPods sources,
+Gradle, and Android libraries.
 
-Struo discovers a library configured with `react-native-builder-bob` and a
-`prepack` or `build` script of `bob build`, preferring `prepack` when both
-match. With a supported React Native lockfile,
-`struo build react-native` builds the Bob output and exports declared Expo
-workspace apps that use static `app.json` configuration. Build only the
-library with `struo build library`. Expo exports JavaScript bundles and assets,
-not Hermes bytecode or native binaries. The locked build can fetch dependencies.
-Do not put registry credentials in the workspace's Yarn configuration. Struo
-rejects those settings because build inputs can be stored in a shared cache.
+## Start from an existing project
 
-For an embedded Jest configuration with the default test scope and a `test`
-script of `jest`, install the project's development dependencies with its
-package manager, then run `struo test jest`. Changes to inputs such as the
-library source, test files, Jest setup files, and lockfile select the suite;
-an unrelated README change does not. Use explicit targets for custom Jest
-scope, dynamic Expo configuration, or layouts outside these conventions.
+Struo reads a library that uses
+[Bob](https://callstack.github.io/react-native-builder-bob/build) without a
+`struo.toml`. For an app, continue with [Declare targets](#declare-targets).
+
+### Build a Bob library without a Struo manifest
+
+Your `package.json` needs a `react-native-builder-bob` section and a `prepack` or
+`build` script that is exactly `bob build`. List what Struo can build and build the
+library:
+
+```sh
+struo query targets --kind javascript_build
+struo build library
+```
+
+```text
+targets:
+  library (javascript_build) [build]
+```
+
+Struo downloads the packages in your lockfile and runs your script. Run the same
+command again and it reports a cache hit. The list leaves out the packages, which
+are [targets](/guide/concepts#target) too.
+
+If the repository contains example apps that use Expo with an `app.json`, this
+command builds the library and exports their JavaScript and assets:
+
+```sh
+struo build react-native
+```
+
+It doesn't build the native apps.
+
+### Test the library
+
+If your `test` script is `jest` and its settings are in `package.json`, install your
+packages and run the tests:
+
+```sh
+npm install
+struo test jest
+```
+
+If you changed which files Jest finds, with settings such as `testMatch` or
+`roots`, declare a [`jest_test`](/reference/prelude/jest_test) target instead.
 
 ## Declare targets
 
 ### Start from the bundled application
 
-The bundled starter uses React Native 0.86 with the
-[New Architecture](https://reactnative.dev/architecture/landing-page),
-[Fabric](https://reactnative.dev/architecture/fabric-renderer),
-[Hermes](https://reactnative.dev/docs/hermes), and autolinked native modules.
-It contains Apple and Android application targets in one package. Materialize
-and validate it:
+The starter is a React Native 0.86 app for iOS and Android. Copy it into an empty
+directory:
 
 ```sh
-struo query example react_native_apple_application react-native-application-minimal --output ./HelloReactNative
-cd HelloReactNative
-struo query validate-workspace
+struo edit materialize-example react_native_apple_application react-native-application-minimal
 ```
+
+Its `struo.toml` declares these targets, among others:
+
+| Target | What it is |
+| --- | --- |
+| `Dependencies` | The packages from the lockfile |
+| `StruoBaseline` | The iOS app |
+| `StruoBaselineAndroid` | The Android app |
+| `AppleBundle`, `AndroidBundle` | Release JavaScript bundles |
+| `Metro` | The development server |
+
+To use Struo with your own app, copy this `struo.toml` next to your
+`package.json` and change the names and identifiers. The iOS app looks like this:
+
+```toml
+[[target]]
+name = "StruoBaseline"
+kind = "react_native_apple_application"
+srcs = [
+  "Gemfile",
+  "Gemfile.lock",
+  "package.json",
+  "package-lock.json",
+  "app.json",
+  "ios/**/*",
+]
+deps = [
+  "./Dependencies",
+  "./Autolinking",
+  "./CodegenApple",
+  "./AppleBundle",
+]
+
+[target.attrs]
+bundle_id = "org.reactjs.native.example.StruoBaseline"
+product_name = "StruoBaseline"
+native_root = "ios"
+workspace = "StruoBaseline.xcworkspace"
+scheme = "StruoBaseline"
+configuration = "Debug"
+allow_network = true
+```
+
+Your project must contain its `ios` or `android` directory. If you use Expo without
+them, run `npx expo prebuild` first.
 
 ### Build the applications
 
-Build the dependency graph and platform applications:
-
 ```sh
-struo build Dependencies
 struo build StruoBaseline
 struo build StruoBaselineAndroid
 ```
 
-Build release JavaScript bundles separately when a distribution workflow needs
-them:
+Struo installs the packages, then runs CocoaPods and Xcode, or Gradle. Build again
+without changing anything and Struo reports a cache hit. In a debug app, editing
+JavaScript or TypeScript doesn't start a native build. In a release app it does,
+because the app contains the code.
+
+### Develop with Fast Refresh
+
+Start [Metro](https://metrobundler.dev/) in one terminal and leave it running:
+
+```sh
+struo run Metro
+```
+
+In another terminal, open the app on the booted simulator or the connected Android
+device:
+
+```sh
+struo run StruoBaseline
+struo run StruoBaselineAndroid
+```
+
+Edit `App.tsx` and the app updates. If several Android devices are connected, set
+`adb_serial` on the Android target. `struo run` doesn't install apps on an iPhone or
+iPad.
+
+Metro watches your app and its installed packages. If your app imports code from
+another directory, add that directory to `watchFolders` in your Metro
+configuration.
+
+### Build release bundles
 
 ```sh
 struo build AppleBundle
 struo build AndroidBundle
 ```
 
-Each bundle is produced by Metro, compiled to Hermes bytecode with the compiler
-that matches the locked React Native release, and accompanied by a composed
-source map.
-
-### Develop with Fast Refresh
-
-Start [Metro](https://metrobundler.dev/) against the live workspace:
-
-```sh
-struo run Metro
-```
-
-In another terminal, launch a cached native application on the iOS Simulator:
-
-```sh
-struo run StruoBaseline
-```
-
-For Android:
-
-```sh
-struo run StruoBaselineAndroid
-```
-
-The Android run installs the application package and forwards Metro's port
-through `adb`. Set `adb_serial` when more than one Android device is connected.
-
-Editing JavaScript and TypeScript sources triggers Fast Refresh without
-rebuilding a debug native application. A release application build includes
-those sources in its cache key.
-
-### Confirm caching
-
-Dependency installs, Metro bundles, Hermes bytecode, generated native
-interfaces, module metadata, and native application products are cached
-independently. Device installation, application launch, port forwarding, and
-the Metro server always run. Use repeated verbose builds to inspect individual
-cache decisions:
-
-```sh
-struo -vv build Dependencies
-struo -vv build StruoBaseline
-```
-
-Changes to the native project, lockfile, module discovery, or generated
-interfaces invalidate the relevant native build, which then starts from clean
-CocoaPods or Gradle sources. Generated native directories are excluded from
-sources by default; use `exclude_srcs` for other project-specific output
-directories.
+Each one writes the bundle as Hermes bytecode, with a source map.
 
 ## Manage dependencies
 
-### Materialize JavaScript packages
+### Use your lockfile
 
-Struo supports `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, and
-`bun.lock`. It detects the manager from the target attributes, the
-`packageManager` field, or the declared lockfile.
+Struo reads `package-lock.json`, `pnpm-lock.yaml`, `yarn.lock`, or `bun.lock` and
+installs the packages itself. Keep adding and updating packages with your package
+manager. Struo never changes the lockfile.
 
-Supported packages are fetched individually by content hash and assembled into
-workspace-member layouts. No native package manager installs the workspace.
-Configure supported registry mappings in the root `.npmrc`; configuration must
-not contain credentials, because inputs can enter a shared cache. Native
-installation attributes such as `allow_network`, `package_manager_files` and
-`package_manager_executable` are rejected on the dependency target.
+Put registry settings in the `.npmrc` at the root, without passwords or tokens.
+Struo stores what it reads in the cache, which your team may share, so it can't
+use registries that need a login.
 
-Lifecycle/native installation builds, patched packages, local file/Git sources
-and unsupported hoisting policies are not yet implemented. These fail
-explicitly rather than producing an incomplete install. See the
-[dependency contract](/reference/prelude/react_native_dependencies) before
-migrating an existing application.
+Struo stops with an error when a project uses patched packages, or packages that
+come from a local directory or Git. Packages that compile native code while
+installing can fail too. The
+[`react_native_dependencies` reference](/reference/prelude/react_native_dependencies)
+lists what is supported. Read it before you move a large app.
+
+Install scripts run only for packages you allow in your package manager's settings.
+They run on every install and without network access, so a script that downloads
+something fails.
 
 ### Monorepos
 
-When the app depends on sibling packages through package-manager workspaces,
-declare the owner at the workspace root and select the app's member. Take
-this layout:
+When the app uses other packages in the same repository, declare the dependencies
+at the root, next to the lockfile, and name the app in `member`. For this layout:
 
 ```text
 package.json                 # "workspaces": ["apps/*", "packages/*"]
@@ -164,7 +202,7 @@ packages/theme/package.json
 packages/theme/theme.js
 ```
 
-Declare the target in the root `struo.toml`, next to the lockfile:
+Put this in the root `struo.toml`:
 
 ```toml
 [[target]]
@@ -183,42 +221,21 @@ member = "apps/mobile"
 resolver_inputs = ["package.json", "package-lock.json"]
 ```
 
-- Struo reads workspace manifests from the root manifest and native lockfile.
-- `srcs` lists sibling source files needed by consumers, such as entry points.
-  Consumers overlay these sources on their private dependency layout.
-- With pnpm, commit `pnpm-workspace.yaml` beside the root manifest.
-- Unrelated members' package acquisitions do not block this member's consumer.
-
-The same layout works with Bun, pnpm, and Yarn.
+List the source files the app uses from the other packages in `srcs`. With pnpm,
+commit `pnpm-workspace.yaml` too.
 
 #### Troubleshooting
 
 | Error | Fix |
 | --- | --- |
-| `Workspace dependency "@acme/theme" not found` | Declare the dependency owner beside the workspace root manifest and lock. |
+| `Workspace dependency "@acme/theme" not found` | Declare the target in the `struo.toml` next to the lockfile. |
 | `resolves outside its owner package` | Move the target from the app's `struo.toml` to the root one. |
-| Unknown React Native workspace member | Set `member` to a declared workspace member directory. |
-
-For dependency updates, use `javascript_dependencies` in update mode and apply
-its guarded native lock proposal explicitly. Then rebuild the frozen React
-Native provider from that lock.
-
-### Native modules
-
-`react_native_autolinking` runs the React Native community
-[autolinking](https://github.com/react-native-community/cli/blob/main/docs/autolinking.md)
-configuration and emits module metadata. Check that snapshot into the package
-when you want one `react_native_module` node per native package in the graph.
-
-`react_native_codegen` runs the official
-[Codegen](https://reactnative.dev/docs/the-new-architecture/what-is-codegen)
-for Apple, Android, or both. Its output is useful for inspection and
-validation; CocoaPods and Gradle still regenerate the files they consume.
+| Unknown React Native workspace member | Set `member` to the directory of a workspace package. |
 
 ## Build libraries and Expo exports
 
-Installing dependencies does not build a library or an application. Use
-`javascript_build` for package scripts such as a library's `prepack` build:
+To run any other build script from your `package.json`, declare a
+`javascript_build`:
 
 ```toml
 [[target]]
@@ -232,44 +249,56 @@ script = "prepack"
 outputs = ["lib"]
 ```
 
-`package_dir` selects a workspace member as the working directory. `outputs`
-stay relative to the workspace root. Declare every source and configuration
-file the script reads; only the declared products are cached.
+List every file the script reads in `srcs`, and what it writes in `outputs`. Struo
+keeps only the outputs.
 
-An Expo workspace can export JavaScript and assets the same way, with
-`command = "expo"`, `package_dir = "example"`,
-`args = ["export", "--platform", "all", "--no-bytecode", "--output-dir", "dist"]`,
-and `outputs = ["example/dist"]`. `command` runs an installed package binary
-through the package manager, so it works with npm, pnpm, Yarn, and Bun. Some
-Expo versions embed random temporary filenames in Hermes
-bytecode, so verify reproducibility before enabling bytecode. An export does
-not produce an APK or an Apple application.
+For an Expo app in `example/`, use the `expo` command instead of a script:
 
-## Limitations
+```toml
+[target.attrs]
+command = "expo"
+package_dir = "example"
+args = ["export", "--platform", "all", "--no-bytecode", "--output-dir", "dist"]
+outputs = ["example/dist"]
+```
 
-- `struo run` installs Apple simulator products only. Struo can build
-  signed-device products but does not install them.
-- Metro watches the application package and its locked dependencies. Packages
-  outside that boundary need a project-specific Metro configuration.
-- Expo projects without native directories need a separate prebuild step before
-  the native application targets can build; Struo does not run it.
-- Lifecycle scripts run with the package manager's normal permissions.
+`outputs` are relative to the root of the workspace, not to `package_dir`. Keep
+`--no-bytecode` unless you have checked that two exports are identical, because
+some Expo versions put random names in the bytecode. An export contains JavaScript
+and assets, not an app you can install.
+
+## Inspect native modules
+
+The starter also has targets that show what React Native generates:
+
+- [`react_native_autolinking`](/reference/prelude/react_native_autolinking) lists
+  the native modules in your packages.
+- [`react_native_codegen`](/reference/prelude/react_native_codegen) writes the
+  generated native interfaces.
+
+Use them to find out why a module is missing. CocoaPods and Gradle still generate
+the files that go into the app.
+
+If your native projects write generated files to other directories than the usual
+ones, list them in `exclude_srcs` on the app target. Otherwise they can cause extra
+builds.
 
 ## Target kinds
 
 - [`react_native_dependencies`](/reference/prelude/react_native_dependencies)
-- [`react_native_autolinking`](/reference/prelude/react_native_autolinking)
-- [`react_native_module`](/reference/prelude/react_native_module)
-- [`react_native_codegen`](/reference/prelude/react_native_codegen)
-- [`react_native_bundle`](/reference/prelude/react_native_bundle)
-- [`react_native_metro`](/reference/prelude/react_native_metro)
 - [`react_native_apple_application`](/reference/prelude/react_native_apple_application)
 - [`react_native_android_application`](/reference/prelude/react_native_android_application)
+- [`react_native_bundle`](/reference/prelude/react_native_bundle)
+- [`react_native_metro`](/reference/prelude/react_native_metro)
+- [`react_native_autolinking`](/reference/prelude/react_native_autolinking)
+- [`react_native_codegen`](/reference/prelude/react_native_codegen)
+- [`react_native_module`](/reference/prelude/react_native_module)
 - [`javascript_build`](/reference/prelude/javascript_build)
 
 ## Next steps
 
-- [Apple](/guide/graph/apple): build native iOS targets alongside the app.
-- [Android](/guide/graph/android): add native Android libraries and tests.
-- [Ecosystems](/guide/graph/ecosystems): combine React Native with other
-  toolchains in one graph.
+- [JavaScript and TypeScript](/guide/graph/javascript): run your app's tests and
+  other checks.
+- [Use Struo in CI](/guide/ci): let CI and your team reuse each other's builds.
+- [Share code across mobile platforms](/guide/graph/ecosystems#share-code-across-mobile-platforms):
+  use Rust, Swift, or Kotlin code in both apps.

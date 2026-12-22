@@ -36,8 +36,8 @@ On an explicit target, set `dockerfile` (default `Dockerfile`) and `context`
 the Dockerfile's directory unless [Compose or Bake declares its context](/guide/graph/containers). Use
 `format` to select `docker` or `oci`, `platform` for the destination, and
 `target` to select a build stage. `build_args`, labels, annotations, and tags
-configure the image. Network, builder, and layer-cache settings control the
-BuildKit path. See the live schema for mode-specific attributes and defaults.
+configure the image. The next section lists the network, base image, and cache
+settings.
 
 Native Dockerfile discovery uses literal Compose or Bake paths as context hints;
 it does not import their service/task graphs or build settings. Dynamic paths,
@@ -46,6 +46,24 @@ inherited declarations, inline recipes and matrix declarations produce
 anywhere in the searched workspace blocks inference because Struo cannot safely
 associate it with a recipe. Declare explicit `dockerfile` and `context` paths to
 choose the intended inputs without evaluating those hints.
+
+## Network, base image, and cache settings
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `network` | string | no | `default` | Network for `RUN` instructions: `default`, `none`, or `host` |
+| `pull` | bool | no | `true` | Check registries for newer base images before building |
+| `context_names` | map&lt;string, string&gt; | no | `{}` | Target label of an `images` or `programs` dependency to the name the Dockerfile uses for it. The default is the last part of the label. A registry reference such as `alpine:3.23` replaces that image wherever the Dockerfile mentions it |
+| `cacheable` | bool | no | `false` | Save the build result in the Struo cache. Requires `pull = false`, an explicit `platform`, and base images pinned by digest. In `buildkit` mode it also requires a `docker-container` or remote `builder` |
+| `cache_from` | list&lt;string&gt; | no | `[]` | Registry image references to read BuildKit layer caches from, such as `registry.example.com/app:cache` |
+| `cache_to` | list&lt;string&gt; | no | `[]` | Registry image references to write BuildKit layer caches to. Cannot be combined with `cacheable = true` |
+| `export_cache` | bool | no | `false` | Save the image's layers so that other `dockerfile_image` targets can reuse them by listing this target in `caches` |
+| `reproducible_layers` | bool | no | `false` | In instruction mode, set file times in each layer to `source_date_epoch`, so separate builds produce identical layers. Later instructions see those times, which can affect tools that compare them |
+| `source_date_epoch` | int | no | `0` | Unix timestamp for the image creation time and, in whole-file builds, for file times in the layers. Set it here, because `SOURCE_DATE_EPOCH` in `build_args` is an error |
+
+`cache_to`, `export_cache`, and `caches` dependencies need a whole-file build.
+With any of them, `auto` builds the whole file with BuildKit and `instructions`
+fails.
 
 ## Dependencies and outputs
 

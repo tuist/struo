@@ -59,6 +59,25 @@ and xcconfig settings. For example, `build_settings = { MACOSX_DEPLOYMENT_TARGET
 applies the same deployment target to every lowered native target without
 editing the Xcode project.
 
+When the project doesn't set an optimization level, Struo compiles Swift with
+`-O` and C, C++, and Objective-C with `-Os`, even in the `Debug` configuration.
+For unoptimized debug builds, set `SWIFT_OPTIMIZATION_LEVEL` to `-Onone` and
+`GCC_OPTIMIZATION_LEVEL` to `0` in that configuration.
+
+Swift packages build as Debug when the configuration name contains `debug` or
+`development`, in any letter case. With any other name they build as Release.
+
+For macOS targets, `CODE_SIGNING_ALLOWED = NO` builds without the entitlements
+in `CODE_SIGN_ENTITLEMENTS`. Remove the setting to test a feature that needs them.
+
+Struo removes headers from embedded frameworks whose copy phase asks for it. Set
+`REMOVE_HEADERS_FROM_EMBEDDED_BUNDLES = NO` to keep them.
+
+`STRING_CATALOG_GENERATE_SYMBOLS = YES` generates Swift symbols from the `.xcstrings`
+files of targets that have Swift sources. Catalogs inside `.lproj` directories are
+skipped. Give each catalog in a target a different file name, or the project fails
+to load.
+
 Each `OTHER_SWIFT_FLAGS` list entry can contain multiple compiler arguments.
 Whitespace inside double quotes stays in a single argument, and Struo removes
 the grouping quotes before passing the argument to the compiler. An unquoted
@@ -81,7 +100,10 @@ bundles. When several schemes reference the same bundle, only exclusions common
 to every reference are applied, so one scheme cannot silently suppress another
 scheme's tests. Referenced test plans retain their own test settings.
 
-The resolver reads `project.pbxproj` on any host, flattens layered build
+Loading a project needs macOS with Xcode. On another computer, the project is
+reported as not loaded and the rest of the repository still builds.
+
+The resolver reads the project file, flattens layered build
 settings from the project, the target, and any `.xcconfig` includes, resolves
 file references from both classic build phases and Xcode 16 file-system
 synchronized groups, reads schemes to identify testable targets, replays shell
@@ -112,6 +134,14 @@ Pointing `project` at an `.xcworkspace` resolves every `.xcodeproj` the
 workspace references and merges their targets into one graph, so dependencies
 that cross a project boundary are wired. A referenced project that is not on
 disk is skipped instead of failing the graph.
+
+Struo compiles the project itself instead of calling `xcodebuild`, and it does
+not run other dependency managers or setup scripts. Before you build, run
+`pod install`, and any script that downloads prebuilt libraries.
+
+A target without compilable sources, such as an app extension that contains only
+JavaScript, is skipped, and so are dependencies on it. Resource bundles are kept.
+Build a skipped target with Xcode if you need its product.
 
 Xcode projects, including projects in nested packages, are recognized
 automatically, so their seeds are supplied without any `struo.toml`. When
@@ -163,9 +193,15 @@ for native propagation, dependency errors, and current limitations.
 | `xcode_developer_dir` | string | no | active Xcode | `DEVELOPER_DIR` override folded into lowered targets' cache keys |
 | `binary_artifact_authorization_env` | string | no |  | Environment-variable name that supplies a web Authorization header while downloading private binary package archives. Its value is not recorded. |
 | `resolver_inputs` | list&lt;string&gt; | no | `[]` | Package-relative text globs supplied to resolution. Defaults to `srcs` when empty |
+| `swift` | string | no | `swift` | Swift executable that evaluates package manifests |
+| `dependency_trust_identity` | string | no | `anonymous-v1` | Name of the trust policy that saved Swift package metadata belongs to. Do not put a secret in it |
+| `dependency_refresh_identity` | string | no | `initial` | Change this value to look up Swift package versions, branches, and tags again instead of reusing saved results |
+| `dependency_cache_only` | bool | no | `false` | Use only saved Swift package metadata and cached sources, and fail instead of contacting their origins |
 | `bind` | map&lt;string, map&lt;string, map&lt;string, string&gt;&gt;&gt; | no | `{}` | Native target name, or `*` for every target, to shell phase name to environment variable to a [system dependency](/guide/graph/system-dependencies/) target. Only the named phases see the dependency, and they run without the host `PATH`. A target entry overrides the `*` entry for the same variable. An unknown target or phase is an error that lists the nearest names |
 
-None of these attributes are configurable by platform select.
+None of these attributes are configurable by platform select. Struo reads the
+files that match `resolver_inputs`, or `srcs`, as text, so do not include images
+or other binary files in those patterns.
 
 ## Dependency Edges
 
@@ -211,6 +247,14 @@ library-only project. Resolver metadata selects first-party test bundles for
 targetless `struo test`. Lowered targets can also be built, run, and tested
 individually by name.
 
+App extensions build as `.appex` bundles and are embedded in their host
+application's `PlugIns` directory, or `Contents/PlugIns` on macOS. Set
+extension-point metadata in the extension's `Info.plist`.
+
+When an application has packaging scripts, Struo keeps files in its bundle that
+the scripts may have written. After you remove a copy phase from such an
+application, run a clean build to check that the copied files are gone.
+
 Unhosted iOS Simulator unit tests can link a prebuilt XCFramework slice and a
 source-built framework with the same name without copying either into the test
 bundle. Explicit Frameworks copies still select what the bundle embeds.
@@ -220,26 +264,6 @@ bundle. Explicit Frameworks copies still select what the bundle embeds.
 | Tool | Executables |
 | --- | --- |
 | `xcode` | `xcrun` |
-
-## Limitations
-
-Resolver inputs are read as text, so `srcs` must not glob binary files.
-
-Struo compiles the project rather than delegating to `xcodebuild`, so anything
-supplied by an external dependency manager or bootstrap step, including
-CocoaPods build integration and vendored binaries a repository fetches, has to
-be in place before the build.
-
-App extensions build as `.appex` bundles and are embedded in their host
-application's `PlugIns` directory, or `Contents/PlugIns` on macOS. Extension-point
-metadata comes from the extension's `Info.plist`.
-
-If the host has packaging scripts, Struo preserves undeclared bundle entries
-that may belong to those scripts. Use a clean build to verify that a removed
-copy phase no longer contributes to such a host's bundle.
-
-Targets without compilable sources are skipped, and dependency edges to targets
-that were not emitted are dropped so the remaining graph stays loadable.
 
 ## Example
 

@@ -4,8 +4,9 @@ A cacheable test suite from an [Nx](https://nx.dev) workspace.
 
 ## Description
 
-The native Nx resolver emits `nx_test` for tasks named `test`. Other tasks
-remain [`nx_task`](/docs/reference/prelude/nx_task) targets and do not advertise
+The native Nx resolver emits `nx_test` for the tasks named in the workspace's
+[`test_targets`](/docs/reference/prelude/nx_workspace#attributes), which is
+`["test"]` by default. Other tasks remain [`nx_task`](/docs/reference/prelude/nx_task) targets and do not advertise
 the test verb. The workspace seed reports both application and library
 suites as first-party test roots, so `struo test` runs all of them.
 

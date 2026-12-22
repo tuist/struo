@@ -3,9 +3,8 @@
 Use the Struo Swift SDK to store blobs and action results in a local or shared
 Struo cache from apps and tools on Apple platforms, with async APIs.
 
-The SDK is a thin asynchronous wrapper over the C library in the
-`Struo.xcframework` release artifact. It exposes cache primitives only; script
-execution belongs to the command line. See the [SDK overview](/guide/sdk/) to
+The SDK stores and reads results. It doesn't run commands or scripts; use the
+[command line](/reference/cli/) for that. See the [SDK overview](/guide/sdk/) to
 compare languages.
 
 ## Installation
@@ -42,8 +41,8 @@ use. The checksum is published next to the release asset and can also be
 computed locally with `swift package compute-checksum Struo.xcframework.zip`.
 
 Vendor the `Struo.swift` wrapper that ships with the matching release tag into
-the Swift target that depends on `Struo`. The wrapper imports the C module from
-the binary target and gives callers the high-level Swift interface.
+the Swift target that depends on `Struo`. The wrapper provides the types on this
+page.
 
 ## Quick start
 
@@ -64,21 +63,21 @@ func example() async throws {
 
 ### Open a cache
 
-`StruoCache` is the cache client. Choose the initializer based on who owns
-provider selection. All operations that touch storage are `async throws`.
+`StruoCache` is the cache client. Choose the initializer by which
+cache you want to use. All operations that touch storage are `async throws`.
 
 | API | Use |
 | --- | --- |
 | `init()` | Opens the [default local cache](/guide/sdk/#choose-a-cache). |
 | `init(localCacheRoot:)` | Opens an isolated local cache at a caller-owned file URL. |
-| `init(workspaceRoot:)` | Resolves the same effective provider as the command line for a workspace file URL. |
+| `init(workspaceRoot:)` | Opens the cache the command line uses for the workspace at this file URL. |
 | `version` | Returns the linked Struo version. |
 
 ## Blobs
 
-Blobs are content-addressed byte payloads. Store bytes once, then refer to
-them by digest from action results, manifests, or other integration state.
-Digests are lowercase hexadecimal strings.
+A blob is any data you store, such as a file or a log. Storing it returns a digest,
+a fingerprint of the content, which you use to read it back. Digests are lowercase
+hexadecimal strings.
 
 | API | Use |
 | --- | --- |
@@ -94,8 +93,9 @@ payloads whose size is not tightly bounded.
 
 ## Action keys and results
 
-`StruoActionKey` builds a versioned identity from ordered, labeled inputs.
-Input order is significant and must be deterministic:
+An action key identifies one piece of work by everything that affects its result.
+`StruoActionKey` builds one from labeled inputs. Add the inputs in the same order
+every time, because the order is part of the key:
 
 ```swift
 let cache = StruoCache(workspaceRoot: workspaceURL)
@@ -106,9 +106,8 @@ key.add(digest: source, label: "source")
 let actionDigest = try await key.digest()
 ```
 
-An action result associates an action digest with an exit code, stdout digest,
-stderr digest, and output digests. The SDK stores and retrieves metadata for
-completed actions; it does not run commands.
+After your code does the work, store its result under the key. A result holds an exit
+code and the digests of the output, the error output, and any files:
 
 ```swift
 let stdout = try await cache.putBlob(Data("compiled".utf8))
@@ -141,7 +140,6 @@ throws instead of reporting a miss; see
 
 - [SDK overview](/guide/sdk/): understand cache selection, retries, and
   transfer budgets shared by every SDK.
-- [C SDK](/guide/sdk/c): see the request and response format the Swift
-  wrapper is built on.
+- [C SDK](/guide/sdk/c): use Struo from another language that can call C.
 - [Infrastructure](/guide/infrastructure/): configure the remote cache that a
   workspace-bound client resolves.

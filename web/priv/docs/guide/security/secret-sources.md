@@ -1,57 +1,23 @@
 # Secret Sources
 
-The same build runs on your laptop, a teammate's laptop, CI, and the
-environments where coding agents work, and each keeps credentials differently. A secret's sources list every place its value can
-come from, so you declare it once and each machine finds its own way to the
-value.
+Tell Struo where to find a secret: a password manager, an environment variable, a
+command, or a file. You declare the secret once, and laptops, CI, and coding agents
+can each find it in their own way.
 
-## How Struo picks a source
-
-Struo goes through a secret's sources in order and uses the first one that's
-available on the machine:
-
-- an environment variable is available when it's set, even to an empty value;
-- a password manager or a command is available when its program is installed;
-- a file is available when it exists;
-- a per-machine override is available when your configuration sets one.
-
-When an available source fails, for example because your password manager is
-locked or a variable is empty, the secret fails. Struo doesn't move on to the
-next source, so a broken setup never quietly hands a step a different
-credential from the one you expect.
+This page assumes you have [declared a secret](/guide/security/secrets).
 
 ## Recommended setup
 
-Keep each credential in your team's password manager, declare it there once,
-and let machines differ only in how they sign in to the manager:
-
-```python
-registry = secret(
-    "registry",
-    source = secret_from_provider("team", "ci/registry-token"),
-)
-```
-
-A laptop signs in through the manager's app. CI signs in with the manager's
-machine login, such as a 1Password service account token or HashiCorp Vault's
-login for your CI provider. The declaration stays the same everywhere, and
-rotating the credential happens in one place.
-
-Add more sources only when some machines can't reach the manager, such as an
-environment variable for a CI system that has its own secret store.
-
-## Sources
-
-### Password managers
-
-Name your team's manager once in the root `struo.toml`, then point secrets at
-items in it:
+Keep each credential in your team's password manager. Name the manager in the
+`struo.toml` at the root of your repository:
 
 ```toml
 [secret_providers.team]
 kind = "onepassword"
 settings = { vault = "ci" }
 ```
+
+Then point the secret at an item in it:
 
 ```python
 registry = secret(
@@ -60,9 +26,34 @@ registry = secret(
 )
 ```
 
-Struo reads the item with the manager's own command-line tool, so that tool
-must be installed and signed in on the machine. Moving to another manager
-means changing this one entry, not every secret.
+Laptops sign in through the manager's app. CI signs in with a machine login, such as
+a 1Password service account token. You replace a credential in one place, and
+nothing in the repository changes.
+
+Add another source only for machines that can't reach the manager.
+
+## How Struo picks a source
+
+List several sources with `sources`. Struo uses the first one that is available on the
+machine:
+
+| Source | Available when |
+| --- | --- |
+| Environment variable | It is set, even to an empty value |
+| Password manager or command | Its program is installed |
+| File | The file exists |
+| Per-machine override | Your own configuration has an entry for the secret |
+
+If that source then fails, for example because the password manager is locked, Struo
+stops with an error. It doesn't try the next one, so a broken setup never uses a
+credential you didn't expect.
+
+## Sources
+
+### Password managers
+
+Struo reads an item with the manager's own command-line tool, which must be installed
+and signed in.
 
 | Manager | `kind` | Item reference |
 | --- | --- | --- |
@@ -71,9 +62,17 @@ means changing this one entry, not every secret.
 | AWS Secrets Manager | `aws_secrets_manager` | Name or ARN |
 | Google Secret Manager | `gcp_secret_manager` | `name@version` |
 
-Each manager's settings, such as an AWS region or a Vault address, are listed
-in [Secret providers](/reference/manifest#secret-providers) in the manifest
-reference.
+Put a manager's options, such as an AWS region or a Vault address, inside
+`settings`:
+
+```toml
+[secret_providers.team]
+kind = "vault"
+settings = { address = "https://vault.example.com" }
+```
+
+[Secret providers](/reference/manifest#secret-providers) lists the settings of each
+kind.
 
 ### Environment variables
 
@@ -81,8 +80,8 @@ reference.
 secret_from_env("CI_REGISTRY_TOKEN")
 ```
 
-Use this for CI systems that expose their secrets as variables, such as
-GitHub Actions or Buildkite.
+Use this for CI services that provide their secrets as variables, such as GitHub
+Actions or Buildkite.
 
 ### Commands
 
@@ -92,13 +91,12 @@ secret_from_command(
 )
 ```
 
-Struo runs the command and uses what it prints, which suits tools without a
-built-in manager entry, such as the macOS keychain or `gh auth token`. The
-command must finish within 30 seconds; pass `timeout_seconds` for up to 300.
+Struo uses what the command prints. This suits tools without their own entry above,
+such as the macOS keychain or `gh auth token`. The command must finish within 30
+seconds; set `timeout_seconds` to allow up to 300. Struo ignores programs that are
+inside your repository.
 
-When the command prints JSON, `json_path` picks the field that holds the
-value, and `version_json_path` the field that holds its version, for
-[access records](/guide/security/access-records#versions):
+If the command prints JSON, name the field that holds the value with `json_path`:
 
 ```python
 secret_from_command(
@@ -108,42 +106,44 @@ secret_from_command(
 )
 ```
 
+The optional `version_json_path` names the field that holds the value's version, which
+then appears in [access records](/guide/security/access-records#versions).
+
 ### Files
 
 ```python
 secret_from_file("/etc/ci/registry.json", json_path = "token")
 ```
 
-Struo reads the whole file, or one string field of a JSON file with
-`json_path`, and the value's version with `version_json_path`. The path must
-be absolute.
+Give an absolute path outside your repository. Leave out `json_path` to use the whole
+file. `version_json_path` works here too.
 
 ### Per-machine overrides
 
-Sometimes one person keeps a credential somewhere else, such as their own
-keychain. A declaration can allow that by listing `secret_from_user_config()`
-first:
+Let people keep a credential somewhere else, such as their own keychain, by listing
+`secret_from_user_config()` first:
 
 ```python
 registry = secret("registry", sources = [
     secret_from_user_config(),
-    secret_from_provider("team", "ci/registry-token"),
+    secret_from_provider("team", "registry-token/credential"),
 ])
 ```
 
-Each person then sets their own source in `~/.config/struo/config.toml`:
+Each person can then set a source in `~/.config/struo/config.toml`, under the secret's
+name:
 
 ```toml
 [secrets.registry]
-source.command = [
-    "/usr/bin/security", "find-generic-password", "-s", "registry", "-w",
-]
+source = { command = ["/usr/bin/security", "find-generic-password", "-s", "registry", "-w"] }
 ```
 
-Machines without an entry use the next source. Your configuration can only
-choose a source for secrets whose declaration lists
-`secret_from_user_config()`; an entry for any other secret is an error, so a
-machine never swaps a credential the project didn't allow it to.
+`source` holds one of `command`, `env`, or `file`. Machines without an entry use the
+next source. An entry works only for a secret that lists `secret_from_user_config()`;
+for any other secret it is an error.
 
-For every source's exact rules, see [Secrets](/reference/modules/#secrets) in
-the modules reference.
+## Next steps
+
+- [Access Records](/guide/security/access-records): see which source each step used.
+- [Secrets in the modules reference](/reference/modules/#secrets): the exact rules of
+  each source.

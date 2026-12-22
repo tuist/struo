@@ -6,7 +6,9 @@ Select dependencies from declared Gradle module metadata in Starlark, or import 
 
 Declare `requirements` to let Struo select versions and variants from native metadata. With `metadata_mode = "repository"`, graph actions acquire POMs, parent POMs, imported BOMs and redirected Gradle module metadata. The default `declared` mode reads explicit metadata files in `srcs`. Struo converges each configuration before emitting its artifacts and classpath. Neither mode runs a native dependency solver. Requirements and consumer attributes remain explicit in these modes. Restricted `native` mode reads a supported literal Java Gradle declaration subset in Struo before selection, without invoking Gradle.
 
-Without `requirements`, Struo imports the closure from `gradle.lockfile` and `gradle/verification-metadata.xml`. Both files must be declared in `srcs`. This compatibility mode does not reconstruct native dependency edges or variant choices. Neither mode edits source files.
+Without `requirements`, Struo imports the closure from `gradle.lockfile` and `gradle/verification-metadata.xml`. Both files must be declared in `srcs`. This compatibility mode does not reconstruct native dependency edges or variant choices, and it orders each classpath by coordinates instead of Gradle's order. Neither mode edits source files.
+
+Generate both files with Gradle tasks that use the configurations and their artifacts, such as compiling and testing. A dependency report alone may not download the JARs that verification metadata needs.
 
 Each locked module becomes a [`maven_artifact`](/reference/prelude/maven_artifact) target. Each selected configuration becomes a [`gradle_classpath`](/reference/prelude/gradle_classpath) target named `<owner>.configuration.<configuration>`. A Kotlin, Java, or Android consumer can depend on its selected classpath rather than an aggregate of every configuration. Its actions can start once those JARs are ready while unrelated artifacts are still downloading.
 
@@ -39,6 +41,8 @@ provided_deps = ["./deps.configuration.compileClasspath"]
 runtime_deps = ["./deps.configuration.runtimeClasspath"]
 ```
 
+The `gradle-dependencies-minimal` starter runs Kotlin JUnit tests against a Gradle-generated lock. Discover it with `struo query schema gradle_dependencies`.
+
 ## Attributes
 
 | Attribute | Type | Default | Description |
@@ -65,6 +69,20 @@ runtime_deps = ["./deps.configuration.runtimeClasspath"]
 | `artifacts` | map&lt;string,string&gt; | `{}` | Selected JAR per `group:name`; empty string explicitly selects no archive |
 | `artifact_urls` | map&lt;string,list&lt;string&gt;&gt; | `{}` | URLs per `group:name:version/file` when native metadata assigns a different repository filename |
 
+## Archives and checksums
+
+Compatibility import accepts one JAR or supported AAR per module and owner. A supported AAR contains only classes, embedded `libs/*.jar` files, assets and native libraries for known Android architectures; `classes.jar` may be absent. An AAR with resources, manifest entries to merge, consumer rules or other files fails with `gradle_aar_contents_unsupported`. Keep building its consumers with Gradle.
+
+Each selected artifact needs exactly one lowercase SHA-1, SHA-256 or SHA-512 checksum. Signature verification, alternative checksums and several algorithms for one artifact fail instead of being weakened. Duplicate policy containers or switches in the verification file also fail. Correct the file in Gradle, then load the target again.
+
+Locks for the buildscript classpath are not read. Dynamic versions, version ranges and timestamped `SNAPSHOT` discovery are not supported, so declare exact release versions.
+
+In compatibility mode, `libraries` checks only exact strict catalog versions against the lock. In selection mode, catalog requirements take part in version selection.
+
+## Affected tests
+
+A change to the lockfile, the verification file or a metadata file that selection read selects every test that depends on these dependencies, including tests that use one artifact directly. Unchanged artifacts are still restored from the cache.
+
 ## Starlark selection
 
 Repository acquisition uses the same declarations without explicit metadata maps:
@@ -85,7 +103,7 @@ repositories = ["https://repo.maven.apache.org/maven2"]
 
 Metadata responses are bounded to 4 MiB and keyed by source, native verification trust, refresh generation and byte limit. Only HTTP 404 permits repository fallback; redirects and other errors fail. A POM redirects to `.module` only through Gradle's native publication comment. Each consumed model requires its own native verification pin. A redirect-only POM or a module used only to locate a parent/BOM's POM does not replace verification of the consumed model. If module redirection falls back to a POM, that POM must be independently pinned. Each parent or BOM selects its own component origin; a component's POM model and artifacts stay at its selected origin rather than trying other repositories as mirrors. Normalized policies support content filters and POM/module source selection; artifact-derived metadata acquisition is unsupported.
 
-Published POM profiles follow Gradle's dependency-consumption rules, not Maven build activation: negated-property profiles suppress active-by-default profiles; otherwise active-by-default profiles apply. Other activation methods do not activate a published profile. Active properties, dependency management and dependencies merge in declaration order. POM relocation remains unsupported.
+Published POM profiles follow Gradle's dependency-consumption rules, not Maven build activation: negated-property profiles suppress active-by-default profiles; otherwise active-by-default profiles apply. Other activation methods do not activate a published profile. Active properties, dependency management and dependencies merge in declaration order. POM relocation and dependencies with a classifier or a type other than `jar` fail; select them through Gradle module metadata instead. In `declared` mode, a POM that redirects to Gradle module metadata also needs that file in `module_metadata`. POM and verification files must not use DTDs or external entities.
 
 Metadata observations require a conditional-create cache provider. Local caches, shared filesystem object stores and conditional-capable object stores provide that contract. HTTP caches without conditional creation fail closed. Cross-checkout recovery has been tested with a shared filesystem store, not a live cloud service. A new refresh generation permits a new observation; cache-only mode never refreshes on a miss. A retained observation whose body is missing fails instead of silently changing selection.
 
@@ -130,7 +148,7 @@ To declare a configuration constraint explicitly, add `{ group = "example", modu
 
 Catalog requirements expand native library and bundle declarations in declaration order. They support `version.ref` and exact rich `require`, `strictly`, `prefer` and `reject` fields. A consulted catalog remains an affected-test input. Catalog references do not require the compatibility-mode `libraries` attribute.
 
-When no `.module` file is declared for a component, `pom_metadata` supplies its Maven model. Struo reads parents by coordinates, ignores `relativePath`, inherits dependencies and properties, and applies imported BOM management with first-import precedence and local-entry replacement. Child properties affect parent management; imported BOMs retain their own property context. Ordinary library consumption uses management to default dependency versions, scopes and exclusions. Explicit `org.gradle.category = "platform"` consumption contributes management constraints without an archive or ordinary dependencies.
+When no `.module` file is declared for a component, `pom_metadata` supplies its Maven model. Struo reads parents by coordinates, ignores `relativePath`, inherits dependencies and properties, and applies imported BOM management with first-import precedence and local-entry replacement. Child properties affect parent management; imported BOMs retain their own property context. Ordinary library consumption uses management to default dependency versions, scopes and exclusions. Explicit `org.gradle.category = "platform"` consumption contributes management constraints without an archive or ordinary dependencies. A library with `pom` packaging still needs a verified JAR.
 
 POM library views distinguish `java-api` and `java-runtime`, omitting optional, provided, test and system dependencies. Native Gradle derives these views when its JVM ecosystem plugins are active; an unconfigured native build may select the legacy default configuration instead. Exclusions remain path-scoped, including exclusions on platform constraints. An unexcluded path keeps a dependency reachable. Missing group or artifact fields in a POM exclusion mean `*`; an empty exclusion has no effect.
 
@@ -142,18 +160,4 @@ Struo checks consumed `.module` and POM bytes against native verification metada
 
 Standard Java variant matching follows Gradle's category, usage, JVM version, library elements, bundling and JVM environment precedence. Producers may omit requested attributes; a candidate covering strictly more requested attributes wins before disambiguation. Compatible JVM versions must not exceed the requested version, and the highest compatible version is preferred after usage selection. API consumers can fall back to runtime variants, and JARs can satisfy classes or resources requests. Unrequested categories prefer libraries, then regular platforms. Unsupported custom attribute rules are not inferred from metadata.
 
-Selection supports one JAR or supported AAR per selected variant. Dynamic/range selectors, custom verbs, component redirects and other dependency-level rules fail with diagnostics. Requests or producer variants carrying `org.gradle.plugin.api-version` also fail: native Gradle version compatibility and disambiguation are not approximated as exact attribute equality. Repeated selection states fail with `gradle_resolution_cycle_unsupported`; native cyclic conflict-history semantics, including a version that upgrades itself, remain unsupported. Other nonconverging graphs reach a bounded resolution limit.
-
-## Limits
-
-- Declared and repository modes do not interpret Gradle scripts. Native mode uses the bounded Struo-owned declaration reader described above. In compatibility mode, generate native state with tasks that consume the required configurations and artifacts. A dependency report alone may not download the JARs needed for verification metadata.
-- POM profiles, relocation and classifier/type overrides are unsupported. Declared POM redirects require explicitly declared module metadata; repository mode follows native publication markers. POM and verification XML use the bounded XML decoder, including numeric references, CDATA and comment-separated text. DTDs and external entities fail. Property expansion and dependency-context admission have explicit bounds. A `pom`-packaged library still requires a trusted JAR; verification inventory alone does not prove native optional-archive absence.
-- Compatibility-import classpaths are coordinate-sorted; that mode cannot reconstruct native artifact order. Selection mode obtains its closure and order from module metadata.
-- Compatibility import supports one JAR or supported AAR per module and owner. Selection supports one archive per selected variant. Timestamped SNAPSHOT discovery and buildscript locks are not supported.
-- Supported AARs may omit `classes.jar` and contain embedded `libs/*.jar`, assets and ABI-tagged native libraries. A deferred contents check rejects resource processing, manifest merging, consumer rules and unknown entries rather than discarding them. POM-derived AAR selection remains unsupported; AARs currently require compatibility import or explicit Gradle module metadata.
-- Only a single SHA-1, SHA-256 or SHA-512 checksum requirement per selected artifact is supported. Signature verification, other checksum algorithms, alternative checksums and multiple-algorithm policies fail explicitly rather than being weakened.
-- Duplicate verification policy containers or switches and non-lowercase existing checksums fail before selection or trust updates. These inputs cannot be normalized implicitly because native Gradle may interpret them differently.
-- Compatibility-mode catalog checks cover selected exact strict pins only. Selection-mode catalog requirements participate in version selection; neither mode establishes that the lock satisfies arbitrary build scripts.
-- Changed lock, verification and consulted metadata paths conservatively select dependent tests, including direct artifact consumers. Selection retains consulted paths across resolution rounds, including metadata from evicted versions that influenced the winner. Per-entry test narrowing needs old/new graph comparison; fetch cache keys already use individual artifact pins instead of the whole lockfile.
-
-The bundled `gradle-dependencies-minimal` starter runs Kotlin JUnit tests against native Gradle-generated lock state. Discover it with `struo query schema gradle_dependencies`.
+Selection supports one JAR or supported AAR per selected variant, and an AAR needs Gradle module metadata because a POM cannot select one. Dynamic/range selectors, custom verbs, component redirects and other dependency-level rules fail with diagnostics. Requests or producer variants carrying `org.gradle.plugin.api-version` also fail: native Gradle version compatibility and disambiguation are not approximated as exact attribute equality. Repeated selection states fail with `gradle_resolution_cycle_unsupported`; native cyclic conflict-history semantics, including a version that upgrades itself, remain unsupported. Other nonconverging graphs reach a bounded resolution limit.

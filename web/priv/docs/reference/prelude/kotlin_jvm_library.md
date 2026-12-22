@@ -27,6 +27,10 @@ source set form the JVM fragment, which refines every declared source set.
 Intermediate source sets name their parents in `source_set_depends_on`.
 Each Kotlin file belongs to one source set.
 
+By default, an edit recompiles the whole target. On Linux with Kotlin 2.4.21 and
+JDK 17, Kotlin-only targets can opt in to
+[local incremental compilation](/guide/graph/kotlin#local-incremental-compilation).
+
 ## Attributes
 
 | Attribute | Type | Required | Default | Description |
@@ -54,6 +58,18 @@ Each Kotlin file belongs to one source set.
 | `javac` | string | no | host tool | Override the Java compiler used for Java sources |
 | `javac_opts` | list&lt;string&gt; | no | `[]` | Additional Java compiler arguments for Java sources |
 
+There are no attributes for Java annotation processing or Kotlin symbol
+processing. Keep these steps behind a [`script`](/reference/prelude/script)
+target.
+
+### Package resources
+
+Struo copies the contents of each directory in `resource_dirs` to the root of the
+JAR. The directories and their files must not be symlinks. Select a custom
+`META-INF/MANIFEST.MF` with `manifest`, and declare `META-INF/versions` classes
+with `versioned_java_sources`; a resource directory that contains either one
+fails.
+
 ## Dependency Edges
 
 | Edge | Accepts | Description |
@@ -65,7 +81,8 @@ Each Kotlin file belongs to one source set.
 | `runtime_deps` | `kotlin_jvm_library`, `java_library` | Libraries added only to this target's runtime classpath |
 | `java_module_deps` | `kotlin_jvm_library`, `java_library` | Compile-only libraries whose own JARs go on the module path when compiling a versioned descriptor |
 
-Declare named roles under `[target.dependencies]`.
+Declare named roles under `[target.dependencies]`. To depend on a prebuilt Java
+archive, declare it with [`java_import`](/reference/prelude/java_import).
 
 ## Providers
 
@@ -101,11 +118,11 @@ exported and runtime dependencies, but excluding compile-only roles.
 | Kotlin classes, with Java sources | `.struo/out/<target>/kotlin_classes` |
 | Java classes, with Java sources | `.struo/out/<target>/java_classes` |
 
-With `manifest`, compilation emits a declared classes tree and a separate
-archive action packages it with the supplied manifest using JDK 17 or newer
-`jar`. Archive entry timestamps are fixed, and the manifest contents and archive
-tool identity participate in caching. Without `manifest` or Java sources,
-`kotlinc` continues to emit the archive directly. Struo does not infer publication metadata or
+With `manifest`, `resource_dirs`, or `versioned_java_sources`, a separate step
+packages the compiled classes with `jar` from JDK 17 or newer. Archive entry
+timestamps are fixed, and the packaged files and the archive tool participate in
+caching. Without any of these attributes or Java sources, the Kotlin compiler
+writes the archive directly. Struo does not infer publication metadata or
 invent library versions.
 
 ## Example
@@ -124,10 +141,3 @@ runtime_deps = ["./RuntimeSupport"]
 module_name = "greeting"
 jvm_target = "17"
 ```
-
-## Limitations
-
-Resource packaging, Java annotation processing, Kotlin symbol processing,
-incremental compilation, and source-only interface archive generation are not
-implemented yet. Keep these steps behind a script target. Use
-[`java_import`](/reference/prelude/java_import) for prebuilt archives.

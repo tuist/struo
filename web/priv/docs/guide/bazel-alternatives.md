@@ -35,32 +35,23 @@ not describe speed, price, or maturity.
 
 Struo starts from what a repository already contains:
 
-- **Existing projects.** Struo can discover supported Cargo, Swift Package
-  Manager, Xcode, Mix, CMake, Nx, and Turborepo projects, among others, and
-  build them without a parallel set of target declarations. See the
-  [ecosystem guides](/guide/graph/ecosystems).
-- **Existing scripts.** Header comments declare a script's inputs and outputs,
-  and Struo caches it as an action. See
-  [scripted automation](/guide/scripted/).
-- **Typed targets.** When no native adapter covers the work, targets can be
-  declared in `struo.toml`. See the [Build Graph guide](/guide/graph/).
+- **Existing projects.** Struo reads Cargo, Go, Swift Package Manager, Xcode, Mix,
+  CMake, Nx, Turborepo, and other projects, and builds them without a second set
+  of build files. See [Find Your Project Type](/guide/graph/ecosystems).
+- **Existing scripts.** Comment lines declare a script's inputs and outputs, and
+  Struo reuses its result. See [Scripts](/guide/scripted/).
+- **Declared targets.** You can describe the rest in `struo.toml` or Starlark. See
+  [Build Graph](/guide/graph/).
 
-Caching and execution are configured separately in the repository's
-`struo.toml`. A [shared cache](/guide/infrastructure/#share-results-across-machines)
-can be an HTTP server, your own object storage bucket, or Tuist, and
-[remote execution](/guide/infrastructure/remote-execution) runs declared
-actions on single-use Tuist workers. The
-[provider list](/guide/infrastructure/#available-providers) shows which provider
-supports which verb.
+A [shared cache](/guide/infrastructure/#share-results-across-machines) can be an
+HTTP server, your own storage bucket, or a hosted service.
+[Remote execution](/guide/infrastructure/remote-execution) runs work on other
+computers.
 
-Support differs by ecosystem, and several paths are experimental, including
-[Bazel workspaces](/guide/graph/bazel), the
-[Swift package importer](/guide/graph/swift-packages),
-[Go](/guide/graph/go), and [Zig](/guide/graph/zig) graph discovery. Native
-adapters cover documented subsets, not every native feature: for example, the
-[Cargo path](/guide/graph/rust#limitations) reads only the `dev` and `test`
-profiles, so it does not provide release-profile parity. Check the guide for
-your ecosystem before replacing a working build.
+Struo covers the common features of each project type, not all of them, and
+support for some is experimental. For example, it doesn't build every
+[Cargo profile](/guide/graph/rust). Read the guide for your project before you
+replace a working build.
 
 ## Options at a glance
 
@@ -93,22 +84,32 @@ Struo can also read [Nx](/guide/graph/nx) and
 [Turborepo](/guide/graph/turborepo) workspaces, keeping them as the source of
 truth for projects and tasks while Struo schedules and caches the work.
 
+## Compare Struo with Bazel and Buck2
+
+[Bazel](https://bazel.build/start/bazel-intro) describes targets in `BUILD`
+files. [Buck2](https://buck2.build/docs/about/why/) uses `BUCK` files. Both build
+many languages, share results, and run work remotely, as Struo does. You can also
+adopt each of them one part at a time. These are the differences:
+
+| | Struo | Bazel and Buck2 |
+| --- | --- | --- |
+| Your project files | Reads supported ones directly | You write or generate build files |
+| Existing scripts | Comment lines in the script | A rule that runs the script |
+| Custom steps | Targets in `struo.toml`, or your own kinds in Starlark | Rules in Starlark |
+| Language support | Common features of each project type, some experimental | Depends on the rules you choose; Bazel's are the most established |
+
+Choose Struo when you want to reuse work from the projects and scripts you have,
+without maintaining a second description of them.
+
 ## When to keep Bazel
 
-Keep Bazel when you already have a reliable graph and remote execution. A
-cache profile or a rule improvement can cost less than a migration. Bazel's
-established language-rule ecosystem can also be a better fit when Struo lacks
-an integration you need.
+Keep Bazel or Buck2 when you already have a reliable graph and remote execution.
+Improving a rule or the cache can cost less than a migration. Bazel's language
+rules can also be a better fit when Struo doesn't support something you need.
 
-Struo's [Bazel adapter](/guide/graph/bazel) is experimental and is not a
-drop-in Bazel build: it supports `MODULE.bazel` workspaces only, needs a
-pinned analysis bridge, and does not run tests or binaries through the graph.
-Struo is also not a substitute for a native feature its adapter does not
-support. Keep that part of the native workflow, model a supported boundary
-explicitly, or choose another build system.
-
-The [comparison with Bazel and Buck2](/guide/getting-started#compare-struo-with-bazel-and-buck2)
-goes into more detail on each difference.
+Struo's [Bazel adapter](/guide/graph/bazel) is experimental and doesn't replace
+Bazel. It builds workspaces that use `MODULE.bazel`, and doesn't run their tests or
+programs.
 
 ## First experiment
 
@@ -132,9 +133,9 @@ own target kinds in Starlark.
 
 ### Can Struo build an existing Bazel workspace?
 
-Only experimentally. The [Bazel adapter](/guide/graph/bazel) builds supported
-action closures from `MODULE.bazel` workspaces. WORKSPACE-only projects and
-graph-owned test and run execution are unsupported.
+Experimentally. Struo reads `MODULE.bazel` or `WORKSPACE`, and builds, tests, and
+runs the rules it supports. [Bazel Workspaces](/guide/graph/bazel) shows how to
+try it on yours.
 
 ### Is Struo faster than Bazel?
 
@@ -155,3 +156,10 @@ option's own documentation, linked in the table; it is not an independent
 benchmark, and no price, performance, or maturity ranking is implied. Options
 are listed alphabetically. Confirm current support and licensing with each
 project before adopting it.
+
+## Next steps
+
+- [Getting Started](/guide/getting-started): try Struo on one script.
+- [Find Your Project Type](/guide/graph/ecosystems): see what Struo reads in your
+  project.
+- [Bazel](/guide/graph/bazel): try it on a Bazel workspace.

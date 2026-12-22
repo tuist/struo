@@ -1,224 +1,162 @@
 # Elixir and Mix
 
-Build, lint, test, release, and cache Elixir projects with Struo, straight from
-an existing `mix.exs` or from Elixir targets declared in `struo.toml`.
-
-Struo reads a Mix project without any configuration and caches the compiled
-project and each locked dependency separately. Hand-authored targets add
-standalone libraries, custom lint and release tasks, and test setup.
+Build, test, check, and release a Mix project with Struo, and reuse compiled
+dependencies and application code. Struo reads your `mix.exs`, so you can start
+without adding any files.
 
 ## Prerequisites
 
-Struo invokes `elixir`, `erl`, and `mix` from the selected toolchain. Owned
-project evaluation requires Erlang 27 or newer. Confirm that the versions the
-project expects are available:
+Install Struo with the [Getting Started guide](/guide/getting-started#installation).
+You also need Elixir, and Erlang 27 or newer:
 
 ```sh
 elixir --version
-mix --version
 ```
 
-If the repository pins them with [mise](https://mise.jdx.dev/), install that
-configuration first:
+On Linux, Struo reads `mix.exs` with the kernel's Landlock protection turned on, so
+that your project files can't be changed while they are read. If a command stops
+with `requires Landlock ABI 1`, use a kernel that has Landlock enabled, version 5.13
+or newer. Some containers and sandboxes don't have it.
 
-```sh
-mise install
-mise exec -- elixir --version
-mise exec -- mix --version
-```
+## Start from an existing Mix project
 
-Fetching packages from Hex requires a local Hex installation. A dependency
-built with Rebar also requires [Rebar 3](https://rebar3.org/):
+Fetch your dependencies as usual, then run Struo next to `mix.exs`:
 
 ```sh
 mix local.hex --force
 mix local.rebar --force
-```
-
-Struo does not download dependencies or change `mix.lock`. Materialize the
-exact locked sources before loading the graph:
-
-```sh
 mix deps.get --check-locked
+struo build
+struo query targets
 ```
 
-Run `mix deps.get` without `--check-locked` once when the lockfile needs to be
-created or deliberately updated, and review that change. A project with
-external dependencies needs a concrete `mix.lock`; a dependency-free project,
-or one whose dependencies are all local paths, works without one.
+Struo doesn't fetch dependencies or change `mix.lock`. If `--check-locked` reports
+a problem, run `mix deps.get` once and commit the new lockfile. A project without
+external dependencies doesn't need one.
 
-## Start from an existing Mix project
+`struo query targets` lists the [targets](/guide/concepts#target) Struo found:
 
-From the directory that contains `mix.exs`, inspect, build, and test the
-project without creating `struo.toml`:
+| Target | What it does |
+| --- | --- |
+| `mix` | Builds the application for development |
+| `mix_application_dev`, `mix_application_test`, `mix_application_prod` | Build the application in one environment |
+| `mix_tests` | Runs your tests, if the project has files under `test/` |
+| `mix_lint` | Checks formatting and unused dependencies |
+| `mix_release` | Builds a production release |
+
+Run the tests:
 
 ```sh
-struo query workspace
-struo query targets
-struo build
 struo test
 ```
 
-`struo build` follows `MIX_ENV`, defaulting to `dev`, while `struo test`
-compiles and runs the test environment. Neither command writes a manifest.
+Tests run every time, even when nothing changed, and they see the variables in your
+shell. A suite that needs a database works as it does with `mix test`, so start the
+database first. The compiled code is still reused.
 
-In a Git repository, these commands discover only the current Mix project and
-the path dependencies it reaches inside the repository. Outside a Git
-repository, the project directory is the boundary, so use a containing
-workspace with an explicit target when dependencies live outside it. An
-explicit `struo.toml` between the project and the repository root takes
-priority.
-
-### Inspect the derived graph
-
-The identifiers printed by `struo query targets` are the source of truth. For
-a Mix project at the workspace root, discovery normally derives:
-
-- `mix_application_dev`, `mix_application_test`, and `mix_application_prod`,
-  which compile the project in each environment;
-- one dependency target per environment when `mix.lock` is present;
-- `mix_lint`, which checks unused dependencies and formatting;
-- `mix_tests`, which runs the project tests when the project has files under
-  `test/`;
-- `mix_release`, which assembles a production release;
-- `mix`, which builds the default development application.
-
-Nested projects use package-qualified identifiers such as
-`apps/accounts/mix_tests`.
-
-### Owned project loading
-
-Struo evaluates executable `mix.exs` files on BEAM with its own project DSL,
-environment context, defaults, umbrella discovery, and literal lockfile
-decoder. Native Mix does not supply project settings or traverse dependencies
-during loading. The existing Struo dependency solver retains lock identities,
-optional dependency activation, source selection, and override handling.
-Mix compilation, tasks, and release assembly still run as build actions.
-
-The project DSL entry point is an owned `use Mix.Project`. Ordinary Elixir
-functions, module attributes, file reads, environment reads, helper modules,
-quoted data, and conditional dependency declarations keep Elixir's execution
-semantics. Modules and `Code.require_file` state retain their native lifetime
-across environment loads in one evaluator invocation.
-The owned context supports `Mix.env/0`, `Mix.target/0`, `Mix.compilers/0`, and
-`Mix.raise/1`, including its `Mix.Error` exception. Task and compiler modules
-declared with `use Mix.Task` or `use Mix.Task.Compiler` retain their persisted
-declaration attributes without running those tasks during loading, including
-declarations loaded from helper files. Other Mix APIs, including
-`Mix.Project.config/0`, project-stack
-operations, and `Mix.Task.run/1` during loading, fail explicitly. Struo does
-not retry with the native graph loader. Compiler provenance distinguishes
-user modules from native Mix implementation modules; native graph APIs are
-not made available by loading user helpers. Module names shipped by the selected
-native Mix toolchain are reserved. Recompiling those implementations or
-overriding those names reports an unsupported API diagnostic.
-
-Umbrellas preserve explicit `apps` selections, including an empty selection.
-Without `apps`, Struo discovers child manifests under `apps_path`. Changing
-`apps` or `apps_path` between environments reports
-`mix_umbrella_selection_unsupported` rather than selecting an approximate
-union of applications.
-
-Manifest evaluation uses the existing read-only, network-denied execution
-boundary. Dependency source projections are checked against the original
-configuration, including value types. Include supporting files in
-`resolver_inputs` when using an explicit dependency target. Location-dependent
-configuration that changes in the projection is rejected rather than guessed.
-Nonserializable project settings, such as function-valued aliases, remain
-unsupported for dependency manifest evaluation.
-
-An evaluator invocation has a 30-second deadline, a per-process BEAM heap
-limit, and a 192 MiB sampled VM memory ceiling. Exceeding these limits reports
-`mix.evaluation_timeout` or `mix.evaluation_memory_limit` and terminates the
-evaluator VM, including spawned BEAM processes. These limits supplement the
-action resource budget and sandbox; they do not replace them.
-
-Rebar source metadata uses owned declaration translation and Erlang's term
-and script evaluators. Rebar overrides, regular-expression requirements, and
-unsupported source forms fail explicitly. Lockfiles must be literal maps;
-executable lockfile expressions are rejected without execution.
-
-### Build, lint, test, run, and release
-
-Use the derived targets through the same commands as every other Struo graph:
+Run a Mix task in the development environment:
 
 ```sh
-struo build mix
-struo run mix_lint
-struo test mix_tests
 struo run mix_application_dev -- phx.server
-struo build mix_release
 ```
 
-The argument after `--` is a Mix task chosen at invocation time; `phx.server`
-is only an example, and discovery does not assume a framework. Native tests
-keep the project's test aliases, test paths, and test file patterns, and run
-against the compiled application without recompiling it.
-
-`mix_lint` runs `mix deps.unlock --check-unused` and
-`mix format --check-formatted`. It does not infer project tools such as Credo.
-`mix_release` suits applications that support `mix release`. It does not run
-framework preparation such as asset compilation; declare an explicit release
-target with `pre_tasks` for that.
+The arguments after `--` are the task and its options. The task runs every time.
+When it ends, Struo prints a summary and the task's output.
 
 ### Confirm caching
 
-Run the same build twice without changing an input:
+Build twice:
 
 ```sh
-struo build mix_application_dev
-struo build mix_application_dev
+struo build
+struo build
 ```
 
-The second invocation restores unchanged actions from the configured cache.
-Outputs are materialized under `.struo/out/`. Changing a dependency
-invalidates that package and its consumers, and changing application source
-invalidates the application. Compilation also tracks non-hidden project files
-outside the build and dependency directories, such as a version file. Test
-scratch files that ExUnit writes under the project's `tmp/` directory are not
-tracked.
+The second build says `cached`. If you change one dependency, Struo compiles that
+package and the code that uses it. If you change your own code, Struo compiles your
+application.
 
-Builds, `mix_lint`, dependency compilation, and release assembly are
-cacheable. `struo run` with a task is not cached, so servers and interactive
-tasks run every time. Discovered tests also run on every invocation and
-inherit the host environment, so suites that need a database or other service
-exercise it each time. Continue with [Caching](/guide/scripted/caching) to
-configure a shared remote cache.
+Struo also compiles again when another file in the project changes, such as a
+version file, because your code might read it. Files under `tmp/` don't count.
+
+`struo build` follows `MIX_ENV` and uses `dev` when it isn't set. `struo test` always
+uses `test`.
+
+## Work with one target
+
+```sh
+struo build mix_application_prod
+struo test mix_tests
+struo run mix_lint
+```
+
+`mix_lint` runs `mix deps.unlock --check-unused` and
+`mix format --check-formatted`. [Declare a target](#lint-and-release) to add your
+own checks, such as Credo.
 
 ### Umbrellas, nested projects, and path dependencies
 
-An umbrella root builds its detected child projects, and nested Mix projects
-get their own package-qualified targets. Use `struo query targets` to find
-them rather than assuming every target lives at the root.
+In an umbrella, run `mix deps.get --check-locked` once at the root. Each child gets
+its own targets, whose names start with its directory:
 
-As in Mix, the umbrella root owns the locked dependencies. Struo resolves them
-once per environment from the root's `mix.lock`, and each child compiles
-against the packages it declares for the current target plus its
-`in_umbrella: true` siblings, built in the child's environment. A child's
-`path:` dependency outside the umbrella's apps resolves its own packages from
-the root's `mix.lock` too, so it needs no lockfile of its own; as in Mix,
-building such a project on its own fails until it has one. Run
-`mix deps.get --check-locked` once in the root; an umbrella whose children
-depend only on each other needs no lockfile. Commands run inside a child
-directory build and test that child, loading the root and the siblings it
-needs. Because only the root sees every child's dependencies, child lint
-targets check formatting but not unused lockfile entries.
+```sh
+struo test apps/accounts/mix_tests
+```
 
-Targetless `struo test` includes discovered nested test suites, even though
-`mix test` at the root runs only the root project. Each separate Mix project
-outside an umbrella needs its own `mix deps.get --check-locked`. Provision any external services
-that test aliases such as database creation and migration need before
-running those suites.
+You can also run Struo inside a child's directory to work on that child. In an
+umbrella, only the root checks for unused dependencies.
+
+`struo test` at the root also runs the tests of separate Mix projects in
+subdirectories, which `mix test` doesn't. Fetch the dependencies of each one first,
+and start any service its tests need.
+
+A `path:` dependency has to be in the same Git repository. Without Git, it has to be
+inside the directory where you run Struo.
+
+## Manage dependencies
+
+Change dependencies with Mix, then build:
+
+```sh
+mix deps.get
+struo build
+```
+
+Struo compiles each package on its own, so an upgrade affects only that package and
+the code that uses it. Hex and Git packages built with Mix or Rebar 3 work. A package
+that needs Make or a custom compile command stops the build with an error, so keep
+building that project with Mix.
+
+## Build a release
+
+```sh
+struo build mix_release
+```
+
+This works for a project that supports `mix release`. It doesn't build web assets. If
+your release needs a step such as `assets.deploy`, [declare it](#lint-and-release)
+with `pre_tasks`.
 
 ## Declare targets
 
-Hand-authored targets suit a standalone library without Mix, custom lint or
-release tasks, database setup, or a boundary that should be cached
-independently.
+Declare a target yourself to add checks or release steps, to set up a database before
+tests, or to build Elixir code that has no `mix.exs`.
 
 ### Declare a standalone library and test
 
-Create `apps/greeting/struo.toml`:
+Create a directory with this layout:
+
+```text
+apps/greeting/
+├── struo.toml
+├── lib/
+│   └── greeting.ex
+└── test/
+    ├── test_helper.exs
+    └── greeting_test.exs
+```
+
+Save this as `apps/greeting/struo.toml`:
 
 ```toml
 [[target]]
@@ -235,153 +173,24 @@ name = "greeting_test"
 kind = "elixir_test"
 srcs = ["test/**/*.exs"]
 deps = ["./greeting"]
-
-[target.attrs]
-labels = ["unit"]
 ```
-
-Use this source layout:
-
-```text
-apps/greeting/
-├── struo.toml
-├── lib/
-│   └── greeting.ex
-└── test/
-    ├── test_helper.exs
-    └── greeting_test.exs
-```
-
-An `elixir_test` depends on exactly one application compiled for the test
-environment, which is why the library sets `mix_env = "test"`. The test reuses
-that bytecode instead of compiling the application again.
-
-### Query before building
-
-Inspect the declared targets and their contracts:
-
-```sh
-struo query targets --kind elixir_library
-struo query verbs apps/greeting/greeting
-struo query verbs apps/greeting/greeting_test
-struo query schema elixir_library
-struo query schema elixir_test
-```
-
-The library exposes `build`. The test target exposes `test`. Neither exposes
-`run`.
-
-### Build and test targets
-
-Build the application bytecode:
 
 ```sh
 struo build apps/greeting/greeting
-```
-
-The bytecode and application metadata appear under
-`.struo/out/apps/greeting/greeting/ebin`, with private files under `priv` and
-compile warnings in `compile-warnings.log` beside them.
-
-Run the tests against the compiled library:
-
-```sh
 struo test apps/greeting/greeting_test
 ```
 
-Results and logs appear under `.struo/out/apps/greeting/greeting_test/test/`,
-including `test_results.json` and `elixir-test.log`. Changing only a test file
-reruns the test without recompiling the library.
+The library needs `mix_env = "test"` because a test uses code compiled for the test
+environment. Unlike `mix_tests`, a test you declare is reused when nothing changed.
+Its log is at `.struo/out/apps/greeting/greeting_test/test/elixir-test.log`.
 
-Compile-time dependencies, such as macros or structs used from another target,
-belong in separate `elixir_library` targets connected through `deps`. The
-library does not require `mix.exs`; set `mix_config` only when the project
-file should affect the build or tests must run through `mix test`.
-
-## Manage dependencies
-
-### Import locked Hex packages
-
-Declare one `mix_dependencies` target for third-party packages. Mix evaluates
-the active dependency graph from `mix.exs`, `mix.lock` supplies exact versions
-and checksums, and Struo emits a `mix_package` target per locked package:
-
-```toml
-[[target]]
-name = "mix_dependencies"
-kind = "mix_dependencies"
-srcs = ["mix.exs", "mix.lock", "mix-dependencies.json"]
-
-[target.attrs]
-graph_file = "mix-dependencies.json"
-resolver_inputs = [
-  "mix.exs",
-  "mix.lock",
-  "mix-dependencies.json",
-  "local_helper/mix.exs",
-]
-vendor_dir = "deps"
-
-[target.attrs.path_dependencies]
-local_helper = "./local_helper"
-
-[[target]]
-name = "local_helper"
-kind = "elixir_library"
-srcs = ["local_helper/lib/**/*.ex"]
-
-[target.attrs]
-app_name = "local_helper"
-
-[[target]]
-name = "greeting"
-kind = "elixir_library"
-srcs = ["lib/**/*.ex"]
-deps = ["./mix_dependencies"]
-```
-
-Fetch dependency sources into the vendor directory first; graph loading never
-fetches packages or updates the lockfile. With `graph_file`, graph loading
-reads a checked-in snapshot instead of running Mix. The snapshot is bound to
-the exact `mix.exs`, `mix.lock`, resolver inputs, and `mix_env`, so it must be
-regenerated when any of them change. Without it, Struo evaluates the project
-offline with isolated Mix and Hex homes.
-
-Map every active Mix path dependency to a Struo target through
-`path_dependencies`; graph loading fails when one is missing. Use a separate
-dependency target with a distinct `target_prefix` for each of the development,
-test, and production graphs. When dependencies read compile-time application
-configuration, declare the full root configuration set, including every file
-that `config_entry` imports:
-
-```toml
-[target.attrs]
-config = ["config/**/*.exs"]
-config_entry = "config/config.exs"
-```
-
-Inspect the imported packages, then build and evaluate the bundled
-dependency starter:
-
-```sh
-struo query targets --kind mix_package
-struo build greeting
-elixir \
-  -pa .struo/out/mix-locked-greeting/mix/prod/lib/locked_greeting/ebin \
-  -pa .struo/out/local_helper/ebin \
-  -pa .struo/out/greeting/ebin \
-  -e 'IO.write(Greeting.message("Struo"))'
-```
-
-The starter prints `Hello, Struo!`, which confirms that the locked package and
-the mapped local helper both reached the application. The
-[`mix_dependencies` reference](/reference/prelude/mix_dependencies) documents
-the snapshot format and root selection.
+Name the target when you build. A plain `struo build` doesn't pick up targets like
+these.
 
 ### Compile with the project's Mix compilers
 
-Declare `mix_project` instead of `elixir_library` for a first-party project
-that needs its registered Mix compiler pipeline:
+Use `mix_project` for an application with a `mix.exs`. This example creates and
+migrates a database before the tests:
 
 ```toml
 [[target]]
@@ -426,23 +235,41 @@ setup_tasks = [
 data = ["priv/repo/migrations/**/*"]
 ```
 
-Fetch the locked sources, then build and test:
-
 ```sh
 mix deps.get --check-locked
-struo build application_test
 struo test tests
 ```
 
-`mix_project` compiles the first-party project with dependency checks and
-dependency compilation disabled, because each dependency is already its own
-target. Set `cacheable = false` on a test, as above, when it must contact an
-external service on every run. A `mix_project` can set `run_task`, or the
-caller can pass a task after `--` to `struo run`.
+Keep `cacheable = false` for tests that use a database or another service. Without
+it, Struo reuses an earlier pass and doesn't contact the service.
+
+### Import locked Hex packages
+
+`mix_dependencies` gives your targets the packages in `mix.lock`. Declare one for each
+environment you build, with its own `mix_env` and `target_prefix`.
+
+If `mix.exs` has `path:` dependencies, name the target that builds each one:
+
+```toml
+[target.attrs.path_dependencies]
+local_helper = "./local_helper"
+```
+
+If a package reads your configuration while it compiles, list every configuration file
+and the one to start from:
+
+```toml
+[target.attrs]
+config = ["config/**/*.exs"]
+config_entry = "config/config.exs"
+```
+
+The [`mix_dependencies` reference](/reference/prelude/mix_dependencies) covers the
+other settings.
 
 ## Lint and release
 
-A `mix_project` can expose deterministic checks through `struo run`:
+Add your own checks to a `mix_project` target, then start them with `struo run`:
 
 ```toml
 [target.attrs]
@@ -454,7 +281,10 @@ run_tasks = [
 run_cacheable = true
 ```
 
-Assemble a release from a compiled production project with `mix_release`:
+`run_cacheable = true` reuses a passing result. Leave it out for a task that contacts a
+service.
+
+A release starts from an application compiled for production:
 
 ```toml
 [[target]]
@@ -478,25 +308,18 @@ manifest = "mix.exs"
 config = ["config/**/*.exs"]
 ```
 
-Projects that need preparation can add ordered `pre_tasks`, documented by
-[`mix_release`](/reference/prelude/mix_release). Declare the files and
-executables those tasks use through `data` and `tools` so they take part in
-caching. Build the release twice to confirm that the second build comes from
-the cache:
-
-```sh
-struo build release
-struo build release
-```
+`dependencies_prod` is a `mix_dependencies` target with `mix_env = "prod"`. To prepare
+assets first, add `pre_tasks` to the release. List the files and programs those tasks
+use in `data` and `tools`, or Struo won't notice when they change. See
+[`mix_release`](/reference/prelude/mix_release).
 
 ## Build remotely
 
-For `struo build --remote`, the worker image must already contain Erlang,
-Elixir, Hex, and Rebar; actions do not install tools or fetch packages. Mix
-discovery still runs locally, so keep the local toolchain and materialized
-dependencies available too.
+`struo build --remote` compiles on another machine. The worker image needs Erlang,
+Elixir, Hex, and Rebar, for Linux on `x86_64` or `arm64`. You also need the same tools
+and the fetched dependencies on your computer.
 
-Describe the worker paths in the workspace configuration:
+Tell Struo where the tools are in the image. Replace these paths with yours:
 
 ```toml
 [infrastructure.execution.properties.elixir]
@@ -509,53 +332,27 @@ mix_home = "/opt/mix"
 rebar3 = "/opt/mix/rebar3"
 ```
 
-These paths are illustrative and must exist inside the image. Add
-`environment` with an image to bind the description to that exact image;
-builds then fail if the execution image differs. Linux `x86_64` and `arm64`
-are supported when the provider supports them. Changing the image or its
-toolchain paths invalidates compiled results.
-
-Select the provider per build with `struo build --remote --compute workers`
-after configuring it. See [Remote Execution](/guide/infrastructure/remote-execution).
+Add `environment` with the image name to stop the build when the image is a different
+one. `struo test` for Mix projects runs on your computer only. See
+[Remote Execution](/guide/infrastructure/remote-execution) to set up a provider.
 
 ## Troubleshooting
 
-- If graph loading reports a missing lockfile or dependency source, run
-  `mix deps.get`, then retry with `mix deps.get --check-locked`.
-- If `mix_tests` is absent, check whether the project has files under `test/`.
-  `mix_application_test` is still available for a test-environment compile.
-- If release assembly needs `assets.deploy` or another preparation task,
-  declare a `mix_release` target with `pre_tasks`.
-
-## Limitations
-
-- External dependencies require a committed `mix.lock` for repeatable builds
-  on other machines.
-- Hex and Git dependencies built with Mix or Rebar 3 are supported. Packages
-  that require Make or a custom compile command fail with an explicit
-  diagnostic.
-- `struo test` does not run remotely; keep test runs local.
-- Remote toolchain descriptions do not configure cross-compilation or make
-  incompatible native dependencies portable.
-- Direct ExUnit options cannot be combined with Mix test mode.
-- Compatibility attributes listed as reserved in a target kind reference fail
-  validation when set to a non-empty value.
-
-## Target kinds
-
-- [`mix_workspace`](/reference/prelude/mix_workspace)
-- [`mix_dependencies`](/reference/prelude/mix_dependencies)
-- [`mix_package`](/reference/prelude/mix_package)
-- [`mix_project`](/reference/prelude/mix_project)
-- [`mix_release`](/reference/prelude/mix_release)
-- [`elixir_library`](/reference/prelude/elixir_library)
-- [`elixir_test`](/reference/prelude/elixir_test)
+- If a lockfile or dependency is missing, run `mix deps.get`, then
+  `mix deps.get --check-locked`.
+- If there is no `mix_tests` target, check that the project has files under `test/`.
+- If the error comes from `mix.exs`, look at the code in it. Struo runs the file to
+  read your settings, for up to 30 seconds. Ordinary Elixir code works. Calling
+  `Mix.Project.config/0`, starting a Mix task, or defining a module with the name of
+  one of Mix's own doesn't, so move that code out of `mix.exs`.
+- If the error is about `apps` or `apps_path`, use the same values in every
+  environment.
+- If the error comes from `mix.lock`, let Mix write the file again. Struo reads it as
+  data and doesn't run code in it.
 
 ## Next steps
 
-- [Caching](/guide/scripted/caching): share build results across machines
-  with a remote cache.
-- [Testing and Scheduling](/guide/graph/testing): select and schedule tests in
-  larger graphs.
-- [Memory](/guide/memory/): inspect the durable context Struo records for
-  builds and tests.
+- [Run Tests](/guide/graph/testing): read failures and repeat a test.
+- [Use Struo in CI](/guide/ci): share results between CI and your team.
+- [Linting](/guide/graph/linting): get findings from Credo and other tools as data.
+- [Remote Execution](/guide/infrastructure/remote-execution): choose where builds run.

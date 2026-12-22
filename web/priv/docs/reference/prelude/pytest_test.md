@@ -72,7 +72,7 @@ uses smaller batches.
 | `args` | list&lt;string&gt; | no | `[]` | Additional pytest arguments |
 | `coverage_per_test` | bool | no | `false` | Run each current case in an isolated process using coverage.py |
 | `coverage_sources` | list&lt;string&gt; | no | `[]` | Product Python source globs to instrument; required with `coverage_per_test` |
-| `env` | map&lt;string, string&gt; | no | `{}` | Explicit test environment variables |
+| `env` | map&lt;string, string&gt; | no | `{}` | Test environment variables. Tests get a private `HOME` unless you set `HOME` here or list it in `env_inherit` |
 | `env_inherit` | list&lt;string&gt; | no | `[]` | Host environment variables inherited by name |
 | `batching` | string | no | `file` | Automatic granularity: `file`, `case`, or `target` |
 | `labels` | list&lt;string&gt; | no | `[]` | Labels exposed through test discovery |

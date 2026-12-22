@@ -1,15 +1,17 @@
 # C and C++ Static Libraries
 
-Build C and C++ static libraries with Struo's `c_library` target kind, cache the compiled objects, and link the archive into Zig, Apple, or Android targets.
+Build C and C++ libraries with Struo, reuse them until a source file changes, and
+link them into Rust, Zig, Go, Apple, or Android code.
 
-Struo does not read Makefiles or other native C build files. You declare each
-library in `struo.toml`. To keep an existing CMake build, see
-[CMake](/guide/graph/cmake).
+If your project has a `CMakeLists.txt`, Struo can read it, so start with
+[CMake](/guide/graph/cmake). Struo doesn't read Makefiles, so for those projects
+you list the source files in a `struo.toml`, as this page shows. Your Makefile
+keeps working beside it.
 
 ## Prerequisites
 
-The default toolchain requires `cc` and `ar` on the command search path. A
-target with `.cc`, `.cpp`, or `.cxx` sources also requires `c++`:
+Install Struo with the [Getting Started guide](/guide/getting-started#installation).
+You also need a C compiler and `ar`, and `c++` for C++ files:
 
 ```sh
 cc --version
@@ -17,20 +19,28 @@ ar --version
 c++ --version
 ```
 
-Set `compiler`, `archiver`, or `cxx_compiler` on the target when the project
-should use different executable paths.
-
 ## Declare targets
+
+Start with one small library, then replace its files with yours.
 
 ### Declare a static library
 
-Copy the shipped starter into `native/math`, or create the files by hand:
+Copy the example into your project:
 
 ```sh
 struo edit materialize-example c_library c-library-minimal --destination native/math
 ```
 
-The manifest at `native/math/struo.toml` declares one library:
+You get a source file, its header, and a `struo.toml`:
+
+```text
+native/math/
+├── struo.toml
+├── include/
+│   └── native_math.h
+└── src/
+    └── native_math.c
+```
 
 ```toml
 [[target]]
@@ -43,49 +53,38 @@ hdrs = ["include/native_math.h"]
 includes = ["include"]
 ```
 
-It uses this source layout:
+`hdrs` lists the headers other code can use. With `includes`, that code can write
+`#include "native_math.h"` without the directory.
 
-```text
-native/math/
-├── struo.toml
-├── include/
-│   └── native_math.h
-└── src/
-    └── native_math.c
-```
-
-`hdrs` publishes the header to dependent targets. `includes` lets the source
-and consumers include it as `#include "native_math.h"`.
-
-### Query before building
-
-Inspect the target and the complete `c_library` contract:
+See your [target](/guide/concepts#target) and the command it accepts:
 
 ```sh
-struo query targets --kind c_library
-struo query verbs native/math/native_math
-struo query schema c_library
+struo query targets
 ```
 
-The target exposes `build` only.
+```text
+targets:
+  native/math/native_math (c_library) [build]
+```
 
 ### Build the library
-
-Build the static archive:
 
 ```sh
 struo build native/math/native_math
 ```
 
-On macOS and Linux, the archive is
-`.struo/out/native/math/native_math/libnative_math.a`. On Windows, it is
-`.struo/out/native/math/native_math/native_math.lib`. Set `output_name` to
-change the archive name without changing the target identifier.
+The library is at `.struo/out/native/math/native_math/libnative_math.a`, or
+`native_math.lib` on Windows. Set `output_name` to give the file another name.
+
+Build again and the line says `cached`. Edit `native_math.c` and it compiles
+again.
+
+Name the target when you build. A plain `struo build` doesn't pick up targets like
+this one, and `struo build --all` builds every one of them.
 
 ### Add C++ sources
 
-The same target can compile C and C++ together. Extend its source patterns when
-the library gains a C++ implementation:
+List the C++ files next to the C files:
 
 ```toml
 [[target]]
@@ -98,47 +97,116 @@ hdrs = ["include/native_math.h", "include/native_stats.hpp"]
 includes = ["include"]
 ```
 
-Struo compiles `.c` files with `cc` and `.cc`, `.cpp`, and `.cxx` files with
-`c++`. A target that contains only C sources does not need a C++ compiler.
+Struo compiles `.c` files with `cc`, and `.cc`, `.cpp`, and `.cxx` files with
+`c++`.
 
-### Declare a header-only library
+## Run and test your code
 
-Omit `srcs` and publish `hdrs` or `header_globs`. The target then passes its
-headers and compile settings to dependents without producing an archive.
+A `c_library` has no `struo run` or `struo test`, and Struo has no target kind for
+a C or C++ program. Use the library from a target that can run.
+
+This Zig program calls the C function. Save it as `native/math/zig/main.zig`:
+
+```zig
+const std = @import("std");
+const c = @import("c");
+
+pub fn main() void {
+    std.debug.print("{d}\n", .{c.native_add(40, 2)});
+}
+```
+
+Add its target to `native/math/struo.toml`:
+
+```toml
+[[target]]
+name = "answer"
+kind = "zig_binary"
+srcs = ["zig/main.zig"]
+deps = ["./native_math"]
+
+[target.attrs]
+main = "zig/main.zig"
+```
+
+```sh
+struo run native/math/answer
+```
+
+Struo builds the library first, then runs the program, which prints `42`. A
+[`zig_test`](/reference/prelude/zig_test) or
+[`rust_test`](/reference/prelude/rust_test) can test the library in the same way.
+If you already have a C program or test suite, build it with
+[CMake](/guide/graph/cmake) or from a [script](/guide/scripted/).
 
 ## Manage dependencies
 
-Another `c_library` can list `./native_math` as a dependency. It receives the
-headers, include directories, definitions, static and dynamic libraries,
-linker flags, and data declared by that library and its own dependencies.
+List one library in the `deps` of another:
 
-Other ecosystems consume the same library:
+```toml
+[[target]]
+name = "stats"
+kind = "c_library"
+srcs = ["stats/*.c"]
+deps = ["./native_math"]
+```
 
-- A [`zig_binary`](/reference/prelude/zig_binary) can list it in `deps` and
-  receive its headers and link inputs.
-- Apple link targets can link the static archive.
-- Android packaging can include prebuilt dynamic libraries from the target
-  when `android_abi` names their
-  [Application Binary Interface](https://developer.android.com/ndk/guides/abis).
+`stats` can include the headers of `native_math`, and whatever links `stats` gets
+both.
 
-## Limitations
+Other languages use the library like this:
 
-- `c_library` builds static libraries only. It does not link a C or C++
-  executable or build a shared library from source. Let the consuming
-  ecosystem target own the final executable or shared artifact.
-- There is no C or C++ test target, so `struo run` and `struo test` do not
-  apply to these targets.
+- Rust lists it in [`link_deps`](/guide/graph/rust#use-named-dependency-roles).
+- Zig lists it in [`deps`](/guide/graph/zig#connect-c-and-c-libraries).
+- Go lists it in `cdeps`, for code that uses cgo.
+- [Apple](/guide/graph/apple) targets link it.
+- [Android](/guide/graph/android) apps include its shared libraries when
+  `android_abi` is set.
 
-## Target kinds
+To use a library that is already compiled, list its shared libraries in
+`dynamic_libraries`.
 
-- [`c_library`](/reference/prelude/c_library): compiler selection, public
-  headers, include directories, definitions, compiler and linker options,
-  prebuilt dynamic libraries, data, and dependencies.
+### Declare a header-only library
+
+Leave out `srcs`:
+
+```toml
+[[target]]
+name = "headers"
+kind = "c_library"
+
+[target.attrs]
+hdrs = ["include/native_math.h"]
+includes = ["include"]
+```
+
+## Set compiler options
+
+Add flags and definitions to the target:
+
+```toml
+[target.attrs]
+hdrs = ["include/native_math.h"]
+includes = ["include"]
+copts = ["-O2", "-Wall"]
+defines = ["NATIVE_MATH=1"]
+```
+
+`copts` applies to this library. `defines` also applies to the code that uses it.
+To optimize only in a release build, choose the flags with
+[`select`](/guide/graph/configuration#choose-values-with-select).
+
+Set `compiler`, `cxx_compiler`, or `archiver` to use other tools, such as a cross
+compiler. The [`c_library` reference](/reference/prelude/c_library) lists every
+setting.
 
 ## Next steps
 
-- [Zig](/guide/graph/zig): link the library into a Zig executable.
-- [Apple](/guide/graph/apple) or [Android](/guide/graph/android): connect the
-  archive to the target that owns the final app.
-- [CMake](/guide/graph/cmake): wrap an existing CMake project instead of
-  declaring each library.
+- [Zig](/guide/graph/zig) or [Rust](/guide/graph/rust#declare-targets): use the
+  library from a program and its tests.
+- [Apple](/guide/graph/apple) or [Android](/guide/graph/android): add the library
+  to an app.
+- [CMake](/guide/graph/cmake): build an existing CMake project without listing its
+  files.
+- [System Dependencies](/guide/graph/system-dependencies): use a library from
+  outside the project.

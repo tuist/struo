@@ -5,7 +5,7 @@ Struo owns graph analysis, action identity, scheduling, and caching. A provider
 does not receive the entire build graph and does not need to implement target
 kinds or test selection.
 
-Start with the [provider guide](/guide/infrastructure/providers). This reference
+Start with the [provider guide](/reference/infrastructure/providers). This reference
 describes the internal adapter boundary and hosted service requirements. It is
 not an HTTP schema. Tuist and generic `kind = "reapi"` services use the REAPI
 `Execution` service; other adapters transfer archives to sandboxes.
@@ -247,5 +247,5 @@ hit cannot bypass the executor being tested.
 These references are examples to extend for your adapter, not a claim of
 service certification. Inspect the provider's inventory after failure and
 cancellation scenarios and verify that the service's lifetime safety net
-handles client disappearance. See the [handoff checklist](/guide/infrastructure/providers#handoff-checklist)
+handles client disappearance. See the [handoff checklist](/reference/infrastructure/providers#handoff-checklist)
 before enabling customers.

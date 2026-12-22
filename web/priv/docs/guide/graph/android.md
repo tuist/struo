@@ -1,57 +1,61 @@
 # Android Apps and Libraries
 
-Build, run, test, and cache Android resources, Java and Kotlin libraries, and
-application packages with Struo, declared as targets in `struo.toml`.
+Build, run, and test an Android app with Struo, and skip the parts that haven't
+changed. You describe the app in a `struo.toml`, with Java or Kotlin sources.
 
-This guide grows one application, so each new target has a visible relationship
-to the previous one.
+Struo can't read an Android Gradle project. If you have one, you can describe
+part of it by hand and keep Gradle for the rest. See
+[Use Struo next to Gradle](#use-struo-next-to-gradle).
 
 ## Prerequisites
 
-Android targets require:
+You need the Android SDK and a Java Development Kit (JDK), version 17 or later.
+You don't need a Mac or Docker.
 
-- a [Java Development Kit](https://docs.oracle.com/en/java/javase/21/install/overview-jdk-installation.html)
-  with `java`, `javac`, and `jar`;
-- the [Android Software Development Kit command-line tools](https://developer.android.com/tools),
-  an installed platform, and an installed build-tools package;
-- `kotlinc` and `kotlin-stdlib.jar` when a target contains Kotlin sources.
+- Install the [Android command-line tools](https://developer.android.com/tools),
+  then a platform and the build tools:
 
-In the Struo repository, a setup task accepts Android licenses, installs the
-pinned packages and emulator system image, creates the `struo_example`
-emulator, and creates a local debug keystore when one is missing:
+  ```sh
+  sdkmanager "platform-tools" "platforms;android-35" "build-tools;35.0.0"
+  ```
 
-```sh
-mise install
-mise run android:install-sdk
-```
+- Set `ANDROID_HOME` to the SDK directory and `JAVA_HOME` to the JDK.
+- Install [`kotlinc`](https://kotlinlang.org/docs/command-line.html) if any of
+  your code is Kotlin. The starter below needs it.
+- Check that `~/.android/debug.keystore` exists. Struo signs debug builds with it.
+  Android Studio creates it the first time you build an app, or you can create it
+  with `keytool`:
 
-Running an application also requires platform tools, including the
-[Android Debug Bridge](https://developer.android.com/tools/adb), plus a
-connected device or configured emulator. Native Swift or Rust dependencies
-also need the [Android Native Development Kit](https://developer.android.com/ndk).
+  ```sh
+  keytool -genkeypair -keystore ~/.android/debug.keystore -storepass android \
+    -keypass android -alias androiddebugkey -keyalg RSA -validity 10000 \
+    -dname "CN=Android Debug,O=Android,C=US"
+  ```
 
-### Configure tool discovery
-
-Android targets find the development kit through the `android_sdk` attribute,
-`ANDROID_HOME`, or `ANDROID_SDK_ROOT`. When a platform or build-tools version
-is omitted, Struo selects the highest installed version.
-
-Java-backed targets use `javac`, `jar`, and `java` from the host unless their
-paths are overridden. Kotlin-backed targets find `kotlinc` on `PATH` unless
-the `kotlinc` attribute is set. Set `kotlin_home` or `kotlin_stdlib` when the
-standard library is not next to the compiler installation.
-
-Debug signing uses a package-relative `debug_keystore`,
-`ANDROID_DEBUG_KEYSTORE`, or `~/.android/debug.keystore`. Struo does not ship
-private key material. Set `signing = "none"` when an unsigned package is
-enough.
+To run the app, you also need a connected device or a running emulator.
 
 ## Declare targets
 
 ### Declare one application graph
 
-Create `apps/hello/struo.toml` with resources, a reusable library, and an
-application that connects them:
+Copy the starter app into an empty directory and list its
+[targets](/guide/concepts#target):
+
+```sh
+struo edit materialize-example android_binary android-binary-minimal
+struo query targets
+```
+
+```text
+targets:
+  apps/hello/HelloResources (android_resource) [build]
+  apps/hello/Greeting (android_library) [build]
+  apps/hello/Hello (android_binary) [build, run, artifact]
+```
+
+A target's full name is its directory followed by its `name`. The words in
+brackets are the commands it accepts. The targets come from
+`apps/hello/struo.toml`:
 
 ```toml
 [[target]]
@@ -67,7 +71,7 @@ min_sdk_version = 23
 [[target]]
 name = "Greeting"
 kind = "android_library"
-srcs = ["src/main/**/*.kt"]
+srcs = ["src/**/*.java"]
 deps = ["./HelloResources"]
 
 [target.attrs]
@@ -79,7 +83,7 @@ min_sdk_version = 23
 [[target]]
 name = "Hello"
 kind = "android_binary"
-srcs = ["src/app/**/*.kt"]
+srcs = ["src/**/*.kt"]
 deps = ["./Greeting"]
 
 [target.attrs]
@@ -91,185 +95,148 @@ version_code = 1
 version_name = "1.0"
 ```
 
-The three targets form one chain:
-
-```text
-HelloResources -> Greeting -> Hello
-```
-
-`HelloResources` owns shared resources. `Greeting` compiles the reusable
-Kotlin code and consumes those resources. `Hello` owns the final application
-manifest and package identity.
-
-Keep `ResourcesManifest.xml` focused on the resource package. Put launcher
-activities, application metadata, and version details in
-`AndroidManifest.xml`. Small targets can keep resources and assets inline,
-but an explicit `android_resource` dependency makes shared ownership easier to
-query.
-
-### Query before building
-
-Inspect the target chain and the final application's contract:
-
-```sh
-struo query targets --kind android_binary
-struo query verbs apps/hello/HelloResources
-struo query verbs apps/hello/Greeting
-struo query verbs apps/hello/Hello
-struo query schema android_binary
-```
-
-The resource and library targets expose `build`. The application exposes
-`build` and `run`.
+`deps` connects them: the app uses the library, and the library uses the
+resources. `./Greeting` means the target `Greeting` in the same `struo.toml`. Put
+launcher activities and other app settings in `AndroidManifest.xml`.
 
 ### Build and run
 
-Build the Android application package:
-
 ```sh
 struo build apps/hello/Hello
-```
-
-Struo builds the resource and library dependencies first, then compiles,
-packages, aligns, and signs the application. Outputs are materialized under
-`.struo/out/<target>/`; the
-[`android_binary` reference](/reference/prelude/android_binary) lists the
-exact output groups.
-
-Run the package on a connected device or emulator:
-
-```sh
 struo run apps/hello/Hello
 ```
 
-The run waits for a device through `adb`, installs the package, resolves its
-launcher activity, and starts it. Set `launch_activity` when the manifest does
-not provide an unambiguous launcher. Set `adb_serial` when more than one
-device is connected.
+The app is written to `.struo/out/apps/hello/Hello/Hello.apk`. Build it again
+without changing anything and Struo reports a cache hit.
 
-If `emulator_device` names an Android Virtual Device, request its visible
-interface while running:
+`struo run` waits for a device, installs the app, and opens it, every time you
+call it. Two settings on the `android_binary` help when it can't choose:
+
+- `adb_serial` names the device when several are connected.
+- `launch_activity` names the activity when the manifest has no single launcher.
+
+To have Struo start an emulator for you, set `emulator_device` to the name of an
+Android Virtual Device and add `--visible`:
 
 ```sh
 struo run --visible apps/hello/Hello
 ```
 
-Installation and launch happen on every invocation because they depend on
-external device state.
-
 ### Add a local test
 
-Add a host-side test for `Greeting` to the same manifest:
+Local tests run on your computer, without a device. Create
+`apps/hello/tests/GreetingTest.kt`:
+
+```kotlin
+package dev.struo.greeting
+
+class GreetingTest {
+    fun testMessage() {
+        check(Greeting.message("Hello") == "Hello from Java")
+    }
+}
+```
+
+Add a target to `apps/hello/struo.toml`:
 
 ```toml
 [[target]]
 name = "GreetingTests"
 kind = "android_local_test"
-srcs = ["src/test/**/*.kt"]
+srcs = ["tests/**/*.kt"]
 deps = ["./Greeting"]
-
-[target.attrs]
-labels = ["unit"]
 ```
 
-The local runner finds zero-argument methods whose names begin with `test`. It
-can also run methods annotated by JUnit or Kotlin test libraries when those
-libraries are added to `classpath` and `runtime_classpath`.
-
-Query and run the new target:
+Run one test target by name, or every test in the workspace:
 
 ```sh
-struo query verbs apps/hello/GreetingTests
 struo test apps/hello/GreetingTests
+struo test
 ```
 
-Local tests run on the host Java Virtual Machine and can replay from cache.
-Tests that need Android framework or device behavior should use
-[`android_instrumentation_test`](/reference/prelude/android_instrumentation_test),
-which installs the application and test packages on a connected device or
-emulator and does not replay from cache.
+Struo runs methods whose names start with `test`. To use JUnit instead, set
+`test_framework` to `"junit4"` or `"junit5"` and add the JUnit libraries as
+[prebuilt archives](/guide/graph/kotlin#import-prebuilt-java-archives). JUnit 4
+mode also runs `@Before`, rules, and runners such as Robolectric. The
+[`android_local_test` reference](/reference/prelude/android_local_test) lists what
+each one needs.
+
+### Test on a device
+
+Use [`android_instrumentation_test`](/reference/prelude/android_instrumentation_test)
+for tests that need Android itself. It installs your app and a test app on the
+connected device, and runs every time because the result depends on the device.
 
 ## Manage dependencies
 
-An `android_binary` can consume native shared libraries through normal
-dependencies:
+An app can use libraries written in other languages. Add them to its `deps`:
 
-- [`swift_android_library`](/reference/prelude/swift_android_library)
-  packages a Swift library for Android. It statically links the Swift standard
-  library and includes the matching C++ shared runtime from the selected Swift
-  SDK.
-- [`rust_mobile_library`](/reference/prelude/rust_mobile_library) produces an
-  Android shared library for the application.
+- [`rust_mobile_library`](/reference/prelude/rust_mobile_library) for Rust code.
+- [`swift_android_library`](/reference/prelude/swift_android_library) for Swift
+  code.
 
-Native Swift targets use `ANDROID_NDK_HOME`, `android_ndk`, or
-`tools_directory` to find native linker tools. Native Rust targets use
-`ANDROID_NDK_HOME` or `android_ndk` to choose a default linker. The
-`native-mobile-shared-code-e2e` starter loads Swift and Rust libraries from
-Kotlin and displays values returned by both.
+Both need the [Android NDK](https://developer.android.com/ndk). Set
+`ANDROID_NDK_HOME` to its directory. Get the app building without them first, so
+that a problem with the native tools is easy to recognize.
 
-Add native code after the Java or Kotlin application builds on its own, so
-development-kit and linker setup stay separate from the first application
-graph.
+## Choose SDK versions and signing
+
+Struo uses the newest platform and build tools you have installed. To make every
+computer use the same ones, set them on each Android target:
+
+```toml
+[target.attrs]
+compile_sdk = 35
+build_tools_version = "35.0.0"
+```
+
+Struo signs with your debug key by default. Set `signing = "none"` for an unsigned
+APK. It can't sign for release, so build an unsigned APK and sign it with
+`apksigner` in your release job. Don't put release keys in the workspace.
 
 ## Choose values by configuration
 
-Configurable Android attributes accept `select`. Active configuration tokens
-include `android`, installed and minimum platform-level tokens such as
-`compile_sdk_35` and `min_sdk_23`, `debug`, and `default`:
+Use `select` when a setting depends on the build configuration:
 
 ```toml
 [target.attrs]
 javac_opts = { select = { android = ["-Xlint:deprecation"], default = [] } }
 ```
 
-Attributes that choose the configuration, including `compile_sdk` and
-`min_sdk_version`, must remain literal. The target kind schema identifies any
-other non-configurable attributes.
+You can select on `android`, `debug`, `default`, and the platform versions, such as
+`compile_sdk_35` and `min_sdk_23`. `compile_sdk` and `min_sdk_version` can't use
+`select` themselves. See [Build Configurations](/guide/graph/configuration) to
+change the configuration from the command line.
 
-See the [configurations guide](/guide/graph/configuration) for how
-`--config` overrides these tokens per invocation and how the effective
-configuration scopes outputs.
+## Use Struo next to Gradle
 
-## Use a coding harness
+When Struo finds a Gradle build that uses an Android or Kotlin plugin, commands
+such as `struo query targets` stop with an error about unsupported plugins. Tell
+Struo to ignore the Gradle files in the `struo.toml` at the root of the
+repository:
 
-A connected coding harness can start from the request "build an Android app
-with Struo." It discovers `android_binary`, fetches its runnable starter,
-validates the workspace, builds the target, and checks the application package,
-using the same discovery and validation loop as every other target kind.
+```toml
+[workspace]
+exclude = ["**/build.gradle", "**/build.gradle.kts"]
+```
 
-The `android_resource`, `android_library`, and `android_binary` schemas also
-link to the corresponding
-[Bazel Android rules](https://bazelbuild.github.io/rules_android/),
-[Buck2 Android rules](https://buck2.build/docs/prelude/rules/android/), and
-[Android Gradle plugin](https://developer.android.com/build) concepts, so a
-harness can reproduce only the slice of an existing build that you ask Struo to
-own. When the source build uses another rule or plugin, the harness can write a
-project-local target kind instead. See [Coding harnesses](/guide/harness) for
-the workflow.
-
-## Limitations
-
-The target kinds support Java and Kotlin sources, resources, assets, library
-packaging, native shared libraries, application packaging, debug signing, local
-tests, and instrumentation tests. Data binding, annotation processors, code
-shrinking, density filtering, production signing, and several advanced
-packaging controls are not implemented. Non-empty unsupported attributes fail
-validation instead of being ignored.
+Then describe one library or app at a time, starting with one that has few
+dependencies. Struo doesn't support data binding, annotation processors, or code
+shrinking, so leave modules that need them in Gradle. If you set an option Struo
+doesn't support, the build fails and names it.
 
 ## Target kinds
 
-- [`android_resource`](/reference/prelude/android_resource)
-- [`android_library`](/reference/prelude/android_library)
 - [`android_binary`](/reference/prelude/android_binary)
+- [`android_library`](/reference/prelude/android_library)
+- [`android_resource`](/reference/prelude/android_resource)
 - [`android_local_test`](/reference/prelude/android_local_test)
 - [`android_instrumentation_test`](/reference/prelude/android_instrumentation_test)
 
 ## Next steps
 
-- [Kotlin](/guide/graph/kotlin): build JVM libraries and tests shared with the
-  application.
-- [Testing and Scheduling](/guide/graph/testing): select and report local and
-  instrumentation test runs.
-- [Ecosystems](/guide/graph/ecosystems): add Apple or Rust code one
-  cross-platform dependency at a time.
-- [Memory](/guide/memory/): record durable context about graph work.
+- [Kotlin](/guide/graph/kotlin): build libraries that don't depend on Android, and
+  add Maven libraries.
+- [Run Tests](/guide/graph/testing): find out why a test failed, or run a single
+  one.
+- [Use Struo in CI](/guide/ci): let CI and your team reuse each other's builds.

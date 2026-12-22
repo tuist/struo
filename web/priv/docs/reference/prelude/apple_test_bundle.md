@@ -154,6 +154,12 @@ import inference and should not be authored manually.
 | `ui_testing` | bool | no | `false` | Package the bundle inside the platform test runner and launch an application under test |
 | `labels` | list&lt;string&gt; | no | `[]` | Agent-readable labels used for filtering or policy |
 
+Accepted but unsupported attributes: `test_host`, `entitlements`, `destination`,
+and `test_plan`. Setting one fails the build. To host tests in an application, add
+the application to `deps`. Choose a simulator with `device_type` and
+`os_version`, and use `test_env`, `test_arguments`, and `skipped_tests` in place
+of a test plan.
+
 The `prepackage_actions` attribute accepts an ordered `list<string>` of
 serialized script records, defaulting to `[]`. These run after linking and
 before resource processing, so generated resources feed packaging.
@@ -183,6 +189,11 @@ The target emits `apple_test_bundle`, `apple_bundle`, and `struo_test_info`.
 | --- | --- | --- |
 | `build` | `default`, `bundle`, `dsyms` |  |
 | `test` | `default`, `test_results`, `coverage` |  |
+
+Building and testing need macOS with Xcode. Tests run on the Mac itself or in a
+simulator, so `struo test` fails with `sdk_variant = "device"`. Tests with
+`ui_testing = true` need a simulator platform and one application in `deps`; they
+do not run as macOS tests.
 
 ## Outputs
 
@@ -225,13 +236,6 @@ platform = "ios"
 device_type = "iPad Air 11-inch (M2)"
 os_version = "18.2"
 ```
-
-## Limitations
-
-Direct `test_host` attributes, entitlements, destinations, and test plans are
-unsupported. Application hosts discovered through dependency providers are
-supported. Test execution is limited to macOS logic tests, iOS simulator unit
-tests, and iOS simulator interface tests.
 
 ## Example
 

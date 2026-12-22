@@ -1,53 +1,47 @@
 # Buildkite Dynamic Pipelines
 
-Generate Buildkite dynamic pipeline steps from approved Struo triggers, so each
-matching trigger runs as one worker job without a repository pipeline YAML file.
+Run Struo [triggers](/guide/infrastructure/triggers) on Buildkite, with one job for
+each trigger that matches a push and no pipeline file in the repository.
 
-**Capabilities:** CI orchestration through the example adapter below. Buildkite
-is not a Struo execution or shared-cache provider.
+To run `struo build` and `struo test` in a Buildkite step, you don't need this page.
+[Use Struo in CI](/guide/ci) shows the commands, which also work in a normal
+pipeline and can use a shared cache. Trigger runs start with an empty cache.
 
-Buildkite's [dynamic pipelines](https://buildkite.com/docs/pipelines/configure/dynamic-pipelines)
-accept generated JSON steps. Buildkite schedules workers and reports their
-status; Struo owns the build graph inside each worker. **Generate one job per
-matching trigger, not one job per Struo action.**
-
-::: warning Example adapter, not a native integration
-This example connects Buildkite to the experimental
-[trigger](/guide/infrastructure/triggers) worker interface. There is no
-installed Struo Buildkite plugin. It covers branch-push verification on one
-Linux x86-64 worker pool, not pull requests, tags, releases, or deployments.
+::: warning Example to copy and maintain
+Triggers are experimental, and there is no Struo plugin for Buildkite. This example
+handles pushes to branches on Linux x86-64 machines. It does not handle pull
+requests, tags, releases, or deployments.
 :::
 
 ## Prerequisites
 
-Configure the pipeline to receive branch pushes only. Install the generator
-below as `struo-buildkite-pipeline` in your trusted bootstrap image, outside
-the candidate checkout. Keep pipeline settings, hooks, the generator, and
-worker setup outside candidate control.
+- At least one [trigger](/guide/infrastructure/triggers#declare-a-trigger) for
+  `vcs.ref_changed`, committed to your repository, and `.struo/` in `.gitignore`.
+- A Buildkite pipeline that receives branch pushes only.
+- Struo, Git, and Python 3 on the agent that starts the build.
+- A queue named `struo-linux` whose agents have Struo, Git, jq, a POSIX shell, and
+  your project's compilers and runtimes. Each job needs its own clean checkout of
+  the build's commit.
 
-Set `STRUO_DEFINITION_REVISION` in trusted service settings to the full lowercase
-commit ID containing the approved triggers. Fetch that commit in every checkout.
-Do not replace this value automatically with the commit being tested. Approve
-trigger changes separately, including trigger retirement.
-
-The bootstrap needs Struo, Git, and Python 3. The `struo-linux` queue needs Struo,
-Git, jq, a POSIX shell, the selected toolchains, and a clean checkout of the
-build's full commit ID. Ignore `.struo/` and keep temporary event files outside
-the checkout. Use separate checkouts for concurrent jobs.
-
-**Provide an isolated execution boundary before checkout or tool setup.** Do
-not expose agent tokens, pipeline-upload credentials, secrets, or other jobs'
-files to project code. Agent targeting and `env` entries are not isolation;
-ordinary agent defaults do not establish this boundary. The example assumes
-you already enforce it with your worker infrastructure and trusted hooks.
+::: danger Isolate the jobs first
+Jobs run your project's code with all the permissions of the agent. Default agent
+settings, queues, and `env` entries don't isolate it. Before you use this example,
+make sure project code can't read agent tokens, secrets, or other jobs' files.
+:::
 
 ## Configuration
 
-The adapter reads activated declarations without evaluating project modules. It
-asks Struo which triggers match the push, including ref patterns, and carries
-the approved definition revision and candidate commit into each generated job.
-It rejects unsupported build types, incompatible configurations, and an empty
-selection rather than silently reporting a successful verification.
+### Approve the triggers
+
+In the pipeline's settings on Buildkite, set `STRUO_DEFINITION_REVISION` to the full,
+lowercase ID of the commit whose triggers you approve. Every checkout must have
+that commit. Update the value yourself when you approve a trigger change. Never set
+it to the commit being tested, or a push can remove its own tests.
+
+### Install the generator
+
+Save this script as `struo-buildkite-pipeline` on the agent that starts builds. Keep
+it outside the repository, so a push can't change it:
 
 ```python
 #!/usr/bin/env python3
@@ -126,7 +120,16 @@ if not steps:
 print(json.dumps({"steps": steps}))
 ```
 
-Set your Buildkite pipeline's bootstrap command in its service settings to:
+It asks Struo which triggers match the push and prints one Buildkite step for each.
+It stops with an error when no trigger matches or a trigger needs another platform.
+To support more platforms, add queues and choose between them in `agents`.
+
+`--memory-limit 2GiB` limits how much work Struo starts at once. It is not a hard
+limit on the job, so also set memory limits on your agents.
+
+### Start it from Buildkite
+
+Set the pipeline's command in its Buildkite settings:
 
 ```sh
 set -eu
@@ -136,21 +139,14 @@ struo-buildkite-pipeline > "$pipeline"
 buildkite-agent pipeline upload --no-interpolation "$pipeline"
 ```
 
-Writing the output before uploading ensures generator failure stops the
-bootstrap instead of uploading partial work. `--no-interpolation` leaves
-worker variables and jq expressions untouched until the worker runs. Stable
-step keys make repeated uploads fail instead of adding duplicate jobs. Do
-not automatically retry a bootstrap that may already have uploaded steps.
-
-The approved trigger supplies the target selections and configurations.
-The adapter supplies only service concerns: worker routing, timeout, and the
-per-job memory budget. Adapt routing for additional worker pools; declaring
-an OS in Struo does not provision or isolate a machine with that OS.
+Keep `--no-interpolation`, which leaves the variables for the job to fill in. Don't
+retry this step automatically: if the first attempt already added the jobs, the
+second one fails.
 
 ## Usage
 
-With a representative clean checkout and Buildkite environment, inspect the
-generated pipeline without changing a running build:
+Check the generated steps before you use them in a real build. In a clean checkout
+with the Buildkite variables set, run:
 
 ```sh
 struo-buildkite-pipeline > /tmp/struo-pipeline.json
@@ -158,29 +154,25 @@ buildkite-agent pipeline upload --no-interpolation --dry-run --format json \
   /tmp/struo-pipeline.json
 ```
 
-Dry-run validates the pipeline format, not agent placement, source trust,
-required-check policy, or delivery to a real build. Test those in a disposable
-Buildkite pipeline before adopting the adapter.
+This checks the format only. Use a test pipeline to confirm that the jobs reach the
+right agents and that a failing test fails the build.
 
-Struo requires the worker's clean `HEAD` to match `STRUO_REVISION`. A missing
-verb, failed invocation, dirty checkout, or mismatched revision fails
-the job. Publish the aggregate build result through Buildkite; do not turn a
-missing job or a crashed worker into success. Retain run records from `.struo/`
-through trusted infrastructure if you need them after the worker exits.
+Then push to a branch. Each matching trigger appears as a job named after it, such
+as `Struo: verify-main`. The job fails when a target fails, the checkout has
+uncommitted changes, or the checkout is at a different commit. Require the result
+of the whole build before merging, so a missing or crashed job also blocks it.
 
-## Limits and cleanup
+## Cleanup
 
-Buildkite still owns event authentication, worker isolation, cancellation,
-required checks, and recovery. The normalized observation is not an
-authenticated event receipt. These runs use a dedicated local cache and do
-not provide immutable replay. `--memory-limit` budgets work within one Struo
-process; enforce OS resource limits and limits across jobs separately.
+Run records stay in `.struo/` on the agent. Copy them elsewhere if you need them
+after the agent stops.
+
+To stop using the example, remove the command and `STRUO_DEFINITION_REVISION` from
+the pipeline's settings. You can keep the triggers in your repository.
 
 ## Next steps
 
-- [Become an Infrastructure Provider](/guide/infrastructure/providers), if you
-  operate a service and want to integrate it with Struo.
-- [Triggers](/guide/infrastructure/triggers), for the trigger contract and how
-  other CI services can host an adapter.
-- [`struo run` reference](/reference/cli/run), for the trigger and event
-  options workers use.
+- [Use Struo in CI](/guide/ci): run Struo in a normal pipeline with a shared cache.
+- [Triggers](/guide/infrastructure/triggers): choose events, branches, and affected
+  tests.
+- [`struo run` reference](/reference/cli/run): see the options the jobs use.

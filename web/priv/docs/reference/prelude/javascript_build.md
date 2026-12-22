@@ -46,6 +46,16 @@ alone does not build the package.
   `npm_config_verify_deps_before_run` to `false`, because the dependency target
   already installed the tree; set them in `env` to override.
 - `node` (string, default `node`): Node.js executable.
+- `data` (list of strings, default empty): additional files the script reads,
+  such as configuration. They are copied like `srcs`.
+- `srcs_exclude` (list of strings, default empty): package-relative patterns to
+  leave out of `srcs` and `data`.
+- `ignore_source_symlinks` (boolean, default `false`): skip symbolic links
+  matched by `srcs` and `data` instead of copying the files they point to.
+- `export_products` (boolean, default `false`): let other `javascript_build`
+  targets list this one in `deps` and find its `outputs` at the same paths. Both
+  targets must use the same dependency installation, and their `outputs` must
+  not overlap.
 
 Exactly one dependency must provide `javascript_dependency_set`. The provider
 contract is described in [Starlark modules](/reference/modules).

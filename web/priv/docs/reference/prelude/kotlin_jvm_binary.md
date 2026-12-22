@@ -44,6 +44,10 @@ The target emits `kotlin_jvm_binary`.
 | `build` | `default`, `jar` | none |
 | `run` | `default` | `jar` |
 
+`run` uses the Java runtime on your computer. `build` produces a JAR without its
+dependencies, a launcher, or an installer. To distribute the program, package
+the JAR and its runtime dependencies in a separate step.
+
 ## Outputs
 
 | Output | Location |
@@ -68,8 +72,3 @@ runtime_deps = ["./RuntimeSupport"]
 main_class = "dev.struo.hello.MainKt"
 args = ["Struo"]
 ```
-
-## Limitations
-
-The target runs a main class on the host. It does not produce a self-contained
-distribution, shaded Java archive, native launcher, or platform installer.

@@ -25,16 +25,15 @@ logs, or build evidence.
 
 None of these attributes are configurable by platform select.
 
+`url` must point to a ZIP archive. For a ZIP archive that is already in the
+workspace, use [`archive_extract`](/reference/prelude/archive_extract). An archive
+with entries that would be written outside the output directory is rejected.
+
 ## Providers and verbs
 
 The target emits `artifact` and exposes `build` with `default` and `artifact`
 output groups. Consumers such as `apple_xcframework_import` can depend on the
 artifact so it is materialized before their analysis runs.
-
-## Limitations
-
-Only web-delivered ZIP archives are supported. The archive is verified before
-extraction and entries that escape the declared output directory are rejected.
 
 ## Example
 

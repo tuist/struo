@@ -177,7 +177,7 @@ The local cache is shared by every workspace on the machine. When workspaces
 set different values, the cleanup applies the value of the workspace whose
 command started it, so prefer `STRUO_CACHE_MAX_SIZE` when one machine works
 on several workspaces with different needs. See
-[Keep the local cache bounded](/guide/scripted/caching#keep-the-local-cache-bounded).
+[Keep the local cache bounded](/guide/local-execution/local-cache#keep-the-local-cache-bounded).
 
 ### Secret providers
 

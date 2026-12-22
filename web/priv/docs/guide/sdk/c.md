@@ -3,8 +3,8 @@
 Use `libstruo` and `struo.h` to store blobs and action results in a Struo cache
 from C or any language with a C foreign-function interface, using JSON requests.
 
-The C library is the lowest-level SDK; the Swift, Ruby, and Node.js SDKs are
-built on it. Script and graph execution remain command-line features. See the
+If you use Rust, Swift, Ruby, or JavaScript, choose that SDK instead. To run scripts
+or build targets, use the [command line](/reference/cli/). See the
 [SDK overview](/guide/sdk/) to compare languages.
 
 ## Installation
@@ -44,7 +44,7 @@ optional fields to any cache request:
 | Field | Use |
 | --- | --- |
 | `local_cache_root` | Opens an isolated local cache at this path. |
-| `workspace_root` | Resolves the same effective provider as the command line for this workspace. |
+| `workspace_root` | Opens the cache the command line uses for this workspace. |
 
 `struo_version` returns the linked Struo version.
 
@@ -67,6 +67,9 @@ Responses have one of these shapes:
 
 ## Blobs
 
+A blob is any data you store, such as a file or a log. Storing it returns a digest,
+a fingerprint of the content, which you use to read it back.
+
 | Function | Use |
 | --- | --- |
 | `struo_digest_bytes` | Hashes a byte buffer without touching storage. A null pointer is accepted only with length zero. |
@@ -80,8 +83,9 @@ Use the file functions for payloads whose size is not tightly bounded.
 
 ## Action keys and results
 
-`struo_action_key_json` accepts a namespace and ordered inputs. Input order is
-significant and must be deterministic:
+An action key identifies one piece of work by everything that affects its result.
+`struo_action_key_json` builds one from a namespace and labeled inputs. List the
+inputs in the same order every time, because the order is part of the key:
 
 ```json
 {
@@ -104,8 +108,9 @@ Pass the returned digest as `action_digest` to the action-result functions:
 
 ## Run actions remotely
 
-The C library runs actions through the same `Compute` placement as the
-[Rust SDK](/guide/sdk/rust#run-actions-remotely). Store inputs with
+You can run a command on an execution provider and cache its result. The
+[Rust SDK](/guide/sdk/rust#run-actions-remotely) explains how Struo chooses a
+provider. Store inputs with
 `struo_cache_put_tree_json`, submit the action, then wait for it:
 
 ```c

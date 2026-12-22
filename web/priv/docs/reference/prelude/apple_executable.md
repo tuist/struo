@@ -19,6 +19,15 @@ Set `swift_parse_as_library` only to override Swift entry-point parsing. When
 omitted, sources that include `main.swift` use top-level parsing and other
 Swift tools use library parsing.
 
+To run your own commands during the build, use these attributes. Each entry uses
+the [build action format](/reference/prelude/apple_application#build-action-format).
+
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `prebuild_actions` | list&lt;string&gt; | no | `[]` | Commands to run before compilation, in order. Source files among their outputs are compiled into the executable |
+| `prepackage_actions` | list&lt;string&gt; | no | `[]` | Commands to run after linking, before frameworks and resource bundles are placed beside the executable |
+| `postbuild_actions` | list&lt;string&gt; | no | `[]` | Commands to run after frameworks and resource bundles are in place, before signing |
+
 The `deps` role accepts `apple_linkable`, `apple_framework`,
 `apple_swift_plugin`, and `native_linkable` providers. Runtime frameworks and
 resource bundles are staged beside the executable. For mixed-language tools,

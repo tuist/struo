@@ -1,27 +1,21 @@
 # Reference
 
-Look up exact Struo commands, `struo.toml` manifest fields, target kinds, and
-protocol behavior. Start with a guide when you are learning a workflow.
+Look up the exact name, option, or field you need. To learn how to do something,
+start with the [guide](/guide/).
 
-- The [`struo.toml` Manifest](/reference/manifest) covers workspace discovery,
-  root-only configuration, target declarations, and path resolution.
-- The [Infrastructure Provider Contracts](/reference/infrastructure/) cover
-  shared caching and remote execution, including the existing transports,
-  failure semantics, and acceptance checks.
-- The [Command-line Reference](/reference/cli/) covers every subcommand the
-  `struo` binary exposes, with its synopsis, options, and arguments.
-- The [Modules Reference](/reference/modules/) documents how projects define
-  target kinds and actions.
-- The [Target-kind Reference](/reference/prelude/) enumerates every
-  built-in target kind, including its attributes, dependency edges,
-  verbs, and outputs.
-- The [Memory Reference](/reference/memory/) documents project-local
-  runtime state, the evidence database, and location rules.
-- The [Model Context Protocol Reference](/reference/mcp/) documents the
-  [Model Context Protocol](https://modelcontextprotocol.io/) surface that
-  `struo mcp` serves: transport, handshake, error
-  model, an example session, and the complete tool catalog.
-- The [Live Run Event Protocol Reference](/reference/events/) documents
-  the gRPC surface Struo uses to stream typed events to a compatible
-  ingest server: what the client sends, delivery guarantees, the event
-  catalog, redaction rules, and how to enable ingest.
+| Page | What it lists |
+| --- | --- |
+| [Commands](/reference/cli/) | Every `struo` command, with its options. |
+| [Manifest](/reference/manifest) | Every field of `struo.toml`. |
+| [Target Kinds](/reference/prelude/) | Every built-in kind, with its settings, outputs, and an example. |
+| [Modules](/reference/modules/) | What you can use to write your own target kind. |
+| [Model Context Protocol](/reference/mcp/) | The tools coding agents get, and their results. |
+| [Memory](/reference/memory/) | What Struo records about past work, and where. |
+| [Progress File](/reference/progress) | The file other programs read to follow a run. |
+
+These pages are for people who connect their own service to Struo:
+
+| Page | What it lists |
+| --- | --- |
+| [Infrastructure Provider Contracts](/reference/infrastructure/) | What a cache, execution, or artifact service must do. |
+| [Live Run Event Protocol](/reference/events) | The events Struo sends to a server while it runs. |

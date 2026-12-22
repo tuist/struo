@@ -83,7 +83,7 @@ defmodule StruoSiteWeb.DocsLiveTest do
             "Prerequisites",
             "Configuration",
             "Usage",
-            "Limits and cleanup"
+            "Cleanup"
           ] do
         assert has_element?(view, "article h2", heading)
       end
@@ -102,7 +102,7 @@ defmodule StruoSiteWeb.DocsLiveTest do
     end
 
     for {path, title} <- [
-          {"/docs/guide/infrastructure/providers", "Become an Infrastructure Provider"},
+          {"/docs/reference/infrastructure/providers", "Become an Infrastructure Provider"},
           {"/docs/guide/infrastructure/http-cache", "HTTP Build Cache"},
           {"/docs/reference/infrastructure", "Infrastructure Provider Contracts"},
           {"/docs/reference/infrastructure/cache", "Cache Provider Contract"},
@@ -145,8 +145,8 @@ defmodule StruoSiteWeb.DocsLiveTest do
     {:ok, view, _html} = live(conn, ~p"/docs/guide/getting-started")
 
     assert has_element?(view, "nav[aria-label='Adjacent documentation pages']")
-    assert has_element?(view, "a[data-part='previous-page'][href='/docs/guide']")
-    assert has_element?(view, "a[data-part='next-page'][href='/docs/guide/why']")
+    assert has_element?(view, "a[data-part='previous-page'][href='/docs/guide/why']")
+    assert has_element?(view, "a[data-part='next-page'][href='/docs/guide/concepts']")
   end
 
   test "answers unknown pages with a 404 and a not-found message", %{conn: conn} do

@@ -15,6 +15,12 @@ and `user` and `working_dir` for the runtime context. The image also accepts
 platform metadata, labels, annotations, exposed ports, volumes, and tags.
 When extending a base, check its inherited configuration before overriding it.
 
+| Attribute | Type | Required | Default | Description |
+| --- | --- | --- | --- | --- |
+| `exposed_ports` | list&lt;string&gt; | no | `[]` | Ports the image exposes, such as `8080/tcp`, added to those of the base |
+| `stop_signal` | string | no | the base's | Signal that stops the container, such as `SIGINT` |
+| `tag` | string | no | `<target name>:latest` | Image name in the archive. Use `tags` for additional names |
+
 Struo preserves unknown ONBUILD semantics when extending an imported base. A
 Dockerfile consumer cannot use instruction translation until it can determine
 whether that base declares triggers. Use whole-image BuildKit execution when the

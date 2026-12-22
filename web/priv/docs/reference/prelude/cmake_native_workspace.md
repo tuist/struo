@@ -23,7 +23,8 @@ then emits:
 
 The configured tree is kept between loads and configured again only when a
 file CMake read while configuring, a selected compiler, the configure command,
-or the list of files in the project changes.
+or the list of files in the project changes. The first load of a large project
+can therefore take as long as its CMake configure step.
 
 Products share one incremental tree named `cmake_build`. A product outside
 the default build remains queryable and can be built by name or as a
@@ -43,8 +44,13 @@ selects only the tests a change reaches. A test whose program is not a project
 target reads every project source. A versioned shared library also stages its
 SONAME link, such as `libname.so.1`. Paths are recorded relative to the source
 and build directories, so the graph does not depend on the checkout location.
-A project that fails to configure, or a missing CMake, CTest, or Ninja, is
-reported as a diagnostic on its seed without blocking unrelated targets.
+Install `cmake`, `ctest`, and `ninja` on your `PATH`. A missing tool, or a project
+that fails to configure, is reported as a diagnostic on its seed without blocking
+unrelated targets.
+
+A target whose artifact CMake writes outside the build directory does not appear
+in the graph. Remove the custom output directory from its CMake configuration to
+build it with Struo.
 
 An authored `cmake_project` or `cmake_test` whose `srcs` cover the top-level
 `CMakeLists.txt` suppresses discovery. Declare this target explicitly to change
@@ -60,6 +66,10 @@ the build type or configure arguments.
 | `configure_args` | list&lt;string&gt; | no | `[]` | Configure arguments for discovery and emitted targets |
 | `jobs` | int | no | `4` | Concurrency of the emitted CTest suite when tests run as one suite |
 | `resolver_inputs` | list&lt;string&gt; | no | `srcs` | Text globs supplied to discovery |
+
+Struo does not read CMake presets. Copy a preset's cache variables into
+`configure_args` and its build type into `build_type`. A seed has one build type,
+because Struo always uses the single-configuration Ninja generator.
 
 ## Dependency Edges
 
@@ -85,11 +95,3 @@ srcs = ["CMakeLists.txt", "**/CMakeLists.txt", "**/*.cmake"]
 build_type = "Release"
 configure_args = ["-DBUILD_TESTING=ON"]
 ```
-
-## Limitations
-
-- Discovery requires `cmake`, `ctest`, and `ninja` on the command search path
-  and runs CMake configure while the graph loads when the configuration changed.
-- Multi-configuration generators and CMake presets are not used.
-- A target whose artifact CMake writes outside the build directory is not
-  emitted.

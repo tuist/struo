@@ -68,5 +68,5 @@ benchmark execution and failures without publishing complete per-test evidence.
 Compilation can use the cache; Struo measures coverage again on each run.
 
 Use `struo test --all --coverage-report` to publish complete target observations
-to a configured Tuist project. See [coverage-assisted selection](/guide/graph/testing#coverage-assisted-selection)
+to a configured Tuist project. See [coverage-assisted selection](/guide/infrastructure/tuist-tests#coverage-assisted-selection)
 for the opt-in planner and its safety limits.

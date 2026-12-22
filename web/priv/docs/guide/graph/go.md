@@ -1,109 +1,173 @@
 # Go Builds and Tests
 
-Build, run, test, cross-compile, and cache Go packages with Struo, including
-vendored modules, cgo, and exported C libraries declared in `struo.toml`.
-
-Struo models Go packages, executables, and tests as typed targets and invokes
-the Go command directly. Vendored modules become queryable graph targets, and
-ordinary builds stay offline.
+Build, test, and run a Go module with Struo, and skip the packages and tests that
+haven't changed. Struo reads your `go.mod`, so you can start without adding any
+files.
 
 ## Prerequisites
 
-Install the pinned Go toolchain through mise:
+Install Struo with the [Getting Started guide](/guide/getting-started#installation),
+and the Go version your project uses:
 
 ```sh
-mise install
-mise exec -- go version
+go version
 ```
 
 ## Build an existing module without configuration
 
-Struo recognizes directories with a `go.mod`, selects module versions and
-walks package imports itself, so no `struo.toml` is needed:
+The examples use a module with a program in `cmd/hello` and a tested package in
+`internal/greeting`. Run the commands next to `go.mod`:
 
 ```sh
-struo build go
+struo build
 struo query targets
+```
+
+Build first. Struo learns a module's targets during the first build, and a query
+before that asks you to build.
+
+The list has one [target](/guide/concepts#target) for each package. You can
+ignore the long names that start with `go-`:
+
+```text
+  go (go_workspace) [build]
+  go_cmd_hello (go_binary) [build, run]
+  go_internal_greeting (go_library) [build]
+  go_internal_greeting_test (go_test) [build, test, test-discovery]
+```
+
+Each line has a name, a kind, and the commands the target accepts. Run the tests:
+
+```sh
 struo test
 ```
 
-Each package becomes a library or command target, each package with tests a
-test target, and each external module a module target read from `vendor`, a
-local replacement, or an independently cached download authenticated against
-`go.sum`. Module metadata acquisition and minimal version selection run in
-the graph. Once versions settle, a package compiles offline as soon as its
-own source closure is ready, without waiting for unrelated source downloads.
-Struo uses Go's `go/build` library to select source files and read cgo
-directives. Struo owns package-to-module mapping, dependency traversal and
-embed expansion. Graph loading does not invoke `go list` or `go mod graph`.
-Native Go remains the compiler and an independent graph reference for tests.
-Building the native root settles test package metadata, including imports used
-only by tests, without compiling test binaries. Read-only queries can then
-inspect the complete generated graph. A cold query does not execute missing
-metadata producers; build the root first.
-This path is experimental. Read-only graph replay and affected-test selection
-require a supported native-installation configuration; unsupported or stale
-discovery fails explicitly rather than returning a partial test set.
-See the [`go_workspace` reference](/reference/prelude/go_workspace) for how targets are
-named, how changed files select tests, and the current limitations.
+```text
+struo: ran 1 test batches across 1 local workers, 1 passed, 0 failed, 5126 ms
+  go_internal_greeting_test: 1 passed, 0 failed, 0 skipped (1 total)
+```
 
-Native `go.work` workspaces share version selection across all `use` modules
-and honor workspace replacements. Both `go mod vendor` and `go work vendor`
-trees build offline without requiring `go.sum` authentication for vendor files.
-Struo checks explicit vendor requirements and replacements against the module
-manifests. Non-vendored metadata acquisition reads exact `.mod` responses from
-the configured module proxies, verifies their `go.sum` metadata checksums and
-keeps the responses as graph outputs. It does not download unused source
-archives. Source fetching remains a native `go mod download` action after
-selection. An acquired archive checksum does not replace a missing declared
-archive pin during ordinary builds. `GOFLAGS=-mod=readonly` keeps the native
-lock-mutation constraint and disables automatic vendor mode.
+Run the program by its target name:
 
-The metadata path currently supports anonymous HTTP(S) and local file proxies.
-Comma-separated proxies advance after HTTP 404 or 410; pipe-separated proxies
-also advance after HTTP server or transport failures. Redirects are bounded
-and cannot downgrade HTTPS. Authentication, integrity and resource-policy
-failures are fatal rather than fallback conditions.
-Direct VCS metadata acquisition, native GOAUTH/NETRC authentication and
-GOINSECURE are unsupported. Private-module routing does not fall back to a
-public proxy. Reaching an unsupported transport fails instead of loading a
-partial graph. Source-download authentication remains separate.
+```sh
+struo run go_cmd_hello
+```
 
-To select a different package configuration, declare a `go_workspace` seed
-with `goos`, `goarch`, `tags` and `cgo` attributes. Struo uses those same values
-for source selection and compilation. Architecture feature tags use baseline
-compiler defaults. Non-default architecture feature settings, `GOFLAGS` other
-than `-mod=readonly`, `GOEXPERIMENT`, `GODEBUG`, FIPS overrides, module `ignore`
-or `godebug` directives, SWIG and pkg-config discovery fail with explicit
-diagnostics instead of a native-loader fallback. Declare explicit Go targets
-when you need those settings.
+Struo prints a summary, then what the program printed. If the program fails,
+Struo quotes its output and gives the path of the log. The program starts again
+on every run.
 
-Package discovery uses copied-inputs isolation so embed checks distinguish
-regular files from user symlinks. A `read-only-workspace` override conflicts
-with this policy and fails before probing. This compatibility gap remains
-experimental; copied-inputs does not disable observation or caching.
+Build a second time and every line says `cached`. After an edit, Struo builds only
+the package you changed and those that import it.
 
-Manifest parsing and source-hint inspection do not decode unrelated release
-binaries as text. Package probes currently stage the local module inventory,
-including unrelated generated files, so those files can invalidate discovery.
+## Work with one target
 
-Declare targets by hand, as below, when a module needs settings that discovery
-does not infer, such as cross-compilation or exported C libraries.
+A name comes from the package's directory, with `_test` for its tests. Copy it
+from `struo query targets`:
+
+```sh
+struo build go_cmd_hello
+struo test go_internal_greeting_test
+struo run go_cmd_hello -- --name Ada
+```
+
+Everything after `--` goes to the program. The built program is at
+`.struo/out/go_cmd_hello/go_cmd_hello`.
+
+To list one kind, add `--kind`:
+
+```sh
+struo query targets --kind go_binary
+```
+
+A passing test is reused until its code or a file in its package changes. Tests
+start with an almost empty environment and a private `HOME`. If a test needs a
+variable from your shell, [declare it](#declare-targets) as a `go_test` and name
+the variable in `env_inherit`. If it must reach a live service every time, run it
+from a [script that always runs](/guide/scripted/caching#run-a-script-every-time).
+
+## Manage dependencies
+
+Add a module with Go, then build:
+
+```sh
+go get github.com/pkg/errors
+go mod tidy
+struo build
+```
+
+Struo uses the versions Go would choose, downloads them, and checks them against
+`go.sum`. It never changes `go.mod` or `go.sum`. If it reports a missing checksum,
+run `go mod tidy`.
+
+A `go.work` file and `replace` directives work too, as long as every local module
+is inside the project.
+
+### Use private modules
+
+Struo can't sign in to a private module proxy or a private Git server. Copy the
+modules into the repository instead, and Struo builds from the copy without
+downloading anything:
+
+```sh
+go mod vendor
+struo build
+```
+
+For a `go.work` workspace, use `go work vendor`.
+
+## Build for another platform
+
+Create `struo.toml` next to `go.mod` and choose the platform for the whole module:
+
+```toml
+[[target]]
+name = "go"
+kind = "go_workspace"
+srcs = ["go.mod"]
+
+[target.attrs]
+resolver_inputs = ["go.mod", "go.sum", "go.work", "go.work.sum", "vendor/modules.txt", "**/*.go"]
+goos = "linux"
+goarch = "arm64"
+cgo = false
+tags = ["netgo"]
+```
+
+`resolver_inputs` lists the files Struo reads to find your packages. Leave out the
+settings you don't need. For example, keep only `tags` to turn on a build tag for
+your own platform.
+
+Build the program and copy it to the other machine. Don't use `struo run` or
+`struo test` on it, because they need the platform you are on.
+
+With cgo, you also need C and C++ compilers for the other platform.
+
+### Check your Go settings
+
+Struo stops with an error when it finds a setting it can't follow while reading a
+module: `GOFLAGS` other than `-mod=readonly`, `GOEXPERIMENT`, `GODEBUG`, a
+`godebug` or `ignore` line in `go.mod`, SWIG, or cgo with `pkg-config`. Unset it if
+you can, or declare the targets yourself.
+
+Struo builds with `-trimpath`. A test that expects a full path from
+`runtime.Caller` behaves as it does under `go test -trimpath`.
 
 ## Declare targets
 
+Declare targets yourself for settings that apply to one program, such as linker
+flags, or to build a C library from Go.
+
 ### Declare a module
 
-Create `struo.toml` beside `go.mod`:
+Targets you declare read their dependencies from `vendor/`, so run
+`go mod vendor` first. Then create `struo.toml` next to `go.mod`:
 
 ```toml
 [[target]]
 name = "GoDependencies"
 kind = "go_dependencies"
 srcs = ["go.mod", "go.sum", "vendor/modules.txt"]
-
-[target.attrs]
-resolver_inputs = ["go.mod", "go.sum", "vendor/modules.txt"]
 
 [[target]]
 name = "Greeting"
@@ -136,27 +200,7 @@ target_under_test = ["Greeting"]
 [target.attrs]
 package = "./internal/greeting"
 coverage = true
-labels = ["unit"]
 ```
-
-`go_source` groups files that another target embeds into the same package;
-connect it through the `embed` dependency role. Native dependencies used by
-cgo belong under the `cdeps` role.
-
-### Query before building
-
-Inspect the graph before executing it:
-
-```sh
-struo query target-kinds
-struo query schema go_binary
-struo query targets --kind go_module
-struo query verbs Hello
-```
-
-### Build, run, and test
-
-Use the shared verb commands:
 
 ```sh
 struo build Hello
@@ -164,53 +208,35 @@ struo run Hello
 struo test GreetingTests
 ```
 
-The test target compiles one Go test binary and writes
-[JavaScript Object Notation](https://www.json.org/json-en.html) events, a
-readable log, and normalized test results. Exact test names from
-`struo query test-manifest` can be scheduled independently. With `coverage`
-set, a Go coverage profile is written alongside the results.
+With `coverage = true`, the coverage profile is at
+`.struo/out/GreetingTests/test/coverage.out`.
 
-### Start from the runnable starter
-
-The `go-comprehensive` starter includes a first-party package, an embedded
-source group, a runnable executable, a Linux cross-compiled executable, exact
-tests with coverage, and the vendored `github.com/pkg/errors` module:
-
-```sh
-struo query example go_binary go-comprehensive --format json
-```
-
-## Manage dependencies
+[`go_binary`](/reference/prelude/go_binary),
+[`go_library`](/reference/prelude/go_library), and
+[`go_test`](/reference/prelude/go_test) list the settings, including build tags,
+compiler and linker flags, the race detector, and profile-guided optimization.
 
 ### Import external modules
 
-Go stays authoritative for version selection and source verification. Update
-and vendor dependencies before an ordinary Struo build:
+`go_dependencies` needs Go 1.17 or newer in `go.mod`. After you change a
+dependency, update the copy before you build:
 
 ```sh
 go mod tidy
 go mod vendor
 ```
 
-`go_dependencies` reads the requirement graph from a Go 1.17 or newer `go.mod`,
-checks the selected versions against `go.sum` and `vendor/modules.txt`, and
-emits one `go_module` target for every vendored module that contributes a
-package. The committed vendored source is part of every consuming action's
-cache key.
+If `go.mod`, `go.sum`, and `vendor/` don't agree, Struo stops and names the
+module.
 
-Build and test actions run with `-mod=vendor`, `GOPROXY=off`, and
-`GOSUMDB=off`, so they cannot fetch missing source. A missing checksum, a
-version disagreement, or a vendored module absent from the requirement graph
-fails while the graph loads.
-
-For a `go.work` workspace, set `workspace_file`, include that file and every
-relevant checksum file in `sum_files` and `resolver_inputs`, and create the
-vendor tree with `go work vendor`. Consumers set `go_work` to the same
-workspace-relative file.
+For a `go.work` workspace, run `go work vendor`. Set `workspace_file` on the
+[`go_dependencies`](/reference/prelude/go_dependencies) target, and `go_work` on
+the targets that use it.
 
 ## Cross-compile and export native libraries
 
-Set `goos` and `goarch` on a binary or library to select its destination:
+Set the platform on one target to build it next to the version for your own
+computer:
 
 ```toml
 [[target]]
@@ -222,48 +248,21 @@ deps = ["Greeting", "GoDependencies"]
 [target.attrs]
 package = "./cmd/hello"
 goos = "linux"
-goarch = "amd64"
+goarch = "arm64"
 strip = true
 ```
 
-Build tags, compiler, assembler, and linker flags, the race detector,
-sanitizers, profile-guided optimization, and link-time string definitions are
-also typed attributes. See the [`go_binary` reference](/reference/prelude/go_binary).
+To call Go from C, Apple, or Android code, set `build_mode` to `c-archive` or
+`c-shared` on a `main` package. Other native targets can then list it in `deps`
+and receive the library and its header. For Android, also set `android_abi`.
 
-Set `build_mode` to `c-archive` or `c-shared` to expose a Go `main` package to
-native consumers. Struo returns the generated header and library as a C
-provider, including the Android
-[Application Binary Interface](https://developer.android.com/ndk/guides/abis)
-record when `android_abi` is set. Other supported build modes are `exe`, `pie`,
-`plugin`, `shared`, and `archive`.
-
-## Limitations
-
-- `struo run` and `struo test` require a binary for the host operating system
-  and architecture. Cross-compiled executables can be built but not run.
-- Cross-platform cgo requires destination-compatible `cc` and `c++` commands.
-- Hand-authored `go_dependencies` targets require a vendor tree produced by
-  `go mod vendor` or `go work vendor`. Automatically discovered modules can
-  resolve metadata and fetch verified sources through graph actions. Vendored
-  graph discovery validates manifests and traverses packages itself. Builds
-  do not update native dependency files;
-  use native Go commands to repair missing sums or stale requirements.
-
-## Target kinds
-
-- [`go_workspace`](/reference/prelude/go_workspace)
-- [`go_dependencies`](/reference/prelude/go_dependencies)
-- [`go_module`](/reference/prelude/go_module)
-- [`go_source`](/reference/prelude/go_source)
-- [`go_library`](/reference/prelude/go_library)
-- [`go_binary`](/reference/prelude/go_binary)
-- [`go_test`](/reference/prelude/go_test)
-- [`golangci_lint`](/reference/prelude/golangci_lint)
+If your Go code uses C libraries through cgo, list them under
+`[target.dependencies]` as `cdeps`. A [`c_library`](/guide/graph/c) works there.
 
 ## Next steps
 
-- [Linting](/guide/graph/linting): run golangci-lint as a cached graph target.
-- [Testing and Scheduling](/guide/graph/testing): select and schedule exact Go
-  tests across the graph.
-- [Caching](/guide/scripted/caching): share build results across machines
-  with a remote cache.
+- [Linting](/guide/graph/linting): run golangci-lint and reuse its results.
+- [Run Tests](/guide/graph/testing): read failures and run a single test.
+- [Choose Which Tests Run](/guide/graph/test-selection): run only the tests a
+  change can affect.
+- [Use Struo in CI](/guide/ci): share results between CI and your team.

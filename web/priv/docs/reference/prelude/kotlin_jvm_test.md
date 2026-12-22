@@ -13,7 +13,9 @@ Java test classes are discovered like Kotlin ones. Methods whose names begin
 with `test` run without an external test framework. The runner also recognizes
 the `org.junit.Test` annotation from [JUnit](https://junit.org/junit5/) and the
 `kotlin.test.Test` annotation when their libraries are on the dependency
-classpath.
+classpath. This default runner ignores setup and teardown methods and does not
+run parameterized tests. Set `test_framework` to `junit4` or `junit5` for tests
+that need them.
 
 Static nested test classes are discovered as well as top-level classes.
 Public inherited test methods run on the concrete suite, with overridden
@@ -152,10 +154,6 @@ test_class = "dev.struo.greeting.GreetingTest"
 ```
 
 Run all selected methods with `struo test GreetingTests`. Pass a
-`Class#method` value through `test_class` or `args` for a narrower run.
-
-## Limitations
-
-The reflection runner does not implement test framework lifecycle hooks,
-parameterized tests, sharding, retries, or coverage collection. Frameworks can
-still supply assertions and annotations through normal dependencies.
+`Class#method` value through `test_class` or `args` for a narrower run. Struo
+runs the selected methods of a target once and in one place. To spread a slow
+suite, split it into several targets.

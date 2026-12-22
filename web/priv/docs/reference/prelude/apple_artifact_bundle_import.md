@@ -10,7 +10,11 @@ read to find the `staticLibrary` artifact and the variant whose
 `supportedTriples` match the destination. Matching follows Swift Package
 Manager: architecture, vendor, operating system, and environment must agree,
 and operating system versions are ignored, so `arm64-apple-macosx` matches a
-macOS build for `arm64`.
+macOS build for `arm64`. When no variant matches, the error lists the triples the
+bundle offers.
+
+Only `staticLibrary` artifacts can be linked, so a bundle that contains only
+executables fails.
 
 The selected variant's archive is linked into the final consumer. The headers
 listed in its `staticLibraryMetadata.headerPaths` and its module map are
@@ -34,7 +38,8 @@ extracted directory that contains the bundle.
 | `module_name` | string | no | module map's module | Clang module name |
 
 `platform`, `sdk_variant`, `arch`, and `module_name` are not configurable by
-platform select.
+platform select. One target imports one variant. To build for both a simulator
+and a device, declare a target for each `sdk_variant`.
 
 ## Providers
 
@@ -51,15 +56,6 @@ analysed.
 | Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `framework` |
-
-## Limitations
-
-Only `staticLibrary` artifacts are supported. Resolution fails with a focused
-error when no bundle with `info.json` is found, when the bundle has no
-`staticLibrary` artifact, when no variant supports the destination triple (the
-error lists the triples the bundle offers), or when the selected library is
-missing. One target imports one variant, so building for both a simulator and
-a device means selecting the variant through the target's attributes.
 
 ## Example
 

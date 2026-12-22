@@ -3,8 +3,8 @@
 Use the `struo` gem to store blobs and action results in a local or shared
 Struo cache from Ruby applications and tools, with synchronous methods.
 
-The gem exposes cache primitives only; script execution belongs to the command
-line. See the [SDK overview](/guide/sdk/) to compare languages.
+The gem stores and reads results. It doesn't run commands or scripts; use the
+[command line](/reference/cli/) for that. See the [SDK overview](/guide/sdk/) to compare languages.
 
 ## Installation
 
@@ -38,13 +38,14 @@ raise unless bytes == "hello"
 | --- | --- |
 | `Struo::Cache.new` | Opens the [default local cache](/guide/sdk/#choose-a-cache). |
 | `Struo::Cache.new(local_cache_root:)` | Opens an isolated local cache at a caller-owned root. |
-| `Struo::Cache.new(workspace_root:)` | Resolves the same effective provider as the command line for a workspace. |
+| `Struo::Cache.new(workspace_root:)` | Opens the cache the command line uses for this workspace. |
 | `version` | Returns the linked Struo version. |
 
 ## Blobs
 
-Blobs are content-addressed byte payloads. All methods are synchronous. When
-`bytes` is a string, the gem uses the string's byte representation.
+A blob is any data you store, such as a file or a log. Storing it returns a digest,
+a fingerprint of the content, which you use to read it back. When `bytes` is a string,
+the gem stores its bytes.
 
 | API | Use |
 | --- | --- |
@@ -60,8 +61,9 @@ and other payloads whose size is not tightly bounded.
 
 ## Action keys and results
 
-`Struo::ActionKey` builds a versioned identity from ordered, labeled inputs.
-Input order is significant and must be deterministic:
+An action key identifies one piece of work by everything that affects its result.
+`Struo::ActionKey` builds one from labeled inputs. Add the inputs in the same order
+every time, because the order is part of the key:
 
 ```ruby
 source = cache.put_file("inputs/source")
@@ -115,4 +117,4 @@ Struo::ActionResult.new(
   transfer budgets shared by every SDK.
 - [Infrastructure](/guide/infrastructure/): configure the remote cache that a
   workspace-bound client resolves.
-- [C SDK](/guide/sdk/c): see the native library the gem loads.
+- [C SDK](/guide/sdk/c): use Struo from another language that can call C.

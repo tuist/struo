@@ -1,72 +1,71 @@
 # Access Records
 
-When a credential leaks, or an auditor asks who can publish your releases, you
-need to know where the credential went. Struo records every time a build step
-asks for a secret, whether it got it or not, so you can answer that from the
-record instead of from memory.
+Find out where a credential went. Struo makes a record every time a build step asks for
+a secret, so after a leak or during an audit you can look it up.
 
-## What Struo records
+## Find the records on your computer
 
-Each record names:
+Every Struo command writes a log file, and the records are in it. Logs are in
+`~/.local/state/struo/logs` on Linux and `~/Library/Logs/Struo` on macOS, where
+Console.app also shows them. This lists every request for a secret on Linux:
 
-- **the secret**, such as `registry`;
-- **who asked**, such as the second step of building the `release` target;
-- **the outcome**: granted, unavailable on this machine, or failed;
-- **where the value came from**, such as the `team` password manager;
-- **which value it was**: its fingerprint, and its version when the source
-  reports one;
-- **why it was refused**, if it was, such as `CI_REGISTRY_TOKEN` is not set.
+```sh
+grep -h "secret requested" ~/.local/state/struo/logs/*.log
+```
 
-A record never contains the value. A step whose result Struo reuses asks for
-nothing and leaves no record, unless it reuses results by
-[identity](/guide/security/secrets#reuse-a-steps-result), which reads the
-secret to find the result.
+Each record says:
+
+- the secret's name, such as `registry`;
+- the target and step that asked for it;
+- whether the step got the value;
+- which kind of source it came from, such as `env` for an environment variable;
+- the value's fingerprint, and its version when the source reports one.
+
+A record never contains the value. If Struo reuses a step's result, the step doesn't ask
+for the secret and there is no record. The exception is a step that uses
+[`secret_caching = "identity"`](/guide/security/secrets#reuse-a-steps-result), which
+reads the secret every time.
+
+Struo deletes old logs, and the records in them. It keeps the logs of the last 100
+commands, up to 500 MB. For an audit trail, set `STRUO_LOG_RETAINED_SESSIONS` to a
+higher number, copy the logs elsewhere, or [send the records to a
+provider](#where-records-go).
 
 ## Fingerprints
 
-A fingerprint identifies a value without revealing it, such as
-`hmac-sha256:9f2c…`. The same value always has the same fingerprint, so you
-can tell when a credential was rotated and which machines still use the old
-one. After a leak, fingerprinting the leaked value finds every run that used
-it.
+A fingerprint identifies a value without revealing it, such as `hmac-sha256:9f2c…`.
+The same value has the same fingerprint, so you can see which runs used a leaked
+credential and which machines still use an old one.
 
-Struo computes the fingerprint with a key. Without the key, nobody holding
-the records can test a guess against them. To make fingerprints match across
-your team's machines, give them all the same key, at least 32 bytes, and name
-the variable that holds it in the root `struo.toml`:
+By default each machine makes its own fingerprints, and its records say so. To compare
+them across your team, give every machine the same key of at least 32 bytes. Name the
+variable that holds it in the root `struo.toml`:
 
 ```toml
 [secret_fingerprints]
 key_env = "STRUO_SECRET_FINGERPRINT_KEY"
 ```
 
-A machine where that variable isn't set uses its own key, created the first
-time it needs one and kept in Struo's state directory. Its records say that
-the fingerprint only matches on that machine.
+Protect the key like any other credential. Someone who has both the key and the
+records can test guesses against them.
 
 ## Versions
 
-Some password managers number each value they store. Struo records that
-version when it reads the value in the same call: HashiCorp Vault and AWS
-Secrets Manager report it. A command or file source that returns JSON can
-report one too, with `version_json_path`; see
-[Secret Sources](/guide/security/secret-sources#commands).
+HashiCorp Vault and AWS Secrets Manager number each value they store, and Struo records
+the number. A command or file that returns JSON can report one too, with
+[`version_json_path`](/guide/security/secret-sources#commands).
 
 ## Where records go
 
-**On your machine**, each run's records are in its session log, next to the
-rest of what Struo did in that run. Session logs live in
-`~/Library/Logs/Struo` on macOS, where Console.app shows them, and in
-`~/.local/state/struo/logs` on Linux.
+Records stay on the machine that made them unless your
+[infrastructure provider](/guide/infrastructure/#available-providers) receives live run
+reports and supports access records. Struo then sends each record to it, together with
+the provider that supplied the value and the reason for a refusal. Your team can search
+the records of every CI job and laptop in one place.
 
-**On your infrastructure provider**, records travel with the run's live
-events. When your [infrastructure provider](/guide/infrastructure#available-providers)
-receives live run reports and says it can store these records, Struo sends
-each one to it; a provider that doesn't receives nothing new. Your team can
-then search every machine's records in one place: every run, CI job, and
-laptop that used the registry token, which step used it, and which value. A
-provider that holds the shared fingerprint key can also match a leaked value
-to those records.
+## Next steps
 
-The [run event protocol](/reference/events/#message-secretaccessed) describes
-the record, for providers that want to store it.
+- [Secret Sources](/guide/security/secret-sources): move a credential into a password
+  manager, so you can replace it in one place.
+- [Run event protocol](/reference/events/#message-secretaccessed): see the record's
+  format, if you operate a provider.

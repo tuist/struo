@@ -6,7 +6,7 @@ defmodule StruoSiteWeb.LlmsControllerTest do
     site = StruoSiteWeb.Endpoint.url()
 
     assert body =~ ~r/\A# Struo\n\n> /
-    assert body =~ "## Scripted Automation\n"
+    assert body =~ "## Scripts\n"
     assert body =~ "- [Getting Started](#{site}/docs-markdown/guide/getting-started): "
     assert body =~ "(#{site}/docs-markdown/reference/prelude/rust_library)"
     assert body =~ "## Comparisons\n"

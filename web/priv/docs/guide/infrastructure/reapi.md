@@ -1,47 +1,57 @@
 # Bazel Remote Execution API
 
-Use any service that speaks the Bazel
-[Remote Execution API](https://github.com/bazelbuild/remote-apis) (REAPI) as
-Struo's shared cache, its remote execution fleet, or both. Examples include
-bazel-remote, NativeLink, Kura, BuildBuddy, EngFlow, Buildbarn, and Buildfarm.
-Like Bazel's `--remote_cache`, the same provider also accepts a Bazel
-[HTTP cache](#bazel-http-caches) URL.
+Use this page if you already run or rent a cache or build server made for Bazel,
+such as bazel-remote, NativeLink, Kura, BuildBuddy, EngFlow, Buildbarn, or
+Buildfarm. Struo can keep its shared results there and, when the server supports
+it, run [actions](/guide/concepts#action) there. You don't need to use Bazel in your project.
 
-Every machine keeps its local cache, consults the service on a local miss, and
-publishes new results to it. With execution enabled, Struo uploads only the
-inputs the service's CAS is missing, runs each uncached action there, and reads
-the outputs back by digest.
+These servers share a protocol called the
+[Remote Execution API](https://github.com/bazelbuild/remote-apis), or REAPI, which
+is why the settings below say `reapi`. If you don't have such a server, pick from
+the [available providers](/guide/infrastructure/#available-providers) instead.
 
 ## Capabilities
 
 | Capability | Support |
 | --- | --- |
-| Shared cache | Yes, over gRPC or Bazel's HTTP cache protocol |
-| Remote execution | Yes, on gRPC services that implement the REAPI `Execution` service |
+| Shared cache | Yes |
+| Remote execution | Yes, on servers that can run actions |
 | Artifact publication | No |
 | Project setup | Manual [configuration](#configuration) |
 | Authentication | [Bearer, basic, OpenID Connect, or headers from environment variables](#authentication) |
 
-Cross-machine cache reuse is verified against bazel-remote, NativeLink, and
-Kura over gRPC, and against bazel-remote's HTTP port. Remote execution of
-commands, annotated scripts, and build graph actions is verified against
-NativeLink. Hosted services such as BuildBuddy and EngFlow are unverified.
+Struo's cache is tested with bazel-remote, NativeLink, and Kura, and remote
+execution with NativeLink. Try other services, including BuildBuddy and EngFlow,
+on a small project before you rely on them.
 
 ## Prerequisites
 
-- A gRPC endpoint for a REAPI v2 service that supports SHA-256 digests, or
-  the URL of a Bazel HTTP cache.
-- Permission for clients to write to the action cache. Struo publishes its
-  results through `UpdateActionResult`, which some services allow only for
-  specific instance names or credentials.
-- For execution, workers whose platform provides the tools your actions run,
-  and a POSIX `/bin/sh` for actions that set a working directory or redirect
-  output.
+- The server's address. It must support version 2 of the protocol with SHA-256,
+  as current servers do, or be a [Bazel HTTP cache](#bazel-http-caches).
+- Permission to write to its action cache, the part of the server that records
+  finished actions. Some services allow this only for certain credentials or
+  instance names.
+- A TLS certificate that your computers already trust. Struo does not support
+  client certificates or a custom certificate authority.
+- For remote execution, workers that have the tools your actions use, and
+  `/bin/sh`.
 
 ## Configuration
 
-Name the service in the repository root `struo.toml` and bind it to caching,
-execution, or both:
+To share results, describe the server in the `struo.toml` at the root of your
+repository and select it as the cache:
+
+```toml
+[infrastructures.bazel]
+kind = "reapi"
+url = "grpcs://remote.example.com"
+
+[infrastructure.cache]
+provider = "bazel"
+```
+
+`bazel` is a name you choose. To also run actions on the server, select it for
+execution and describe the workers you want:
 
 ```toml
 [infrastructures.bazel]
@@ -57,30 +67,29 @@ provider = "bazel"
 provider = "bazel"
 ```
 
+Workers read their input files from the cache, so use the same server for both.
+
 | Field | Meaning |
 | --- | --- |
-| `url` | Service endpoint. `grpcs://` uses TLS with the system's root certificates; `grpc://` connects without TLS. `https://` and `http://` select [Bazel's HTTP cache protocol](#bazel-http-caches). |
-| `instance_name` | REAPI instance name the service partitions entries by. Empty by default. gRPC only. |
-| `auth` | Authentication table (`kind = "bearer"`, `"basic"`, or `"oidc"`). See [authentication](#authentication). |
-| `headers_env` | Additional headers mapped to the environment variables holding their values, such as API-key or routing headers. |
-| `read_only` | Read the shared cache without publishing to it. See [untrusted jobs](#restrict-untrusted-jobs). |
-| `platform` | Platform properties each remote action requests. They are part of the action's cache key. |
-| `execution_root` | Absolute directory the service runs each action in, for services that use a fixed one. |
-| `max_concurrency` | Remote actions submitted at once. Defaults to 64. |
+| `url` | Server address. `grpcs://` uses TLS and `grpc://` does not. `https://` and `http://` are for [Bazel HTTP caches](#bazel-http-caches). |
+| `instance_name` | Name of the area on the server to use, if your service gave you one. Not used with HTTP caches. |
+| `auth` | How to sign in. See [authentication](#authentication). |
+| `headers_env` | Extra headers to send, each with the environment variable that holds its value. |
+| `read_only` | Set to `true` to read shared results without publishing any. See [untrusted jobs](#restrict-untrusted-jobs). |
+| `platform` | The worker properties each action asks for, as your service documents them. Changing them runs actions again. |
+| `execution_root` | Absolute directory the server runs actions in, for services that use a fixed one. |
+| `max_concurrency` | How many actions to send at once. Defaults to 64. |
 
-Remote execution reads inputs from the service's CAS, so bind
-`infrastructure.cache` and `infrastructure.execution` to the same
-infrastructure.
+Set `execution_root` if Struo refuses an action because it needs an absolute path
+together with a working directory.
 
-For a cache alone, the same fields also work as a direct `[cache_provider]`
-table with `kind = "reapi"`, and as a personal default in
-`~/.config/struo/config.toml`:
+To use the same server for all your projects, put the tables in
+`~/.config/struo/config.toml` instead. A project's `struo.toml` takes precedence.
 
-```toml
-[cache_provider]
-kind = "reapi"
-url = "grpcs://remote.example.com"
-```
+Most services accept a bearer token, a user name and password, or an API key
+header, which [Authentication](#authentication) covers. You need
+[Workload identity](#workload-identity) only when CI should sign in without a
+stored key.
 
 ### Authentication
 
@@ -208,73 +217,65 @@ identity, such as EngFlow's `x-engflow-auth-method: oidc`; set it through
 
 ### Bazel HTTP caches
 
-Bazel also speaks a plain HTTP cache protocol, and some servers, such as
-bazel-remote's HTTP port, offer only that. Give the provider an `https://` URL
-to use it, as you would with Bazel's `--remote_cache`:
+Some Bazel cache servers, such as bazel-remote's HTTP port, use plain HTTP. Give
+an `https://` URL to use one:
 
 ```toml
 [infrastructures.bazel]
 kind = "reapi"
 url = "https://bazel-cache.example.com"
 headers_env = { "x-api-key" = "REMOTE_API_KEY" }
+
+[infrastructure.cache]
+provider = "bazel"
 ```
 
-Struo stores its entries in the server's `ac/` and `cas/` paths, as described
-in the [HTTP cache contract](/reference/infrastructure/cache#bazel-layout).
-HTTP caches cannot run actions, so bind execution only to a `grpc://` or
-`grpcs://` service. Credentials travel only over HTTPS, or plain HTTP to
-`localhost`. To keep Struo's entries under a path, such as one per team,
-include it in the URL.
+An HTTP cache can't run actions. Struo sends credentials only over HTTPS, or over
+plain HTTP to `localhost`. To keep results in their own folder, such as one per
+team, add the folder to the URL.
 
 ### Restrict untrusted jobs
 
-Struo cannot verify that a published result is correct, and the cache is
-shared across branches. Give jobs that run untrusted code, such as pull
-requests from forks, read-only credentials when the service supports them, and
-set `read_only = true` or `STRUO_CACHE_READ_ONLY=1` so Struo reads the cache
-without publishing to it. Remote execution still uploads the inputs it runs
-with, so do not bind untrusted jobs to execution on a shared service.
+Anyone who can write to the cache decides what others restore from it, and all
+branches share it. Give jobs that run untrusted code, such as pull requests from
+forks, read-only credentials when the service supports them. Also set
+`read_only = true` or `STRUO_CACHE_READ_ONLY=1`, so Struo doesn't publish.
+
+Remote execution still uploads the files an action reads, even with these
+settings. Don't let untrusted jobs run actions on a shared server.
 
 ## Usage
 
-Run cacheable scripts and builds as usual for the shared cache. Add `--remote`
-to run uncached actions on the service:
+Run your scripts and builds as usual to use the shared cache. To check that
+sharing works, run the same work on a second computer that has never built it. It
+should report a cache hit. A hit on the first computer can come from its own local
+cache.
+
+Add `--remote` to run the actions that aren't cached on the server:
 
 ```sh
 struo build --remote your_target
 struo exec --remote -- uname -m
 ```
 
-Annotated scripts select the service with `# struo remote "bazel"`. See
-[Remote Execution](/guide/infrastructure/remote-execution) for declaring
-inputs and outputs.
+The server can run an action more than once, so use `--remote` only for actions
+that are safe to repeat. [Remote Execution](/guide/infrastructure/remote-execution)
+shows how to select the server in a script and declare its inputs and outputs.
 
-Verify sharing from a second machine with an empty local cache, the same
-configuration and inputs. A hit on the first machine alone can come from its
-local cache.
+Bazel and Struo can use the same server side by side, but they don't reuse each
+other's results.
 
-## Limits and cleanup
+## Cleanup
 
-- Struo never deletes entries from the service; configure retention there.
-  Struo reuses a result as soon as the service returns it, so the service
-  should answer a miss when the result's content has been evicted, as
-  bazel-remote and BuildBuddy do. Content evicted later is rebuilt when a
-  build needs it.
-- Struo keys content by BLAKE3 and stores it under SHA-256 digests. Each
-  published blob also gets a small action-cache entry that maps one digest to
-  the other, so Bazel and Struo do not share entries.
-- Without `execution_root`, Struo resolves execution-root paths relative to the
-  action's input root. Actions that use such paths together with a working
-  directory are refused; set `execution_root` when the service runs actions in
-  a fixed directory.
-- The service may run an action more than once, so only duplicate-safe actions
-  should run remotely.
-- Struo does not support client certificates or custom certificate
-  authorities yet.
+Struo never deletes anything from the server, so set up retention there. Choose a
+service that reports a miss once it has deleted part of a result, as bazel-remote
+and BuildBuddy do. If content disappears later, Struo runs the action again when a
+build needs it.
 
 ## Next steps
 
-- [Remote Execution](/guide/infrastructure/remote-execution): declare the
-  inputs and outputs remote actions need.
+- [Remote Execution](/guide/infrastructure/remote-execution): prepare actions to
+  run on another computer.
+- [Use Struo in CI](/guide/ci): pass the credentials to your jobs.
 - [Cache provider contract](/reference/infrastructure/cache#existing-reapi-transport):
-  see the REAPI calls and digest mappings Struo uses.
+  see the requests Struo makes, if you operate the server.

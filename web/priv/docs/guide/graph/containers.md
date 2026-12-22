@@ -1,87 +1,80 @@
 # Container Images
 
-Build container images with Struo from an existing Dockerfile or from native executables, cache each instruction, and load or publish the result.
-
-Struo supports two ways to build an image, and they combine:
-
-- `dockerfile_image` builds an existing Dockerfile. Struo discovers it without
-  a manifest, runs each instruction as a separate cached action through
-  [BuildKit](https://docs.docker.com/build/buildkit/), and falls back to one
-  whole-file BuildKit build for syntax it cannot split.
-- `oci_layer` and `oci_image` package executables built by Struo into an image
-  without a Dockerfile or Docker.
+Build container images with Struo from a Dockerfile you already have, or from
+programs Struo builds, without Docker. Then load the image on your computer or
+publish it.
 
 ## Prerequisites
 
-- `dockerfile_image` needs Docker with Buildx, installed and running.
-- `oci_pull` and `oci_push` need [`crane`](https://github.com/google/go-containerregistry/tree/main/cmd/crane),
-  not Docker. Install it with `mise use crane`.
-- `oci_load` needs `docker` or `podman`.
-- `oci_layer`, `oci_image`, `oci_index`, and `oci_import` need no container
-  tools.
+What you need depends on what you do:
+
+| To do this | You need |
+| --- | --- |
+| [Build a Dockerfile](#build-an-existing-dockerfile) | Docker with Buildx, running |
+| [Build an image without a Dockerfile](#build-a-native-image) | No container tools |
+| [Pin a base image](#pin-a-base-image) or [publish](#publish-an-image) | [`crane`](https://github.com/google/go-containerregistry/tree/main/cmd/crane), which `mise use crane` installs |
+| [Load an image](#load-an-image) | Docker or Podman |
 
 ## Start from an existing project
 
 ### Build an existing Dockerfile
 
-Struo discovers a target named `image` in each directory containing a
-`Dockerfile`. By default, the Dockerfile's directory is the build context,
-including the files referenced by `COPY`. From that directory:
+From the directory that contains your `Dockerfile`, list what Struo found and build
+it. You don't need a `struo.toml`:
 
 ```sh
+struo query targets
 struo build image
 ```
 
-From a parent workspace, use the relative package path. For example, if the
-file is `server/Dockerfile`, run:
+```text
+targets:
+  image (dockerfile_image) [build, lint]
+```
+
+The [target](/guide/concepts#target) is always called `image`. From a parent
+directory, put the path in front:
 
 ```sh
 struo build server/image
 ```
 
-Struo also discovers the lowercase spelling `dockerfile`. When both default
-names exist in one directory, `Dockerfile` wins. Each `Dockerfile.<name>` and
-`<name>.Dockerfile` is discovered too, including lowercase `dockerfile` in
-either form, as a target named `<name>_image`. Discovery skips the lowercase
-suffixes `.template` and `.tmpl`. Render template inputs before building. If a
-rendered recipe uses one of those suffixes, you can still declare it explicitly
-with a `dockerfile_image` target, but a native graph reproduction will not retain
-its contents. A `Dockerfile.web.dockerignore` beside the Dockerfile takes
-precedence over `.dockerignore` at the context root:
+`Dockerfile.web` and `web.Dockerfile` become `web_image`. `struo build` without a
+name builds every image it finds, along with the rest of your project, so it needs
+Docker too.
+
+The result is an archive, `.struo/out/image/image.docker.tar`. Load it with
+`docker image load --input` and that path. Struo runs the Dockerfile on every build
+until you [turn on caching](#cache-dockerfile-builds).
+
+### Check the Dockerfile
 
 ```sh
-struo build web_image
+struo lint image
 ```
 
-If a Compose or Bake file in the workspace names the Dockerfile with a
-local build context, Struo uses that context. The context is relative to the
-Compose or Bake file's directory, and the Dockerfile path is relative to the
-context. Struo reads literal paths in Compose and in `docker-bake.hcl` and
-`docker-bake.json`, including Bake overrides in the same directory. It does not
-evaluate variables, expand matrices, resolve inherited Bake targets, or import
-other build options. Without a matching declaration, Struo uses the Dockerfile's
-directory. Use an explicit target if declarations disagree or the context is
-supplied dynamically or only on the command line.
+```text
+struo: lint image complete, 0 errors, 1 warnings, 0 notes
+Dockerfile:1: warning[mutable_base_image]: Base image is not pinned by digest: alpine:3.23 Pin the image to a digest for the selected platform; version tags can also change.
+```
 
-Use a context path that does not traverse symbolic links. Graph reproduction
-refuses to export effective ignore rules that link outside the workspace. It
-does not recreate ordinary symbolic links inside the context, so a build that
-copies those links may not replay exactly.
+This doesn't need Docker. It warns about things that can change without a change
+to your files, such as base images without a digest and package downloads. It also
+reports `COPY` sources it can't find, which often means the build context is wrong.
+A clean report doesn't prove that two builds give the same image.
 
-`struo query targets` lists the discovered target names. A bare `struo build`
-does not select Dockerfile images; pass the target name.
-
-Struo uses the current Buildx builder when it supports image-layout exports.
-If Docker's built-in builder is the implicit default, Struo creates and reuses
-a dedicated container builder for the current Docker endpoint, leaving your
-selected builder unchanged. Set `BUILDX_BUILDER` to choose an existing
-container or remote builder.
+The command fails when it finds a warning. Add `--fail-on error` to fail only on
+errors.
 
 ### Configure an image target
 
-Add `struo.toml` only when you need a different Dockerfile name, context,
-platform, tag, or caching policy. Both paths are relative to the package that
-contains the target:
+Struo uses the Dockerfile's directory as the build context. If a Compose or Bake
+file in the repository names another one, Struo uses that. When such a file uses
+variables, includes, or inheritance, Struo can't tell the context and asks you to
+declare it.
+
+Declare the image in `struo.toml` to choose the context yourself, or to set a
+platform or tag:
 
 ```toml
 [[target]]
@@ -99,71 +92,119 @@ tag = "service:latest"
 struo build server_image
 ```
 
-The default output is a Docker archive that you can pass to `docker image load`.
-Set `format = "oci"` for an [Open Container Initiative image archive](https://github.com/opencontainers/image-spec).
-Set `target` to export an intermediate Dockerfile stage instead of the final
-image. Build arguments belong in `build_args`; do not put credentials there.
+Both paths are relative to the `struo.toml`. Use a context path without symbolic
+links. Other common settings:
 
-### Review inputs that can change
-
-```sh
-struo lint server_image
-```
-
-Lint warns, with the instruction location and a suggested repair, about inputs
-that can change without changing the cache key: unpinned base images and
-`# syntax=` frontends, mutable package repositories, downloaded pipelines,
-authentication mounts, and `COPY` sources missing from the build context
-(often a sign that the Dockerfile expects a parent directory as its context).
-The checks are advisory and do not change cache eligibility. A clean report is
-not proof of reproducibility.
+- `target` stops at one stage of the Dockerfile.
+- `build_args` passes build arguments. Never put credentials there.
+- `format = "oci"` writes an
+  [Open Container Initiative archive](https://github.com/opencontainers/image-spec)
+  instead of a Docker one.
 
 ## Declare targets
 
 ### Build a native image
 
-`oci_layer` packages executables and files into a deterministic layer, and
-`oci_image` assembles layers into an image:
+You can put a program that Struo builds into an image without Docker or a
+Dockerfile. This starter packages a small Go program, so it needs Go. Copy it into
+an empty directory and build it:
+
+```sh
+struo edit materialize-example oci_image oci-image-minimal
+struo build hello_image
+```
+
+```text
+  ✓ hello                                                    built      5.0s
+  ✓ hello_layer                                              built      72ms
+  ✓ hello_image                                              built      130ms
+```
+
+Three targets do the work: `hello` builds the program, `hello_layer` puts it in a
+layer, and `hello_image` makes the image. The last two look like this:
 
 ```toml
 [[target]]
-name = "server_layer"
+name = "hello_layer"
 kind = "oci_layer"
 
 [target.dependencies]
-programs = ["server"]
+programs = ["hello"]
 
 [[target]]
-name = "server_image"
+name = "hello_image"
 kind = "oci_image"
 
 [target.dependencies]
-base = ["base"]
-layers = ["server_layer"]
+layers = ["hello_layer"]
 
 [target.attrs]
-tag = "registry.example.com/team/server:latest"
-tags = ["registry.example.com/team/server:v1"]
+tag = "struo-hello:latest"
 ```
 
-Run `struo edit materialize-example oci_image oci-image-minimal` for a
-complete starter that packages a Go binary.
+The image is `.struo/out/hello_image/hello_image.oci.tar`. Build it again and Struo
+reports a cache hit. If the build fails in a new checkout with `reading the size of
+host file`, run `struo build hello_layer` first and build the image again.
 
-On an `oci_layer`, set `annotations` to record them on the layer's descriptor,
-`compress = "gzip"` to store the layer as a deterministic gzip stream, and
-`symlinks = { "/usr/bin/app" = "/usr/local/bin/app" }` to add links.
+A layer puts programs in `/usr/local/bin`, and files you list in `srcs` in `/app`.
+When the image holds one program, that program is its entry point. The
+[`oci_layer`](/reference/prelude/oci_layer) and
+[`oci_image`](/reference/prelude/oci_image) references list settings such as
+`entrypoint`, `env`, and `symlinks`.
 
-A `base` dependency makes the new layers extend an existing image, keeping its
-layers, environment, and history. Setting `entrypoint` replaces the inherited
-entry point and clears the inherited `cmd` unless you also set `cmd`, as a
-Dockerfile `ENTRYPOINT` does. An empty list clears a value; leaving an
-attribute unset keeps the base's. A base for a different platform than the
-image is an error, and a base pulled with `platform = "all"` supplies the
-platform the image asks for.
+### Load an image
+
+Add an `oci_load` target to the starter's `struo.toml`, and run it to load the image
+into Docker:
+
+```toml
+[[target]]
+name = "hello_load"
+kind = "oci_load"
+
+[target.dependencies]
+image = ["hello_image"]
+```
+
+```sh
+struo run hello_load
+docker run --rm struo-hello:latest
+```
+
+For Podman, set `daemon = "podman"` in its `[target.attrs]`. You can list several
+images.
+
+### Publish an image
+
+```toml
+[[target]]
+name = "hello_push"
+kind = "oci_push"
+
+[target.dependencies]
+image = ["hello_image"]
+
+[target.attrs]
+repository = "registry.example.com/team/hello"
+remote_tags = ["latest"]
+```
+
+```sh
+struo run hello_push
+```
+
+Log in to the registry first, for example with `docker login` or
+`crane auth login`. The published image has the same digest as the one you built.
+
+Set `sign = true` to sign it with
+[cosign](https://docs.sigstore.dev/cosign/signing/overview/). `cosign_key` names a
+key, and without one cosign signs with your identity. Use `insecure = true` only for
+a registry without TLS that you trust.
 
 ### Combine platforms into one index
 
-Build one image per platform and combine them:
+Build one image per platform, then combine them so that each computer pulls the
+right one:
 
 ```toml
 [[target]]
@@ -174,54 +215,61 @@ kind = "oci_index"
 images = ["server_image_amd64", "server_image_arm64"]
 ```
 
-Two images for the same platform are an error.
+You can publish the index with `oci_push`, like an image. Each platform can appear
+only once.
 
 ## Manage dependencies
 
 ### Pin a base image
 
-`oci_pull` imports a registry image by digest. The digest is required, so the
-image cannot change under you, and Struo caches the result.
-
-### Use other targets in a Dockerfile
-
-Declare dependencies instead of copying files into the build context:
+`oci_pull` downloads an image by digest, so it can't change under you:
 
 ```toml
 [[target]]
-name = "base"
+name = "alpine"
 kind = "oci_pull"
 
 [target.attrs]
 image = "docker.io/library/alpine"
 digest = "sha256:25109184c71bdad752c8312a8623239686a9a2071e8825f20acb8f2198c3f659"
+```
 
+To build on top of it, add it to the image's dependencies:
+
+```toml
+[target.dependencies]
+base = ["alpine"]
+layers = ["hello_layer"]
+```
+
+The new image keeps the base's layers and environment. If you set `entrypoint`, the
+base's `cmd` is cleared, as in a Dockerfile. The base and the image must be for the
+same platform. Set `platform = "all"` on the `oci_pull` to use one base for several.
+
+### Use other targets in a Dockerfile
+
+A Dockerfile can use a pinned image and copy in a program Struo built:
+
+```toml
 [[target]]
 name = "server_image"
 kind = "dockerfile_image"
 
 [target.dependencies]
-images = ["base"]
+images = ["alpine"]
 programs = ["server"]
 
 [target.attrs]
-context_names = { base = "alpine:3.23" }
+context_names = { alpine = "alpine:3.23" }
 ```
 
-With this target, `FROM alpine:3.23` in the Dockerfile uses the pinned image
-from the `base` target, and `COPY --from=server /server /usr/local/bin/server`
-copies the executable built by the `server` target. A context is named after
-its target unless `context_names` renames it. No registry is contacted, and
-these dependencies count as pinned when `cacheable` is set.
+In the Dockerfile, `FROM alpine:3.23` now uses the pinned image, and
+`COPY --from=server /server /usr/local/bin/server` copies the program from the
+`server` target. Without `context_names`, use the target's name in the Dockerfile.
 
 ### Import an existing image archive
 
-`oci_import` brings an image exported by another tool into the graph. Point
-`archive` at a `.tar`, `.tar.gz`, or `.tgz` image layout, as written by
-`docker save` (Docker 25 and later), `docker buildx build --output type=oci`,
-or `crane pull --format oci`. Replacing the archive rebuilds everything that
-depends on it. The image keeps the names recorded in the archive and can be a
-`base` for `oci_image`, loaded with `oci_load`, or published with `oci_push`.
+`oci_import` uses an image that another tool saved:
 
 ```toml
 [[target]]
@@ -232,140 +280,102 @@ kind = "oci_import"
 archive = "images/base.oci.tar"
 ```
 
-Older `docker save` archives that carry only `manifest.json` are not layouts;
-re-export them with a current Docker or `crane pull --format oci`.
+It reads `.tar`, `.tar.gz`, and `.tgz` files written by `docker save` in Docker 25
+or later, `docker buildx build --output type=oci`, or `crane pull --format oci`.
+Export archives from an older Docker again with one of these.
 
 ## Cache Dockerfile builds
 
 ### Cache individual instructions
 
-Dockerfile builds bypass the Struo cache by default. Set `cacheable = true`,
-`pull = false`, and an explicit `platform` once you accept that the build's
-remote inputs are immutable. Every base image of a built stage must then be
-pinned by digest (`name@sha256:...`); otherwise the build fails, because a
-moving tag would keep serving a stale image from the cache. Pinning base images
-is not enough if `RUN` downloads changing packages; keep caching disabled for
-those recipes.
+By default Struo doesn't cache Dockerfile builds, because a Dockerfile can download
+something different each time. If yours doesn't, turn caching on:
 
-With caching on, each instruction is its own cached action. A changed source
-copied late in the recipe does not invalidate earlier instructions, and only
-the stages the selected image needs are built. Literal `COPY` sources are
-tracked individually; wildcard sources, variable sources, and context bind
-mounts track the whole context. Mutable cache mounts stay on the BuildKit
-worker and are not cached by Struo.
+```toml
+[target.attrs]
+cacheable = true
+pull = false
+platform = "linux/amd64"
+```
 
-Files keep their permission bits, and changing a file's mode invalidates the
-step that copies it. Changing only a directory's mode does not; set the mode
-with `COPY --chmod` or `RUN chmod` to force a rebuild.
+Pin every base image by digest too, as in `FROM alpine@sha256:...`. Otherwise the
+build fails, because Struo could give you an image with an outdated base. Leave
+caching off when a `RUN` instruction downloads packages whose versions can change.
 
-### Get reproducible layers
+Struo then caches each instruction. Changing a file that you copy late in the
+Dockerfile doesn't rerun the instructions before it. Name files in `COPY` instead
+of using wildcards, because a wildcard makes the instruction depend on the whole
+context.
 
-Files in the final archive keep the timestamps from when their instruction ran.
-`source_date_epoch` fixes the image creation time and history. Set
-`reproducible_layers = true` for layer bytes that are identical across
-independent rebuilds: each instruction rewrites its layer's timestamps to
-`source_date_epoch`. Later instructions then see normalized timestamps, which
-can change what timestamp-driven tools such as `make` decide to rebuild.
+If you change only the permissions of a directory, the instruction that copies it
+doesn't run again. Set them with `COPY --chmod` or `RUN chmod`.
 
 ### Choose whole-file mode
 
-The default `execution_mode = "auto"` switches to one whole-file BuildKit
-action when the Dockerfile uses heredocs, `ONBUILD`, a `# syntax=` frontend, a
-custom escape character, several variables in one `ARG`, or extended
-`${VAR:-default}` expansions. It also switches when `export_cache`, `cache_to`,
-or a `caches` dependency is set, or when a base image declares `ONBUILD`
-triggers. `struo lint image` reports a `whole_file_execution` note naming the
-reason. Lint and queries work on every Dockerfile.
+Struo builds some Dockerfiles in one step instead of instruction by instruction.
+Any change then rebuilds the whole file. This happens for heredocs, `ONBUILD`, a
+`# syntax=` line, and expansions such as `${VAR:-default}`. `struo lint` tells you
+when it applies and why.
 
-Set `execution_mode = "buildkit"` to always build the complete Dockerfile as
-one action, or `execution_mode = "instructions"` to fail with the line number
-instead of switching. Use `"buildkit"` when Struo cannot reach the local Docker
-engine or the registry to check a base image for `ONBUILD` triggers. Also use
-it, with Docker's built-in builder and `pull = false`, when a base image exists
-only in the local Docker image store, which the automatically created builder
-cannot see. Otherwise, publish the base image to a registry and reference it by
-digest.
+Set `execution_mode` to choose yourself:
+
+- `"instructions"` fails with the line number instead of switching.
+- `"buildkit"` always builds the whole file. Use it when the build stops with
+  `dockerfile_base_config_unknown`, which means Struo couldn't inspect a base
+  image.
+
+To use a base image that exists only in your local Docker, select Docker's built-in
+builder and set `execution_mode = "buildkit"` and `pull = false`.
 
 ### Share BuildKit layer caches
 
-Whole-file mode supports portable BuildKit layer caches, which BuildKit reuses
-even when Struo must run the build. Set `export_cache = true` to keep
-intermediate layers as a declared output, and import it in another image
-target with `[target.dependencies] caches = ["base_image"]`.
+In whole-file mode, BuildKit can reuse layers from an earlier build. Set
+`export_cache = true` on one image, and list that image in
+`[target.dependencies] caches` of another.
 
-For registry-backed sharing, set `cache_from` and `cache_to` to lists of image
-references. Registry exports keep all intermediate stages and need registry
-credentials. Keep `cacheable` off when publishing a registry cache.
+To share layers through a registry, set `cache_from` and `cache_to` to lists of
+image references. You need to be logged in, and `cacheable` must stay off for the
+image that writes to `cache_to`.
 
-### Check cache restoration
+### Get reproducible layers
 
-A successful build does not prove Struo cached it. A result with
-`cache = "bypass"` still runs BuildKit, which can reuse its own layers. To
-check restoration, delete only the target's generated outputs in an isolated
-workspace, build again, and compare the archive checksum. Do not prune a shared
-Docker cache for this check.
+Files in the image keep the time at which they were created. Set
+`reproducible_layers = true` to give them a fixed time, so that two separate builds
+produce the same layers. A tool that compares file times, such as `make`, may then
+decide differently in later instructions.
 
-To compare independent builds, run:
+To check, build twice from scratch and compare:
 
 ```sh
 struo build server_image --verify-reproducible
 ```
 
-It compares every declared output, not only the image archive. Buildx metadata
-files contain per-build references and can differ even when the image archive
-matches, so inspect the reported paths before concluding the image bytes
-differ. To compare by hand, use separate empty Struo caches and set
-`no_cache = true` to disable BuildKit's instruction cache too.
+Buildx's own metadata files differ between builds, so look at which files the
+report names.
 
 ## Build on a remote worker
 
-Provision a [remote BuildKit builder](https://docs.docker.com/build/builders/drivers/remote/)
-and set its name in `builder`. Buildx sends the declared context to the worker
-and returns the image to Struo. Configure authentication and memory limits on
-the worker; Struo's local memory limit covers only the client process.
-
-## Load and publish
-
-```sh
-struo run server_load    # oci_load: docker load, or podman load; list several images to load a bundle
-struo run server_push    # oci_push: publish the image or index
-```
-
-`oci_push` sends the exact bytes Struo built, so the registry digest equals the
-digest of the local image or index. `crane` performs the transfer and reads
-credentials from your Docker configuration. Set `insecure = true` for a
-registry without TLS.
-
-Set `sign = true` to sign the pushed digest with
-[cosign](https://docs.sigstore.dev/cosign/signing/overview/). `cosign_key` names
-a key file or key management URI; leave it empty for keyless signing.
-`cosign_args` passes extra flags to `cosign sign`.
-
-## Limitations
-
-- Dockerfile builds are not cached by Struo unless `cacheable` is set with the
-  requirements above.
-- Contents of mutable cache mounts stay on the BuildKit worker and are not
-  included in snapshots or exported layer caches.
-- Whole-file mode runs the Dockerfile as one action; individual instructions
-  are not cached separately.
-- Changing only a directory's mode does not invalidate a cached instruction.
+Struo uses your current Buildx builder when it can export images. Otherwise it
+creates one and leaves your selection alone. To build on another computer, set up a
+[remote BuildKit builder](https://docs.docker.com/build/builders/drivers/remote/)
+and put its name in `builder`, or in the `BUILDX_BUILDER` environment variable. Set
+memory limits on that computer, because Struo's own limit doesn't reach it.
 
 ## Target kinds
 
-- [`dockerfile_image`](/reference/prelude/dockerfile_image): build a Dockerfile.
-- [`oci_layer`](/reference/prelude/oci_layer) and
-  [`oci_image`](/reference/prelude/oci_image): build images without Docker.
-- [`oci_index`](/reference/prelude/oci_index): combine platform images.
+- [`dockerfile_image`](/reference/prelude/dockerfile_image) builds a Dockerfile.
+- [`oci_layer`](/reference/prelude/oci_layer),
+  [`oci_image`](/reference/prelude/oci_image), and
+  [`oci_index`](/reference/prelude/oci_index) build images without Docker.
 - [`oci_pull`](/reference/prelude/oci_pull) and
-  [`oci_import`](/reference/prelude/oci_import): bring in existing images.
+  [`oci_import`](/reference/prelude/oci_import) bring in existing images.
 - [`oci_load`](/reference/prelude/oci_load) and
-  [`oci_push`](/reference/prelude/oci_push): load into a local engine or
-  publish to a registry.
+  [`oci_push`](/reference/prelude/oci_push) load and publish them.
 
 ## Next steps
 
-- [Go](/guide/graph/go): build the static executables that native images
-  package.
-- [Starlark modules](/reference/modules/): the input, provider, cache
-  dependency, and archive contracts behind these target kinds.
+- [Go](/guide/graph/go) or [Rust](/guide/graph/rust): build the program that goes
+  in your image.
+- [Use Struo in CI](/guide/ci): build and publish images from CI.
+- [Remote Execution](/guide/infrastructure/remote-execution): run other build steps
+  on another computer.

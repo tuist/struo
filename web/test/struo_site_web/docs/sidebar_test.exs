@@ -15,8 +15,11 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
 
   test "adjacent pages follow reading order without wrapping or linking to groups" do
     assert Sidebar.adjacent_pages("/docs/guide").previous == nil
-    assert Sidebar.adjacent_pages("/docs/guide").next.slug == "/docs/guide/getting-started"
-    assert Sidebar.adjacent_pages("/docs/guide/getting-started").previous.slug == "/docs/guide"
+    assert Sidebar.adjacent_pages("/docs/guide").next.slug == "/docs/guide/why"
+
+    assert Sidebar.adjacent_pages("/docs/guide/getting-started").previous.slug ==
+             "/docs/guide/why"
+
     assert Sidebar.adjacent_pages("/docs/reference/prelude/index").next == nil
     assert Sidebar.adjacent_pages("/docs/reference/events").next == nil
     assert Sidebar.adjacent_pages("/docs/reference").previous == nil
@@ -29,20 +32,16 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
     end
   end
 
-  test "the build graph overview appears once and keeps the existing guide URL" do
+  test "a group with its own page doesn't list that page again" do
     groups = Sidebar.guide_tree() ++ Sidebar.reference_tree()
     graph = Enum.find(groups, &(&1.label == "Build Graph"))
 
-    assert [%Item{label: "Overview", slug: "/docs/guide/graph"} | _] = graph.items
+    assert graph.slug == "/docs/guide/graph"
     assert Enum.count(Sidebar.pages(graph), &(&1.slug == "/docs/guide/graph")) == 1
-    assert Sidebar.adjacent_pages("/docs/guide/graph").next.slug == "/docs/guide/graph/ecosystems"
-    assert Sidebar.adjacent_pages("/docs/guide/graph/ecosystems").previous.label == "Overview"
 
     for group <- groups, group.slug do
       refute Enum.any?(group.items, &(&1.slug == group.slug or &1.label == "Overview"))
     end
-
-    assert Enum.find(groups, &(&1.label == "Toolchains")).slug == nil
   end
 
   test "item_active? matches the current slug" do
@@ -84,8 +83,6 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
              infrastructure.items,
              &(&1.slug in Enum.map(providers.items, fn item -> item.slug end))
            )
-
-    assert Enum.any?(infrastructure.items, &(&1.label == "Buildkite (Example)"))
   end
 
   test "statuses are badges, not part of a page's label" do
@@ -95,8 +92,8 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
     assert Sidebar.status_item("/docs/guide/infrastructure/triggers").status == :experimental
   end
 
-  test "natively supported toolchains live in their own group with logos" do
-    toolchains = Enum.find(Sidebar.guide_tree(), &(&1.label == "Toolchains"))
+  test "project types live in their own group with logos" do
+    toolchains = Enum.find(Sidebar.guide_tree(), &(&1.label == "Project Types"))
     graph = Enum.find(Sidebar.guide_tree(), &(&1.label == "Build Graph"))
 
     labels = Enum.map(toolchains.items, & &1.label)

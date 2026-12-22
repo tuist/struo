@@ -208,6 +208,12 @@
       padding-top: var(--noora-spacing-6);
     }
 
+    /* A two-column table fits once its text wraps; wider ones keep scrolling. */
+    & #docs-content .noora-table table:not(:has(th:nth-child(3))) {
+      min-width: 100%;
+      overflow-wrap: anywhere;
+    }
+
     & #docs-layout > #docs-content [data-part="mobile-copy"] {
       display: flex;
       justify-content: flex-end;

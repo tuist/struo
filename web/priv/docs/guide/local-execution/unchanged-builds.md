@@ -1,96 +1,68 @@
 # Unchanged Builds
 
-Learn how Struo returns quickly when a build has nothing to do, and which
-environment variables to set in one-shot containers or when debugging reuse.
+When nothing changed since your last build, Struo returns almost at once. This works
+without any setup. Read on if you build in short-lived containers, or if you want to rule
+out reuse while debugging.
 
-Most builds have nothing to do. Struo records what each build read and produced,
-and on the next build it checks whether any of it changed before deriving,
-analysing, or running anything again.
+## See it work
 
-## How it works by default
+Build a [target](/guide/concepts#target) twice:
 
-On Linux, the first time Struo builds in a working copy, it starts a small background
-change tracker that watches sources and build outputs. While the tracker runs,
-an unchanged build only has to ask it whether anything moved, so building an
-unchanged target in a large workspace takes a few tens of milliseconds.
+```sh
+struo build app
+struo build app
+```
 
-The tracker exits on its own when the working copy goes quiet. The next build
-after that is slower while the tracker starts again.
+The second build reports `cached` and finishes much faster, because Struo knows that no
+file it used has changed. Struo notices edits, new and deleted files, and files restored
+with an old date.
 
-On macOS, Struo skips watcher-based reuse and validates against the filesystem.
-The watcher can report its synchronization marker before earlier edits in
-other directories, so an unchanged watcher position cannot prove that build
-inputs or outputs are unchanged. `STRUO_CHANGE_TRACKER=1` does not override this
-safety fallback. Unchanged builds can take longer, but actions with unchanged
-inputs still use the action cache.
+On Linux, Struo starts a small background process on the first build in a repository. It
+watches for changes, so the next build doesn't have to look at every file. It stops when
+you haven't built for a while, and the build after that is a little slower.
 
-Without a tracker, Struo compares the size, mode, modification time, and inode
-change time of every file the previous build read or produced. It gives the
-same answer, but the cost grows with the size of the workspace rather than with
-the size of the change. Because the operating system updates the inode change
-time on every write, files restored with old timestamps (by `rsync --times` or
-an archive, for example) are still detected as changed.
-
-On top of that, Struo reuses earlier work when nothing it depends on changed:
-
-- the result of building a target whose files did not move and whose
-  dependencies did not rebuild;
-- the graph derived from package manifests, so the package manager's resolver
-  does not run again;
-- the graph that resolving deferred dependencies settled into, as long as every
-  manifest, lockfile, directory listing, probed path, and environment variable
-  that resolution consulted still gives the same answer. Another checkout of
-  the same sources that uses the same cache directory, such as a second clone
-  or Git worktree, takes that graph too when the same answers hold at its own
-  path;
-- the commands a target kind produced, as long as every environment variable,
-  tool lookup, version probe, and glob it consulted still gives the same answer.
-
-A target whose actions opt out of caching is never reused this way.
+On macOS there is no background process. Struo checks the files on each build, which takes
+longer in a large repository.
 
 ## Skip the change tracker
 
-In a one-shot container there is no series of builds to pay back the tracker's
-startup, so skip it:
+In a container that runs one build and then goes away, the background process has no time
+to pay off. Turn it off:
 
 ```sh
 STRUO_CHANGE_TRACKER=0 struo build app
 ```
 
-Struo then compares file metadata instead. `false` works in place of `0`.
+Struo then checks the files itself and gives the same result. `false` works like `0`.
+Setting it to `1` on macOS does nothing.
 
 ## Turn off reuse while debugging
 
-Each of these settings makes Struo redo one kind of work on every build. Use
-them to confirm that a result came from fresh work rather than from a record of
-earlier work:
-
-| Variable | Effect when set to `0` or `false` |
-| --- | --- |
-| `STRUO_TREE_DIGEST_CACHE` | Reads every dependency tree in full instead of comparing file metadata. |
-| `STRUO_TARGET_OUTCOMES` | Visits every target instead of reusing recorded target results. |
-| `STRUO_RESOLUTION_CACHE` | Derives the graph from package manifests every time. |
-| `STRUO_ANALYSIS_MEMO` | Runs target kind analysis every time to produce commands. |
+If you suspect that a build uses something outdated, make Struo redo one kind of work.
+Start with `STRUO_TARGET_OUTCOMES`:
 
 ```sh
 STRUO_TARGET_OUTCOMES=0 struo build app
 ```
 
-Expect these builds to be slower. They do not change action caching: actions
-whose inputs are unchanged are still restored from the cache.
+| Variable | What Struo does when you set it to `0` or `false` |
+| --- | --- |
+| `STRUO_TARGET_OUTCOMES` | Checks every target again instead of trusting the last build. |
+| `STRUO_RESOLUTION_CACHE` | Reads your project files, such as package manifests, and works out the targets again. |
+| `STRUO_ANALYSIS_MEMO` | Works out the commands for each target again. |
+| `STRUO_TREE_DIGEST_CACHE` | Reads dependency directories in full instead of comparing file sizes and dates. |
 
-## Limitations
+These builds are slower. If one of them fixes the result, please
+[report it](https://github.com/tuist/struo/issues), because the normal build should give
+the same one.
 
-- The first build in a working copy, and the first build after the tracker
-  exits, pays the tracker's startup cost.
-- A target kind that consults something Struo cannot record is analysed again
-  on every build.
+They don't turn off the cache: an action whose inputs haven't changed is still restored.
+To check whether an action itself gives the same result twice, see
+[Check a Script or Build](/guide/scripted/checks).
 
 ## Next steps
 
-- [Memory limits](/guide/local-execution/memory-limits): control how much
-  local work runs at once.
-- [Caching scripted workflows](/guide/scripted/caching): declare what
-  invalidates a script's cached result.
-- [Build Graph guide](/guide/graph/): build targets that benefit from this
-  reuse.
+- [Local Cache](/guide/local-execution/local-cache): see and limit the space used by saved
+  results.
+- [Query Action Evidence](/guide/memory/evidence): find out why something ran again.
+- [Use Struo in CI](/guide/ci): reuse results in containers through a shared cache.

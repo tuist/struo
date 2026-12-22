@@ -3,7 +3,7 @@
 The contracts a service must satisfy to supply shared caching, remote execution,
 or artifact publication to Struo, and how provider integrations are added.
 
-Start with [Become an Infrastructure Provider](/guide/infrastructure/providers)
+Start with [Become an Infrastructure Provider](/reference/infrastructure/providers)
 for a top-to-bottom cache integration guide. For the providers available today
 and what each supplies, see the
 [provider list](/guide/infrastructure/#available-providers).
@@ -15,7 +15,7 @@ and what each supplies, see the
 - **[Execution](/reference/infrastructure/execution):** run a prepared command
   in an isolated environment and return declared outputs, streams, and exit
   status.
-- **[Artifacts](/guide/infrastructure/artifacts#publication-service-contract):**
+- **[Artifacts](/reference/infrastructure/artifacts):**
   retain immutable build products for distribution through an authenticated
   publication service.
 
@@ -57,5 +57,5 @@ a provider integration.
 
 See the [manifest reference](/reference/manifest#root-only-tables) for the
 configuration customers use and the
-[provider guide](/guide/infrastructure/providers#handoff-checklist) for the
+[provider guide](/reference/infrastructure/providers#handoff-checklist) for the
 integration handoff checklist.

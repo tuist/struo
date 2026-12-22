@@ -1,41 +1,44 @@
 # HTTP Build Cache
 
-Share Struo cache results across machines and CI through any HTTP or WebDAV
-server that supports `GET`, `HEAD`, and `PUT`, such as `struo cache serve`.
+Share results between computers and CI through a small cache server. Run the one
+built into Struo, or use a WebDAV or HTTP file server you already have.
 
-Every machine keeps its local cache, consults the server on a local miss, and
-publishes new results to it. Run Struo's own cache server, or point it at a
-WebDAV server you already run.
+Every computer keeps its [local cache](/guide/concepts#cache). When a result isn't there, Struo asks the
+server before doing the work, and uploads what it finishes.
 
 ## Capabilities
 
 | Capability | Support |
 | --- | --- |
 | Shared cache | Yes |
-| Remote execution | No; use [Tuist](/guide/infrastructure/tuist#run-actions-on-tuist-workers) |
+| Remote execution | No; choose a [provider that runs actions](/guide/infrastructure/#available-providers) |
 | Artifact publication | No |
 | Project setup | Manual [configuration](#configuration) |
 | Authentication | [Bearer, basic, or OpenID Connect](#authentication) |
 
-Cross-machine reuse is verified with `struo cache serve` and an rclone WebDAV
-server. Hosted caches are unverified.
-
 ## Prerequisites
 
-- A reachable HTTP or WebDAV server that supports `GET`, `HEAD`, and `PUT` on a
-  key path, returns `Content-Length` for `GET` and `HEAD`, and makes a `PUT`
-  readable only after its whole body arrives.
-- Credentials with read/write access, or read-only access for untrusted jobs.
+- A server your computers and CI can reach. To start one, see
+  [Run Struo as the server](#run-struo-as-the-server).
+- Credentials that can read and write, and read-only ones for jobs that run
+  untrusted code.
+
+A server other than Struo's must support `GET`, `HEAD`, and `PUT`, return
+`Content-Length` for `GET` and `HEAD`, and make an upload readable only after all
+of it has arrived. Struo is tested with its own server and an rclone WebDAV
+server. Check any other server against the
+[HTTP cache contract](/reference/infrastructure/cache#http-cache-layout) before
+you rely on it.
 
 ## Configuration
 
-Name the server in the repository root `struo.toml`:
+Describe the server in the `struo.toml` at the root of your repository, then
+select it as the cache:
 
 ```toml
 [infrastructures.build_cache]
 kind = "http_cache"
 url = "https://cache.example.com"
-key_prefix = "struo/"
 
 [infrastructures.build_cache.auth]
 kind = "bearer"
@@ -45,21 +48,18 @@ token_env = "BUILD_CACHE_TOKEN"
 provider = "build_cache"
 ```
 
+`build_cache` is a name you choose. `token_env` names the environment variable
+that holds the token.
+
 | Field | Meaning |
 | --- | --- |
-| `url` | Base URL. A URL without a scheme uses `https://`. |
-| `key_prefix` | Optional path Struo writes under, such as a team or cache name. |
-| `auth` | Authentication table (`kind = "bearer"`, `"basic"`, or `"oidc"`). See [authentication](#authentication). |
-| `read_only` | Read the shared cache without publishing to it. |
+| `url` | The server's final address, because Struo does not follow redirects. A URL without a scheme uses `https://`. |
+| `key_prefix` | Optional path to store results under, such as `struo/`. It can't contain `.` or `..` segments. Leave it out for Struo's own server. |
+| `auth` | How to sign in. See [authentication](#authentication). |
+| `read_only` | Set to `true` to read shared results without publishing any. |
 
-`key_prefix` must be a relative path without `.` or `..` segments. On a WebDAV
-server, Struo creates the prefix's folders with `MKCOL` the first time an
-upload reports that they are missing. Struo does
-not follow redirects, so configure the server's final endpoint.
-
-The same `kind = "http_cache"` table works in `~/.config/struo/config.toml`
-for a personal default, and as `[cache_provider]` with `kind = "http_cache"`
-for a single workspace.
+To use the same server for all your projects, put these tables in
+`~/.config/struo/config.toml` instead. A project's `struo.toml` takes precedence.
 
 ### Authentication
 
@@ -92,16 +92,20 @@ Connect tokens are renewed before they expire.
 
 ## Usage
 
-Run your cacheable scripts or builds as usual after configuring the binding.
-Verify sharing from a second machine with an empty local cache, the same
-configuration and inputs. A hit on the first machine alone can come from its
-local cache.
+Run your scripts and builds as usual. To check that sharing works, run the same
+work on a second computer that has never built it. It should report a cache hit.
+A hit on the first computer can come from its own local cache.
 
 ### Run Struo as the server
 
-`struo cache serve` runs an HTTP cache in the Struo executable. Create a
-private JSON credential file containing `{"token":"<random-secret>"}`, then
-start the server:
+Create a JSON file that holds the token, readable only by the account that runs
+the server:
+
+```json
+{"token":"<random-secret>"}
+```
+
+Start the server:
 
 ```sh
 struo --memory-limit 256MiB cache serve \
@@ -111,66 +115,48 @@ struo --memory-limit 256MiB cache serve \
   --max-size 20GiB
 ```
 
-Keep the credential file readable only by the server's account. The token
-authenticates every request, including reads. Configure clients with
-`kind = "http_cache"`, the server URL, and
-`auth = { kind = "bearer", token_env = "..." }`; omit `key_prefix`.
-The server accepts Struo's versioned blob and action keys at its root.
+Every request needs the token, including reads. Clients use the server's address
+as `url` and the `bearer` settings above, without `key_prefix`.
 
-The listener defaults to loopback. For remote access, put a TLS reverse proxy
-in front of it and use HTTPS in client configuration. Binding to another
-interface does not enable TLS.
+The server listens only on its own machine and does not encrypt traffic. To reach
+it from other machines, put a proxy with TLS in front of it and use the proxy's
+`https://` address in `struo.toml`.
 
-Use a dedicated data directory owned by one server process. Complete objects
-survive restarts; startup removes abandoned uploads. The disk budget includes
-staged uploads and charges each object at least 4 KiB, rounded to 4 KiB units.
-Replacing an object requires room for both the old and staged versions.
-Old objects are evicted by access time. HTTP/1.1 connections stay open for
-reuse unless the client requests closure. Transfers stream through bounded
-buffers, reserving 128 KiB of the server's memory budget per connection,
-including idle connections. Network idle timeouts are ten seconds.
-
-This command does not provision infrastructure.
+Give each server process its own data directory. Stored results survive a
+restart. When the directory reaches `--max-size`, the server removes the results
+that haven't been used for the longest time. Each open connection reserves
+128 KiB of `--memory-limit`, so raise the limit when many machines connect.
 
 ### Use a Bazel cache instead
 
-Bazel's remote cache servers, such as bazel-remote, accept only Bazel's `ac/`
-and `cas/` paths and check every upload, so they reject this provider's
-layout. Use the [Bazel Remote APIs provider](/guide/infrastructure/reapi)
-for them, with a `grpcs://` URL or, for an HTTP-only server, an `https://`
-one.
+Servers made for Bazel, such as bazel-remote, reject this provider's requests.
+Use the [Bazel Remote Execution API](/guide/infrastructure/reapi) settings for
+them, with a `grpcs://` URL or, for an HTTP-only server, an `https://` one.
 
 ### Use it from CI
 
-Struo does not use a CI service's own cache storage. GitHub Actions cache
-entries cannot be overwritten, are scoped to branches, are
-[limited to 200 uploads per minute per repository](https://docs.github.com/en/actions/reference/limits),
-and are reachable only with credentials the runner gives to actions, so Struo
-does not support them. Buildkite Cache saves whole directories, and Struo has no
-integration with GitLab CI or CircleCI caches. Build artifacts are not a
-substitute: they belong to a run and are fetched by job, not by an action's key.
+Add the token as a CI secret and pass it to the job as `BUILD_CACHE_TOKEN`.
+[Use Struo in CI](/guide/ci) shows a complete workflow.
 
-On any of these services, point Struo at an HTTP cache or an
-[object storage bucket](/guide/infrastructure/object-storage) that the jobs
-can reach, and pass its credentials as secrets.
+Struo can't store results in a CI service's own cache or build artifacts, such as
+GitHub Actions cache or Buildkite Cache. Use an HTTP cache or a
+[storage bucket](/guide/infrastructure/object-storage) that the jobs can reach.
 
 ### Restrict untrusted jobs
 
-Struo verifies content against its digest, but it cannot verify that an action
-result is correct, and these caches are shared across branches. Give jobs that
-run untrusted code, such as pull requests from forks, read-only credentials
-when the service supports them, and set `STRUO_CACHE_READ_ONLY=1` so Struo does
-not publish:
+Anyone who can write to the cache decides what others restore from it, and all
+branches share it. Give jobs that run untrusted code, such as pull requests from
+forks, read-only credentials when the server supports them. Also set
+`STRUO_CACHE_READ_ONLY=1`, so Struo doesn't publish:
 
 ```yaml
 env:
   STRUO_CACHE_READ_ONLY: ${{ github.event_name == 'pull_request' && '1' || '0' }}
 ```
 
-## Limits and cleanup
-
-Struo never deletes keys from the server; configure retention there. A result
-whose referenced content has been evicted is treated as a miss.
+Struo's own server has one token, which can always write. To keep teams or trust
+levels apart, use separate servers, or on another server a separate `key_prefix`
+with its own credentials.
 
 ### Failures
 
@@ -189,33 +175,16 @@ whose referenced content has been evicted is treated as a miss.
 Publishing is best effort. A failed upload is logged as a warning, and the
 command still succeeds with its local result.
 
-### Service requirements
+## Cleanup
 
-- Raw responses need a `Content-Length`. Negotiated zstd downloads may use
-  chunked framing; Struo checks their decoded size and digest before caching.
-- A `PUT` that becomes readable before its body completes turns a hit into a
-  failure, because Struo rejects the partial object.
-- Content and uploads remain uncompressed. `struo cache serve` compresses large
-  blob downloads with zstd when the client accepts it and the memory budget
-  admits the encoder. Old clients and servers continue to use raw transfers.
-- Remote reads use `GET` directly and verify its declared length. Result
-  lookup checks referenced blobs not already held locally, so records with
-  evicted content are treated as misses. Struo servers advertise batched
-  availability checks; other servers use individual `HEAD` requests. Uploads
-  check availability too, then publish missing blobs concurrently within the
-  transfer, memory and staging budgets before publishing their result record.
-- Isolation is whatever the server's access control provides. Use a separate
-  prefix with its own credentials for each trust boundary.
-
-Check your server against the
-[HTTP cache contract](/reference/infrastructure/cache#http-cache-layout) before
-adopting it.
+Struo never deletes results from a server, so set up retention there. Struo's own
+server does it for you with `--max-size`. Deleting old results is safe: Struo
+runs the action again when a result is gone.
 
 ## Next steps
 
+- [Use Struo in CI](/guide/ci): pass the credentials to your jobs.
 - [Object Storage Cache](/guide/infrastructure/object-storage): share results
-  through an S3 or Azure bucket instead.
+  through a storage bucket, without a server.
 - [Cache provider contract](/reference/infrastructure/cache): see the exact
-  requests and layout Struo uses.
-- [Remote Execution](/guide/infrastructure/remote-execution): run actions on
-  another machine and reuse their results through this cache.
+  requests a server must answer.

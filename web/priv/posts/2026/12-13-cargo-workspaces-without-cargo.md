@@ -99,6 +99,6 @@ struo test
 
 Install Struo with the [getting started guide](/docs/guide/getting-started), and read the [Rust guide](/docs/guide/graph/rust) for how the graph maps to Cargo's concepts and how to connect a remote cache.
 
-Cargo has a wide surface, and Struo does not cover all of it yet; the [limitations section](/docs/guide/graph/rust#limitations) tracks the current gaps.
+Cargo has a wide surface, and Struo does not cover all of it yet; the [Rust guide](/docs/guide/graph/rust#manage-dependencies) says what to do in each case it does not cover.
 
 Join us on [Discord](https://discord.gg/fTpB5e3rRp) and tell us about any gaps you hit between Struo and Cargo, or ideas for where we can push performance further. If your workspace fails to load or diverges from Cargo, run `struo query graph-repro` to export your manifests (with source files emptied) and share it on Discord or in a [GitHub issue](https://github.com/tuist/struo/issues). Come help us make Rust projects build insanely fast.

@@ -81,7 +81,7 @@ whole-target reporting mode, even when names are unique.
 | `args` | list&lt;string&gt; | no | `[]` | Additional Jest arguments |
 | `coverage_per_test` | bool | no | `false` | Measure each exact case with native V8 coverage |
 | `coverage_sources` | list&lt;string&gt; | no | `[]` | Product source globs to instrument, required for coverage selection |
-| `env` | map&lt;string, string&gt; | no | `{}` | Explicit test environment variables |
+| `env` | map&lt;string, string&gt; | no | `{}` | Test environment variables. Tests get a private `HOME` unless you set `HOME` here or list it in `env_inherit` |
 | `env_inherit` | list&lt;string&gt; | no | `[]` | Host environment variables inherited by name |
 | `unit` | string | no | `case` | `case` for unique case identities with automatic whole-target fallback on duplicates; `suite` to always disable case selection and sharding |
 | `batching` | string | no | `file` | Automatic granularity: `file`, `case`, or `target` |

@@ -119,7 +119,7 @@ This is a repeated-trial observation, not proof of reproducibility. Host
 toolchains, host tool caches, absolute paths, network services, and external
 side effects are not isolated. Clocks, randomness, and scheduling are not
 perturbed or controlled. Authorize repeated execution before starting a check.
-See [script verification](/guide/scripted/caching#check-repeated-execution) and
+See [script verification](/guide/scripted/checks#check-repeated-execution) and
 [build verification](/guide/graph/#compare-two-fresh-builds) for the workflow
 and snapshot limitations. The [tool catalog](/reference/mcp/tools) provides the
 exact tool schemas.

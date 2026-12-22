@@ -59,7 +59,7 @@ You can stop there. The rest of your project keeps building and running as befor
 
 For supported native projects, Struo reads the existing definition and derives the build graph. That includes supported Cargo, Xcode, Swift package, Mix, and Nx projects. Native discovery needs no init step, but each adapter covers a documented subset of its ecosystem.
 
-For a supported Cargo project, try `struo build` from the directory containing your root `Cargo.toml`. You keep your manifests, lockfile, and Rust toolchain; Struo selects dependencies and caches build actions locally. It does not invoke Cargo's resolver on this path. The [Rust guide](/docs/guide/graph/rust#limitations) lists unsupported overrides and profile settings, including release and custom profiles. Once you connect a remote cache provider, eligible results can be shared with teammates and CI; managed local incremental results remain local-only.
+For a supported Cargo project, try `struo build` from the directory containing your root `Cargo.toml`. You keep your manifests, lockfile, and Rust toolchain; Struo selects dependencies and caches build actions locally. It does not invoke Cargo's resolver on this path. The [Rust guide](/docs/guide/graph/rust#manage-dependencies) lists unsupported overrides and profile settings, including release and custom profiles. Once you connect a remote cache provider, eligible results can be shared with teammates and CI; managed local incremental results remain local-only.
 
 For a Cargo workspace with dependencies, build scripts, and tests, here's how `struo build my-cli` works:
 

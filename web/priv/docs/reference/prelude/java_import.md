@@ -13,8 +13,10 @@ consumers.
 Package-relative paths and patterns are read from the workspace, and their
 contents participate in consumers' action keys. Absolute host paths are
 snapshotted into the build directory, so cache identity follows the archive
-contents rather than its location. Struo does not download or resolve Maven
-coordinates; declare each archive explicitly.
+contents rather than its location. This target does not download or resolve
+Maven coordinates. Declare each archive explicitly, or use
+[`gradle_dependencies`](/reference/prelude/gradle_dependencies) to fetch the
+artifacts a Gradle lockfile selects.
 
 ## Attributes
 
@@ -64,8 +66,3 @@ deps = ["./Greeting", "./JUnit"]
 [target.attrs]
 test_framework = "junit4"
 ```
-
-## Limitations
-
-Source archives, interface archive generation, and Maven coordinate resolution
-are not implemented.

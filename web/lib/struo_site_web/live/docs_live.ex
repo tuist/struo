@@ -100,9 +100,8 @@ defmodule StruoSiteWeb.DocsLive do
         <section data-part="hero">
           <h1>Struo documentation</h1>
           <p>
-            Build once, then reuse the result. Start with a working project or one script,
-            verify it locally, and share the cache when you are ready. No account is needed
-            for your first build.
+            Struo is a build system for the projects and scripts you already have. It remembers
+            what each build, test, or script produced and reuses it until something changes.
           </p>
         </section>
         <div data-part="feature-cards">
@@ -193,34 +192,33 @@ defmodule StruoSiteWeb.DocsLive do
     [
       %{
         title: "Getting Started",
-        description:
-          "Install Struo, reuse a script result, and restore an output in a self-contained example.",
+        description: "Install Struo and see a result being reused, in about five minutes.",
         href: "/docs/guide/getting-started"
       },
       %{
-        title: "Why Struo",
-        description: "Understand the model behind reusable automation.",
-        href: "/docs/guide/why"
+        title: "Key Concepts",
+        description: "New to build systems? Learn the six words the guide uses.",
+        href: "/docs/guide/concepts"
       },
       %{
-        title: "Scripted Automation",
-        description: "Add caching to the scripts you already trust.",
+        title: "Scripts",
+        description: "Skip a script when nothing it reads has changed.",
         href: "/docs/guide/scripted"
       },
       %{
-        title: "Build Graph",
-        description: "Discover native projects or declare targets with explicit dependencies.",
-        href: "/docs/guide/graph"
+        title: "Your Project",
+        description: "Find the guide for Rust, Go, JavaScript, Xcode, and more.",
+        href: "/docs/guide/graph/ecosystems"
       },
       %{
-        title: "Infrastructure",
-        description: "Share cached results with your team or move suitable work to a sandbox.",
-        href: "/docs/guide/infrastructure"
+        title: "Use Struo in CI",
+        description: "Share finished work between CI and your team.",
+        href: "/docs/guide/ci"
       },
       %{
-        title: "Reference",
-        description: "The manifest, commands, and target kinds.",
-        href: "/docs/reference"
+        title: "Coding Agents",
+        description: "Let an agent build, test, and reuse your team's results.",
+        href: "/docs/guide/harness"
       }
     ]
   end

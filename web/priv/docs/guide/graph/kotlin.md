@@ -1,30 +1,51 @@
 # Kotlin JVM Builds and Tests
 
-Build, run, test, and cache Kotlin and mixed Java libraries and applications on
-the JVM with Struo, and produce Kotlin/Native frameworks for Apple apps.
+Build, run, and test Kotlin and Java code on the JVM with Struo, and skip what
+hasn't changed. You describe the code in a `struo.toml`.
 
-Kotlin targets are declared in `struo.toml`. Android Kotlin sources use the
-[Android target kinds](/guide/graph/android).
+For Android code, use the [Android guide](/guide/graph/android). Struo can't read a
+Gradle build that uses the Kotlin plugin. See
+[Use Struo next to Gradle](#use-struo-next-to-gradle) if you have one.
 
 ## Prerequisites
 
-Install the pinned Kotlin compiler and
-[Java Development Kit](https://docs.oracle.com/en/java/javase/21/install/overview-jdk-installation.html)
-through mise:
+You need the Kotlin compiler and a Java Development Kit (JDK), on Linux or macOS.
+You don't need Gradle or Docker. Check both:
 
 ```sh
-mise install
-mise exec -- kotlinc -version
-mise exec -- java -version
+kotlinc -version
+javac -version
 ```
 
-Struo resolves mise shims for `kotlinc`, `java`, and `javac` to the actual
-executables. If neither `java_home` nor `JAVA_HOME` is set, Struo uses the JDK
-selected by the `java` shim to launch the Kotlin compiler.
+Set `JAVA_HOME` to your JDK. If you install Java with
+[mise](https://mise.jdx.dev/) and use its shims, you can skip this. Without either,
+the build fails with `java: command not found`.
 
 ## Declare targets
 
 ### Declare a library and binary
+
+Copy the starter into an empty directory and list its
+[targets](/guide/concepts#target):
+
+```sh
+struo edit materialize-example kotlin_jvm_binary kotlin-jvm-binary-minimal
+struo query targets
+```
+
+```text
+targets:
+  Greeting (kotlin_jvm_library) [build, metadata]
+    tool kotlin: kotlinc
+    tool java: javac
+  Hello (kotlin_jvm_binary) [build, run, metadata]
+    tool kotlin: kotlinc
+    tool java: java
+    tool java: javac
+```
+
+The words in brackets are the commands each target accepts. The targets come from
+`struo.toml`:
 
 ```toml
 [[target]]
@@ -34,7 +55,6 @@ srcs = ["src/main/kotlin/dev/struo/greeting/**/*.kt"]
 
 [target.attrs]
 module_name = "greeting"
-jvm_target = "17"
 
 [[target]]
 name = "Hello"
@@ -47,24 +67,39 @@ main_class = "dev.struo.hello.MainKt"
 args = ["Struo"]
 ```
 
-### Query, build, and run
+`./Greeting` means the target `Greeting` in the same `struo.toml`. `args` are the
+arguments the program receives.
 
-Inspect the graph, then build and run the binary:
+### Build and run
 
 ```sh
-struo query schema kotlin_jvm_library
-struo query target ./Hello
-struo build ./Hello
-struo run ./Hello
+struo build Hello
+struo run Hello
 ```
 
-The library and binary compile to Java archives. `struo run` builds the archive
-first, then starts the main class with the complete runtime classpath.
+`struo build` compiles the library first, then the program, and writes
+`.struo/out/Hello/Hello.jar`. Build again without changing anything and Struo
+reports a cache hit. `struo run` starts the program and ends with what it printed:
+
+```text
+Hello, Struo!
+```
 
 ### Run host-side tests
 
-Declare `kotlin_jvm_test` with normal compile dependencies and optional
-runtime-only dependencies:
+Create `src/test/kotlin/dev/struo/greeting/GreetingTest.kt`:
+
+```kotlin
+package dev.struo.greeting
+
+class GreetingTest {
+    fun testGreeting() {
+        check(greeting("Struo") == "Hello, Struo!")
+    }
+}
+```
+
+Add a target for the tests:
 
 ```toml
 [[target]]
@@ -72,30 +107,77 @@ name = "GreetingTests"
 kind = "kotlin_jvm_test"
 srcs = ["src/test/kotlin/**/*.kt"]
 deps = ["./Greeting"]
-
-[target.dependencies]
-runtime_deps = ["./TestRuntime"]
-
-[target.attrs]
-labels = ["unit"]
 ```
 
-Run it:
+Run one test target by name, or every test in the workspace:
 
 ```sh
 struo test GreetingTests
+struo test
 ```
 
-The runner discovers zero-argument methods whose names begin with `test`, and
-also recognizes [JUnit](https://junit.org/junit5/) and Kotlin test annotations
-when those libraries are on the classpath. Results use the same test record as
-other ecosystems, so affected-test queries and MCP tools work unchanged.
+```text
+struo: ran 1 test batches across 1 local workers, 1 passed, 0 failed, 551 ms
+  GreetingTests: 1 passed, 0 failed, 0 skipped (1 total)
+```
 
-### Compile Java sources
+Without a test framework, Struo runs methods whose names start with `test`. To use
+JUnit, add its libraries as [prebuilt archives](#import-prebuilt-java-archives) and
+set `test_framework`:
 
-List `.java` files in `srcs`, with or without Kotlin sources. Mixed targets let
-Kotlin and Java reference each other in either direction. Java test classes in a
-`kotlin_jvm_test` are discovered like Kotlin ones:
+```toml
+[target.attrs]
+test_framework = "junit5"
+```
+
+Use `"junit4"` for JUnit 4. Set one of them if your tests use setup and teardown
+methods, rules, or parameters, because Struo ignores those otherwise. The
+[`kotlin_jvm_test` reference](/reference/prelude/kotlin_jvm_test) lists the
+libraries each one needs.
+
+## Manage dependencies
+
+### Import prebuilt Java archives
+
+Use `java_import` for JAR files in your repository:
+
+```toml
+[[target]]
+name = "TestLibraries"
+kind = "java_import"
+
+[target.attrs]
+jars = ["third_party/junit-4.13.2.jar", "third_party/hamcrest-core-1.3.jar"]
+```
+
+Then add `"./TestLibraries"` to the `deps` of any Kotlin or Android target.
+
+To download Maven libraries listed in a `gradle.lockfile`, use
+[`gradle_dependencies`](/reference/prelude/gradle_dependencies).
+
+### Model classpath roles
+
+`deps` makes a library available when compiling and when running. Use
+`[target.dependencies]` when you need something more specific:
+
+```toml
+[target.dependencies]
+associates = ["./FriendModule"]
+exported_deps = ["./PublicTypes"]
+provided_deps = ["./CompileApi"]
+runtime_deps = ["./RuntimeSupport"]
+```
+
+- `associates` lets this target use the `internal` declarations of another one.
+- `exported_deps` also makes the library available to targets that depend on this
+  one, like `api` in Gradle.
+- `provided_deps` is for compiling only, like `compileOnly`.
+- `runtime_deps` is for running only, like `runtimeOnly`.
+
+## Compile Java sources
+
+List `.java` files in `srcs`, alone or together with Kotlin. Each language can use
+the other:
 
 ```toml
 [[target]]
@@ -104,44 +186,43 @@ kind = "kotlin_jvm_library"
 srcs = ["src/main/kotlin/**/*.kt", "src/main/java/**/*.java"]
 
 [target.attrs]
-jvm_target = "1.8"
-javac_opts = ["-Xlint:none"]
+jvm_target = "17"
 ```
 
-### Package resources and Java release variants
+`jvm_target` is the oldest Java version that can run the result. The default is
+`17`. Pass compiler options with `javac_opts` and `kotlinc_opts`.
 
-Use `resource_dirs` to copy directory contents to the root of a library JAR.
-For a multi-release JAR, put base classes in `srcs` and map each newer Java
-release to its source patterns in `versioned_java_sources`. For example:
+## Package resources
+
+`resource_dirs` copies the contents of a directory into a library's JAR:
 
 ```toml
 [target.attrs]
-jvm_target = "1.8"
 resource_dirs = ["src/main/resources"]
-versioned_java_sources = { "14" = ["src/main/java14/**/*.java"], "16" = ["src/main/java16/**/*.java"] }
 ```
 
-The JDK must support every listed release. Each group compiles separately
-against the base classes. The `jar` tool places it under `META-INF/versions`
-and sets `Multi-Release: true` in the archive's manifest.
-To ship a Java module descriptor alongside Java 8 base classes, include
-`module-info.java` in the Java 9 group and set `java_module_name` to the name
-declared in the descriptor. Put non-JDK modules named in `requires` in
-`[target.dependencies] java_module_deps`. That role places the selected
-targets' own JARs, not all their transitive dependencies, on the module path.
-Struo also supplies the Kotlin standard library. Declare a separate runtime
-dependency if a module is needed at runtime.
-Use `manifest` for a custom manifest and `versioned_java_sources` for
-versioned classes. Do not place either in `resource_dirs`. Resource
-directories must not contain symbolic links. Per-test coverage does not
-support first-party multi-release JARs.
+The directory can't contain symbolic links. Set `manifest` to a file to use your
+own JAR manifest.
 
-### Compile multiplatform source sets
+## Use compiler plug-ins
 
-A Kotlin Multiplatform module keeps shared code in source sets such as
-`commonMain`, with `expect` declarations that the JVM source set implements
-with `actual` ones. Declare the shared source sets in `source_sets` and keep
-the JVM sources in `srcs`:
+Put the plug-in's JAR in your repository and pass its options:
+
+```toml
+[target.attrs]
+compiler_plugin_jars = ["tools/serialization-plugin.jar"]
+compiler_plugin_options = [
+  "plugin:org.example.serialization:enabled=true",
+]
+```
+
+Struo doesn't run annotation processors or Kotlin Symbol Processing. Generate that
+code in a [script](/guide/scripted/) and list the result in `srcs`.
+
+## Compile multiplatform source sets
+
+To build the JVM side of a Kotlin Multiplatform module, keep the JVM sources in
+`srcs` and list the shared ones in `source_sets`:
 
 ```toml
 [[target]]
@@ -154,79 +235,37 @@ source_sets = { commonMain = ["src/commonMain/kotlin/**/*.kt"], nonJsMain = ["sr
 source_set_depends_on = { nonJsMain = ["commonMain"] }
 ```
 
-Each source set compiles as its own fragment, and the JVM sources refine
-every declared source set, so `expect` and `actual` declarations match the
-way the Kotlin Gradle plugin compiles a JVM target. `source_set_depends_on`
-mirrors `dependsOn` between intermediate source sets. Tests declare
-`commonTest` the same way on a `kotlin_jvm_test`.
+`expect` and `actual` declarations match as they do in Gradle.
+`source_set_depends_on` is the same as `dependsOn`. Tests list `commonTest` the
+same way on a `kotlin_jvm_test`.
 
-## Manage dependencies
+To use Kotlin code in an Apple app, build it with
+[`kotlin_apple_framework`](/reference/prelude/kotlin_apple_framework).
 
-### Import prebuilt Java archives
+## Support several Java releases in one JAR
 
-Use [`java_import`](/reference/prelude/java_import) for archives built
-elsewhere, such as Maven artifacts resolved by another tool:
-
-```toml
-[[target]]
-name = "TestLibraries"
-kind = "java_import"
-
-[target.attrs]
-jars = ["third_party/junit-4.13.2.jar", "third_party/hamcrest-core-1.3.jar"]
-```
-
-Any Kotlin or Android role that accepts `java_library` accepts the import.
-
-### Model classpath roles
-
-Use `deps` for normal compile and runtime libraries. More precise relationships
-belong under `[target.dependencies]`:
-
-```toml
-[target.dependencies]
-associates = ["./FriendModule"]
-exported_deps = ["./PublicTypes"]
-provided_deps = ["./CompileApi"]
-runtime_deps = ["./RuntimeSupport"]
-```
-
-- `associates` passes Kotlin friend paths so internal declarations are visible.
-- `exported_deps` also propagates to downstream compile and runtime classpaths.
-- `provided_deps` appears only while compiling.
-- `runtime_deps` appears only while running.
-
-Each role is validated before Kotlin runs, so a runtime-only artifact in a
-compile-only role fails early.
-
-## Use compiler plug-ins
-
-Pass package-relative compiler plug-in Java archives and their options through
-attributes:
+A multi-release JAR holds newer versions of some classes. Put the base classes in
+`srcs` and the newer ones in `versioned_java_sources`:
 
 ```toml
 [target.attrs]
-compiler_plugin_jars = ["tools/serialization-plugin.jar"]
-compiler_plugin_options = [
-  "plugin:org.example.serialization:enabled=true",
-]
+jvm_target = "1.8"
+versioned_java_sources = { "14" = ["src/main/java14/**/*.java"], "16" = ["src/main/java16/**/*.java"] }
 ```
 
-Changing the archive contents or options invalidates the cached compile.
+Your JDK must support every release you list.
 
-## Use Kotlin from Android and Apple
-
-Use [`android_library`](/reference/prelude/android_library) or
-[`android_binary`](/reference/prelude/android_binary) for Android Kotlin
-sources, because those target kinds also own resources and application
-packaging. Use
-[`kotlin_apple_framework`](/reference/prelude/kotlin_apple_framework) when an
-Apple target should consume Kotlin/Native code as a framework.
+To add a Java module descriptor, put `module-info.java` in a group for Java 9 or
+later and set `java_module_name` to the name it declares. List the modules it
+requires, other than the JDK's, as `java_module_deps` under
+`[target.dependencies]`. If the program also needs them when it runs, add them to
+`runtime_deps`.
 
 ## Local incremental compilation
 
-On Linux with Kotlin 2.4.21 and JDK 17, eligible library and binary builds
-can retain compiler state across edits. Enable it in the workspace manifest:
+On Linux, with Kotlin 2.4.21 and JDK 17, Struo can recompile only the files an edit
+affects instead of the whole target. This is off by default. Turn it on in the
+root `struo.toml`:
 
 ```toml
 [local_execution_state]
@@ -234,38 +273,27 @@ enabled = true
 max_size = "2GiB"
 ```
 
-Struo downloads checksum-pinned Kotlin Build Tools dependencies on the first
-build. Subsequent builds use Kotlin's incremental compiler to track edits
-and source removal, retain unaffected classes and produce a fresh JAR.
-Compiler options, JDK identity and dependency configuration partition state.
-Results and dependent targets stay workspace-local. Stateless compilation
-remains the default.
+The first build downloads the Kotlin tools it needs. It applies to libraries and
+binaries that contain only Kotlin, use no compiler plug-ins or extra compiler
+options, and target Java `1.8`, `11`, or `17`. Everything else compiles as before.
+Measure an edit in your project to see whether it helps.
 
-The short-lived compiler JVM uses first-tier JIT compilation to limit startup
-overhead. Dependency archive snapshots are reused only after their SHA-256
-content is checked; changed archives are snapshotted again even when their
-timestamps are preserved. Directory classpaths are always snapshotted again.
-No background compiler daemon survives the action's resource reservation.
+These results stay on your computer and aren't shared with your team. See
+[local execution state](/reference/manifest#local-execution-state).
 
-The supported subset uses single-fragment `.kt` sources, JAR outputs and JVM
-targets `1.8`, `11` or `17`. Mixed Java, scripts, compiler plugins, friends,
-explicit language/API versions, custom manifests, tool overrides and extra
-compiler options keep the stateless path. JVM option environment variables
-also disable managed reuse. Kotlin test targets and Android target kinds do
-not use this integration. Source reuse alone does not establish build-time
-parity with Gradle; measure the complete invocation on your project.
+## Use Struo next to Gradle
 
-See [local execution state](/reference/manifest#local-execution-state) for
-ownership, disk budgeting and recovery limits.
+When Struo finds a Gradle build that uses the Kotlin plugin, commands such as
+`struo query targets` stop with an error about unsupported plugins. Tell Struo to
+ignore the Gradle files in the `struo.toml` at the root of the repository:
 
-## Limitations
+```toml
+[workspace]
+exclude = ["**/build.gradle", "**/build.gradle.kts"]
+```
 
-- Generated source directories and Kotlin symbol processing are not supported.
-  Keep those pipelines in a script target.
-- Annotation processing,
-  interface archive generation, and test framework lifecycle integration are
-  not part of the Kotlin JVM target kinds. Android local tests are available
-  through [`android_local_test`](/reference/prelude/android_local_test).
+Then describe one module at a time, starting with one that has few dependencies.
+Gradle keeps building the rest.
 
 ## Target kinds
 
@@ -277,8 +305,7 @@ ownership, disk budgeting and recovery limits.
 
 ## Next steps
 
-- [Android](/guide/graph/android): package Kotlin code into an Android
-  application.
-- [Apple](/guide/graph/apple): link a Kotlin/Native framework into an Apple
-  application.
-- [Testing and Scheduling](/guide/graph/testing): select and report test runs.
+- [Run Tests](/guide/graph/testing): find out why a test failed, or run a single
+  one.
+- [Android](/guide/graph/android): use a Kotlin library in an Android app.
+- [Use Struo in CI](/guide/ci): let CI and your team reuse each other's builds.

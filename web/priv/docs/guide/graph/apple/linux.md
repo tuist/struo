@@ -1,60 +1,64 @@
 # Build iOS Applications on Linux
 
-Cross-compile, sign, and cache iOS libraries, frameworks, and applications on
-Linux with Struo, using Swift and the Darwin SDK installed by xtool.
-
-Struo owns compilation, linking, resource packaging, caching, and scheduling.
-It does not run `xtool dev build` behind the scenes. Declare targets in
-`struo.toml`; reading Xcode projects requires macOS.
+Build and sign an iOS app on a Linux computer, for example on a Linux CI worker.
+Running and testing the app still needs a Mac.
 
 ## Prerequisites
 
-The [omarchy-apple-dev](https://github.com/joshuaswarren/omarchy-apple-dev)
-project provides an installer and Linux replacements for Apple resource tools.
-Its installer supports Omarchy's Arch-based environment on ARM64 and x86_64,
-but Struo only needs the installed tools and SDK. Follow its installation guide
-to get:
+You need a Linux computer, on ARM64 or x86_64, and a copy of Xcode downloaded from
+Apple with your Apple ID. Struo doesn't download or redistribute Apple's SDK. You
+don't need Docker.
 
-- A Linux Swift toolchain matching the Swift version in the selected Xcode.
-- An [xtool](https://xtool.sh) Darwin SDK built from your own Apple-provided
-  `Xcode.xip` download.
-- `rcodesign` for bundle signing.
-- The Linux `actool`, `momc`, and `ibtool` compatibility tools when your targets
-  use asset catalogs, Core Data models, storyboards, or xibs. omarchy-apple-dev,
-  not Struo, determines which resource formats they support.
-- `llvm-lipo` on `PATH` if you build multi-architecture libraries. The xtool
-  toolset does not always include it.
+Install these tools:
 
-Struo does not download or redistribute Apple's SDK. Obtain Xcode from Apple
-with an Apple ID and install the SDK with xtool:
+- A Swift toolchain for Linux with the same Swift version as your Xcode.
+- [xtool](https://xtool.sh), which installs the Darwin SDK from your `Xcode.xip`.
+- `rcodesign`, which signs the app.
+- `actool`, `momc`, and `ibtool` for Linux, only if you use asset catalogs, Core
+  Data models, storyboards, or xibs.
+- `llvm-lipo`, only if you build libraries for several architectures.
+
+Install the SDK and check that the list includes `darwin`:
 
 ```sh
 xtool sdk install /path/to/Xcode.xip
 swift sdk list
 ```
 
-The SDK list must include `darwin`. Run the omarchy-apple-dev installer with
-your downloaded Xcode archive to also install the compatibility tools:
+The [omarchy-apple-dev](https://github.com/joshuaswarren/omarchy-apple-dev)
+project can install all of this for you. Its installer supports Omarchy, which is
+based on Arch Linux. It also provides the resource tools, and decides which
+resource formats they support:
 
 ```sh
 XCODE_XIP=/path/to/Xcode.xip ./install-toolchain.sh
 ```
 
-Use the Swift toolchain's own Clang when installing the SDK. Host Clang headers
-from a different compiler version can make SwiftUI fail to compile. If your
-toolchain needs a compatibility `LD_LIBRARY_PATH`, Struo passes it through to
-compiler and resource actions.
+Install the SDK with the Clang that comes with your Swift toolchain. The headers
+of another Clang version can make SwiftUI fail to compile.
 
 ## Declare targets
 
-Materialize the Linux starter in an empty directory and build it:
+Struo can't read an `.xcodeproj` on Linux, so you describe the app in
+`struo.toml`. Copy the starter into an empty directory, list its targets, and
+build it:
 
 ```sh
 struo edit materialize-example apple_application apple-application-linux
+struo query targets
 struo build Hello
 ```
 
-The starter links a Swift library into an iOS application. Both targets use:
+```text
+targets:
+  Core (apple_library) [build]
+  Hello (apple_application) [build, run, artifact]
+```
+
+The app is written to `.struo/out/Hello/Hello.app`. Build it again and Struo
+reports a cache hit. `Hello` lists `run`, but that command works only on a Mac.
+
+Both targets in the starter build for a device:
 
 ```toml
 [target.attrs]
@@ -63,31 +67,19 @@ sdk_variant = "device"
 minimum_os = "17.0"
 ```
 
-Set `sdk_variant = "device"` on dependencies as well as the application. The
-default remains `"simulator"`, and Struo does not change it on Linux. An iOS
-device target defaults to ARM64 even on an x86_64 host; library `archs`
-overrides still apply.
+Set `sdk_variant = "device"` on the app and on every library it uses. The default
+is `"simulator"`, also on Linux. [Apple Apps and Libraries](/guide/graph/apple)
+shows how to add libraries and dependencies.
 
-### Pin the SDK
-
-Changes to the SDK, tool binaries, or compiler environment invalidate the
-affected cached actions. To pin one installed SDK, set `xcode_developer_dir` to
-the SDK bundle's `Developer` directory on every relevant target:
-
-```toml
-xcode_developer_dir = "/home/me/.swiftpm/swift-sdks/darwin.artifactbundle/Developer"
-```
-
-This selects SDK metadata and tools, not macOS executables extracted from Xcode.
-After switching Swift installations, re-register the matching SDK with
-omarchy-apple-dev's `install-toolchain.sh --repair`.
+These need a Mac: tests, simulators, Mac Catalyst, `swift_macro` targets, Intent
+definitions, and [thinned
+packages](/guide/graph/apple#create-a-device-specific-size-analysis-archive).
 
 ## Sign for a device
 
-By default Struo produces an ad-hoc signed application bundle, which a physical
-iPhone does not accept. For an installable development build, give the
-application an Apple Development identity and a development provisioning
-profile that includes the device:
+By default the app has a signature that an iPhone doesn't accept. To install it on
+a device, add an Apple Development identity and a development provisioning profile
+that includes the device:
 
 ```toml
 [target.attrs]
@@ -101,44 +93,102 @@ signing_identity_password_file = "/secure/AppleDevelopment.password"
 provisioning_profile = "/secure/Hello_Development.mobileprovision"
 ```
 
-Struo embeds the profile, derives the signing entitlements from it, and signs
-embedded frameworks and then the application with rcodesign. The identity stays
-where it is on disk; see
+Keep these files outside the repository. Struo reads the identity and password
+where they are and doesn't store them in the cache. See
 [development signing](/reference/prelude/apple_application#development-signing)
-for how it is validated and kept out of the cache.
+for the accepted formats and the checks Struo makes.
 
-Struo does not request identities or profiles from Apple or install the bundle
-on a device. Use xtool or omarchy-apple-dev for account provisioning, USB
-deployment, and App Store signing and uploads. A Struo build is not an App
-Store-ready archive.
+Struo doesn't create identities or profiles, install the app on a device, or make
+a build you can submit to the App Store. Use xtool or omarchy-apple-dev for those.
 
-## Limitations
+## Pin the SDK
 
-- Available destinations are limited to those in your Darwin SDK. Mac Catalyst
-  is not supported on Linux.
-- Apple binaries cannot run on Linux. Simulator runs, XCTest and Swift Testing
-  bundles, Xcode app thinning, and Intent definition code generation require
-  macOS.
-- `swift_macro` builds require macOS. Prebuilt compiler plugins supplied through
-  `binary_swift_plugins` must be Linux executables. SDK-provided macros use the
-  SDK's OpenAppleMacros server when installed.
-- Xcode project discovery requires macOS. Declare Apple targets in
-  `struo.toml`.
+Struo rebuilds when the SDK or a tool changes. To use one specific SDK, set
+`xcode_developer_dir` on every Apple target to its `Developer` directory:
+
+```toml
+xcode_developer_dir = "/home/me/.swiftpm/swift-sdks/darwin.artifactbundle/Developer"
+```
+
+After you change the Swift toolchain, install the matching SDK again, or run
+`install-toolchain.sh --repair` from omarchy-apple-dev.
+
+If you pass compiled Swift plugins with `binary_swift_plugins`, use Linux
+executables.
+
+## Local incremental Swift compilation
+
+Struo can keep the Swift compiler's own state between builds, so that a small edit
+to a large module compiles less. This is off by default. Turn it on in the root
+`struo.toml`:
+
+```toml
+[local_execution_state]
+enabled = true
+max_size = "2GiB"
+```
+
+It applies to Swift-only modules in unoptimized builds, without explicit modules,
+compiler plugins, or coverage. Other modules compile as before. It works only on
+Linux. See [local execution state](/reference/manifest#local-execution-state) for
+how the size limit works.
+
+## Build on remote Linux workers
+
+`struo build --remote` can run these builds on other Linux computers. Set up a
+provider with [Remote Execution](/guide/infrastructure/remote-execution), and use a
+worker image that has the Swift toolchain, the Darwin SDK, and `rcodesign`.
+
+Then tell Struo where they are in the image. Add this to the root `struo.toml` and
+replace the values with yours:
+
+```toml
+[infrastructure.execution.properties.apple]
+schema_version = 1
+environment = "<worker image>"
+os = "linux"
+arch = "x86_64"
+bin = "/opt/swift/usr/bin"
+developer_dir = "/opt/darwin/Developer"
+tools = "/opt/darwin/toolset/bin"
+
+[infrastructure.execution.properties.apple.programs]
+rcodesign = "/usr/local/bin/rcodesign"
+
+[infrastructure.execution.properties.apple.sdks.iphoneos]
+sdk_path = "/opt/darwin/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk"
+resource_dir = "/opt/darwin/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift"
+```
+
+| Field | Meaning |
+| --- | --- |
+| `schema_version` | Always `1`. |
+| `environment` | The same worker environment your execution provider uses. The build stops when they differ. |
+| `os`, `arch` | `linux`, and `arm64` or `x86_64`. |
+| `bin` | Directory with `swiftc` and `clang`. |
+| `developer_dir` | The SDK's `Developer` directory. If a target sets `xcode_developer_dir`, it must have the same value. |
+| `tools` | Directory with the SDK's linker and other build tools. |
+| `sdks` | One table for each SDK you build for, such as `iphoneos` or `iphonesimulator`, with its `sdk_path` and `resource_dir`. |
+| `sdks.<name>.plugins`, `sdks.<name>.plugin_server` | Optional. The SDK's Swift compiler plugins and the server that runs them. Set both or neither. |
+| `sdks.<name>.profile_runtimes` | Optional. Paths of the profiling libraries, keyed by platform suffix such as `ios` or `iossim`. |
+| `programs` | Paths of single tools. `rcodesign` is required to sign. Add `libtool`, `lipo`, or a resource tool such as `actool` when your targets need it. |
+| `env` | Optional. Environment variables for the tools. Variables from your computer aren't passed on. |
+
+All paths are absolute paths in the worker image. Leave `explicit_modules` off for
+these builds.
 
 ## Target kinds
 
-These target kinds build with the Linux toolchain:
-
+- [`apple_application`](/reference/prelude/apple_application)
 - [`apple_library`](/reference/prelude/apple_library)
 - [`apple_framework`](/reference/prelude/apple_framework)
-- [`apple_application`](/reference/prelude/apple_application)
 - [`apple_executable`](/reference/prelude/apple_executable)
 
 ## Next steps
 
-- [Apple](/guide/graph/apple): declare applications, libraries, and tests, and
-  choose values by configuration.
+- [Apple Apps and Libraries](/guide/graph/apple): add libraries and
+  dependencies, and choose settings by platform.
+- [Use Struo in CI](/guide/ci): share builds between your Linux workers and your
+  team.
 - [Development signing](/reference/prelude/apple_application#development-signing):
-  check how identities and profiles are validated.
-- [Ecosystems](/guide/graph/ecosystems): combine Apple targets with other
-  toolchains in one graph.
+  check which identities and profiles Struo accepts.

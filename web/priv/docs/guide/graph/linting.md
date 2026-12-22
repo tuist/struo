@@ -1,12 +1,10 @@
 # Linting and Static Analysis
 
-Run Ruff, ESLint, golangci-lint, SwiftLint, detekt, Credo, and RuboCop through
-Struo with cached reports, normalized findings, and an explicit failure policy.
+Run linters such as Ruff, ESLint, and SwiftLint through Struo. Unchanged code
+isn't checked twice, every linter reports problems in the same format, and one
+option decides which problems fail the build.
 
-Struo records the analyzer version, sources, configuration, command, and
-report as one cached action, so unchanged code is not analyzed twice and a
-cache hit reports the same findings as a fresh run. Native analyzer
-configuration stays authoritative.
+You keep configuring each linter in its own file, as you do today.
 
 ## Run a complete example
 
@@ -17,25 +15,15 @@ version is part of the repository toolchain:
 mise use ruff@latest
 ```
 
-Materialize the bundled Python starter under `quality/python`:
+Copy a small Python example into `quality/python`:
 
 ```sh
 struo edit materialize-example ruff_lint ruff-lint-minimal \
   --destination quality/python
 ```
 
-The starter creates `quality/python/struo.toml` and a small Python source. Its
-manifest location and target name produce the target identifier
-`quality/python/lint`.
-
-Inspect the target before executing it:
-
-```sh
-struo query verbs quality/python/lint
-struo query schema ruff_lint
-```
-
-Run the analyzer:
+It creates `quality/python/struo.toml` with a target named `lint`, whose full name
+is `quality/python/lint`. Run it:
 
 ```sh
 struo lint quality/python/lint
@@ -47,13 +35,8 @@ A clean starter prints:
 struo: lint quality/python/lint complete, 0 errors, 0 warnings, 0 notes
 ```
 
-Run the same command again. Struo restores the analyzer report from the action
-cache when its declared inputs and analyzer identity have not changed. Inspect
-the latest records to see the first cache miss and following cache hit:
-
-```sh
-struo query evidence quality/python/lint --limit 2
-```
+Run the same command again. Struo gives you the saved report without starting
+Ruff.
 
 ## Add linting to existing sources
 
@@ -78,10 +61,8 @@ name:
 struo lint python/lint
 ```
 
-Configuration and data paths are declared action inputs. A source,
-configuration, analyzer version, or target-kind implementation change causes
-fresh analysis. Unchanged inputs can reuse the report locally or through a
-shared cache.
+List the linter's configuration files in `config`. Struo checks the code again
+when a source file, one of these files, or the linter's version changes.
 
 ## Choose a built-in analyzer
 
@@ -122,39 +103,25 @@ as a valid report. Unexpected codes, such as configuration errors or crashes,
 fail the command instead of producing a lint result, so a broken analysis is
 never mistaken for a clean one.
 
-## Consume normalized findings
+## Read findings from a tool
 
-Analyzer output is stored as a
-[Static Analysis Results Interchange Format report](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html).
-Struo projects it into `struo.lint_results.v1`, which contains:
-
-- a completion marker that distinguishes valid analysis from a broken tool;
-- counts for errors, warnings, and notes;
-- analyzer and rule identity;
-- workspace-relative file, line, and column locations;
-- optional help links and fingerprints;
-- the portable report path.
-
-Request the structured result:
+Every linter's findings have the same fields: the rule, the severity, the file,
+and the line. Ask for them as JSON:
 
 ```sh
 struo --format json lint quality/python/lint
 ```
 
-Coding agents can request the same result through the `struo_lint_target`
-[Model Context Protocol](https://modelcontextprotocol.io/) tool when the
-server starts with execution enabled:
-
-```sh
-struo mcp --allow-run
-```
-
+The result also names a report file in
+[SARIF](https://docs.oasis-open.org/sarif/sarif/v2.1.0/sarif-v2.1.0.html), a
+format that code review tools read. Agents get the same data from the
+`struo_lint_target` [tool](/guide/harness).
 
 ## Lint the whole workspace
 
-Without a target, `struo lint` lints every workspace-owned target that exposes
-`lint` and runs each one to completion. Add `--all` to include lint-capable
-targets reached through vendored dependencies:
+Without a target, `struo lint` runs every lint target of your project, and
+continues after one reports problems. Add `--all` to include code from
+dependencies:
 
 ```sh
 struo lint
@@ -173,7 +140,7 @@ a runnable starter returned by `struo query module-contract`.
 - [`struo lint` reference](/reference/cli/lint): see every command option.
 - [Custom lint target kinds](/reference/modules/linting): wrap an analyzer
   Struo does not ship.
-- [Testing and scheduling](/guide/graph/testing): run tests beside your
+- [Run Tests](/guide/graph/testing): run tests beside your
   analyzers.
 - [Target kind index](/reference/prelude/): look up each analyzer kind's
   attributes and starter.

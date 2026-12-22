@@ -31,8 +31,8 @@ a root task), even if declared as an output; committed files an ignore rule matc
 `task_inputs`; the workspace configuration files in `config` and
 `global_inputs`; the installed
 packages in `dependencies` and in each source directory's `node_modules`,
-without tool caches (`.cache`, `.vite`, `.vite-temp`, `.vitest-cache`) and
-pnpm's install bookkeeping;
+without tool caches (`.cache`, `.nitro`, `.vite`, `.vite-temp`,
+`.vitest-cache`) and pnpm's install bookkeeping;
 and the output snapshots of upstream tasks, transitively. An empty
 `source_dirs` entry selects the whole workspace.
 

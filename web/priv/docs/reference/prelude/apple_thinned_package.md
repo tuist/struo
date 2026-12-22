@@ -50,7 +50,13 @@ Archive names contain the product and device model. Runs of characters outside
 English letters, numbers, `.`, `_`, and `-` become one `-`, and leading or
 trailing hyphens are removed. For example, `iPhone17,1` becomes `iPhone17-1`.
 When Xcode returns multiple records, every archive receives a one-based suffix
-such as `-1` or `-2`.
+such as `-1` or `-2`. When Xcode produces no variant for `device_model`, the build
+fails instead of returning a universal archive. Check the model identifier.
+
+Use the archives only for size analysis. Their ad-hoc signature does not let you
+install them on a device or submit them to an application store. To install the
+application on a device, build it with
+[development signing](/reference/prelude/apple_application#development-signing).
 
 The manifest uses the `struo.apple.thinned-package.v1` schema. It records the
 requested device model, every generated archive, and the installation targets
@@ -84,14 +90,3 @@ Build the archive with:
 ```sh
 struo build apps/Hello/HelloSizeAnalysis
 ```
-
-## Limitations
-
-The output is ad-hoc signed for size analysis. It is not a distribution-signed
-archive and cannot replace the provisioning and signing flow used to install
-an application on physical devices or submit it to an application store.
-
-Xcode exposes thinning through `ipatool`, an internal interface that may change
-between Xcode releases. Struo validates that the requested model produced a
-variant, includes the Xcode build version in the action cache identity, and
-fails without emitting a universal archive when thinning produces no match.

@@ -1,177 +1,137 @@
 # Remote Execution
 
-Run Struo build graph actions, commands, and annotated scripts on
-[Tuist](/guide/infrastructure/tuist) workers or any
-[Bazel Remote Execution API](/guide/infrastructure/reapi) service, with inputs,
-outputs, and caching declared in your repository.
+Run [actions](/guide/concepts#action) on another computer instead of yours. Use it when builds are too heavy
+for your laptop or CI machine, or when an action needs an operating system you
+don't have.
 
-The action stays the boundary: your repository declares what an action reads,
-runs, and produces, and the provider only supplies the environment it runs in.
-Cache hits never reach the provider.
+An [infrastructure provider](/guide/infrastructure/#available-providers) supplies
+the computers, called workers. You keep using the same commands and add
+`--remote`.
 
 ## Select a provider for execution
 
-Bind the same infrastructure to caching and execution in the repository root
-`struo.toml`. For Tuist:
+Describe the provider in the `struo.toml` at the root of your repository, then
+select it for both the shared cache and execution. This example uses a server that
+speaks the [Bazel Remote Execution API](/guide/infrastructure/reapi):
 
 ```toml
-[infrastructures.tuist]
-kind = "tuist"
-account = "acme"
-project = "app"
-
-[infrastructure.cache]
-provider = "tuist"
-
-[infrastructure.execution]
-provider = "tuist"
-```
-
-Remote execution must be enabled for the Tuist account. See the
-[Tuist guide](/guide/infrastructure/tuist#run-actions-on-tuist-workers) for
-authentication, worker images, and macOS sandboxes.
-
-For a Bazel-compatible service, such as BuildBuddy, EngFlow, or NativeLink:
-
-```toml
-[infrastructures.bazel]
+[infrastructures.workers]
 kind = "reapi"
 url = "grpcs://remote.example.com"
 auth = { kind = "bearer", token_env = "REMOTE_TOKEN" }
 platform = { OSFamily = "linux" }
 
 [infrastructure.cache]
-provider = "bazel"
+provider = "workers"
 
 [infrastructure.execution]
-provider = "bazel"
+provider = "workers"
 ```
 
-See [Bazel Remote Execution API](/guide/infrastructure/reapi) for every field.
+`workers` is a name you choose. Workers read their input files from the cache, so
+use the same provider for both. Each provider's guide lists its own settings and
+how to sign in.
 
 ## Run build graph actions remotely
 
-Declared build graphs dispatch each uncached command action to the selected
-provider:
+Add `--remote` to a build or test:
 
 ```sh
 struo build --remote your_target
 struo test --remote --all
 ```
 
-Struo keeps dependency scheduling on your computer, and graph analysis must
-select tools that exist in the worker image. Tuist workers read inputs from
-and write outputs to the project cache, so later builds and other machines
-reuse the results.
+Struo checks the cache first and sends only the actions that miss. The outputs
+arrive in the same place as after a local build, and other computers that share
+the cache can reuse them.
+
+A remote action uses the tools installed on the worker, not the ones on your
+computer. If a command isn't found, choose a worker image that includes it.
+
+When a remote action fails, or the provider has a problem, the build fails. Struo
+doesn't run the action on your computer instead. Run the command without
+`--remote` to do that.
 
 ## Run commands and scripts remotely
 
-With Tuist, `struo exec --remote` and annotated scripts need a pinned worker
-image, because they do not ask the service which image it runs. Add
-`execution_image` to the Tuist infrastructure:
-
-```toml
-[infrastructures.tuist]
-kind = "tuist"
-account = "acme"
-project = "app"
-execution_image = "sha-..."
-```
-
-Then run a literal command:
+Run one command on a worker:
 
 ```sh
 struo exec --remote -- node --version
 ```
 
-Annotated scripts select a provider with `# struo remote "<name>"`. Treat
-dependency installation and testing as separate actions. This install script
-uses [npm](https://www.npmjs.com/), reads the package manifests, and produces
-`node_modules`:
+A script with `struo` headers names its provider in a `remote` line. This one
+installs packages with [npm](https://www.npmjs.com/):
 
 ```sh
-#!/bin/sh
+#!/usr/bin/env -S struo exec -- sh
 # struo input "../package.json"
 # struo input "../package-lock.json"
 # struo output "../node_modules"
 # struo cwd ".."
-# struo remote "tuist"
+# struo remote "workers"
 
 npm clean-install --no-audit --no-fund
 ```
 
-The test script depends on that action and consumes its output:
+A worker receives only the files a script declares as `input`, so a file you
+forgot to list is missing there.
+
+Put slow setup in its own script. The test script below needs the install script
+and uses its output:
 
 ```sh
-#!/bin/sh
+#!/usr/bin/env -S struo exec -- sh
 # struo needs "./install.sh"
 # struo input "../src"
 # struo input "../tests"
 # struo output "../reports"
 # struo cwd ".."
-# struo remote "tuist"
+# struo remote "workers"
 
 ./node_modules/.bin/vitest run \
   --reporter=json \
   --outputFile=reports/vitest.json
 ```
 
-The worker image supplies Node.js, npm, and basic operating-system tools; the
-install action supplies the exact repository dependencies, including
-package-manager symbolic links and executable modes. A lockfile change reruns
-installation. A source or test change reruns only the test action.
+Changing a test now reruns only the tests. Changing the lockfile also reruns the
+installation.
 
 ## Choose where to run per invocation
 
-Omit `--remote` to run on the current computer. `--compute <provider>` with
-`--remote` selects a different named execution provider for one command.
+Without `--remote`, `struo build`, `struo test`, and `struo exec` run on your
+computer. To use a different provider from your `struo.toml` for one command, name
+it:
 
-A named infrastructure with `kind = "local"` selects native execution with its
-usual sandbox and network policies. Provider names are part of action identity,
-so results from different providers, or from a `local` binding, are cached
-separately.
+```sh
+struo build --remote --compute other-workers your_target
+```
+
+Struo caches results separately for each provider, so the first run on a new one
+does all the work again.
 
 ## What happens to each action
 
-For every uncached remote action, Struo:
+For every remote action that isn't cached, Struo:
 
-1. Uploads only the declared input files and directories that the project
-   cache does not already hold, with executable modes and symbolic links that
-   resolve inside declared inputs.
-2. Asks the service to run the declared arguments on a worker with the
-   declared working directory, selected environment variables, and timeout.
-3. After a successful exit, reads the declared outputs back from the cache by
-   digest and validates them before installing them locally.
+1. Uploads the declared input files that the shared cache doesn't have yet.
+2. Runs the command on a worker with the declared working directory, environment
+   variables, and timeout. Your provider credentials are not passed to it.
+3. Downloads the declared outputs after the command succeeds.
 
-This follows [Bazel remote execution](https://bazel.build/remote/rbe). Provider
-access keys configure the transport only. They are not placed in the action
-environment or included in the action identity.
+A command can stay quiet for as long as its timeout allows. An upload or download
+that makes no progress for 30 seconds fails.
 
-## Budget memory
-
-`--memory-limit` bounds how much work Struo admits at once on your computer.
-Each local action reserves its declared memory estimate, 250 MiB by default. A
-remote action reserves a fixed amount of local memory for packaging and
-transfers; the service schedules the worker's own CPU and memory. These budgets apply
-within one Struo invocation, not across invocations or accounts.
-
-## Limitations
-
-- Struo never falls back to another executor when a command or the
-  infrastructure fails.
-- Transfers that make no progress for 30 seconds fail. A quiet command is not a
-  stalled transfer.
-- Locally, `--network deny` needs Linux 5.11 or later with seccomp; Struo
-  refuses the action when it cannot enforce the denial.
-
-See [Tuist limits](/guide/infrastructure/tuist#limits-and-cleanup) for worker
-concurrency and output rules.
+Remote actions use little memory on your computer.
+[Memory limits](/guide/local-execution/memory-limits) cover the actions that run
+locally.
 
 ## Next steps
 
-- [Tuist](/guide/infrastructure/tuist), to connect a project and enable
-  workers or macOS sandboxes.
-- [Artifacts](/guide/infrastructure/artifacts), to publish the immutable
-  products of your builds.
-- [Execution provider contract](/reference/infrastructure/execution), for the
-  exact boundary a provider must satisfy.
+- [Available providers](/guide/infrastructure/#available-providers): choose where
+  your actions run.
+- [Script Inputs and Outputs](/guide/scripted/caching): declare every input a
+  script needs before you send it to a worker.
+- [Use Struo in CI](/guide/ci): share results between CI and your team.
+- [Execution provider contract](/reference/infrastructure/execution): see what a
+  provider must do, if you operate one.

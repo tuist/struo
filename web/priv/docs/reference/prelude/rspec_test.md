@@ -66,7 +66,7 @@ A complete discovery run is required before smaller batches are planned.
 | `args` | list&lt;string&gt; | no | `[]` | Additional runner arguments |
 | `coverage_per_test` | bool | no | `false` | Measure each example independently with Ruby Coverage |
 | `coverage_sources` | list&lt;string&gt; | no | `[]` | Product Ruby source globs to instrument |
-| `env` | map&lt;string, string&gt; | no | `{}` | Explicit test environment variables |
+| `env` | map&lt;string, string&gt; | no | `{}` | Test environment variables. Tests get a private `HOME` unless you set `HOME` here or list it in `env_inherit` |
 | `env_inherit` | list&lt;string&gt; | no | `[]` | Host environment variables inherited by name |
 | `batching` | string | no | `file` | Automatic granularity: `file`, `case`, or `target` |
 | `labels` | list&lt;string&gt; | no | `[]` | Labels exposed through test discovery |

@@ -1,0 +1,167 @@
+# JavaScript and TypeScript
+
+Skip the tests and builds of an npm, pnpm, Yarn, or Bun project when nothing they
+depend on has changed. Your package manager still installs the packages.
+
+If your repository uses [Nx](/guide/graph/nx) or
+[Turborepo](/guide/graph/turborepo), Struo reads it as it is, so start with that
+guide. For a pnpm workspace, go to [Read a pnpm workspace](#read-a-pnpm-workspace).
+
+In any other project, you describe your tests to Struo and run them with
+`struo test`, and you wrap your build in a script that you run directly. You
+don't need `struo build`.
+
+## Run your tests
+
+Install your packages as usual, then add a `struo.toml` next to `package.json`:
+
+::: code-group
+```toml [Vitest]
+[[target]]
+name = "tests"
+kind = "vitest_test"
+srcs = ["src/**/*.js", "test/**/*.test.js"]
+```
+
+```toml [Jest]
+[[target]]
+name = "tests"
+kind = "jest_test"
+srcs = ["src/**/*.js", "test/**/*.test.js"]
+```
+:::
+
+`srcs` lists your tests and the code they load. Struo already includes
+`node_modules`, `package.json`, and your lockfile. Run the tests twice:
+
+```sh
+struo test tests
+struo test tests
+```
+
+The first run says `cache miss` and starts Vitest or Jest. The second says
+`cache hit` and starts neither. Change a file in `src/` and the tests run again.
+
+Put anything else the tests read, such as setup files, snapshots, or a
+`tsconfig.json`, in `data`:
+
+```toml
+[target.attrs]
+data = ["test/setup.js", "tsconfig.json"]
+```
+
+When a test fails, Struo prints its name and message.
+[Run Tests](/guide/graph/testing) shows how to run a single test.
+
+### Use the Node.js test runner
+
+To skip `node --test` when nothing has changed, run it from a script. Save this
+as `scripts/test.sh` and make it executable:
+
+```sh
+#!/usr/bin/env -S struo exec -- bash
+# struo input "../src/"
+# struo input "../test/"
+# struo input "../package.json"
+# struo input "../package-lock.json"
+# struo fingerprint "node --version"
+# struo cwd ".."
+
+npm test
+```
+
+The second `./scripts/test.sh` prints the saved output without starting Node.js.
+Failed tests aren't saved, so they run again.
+
+To have `struo test` list and report each test instead, declare one target per
+test file. This needs Node.js 24 or later:
+
+```toml
+[[target]]
+name = "greeting"
+kind = "node_test"
+srcs = ["src/**/*.mjs"]
+
+[target.attrs]
+entry = "test/greeting.test.mjs"
+```
+
+These targets run every time, even when nothing has changed.
+
+## Cache your build
+
+Wrap the build command in a script that names its inputs and outputs. Save this
+as `scripts/build.sh`:
+
+```sh
+#!/usr/bin/env -S struo exec -- bash
+# struo input "../src/"
+# struo input "../package.json"
+# struo input "../package-lock.json"
+# struo input "../vite.config.js"
+# struo output "../dist/"
+# struo fingerprint "node --version"
+# struo cwd ".."
+
+npm run build
+```
+
+```sh
+chmod +x scripts/build.sh
+./scripts/build.sh
+```
+
+Change the `input` lines to match your project: your lockfile, your build
+script if you wrote one, and every configuration file the build reads. If you
+leave a file out, changing it restores the old `dist/`.
+[Check the script](/guide/scripted/checks#find-an-input-you-forgot) to find what
+you missed. The lockfile stands for the installed packages, so install them
+before you run the script.
+
+The same pattern works for type checking and code generation. For ESLint, use an
+[`eslint_lint`](/reference/prelude/eslint_lint) target to get its findings as
+data.
+
+## Read a pnpm workspace
+
+Struo reads a repository with a `pnpm-workspace.yaml` and finds the `build` and
+`test` scripts of every package:
+
+```sh
+struo query targets
+struo test
+```
+
+Struo can't tell which files a build script writes, so `struo build` asks you to
+list them. Declare the workspace in the root `struo.toml`:
+
+```toml
+[[target]]
+name = "pnpm"
+kind = "pnpm_workspace"
+
+[target.attrs.build_outputs]
+consumer = ["packages/consumer/dist"]
+provider = ["packages/provider/dist"]
+
+[target.attrs.test_builds]
+consumer = ["provider__build"]
+```
+
+`build_outputs` maps each package's name to what its build writes.
+`test_builds` names the builds that a package's tests need.
+
+Here Struo installs the packages itself from your lockfile. It can't yet install
+packages that ship separate builds for different C libraries on Linux, which
+includes esbuild and Rollup. If Struo reports `libc-constrained packages`, use
+the test targets and the script from the sections above, with packages installed
+by pnpm.
+
+## Next steps
+
+- [Run Tests](/guide/graph/testing): read results, run one test, and repeat a
+  failure.
+- [Script Inputs and Outputs](/guide/scripted/caching): connect a build script to
+  a code generation script.
+- [Use Struo in CI](/guide/ci): share these results with your team.
+- [React Native](/guide/graph/react-native): build a mobile app.

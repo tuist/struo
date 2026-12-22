@@ -36,7 +36,7 @@ builds, wherever you start:
 Start with one script or a supported native project before modeling more work.
 Check the [ecosystem guides](https://struo.run/docs/guide/graph/ecosystems) for
 toolchain requirements, dependency-resolution behavior, and unsupported features.
-For adoption tradeoffs, [compare Struo with Bazel and Buck2](https://struo.run/docs/guide/getting-started#compare-struo-with-bazel-and-buck2).
+For adoption tradeoffs, [compare Struo with Bazel and Buck2](https://struo.run/docs/guide/bazel-alternatives#compare-struo-with-bazel-and-buck2).
 
 ## Quick start
 

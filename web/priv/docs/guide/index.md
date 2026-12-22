@@ -1,79 +1,50 @@
-# Introduction to Struo, a Build Cache and Execution Tool
+# Introduction to Struo, a Build System That Reuses Finished Work
 
-Struo is a build cache and execution tool for scripts, native projects, and
-build graphs. Reuse results across laptops, CI, and coding agents.
+Struo is an open-source build system for the projects and scripts you already
+have. It remembers what each build, test, or script produced, and gives you that
+result back until something it depends on changes.
 
-A fast build is often a build you do not have to run. Struo gives work a stable
-identity, so a result produced by you, a teammate, or a coding agent can be
-reused instead of repeated. You can adopt it one action at a time: read native
-project metadata, cache the automation that already works, and add a build graph
-where more structure helps.
+## What that looks like
 
-## Try Struo with one script
+Say packaging your site takes a minute. You tell Struo which files the script
+reads and which file it writes:
 
-Start with [Getting Started](/guide/getting-started). In a small,
-self-contained example, you run a script, reuse its result, restore a deleted
-output, and see an input change trigger fresh work. No account or remote service
-is needed.
+```sh
+#!/usr/bin/env -S struo exec -- bash
+# struo input "../site"
+# struo output "../build/site.tar.gz"
+# struo cwd ".."
 
-## Start with an existing project
+set -eu
+mkdir -p build
+tar -czf build/site.tar.gz -C site .
+```
 
-Struo can recognize supported native workspaces and expose their build, test,
-and run verbs without changes to their project files. Native project
-descriptions and lockfiles remain authoritative. Read the
-[Build Graph guide](/guide/graph/#start-from-a-native-project) to discover and
-preview supported projects without adding Struo configuration.
+The first run does the work. Run it again and Struo hands back
+`build/site.tar.gz` without running the script. Edit a file in `site/` and the
+script runs once more. [Getting Started](/guide/getting-started) walks through
+this example in about five minutes, with no account and no server.
 
-## Cache existing automation
+## What you can do with it
 
-Use [Scripted automation](/guide/scripted/) to add explicit inputs, outputs,
-environment, and cache policy to commands or scripts that already work. The
-script remains the source of truth, while Struo caches operations such as
-packaging, generation, and checks.
+Each step works without the next one, so stop wherever you have what you need.
 
-## Add structure when it helps
+1. **Reuse the work of a script.** Add a few comment lines to a script you
+   already have. See [Scripts](/guide/scripted/).
+2. **Build and test a whole project.** Struo reads projects such as Cargo, Go
+   modules, Xcode, and Mix, and works out what depends on what. See
+   [Find Your Project Type](/guide/graph/ecosystems).
+3. **Share results with your team and CI.** What one computer finished, the
+   others download. See [Use Struo in CI](/guide/ci).
+4. **Run work on other computers.** Send slow steps to remote workers. See
+   [Remote Execution](/guide/infrastructure/remote-execution).
 
-Use the [Build Graph guide](/guide/graph/) to connect targets to external
-packages and system dependencies. Native discovery and cacheable scripts
-keep working alongside the targets you declare as the
-graph grows. Add a package manifest when you want to keep a choice in the
-repository, and write a project [Starlark](https://starlark-lang.org/) module
-only when the built-in target kinds cannot express what your project needs.
-
-- [Testing and scheduling](/guide/graph/testing) covers normalized test
-  results, selection, batching, retries, and custom test runners.
-- [Linting](/guide/graph/linting) covers cacheable static analysis, shared
-  findings, and failure policy.
-- [Ecosystems](/guide/graph/ecosystems) helps you choose between typed targets
-  and scripted automation.
-
-## Run work where it makes sense
-
-Struo runs actions locally first. As a project grows, control how much work runs
-at once, then share cached results or move suitable work to remote execution.
-
-- [Memory limits](/guide/local-execution/memory-limits) keep concurrent local
-  actions within a budget on constrained or shared machines.
-- [Unchanged builds](/guide/local-execution/unchanged-builds) explains how
-  Struo answers "nothing to do" quickly, and what to set in one-shot containers.
-- [Infrastructure](/guide/infrastructure/) adds shared cache storage, isolated
-  sandboxes, or hosted execution once the local workflow works.
-
-## Bring Struo into your workflow
-
-The command line works on its own. Use these integrations when an application or
-a coding agent needs the same cache, graph, and execution model.
-
-- [Software development kits](/guide/sdk/) give application code direct access
-  to Struo cache primitives.
-- [Coding harnesses](/guide/harness) give a coding agent query, editing,
-  execution, validation, and evidence tools through the
-  [Model Context Protocol](https://modelcontextprotocol.io/).
+Coding agents use the same commands and the same saved results as you do. See
+[Connect a Coding Agent](/guide/harness).
 
 ## Next steps
 
-- [Getting Started](/guide/getting-started): install Struo and cache your first
-  script.
-- [Why Struo](/guide/why): read the reasoning behind the action model.
-- [Build Graph guide](/guide/graph/): build an existing Cargo, Swift, Xcode, or
-  Bazel project.
+- [Why Struo](/guide/why): the problem it solves, and when you don't need it.
+- [Getting Started](/guide/getting-started): install Struo and reuse your first
+  result.
+- [Key Concepts](/guide/concepts): the six words the rest of the guide uses.

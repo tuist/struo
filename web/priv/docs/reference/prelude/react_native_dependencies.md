@@ -18,6 +18,10 @@ The target retains the `javascript_dependency_set` and `react_native_dependency_
 
 Package selection and layout follow the supported [JavaScript dependency graph](/reference/prelude/javascript_dependencies) contract. The layout uses relative executable links rather than checkout-specific pnpm shims. Installer state files and tool caches are not installation products.
 
+Loading fails when the lock contains a dependency Struo cannot reproduce: patched packages, local directory and Git sources, private registries that need a login, unsupported peer policies, or package-manager hoisting extensions. Struo does not fall back to an installer. Replace the dependency with a published registry package, or keep installing that workspace with its package manager.
+
+This target supplies JavaScript dependencies only. Declare the native builds with [`react_native_apple_application`](/reference/prelude/react_native_apple_application) and [`react_native_android_application`](/reference/prelude/react_native_android_application).
+
 ## Attributes
 
 | Attribute | Type | Default | Description |
@@ -33,11 +37,15 @@ Underscore-prefixed attributes are resolver-owned. Native installation overrides
 
 Declare sibling workspace source files in this target's `srcs` or the consumer's `srcs`. Consumers overlay those files on the selected dependency layout. Generated target names are scoped to this dependency owner, so separate React Native providers can select different members without colliding.
 
-## Limits and lock updates
+## Lifecycle scripts
 
-Dependency lifecycle scripts use the shared [graph-owned lifecycle contract](/reference/prelude/javascript_dependencies/#dependency-lifecycle-builds), including native authorization, dependency ordering and generated package outputs. Lifecycle execution is uncached because arbitrary runtime tool inputs are not completely modeled. Root/workspace hooks, implicit node-gyp builds, patched packages, local directory and Git sources, private registry authentication, unsupported peer policies and native hoisting extensions remain unsupported. They fail explicitly. There is no fallback installer and no claim that an existing React Native application's complete native toolchain is supported merely because its lockfile can be read.
+Dependency `preinstall`, `install` and `postinstall` scripts run only when the package manager's own settings approve them. They run in dependency order, and Struo runs them again instead of caching them. See [dependency lifecycle builds](/reference/prelude/javascript_dependencies/#dependency-lifecycle-builds) for the settings each package manager supports.
 
-This target consumes a frozen lock. For graph-owned dependency updates and explicit native lock publication, use [javascript_dependencies](/reference/prelude/javascript_dependencies) in update mode and apply its guarded source proposal with `struo edit sources`. Then load the React Native target from the published lock. Updating JavaScript dependencies does not update CocoaPods or Gradle locks.
+Loading fails when the root or a workspace package declares its own install or `prepare` script, or has a `binding.gyp` that would start an implicit node-gyp build. Declare that work as a separate target.
+
+## Update the lockfile
+
+This target never changes the lockfile. Update it with your package manager, or use [`javascript_dependencies`](/reference/prelude/javascript_dependencies) in update mode and apply its proposal with `struo edit sources`. Updating JavaScript dependencies does not update CocoaPods or Gradle locks.
 
 ## Example
 

@@ -1,7 +1,7 @@
 # Rust SDK
 
 Use the `struo` crate to store blobs and action results in a local or shared
-Struo cache from Rust applications and tools, with async, bounded-memory APIs.
+Struo cache from Rust applications and tools, with async APIs.
 
 The crate also [runs actions remotely](#run-actions-remotely) on a configured
 execution provider and caches their results. Script execution and graph
@@ -41,8 +41,7 @@ async fn main() -> struo::Result<()> {
 ### Open a cache
 
 `struo::Cache` is the cache client. It is cheap to clone and can be reused
-across blob and action-result operations. Choose a constructor based on who
-owns provider selection:
+for every operation. Choose a constructor by which cache you want to use:
 
 | API | Use |
 | --- | --- |
@@ -57,8 +56,8 @@ and `root()` for its local root directory.
 
 ## Blobs
 
-Blobs are content-addressed byte payloads. Store bytes once, then refer to
-them by digest from action results, manifests, or other integration state.
+A blob is any data you store, such as a file or a log. Storing it returns a digest,
+a fingerprint of the content, which you use to read it back.
 
 | API | Use |
 | --- | --- |
@@ -73,17 +72,16 @@ Prefer the file and stream methods for logs, archives, compiler outputs, and
 other payloads whose size is not tightly bounded.
 
 If you know the exact byte count, use
-`cache.provider().put_stream_sized(reader, Some(length)).await`. The provider
-uses that length to reduce compression workspace allocations and rejects
-shorter or longer input before publication. Include any headers you write in
+`cache.provider().put_stream_sized(reader, Some(length)).await`. It needs less
+memory and rejects shorter or longer input before storing it. Include any headers you write in
 the byte count. Pass `None` for an open-ended stream; the existing `put_stream`
 method keeps that behavior. A length mismatch does not replace an existing blob.
 
 ## Action keys and results
 
-`ActionKeyBuilder` gives cached automation a versioned, unambiguous identity.
-Start with a namespace owned by the integration, then add labeled values and
-content digests in deterministic order:
+An action key identifies one piece of work by everything that affects its result.
+`ActionKeyBuilder` builds one. Start with a namespace that belongs to your tool,
+then add labeled values and digests, in the same order every time:
 
 ```rust
 let source = cache.put_file("inputs/source").await?;
@@ -95,8 +93,7 @@ let action = key.finish();
 ```
 
 Changing the namespace, a label, an input value, a digest, or input order
-produces a different action key. Builder memory stays bounded regardless of
-input size.
+produces a different action key.
 
 An action result associates an action digest with an exit code, stdout digest,
 stderr digest, and output digests:

@@ -89,6 +89,7 @@ dependencies outside that list remain ordinary dependency targets.
 | `resolver_inputs` | list&lt;string&gt; | no | `srcs` | Text inputs available while deriving the graph |
 | `metadata_file` | string | no |  | Optional checked Cargo metadata snapshot |
 | `host_metadata_file` | string | no |  | Optional host metadata snapshot for cross-compilation |
+| `metadata_refresh` | string | no | `retained-v1` | Change this value to look up the registry and Git dependencies again instead of reusing saved results |
 | `vendor_dir` | string | no | Struo-managed | Optional package-relative pre-vendored external sources |
 | `build_script_sources` | map&lt;string, map&lt;string, string&gt;&gt; | no | `{}` | External consumer selector to sibling destination to locked package source file; see [sibling sources](/guide/graph/rust/#build-scripts-that-read-sibling-packages) |
 | `build_script_data` | map&lt;string, list&lt;string&gt;&gt; | no | `{}` | Workspace package name to globs, relative to the Cargo workspace root, of files outside the package that its build script reads, added to the paths Struo finds in the script itself; needed for sandboxed and remote runs and test selection only; see [build scripts that read files outside their package](/guide/graph/rust/#build-scripts-that-read-files-outside-their-package) |
@@ -115,7 +116,7 @@ Coverage selection is opt-in and approximate. Keep product dependency sources
 separate from test-registration inputs. A generated test's own crate sources
 remain compatibility inputs, including product code declared beside its tests.
 Changing those files retains work rather than assuming that coverage can prove
-test registration unchanged. See [coverage selection](/guide/graph/testing#coverage-assisted-selection).
+test registration unchanged. See [coverage selection](/guide/infrastructure/tuist-tests#coverage-assisted-selection).
 
 ## Providers
 
@@ -132,6 +133,16 @@ The target emits `cargo_workspace`.
 On a fresh clone, build the workspace to execute missing registry metadata
 and source acquisition actions. Struo uses compatible lockfile pins when
 selecting dependencies and stores acquired sources in graph outputs.
+
+On Linux and macOS, set `STRUO_CARGO_CACHE=1` to reuse the crates.io index and
+crate archives that Cargo already downloaded to `CARGO_HOME`, or `~/.cargo`:
+
+```sh
+STRUO_CARGO_CACHE=1 struo build
+```
+
+This needs a `Cargo.lock` and the default `metadata_refresh`. Struo downloads
+what the Cargo cache doesn't have. Use it only with a Cargo cache you trust.
 
 Build and inspect the automatically derived graph:
 

@@ -50,8 +50,8 @@ such as `{options.outputPath ?? dist/{projectRoot}}`. Replace
 fallback expressions with their resolved paths or patterns in an offline graph
 snapshot.
 
-Tasks named `test` are emitted as [`nx_test`](/docs/reference/prelude/nx_test)
-targets with the same attributes and both build and test verbs, so test
+Tasks named in the workspace's `test_targets`, `test` by default, are emitted
+as [`nx_test`](/docs/reference/prelude/nx_test) targets with the same attributes and both build and test verbs, so test
 prerequisites also execute during builds. Each project produces one normalized,
 cacheable suite batch.
 

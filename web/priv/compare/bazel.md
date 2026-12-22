@@ -85,7 +85,7 @@ Yes. Struo speaks the Remote Execution API, so it can read and write caches such
 
 ### Can Struo build my Bazel workspace?
 
-Experimentally. Struo can build supported action closures from `MODULE.bazel` workspaces. It does not support WORKSPACE-only projects or run tests and binaries through the graph ([Bazel workspaces](/docs/guide/graph/bazel)).
+Experimentally. Struo reads `MODULE.bazel` or `WORKSPACE`, and builds, tests, and runs the rules it supports ([Bazel workspaces](/docs/guide/graph/bazel)).
 
 ### Is Struo faster than Bazel for Rust?
 

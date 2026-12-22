@@ -17,7 +17,7 @@ The usual fix is to dismiss every review on every push. That throws away the
 with agents reviewing every change, each rerun costs time and money and can give
 a different answer.
 
-Struo takes a middle path. It knows from the build graph that `payments` depends
+Struo knows from the build graph that `payments` depends
 on `ledger` and not on `search`, so:
 
 - a change to `ledger` makes the `payments` review **stale**;
@@ -70,6 +70,10 @@ recorded 1 finding (open) by model:review-bot about payments/payments at 19eaf81
 records which model the bot used; it is shown with the review but doesn't make
 the bot a different reviewer.
 
+The workspace must be a Git repository, and not a submodule of another one. In a partial
+clone, install Git 2.45 or newer first. Coding agents can read reviews through the
+`struo_query_evidence` MCP tool, but only the command line can record them.
+
 A review with any `error` or `warning` is `open`. One with only `note` or `none`
 findings, or no findings, is `clear`.
 
@@ -86,6 +90,10 @@ lockfiles, toolchain pins, build manifests, READMEs, and CI configuration. In
 the example, `search/src` is left out and `ledger/src` stays covered, so a
 change to a root README makes every review stale, but a change to `search/src`
 doesn't.
+
+To let reviews of other targets leave out a target's sources, write them as a pattern,
+such as `srcs = ["src/**/*.rs"]`. Every review covers sources that are a list of files,
+including the list `glob()` returns.
 
 When Struo can't tell exactly which files a target reads, it covers more, never
 less, and when it falls back to the whole workspace, it says why. A source
@@ -134,6 +142,10 @@ Each one is in one of three states:
 unknown review as fresh. To refresh a stale review, run the reviewer again and
 record its new findings; the new review replaces the stale one.
 
+Struo compares commits, so commit your changes before you ask. An empty list doesn't mean
+that every target was reviewed, because Struo lists only targets that have a review. If you
+rename a target, review it again: the old review stays with the old name.
+
 `--stale` exits successfully even when it lists reviews. To fail a CI job on a
 stale review, run it with `--format json` and check that the list of groups is
 empty.
@@ -177,8 +189,13 @@ Struo checks every record before importing any; if one fails, nothing is
 imported. It catches records that were edited by hand or corrupted, and, when
 the reviewed commit is in your repository, records whose coverage doesn't match
 that commit. A record can't claim to be newer than the moment you imported it.
-Importing the same file twice is safe. These checks don't prove who wrote a
-record; see Limits.
+Importing the same file twice is safe.
+
+::: warning Import only from a source you trust
+Struo can't prove who made a review or when. It believes what the record says, so anyone
+who can record reviews in your checkout, or produce a file you import, can make a target
+look reviewed.
+:::
 
 A review of a pull request survives a rebase or squash merge. Coverage depends
 on file contents, not commit history, so on `main` the review stays fresh as
@@ -191,24 +208,9 @@ checks its coverage against your own build graph. That happens on the next
 result. If your build graph leaves out less than CI's did, the review stays
 `unknown`.
 
-## Limits
+## Next steps
 
-- Struo compares commits. Uncommitted edits don't make a review stale.
-- A review never covers files outside the workspace.
-- When a target's sources are a list of files, including the list `glob()`
-  returns, every review covers them. Write the pattern itself, such as `srcs =
-  ["src/**/*.rs"]`, so reviews of other targets can leave them out.
-- Only targets that have a review are listed, so an empty `--stale` list doesn't
-  mean every target was reviewed.
-- Reviews follow the target name. After a rename, the new name starts with no
-  reviews and the old ones stay stale.
-- Who reached a review and when are whatever the recorder says, and the time
-  decides which review is newest. An imported review counts as no newer than the
-  moment you imported it, which can still make it the newest. The results are
-  only as trustworthy as everyone who can record reviews in your checkout or
-  produce the files you import.
-- Coding agents can read reviews through the `struo_query_evidence` MCP tool but
-  can't record them.
-- The workspace must be in a Git repository and not inside a submodule. In a
-  partial clone, Struo needs Git 2.45 or newer; with older Git, recording fails
-  and every review reports `unknown`.
+- [Query Action Evidence](/guide/memory/evidence): see what ran and what changed between
+  runs.
+- [Connect a Coding Agent](/guide/harness): let an agent check for stale reviews.
+- [`struo query evidence` reference](/reference/cli/query/evidence): see every filter.

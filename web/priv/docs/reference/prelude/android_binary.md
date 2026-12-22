@@ -24,7 +24,7 @@ and signs it with a debug key by default.
 | `assets_dir` | string | no |  | Single package-relative asset root alias |
 | `namespace` | string | no | `application_id` | Java package for generated R classes |
 | `custom_package` | string | no |  | Alias for generated R package |
-| `compile_sdk` | int | no | highest installed | Android SDK API level used for android.jar |
+| `compile_sdk` | int | no | highest installed | Android SDK API level used for android.jar. `37` uses the installed `android-37.0` platform when `android-37` is not installed |
 | `min_sdk_version` | int | no | `23` | Minimum Android API level |
 | `target_sdk_version` | int | no | `compile_sdk` | Target Android API level |
 | `version_code` | int | no | `1` | APK versionCode passed to `aapt2` |
@@ -52,6 +52,13 @@ and signs it with a debug key by default.
 Tool override attrs are also available for `javac`, `jar`, `java`,
 `java_home`, `kotlinc`, `kotlin_home`, `kotlin_stdlib`, `aapt2`, `d8`,
 `apksigner`, `zipalign`, and `adb`.
+
+Accepted but unsupported attributes: `densities`, `enable_data_binding`,
+`manifest_values`, `native_target`, `nocompress_extensions`, `proguard_specs`,
+`resource_configuration_filters`, and `startup_profiles`. Non-empty values fail
+validation. Write final values in the manifest instead of placeholders, and keep
+building the app with Gradle if it needs data binding, code shrinking, resource
+filtering, or split APKs.
 
 ## Dependency Edges
 
@@ -163,19 +170,8 @@ under test. Then declare an
 target that depends on both the app and the test package. The test target
 installs both packages on a device or emulator and runs `am instrument`.
 
-## Limitations
-
-The target supports Java sources, Kotlin sources, resources, native shared
-library packaging, debug signing, Android resource dependencies, Android
-library dependencies, application package installation, and application
-launch. Data binding,
-manifest placeholder expansion, native splits,
-shrinking, resource filtering, density filtering, no-compress packaging, and
-startup profile packaging are not implemented yet. Non-empty values for
-unsupported attributes fail validation instead of being ignored.
-
-Use [`android_local_test`](/reference/prelude/android_local_test) for
-host-side Java and Kotlin tests.
+For Java and Kotlin tests that do not need a device, use
+[`android_local_test`](/reference/prelude/android_local_test).
 
 ## Example
 

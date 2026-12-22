@@ -42,6 +42,13 @@ so filesystem modification times do not change archive contents.
 Tool override attrs are also available for `javac`, `jar`, `java`,
 `java_home`, `kotlinc`, `kotlin_home`, `kotlin_stdlib`, and `aapt2`.
 
+Accepted but unsupported attributes: `enable_data_binding`, `idl_srcs`,
+`idl_import_root`, `idl_parcelables`, `idl_preprocessed`, `plugins`, and
+`proguard_specs`. Non-empty values fail validation. For Android Interface
+Definition Language files and annotation processors, generate the sources first
+and list the results in `srcs`. Keep building the library with Gradle if it
+needs data binding.
+
 ## Dependency Edges
 
 | Edge | Accepts | Description |
@@ -80,16 +87,9 @@ library but does not need the complete source build.
 | Static resource package | `.struo/out/<target>/resources.apk` |
 | R text symbols | `.struo/out/<target>/R.txt` |
 
-## Limitations
-
-The target supports Java sources, Kotlin sources, Android resources, assets,
-[Android Archive](https://developer.android.com/studio/projects/android-library)
-packaging, Android resource dependencies, Android library dependencies, and
-transitive native-library propagation. Android Interface Definition Language,
-data binding, annotation processors, embedding native libraries directly into
-Android Archives, and ProGuard consumer rules are not implemented yet.
-Non-empty values for unsupported attributes fail validation instead of being
-ignored.
+The AAR does not contain native libraries or ProGuard consumer rules. Struo
+targets still receive native libraries through `deps`. If you publish the AAR
+for other builds, distribute its native libraries and consumer rules separately.
 
 ## Example
 

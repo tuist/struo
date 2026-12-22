@@ -74,6 +74,6 @@ legacy compatibility graphs and missing providers rather than delegating to a
 native solver. Full `go get`, version discovery, reverse-dependency downgrades
 and import-derived `go work sync` remain unsupported. Ambiguous lookups fail;
 Struo does not yet promote test-only roots to disambiguate a graph after pruning.
-See the
-[Go workspace limits](/reference/prelude/go_workspace#limitations) for
-acquisition and configuration boundaries.
+See
+[Module downloads](/reference/prelude/go_workspace#module-downloads) for proxy
+settings and private modules.

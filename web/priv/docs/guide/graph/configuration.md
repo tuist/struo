@@ -1,13 +1,11 @@
 # Build Configurations
 
-Build the same Struo target for different platforms, architectures, or build
-modes with workspace defaults, `--config` overrides, and `select`, each with
-its own cached outputs.
+Build the same target for another platform, or in a release mode, without
+declaring it twice. You choose a configuration on the command line, and the
+target's settings change with it.
 
-The manifest stays the same; the configuration decides which `select` branch
-a target uses and which platform and tokens its target kind builds for. The
-effective configuration is part of a target's identity, so two configurations
-never share outputs or cache entries.
+Results of different configurations are kept apart, so switching back and forth
+doesn't rebuild anything.
 
 ## Declare workspace defaults
 
@@ -20,17 +18,16 @@ arch = "arm64"
 tokens = ["release"]
 ```
 
-Struo normalizes common names (`darwin` to `macos`, `arm64` to `aarch64`,
-`amd64` to `x86_64`), derives selection tokens from the operating system and
-architecture, then appends the extra `tokens` and `default`. Inspect the
-resolved set:
+A **token** is a word that stands for one fact about the configuration, such as
+`linux`, `arm64`, or `release`. Struo adds tokens for the operating system and
+architecture, and you add your own in `tokens`. See the full list with:
 
 ```sh
 struo query workspace
 ```
 
-The [manifest reference](/reference/manifest) describes the table and
-normalization in full.
+The [manifest reference](/reference/manifest) describes the table and the names
+Struo treats as the same, such as `arm64` and `aarch64`.
 
 ## Override per invocation
 
@@ -48,21 +45,15 @@ struo build apps/Support --config mode=opt
 A named [platform](#name-platforms) applies first. `os` and `arch` then replace
 its values or the workspace defaults, a flag key sets that flag, and each
 `token` is appended to the selection tokens. An unknown key fails with the list
-of valid keys. When an override changes the operating system or
-architecture, Struo derives the platform tokens again so stale tokens do not
-survive. Only the resulting values affect target identity, not the flags that
-produced them.
+of valid keys.
 
 Building the same target under two configurations from one checkout keeps
 both results:
 
 ```sh
 struo build apps/Support                         # default configuration
-struo build apps/Support --config token=release  # separate, scoped outputs
+struo build apps/Support --config token=release  # separate outputs
 ```
-
-Repeating an invocation with the same overrides reports a cache hit, and an
-invocation without overrides is unaffected.
 
 ## Choose values with select
 
@@ -232,32 +223,6 @@ holds the `unmet` tokens and, for an inherited incompatibility, the dependency
 chain `through` which it comes. Validation still checks the visibility and
 providers of incompatible targets, so the graph stays valid in every
 configuration.
-
-## Workspace-local compiler state
-
-The root manifest can enable managed compiler state separately from build
-selection tokens:
-
-```toml
-[local_execution_state]
-enabled = true
-max_size = "2GiB"
-```
-
-Choose a positive disk budget. The default remains stateless compilation.
-The initial Rust subset covers non-LTO development workspace libraries and
-binaries at any optimization level, with exclusions for tests and compiler
-plugins.
-Build-script directives contribute to state compatibility. Stateful results
-and their dependents stay in the machine's local cache, where other checkouts
-of the project reuse them, and target kinds that declare portable state can
-seed empty state from an idle compatible checkout on the same machine; pure
-dependencies keep normal shared caching. Unsupported executor or sandbox
-combinations fail rather than silently changing that contract.
-
-Read [Local incremental compilation](/guide/graph/rust#local-incremental-compilation)
-for the complete subset and [Local execution state](/reference/manifest#local-execution-state)
-for budget syntax.
 
 ## Next steps
 

@@ -152,7 +152,9 @@ import inference and should not be authored manually.
 | `private_headers` | list&lt;string&gt; | no | `[]` | Private header files required while compiling the application |
 | `bridging_header` | string | no |  | Objective-C bridging header imported into Swift sources |
 | `prefix_header` | string | no |  | Prefix header included before every C-family source |
-| `prebuild_actions` | list&lt;string&gt; | no | `[]` | Adapter-owned serialized build preparation actions that run before compilation. Records may opt into caching when they declare complete inputs and outputs; always-run records remain uncached |
+| `prebuild_actions` | list&lt;string&gt; | no | `[]` | Commands to run before compilation, in order. Source files among their outputs are compiled into the application. See [build action format](#build-action-format) |
+| `prepackage_actions` | list&lt;string&gt; | no | `[]` | Commands to run after linking and before resources are processed, in order. See [build action format](#build-action-format) |
+| `postbuild_actions` | list&lt;string&gt; | no | `[]` | Commands to run after the application is assembled and before it is signed, in order. See [build action format](#build-action-format) |
 | `application_extension` | bool | no | `false` | Build an `.appex` bundle entered through `NSExtensionMain` and compiled against the app-extension-safe interface |
 | `system_extension` | bool | no | `false` | Build a macOS `.systemextension` bundle with a normal executable entry point |
 | `system_extensions` | list&lt;string&gt; | no | `[]` | Direct system extension dependencies to embed in the macOS application's `Contents/Library/SystemExtensions` directory |
@@ -170,14 +172,45 @@ import inference and should not be authored manually.
 
 For simulator applications, processed platform entitlements are embedded in the executable's `__TEXT,__entitlements` and `__TEXT,__ents_der` sections, even when `entitlements` is unset, as Xcode does. Struo derives the `application-identifier` entitlement from `development_team` and the bundle identifier so application-group containers work in the simulator, and expands `$(AppIdentifierPrefix)` and `$(TeamIdentifierPrefix)` to the same team. Without `development_team`, Struo follows Xcode: the application identifier prefix is `FAKETEAMID.` and the team identifier prefix is empty. The bundle is then signed without those platform entitlements, matching Swift Build and the Apple Bazel rules. The selected Apple execution platform decides whether Struo can encode the DER section; committed macOS Xcode facts select macOS even when the client runs on Linux. Linux execution lacks Xcode's entitlement encoder, so without an `entitlements` file Struo omits both sections there, and with one on a Linux worker the build fails with an unsupported DER entitlement processing error. Device applications pass the processed entitlement file to code signing instead.
 
-The `prepackage_actions` attribute accepts an ordered `list<string>` of
-serialized script records, defaulting to `[]`. These run after linking and
-before resource processing, so generated resources feed packaging.
+### Build action format
 
-The `postbuild_actions` attribute accepts an ordered `list<string>` of
-serialized script records, defaulting to `[]`. These actions run after
-product assembly and before final signing. Complete declarations may be
-cached; untracked scripts rerun and publish changes to known product files.
+Each entry of `prebuild_actions`, `prepackage_actions`, and `postbuild_actions`
+is a string that holds one JSON object. This one generates a Swift file before
+compilation:
+
+```toml
+[target.attrs]
+prebuild_actions = ['''
+{
+  "name": "Generate version",
+  "script": "sh Scripts/version.sh .struo/out/App/Version.swift",
+  "inputs": ["Scripts/version.sh", "VERSION"],
+  "outputs": [".struo/out/App/Version.swift"],
+  "cacheable": true
+}
+''']
+```
+
+| Key | Type | Description |
+| --- | --- | --- |
+| `name` | string | Name shown while the command runs |
+| `script` | string | Shell script to run |
+| `shell` | string | Shell for `script`, as a name or a path. Defaults to `sh` |
+| `argv` | list | Program and arguments to run without a shell |
+| `tool` | string | `momc`, `intentbuilderc`, or `xcstringstool` from the selected Xcode |
+| `args` | list | Arguments for `tool` |
+| `env` | object | Environment variables |
+| `inputs` | list | Files the command reads, relative to the workspace root |
+| `outputs` | list | Files the command writes, relative to the workspace root |
+| `cwd` | string | Working directory, relative to the workspace root. Defaults to the workspace root |
+| `cacheable` | boolean | Reuse the result while the inputs stay the same. Defaults to `false`, which runs the command on every build |
+
+Set one of `script`, `argv`, or `tool`. Set `cacheable` to `true` only when
+`inputs` and `outputs` list every file the command reads and writes. Otherwise a
+build can reuse an outdated result. A command that edits the built application in
+place must leave `cacheable` off, so that Struo keeps its changes.
+
+Struo creates these entries for you from the script phases of an Xcode project.
 See [native script phases](/docs/guide/graph/apple/xcode#script-build-phases)
 for mapped build settings and file-list variables.
 
@@ -328,17 +361,17 @@ switching identities re-signs; the password is excluded from cache identity.
 Development signing is unavailable with Apple workers, because the identity
 stays on the analysis host.
 
-## Limitations
+Struo does not check that the profile lists the signing certificate, that the
+profile is unexpired, or that it includes your device. Install the application on
+the device to confirm all three.
 
-Signing modes other than `ad_hoc` and `development` are unsupported. Struo does
-not check that the signing certificate is listed in the profile, that the
-profile is unexpired, or that the device is provisioned; installing on a
-device is the authoritative check.
+## Distribution
 
-For Developer ID distribution, sign and notarize a separate copy, outside
-Struo's cached actions. See [macOS applications and distribution](/guide/graph/apple#macos-applications-and-distribution)
-for a runnable starter and a credential-isolated release workflow. Never sign
-or staple the cached application in place.
+`signing` accepts only `ad_hoc` and `development`. For Developer ID distribution,
+sign and notarize a separate copy of the application outside Struo's cached
+actions. Never sign or staple the cached application in place. See
+[macOS applications and distribution](/guide/graph/apple#macos-applications-and-distribution)
+for a runnable starter and a release workflow that keeps credentials isolated.
 
 ## Example
 

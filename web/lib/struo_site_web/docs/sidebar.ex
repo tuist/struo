@@ -153,33 +153,25 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         label: "Get Started",
         slug: "/docs/guide",
         items: [
-          %Item{label: "Getting Started", slug: "/docs/guide/getting-started"},
           %Item{label: "Why Struo", slug: "/docs/guide/why"},
-          %Item{label: "Bazel Alternatives", slug: "/docs/guide/bazel-alternatives"}
+          %Item{label: "Getting Started", slug: "/docs/guide/getting-started"},
+          %Item{label: "Key Concepts", slug: "/docs/guide/concepts"},
+          %Item{label: "Use Struo in CI", slug: "/docs/guide/ci"}
         ]
       },
       %Group{
-        label: "Scripted Automation",
+        label: "Scripts",
         slug: "/docs/guide/scripted",
         items: [
-          %Item{label: "Caching", slug: "/docs/guide/scripted/caching"},
+          %Item{label: "Inputs and Outputs", slug: "/docs/guide/scripted/caching"},
+          %Item{label: "Check a Script or Build", slug: "/docs/guide/scripted/checks"},
+          %Item{label: "Use a Pinned Tool", slug: "/docs/guide/scripted/tools"},
           %Item{label: "Cache CLI", slug: "/docs/guide/scripted/runtime"}
         ]
       },
       %Group{
-        label: "Build Graph",
-        items: [
-          %Item{label: "Overview", slug: "/docs/guide/graph"},
-          %Item{label: "Ecosystems", slug: "/docs/guide/graph/ecosystems"},
-          %Item{label: "Starlark Build Files", slug: "/docs/guide/graph/starlark"},
-          %Item{label: "System Dependencies", slug: "/docs/guide/graph/system-dependencies"},
-          %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"},
-          %Item{label: "Testing and Scheduling", slug: "/docs/guide/graph/testing"},
-          %Item{label: "Linting", slug: "/docs/guide/graph/linting"}
-        ]
-      },
-      %Group{
-        label: "Toolchains",
+        label: "Project Types",
+        slug: "/docs/guide/graph/ecosystems",
         items: [
           %Item{
             label: "Android",
@@ -230,6 +222,11 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           },
           %Item{label: "Go", slug: "/docs/guide/graph/go", icon: "go"},
           %Item{
+            label: "JavaScript",
+            slug: "/docs/guide/graph/javascript",
+            icon: "javascript"
+          },
+          %Item{
             label: "Kotlin",
             slug: "/docs/guide/graph/kotlin",
             icon: "kotlin"
@@ -251,18 +248,20 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         ]
       },
       %Group{
-        label: "Local Execution",
+        label: "Build Graph",
+        slug: "/docs/guide/graph",
         items: [
-          %Item{label: "Memory Limits", slug: "/docs/guide/local-execution/memory-limits"},
-          %Item{
-            label: "Unchanged Builds",
-            slug: "/docs/guide/local-execution/unchanged-builds"
-          },
-          %Item{
-            label: "Terminal Integration",
-            slug: "/docs/guide/local-execution/terminal-controls"
-          },
-          %Item{label: "The Sound of Your Build", slug: "/docs/guide/local-execution/sound"}
+          %Item{label: "Configurations", slug: "/docs/guide/graph/configuration"},
+          %Item{label: "System Dependencies", slug: "/docs/guide/graph/system-dependencies"},
+          %Item{label: "Starlark Build Files", slug: "/docs/guide/graph/starlark"}
+        ]
+      },
+      %Group{
+        label: "Testing and Linting",
+        items: [
+          %Item{label: "Run Tests", slug: "/docs/guide/graph/testing"},
+          %Item{label: "Choose Which Tests Run", slug: "/docs/guide/graph/test-selection"},
+          %Item{label: "Linting", slug: "/docs/guide/graph/linting"}
         ]
       },
       %Group{
@@ -270,7 +269,6 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         slug: "/docs/guide/infrastructure",
         items: [
           %Item{label: "Remote Execution", slug: "/docs/guide/infrastructure/remote-execution"},
-          %Item{label: "Bazel Remote APIs", slug: "/docs/guide/infrastructure/reapi"},
           %Item{label: "Artifacts", slug: "/docs/guide/infrastructure/artifacts"},
           %Item{
             label: "Triggers",
@@ -278,23 +276,32 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             status: :experimental,
             status_note:
               "The trigger format and worker interface are still being built and may " <>
-                "change between releases. No CI service reads triggers natively yet."
+                "change between releases. No CI service reads triggers natively yet.",
+            items: [
+              %Item{
+                label: "GitHub Actions Example",
+                slug: "/docs/guide/infrastructure/github-actions"
+              },
+              %Item{label: "Buildkite Example", slug: "/docs/guide/infrastructure/buildkite"}
+            ]
           },
-          %Item{label: "Buildkite (Example)", slug: "/docs/guide/infrastructure/buildkite"},
-          %Item{
-            label: "GitHub Actions (Example)",
-            slug: "/docs/guide/infrastructure/github-actions"
-          },
-          %Item{
-            label: "Become a Provider",
-            slug: "/docs/guide/infrastructure/providers"
-          }
+          %Item{label: "Bazel Remote APIs", slug: "/docs/guide/infrastructure/reapi"}
         ]
       },
       %Group{
         label: "Infrastructure Providers",
         items: [
-          %Item{label: "Tuist", slug: "/docs/guide/infrastructure/tuist", icon: "tuist"},
+          %Item{
+            label: "Tuist",
+            slug: "/docs/guide/infrastructure/tuist",
+            icon: "tuist",
+            items: [
+              %Item{
+                label: "Test Selection and Sharding",
+                slug: "/docs/guide/infrastructure/tuist-tests"
+              }
+            ]
+          },
           %Item{
             label: "HTTP Cache",
             slug: "/docs/guide/infrastructure/http-cache",
@@ -305,6 +312,22 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             slug: "/docs/guide/infrastructure/object-storage",
             icon: "database"
           }
+        ]
+      },
+      %Group{
+        label: "Local Execution",
+        items: [
+          %Item{label: "Local Cache", slug: "/docs/guide/local-execution/local-cache"},
+          %Item{label: "Memory Limits", slug: "/docs/guide/local-execution/memory-limits"},
+          %Item{
+            label: "Unchanged Builds",
+            slug: "/docs/guide/local-execution/unchanged-builds"
+          },
+          %Item{
+            label: "Terminal Integration",
+            slug: "/docs/guide/local-execution/terminal-controls"
+          },
+          %Item{label: "The Sound of Your Build", slug: "/docs/guide/local-execution/sound"}
         ]
       },
       %Group{
@@ -319,7 +342,8 @@ defmodule StruoSiteWeb.Docs.Sidebar do
       %Group{
         label: "Coding Agents",
         items: [
-          %Item{label: "Coding Harnesses", slug: "/docs/guide/harness"},
+          %Item{label: "Connect an Agent", slug: "/docs/guide/harness"},
+          %Item{label: "What Agents Can Do", slug: "/docs/guide/agent-playbook"},
           %Item{label: "Agent Loops", slug: "/docs/guide/loops"},
           %Item{
             label: "Memory",
@@ -341,6 +365,12 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           %Item{label: "JavaScript", slug: "/docs/guide/sdk/javascript", icon: "javascript"},
           %Item{label: "C", slug: "/docs/guide/sdk/c", icon: "c"}
         ]
+      },
+      %Group{
+        label: "Choosing a Build System",
+        items: [
+          %Item{label: "Bazel Alternatives", slug: "/docs/guide/bazel-alternatives"}
+        ]
       }
     ]
   end
@@ -357,7 +387,18 @@ defmodule StruoSiteWeb.Docs.Sidebar do
             slug: "/docs/reference/infrastructure",
             items: [
               %Item{label: "Cache Contract", slug: "/docs/reference/infrastructure/cache"},
-              %Item{label: "Execution Contract", slug: "/docs/reference/infrastructure/execution"}
+              %Item{
+                label: "Execution Contract",
+                slug: "/docs/reference/infrastructure/execution"
+              },
+              %Item{
+                label: "Artifact Service Contract",
+                slug: "/docs/reference/infrastructure/artifacts"
+              },
+              %Item{
+                label: "Become a Provider",
+                slug: "/docs/reference/infrastructure/providers"
+              }
             ]
           },
           %Item{
@@ -370,7 +411,8 @@ defmodule StruoSiteWeb.Docs.Sidebar do
               }
             ]
           },
-          %Item{label: "Memory", slug: "/docs/reference/memory"}
+          %Item{label: "Memory", slug: "/docs/reference/memory"},
+          %Item{label: "Progress File", slug: "/docs/reference/progress"}
         ]
       },
       %Group{
@@ -383,9 +425,11 @@ defmodule StruoSiteWeb.Docs.Sidebar do
           %Item{label: "cache", slug: "/docs/reference/cli/cache"},
           %Item{label: "connect", slug: "/docs/reference/cli/connect"},
           %Item{label: "edit", slug: "/docs/reference/cli/edit"},
+          %Item{label: "evidence", slug: "/docs/reference/cli/evidence"},
           %Item{label: "exec", slug: "/docs/reference/cli/exec"},
           %Item{label: "lint", slug: "/docs/reference/cli/lint"},
           %Item{label: "lock", slug: "/docs/reference/cli/lock"},
+          %Item{label: "loop", slug: "/docs/reference/cli/loop"},
           %Item{label: "mcp", slug: "/docs/reference/cli/mcp"},
           %Item{label: "query", slug: "/docs/reference/cli/query"},
           %Item{label: "run", slug: "/docs/reference/cli/run"},

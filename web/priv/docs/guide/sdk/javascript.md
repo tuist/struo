@@ -4,9 +4,9 @@ Use the `@tuist/struo` npm package to store blobs and action results in a
 Struo cache from Node.js or the browser, run actions remotely, and dispatch
 work to tabs or GitLab.
 
-The package exposes cache primitives and remote execution for Node.js, and an
-IndexedDB cache and a Remote Execution API client for browsers. Script
-execution belongs to the command line. See the
+Most tools need only the Node.js cache, which comes first on this page. The browser
+sections are for web applications. To run scripts or build targets, use the
+[command line](/reference/cli/). See the
 [SDK overview](/guide/sdk/) to compare languages.
 
 ## Installation
@@ -45,14 +45,15 @@ In a browser, start from the [browser cache](#browser-cache) instead.
 | --- | --- |
 | `new Cache()` | Opens the [default local cache](/guide/sdk/#choose-a-cache). |
 | `new Cache({ localCacheRoot })` | Opens an isolated local cache at a caller-owned root. |
-| `new Cache({ workspaceRoot })` | Resolves the same effective provider as the command line for a workspace. |
+| `new Cache({ workspaceRoot })` | Opens the cache the command line uses for this workspace. |
 | `version()` | Synchronously returns the linked Struo version. |
 
 ## Blobs
 
-Blobs are content-addressed byte payloads. Bytes can be a `Buffer`,
-`Uint8Array`, or string; strings are encoded as UTF-8 before hashing or
-storing. `digest()` is synchronous; storage methods return promises.
+A blob is any data you store, such as a file or a log. Storing it returns a digest,
+a fingerprint of the content, which you use to read it back. Bytes can be a `Buffer`,
+`Uint8Array`, or string; strings are stored as UTF-8. `digest()` is synchronous;
+storage methods return promises.
 
 | API | Use |
 | --- | --- |
@@ -68,8 +69,9 @@ other payloads whose size is not tightly bounded.
 
 ## Action keys and results
 
-`ActionKey` builds a synchronous, versioned identity from ordered, labeled
-inputs. Input order is significant and must be deterministic:
+An action key identifies one piece of work by everything that affects its result.
+`ActionKey` builds one from labeled inputs. Add the inputs in the same order every
+time, because the order is part of the key:
 
 ```js
 const { ActionKey } = require("@tuist/struo");
@@ -124,7 +126,7 @@ await cache.getTree(run.result.outputs["out/vmlinux"], "vmlinux");
 Without options, `Compute` uses the execution provider of the cache's
 workspace. `new Compute({ provider })` picks another infrastructure from it,
 and `new Compute({ pool })` takes provider bindings in order of preference.
-Waiting runs off the main thread, so the event loop stays free. Pass
+Waiting doesn't block the event loop. Pass
 `{ signal }` to `run()` to cancel the action with an `AbortSignal`.
 
 | Option | Use |
@@ -157,9 +159,9 @@ key.free();
 await cache.close();
 ```
 
-Browser-aware bundlers also select this entry point for `@tuist/struo`. The
-browser library computes the same BLAKE3 digests and versioned action keys as
-the native library and stores blobs and action results in IndexedDB.
+Bundlers that support browser builds also select this entry point for
+`@tuist/struo`. The cache lives in the browser's IndexedDB storage. Digests and
+action keys match the ones the Node.js library computes.
 
 Serve the Wasm asset alongside its JavaScript module. `init()` fetches the
 asset relative to that module. If your bundler relocates it, pass
@@ -246,14 +248,13 @@ try {
 
 Replace the example handler with a browser-compatible compiler to distribute
 compilation. Both sides must use the same database and `channelName` (default:
-`struo-execution`). BroadcastChannel carries task metadata and result digests,
-not blob payloads. Messages have a 64 KiB limit.
+`struo-execution`). A task's description is limited to 64 KiB, so store larger data
+as blobs and pass their digests.
 
 Workers reserve each task's declared `memoryBytes` against their own
 `memoryLimitBytes` before offering to execute it, and one worker receives the
-task. This is cooperative admission control, not a browser memory sandbox.
-Supply realistic estimates and use Web Workers for CPU-heavy handlers to avoid
-blocking a tab's UI.
+task. The browser doesn't enforce these numbers. Supply realistic estimates and use
+Web Workers for CPU-heavy handlers to avoid blocking a tab's UI.
 
 `execute()` accepts an `AbortSignal`. Cancellation asks the handler to stop;
 the worker keeps its reservation until the handler settles. A timeout or
@@ -385,10 +386,8 @@ const sorted = await compute.getBlob(run.result.outputs["sorted.txt"]);
 Digests use SHA-256 and look like `{ hash, sizeBytes }`, as the Remote
 Execution API defines them. Inputs are file contents or digests from
 `putBlob()`, by path. `outputs` lists every output file by path, including the
-files inside a declared output directory. Small blobs travel in batch calls
-sized to the limit the service reports, and larger ones through ByteStream.
-gRPC-web cannot stream a request body as it is produced, so a large upload is
-held in memory and sent as one request with every chunk.
+files inside a declared output directory. Each upload is held in memory while it is
+sent, so keep input files small enough for a browser tab.
 
 The executor can also run in the browser. `createExecutor` answers the same
 calls from memory and runs commands you write as JavaScript functions.
@@ -450,5 +449,5 @@ Action results use camel case:
   transfer budgets shared by every SDK.
 - [Infrastructure](/guide/infrastructure/): configure the remote cache that a
   workspace-bound Node.js client resolves.
-- [Rust SDK](/guide/sdk/rust): see the native API that computes the same
-  digests and action keys.
+- [Rust SDK](/guide/sdk/rust#run-actions-remotely): see how Struo chooses a
+  provider for a remote action.

@@ -15,7 +15,7 @@ defmodule StruoSiteWeb.PageControllerTest do
     assert response =~ "Start with supported project definitions or existing scripts."
     assert response =~ "eligible actions on compatible remote workers."
     assert response =~ "Languages, project adapters, and SDKs"
-    assert response =~ "/docs/guide/getting-started#compare-struo-with-bazel-and-buck2"
+    assert response =~ "/docs/guide/bazel-alternatives#compare-struo-with-bazel-and-buck2"
     assert response =~ "Built with"
     assert response =~ "Help us find the gaps"
     assert response =~ "Build Struo from the latest sources"
@@ -100,6 +100,11 @@ defmodule StruoSiteWeb.PageControllerTest do
 
     assert redirected_to(conn, 301) ==
              "/docs/guide/infrastructure/tuist#create-and-connect-a-project"
+  end
+
+  test "the provider integration guide moved to the reference", %{conn: conn} do
+    conn = get(conn, "/docs/guide/infrastructure/providers")
+    assert redirected_to(conn, 301) == "/docs/reference/infrastructure/providers"
   end
 
   test "removed execution provider guides redirect to Tuist workers", %{conn: conn} do

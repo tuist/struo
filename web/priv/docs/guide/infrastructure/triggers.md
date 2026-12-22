@@ -1,105 +1,143 @@
 # Triggers
 
-Declare triggers in your root `struo.star` to choose which targets CI builds,
-tests, or runs when code changes, and let your CI service schedule the workers.
+Keep the rules for what CI runs in `struo.toml` instead of in your CI service's
+workflow file. A trigger says "when this branch changes, test these
+[targets](/guide/concepts#target)", and one fixed CI job asks Struo what to do.
 
-A build graph already describes what to build, how to test it, and what must run
-first. A trigger selects from that graph instead of describing the same work
-again as CI jobs, so changing a target's dependencies does not require editing a
-second pipeline.
+You don't need triggers to use Struo in CI. A normal workflow that runs
+`struo build` and `struo test` is simpler and can use a shared cache.
+[Use Struo in CI](/guide/ci) shows one, and most projects should start there.
 
-Connect a CI service with your own adapter, such as the
-[GitHub Actions](/guide/infrastructure/github-actions) or
-[Buildkite](/guide/infrastructure/buildkite) examples. Trigger runs execute real
-project code with the worker's permissions, so read the
-[limitations](#limitations) before using them in CI.
+Triggers add these things over a normal workflow:
+
+- You change what CI runs without editing the workflow file.
+- CI follows the rules from a commit you approved, so a pull request can't skip
+  its own tests by editing them.
+- The same rules work on any CI service you connect.
+
+They also cost something: a trigger run doesn't use your shared cache. On a fresh
+CI machine it starts with an empty local cache and does all the work. Triggers
+are experimental, and you connect them to your CI service with a script you
+maintain, such as the [GitHub Actions](/guide/infrastructure/github-actions) or
+[Buildkite](/guide/infrastructure/buildkite) example.
 
 ## Declare a trigger
 
-Add a trigger to your root `struo.star`:
+Add a trigger to the `struo.toml` at the root of your repository:
 
-```python
-LINUX = {"os": "linux", "arch": "x86_64", "tokens": []}
+```toml
+[[trigger]]
+id = "verify-main"
+on = { event = "vcs.ref_changed", refs = ["refs/heads/main"] }
 
-trigger(
-    id = "verify-main",
-    on = {"event": "vcs.ref_changed", "refs": ["refs/heads/main"]},
-    invoke = [{"target": "checks/core", "verb": "test", "configuration": LINUX}],
-)
+[[trigger.invoke]]
+target = "checks/core"
+verb = "test"
+configuration = { os = "linux", arch = "x86_64", tokens = [] }
 ```
 
-This runs the `test` verb of `checks/core` when `main` changes. Struo
-handles the target's dependencies, actions, and caching; the declaration does
-not repeat the commands used to build or test it. A root `struo.toml` declares
-the same trigger as a `[[trigger]]` table with `[[trigger.invoke]]` entries.
+This tests the target `checks/core` when `main` changes.
 
-- `id` is the trigger's stable name.
-- `event` is one of the events below, and `refs` lists the refs it applies to.
-- `target` must already exist and provide the selected verb. Triggers
-  support `build`, `test`, and `run` on analysis-backed target kinds. Use
-  `struo query verbs <target>` to check a target.
-- `configuration` sets the target OS, architecture, and extra configuration
-  tokens. The service must provide a compatible worker. Every flag the root
-  manifest declares starts at its default, and config settings apply, as in a
-  `struo` command without `--config`.
-- `configuration` can also name a declared `platform` and set declared
-  `flags`, as `--config platform=<name>` and `--config <flag>=<value>` do.
-  The platform's OS and architecture must match the configuration's:
+- `id` is a name you choose.
+- `on` says which event starts the trigger, and for which branches or tags.
+- `target` is an existing target, and `verb` is the command to run on it:
+  `build`, `test`, or `run`. `struo query verbs <target>` lists what a target
+  supports.
+- `configuration` is the system to build for. The CI machine must match it.
 
-  ```python
-  {"os": "linux", "arch": "x86_64", "tokens": [], "platform": "linux_musl", "flags": {"mode": "opt"}}
-  ```
+Add more `[[trigger.invoke]]` tables to run more targets. In a `struo.star`, write
+the same fields as `trigger(id = ..., on = ..., invoke = [...])`.
+
+## Try it on your computer
+
+Commit the trigger, make sure `.struo/` is in `.gitignore`, and activate the
+triggers from that commit:
+
+```sh
+struo edit activate-triggers --revision "$(git rev-parse HEAD)"
+```
+
+Triggers take effect only when you activate them from a commit, never from
+uncommitted edits. Next, describe the event in a file outside the repository:
+
+```sh
+cat > /tmp/event.json <<EVENT
+{
+  "event": "vcs.ref_changed",
+  "ref": "refs/heads/main",
+  "revision": "$(git rev-parse HEAD)"
+}
+EVENT
+```
+
+Run the trigger:
+
+```sh
+struo run --trigger verify-main --event /tmp/event.json
+```
+
+Struo runs the test and prints a JSON record with `"status": "passed"`. The
+command fails when the test fails, when the event doesn't match the trigger, when
+the repository has uncommitted changes, or when `revision` isn't the commit you
+have checked out.
+
+To see whether an event matches without running anything, use
+`struo query trigger-plan verify-main --file /tmp/event.json`.
 
 ## Choose events and refs
 
-Events describe what happened in version control without naming a CI service
-or forge. An adapter translates its service's events into these:
+Struo uses its own event names, so triggers don't depend on one CI service:
 
-| Event | Meaning | `ref` |
+| Event | When it happens | `ref` in the event file |
 | --- | --- | --- |
-| `vcs.ref_changed` | A branch or tag now points at a new commit | The branch or tag |
-| `vcs.change_proposed` | A pull or merge request proposes a commit | The branch it targets |
-| `schedule` | A scheduler asked for the work | The branch to verify |
-| `manual` | A person asked for the work | The branch to verify |
+| `vcs.ref_changed` | A branch or tag points at a new commit | The branch or tag |
+| `vcs.change_proposed` | Someone opens or updates a pull request | The branch it targets |
+| `schedule` | A scheduled run starts | The branch to check |
+| `manual` | A person starts a run | The branch to check |
 
-`refs` takes fully qualified refs and patterns. `*` matches within one path
-segment and a `**` segment matches any number of them, so
-`refs/heads/release/*` matches `refs/heads/release/2.0` but not
-`refs/heads/release/2/0`, and `refs/tags/**` matches every tag.
+Write full names in `refs`, such as `refs/heads/main`. A `*` matches within one
+part of the name, and `**` matches any number of parts. `refs/heads/release/*`
+matches `refs/heads/release/2.0` but not `refs/heads/release/2/0`, and
+`refs/tags/**` matches every tag.
 
 ## Run the tests a change affects
 
-Instead of naming a target, an invocation can set `affected = True` to run the
-tests a change reaches:
+Set `affected = true` instead of naming a target:
 
-```python
-trigger(
-    id = "verify-changes",
-    on = {"event": "vcs.change_proposed", "refs": ["refs/heads/main"]},
-    invoke = [{"affected": True, "verb": "test", "configuration": LINUX}],
-)
+```toml
+[[trigger]]
+id = "verify-changes"
+on = { event = "vcs.change_proposed", refs = ["refs/heads/main"] }
+
+[[trigger.invoke]]
+affected = true
+verb = "test"
+configuration = { os = "linux", arch = "x86_64", tokens = [] }
 ```
 
-Struo lists the files that changed between the event's `base` and `revision`
-and selects tests the same way as `struo query affected-tests`: a test runs
-when a changed file is one of its inputs or an input of something it depends
-on. When the event has no `base`, every test runs, so a missing base never
-skips work. When no test is affected, the run passes and its record says so.
-`affected` requires the `test` verb.
+Add the commit the change started from to the event file, as `base`. Struo
+compares it with `revision` and runs the tests that use a changed file, directly
+or through a dependency. A changed file that no target lists counts for the tests
+of the nearest package, and a change to the root `struo.toml` runs every test.
+Without `base`, every test runs. When nothing is affected, the run passes.
 
-Struo picks affected tests from the graph of the commit being tested, so a
-change that deletes a test target simply stops selecting it. Name a test that
-must always run as its own `target` invocation: if a change removes it, the run
-fails instead of passing.
+If a change deletes a test, `affected` stops running it. Name a test that must
+always run as its own `target`: when a change removes it, the run fails.
 
-Add more entries to `invoke` to select more work. See
-[target configuration](/guide/graph/configuration) and
-[test execution](/guide/graph/testing) for what the selected work does.
+## Build for another platform
+
+`configuration` can also name a [platform and flags](/guide/graph/configuration)
+from your root `struo.toml`:
+
+```toml
+configuration = { os = "linux", arch = "x86_64", tokens = [], platform = "linux_musl", flags = { mode = "opt" } }
+```
+
+This matches `--config platform=linux_musl --config mode=opt` on the command line.
+The platform must have the same `os` and `arch`. Flags you leave out keep their
+defaults.
 
 ## Inspect and edit triggers
-
-These commands read, validate, or edit trigger declarations without running
-project modules:
 
 ```sh
 struo query triggers
@@ -107,96 +145,55 @@ struo query validate-trigger --file draft.json
 struo edit triggers --file changes.json
 ```
 
-`query triggers` includes JSON schemas for trigger drafts and event files.
-Edits use `{ "operations": [...] }` with `create`, replacement `update`, or
-`delete` operations. An invalid batch leaves the manifest unchanged.
-
-The same operations are available as [MCP tools](/reference/mcp/tools).
-Editing, activation, and execution through MCP require `struo mcp --allow-run`.
-
-## Run a trigger on a CI worker
-
-Edited declarations take effect only once activated from a committed revision.
-On a clean checkout, activate the approved revision, then run a trigger with an
-event document:
-
-```sh
-struo edit activate-triggers --revision <full-commit-id>
-struo run --trigger verify-main --event event.json
-```
-
-The event file holds `event`, `ref`, the full `revision`, and, for affected
-tests, the full `base` commit, for example
-`{"event": "vcs.change_proposed", "ref": "refs/heads/main", "revision": "<full-commit-id>", "base": "<full-commit-id>"}`.
-The worker's clean `HEAD` must match that revision. A missing verb or a
-failed invocation fails the run.
+`query triggers` prints the declared and the active triggers, and the JSON format
+of a trigger and an event. `edit triggers` takes
+`{ "operations": [...] }` with `create`, `update`, or `delete` operations, and
+changes nothing if one of them is invalid. Coding agents can use the same
+operations as [MCP tools](/reference/mcp/tools). Editing, activating, and running
+need `struo mcp --allow-run`.
 
 ## Connect a CI service
 
-A service integration does three things:
+Your CI job must do three things on a clean checkout of the commit to test:
 
-1. **Register approved triggers.** Read a reviewed, committed definition
-   revision separately from the commit being tested, so a candidate cannot skip
-   its own tests by deleting or narrowing its trigger.
-2. **Select and schedule work.** Turn the service's authenticated event into a
-   source ref and full commit ID, match the registered triggers, and schedule
-   compatible workers. Reading trigger data does not evaluate project modules.
-3. **Run Struo and publish the result.** On a clean checkout of that commit,
-   run the selected trigger. The service owns job lifecycle, isolation,
-   credentials, and required checks.
+1. Activate the triggers from an approved commit, such as the tip of `main`. Never
+   use the commit under test, or a pull request can remove its own tests.
+2. Write the event file from what the CI service reports.
+3. Run each matching trigger, on a machine that fits its `configuration`, and
+   report the result.
 
-These services can host an adapter today:
+Copy a complete example and adapt it:
 
-- **[GitHub Actions](/guide/infrastructure/github-actions): example workflow.**
-  One fixed workflow file maps pushes, pull requests, schedules, and manual
-  runs to Struo events and runs one job per matching trigger.
-- **[Buildkite](/guide/infrastructure/buildkite): example adapter.** Generates
-  one worker job per matching trigger and uploads it to the running build, with
-  no repository pipeline YAML.
-- **[Woodpecker CI](https://woodpecker-ci.org/docs/usage/extensions/configuration-extension):**
-  a configuration extension returns generated worker pipelines. Exclusive mode
-  needs no repository pipeline file.
-- **[Jenkins](https://www.jenkins.io/doc/book/pipeline/getting-started/):** a
-  centrally configured Scripted Pipeline creates parallel workers from trigger
-  data, with no application `Jenkinsfile`.
-- **[GitLab CI](https://docs.gitlab.com/ci/pipelines/downstream_pipelines/#dynamic-child-pipelines):**
-  generate a child pipeline. A parent pipeline remains necessary.
-- **[CircleCI](https://circleci.com/docs/guides/orchestrate/dynamic-config/):**
-  generate continuation configuration. A setup configuration remains necessary.
-- **[Azure Pipelines](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/phases?view=azure-devops#multi-job-configuration):**
-  expand a runtime JSON matrix. A pipeline file and authorization for eligible
-  agent pools remain necessary.
+- [GitHub Actions](/guide/infrastructure/github-actions) uses one workflow file
+  for pushes, pull requests, schedules, and manual runs.
+- [Buildkite](/guide/infrastructure/buildkite) adds one job per trigger to a
+  running build.
 
-Struo ships no adapter for the other services.
-Generating configuration for a service's API is fine; maintaining another copy
-of the build graph is not.
+Other services can work the same way, but Struo has no example for them. The
+features to look at are
+[Woodpecker configuration extensions](https://woodpecker-ci.org/docs/usage/extensions/configuration-extension),
+[Jenkins Scripted Pipelines](https://www.jenkins.io/doc/book/pipeline/getting-started/),
+[GitLab dynamic child pipelines](https://docs.gitlab.com/ci/pipelines/downstream_pipelines/#dynamic-child-pipelines),
+[CircleCI dynamic configuration](https://circleci.com/docs/guides/orchestrate/dynamic-config/),
+and [Azure Pipelines matrices](https://learn.microsoft.com/en-us/azure/devops/pipelines/process/phases?view=azure-devops#multi-job-configuration).
 
-Keep service credentials and privileged pipeline code outside the candidate's
-control. Woodpecker extensions and Jenkins trusted libraries, for example, can
-hold credentials or controller privileges, so neither should evaluate project
-code to select work. For matrix-based adapters, keep a stable required check
-that fails when discovery or a worker fails, and handle the case where no
-trigger matches explicitly: an empty matrix does not reliably mean zero jobs.
+Protect the setup before you require it for merging:
 
-## Limitations
-
-- Struo does not receive webhooks, provision workers, or publish CI checks.
-- The run mode is called simulation, but it executes real project code with the
-  worker's permissions. The event file and local activation do not prove where
-  an event came from and are not a security boundary. Isolate execution before
-  checkout and tool setup, keep credentials outside it, and enforce resource
-  limits in CI.
-- Trigger runs use a dedicated local cache, not the configured shared cache or
-  live reporter.
-- Runs have no immutable replay or crash recovery. Do not use them for
-  deployments or other external effects.
+- A trigger runs your project's code with all the permissions of the CI machine.
+  Struo doesn't isolate it. Keep credentials and the script that selects triggers
+  away from jobs that run code from pull requests.
+- Struo can't tell whether an event file is genuine. Create it only from data your
+  CI service has authenticated.
+- Add one final required check that fails when selecting triggers or any job
+  fails. Decide what it does when no trigger matches, because some services don't
+  handle an empty list of jobs reliably.
+- Don't deploy or publish from a trigger. An interrupted run isn't resumed, so the
+  work could happen twice or only in part.
 
 ## Next steps
 
+- [Use Struo in CI](/guide/ci): set up a normal workflow with a shared cache.
 - [GitHub Actions](/guide/infrastructure/github-actions) and
-  [Buildkite Dynamic Pipelines](/guide/infrastructure/buildkite), for complete
-  adapters you can adapt to your CI.
-- [Testing and Scheduling](/guide/graph/testing), to define the test verb a trigger
-  selects.
-- [`struo run` reference](/reference/cli/run), for the trigger and event
-  options.
+  [Buildkite](/guide/infrastructure/buildkite): copy a complete setup.
+- [Run Tests](/guide/graph/testing): define the tests a trigger runs.
+- [`struo run` reference](/reference/cli/run): see the trigger and event options.

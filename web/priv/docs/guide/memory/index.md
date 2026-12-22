@@ -1,57 +1,34 @@
 # Project Memory and Action Evidence
 
-Struo records evidence for the actions that builds, tests, runs, and scripts
-execute, so you and coding agents can query what ran and whether it was cached.
+Struo remembers what it ran in a project. You or a coding agent can ask whether
+something passed, whether it came from the cache, and whether a code review still
+applies, without searching old terminal output.
 
-The cache answers whether Struo can reuse a result. Memory records what already
-happened, so a person or tool can inspect status and provenance without scraping
-terminal output.
+## See what ran
 
-## What Struo records
-
-Struo records action evidence after:
-
-- `struo exec`
-- `struo run`
-- `struo build`
-- `struo test`
-
-Each record identifies its subject, pass or fail status, action digest, cache
-state, exit code, captured stream digests, and declared output digests when they
-exist. Records belong to the current project and remain queryable across command
-invocations.
-
-## Query evidence
-
-List the records for the current project:
+After any `struo exec`, `struo run`, `struo build`, `struo test`, or `struo lint`:
 
 ```sh
 struo query evidence
 ```
 
-The [Evidence guide](/guide/memory/evidence) walks through running an action
-twice, changing an input, and comparing the resulting records.
+```text
+evidence:
+  site:build action_result passed cache=miss exit=0 action=84e28a9c…
+  site:build action_result passed cache=hit exit=0 action=84e28a9c…
+```
 
-## Record reviews
+Each line is one evidence record: what ran, whether it passed, and whether the result
+came from the [cache](/guide/concepts#cache). A record describes the files as they were at that time. To know
+about your current files, run the command again.
 
-Struo also stores review findings, from a review bot, a person, or a coding
-agent, together with the code each review covered. A later query
-reports which reviews no longer cover the code. The
-[Reviews guide](/guide/memory/reviews) shows how to record, query, and share
-them.
-
-## Limitations
-
-Evidence does not decide whether a result can be reused; the action cache does.
-A passing record describes the inputs at the time it ran, not the current state
-of the workspace.
+Records stay in the project's `.struo/` directory, on your computer. Deleting that
+directory deletes them.
 
 ## Next steps
 
-- [Evidence](/guide/memory/evidence): run an action, query its record, and
-  compare records across input changes.
-- [Reviews](/guide/memory/reviews): know whether a review still applies to
-  the code you are about to merge.
-- [Coding harnesses](/guide/harness): let a coding agent query the same
-  evidence through MCP.
-- [Memory reference](/reference/memory/): the record and storage contract.
+- [Query Action Evidence](/guide/memory/evidence): compare two runs and find out what
+  changed between them.
+- [Know Whether a Review Still Applies](/guide/memory/reviews): record a review and
+  see when a later change makes it out of date.
+- [Connect a Coding Agent](/guide/harness): let a coding agent ask the same questions.

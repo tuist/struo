@@ -1,31 +1,11 @@
 # Struo SDKs
 
-Use the Struo SDKs for Rust, Swift, JavaScript, Ruby, and C to store blobs and
-action results in a local or shared Struo cache from your own application.
+Use Struo's cache from your own program. If your tool does slow work, it can save the
+result, and any computer that shares the cache can restore it instead of doing the work
+again.
 
-Use the [command line](/reference/cli/) instead when the goal is to execute
-scripts, build targets, run tests, or manage runtime sessions. The cache entry
-points do not execute commands or load the repository graph. The Rust, C, and
-Node.js SDKs can also [run single actions remotely](/guide/sdk/rust#run-actions-remotely)
-on a configured execution provider, and browsers can run them on a
-[Remote Execution API service over gRPC-web](/guide/sdk/javascript#remote-execution-in-the-browser).
-JavaScript also offers a separate
-[browser execution entry point](/guide/sdk/javascript#browser-execution) for
-same-origin tab handlers and OAuth2-authenticated GitLab pipelines.
-
-## What every SDK provides
-
-The SDKs expose the same small cache surface:
-
-- Open the default local cache, an isolated local root, or the effective
-  provider configured for a workspace.
-- Store and retrieve content-addressed byte payloads.
-- Store and materialize files without loading their complete contents into the
-  host language.
-- Build versioned action keys from labeled values and content digests.
-- Associate an action digest with a completed action result.
-- Remove an action result without deleting its referenced payloads.
-- Inspect local cache statistics.
+To cache a command or script you already have, you don't need an SDK. Add a few
+[header comments](/guide/scripted/) or use the [command line](/reference/cli/).
 
 ## Choose a language
 
@@ -37,105 +17,88 @@ The SDKs expose the same small cache surface:
 | JavaScript | `@tuist/struo` package for Node.js and browsers | Promise-based | [JavaScript SDK](/guide/sdk/javascript) |
 | C | `libstruo` and `struo.h` | Synchronous | [C SDK](/guide/sdk/c) |
 
-Choose the SDK used by the process that owns the integration. All SDKs use
-compatible digests and action-result records, so separate tools can share a
-configured cache without translating them.
+Results are compatible between languages, so a Ruby tool can read what a Rust tool saved.
+
+## What every SDK provides
+
+- Store bytes or files, called blobs, and read them back by digest. A digest is a
+  fingerprint of the content.
+- Build an action key, which identifies one piece of work, or
+  [action](/guide/concepts#action), by its inputs.
+- Save the result of that work under its key, look it up later, or remove it.
+- Read how much the local cache holds.
+
+An SDK doesn't do the work for you: your program looks up the key, does the work on a miss,
+and saves the result. The Rust, C, and Node.js SDKs can also
+[run a command on a remote worker](/guide/sdk/rust#run-actions-remotely). Browsers can do so
+through a [Remote Execution API service](/guide/sdk/javascript#remote-execution-in-the-browser),
+or run work in [other tabs and GitLab pipelines](/guide/sdk/javascript#browser-execution).
 
 ## Choose a cache
 
-Every native SDK can open three kinds of cache:
+Each SDK outside the browser can open three caches:
 
-- **Default local cache.** Follows the
-  [X Desktop Group base-directory convention](https://specifications.freedesktop.org/basedir-spec/latest/):
-  `$XDG_CACHE_HOME/struo/cas` when `XDG_CACHE_HOME` is set, and
-  `$HOME/.cache/struo/cas` otherwise.
-- **Explicit local root.** Use it for test isolation or when the caller owns the
-  cache lifetime.
-- **Workspace cache.** Use it when the integration must share the same
-  effective provider as the command line. Selection considers the process
-  override, workspace infrastructure, compatible Tuist project configuration,
-  and the user default, in that order.
+- **Default local cache:** the one the `struo` command uses on this computer. It is in
+  `$XDG_CACHE_HOME/struo/cas`, or `$HOME/.cache/struo/cas` when that variable isn't set.
+- **Local cache in a directory you choose:** useful in tests, or when your program should
+  delete the cache itself.
+- **Workspace cache:** the same cache the command line uses in a project, including its
+  [shared cache](/guide/infrastructure/). The `STRUO_CACHE_PROVIDER` variable comes first, then
+  the project's configuration, then your user configuration.
 
-In a browser, await Wasm initialization and open an IndexedDB cache with an
-optional database name. Browser caches share content digests and action keys
-with native clients, but do not expose filesystem methods or workspace
-provider configuration. See the [JavaScript browser cache](/guide/sdk/javascript#browser-cache).
+A browser has its own cache and can't read a project's configuration. See
+[Browser cache](/guide/sdk/javascript#browser-cache).
 
-Statistics describe the local tier. Remote uploads are best effort: a
-configured remote provider writes through the local tier and keeps the local
-write usable when the remote service is unavailable. Streamed inputs larger
-than eight mebibytes remain in the local tier.
+With a shared cache, Struo always writes locally first. If the upload fails, the local result
+stays usable. Data you store as a stream stays on this computer when it is larger than 8 MiB.
+Statistics cover the local cache only.
 
 ## Design action keys
 
-Partition each integration with its own action-key namespace and add every
-input that can affect the result. Input order is significant and must be
-deterministic. The SDK cannot tell whether an application omitted an input or
-whether replaying a result is safe.
+An action key must include everything that can change the result: input files, options, and the
+version of the tool. If you forget one, Struo can return a wrong result, and the SDK can't
+notice.
 
-Start with blob storage, then add action-result storage only after the
-application has a deterministic action identity.
+Start the key with a namespace of your own, such as `example.compile`, so tools don't collide.
+Add the inputs in the same order every time.
+
+If you aren't sure what affects a result, store only blobs at first and add action results
+later.
 
 ## Misses, failures, and integrity
 
-Reads distinguish a miss from a failure. A missing action result, or a blob
-existence check that answers false, means the cache confirmed the content is
-absent. That includes a remote action result whose referenced blobs the remote
-service confirms are gone, which is reported as a miss so the action can run
-again and republish it.
+A miss means the cache is sure that it doesn't have the result. Do the work and save it.
 
-A remote service that cannot be reached, times out, rejects the credentials,
-or returns a malformed entry produces an error instead. To keep working
-through a remote outage, catch the error and decide whether to run the work
-without a cached result; do not treat the outage as proof that nothing is
-cached.
+An error means Struo couldn't find out, for example because the shared cache is down, the
+credentials are wrong, or an entry is damaged. To keep working during an outage, catch the error
+and do the work without the cache. Don't treat an error as a miss, because it can hide a wrong
+setup.
 
-Idempotent remote reads and content-addressed writes are retried a bounded
-number of times with randomized backoff and an overall time limit. When the
-remote service says how long to wait, the client waits at least that long
-within the same limit. A quota error is retried only when the service gives
-such a hint. Refused credentials and malformed requests are never retried.
-A failed connection, endpoint lookup, or credential service outage is retried
-after a cooldown instead of disabling the remote tier for the rest of the
-process. Rejected or missing credentials ask you to sign in again.
+Struo retries short outages itself, up to a time limit. It never retries wrong credentials or
+invalid requests; sign in again to fix the first.
 
-Blobs are verified against their digest before they are used, including
-downloads and restored files. A local blob that fails the check is removed and
-reported as corrupt; with a remote provider it is fetched again once before
-the read fails. Reading a whole blob into memory is the caller's choice; copy
-large blobs to a file instead.
+Struo checks blobs against their digest before you get them. It removes a damaged local copy and
+downloads it once more when there is a shared cache. Otherwise the read fails and reports the
+blob as corrupt.
 
-Error messages and logs name remote endpoints by scheme, host, and port only.
-Text a server sends back, such as a status message or response body, is not
-repeated because it can contain credentials.
+Reading a blob returns all of it in memory. Copy large ones to a file instead. Error messages leave
+out what a server sent back, because it can contain credentials.
 
 ## Transfer budgets
 
-A remote provider bounds the memory buffers and scratch disk its transfers
-use. By default it allows 256 mebibytes of transfer buffers and 32 gibibytes
-of staged downloads. A streamed download reserves slightly more than twice its
-declared size in scratch space. Providers cloned from one another share their
-budget; separately constructed providers each have their own, and the command
-line shares one budget across the providers it resolves.
+Uploads and downloads use at most 256 MiB of memory and 32 GiB of temporary disk space by default.
+Each open cache has its own budget, and copies of one Rust client share theirs.
 
-Every remote operation needs at least 32 mebibytes and 64 kibibytes of
-transfer memory, which the Rust crate exposes as its minimum transfer memory.
-Uploading a buffer the caller already holds reserves about twice its size, so
-buffers larger than roughly 15 mebibytes need more than the minimum. Work that
-does not fit the budget fails with an exhausted error before anything is sent;
-it is never treated as a cache miss.
+A download needs a little more than twice its size in temporary disk space. Uploading data that is
+already in memory needs about twice its size again. Work that doesn't fit fails with an error
+before anything is sent. Use the file methods for large data to avoid this.
 
-These budgets account for the buffers the cache sizes for its transfers, not
-total process memory. Connecting, endpoint discovery, authentication, and
-upload compression working memory are outside them.
+If you set a lower memory budget in Rust, allow at least 32 MiB and 64 KiB, and more for uploads
+from memory above roughly 15 MiB. The budget doesn't cover everything the process uses, such as
+connections and compression.
 
 ## Next steps
 
-- [Rust SDK](/guide/sdk/rust): start here when your integration is written in
-  Rust or you need blob staging and streaming producers.
-- [JavaScript SDK](/guide/sdk/javascript): use the cache from Node.js or a
-  browser, including tab and GitLab execution.
-- [Infrastructure](/guide/infrastructure/): configure the shared cache that a
-  workspace-bound SDK client resolves.
-- [Cache provider contract](/reference/infrastructure/cache): see the
-  operations a remote cache service implements.
+- [Rust SDK](/guide/sdk/rust): start here for Rust, or to run commands remotely.
+- [JavaScript SDK](/guide/sdk/javascript): use the cache in Node.js or a browser.
+- [Infrastructure](/guide/infrastructure/): set up the shared cache that a workspace client uses.

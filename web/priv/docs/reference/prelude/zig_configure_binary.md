@@ -23,6 +23,9 @@ This target accepts the complete attribute set documented by
 [`zig_binary`](/reference/prelude/zig_binary), including `strip`,
 `translate_c_identity`, `csrcs`, linker settings, run `env`, and run `args`.
 
+`emit_docs` (boolean, default `true`) generates documentation with the
+executable. Set it to `false` to build only the executable.
+
 ## Dependency Edges
 
 | Edge | Accepts | Description |

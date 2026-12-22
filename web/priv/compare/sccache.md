@@ -55,7 +55,7 @@ Plain Cargo took 36.97 s cold and 2.42 s and 8.62 s for the two edits. Every bui
 
 - **Cold builds and seeding.** sccache's cold rust-analyzer build took 19% less time than Struo's, and it uploaded 42% less to fill its cache.
 - **Breadth.** sccache works under almost any build tool, caches C, C++, and CUDA compiles, and supports more storage backends.
-- **No change to how you build.** Set `RUSTC_WRAPPER` and keep every Cargo command and feature. Struo supports a documented subset of Cargo ([limitations](/docs/guide/graph/rust#limitations)).
+- **No change to how you build.** Set `RUSTC_WRAPPER` and keep every Cargo command and feature. Struo supports a documented subset of Cargo ([dependencies](/docs/guide/graph/rust#manage-dependencies), [profiles](/docs/guide/graph/rust#profiles-and-native-build-parallelism)).
 - **Maturity.** sccache has been developed in the open since 2016.
 
 ## Where Struo is ahead

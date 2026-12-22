@@ -30,11 +30,11 @@ defmodule StruoSiteWeb.Docs.SearchTest do
 
   test "words that only appear in the text find the section with an excerpt around them" do
     assert [%{kind: :content, snippet: snippet} | _] =
-             results = Search.search("mebibytes reserve")
+             results = Search.search("separately twice")
 
     assert Enum.all?(results, &(&1.kind == :content))
-    assert {"mebibytes", true} in snippet
-    assert text(snippet) =~ "250 mebibytes"
+    assert {"separately", true} in snippet
+    assert text(snippet) =~ "started separately"
   end
 
   test "every word has to match, and a word may match as part of a longer one" do

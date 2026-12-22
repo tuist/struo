@@ -42,6 +42,8 @@ defmodule StruoSiteWeb.PageController do
                  %{
                    "/docs/guide/infrastructure/connect" =>
                      "/docs/guide/infrastructure/tuist#create-and-connect-a-project",
+                   "/docs/guide/infrastructure/providers" =>
+                     "/docs/reference/infrastructure/providers",
                    "/docs/guide/infrastructure/sprites" =>
                      "/docs/guide/infrastructure#available-providers"
                  },

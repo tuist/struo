@@ -1,32 +1,61 @@
 # Zig Builds and Tests
 
-Build, run, test, and cache Zig modules, executables, and static or shared
-libraries with Struo, including locked `build.zig.zon` packages and C interop.
+Build, test, and run Zig code with Struo, reuse what is already built, and link it
+with C, Apple, or Android code.
 
-Zig targets are declared in `struo.toml`. This guide uses one math module from
-a binary and a test target, then adds locked packages and libraries.
+Struo doesn't run `build.zig`, because it is a program and not a description.
+Keep it for `zig build`, and describe the parts you want to build with Struo in a
+`struo.toml` beside it. Struo does read the packages in your `build.zig.zon`.
 
 ## Prerequisites
 
-Install the repository's pinned Zig compiler through mise:
+Install Struo with the [Getting Started guide](/guide/getting-started#installation),
+and the Zig version your project uses:
 
 ```sh
-mise install
-mise exec -- zig version
+zig version
 ```
 
-Zig targets resolve `zig` from the command search path by default. Set the
-`zig` attribute to use a different executable. Set `zig_version` to reject a
-compiler whose reported version does not match the project.
-
-The chosen compiler must include LLVM support for the requested target,
-because Zig compilation uses the LLVM backend by default.
+Zig must include LLVM, which the official downloads do.
 
 ## Declare targets
 
+Start with a program, a module it uses, and a test. If you have a project
+already, use your own files in place of these.
+
 ### Declare a module, binary, and test
 
-Create `tools/hello/struo.toml`:
+Create three files. This is `src/math.zig`:
+
+```zig
+pub fn add(a: i32, b: i32) i32 {
+    return a + b;
+}
+```
+
+This is `src/main.zig`:
+
+```zig
+const std = @import("std");
+const math = @import("math");
+
+pub fn main() void {
+    std.debug.print("{d}\n", .{math.add(40, 2)});
+}
+```
+
+This is `src/math_test.zig`:
+
+```zig
+const std = @import("std");
+const math = @import("math");
+
+test "adds two numbers" {
+    try std.testing.expectEqual(@as(i32, 42), math.add(40, 2));
+}
+```
+
+Save this as `struo.toml` in the directory that contains `src/`:
 
 ```toml
 [[target]]
@@ -55,92 +84,88 @@ deps = ["./math"]
 
 [target.attrs]
 main = "src/math_test.zig"
-labels = ["unit"]
 ```
 
-Use this source layout:
+`main` is the file Zig starts from. `import_name` is the name other code passes to
+`@import`, and `deps` gives a target access to the module.
 
-```text
-tools/hello/
-├── struo.toml
-└── src/
-    ├── main.zig
-    ├── math.zig
-    └── math_test.zig
-```
-
-The binary and test import the module with `@import("math")`. The
-`import_name` and `deps` entry make that name explicit.
-
-### Query before building
-
-Inspect the targets and their verbs:
+See your [targets](/guide/concepts#target) and the commands they accept:
 
 ```sh
-struo query targets --kind zig_library
-struo query verbs tools/hello/math
-struo query verbs tools/hello/hello
-struo query verbs tools/hello/math_tests
-struo query schema zig_binary
-struo query schema zig_test
+struo query targets
 ```
 
-The module exposes `build` but does not compile an artifact by itself; its
-consumers compile it as part of their whole program. The binary exposes
-`build` and `run`, and the test exposes `build` and `test`.
+```text
+targets:
+  math (zig_library) [build]
+  hello (zig_binary) [build, run]
+  math_tests (zig_test) [build, test, test-discovery]
+```
 
 ### Build and run
 
-Build the executable and its module:
-
 ```sh
-struo build tools/hello/hello
+struo build hello
+struo run hello
 ```
 
-The executable appears at `.struo/out/tools/hello/hello/hello`, with `.exe`
-added on Windows, and Zig documentation at
-`.struo/out/tools/hello/hello/hello.docs`.
+The program is at `.struo/out/hello/hello`, and its documentation is in
+`.struo/out/hello/hello.docs`. `struo run` prints a summary, then `42`. If the
+program fails, Struo quotes its output and gives the path of the log. The program
+starts again on every run.
 
-Run the same binary:
-
-```sh
-struo run tools/hello/hello
-```
-
-The binary can receive `args`, `env`, and declared `data` inputs. Run output,
-including `stdout.log` and `run.json`, is stored under
-`.struo/out/tools/hello/hello/run/`. Runs are not replayed from the cache, so
-each invocation executes the program again.
+Name the target when you build. A plain `struo build` doesn't pick up targets like
+these, and `struo build --all` builds every one of them. In a subdirectory, the
+name starts with the directory, as in `tools/hello/hello`.
 
 ### Run the test
 
-Build and execute the host test target:
-
 ```sh
-struo test tools/hello/math_tests
+struo test
 ```
 
-Results and logs appear under `.struo/out/tools/hello/math_tests/test/`,
-including `test_results.json` and `zig-test.log`.
+```text
+struo: ran 1 test batches across 1 local workers, 1 passed, 0 failed, 4274 ms
+  math_tests: 1 passed, 0 failed, 0 skipped (1 total)
+```
+
+Use `struo test math_tests` to run one test target. Its log is at
+`.struo/out/math_tests/test/zig-test.log`.
+
+## Cache Zig builds
+
+By default, Struo compiles Zig programs and tests every time, because Zig's debug
+information can differ between identical builds. Set `strip = true` to leave it
+out and reuse the result:
+
+```toml
+[target.attrs]
+main = "src/main.zig"
+strip = true
+```
+
+Build twice, and the second build says `cached`. You lose debug information, so
+keep `strip` off for a target you are debugging. The flags `-fno-strip` and
+`-fno-llvm`, and arguments read from an `@file`, also make Struo compile every
+time.
 
 ## Manage dependencies
 
 ### Import locked Zig packages
 
-Use [`zig_dependencies`](/reference/prelude/zig_dependencies) when the project
-already declares packages in `build.zig.zon`. Zig's package manifest stays the
-source of truth for dependency aliases, local paths, lazy packages, source
-locations, and content hashes.
+Add a package with Zig, which records its address and hash in `build.zig.zon`:
+
+```sh
+zig fetch --save https://example.com/math-1.0.0.tar.gz
+```
+
+Then declare a `zig_dependencies` target and use it from your program:
 
 ```toml
 [[target]]
 name = "zig_dependencies"
 kind = "zig_dependencies"
 srcs = ["build.zig.zon"]
-
-[target.attrs]
-manifest = "build.zig.zon"
-packages = ["math"]
 
 [[target]]
 name = "hello"
@@ -152,176 +177,116 @@ deps = ["zig_dependencies"]
 main = "src/main.zig"
 ```
 
-Struo reads the dependency graph and emits one acquisition action per selected
-pinned source. Native Zig acquires and verifies that source in isolation,
-without choosing its dependencies. Struo then reads the verified manifest and
-declares its children. Outputs retain the native `zig-pkg/<hash>` shape beneath
-Struo's output directory, not in the workspace's native store. Existing native
-trees can supply source bytes, but are rehashed before cache publication.
+```sh
+struo build hello
+```
 
-`packages` names the direct aliases this consumer needs, including lazy ones.
-Omit it to select all eager direct dependencies. Separate dependency sets let
-one consumer compile when its own closure is ready while another is still
-being acquired. One set containing every direct dependency still waits for
-all of them. Struo does not execute arbitrary `build.zig` code to discover
-conditional lazy uses.
+Struo downloads the packages, checks their hashes, and leaves `build.zig.zon` as
+it is. If an entry has an address but no hash, the build stops and shows the
+`zig fetch` command that prints it. Packages with a local `path` work too.
 
-Local path dependencies resolve relative to their declaring manifest. Paths
-inside a verified package must remain inside its source tree. Set `vendor_dir`
-to another directory to read a manually maintained vendor tree instead.
+Your program imports a package under its name in `build.zig.zon`. Build once
+before you run `struo query targets`, so Struo knows the packages.
 
-Graph discovery is experimental. Read-only queries and affected-test selection
-require valid retained definitions and loading evidence. Ordinary builds and cache restoration
-never rewrite `build.zig.zon`. A selected dependency without a hash fails with a
-repair; incorrect fetched content fails verification.
+### Choose packages and modules
 
-Use [`zig_dependency_update`](/reference/prelude/zig_dependency_update) to propose
-native URL, hash, path and lazy changes without compiling consumers. Struo selects
-each source, acquires its native hash and writes `proposed.zon` and a separate
-`transaction.json`. Review these outputs before explicit source publication.
-Local archive URLs support `file:relative/archive.tar.gz` and
-`file:///absolute/archive.tar.gz`, including percent-encoded paths. Update archive
-URLs containing `..` or decoded backslashes are rejected to avoid selecting
-different bytes through path normalization. Ordinary path dependencies are unaffected.
+By default you get every package except lazy ones. To include a lazy package, or
+only some packages, name them:
 
-A package's public module is the one its `build.zig` exports with `addModule`
-under the dependency alias or package name. Fetched build files come from
-verified outputs; add local build files to `resolver_inputs`. Without one, the module is
-`src/root.zig`. Use `module_paths` when a package exposes another module:
+```toml
+[target.attrs]
+packages = ["math"]
+```
+
+Struo uses the module that a package's `build.zig` adds under the package's name,
+or `src/root.zig`. If a package needs another file, name it:
 
 ```toml
 [target.attrs.module_paths]
 special_package = "third_party/zig/special/source/main.zig"
 ```
 
-Use `package_paths` to map an alias or content hash to a different source
-directory when an existing vendoring layout cannot change.
+If a package imports options that its `build.zig` creates with `b.addOptions()`,
+declare them as [`zig_options`](/reference/prelude/zig_options) and connect them
+with `package_deps`.
 
-Build and run the consumer:
-
-```sh
-struo build hello
-struo run hello
-```
-
-Build the required dependency sets before querying a remotely discovered graph.
-Queries and affected-test selection never acquire missing packages; a cold or
-stale graph reports that discovery is incomplete.
-
-The bundled dependency starter imports a locked `math` package and prints its
-answer, `42`.
+The [`zig_dependencies` reference](/reference/prelude/zig_dependencies) covers
+these settings and packages you keep in the repository.
+[`zig_dependency_update`](/reference/prelude/zig_dependency_update) prepares
+changes to `build.zig.zon` for you to review.
 
 ### Connect C and C++ libraries
 
-Zig binary, test, module, static-library, and shared-library targets accept a
-[`c_library`](/reference/prelude/c_library) dependency and receive its headers,
-definitions, archives, dynamic libraries, and linker options.
+List a [`c_library`](/guide/graph/c) in `deps`, then import its functions as `c`:
 
-[`zig_c_library`](/reference/prelude/zig_c_library) exposes C headers as an
-importable Zig module and needs at least one C header from its dependencies.
-Add it only when Zig source needs translated C declarations, not just a
-linked archive.
+```toml
+[[target]]
+name = "answer"
+kind = "zig_binary"
+srcs = ["zig/main.zig"]
+deps = ["./native_math"]
 
-## Build libraries and configured variants
+[target.attrs]
+main = "zig/main.zig"
+```
 
-Use [`zig_static_library`](/reference/prelude/zig_static_library) or
-[`zig_shared_library`](/reference/prelude/zig_shared_library) when another
-native target needs a linkable artifact. Both consume the `math` module
-through `deps` and can emit documentation.
+```zig
+const std = @import("std");
+const c = @import("c");
 
-Configured variants keep build choices such as `mode`, `threaded`, and
-`zig_version` on the target:
+pub fn main() void {
+    std.debug.print("{d}\n", .{c.native_add(40, 2)});
+}
+```
 
-- [`zig_configure`](/reference/prelude/zig_configure) builds a static or shared
-  library.
-- [`zig_configure_binary`](/reference/prelude/zig_configure_binary) builds an
-  executable.
-- [`zig_configure_test`](/reference/prelude/zig_configure_test) builds a test.
+To import the C functions under another name, or to share them between Zig
+targets, use [`zig_c_library`](/reference/prelude/zig_c_library).
 
-Use the base kinds until the project needs one of those settings. To generate a
-Zig module with a host tool at build time, use
-[`zig_generated_library`](/reference/prelude/zig_generated_library).
+## Build for release or another platform
 
-For constants that `build.zig` passes through `b.addOptions()`, declare a
-[`zig_options`](/reference/prelude/zig_options) module and depend on it. A
-package that imports such a module gets it through `package_deps` on
-`zig_dependencies`.
-
-## Cache Zig builds
-
-Zig preserves debug information by default, and Struo never strips it
-automatically. Unstripped compilations bypass the cache, because LLVM debug
-metadata can differ between otherwise identical builds. Set `strip = true` or
-`strip_debug_symbols = true`, or pass `-fstrip` for the root module, to make
-compilation cacheable:
+Set the mode and the platform on the target:
 
 ```toml
 [target.attrs]
 main = "src/main.zig"
+mode = "release_fast"
+target = "aarch64-linux"
 strip = true
 ```
 
-A `-fno-strip` override keeps caching disabled, and an explicit `-fno-llvm`
-flag in `zigopt`, `zigopts`, or `linkopts` also bypasses the cache.
-Compilation and C header translation with `@response` arguments bypass
-Struo's cache because the response file can name additional options and inputs.
+`mode` is `debug`, `release_safe`, `release_small`, or `release_fast`. Leave out
+`target` to build for your own computer. You can build for another platform, but
+don't use `struo run` or `struo test` on the result, because they need the platform
+you are on.
 
-A stable cache key does not prove byte-for-byte reproducibility. Check the
-declared outputs of a target with:
+To stop when the wrong Zig version is installed, set `zig_version = "0.16.0"`.
 
-```sh
-struo build tools/hello/hello --verify-reproducible
-```
+## Build libraries and configured variants
+
+Use [`zig_static_library`](/reference/prelude/zig_static_library) or
+[`zig_shared_library`](/reference/prelude/zig_shared_library) when C, Apple, or
+Android code links your Zig code. List your module in `deps`, as the program above
+does.
+
+For Zig code that a tool writes during the build, use
+[`zig_generated_library`](/reference/prelude/zig_generated_library).
 
 ### Tune compiler jobs for independent targets
 
-If several small Zig targets compile concurrently and do not use standalone
-`translate-c`, try limiting Zig's internal compiler jobs. With Zig 0.16,
-append `-j1` to the existing `zigopt` or `host_zigopt` list. If neither is
-set, add this to the target attributes:
+When many small targets compile at once, each Zig process also starts its own
+workers. Limiting them to one can help:
 
 ```toml
 [target.attrs]
 zigopt = ["-j1"]
 ```
 
-Measure before adopting it. One job can slow down a large target that
-benefits from compiler and linker parallelism. This is a Zig compiler
-setting, not a Struo scheduler limit or a limit on subprocesses. It does
-not change the target program's threading mode. Leave it unset if your
-compiler wrapper already chooses its own job count.
-
-## Limitations
-
-- Test execution is host-only. A cross-target test binary can be built, but
-  running it requires a platform runner outside `zig_test`.
-- Compiler errors from a missing LLVM backend are reported as is; Struo does
-  not fall back to another backend.
-- Module import renames must identify exactly one dependency. Unknown or
-  ambiguous names fail validation.
-- Package resolution fails when a graph exceeds 10,000 package instances.
-
-## Target kinds
-
-- [`zig_library`](/reference/prelude/zig_library)
-- [`zig_binary`](/reference/prelude/zig_binary)
-- [`zig_test`](/reference/prelude/zig_test)
-- [`zig_dependencies`](/reference/prelude/zig_dependencies)
-- [`zig_package`](/reference/prelude/zig_package)
-- [`zig_static_library`](/reference/prelude/zig_static_library)
-- [`zig_shared_library`](/reference/prelude/zig_shared_library)
-- [`zig_c_library`](/reference/prelude/zig_c_library)
-- [`zig_generated_library`](/reference/prelude/zig_generated_library)
-- [`zig_options`](/reference/prelude/zig_options)
-- [`zig_configure`](/reference/prelude/zig_configure),
-  [`zig_configure_binary`](/reference/prelude/zig_configure_binary), and
-  [`zig_configure_test`](/reference/prelude/zig_configure_test)
+Time your build before and after, because this can slow down a large target.
 
 ## Next steps
 
-- [C and C++](/guide/graph/c): declare the native library a Zig target links
-  or translates.
-- [Testing and Scheduling](/guide/graph/testing): select and schedule tests
-  across the graph.
-- [Memory](/guide/memory/): inspect the durable context Struo records for
-  builds and tests.
+- [C and C++](/guide/graph/c): declare the C library your Zig code uses.
+- [Run Tests](/guide/graph/testing): read failures and repeat a test.
+- [Use Struo in CI](/guide/ci): share results between CI and your team.
+- [Zig target kinds](/reference/prelude/zig_binary): every setting of a Zig
+  program.

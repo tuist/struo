@@ -9,7 +9,8 @@ exposes it to Apple consumers as a framework or static-library dependency. The b
 `Info.plist` is read to find the slice whose supported platform, platform
 variant, and architecture match the requested ones. The selected framework's
 linkage is detected from its binary, so a static slice is linked into the
-consumer while a dynamic slice is linked and embedded.
+consumer while a dynamic slice is linked and embedded. The build fails when no
+slice matches, or when the bundle lacks its `Info.plist` or the selected slice.
 
 The bundle is consumed where it sits. Nothing is recompiled. A static-library
 slice exports its headers and module map to downstream compilation, then links
@@ -27,7 +28,8 @@ framework name, or to the static-library module map when one is present.
 | `module_name` | string | no | selected framework name | Framework module name |
 
 `platform`, `sdk_variant`, `arch`, and `module_name` are not configurable by
-platform select.
+platform select. One target imports one slice. To build for both a simulator and
+a device, declare a target for each `sdk_variant`.
 
 ## Providers
 
@@ -46,14 +48,6 @@ from local ZIP contents; consumers must declare those module dependencies.
 | Verb | Output groups |
 | --- | --- |
 | `build` | `default`, `framework` |
-
-## Limitations
-
-Resolution fails with a focused error when the bundle has no `Info.plist`, when
-no slice matches the requested platform, variant, and architecture, or when the
-selected slice is missing from the bundle. One target imports one slice, so
-building for both a simulator and a device means selecting the variant through
-the target's attributes.
 
 ## Example
 

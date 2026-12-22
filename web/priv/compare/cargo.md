@@ -58,7 +58,7 @@ Each figure is a median of four to eight rounds. In the rust-analyzer second che
 ## Where Cargo is ahead
 
 - **Speed on one machine.** Cargo's cold builds ran 4 to 13% faster than Struo's, and its local edits 7.5 to 12% faster on Helix, in the runs above.
-- **Feature coverage.** Cargo supports every profile setting, `[replace]`, artifact dependencies, every configuration file and override, and cross-target test runners. Struo's [limitations](/docs/guide/graph/rust#limitations) list what it does not support yet.
+- **Feature coverage.** Cargo supports every profile setting, `[replace]`, artifact dependencies, every configuration file and override, and cross-target test runners. The Rust guide covers which [dependency declarations](/docs/guide/graph/rust#manage-dependencies) and [profile settings](/docs/guide/graph/rust#profiles-and-native-build-parallelism) Struo reads.
 - **Ecosystem.** Every Rust tool, IDE, and CI integration assumes Cargo. Struo leaves `cargo check`, `cargo clippy`, `cargo doc`, and other commands to Cargo.
 
 ## Where Struo is ahead

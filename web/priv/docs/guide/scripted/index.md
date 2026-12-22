@@ -1,84 +1,86 @@
 # Cache Existing Scripts with Struo
 
-Turn an existing shell, Python, or Ruby script into a cached Struo action by
-adding a few header comments that declare its inputs and outputs.
+Keep your script and add a few comment lines that say what it reads and writes.
+Struo then runs it only when one of those things changes.
 
-The script remains the source of truth. The header tells Struo which inputs
-affect the result, which outputs to restore, and which host values belong in
-the cache key.
+A script is a good fit when one command already does the job, such as generating
+code, packaging files, building assets, or preparing test data. It works with
+any language and needs no `struo.toml`.
 
-## Create a cacheable script
+## Cache a script you already have
 
-Suppose a repository packages its `site/` directory into
-`build/site.tar.gz` before deploying it. Save this script as
-`scripts/package-site.sh`:
+Say your project builds its frontend with npm. Save this as
+`scripts/build.sh`:
 
 ```sh
 #!/usr/bin/env -S struo exec -- bash
-# struo input "../site"
-# struo output "../build/site.tar.gz"
+# struo input "../src/"
+# struo input "../package.json"
+# struo input "../package-lock.json"
+# struo output "../dist/"
+# struo fingerprint "node --version"
 # struo cwd ".."
 
-set -eu
-mkdir -p build
-tar -czf build/site.tar.gz -C site .
-tar -tzf build/site.tar.gz
+npm run build
 ```
 
-The `struo` headers form the cache contract:
-
-- `input` tracks a file, directory, or glob that can change the result.
-- `output` identifies a file or directory that Struo should restore on a cache
-  hit.
-- `cwd` chooses the working directory for the script body.
-
-Paths in the headers are relative to the script file, which keeps the contract
-stable when the repository moves.
-
-Make the script executable, create its input, and run it:
+Make it executable and run it twice:
 
 ```sh
-chmod +x scripts/package-site.sh
-mkdir -p site
-printf '<h1>Welcome</h1>\n' > site/index.html
-./scripts/package-site.sh
+chmod +x scripts/build.sh
+./scripts/build.sh
+./scripts/build.sh
 ```
 
-The first run executes the script and reports a cache miss. Run the same command
-again:
+The first run ends with `cache miss` and builds the project. The second ends
+with `cache hit` and restores `dist/`.
+
+The lines at the top tell Struo what matters to the result:
+
+- `input` names a file, directory, or pattern that the script reads.
+- `output` names what to save and restore.
+- `fingerprint` runs a short command and compares what it prints, so a new
+  Node.js version builds again.
+- `cwd` sets the directory the script runs in.
+
+Paths start from the script's own directory. The script file itself is always an
+input.
+
+Everything else about the script stays the same. You can still call it from a
+`Makefile`, an npm script, or CI.
+
+## Check what Struo understood
+
+Ask Struo to read the lines without running the script:
 
 ```sh
-./scripts/package-site.sh
+struo query script scripts/build.sh
 ```
 
-The second run reports a cache hit and restores `build/site.tar.gz` from the
-recorded result. If any file under `site/` changes, the input digest changes
-and the script runs again.
-
-## Inspect the contract
-
-Inspect the parsed contract before execution:
-
-```sh
-struo query script scripts/package-site.sh
+```text
+valid script: scripts/build.sh
+runtime: bash
+inputs: ../src/, ../package.json, ../package-lock.json
+outputs: ../dist/
+fingerprints: node --version
+cwd: ..
 ```
 
-Coding agents can do the same through the MCP server: `struo_validate_script`
-inspects the contract and `struo_exec_script` runs it. See
-[Coding harnesses](/guide/harness#run-an-annotated-script).
+A misspelled name after `struo` is reported here, with the one you probably
+meant. Check that every line you wrote is in the list: a line that doesn't start
+with `# struo` is an ordinary comment.
 
-## When to use a script
+## When to use a build target instead
 
-Use a scripted workflow when one existing executable already owns the work,
-such as asset generation, test setup, packaging, or fixture updates. Move to a
-[build target](/guide/graph/) when the work needs multiple verbs,
-structured validation, or a shape that tools can inspect and edit.
+Move from a script to a [target](/guide/graph/) when several other parts need
+its result, or when you want Struo to list and select individual tests. For
+projects such as Cargo, Go, or Xcode, Struo already
+[finds the targets](/guide/graph/ecosystems), so you don't need a script for
+their builds.
 
 ## Next steps
 
-- [Caching scripted workflows](/guide/scripted/caching): add environment
-  variables, tool fingerprints, and dependent scripts to the contract.
-- [Cache CLI](/guide/scripted/runtime): let a script probe and
-  populate the cache itself.
-- [Evidence](/guide/memory/evidence): inspect the records each run leaves
-  behind.
+- [Inputs and Outputs](/guide/scripted/caching): environment variables, scripts
+  that depend on other scripts, and sharing between computers.
+- [Check a Script](/guide/scripted/checks): find an input you forgot.
+- [Use Struo in CI](/guide/ci): reuse script results in CI.

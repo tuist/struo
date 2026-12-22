@@ -1,17 +1,134 @@
 # Build Artifacts
 
-Package build outputs such as applications, command-line tools, and static sites
-as immutable artifacts, export them, and publish them to local or remote
-infrastructure.
+Package something you built, such as an app, a command-line tool, or a static
+site, and publish it so other people can get it. An artifact never changes after
+Struo creates it, so everyone who receives it gets the same files.
 
-Struo builds, packages, and publishes the content; the provider decides how
-people download, install, serve, or run it. An artifact can also be a server,
-dataset, or report. No container runtime or running web server is required.
+Struo builds, packages, and uploads. The provider you publish to decides how
+people download, install, or open the result.
 
 ## Declare an artifact
 
-The `artifact` target kind packages selected files. This target packages a
-static site and declares how it can be served:
+The `artifact` [target kind](/guide/concepts#target) packages files you select. Add this to `struo.toml`,
+next to a `public/` directory with your site:
+
+```toml
+[[target]]
+name = "site"
+kind = "artifact"
+srcs = ["public/**/*"]
+```
+
+Build it:
+
+```sh
+struo build site
+```
+
+```text
+paths:
+  .struo/out/site/artifact.zip
+```
+
+The ZIP keeps the paths from your package, such as `public/index.html`. Files are
+packaged as readable but not executable. For a command-line tool, add
+`file_mode = 493` under `[target.attrs]`, which is the decimal form of `0755`.
+
+App targets such as [`apple_application`](/reference/prelude/apple_application)
+and [`android_binary`](/reference/prelude/android_binary) can be published
+directly, without an `artifact` target. To check any target, run
+`struo query artifacts <target>` and look at `supported`.
+
+## Export and publish
+
+Write the artifact to a directory, for example to upload it with your own tool:
+
+```sh
+struo artifact export site --output dist
+```
+
+```text
+struo: artifact exported
+/work/website/dist/bea6814e8fe7d7392d6cf9183877a8f9db47d08b54b65a59faf170bff8325ee0
+```
+
+The directory name identifies the content: the same files always produce the same
+name. It holds the files plus a description of them.
+
+To try publishing without a provider, publish to your own computer:
+
+```sh
+struo artifact publish site --provider local
+```
+
+This keeps the artifact under `.struo/artifacts` and prints its location. Deleting
+`.struo` deletes it too, so export anything you want to keep.
+
+## Choose publication infrastructure
+
+To publish somewhere other people can reach, select an
+[infrastructure provider](/guide/infrastructure/#available-providers) that
+supports artifact publication in the root `struo.toml`:
+
+```toml
+[infrastructure.artifacts]
+provider = "team"
+```
+
+`team` is the name of an `[infrastructures.team]` table. The provider's guide
+shows what goes in it, how to sign in, and how long it keeps artifacts. You choose
+this provider separately from the ones for the cache and remote execution.
+
+Then publish:
+
+```sh
+struo artifact publish site --track review
+```
+
+Struo builds the target, uploads it, and prints a link. `--track` is an optional
+label, such as `review` or `beta`, that tells the provider what the publication is
+for.
+
+You can repeat the command safely. The same artifact, track, and Git commit give
+you the existing publication. If Struo reports that it couldn't confirm the
+upload, run the command again.
+
+## Publish after successful builds
+
+Applications can be published every time you build them. List the targets in the
+root `struo.toml`:
+
+```toml
+[infrastructure]
+publish_on_build = ["application"]
+```
+
+Then publish once with `--allow-on-build`, which lets later builds on this
+computer publish to the same place:
+
+```sh
+struo artifact publish application --allow-on-build
+struo build application
+```
+
+Struo publishes after every target you asked for has built successfully, even when
+the result came from the cache.
+
+Only some targets can publish this way: Apple applications for macOS and the
+simulator, and Android APKs signed with the debug key. For other targets,
+including the `artifact` kind, a build publishes nothing and prints no message.
+Run `struo artifact publish` after the build instead. A target kind you write
+yourself can [allow it](/reference/modules/#artifact-providers).
+
+The permission belongs to this copy of the repository, this target, and this
+destination. Give it again after you move the repository, switch computers, or
+change the provider. Without it, builds never contact the provider to publish.
+
+## Describe how content is consumed
+
+By default an artifact is a download. To tell a provider how it can be used, add an
+interface, a named description that the provider understands. This one says that
+`site` is a static website:
 
 ```toml
 [[target]]
@@ -27,168 +144,33 @@ root = "public"
 index = "index.html"
 ```
 
-`artifact` creates a deterministic ZIP with package-relative paths. Its
-`file_mode` defaults to 420 (0644); use 493 (0755) for executable files.
-Permissions are declared, not inferred from the machine that packages them.
-Custom target kinds can export existing file outputs directly; see the
-[module contract](/reference/modules/#artifact-providers).
+`payload = "content"` refers to the packaged ZIP. `root` is the only directory that
+may be served, and `index` is the page to open first.
 
-## Export and publish
-
-Inspect what a target exports, write it to a directory, or publish it:
-
-```sh
-struo query artifacts site
-struo artifact export site --output dist
-struo artifact publish site --provider local
-```
-
-Export writes a self-contained directory and returns its immutable root
-descriptor. Local publication keeps the package separately from the action cache
-and writes a publication receipt once all content is present. Repeating it
-repairs missing or changed content.
-
-## Choose publication infrastructure
-
-Select the provider that receives publications in the root `struo.toml`:
-
-```toml
-[infrastructure.artifacts]
-name = "local"
-```
-
-`artifacts` is the capability being configured; `name` selects its provider.
-The built-in `local` provider needs no separate definition. Without this
-binding, `struo artifact publish` fails unless `--provider` selects one.
-`--track` adds distribution context without rebuilding different content.
-
-Cache, execution, and artifact bindings are independent. A cache hit does not
-skip publication, and publication does not run the published content.
-Provider-specific configuration, authentication, supported formats, and limits
-live in each provider's guide. [Tuist](/guide/infrastructure/tuist) receives
-artifacts and turns supported applications into previews.
-
-## Publish after successful builds
-
-List the targets to publish automatically in the root `struo.toml`:
-
-```toml
-[infrastructure]
-publish_on_build = ["application"]
-```
-
-Then publish once explicitly and authorize the configured destination for
-automatic publication:
-
-```sh
-struo artifact publish application --allow-on-build
-struo build application
-```
-
-After all requested builds succeed, Struo publishes requested targets listed in
-`publish_on_build`. The producing target kind must also approve automatic
-publication through `struo.artifact_info.v2`; the older v1 declaration never
-approves it.
-
-Authorization is local machine state, not repository configuration. It covers
-this checkout's path, the target, and the exact service destination. Moving the
-checkout, using another machine, or changing the destination requires
-authorizing again. Without the policy or the authorization, builds make no
-publication network requests.
-
-Remote publication uploads the full artifact set and is idempotent: repeating
-the same publication returns the existing receipt without uploading content
-again. If Struo cannot confirm completion it reports an error; rerun the same
-command to recover the receipt. Different targets, tracks, or revisions produce
-separate publications even when their content is equal.
-
-## Describe how content is consumed
-
-Each artifact has named payloads with a SHA-256 digest, size, and media type.
-Interfaces bind a payload to a versioned consumption contract with `payload`
-and `spec` fields:
-
-- **Download:** no interface. Consumers retain the bytes.
-- **Static site:** `dev.struo.static-http.v1` declares the archive `root` and
-  `index`. Consumers never serve files outside the root.
-- **CLI, server, or application:** a producer-owned contract declares the
-  entrypoint, platform, ports, or installation requirements a consumer needs.
-
-Interfaces are declarations. Unknown interfaces survive export and stay
-downloadable, but never grant permission to run a command. Target paths, Git
-revisions, tracks, credentials, and infrastructure URLs are not part of an
-artifact's content identity.
-
-Exported packages contain `index.json` and `blobs/sha256/<digest>` files. The
-root describes a `once.artifact_set.v1` document whose members refer to
-`once.artifact.v1` manifests, which refer to payloads. Consumers verify every
-descriptor's digest and size before trusting content.
+An interface describes the artifact and never runs it. Struo doesn't host the site
+or install the tool, and a provider that doesn't know an interface still offers the
+download.
 
 ## Use artifacts from an agent
 
-The MCP server exposes the same operations:
-
-- `struo_query_artifacts` inspects artifact verb support and the provider shape.
-- `struo_export_artifacts` mirrors local export.
-- `struo_publish_artifacts` mirrors explicit publication.
-
-Export and publish require `struo mcp --allow-run`. Authorize the destination
-before asking an agent to publish.
+A coding agent can do the same through the
+[MCP server](/reference/mcp/tools): `struo_query_artifacts` checks a target,
+`struo_export_artifacts` exports it, and `struo_publish_artifacts` publishes it.
+Exporting and publishing need `struo mcp --allow-run`. Sign in to the provider
+yourself before you ask an agent to publish.
 
 ## Publication service contract
 
-A remote artifact provider exposes an authenticated HTTP endpoint. The protocol
-never interprets application metadata:
-
-- `GET <endpoint>` returns `{"schema":"once.publication_service.v1","destination":"<stable destination>"}`.
-- `GET <endpoint>/publications/<key>` returns a receipt, 404 for an unknown
-  intent, or 410 for an expired intent that cannot be reactivated.
-- `POST <endpoint>/publications/<key>/content/<digest>` streams exact bytes as
-  `application/octet-stream`. The receiver verifies SHA-256 before acknowledging
-  with 204. A committed intent is immutable and rejects further uploads with 409.
-- `POST <endpoint>/publications/<key>` commits this JSON intent only after the
-  complete reachable closure is durably retained:
-
-```json
-{
-  "schema": "once.publication_intent.v1",
-  "root": {"digest": "sha256:<64 lowercase hex digits>", "size_bytes": 123, "media_type": "application/vnd.struo.artifact-set.v1+json"},
-  "target": "application",
-  "track": null,
-  "revision": null
-}
-```
-
-`key` is `sha256:` plus the SHA-256 of this complete intent serialized as
-compact UTF-8 JSON with recursively sorted object keys. Both optional values
-are present as strings or `null`; descriptor sizes are nonnegative integers.
-A successful commit or lookup returns exactly `schema`, `key`, `root`,
-`destination`, and `url`, with schema `once.publication_receipt.v1`. The URL is
-absolute HTTPS, except same-origin HTTP for local development, and contains no
-embedded credentials.
-
-Struo uploads each distinct exported digest, never files the server selects.
-Responses are limited to one mebibyte, and redirects are not followed. Other
-statuses and malformed or mismatching receipts are errors. An upload conflict
-succeeds only if a separate lookup confirms the same publication. The client
-does not retry ambiguous writes automatically.
-
-## Limitations
-
-- Struo does not host static sites, install command-line tools, or start
-  servers. A compatible consumer validates the contract, unpacks safely,
-  isolates untrusted content, binds secrets, and owns routing, access,
-  retention, and cleanup.
-- Local publications live in the workspace and are deleted with it. Export to
-  an external destination for longer retention.
-- Retention and expiry of remote publications are receiver policies, not a
-  promise of permanent availability.
+If you operate a service that should receive artifacts, see the
+[Artifact Service Contract](/reference/infrastructure/artifacts) for the requests
+it must answer and the format of an exported directory.
 
 ## Next steps
 
-- [Triggers](/guide/infrastructure/triggers), to choose which targets CI
-  builds and tests when a branch changes.
-- [Tuist](/guide/infrastructure/tuist), to publish applications as installable
-  previews.
-- [`struo artifact` reference](/reference/cli/artifact), for every export and
-  publish option.
+- [Available providers](/guide/infrastructure/#available-providers): find one that
+  receives artifacts.
+- [Use Struo in CI](/guide/ci): run the publish command in a workflow.
+- [`artifact` reference](/reference/prelude/artifact): every setting of the target
+  kind.
+- [`struo artifact` reference](/reference/cli/artifact): every export and publish
+  option.

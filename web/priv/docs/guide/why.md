@@ -1,87 +1,73 @@
 # Why Struo
 
-Struo makes build and automation work reusable across laptops, CI, and coding
-agents through cached actions and remote execution, without replacing your tools.
+Most build and test time goes to work somebody already did. Struo lets your
+laptop, your teammates, CI, and coding agents share that work instead of
+repeating it, without replacing the tools you use.
 
-You should not have to rebuild the same inputs just because the work moved
-from your laptop to continuous integration, or from one coding agent to
-another.
+## The same work, over and over
 
-The idea is simple: describe what an action reads, what it writes, and the
-environment it needs. Struo gives that contract a content-based identity and
-stores the result. When the contract is unchanged, it restores the result
-instead of repeating the work.
+You change one line in a README and open a pull request. CI installs the
+dependencies, compiles everything, and runs every test, although none of them
+read the README. A teammate pulls your branch and their laptop compiles it all
+again. Then a coding agent picks up the next task in a fresh copy of the
+repository and starts from zero.
 
-Build systems such as Bazel have demonstrated the value of explicit
-dependencies, shared caches, and remote execution. Struo brings that model to
-existing repository automation through native project discovery, annotated
-scripts, and typed targets. The migration can start with one useful action,
-not a repository-wide rewrite.
+The results were identical each time. Nobody could reuse them, because nothing
+wrote down what they depended on.
 
-## Agents change the shape
+## Write down what the work depends on
 
-Coding agents push against that model. They can run concurrently across
-worktrees, explore several fixes at once, retry tests, regenerate outputs,
-and ask for the same expensive setup from different sessions. Work that was
-annoying when one developer repeated it becomes wasteful when many agents
-repeat it in parallel.
+Struo keeps that record. For each piece of work it knows the files it reads, the
+files it writes, and the settings that affect it. If none of those changed, the
+saved result is still right, so Struo restores it. If one changed, only the work
+that depends on it runs again.
 
-That changes what feels worth optimizing. The capabilities once associated
-with large enterprise build systems start to matter in ordinary
-repositories: stable action identities, deterministic inputs, reusable
-outputs, shared cache storage, and the option to run work somewhere other
-than the current laptop.
+You get that record in one of three ways:
 
-## Infrastructure is fragmenting
+- Struo reads it from a project it understands, such as a `Cargo.toml` or an
+  Xcode project.
+- You add comment lines to a script that name its inputs and outputs.
+- You describe the work in a `struo.toml` file, for the parts nothing else
+  covers.
 
-At the same time, new caching and compute infrastructure is emerging to
-serve this need. Some providers focus on artifact storage. Some focus on
-remote execution. Some are tied to a build system, a continuous integration
-vendor, a cloud runtime, or an agent platform.
+## Why it matters more with coding agents
 
-The result is useful, but fragmented. Teams still need a way to describe
-what work should happen, what values affect it, which outputs matter, and
-what an agent can inspect while that work is running, without binding every
-automation workflow to one provider.
+One developer repeats a slow test a few times a day. Five agents working in five
+copies of the repository repeat it all day, at the same time. With shared
+results, the first one to finish a test spares the others from running it.
 
-## Struo is the narrow waist
+Agents also need to know what they can run. They can ask Struo what the project
+contains, build or test exactly one part, and read the outcome as data instead
+of guessing from terminal output.
 
-Struo is the [narrow waist](https://en.wikipedia.org/wiki/Hourglass_model)
-between automation needs and the infrastructure that can make those
-workflows faster. Above Struo, developers and agents describe targets,
-verbs, and actions. Each action declares its inputs, outputs,
-environment, working directory, runtime needs, and required provider
-capabilities. Providers can supply local cache storage, shared cache storage,
-or remote compute.
+## You keep your tools and choose your infrastructure
 
-Keeping that waist small matters. The action contract should be simple
-enough for agents to reason about, stable enough for providers to
-implement, and flexible enough for teams to keep using the tools they
-already have.
+Large companies have worked this way for years with build systems such as Bazel,
+which usually means describing the whole project in new build files first. With
+Struo you can start from one script or an existing project and stop there.
 
-Scripts and typed targets share the same action model. Scripts already encode
-real repository knowledge, so Struo lets them enter that model immediately.
-When that work needs richer dependencies, multiple verbs,
-structured diagnostics, or agent-driven edits, it can move into build
-targets while keeping the same cache, build, run, and test workflow.
+Struo also doesn't tie you to one service. Results can live on your computer, in
+a storage bucket you own, on a cache server, or with a hosted
+[infrastructure provider](/guide/infrastructure/). You can change that later
+without touching your builds.
 
-## What makes reuse trustworthy
+## When a saved result can be wrong
 
-Caching is only correct when the action contract is complete. An undeclared
-file, a changing network response, or an untracked environment variable can
-make a recorded result stale. Struo gives you explicit contracts and queryable
-plans, but it does not make an arbitrary command hermetic by default.
+Struo trusts what you declare. If a script reads a file that you didn't list,
+Struo can't see that file change and will restore an old result. Struo can
+[run a script with only its declared inputs](/guide/scripted/checks) to catch
+this, so check a script before you share its results.
 
-Start locally, verify the inputs and outputs, and then share the result with
-your team. Move work to remote execution when its toolchain and runtime needs
-can be supplied by the chosen provider. This keeps performance improvements
-attached to a workflow you can inspect and trust.
+## When you don't need Struo
+
+If your whole build and test run takes a few seconds, there is little to reuse.
+If your current build system already shares results reliably, improving it may
+cost less than switching.
 
 ## Next steps
 
-- [Getting Started](/guide/getting-started): install Struo and reuse the result
-  of a cacheable script.
-- [Remote Execution](/guide/infrastructure/remote-execution): run work away
-  from the current computer.
-- [Coding harnesses](/guide/harness): connect a coding agent to the same cache
-  and graph.
+- [Getting Started](/guide/getting-started): see a result being reused on your
+  own computer.
+- [Key Concepts](/guide/concepts): the vocabulary, with one example.
+- [Bazel Alternatives](/guide/bazel-alternatives): compare Struo with other
+  build systems.

@@ -192,6 +192,9 @@ The target emits `rust_test` and `struo_test_info`.
 | `build` | `binary` |
 | `test` | `default`, `test_results`, `logs` |
 
+`struo test` runs only binaries built for your computer. With another `target`,
+use `struo build` and run the test binary on the matching platform yourself.
+
 ## Outputs
 
 | Output | Location |
@@ -210,24 +213,13 @@ directories on `PATH`, the package's `CARGO_*` description, a
 `cargo_config_env` entries. `env_inherit` names host variables to add, and
 `test_env` overrides everything else.
 
-## Limitations
+Read `CARGO_BIN_EXE_<name>` with `std::env::var` when the test runs. The `env!`
+macro captures the path when the test compiles, and that path is wrong under a
+sandbox policy or remote execution.
 
-A test that reads `CARGO_BIN_EXE_<name>` through the `env!` macro captures the
-path at compile time, so the value belongs to the compiling action's execution
-root. That is the same root the test runs in for an ordinary local build, but
-not under a sandbox policy or remote execution, where each action gets its own
-root. A test that reads the variable at run time instead works in every mode.
-
-Test and run processes start with a fixed search path holding the standard
-system tool directories. A test that invokes a program found there depends on
-that program, and the action key records the search path rather than the
-contents of what it finds, so a system tool upgraded in place does not
-invalidate a cached test result. Pin such a tool through a target that
-declares it instead of relying on the search path.
-
-The `test` verb runs only host-target test binaries. A cross-target
-`rust_test` can still be built, but running it needs a platform runner that is
-not part of this target kind yet.
+A test can run programs from the system tool directories, but Struo does not
+notice when one of them is upgraded, so it can reuse an earlier result. Declare
+the tool through a target the test depends on, or set `cacheable = false`.
 
 ## Example
 

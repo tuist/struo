@@ -1,55 +1,39 @@
 # GitHub Actions
 
-Run the Struo triggers your repository declares from one fixed GitHub Actions
-workflow. Adding, changing, or removing a trigger edits `struo.star`, never the
-workflow.
+Run Struo [triggers](/guide/infrastructure/triggers) from one GitHub Actions
+workflow that you never have to edit when the triggers change.
 
-**Capabilities:** CI orchestration through the workflow below. GitHub Actions
-is not a Struo execution or shared-cache provider.
+To run `struo build` and `struo test` in GitHub Actions, you don't need this page.
+Follow [Use Struo in CI](/guide/ci) instead. It is shorter and can use a shared
+cache, while trigger runs start with an empty cache.
 
-::: warning Example adapter, not a native integration
-This workflow connects GitHub Actions to the experimental
-[trigger](/guide/infrastructure/triggers) worker interface. Struo ships no
-GitHub App and does not receive webhooks; GitHub still needs this one workflow
-file to subscribe to events.
+::: warning Example to copy and maintain
+Triggers are experimental. Struo has no GitHub App, so this workflow file is yours
+to adapt.
 :::
 
 ## Prerequisites
 
-Declare at least one trigger in your root `struo.star` and commit it to the
-default branch:
+Add a trigger to the `struo.toml` at the root of your repository and commit it to
+the default branch. This one tests what a pull request affects:
 
-```python
-trigger(
-    id = "verify-changes",
-    on = {"event": "vcs.change_proposed", "refs": ["refs/heads/main"]},
-    invoke = [{
-        "affected": True,
-        "verb": "test",
-        "configuration": {"os": "linux", "arch": "x86_64", "tokens": []},
-    }],
-)
+```toml
+[[trigger]]
+id = "verify-changes"
+on = { event = "vcs.change_proposed", refs = ["refs/heads/main"] }
+
+[[trigger.invoke]]
+affected = true
+verb = "test"
+configuration = { os = "linux", arch = "x86_64", tokens = [] }
 ```
 
-The workflow reads triggers from the default branch, not from the commit it
-tests, so narrowing a trigger in a pull request does not change what that pull
-request runs. GitHub runs a pull request's own copy of the workflow file, so
-protect `.github/workflows/struo.yml` with code owners or a ruleset as well. To
-pin an approved revision instead, set the repository variable
-`STRUO_DEFINITION_REVISION` to a full commit ID.
+Add `.struo/` to `.gitignore`, because a trigger runs only in a clean checkout.
 
 ## Configuration
 
-Save this file as `.github/workflows/struo.yml`. It maps GitHub's events to
-Struo's forge-neutral ones, asks Struo which triggers match, and runs each
-match as one job:
-
-| GitHub event | Struo event | `ref` | `base` |
-| --- | --- | --- | --- |
-| `push` | `vcs.ref_changed` | the pushed ref | the previous commit, when the push has one |
-| `pull_request` | `vcs.change_proposed` | the pull request's target branch | the merge base with the target branch |
-| `schedule` | `schedule` | the default branch | none |
-| `workflow_dispatch` | `manual` | the chosen branch | none |
+Save this file as `.github/workflows/struo.yml`. It finds the triggers that match
+a GitHub event and runs each one as a job:
 
 ```yaml
 name: Struo
@@ -223,42 +207,62 @@ jobs:
           test "$RUN" = success || { echo "::error::A Struo trigger failed"; exit 1; }
 ```
 
-Edit the `schedule` cron to change when scheduled triggers run, and
-`STRUO_VERSION` to pin a Struo release. A trigger whose configuration names
-Linux on x86-64 or ARM, or macOS on ARM, runs on the matching GitHub-hosted
-runner. Extend `RUNNERS` to route other configurations to your own runners.
+You may want to change:
+
+- `STRUO_VERSION`, to use a fixed Struo release.
+- `cron`, to choose when scheduled triggers run.
+- `RUNNERS`, to use your own runners. The workflow covers Linux on x86-64 and ARM,
+  and macOS on ARM.
+
+If the targets of one trigger need different platforms, the `plan` job fails.
+Write one trigger per platform.
+
+The workflow installs Struo only. Add steps to the `run` job for the compilers and
+runtimes your targets need.
+
+### Protect the rules
+
+The workflow reads triggers from the default branch, so a pull request can't
+change which triggers run on it. To use one approved commit instead, set the
+repository variable `STRUO_DEFINITION_REVISION` to its full ID.
+
+A pull request can still edit the workflow file itself, and GitHub runs the edited
+version. Protect `.github/workflows/struo.yml` with code owners or a ruleset.
 
 ## Usage
 
-Open a pull request against `main`. The `plan` job lists the matching triggers
-in the run summary, one job runs per trigger, and the `struo` job reports the
-combined result. Make `struo` the required status check: it fails when
-matching fails or any trigger fails, and passes when no trigger matches.
+Open a pull request against `main`. The summary of the `plan` job lists the
+matching triggers, each trigger runs as its own job, and the `struo` job reports
+the combined result.
 
-A trigger with `affected = True` runs only the tests the change reaches
-through declared inputs and dependencies. Without a `base`, such as on a
-schedule or the first push of a new branch, it runs every test. On a push, the
-base is the commit the branch pointed at before, so a push after a failed push
-tests only its own changes. A newer push cancels an older run only for pull
-requests; pushes, schedules, and manual runs each finish.
+Make `struo` the required status check. It fails when any trigger fails or the
+workflow can't select them, and it passes when no trigger matches.
 
-## Limits and cleanup
+GitHub events start these Struo events:
 
-- Pull requests from forks run with read-only permissions and no secrets, as
-  GitHub runs any `pull_request` workflow.
-- Each trigger runs as one job. Struo builds the dependencies inside that job;
-  the workflow never generates a job per action.
-- Trigger runs use a dedicated local cache, not a shared cache, so each job
-  starts cold.
-- A trigger whose invocations need different platforms fails the plan. Split
-  it into one trigger per platform.
+| GitHub event | Struo event | `ref` | `base` |
+| --- | --- | --- | --- |
+| `push` | `vcs.ref_changed` | the pushed ref | the previous commit, when the push has one |
+| `pull_request` | `vcs.change_proposed` | the pull request's target branch | the merge base with the target branch |
+| `schedule` | `schedule` | the default branch | none |
+| `workflow_dispatch` | `manual` | the chosen branch | none |
 
-To stop using the workflow, delete `.github/workflows/struo.yml`. The triggers
-in `struo.star` stay valid for other adapters.
+A trigger with `affected = true` compares the commit with `base`. Without one, as
+on a schedule or the first push of a new branch, it runs every test. After a
+failed push, the next push tests only its own changes, so rerun the failed job or
+start a manual run to test everything.
+
+Pull requests from forks run with read-only permissions and no secrets.
+
+## Cleanup
+
+To stop using the workflow, delete `.github/workflows/struo.yml` and remove
+`struo` from the required checks. You can keep the triggers in `struo.toml`.
 
 ## Next steps
 
-- [Triggers](/guide/infrastructure/triggers), for events, ref patterns, and
-  affected selection.
-- [Buildkite Dynamic Pipelines](/guide/infrastructure/buildkite), for an
-  adapter that generates pipeline steps.
+- [Use Struo in CI](/guide/ci): run Struo in a normal workflow with a shared cache.
+- [Triggers](/guide/infrastructure/triggers): choose events, branches, and
+  affected tests.
+- [Buildkite Dynamic Pipelines](/guide/infrastructure/buildkite): see the same idea
+  on another service.
