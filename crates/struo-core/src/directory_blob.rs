@@ -127,8 +127,10 @@ pub(crate) fn digest_directory_blob(
     Ok(writer.finish())
 }
 
-pub(crate) fn digest_atomic_directory_blob(root: &Path) -> std::io::Result<Digest> {
+/// Digest `root` as an atomic snapshot whose blob starts with `prefix`.
+pub(crate) fn digest_atomic_directory_blob(prefix: &[u8], root: &Path) -> std::io::Result<Digest> {
     let mut writer = DigestWriter::default();
+    writer.write_all(prefix)?;
     write_directory_blob_with_publication(root, OutputSymlinkMode::Preserve, &mut writer, true)?;
     Ok(writer.finish())
 }

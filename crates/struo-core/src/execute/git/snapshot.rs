@@ -61,11 +61,12 @@ pub(crate) fn restore(
     )
 }
 
+/// Check the snapshot's header and return the origins it lists.
 pub(crate) fn validate(
     destinations: &[std::path::PathBuf],
     input: &mut (impl Read + ?Sized),
     limits: RemoteIoLimits,
-) -> Result<()> {
+) -> Result<Vec<String>> {
     let mut magic = vec![0; MAGIC.len()];
     input
         .read_exact(&mut magic)
@@ -83,6 +84,7 @@ pub(crate) fn validate(
         .iter()
         .map(|path| crate::execute::canonicalize_existing_prefix(path))
         .collect();
+    let mut origins = Vec::new();
     for _ in 0..count {
         let length = read_u32(input)? as usize;
         metadata = metadata.saturating_add(length as u64 + 4);
@@ -93,10 +95,10 @@ pub(crate) fn validate(
         input
             .read_exact(&mut source)
             .map_err(|_| invalid("incomplete source snapshot origin"))?;
-        let source = std::str::from_utf8(&source)
-            .map_err(|_| invalid("non-UTF-8 source snapshot origin"))?;
-        validate_repository_url(source)?;
-        if let Ok(path) = reqwest::Url::parse(source)
+        let source =
+            String::from_utf8(source).map_err(|_| invalid("non-UTF-8 source snapshot origin"))?;
+        validate_repository_url(&source)?;
+        if let Ok(path) = reqwest::Url::parse(&source)
             .map_err(|_| invalid("invalid source snapshot origin"))?
             .to_file_path()
         {
@@ -109,8 +111,9 @@ pub(crate) fn validate(
                 return Err(invalid("cached source snapshot overlaps a retained origin"));
             }
         }
+        origins.push(source);
     }
-    Ok(())
+    Ok(origins)
 }
 
 fn read_u32(input: &mut (impl Read + ?Sized)) -> Result<u32> {

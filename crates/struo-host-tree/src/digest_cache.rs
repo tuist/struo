@@ -381,11 +381,21 @@ fn hash_stat_directory(
             if root_canonical.is_none() {
                 *unsettled = Some(crate::settled::unique_stamp(started_at));
             }
+            let target = std::fs::metadata(&path);
             let external = match root_canonical
                 .as_deref()
                 .map(|root| escaping_symlink_target(root, &path, &target_text))
             {
                 Some(Ok(external)) => external,
+                // Contents are hashed as the link's own text while its target
+                // is missing, and the target appearing changes this
+                // description. Both lookups have to agree: a target replaced
+                // between them could be described as neither state.
+                Some(Err(error))
+                    if is_missing(&error) && target.as_ref().is_err_and(is_missing) =>
+                {
+                    None
+                }
                 Some(Err(_)) => {
                     *unsettled = Some(crate::settled::unique_stamp(started_at));
                     None
@@ -395,7 +405,6 @@ fn hash_stat_directory(
             // The same inode can be reached inside or outside the tree via
             // hard links, but those two cases have different content hashes.
             hasher.update([0, u8::from(external.is_some())]);
-            let target = std::fs::metadata(&path);
             if let Some(external) = external {
                 match std::fs::metadata(external) {
                     Ok(canonical) => {
@@ -427,6 +436,11 @@ fn hash_stat_directory(
         relative.truncate(prefix_len);
     }
     Ok(())
+}
+
+#[cfg(unix)]
+fn is_missing(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::NotFound
 }
 
 /// Size of one entry's metadata marker. Fixed width so the fields cannot
@@ -696,9 +710,26 @@ mod tests {
 
     #[cfg(unix)]
     #[test]
-    fn unresolved_symlink_does_not_produce_a_reusable_fingerprint() {
+    fn missing_symlink_target_is_described_until_it_appears() {
+        let tmp = tempfile::tempdir().unwrap();
+        let tree = tmp.path().join("tree");
+        std::fs::create_dir(&tree).unwrap();
+        std::os::unix::fs::symlink("../missing", tree.join("link")).unwrap();
+        std::thread::sleep(crate::SETTLE_WINDOW * 2);
+
+        let missing = tree_stat_fingerprint(&tree).unwrap();
+        assert_eq!(missing, tree_stat_fingerprint(&tree).unwrap());
+
+        std::fs::write(tmp.path().join("missing"), b"external").unwrap();
+        std::thread::sleep(crate::SETTLE_WINDOW * 2);
+        assert_ne!(missing, tree_stat_fingerprint(&tree).unwrap());
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn unresolvable_symlink_does_not_produce_a_reusable_fingerprint() {
         let tree = tempfile::tempdir().unwrap();
-        std::os::unix::fs::symlink("missing", tree.path().join("link")).unwrap();
+        std::os::unix::fs::symlink("link", tree.path().join("link")).unwrap();
         std::thread::sleep(crate::SETTLE_WINDOW * 2);
 
         let first = tree_stat_fingerprint(tree.path()).unwrap();

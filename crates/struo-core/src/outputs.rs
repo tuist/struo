@@ -96,6 +96,7 @@ async fn restore_scoped(
         .keys()
         .map(|path| workspace_root.join(path))
         .collect();
+    let mut git_snapshots = Vec::new();
     for output in &mut prefetched {
         if output
             .blob
@@ -105,7 +106,7 @@ async fn restore_scoped(
                 source,
             })?
         {
-            output
+            let origins = output
                 .blob
                 .inspect(|reader| {
                     crate::execute::git::snapshot::validate(&destinations, reader, limits)
@@ -114,6 +115,29 @@ async fn restore_scoped(
                     path: output.rel.clone(),
                     source,
                 })??;
+            git_snapshots.push((
+                workspace_root.join(&output.rel),
+                output.digest,
+                crate::execute::git::snapshot::header(&origins)?,
+            ));
+        }
+    }
+    // Only the blob holds the origins that its digest covers, so callers that
+    // look at the tree alone cannot tell that it is already the right one.
+    if git_snapshots.len() == prefetched.len() {
+        let unchanged =
+            tokio::task::spawn_blocking(crate::resource_scope::owned_blocking(move || {
+                git_snapshots.iter().all(|(path, digest, header)| {
+                    digest_atomic_directory_blob(header, path).is_ok_and(|found| found == *digest)
+                })
+            }))
+            .await
+            .map_err(|source| Error::RestoreOutput {
+                path: "source snapshot validation".to_string(),
+                source: std::io::Error::other(source.to_string()),
+            })?;
+        if unchanged {
+            return Ok(());
         }
     }
     // Classify before inspecting existing outputs: hashing a remote link on
@@ -413,7 +437,7 @@ pub fn existing_directory_output_matches_digest(path: &Path, expected: Digest) -
     std::fs::symlink_metadata(path).is_ok_and(|metadata| metadata.is_dir())
         && (digest_directory_blob(path, OutputSymlinkMode::Preserve)
             .is_ok_and(|digest| digest == expected)
-            || digest_atomic_directory_blob(path).is_ok_and(|digest| digest == expected))
+            || digest_atomic_directory_blob(&[], path).is_ok_and(|digest| digest == expected))
 }
 
 fn existing_output_matches_digest_owned(
@@ -436,7 +460,7 @@ fn existing_output_matches_digest_owned(
         return [OutputSymlinkMode::default(), OutputSymlinkMode::Preserve]
             .into_iter()
             .any(|mode| digest_directory_blob(path, mode).is_ok_and(|digest| digest == expected))
-            || digest_atomic_directory_blob(path).is_ok_and(|digest| digest == expected);
+            || digest_atomic_directory_blob(&[], path).is_ok_and(|digest| digest == expected);
     }
     if !metadata.is_file() {
         return false;

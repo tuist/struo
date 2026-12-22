@@ -341,3 +341,71 @@ async fn absolute_links_of_a_submodule_are_left_out_only_on_request() {
     );
     assert!(!rootfs.join("bin").exists());
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn restoring_a_recursive_source_replaces_it_only_when_it_changed() {
+    use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+
+    let origins = tempfile::tempdir().unwrap();
+    let parent = origins.path().join("parent");
+    let child = origins.path().join("child");
+    for root in [&parent, &child] {
+        std::fs::create_dir_all(root).unwrap();
+        repository(root);
+    }
+    std::os::unix::fs::symlink("missing", child.join("dangling")).unwrap();
+    git(&child, &["add", "."]);
+    git(&child, &["commit", "--quiet", "-m", "dangling link"]);
+    let child_pin = git(&child, &["rev-parse", "HEAD"]);
+    let parent_pin = add_link(&parent, "vendor/child", "../child", &child_pin);
+    let workspace = tempfile::tempdir().unwrap();
+    let storage = tempfile::tempdir().unwrap();
+    let mut requested = action(&parent, &parent_pin);
+    if let Action::GitAcquire { submodules, .. } = &mut requested {
+        *submodules = "recursive".into();
+    }
+    let runner = Runner::new(
+        Cas::open(storage.path()),
+        workspace.path(),
+        RunOpts::default(),
+    );
+    let result = runner.run(&requested).await.unwrap().result;
+    let cache = struo_cas::CacheProvider::open_local(storage.path());
+    let source = workspace.path().join("out/source");
+    let data = source.join("vendor/child/data");
+    let link = source.join("vendor/child/dangling");
+    let original = std::fs::read(&data).unwrap();
+    let changes: [&dyn Fn(); 5] = [
+        &|| std::fs::write(&data, b"changed").unwrap(),
+        &|| std::fs::remove_file(&data).unwrap(),
+        &|| std::fs::write(source.join("added"), b"added").unwrap(),
+        &|| std::fs::set_permissions(&source, std::fs::Permissions::from_mode(0o700)).unwrap(),
+        &|| {
+            std::fs::remove_file(&link).unwrap();
+            std::os::unix::fs::symlink("elsewhere", &link).unwrap();
+        },
+    ];
+    for change in changes {
+        // An open handle keeps the inode from being used again.
+        let unchanged = std::fs::File::open(&source).unwrap();
+        let inode = unchanged.metadata().unwrap().ino();
+        crate::materialize_outputs(&result, workspace.path(), &cache)
+            .await
+            .unwrap();
+        assert_eq!(std::fs::metadata(&source).unwrap().ino(), inode);
+
+        change();
+        crate::materialize_outputs(&result, workspace.path(), &cache)
+            .await
+            .unwrap();
+        assert_ne!(std::fs::metadata(&source).unwrap().ino(), inode);
+        assert_eq!(std::fs::read(&data).unwrap(), original);
+        assert_eq!(std::fs::read_link(&link).unwrap(), Path::new("missing"));
+        assert!(!source.join("added").exists());
+        assert_eq!(
+            std::fs::metadata(&source).unwrap().permissions().mode() & 0o7777,
+            0o755
+        );
+    }
+}
