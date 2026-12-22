@@ -67,6 +67,6 @@ lock_proposal = target_kind(
     attrs = [attr("files", "map<string, string>", required = True, docs = "File contents by file name, one file per package. Empty when the project needs no pins.", configurable = False), attr("notes", "list<string>", default = "[]", docs = "What `struo lock` tells the user about these pins, such as the lockfile they were imported from.", configurable = False)],
     providers = ["lock_proposal"],
     verbs = [verb("build", [])],
-    examples = [example("cargo-struo-lock", name = "Cargo workspace pinned by struo.lock", use_when = "Pin a project's dependencies with `struo lock`.")],
+    examples = [example("cargo-struo-lock", name = "Cargo workspace pinned by struo.lock", use_when = "Pin a project's dependencies with `struo lock`.", entrypoint = "cargo_workspace")],
     impl = _lock_proposal_impl,
 )
