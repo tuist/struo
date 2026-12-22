@@ -51,7 +51,8 @@ async fn count_files(root: &Path) -> Result<(u64, u64)> {
             } else if ft.is_file() {
                 // Skip half-written tmp files that crashed before rename.
                 let name = entry.file_name();
-                if name.to_string_lossy().starts_with(".tmp-") {
+                let temporary = name.to_string_lossy().starts_with(".tmp-");
+                if temporary {
                     continue;
                 }
                 count += 1;
