@@ -18,6 +18,15 @@ use super::{
 
 const MISE_OUTPUT_LIMIT: u64 = 16 * 1024 * 1024;
 
+/// Shells come with the operating system. mise has no tool by these names, so
+/// asking it for one fails even in a workspace that pins every other tool.
+const SYSTEM_SHELLS: &[&str] = &["sh", "bash", "dash", "zsh", "ksh", "fish"];
+
+/// Whether mise is what supplies `tool` in `workspace`.
+fn mise_supplies(workspace: &Path, tool: &str) -> bool {
+    has_mise_config(workspace) && !SYSTEM_SHELLS.contains(&tool)
+}
+
 /// Resolve `tool` through the workspace's mise config when one exists.
 ///
 /// Workspaces without `mise.toml` keep the historical behavior and
@@ -122,7 +131,7 @@ pub async fn workspace_tool_command(
     workspace: &Path,
     tool: &str,
 ) -> Result<Vec<String>, ToolEnvError> {
-    if !has_mise_config(workspace) {
+    if !mise_supplies(workspace, tool) {
         return Ok(vec![tool.to_string()]);
     }
     ensure_workspace_tools(workspace, &[tool]).await?;
@@ -185,7 +194,7 @@ pub async fn workspace_tool_env_with_executables(
     executables: &[&str],
     extra_keys: &[&str],
 ) -> Result<BTreeMap<String, String>, ToolEnvError> {
-    if !has_mise_config(workspace) {
+    if !tools.iter().any(|tool| mise_supplies(workspace, tool)) {
         return Ok(tool_env(extra_keys));
     }
 
@@ -440,6 +449,23 @@ mod tests {
             .unwrap();
         assert_eq!(env, tool_env(&["RUSTUP_TOOLCHAIN"]));
         assert_eq!(workspace_tool(tmp.path(), "rustc").await.unwrap(), "rustc");
+    }
+
+    #[tokio::test]
+    async fn a_shell_comes_from_the_system_in_a_workspace_that_pins_tools() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        std::fs::write(tmp.path().join("mise.toml"), "[tools]\n").unwrap();
+
+        assert_eq!(
+            workspace_tool_command(tmp.path(), "bash").await.unwrap(),
+            ["bash"]
+        );
+        assert_eq!(
+            workspace_tool_env(tmp.path(), &["bash"], &["CI"])
+                .await
+                .unwrap(),
+            tool_env(&["CI"])
+        );
     }
 
     #[test]
