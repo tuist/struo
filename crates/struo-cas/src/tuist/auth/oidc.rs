@@ -17,6 +17,8 @@ use super::{env_token, TuistAuth, OIDC_TOKEN_REFRESH_WINDOW_SECONDS, PROVIDER_NA
 use crate::{Error, ErrorKind, Result};
 
 const OIDC_AUDIENCE: &str = "tuist";
+const OIDC_TOKEN_ENV: &str = "TUIST_OIDC_TOKEN";
+const OIDC_ACCOUNT_ENV: &str = "TUIST_OIDC_ACCOUNT";
 const AMP_OIDC_AUDIENCE: &str = "https://tuist.dev";
 const OIDC_REQUEST_TIMEOUT_SECONDS: u64 = 30;
 const OIDC_EXCHANGE_MAX_RETRIES: usize = 3;
@@ -42,22 +44,54 @@ impl TuistAuth {
             self.remember_ci_token(&token)?;
             return Ok(token);
         }
-        let identity = Self::fetch_ci_oidc_token()?;
-        // An Amp workspace can be connected to several Tuist accounts, so its
-        // tokens name the account from the manifest. Other providers omit the
-        // field, which servers predating it reject.
-        let account_handle = if identity.from_amp {
-            self.config.account.as_deref()
-        } else {
-            None
-        };
-        let access_token = self.exchange_oidc_token(&identity.token, account_handle)?;
-        self.store_access_token(&access_token)?;
+        let access_token = self.exchange_workload_identity()?;
+        // Like the Tuist CLI, keep the session where every Tuist client
+        // looks, unless that file already holds another session.
+        if !self.store_workload_session(&access_token.access_token) {
+            self.store_access_token(&access_token)?;
+        }
         self.remember_ci_token(&access_token)?;
         Ok(access_token)
     }
 
+    /// Whether an exchanged session may live in the file every Tuist client
+    /// reads. Not when Struo names the manifest's account for an Amp orb,
+    /// which the Tuist CLI never does: that session is for this workspace.
+    pub(super) fn shares_workload_session(&self) -> bool {
+        let amp_identity = std::env::var_os(OIDC_TOKEN_ENV).is_none()
+            && !env_is_truthy("GITHUB_ACTIONS")
+            && !env_is_truthy("CIRCLECI")
+            && !env_is_truthy("BITRISE_IO")
+            && is_amp_orb();
+        !(amp_identity && env_token(OIDC_ACCOUNT_ENV).is_none() && self.config.account.is_some())
+    }
+
+    /// Exchange this environment's workload identity for a Tuist session.
+    pub(super) fn exchange_workload_identity(&self) -> Result<Token> {
+        let identity = Self::fetch_ci_oidc_token()?;
+        // `TUIST_OIDC_ACCOUNT` names the account, as for the Tuist CLI. An
+        // Amp workspace can be connected to several Tuist accounts, so its
+        // tokens otherwise name the account from the manifest. Other
+        // providers omit the field, which servers predating it reject.
+        let account_handle = env_token(OIDC_ACCOUNT_ENV).or_else(|| {
+            identity
+                .from_amp
+                .then(|| self.config.account.clone())
+                .flatten()
+        });
+        self.exchange_oidc_token(&identity.token, account_handle.as_deref())
+    }
+
     fn fetch_ci_oidc_token() -> Result<IdentityToken> {
+        if std::env::var_os(OIDC_TOKEN_ENV).is_some() {
+            return env_token(OIDC_TOKEN_ENV)
+                .map(IdentityToken::ci)
+                .ok_or_else(|| Error::InvalidConfig {
+                    provider: PROVIDER_NAME,
+                    message: format!("{OIDC_TOKEN_ENV} is empty. Fetch an OpenID Connect token with audience '{OIDC_AUDIENCE}' from your workload identity provider."),
+                });
+        }
+
         if env_is_truthy("GITHUB_ACTIONS") {
             let request_url = env_token("ACTIONS_ID_TOKEN_REQUEST_URL").ok_or_else(|| {
                 Error::InvalidConfig {
@@ -103,7 +137,7 @@ impl TuistAuth {
 
         Err(Error::InvalidConfig {
             provider: PROVIDER_NAME,
-            message: "OpenID Connect authentication is not supported in this environment. Supported providers: GitHub Actions, CircleCI, Bitrise, Amp orbs.".to_string(),
+            message: "OpenID Connect authentication is not supported in this environment. Set TUIST_OIDC_TOKEN, or run on a supported provider: GitHub Actions, CircleCI, Bitrise, Amp orbs.".to_string(),
         })
     }
 
@@ -276,7 +310,7 @@ impl TuistAuth {
         Ok(None)
     }
 
-    fn remember_ci_token(&self, token: &Token) -> Result<()> {
+    pub(super) fn remember_ci_token(&self, token: &Token) -> Result<()> {
         let mut cached = self.cached_ci_token.lock().map_err(|source| {
             auth_error(
                 "store cached Continuous Integration auth token",
@@ -356,6 +390,27 @@ impl OidcExchangeAttemptError {
     fn into_remote_error(self) -> Error {
         auth_error("exchange OpenID Connect token", self.kind, self.message)
     }
+}
+
+/// Whether this environment offers a workload identity to exchange, read from
+/// the environment alone, as the Tuist CLI decides it: a supplied
+/// `TUIST_OIDC_TOKEN`, GitHub Actions with `id-token: write`, `CircleCI` or
+/// Bitrise with identity tokens enabled, or an Amp orb.
+pub(super) fn has_workload_identity() -> bool {
+    let set = |name: &str| std::env::var_os(name).is_some();
+    if set(OIDC_TOKEN_ENV) {
+        return true;
+    }
+    if env_is_truthy("GITHUB_ACTIONS") {
+        return set("ACTIONS_ID_TOKEN_REQUEST_URL") && set("ACTIONS_ID_TOKEN_REQUEST_TOKEN");
+    }
+    if env_is_truthy("CIRCLECI") {
+        return set("CIRCLE_OIDC_TOKEN_V2") || set("CIRCLE_OIDC_TOKEN");
+    }
+    if env_is_truthy("BITRISE_IO") {
+        return set("BITRISE_OIDC_ID_TOKEN") || set("BITRISE_IDENTITY_TOKEN");
+    }
+    is_amp_orb()
 }
 
 /// Amp sets `AMP_ORB` in every orb, where no Continuous Integration

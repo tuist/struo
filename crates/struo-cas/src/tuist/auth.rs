@@ -6,6 +6,8 @@
 //! storage those flows build on.
 
 mod classify;
+mod cli_session;
+mod device;
 mod oauth;
 mod oidc;
 mod registration;
@@ -27,6 +29,7 @@ pub const TUIST_APP_OAUTH_CLIENT_ID: &str = "b3298a92-3deb-4f5e-a526-b7ad324979b
 /// Environment variable that overrides [`TUIST_APP_OAUTH_CLIENT_ID`].
 pub const TUIST_OAUTH_CLIENT_ID_ENV: &str = "TUIST_OAUTH_CLIENT_ID";
 const TUIST_TOKEN_ENV: &str = "TUIST_TOKEN";
+const DEPRECATED_TOKEN_ENVS: &[&str] = &["TUIST_CONFIG_TOKEN", "TUIST_CONFIG_CLOUD_TOKEN"];
 
 const REGISTRATION_PATH: &str = "oauth2/register";
 const TOKEN_PATH: &str = "oauth2/token";
@@ -53,8 +56,14 @@ pub struct TuistAuth {
 pub struct TuistAuthPrompt {
     /// URL the user has to visit to authorize.
     pub authorize_url: String,
-    /// Loopback address the authorization is redirected back to.
-    pub redirect_uri: String,
+    /// Loopback address an OAuth authorization is redirected back to. A
+    /// device sign-in has none.
+    pub redirect_uri: Option<String>,
+    /// Code the person checks in the browser during a device sign-in.
+    pub user_code: Option<String>,
+    /// Whether the page already shows the code, so the person compares it
+    /// rather than types it.
+    pub code_prefilled: bool,
     /// Whether a browser will be opened automatically after prompting.
     pub opens_browser: bool,
 }
@@ -73,13 +82,13 @@ impl TuistAuth {
 
     /// Resolve a bearer token, erroring when the user is not signed in.
     pub fn token(&self) -> Result<String> {
-        self.token_with_env(env_token(TUIST_TOKEN_ENV))
+        self.token_with_env(environment_token())
     }
 
     /// Whether a reusable session is already present in the environment or the
     /// credential store. Does not refresh or validate the token.
     pub fn has_stored_session(&self) -> bool {
-        if env_token(TUIST_TOKEN_ENV).is_some() {
+        if environment_token().is_some() || self.has_cli_session() {
             return true;
         }
         self.storage()
@@ -100,16 +109,46 @@ impl TuistAuth {
             return Ok(token);
         }
 
+        // Signed out where a workload identity is available, sign in with
+        // it as the Tuist CLI does. A refused exchange is not retried below.
+        let mut deferred = None;
+        if oidc::has_workload_identity() {
+            match self.sign_in_with_workload_identity_if_signed_out() {
+                Ok(Some(token)) => return Ok(token),
+                Ok(None) => {}
+                Err(error) => {
+                    tracing::debug!(kind = %error.kind(), "workload identity sign-in failed");
+                    deferred = Some(error);
+                }
+            }
+        }
+
+        // A Tuist CLI session that cannot refresh right now must not hide
+        // Struo's own session or the CI exchange.
+        match self.cli_session_token() {
+            Ok(Some(token)) => return Ok(token),
+            Ok(None) => {}
+            Err(error) => {
+                tracing::debug!(kind = %error.kind(), "Tuist CLI session unavailable");
+                deferred.get_or_insert(error);
+            }
+        }
+
         if let Some(token) = self.load_stored_access_token()? {
             return Ok(token);
         }
 
         match self.load_valid_token() {
             Ok(token) => Ok(token.access_token),
-            Err(_) if is_ci_environment() => {
+            Err(_) if oidc::has_workload_identity() && deferred.is_none() => {
                 Ok(self.exchange_and_store_ci_oidc_token()?.access_token)
             }
-            Err(error) => Err(error),
+            // Without a session of its own, the shared session's failure, such
+            // as an outage, says more than asking the person to sign in.
+            Err(error) => match deferred {
+                Some(cli_error) if error.kind() == ErrorKind::Misconfigured => Err(cli_error),
+                _ => Err(error),
+            },
         }
     }
 
@@ -126,7 +165,7 @@ impl TuistAuth {
         open_browser_after_prompt: bool,
         handler: &mut dyn FnMut(TuistAuthPrompt),
     ) -> Result<()> {
-        if env_token(TUIST_TOKEN_ENV).is_some() {
+        if environment_token().is_some() {
             return Ok(());
         }
 
@@ -136,6 +175,12 @@ impl TuistAuth {
 
         if let Some(client_id) = self.config.oauth_client_id.as_deref() {
             return self.login_with_client_id(client_id, open_browser_after_prompt, handler);
+        }
+
+        // Sign in the way `tuist auth login` does, unless the server predates
+        // the device sign-in.
+        if self.login_with_device_code(open_browser_after_prompt, handler)? {
+            return Ok(());
         }
 
         let server = CallbackServer::new(0)
@@ -164,7 +209,10 @@ impl TuistAuth {
             .delete(&key)
             .map_err(|source| Self::remote_auth_error("delete auth token", &source))?;
         self.delete_registered_client()?;
-        Ok(existed)
+        // Struo signs in to the session the Tuist CLI shares, so signing out
+        // removes it too, or Struo would stay signed in.
+        let shared = self.remove_cli_session()?;
+        Ok(existed || shared)
     }
 
     fn storage(&self) -> Result<FileStorage> {
@@ -246,6 +294,18 @@ fn is_ci_environment() -> bool {
             .any(|name| std::env::var_os(name).is_some())
 }
 
+/// The token named in the environment, read as the Tuist CLI reads it:
+/// `TUIST_TOKEN`, then the deprecated names it still accepts.
+fn environment_token() -> Option<String> {
+    env_token(TUIST_TOKEN_ENV).or_else(|| {
+        DEPRECATED_TOKEN_ENVS.iter().find_map(|name| {
+            let token = env_token(name)?;
+            tracing::warn!("use the TUIST_TOKEN environment variable instead of {name}");
+            Some(token)
+        })
+    })
+}
+
 fn print_prompt(prompt: &TuistAuthPrompt) {
     eprintln!();
     if prompt.opens_browser {
@@ -285,9 +345,18 @@ mod tests {
         "BITRISE_IDENTITY_TOKEN",
         "AMP_ORB",
         "TUIST_TOKEN",
+        "TUIST_CONFIG_TOKEN",
+        "TUIST_CONFIG_CLOUD_TOKEN",
+        "TUIST_OIDC_TOKEN",
+        "TUIST_OIDC_ACCOUNT",
+        "HOME",
+        "TUIST_XDG_CONFIG_HOME",
+        "XDG_CONFIG_HOME",
+        "TUIST_XDG_STATE_HOME",
+        "XDG_STATE_HOME",
     ];
 
-    fn static_config(url: String) -> TuistCacheConfig {
+    pub(super) fn static_config(url: String) -> TuistCacheConfig {
         TuistCacheConfig {
             url,
             account: Some("acme".to_string()),
@@ -297,7 +366,7 @@ mod tests {
         }
     }
 
-    fn dynamic_config(url: String) -> TuistCacheConfig {
+    pub(super) fn dynamic_config(url: String) -> TuistCacheConfig {
         TuistCacheConfig {
             oauth_client_id: None,
             ..static_config(url)
@@ -838,7 +907,7 @@ mod tests {
         assert!(error.to_string().contains("permissions: id-token: write"));
     }
 
-    fn with_ci_env<T>(vars: &[(&'static str, String)], test: impl FnOnce() -> T) -> T {
+    pub(super) fn with_ci_env<T>(vars: &[(&'static str, String)], test: impl FnOnce() -> T) -> T {
         let _env = EnvGuard::acquire(TEST_ENV_KEYS);
         for (name, value) in vars {
             std::env::set_var(name, value);
@@ -846,7 +915,7 @@ mod tests {
         test()
     }
 
-    struct OneShotHttpServer {
+    pub(super) struct OneShotHttpServer {
         _temp: TempDir,
         base_url: String,
         request_file: PathBuf,
@@ -854,7 +923,7 @@ mod tests {
     }
 
     impl OneShotHttpServer {
-        fn new(status: u16, body: &'static str) -> Self {
+        pub(super) fn new(status: u16, body: &'static str) -> Self {
             let temp = TempDir::new().unwrap();
             let request_file = temp.path().join("request.txt");
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -879,7 +948,7 @@ mod tests {
             }
         }
 
-        fn base_url(&self) -> String {
+        pub(super) fn base_url(&self) -> String {
             self.base_url.clone()
         }
 
@@ -887,7 +956,7 @@ mod tests {
             format!("{}{}", self.base_url, path)
         }
 
-        fn request(mut self) -> String {
+        pub(super) fn request(mut self) -> String {
             if let Some(join_handle) = self.join_handle.take() {
                 join_handle.join().unwrap();
             }
@@ -895,7 +964,7 @@ mod tests {
         }
     }
 
-    struct MultiShotHttpServer {
+    pub(super) struct MultiShotHttpServer {
         _temp: TempDir,
         base_url: String,
         request_dir: PathBuf,
@@ -905,11 +974,17 @@ mod tests {
 
     impl MultiShotHttpServer {
         fn new(responses: Vec<(u16, &'static str)>) -> Self {
+            Self::new_with(|_| responses)
+        }
+
+        /// Responses that may name the server's own address.
+        pub(super) fn new_with(responses: impl FnOnce(&str) -> Vec<(u16, &'static str)>) -> Self {
             let temp = TempDir::new().unwrap();
             let request_dir = temp.path().join("requests");
             std::fs::create_dir_all(&request_dir).unwrap();
             let listener = TcpListener::bind("127.0.0.1:0").unwrap();
             let addr = listener.local_addr().unwrap();
+            let responses = responses(&format!("http://{addr}"));
             let request_dir_for_thread = request_dir.clone();
             let request_count = responses.len();
             let join_handle = thread::spawn(move || {
@@ -938,11 +1013,11 @@ mod tests {
             }
         }
 
-        fn base_url(&self) -> String {
+        pub(super) fn base_url(&self) -> String {
             self.base_url.clone()
         }
 
-        fn requests(mut self) -> Vec<String> {
+        pub(super) fn requests(mut self) -> Vec<String> {
             if let Some(join_handle) = self.join_handle.take() {
                 join_handle.join().unwrap();
             }

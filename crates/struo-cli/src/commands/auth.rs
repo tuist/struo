@@ -101,11 +101,22 @@ fn print_login_prompt(provider_name: &str, server_url: &str, prompt: &TuistAuthP
         stderr_provider(provider_name)
     );
     eprintln!("  {} {}", stderr_label("server"), stderr_url(server_url));
-    eprintln!(
-        "  {} {}",
-        stderr_label("callback"),
-        stderr_url(&prompt.redirect_uri)
-    );
+    if let Some(redirect_uri) = &prompt.redirect_uri {
+        eprintln!(
+            "  {} {}",
+            stderr_label("callback"),
+            stderr_url(redirect_uri)
+        );
+    }
+    if let Some(user_code) = &prompt.user_code {
+        eprintln!("  {} {}", stderr_label("code"), stderr_accent(user_code));
+        let (label, hint) = if prompt.code_prefilled {
+            ("check", "approve only if the page shows the same code")
+        } else {
+            ("enter", "type this code on the page")
+        };
+        eprintln!("  {} {}", stderr_label(label), stderr_dim(hint));
+    }
     if prompt.opens_browser {
         eprintln!(
             "  {} {}",

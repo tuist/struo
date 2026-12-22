@@ -85,19 +85,31 @@ shared entries.
 
 ### Authentication
 
-Sign in on a developer machine:
+A machine that is signed in to the Tuist CLI needs no extra step: Struo uses
+the session `tuist auth login` keeps for the same server, and refreshes it the
+same way the Tuist CLI does. That session carries your full project
+permissions, so it covers cache reads, cache writes, live reporting and
+artifact publication. Older Tuist CLI releases kept the macOS session in the
+Keychain, where Struo cannot read it; update the Tuist CLI and sign in again
+if Struo does not find your session.
+
+Otherwise, sign in with Struo:
 
 ```sh
 struo auth login --provider tuist
 ```
 
-Struo reuses the stored session for cache reads, cache writes, live reporting
-and artifact publication. Remove it when the machine should no longer access
-the provider:
+Struo signs in the way the Tuist CLI does: it shows a short code and opens a
+Tuist page in your browser. Approve the sign-in only if the page shows the same
+code. The session goes where the Tuist CLI keeps it, so it also signs in the
+Tuist CLI. Remove it when the machine should no longer access the provider:
 
 ```sh
 struo auth logout --provider tuist
 ```
+
+Signing out of Struo also signs the Tuist CLI out of the same server, because
+both use one session.
 
 ### Authenticate automation
 
@@ -118,8 +130,16 @@ TUIST_TOKEN=tuist_... ./scripts/package-site.sh
 #### OpenID Connect
 
 Use [OpenID Connect](https://openid.net/developers/how-connect-works/) on a
-supported automation runner. Log in without opening a browser before running
-cacheable commands:
+supported automation runner. Where the runner offers an identity token, Struo
+signs in on its own the way the Tuist CLI does, so cacheable commands need no
+login step. Struo looks for an identity token on GitHub Actions with
+`id-token: write`, on CircleCI and Bitrise with identity tokens enabled, and in
+`TUIST_OIDC_TOKEN` on any other runner. Set `TUIST_OIDC_ACCOUNT` to choose the
+Tuist account when the identity is connected to several. Struo keeps the
+session where the Tuist CLI keeps it, so both tools share one sign-in, and it
+exchanges the identity token again when the session expires.
+
+To sign in as a separate step, log in without opening a browser:
 
 ```sh
 struo auth login --provider tuist --no-browser
@@ -145,7 +165,7 @@ In an [Amp orb](https://ampcode.com/docs/orbs), Struo signs in with the orb's
 identity token, so cacheable commands work without logging in first. Connect
 the Amp workspace in your Tuist account's Integrations settings. When the
 workspace is connected to several Tuist accounts, Struo authenticates as the
-manifest's `account`.
+account in `TUIST_OIDC_ACCOUNT`, or else the manifest's `account`.
 
 ## Usage
 

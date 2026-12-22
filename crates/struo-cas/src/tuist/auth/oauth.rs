@@ -85,7 +85,9 @@ impl TuistAuth {
 
         handler(TuistAuthPrompt {
             authorize_url: authorize_url.clone(),
-            redirect_uri: redirect_uri.to_string(),
+            redirect_uri: Some(redirect_uri.to_string()),
+            user_code: None,
+            code_prefilled: false,
             opens_browser: open_browser_after_prompt,
         });
         if open_browser_after_prompt {
