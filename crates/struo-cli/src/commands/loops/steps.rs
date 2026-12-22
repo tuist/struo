@@ -15,7 +15,7 @@ use struo_frontend::TriggerInvocation;
 use super::agent::{AgentOutcome, AgentRun};
 use super::engine::Run;
 use super::git;
-use super::state::{AccessRecord, CacheCounts, StepResult, StepStatus};
+use super::state::{AccessRecord, CacheCounts, Reason, StepResult, StepStatus};
 
 const DIFF_LIMIT: usize = 256 * 1024;
 const DETAIL_LIMIT: usize = 16 * 1024;
@@ -26,6 +26,15 @@ pub(super) struct Executed {
     pub(super) access: Vec<AccessRecord>,
     pub(super) effect: Effect,
     pub(super) approved_at: Option<String>,
+}
+
+/// What a step receives from earlier ones.
+#[derive(Default)]
+pub(super) struct StepInput {
+    /// Results by step name.
+    pub(super) sees: serde_json::Map<String, Value>,
+    /// Why earlier work was sent back.
+    pub(super) reasons: Vec<Reason>,
 }
 
 pub(super) enum Effect {
@@ -61,7 +70,27 @@ impl Executed {
 }
 
 impl Run {
-    pub(super) async fn execute(&self, step: &Step) -> Result<Executed> {
+    /// What a step of a `steps` loop receives.
+    pub(super) fn step_input(&self, step: &Step) -> StepInput {
+        let sees = step
+            .sees()
+            .iter()
+            .filter_map(|name| {
+                self.record.results.get(name).map(|result| {
+                    (
+                        name.clone(),
+                        json!({"status": result.status, "output": result.output}),
+                    )
+                })
+            })
+            .collect();
+        StepInput {
+            sees,
+            reasons: self.record.reasons.clone(),
+        }
+    }
+
+    pub(super) async fn execute(&self, step: &Step, input: &StepInput) -> Result<Executed> {
         match step {
             Step::Edit {
                 agent,
@@ -82,12 +111,13 @@ impl Run {
                         anyhow::bail!("`{}` has neither an agent nor a command", step.name())
                     }
                 };
-                self.edit(step, &agent).await
+                self.edit(step, &agent, input).await
             }
             Step::Review { agent, target, .. } => {
                 self.ask(
                     step,
                     agent,
+                    input,
                     Some(self.definition_file("findings.schema.json", FINDINGS_SCHEMA)?),
                     target.as_deref(),
                 )
@@ -95,7 +125,7 @@ impl Run {
             }
             Step::AskAgent { agent, output, .. } => {
                 let schema = self.package_dir().join(output);
-                self.ask(step, agent, Some(schema), None).await
+                self.ask(step, agent, input, Some(schema), None).await
             }
             Step::Verb {
                 verb,
@@ -132,26 +162,14 @@ impl Run {
     }
 
     /// The task data an agent receives.
-    fn request(&self, step: &Step, extra: Value) -> Value {
-        let sees = step
-            .sees()
-            .iter()
-            .filter_map(|name| {
-                self.record.results.get(name).map(|result| {
-                    (
-                        name.clone(),
-                        json!({"status": result.status, "output": result.output}),
-                    )
-                })
-            })
-            .collect::<serde_json::Map<_, _>>();
+    fn request(&self, step: &Step, input: &StepInput, extra: Value) -> Value {
         let mut request = json!({
             "step": step.name(),
             "kind": step.kind(),
             "attempt": self.record.attempt(step.name()),
             "inputs": self.record.inputs,
-            "sees": sees,
-            "reasons": self.record.reasons,
+            "sees": input.sees,
+            "reasons": input.reasons,
         });
         if let (Some(target), Value::Object(extra)) = (request.as_object_mut(), extra) {
             target.extend(extra);
@@ -224,11 +242,13 @@ impl Run {
         &self,
         step: &Step,
         agent: &Agent,
+        input: &StepInput,
         schema: Option<PathBuf>,
         target: Option<&str>,
     ) -> Result<Executed> {
         let request = self.request(
             step,
+            input,
             json!({
                 "target": target,
                 "diff": git::diff(&self.workspace, &self.record.base, &self.record.latest, DIFF_LIMIT)?,
@@ -324,7 +344,7 @@ impl Run {
         clippy::too_many_lines,
         reason = "each way an edit can end is one early return, read in order"
     )]
-    async fn edit(&self, step: &Step, agent: &Agent) -> Result<Executed> {
+    async fn edit(&self, step: &Step, agent: &Agent, input: &StepInput) -> Result<Executed> {
         let parent = self.record.latest.clone();
         let previous = self
             .record
@@ -332,7 +352,7 @@ impl Run {
             .get(step.name())
             .filter(|result| result.status == StepStatus::Changed)
             .map(|result| json!({"revision": result.revision}));
-        let request = self.request(step, json!({"previous": previous}));
+        let request = self.request(step, input, json!({"previous": previous}));
         let worktree = self
             .scratch
             .join("worktrees")
@@ -370,7 +390,15 @@ impl Run {
             return Ok(executed);
         }
         let access = outcome.access;
+        // A function decides itself what an edit without progress means; its
+        // `.ok` says so, and the function's own `for` bounds the retries.
+        let decides = self.spec.run.is_some();
         let Some(commit) = committed? else {
+            if decides {
+                let detail = "the step changed nothing".to_string();
+                let result = self.result(step, StepStatus::Unchanged, None, Some(detail));
+                return Ok(Executed::plain(result, access));
+            }
             let first = self.record.retries == 0 && self.record.reasons.is_empty();
             let result = self.result(step, StepStatus::Unchanged, None, None);
             let effect = if first {
@@ -400,7 +428,10 @@ impl Run {
         let tree = git::tree(&self.workspace, &commit)?;
         let mut result = self.result(step, StepStatus::Changed, None, None);
         result.revision.clone_from(&commit);
-        if self.record.produced_trees.contains(&tree) {
+        let repeated = self.record.produced_trees.contains(&tree);
+        if repeated && decides {
+            result.detail = Some("the step produced code the run already had".to_string());
+        } else if repeated {
             return Ok(Executed {
                 result,
                 access,
@@ -592,8 +623,22 @@ fn command_agent(argv: &[String]) -> Result<Agent> {
     })
 }
 
+/// The findings in an agent's output at the `blocking` severities.
+pub(super) fn open_findings(output: Option<&Value>, blocking: &[String]) -> Vec<Finding> {
+    findings(output)
+        .into_iter()
+        .filter(|finding| {
+            let severity = serde_json::to_value(finding.severity)
+                .ok()
+                .and_then(|value| value.as_str().map(str::to_string))
+                .unwrap_or_default();
+            blocking.contains(&severity)
+        })
+        .collect()
+}
+
 /// Findings from an agent's output: a list, or an object with `findings`.
-pub(super) fn findings(output: Option<&Value>) -> Vec<Finding> {
+fn findings(output: Option<&Value>) -> Vec<Finding> {
     let list = match output {
         Some(Value::Array(_)) => output.cloned(),
         Some(Value::Object(object)) => object.get("findings").cloned(),

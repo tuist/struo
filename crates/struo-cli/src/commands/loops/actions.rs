@@ -67,7 +67,7 @@ pub(super) async fn run(run: &Run, step: &Step) -> Result<Executed> {
         )?;
     }
     let attribution = run.attribution(name);
-    let values = run.values()?;
+    let values = run.values(name)?;
     let package_dir = run.package_dir();
     let mut access = Vec::new();
     let observe = || {

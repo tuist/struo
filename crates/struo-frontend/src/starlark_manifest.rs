@@ -20,11 +20,13 @@ mod depset;
 mod edit;
 mod environment;
 mod glob;
+mod loop_function;
 mod native;
 mod render;
 mod select;
 
 pub use edit::EditableManifest;
+pub use loop_function::{Call, CallKind, CallOutcome, LoopFunction, Progress, RecordedCall};
 pub use render::convert_example_manifests_to_starlark;
 
 use environment::{declarers, freeze, Record, Recorder, BUILT_INS, GLOBALS};
@@ -71,18 +73,7 @@ fn read_manifest_with(root: &Path, package: &str, reader: &mut Reader) -> Result
             path: display,
         });
     }
-    let mut session = Session {
-        root,
-        reader,
-        evaluated: BTreeMap::new(),
-        rule_kinds: BTreeMap::new(),
-        stack: Vec::new(),
-        recorder: Recorder(RefCell::new(Record {
-            root: root.to_path_buf(),
-            package: package.to_owned(),
-            ..Record::default()
-        })),
-    };
+    let mut session = Session::new(root, package, reader);
     session.evaluate(&display, true)?;
     let record = session.recorder.0.into_inner();
     if let Reader::Recorded(loading) = &mut *reader {
@@ -190,7 +181,22 @@ struct Session<'a, 'r> {
     recorder: Recorder,
 }
 
-impl Session<'_, '_> {
+impl<'a, 'r> Session<'a, 'r> {
+    fn new(root: &'a Path, package: &str, reader: &'a mut Reader<'r>) -> Self {
+        Self {
+            root,
+            reader,
+            evaluated: BTreeMap::new(),
+            rule_kinds: BTreeMap::new(),
+            stack: Vec::new(),
+            recorder: Recorder(RefCell::new(Record {
+                root: root.to_path_buf(),
+                package: package.to_owned(),
+                ..Record::default()
+            })),
+        }
+    }
+
     fn evaluate(&mut self, file: &str, is_manifest: bool) -> Result<FrozenModule> {
         if let Some(module) = self.evaluated.get(file) {
             return Ok(module.clone());

@@ -74,6 +74,16 @@ loop(
         ))),
     ],
 )
+
+def confirm(inputs):
+    permission("send-code", by = "maintainers", agents = [amp(prompt = "write.md")])
+    for attempt in range(2):
+        answer = ask_person("confirm", question = "Is attempt %d fine?" % attempt)
+        if answer.ok:
+            return
+    fail("declined: " + answer.note)
+
+loop(name = "confirm", inputs = {"issue": "issue.json"}, key = "issue.number", run = confirm)
 "#;
 
 #[derive(Default)]
@@ -842,6 +852,69 @@ async fn a_server_run_checks_a_commit_once_a_person_grants_it() {
         serde_json::from_str(&server.state.lock().unwrap().runs[&run].state_json).unwrap();
     assert_eq!(saved["status"], "passed");
     assert_eq!(saved["grants"]["run-checks"]["provenance"], "server");
+}
+
+/// A loop function on a server: a permission names the agents it covers, and
+/// the server keeps one answer per question although one step asks both.
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn a_server_run_of_a_loop_function_keeps_each_answer_with_its_question() {
+    let server = Server::default();
+    let url = serve(server.clone()).await;
+    let workspace = workspace(&url);
+    let home = tempfile::tempdir().unwrap();
+    let (dir, home) = (workspace.path(), home.path());
+    struo(dir, home, &["loop", "activation", "--publish"]).await;
+    let input = r#"issue={"number": 4}"#;
+    let start = ["loop", "start", "loops/confirm", "--input", input];
+    let (_, started) = struo(dir, home, &start).await;
+    let run = started["run"].as_str().unwrap().to_string();
+
+    let (_, report) = work(&server, dir, home, &run).await;
+    assert_eq!(report["status"], "waiting", "{report:#}");
+    let request = server.request(&run, "send-code");
+    assert_eq!(request["role"], "maintainers");
+    assert_eq!(
+        request["steps"][0]["agent"]["sends_to"][0],
+        "https://ampcode.com"
+    );
+    server.grant(&run, "send-code");
+
+    let answer = |step: &'static str, arguments: &'static [&'static str]| {
+        let mut args = vec!["loop", "answer", "loops/confirm", step];
+        args.extend(arguments);
+        args.extend(["--run", run.as_str()]);
+        let args: Vec<String> = args.into_iter().map(str::to_string).collect();
+        async move {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            assert!(struo(dir, home, &args).await.0.status.success());
+        }
+    };
+    let (_, report) = work(&server, dir, home, &run).await;
+    assert_eq!(report["question"]["step"], "confirm", "{report:#}");
+    answer("confirm", &["no"]).await;
+    let (_, report) = work(&server, dir, home, &run).await;
+    assert_eq!(report["question"]["step"], "confirm:2", "{report:#}");
+    // Neither a late change of the first answer nor an unclear one settles
+    // the second question.
+    answer("confirm", &["yes"]).await;
+    answer("confirm:2", &["maybe"]).await;
+    let (_, report) = work(&server, dir, home, &run).await;
+    assert_eq!(report["status"], "waiting", "{report:#}");
+    assert_eq!(report["question"]["step"], "confirm:2", "{report:#}");
+    answer("confirm:2", &["no", "--note", "too risky"]).await;
+    let (_, report) = work(&server, dir, home, &run).await;
+    assert_eq!(report["status"], "failed", "{report:#}");
+    assert_eq!(report["reason"], "declined: too risky", "{report:#}");
+
+    let waits: Vec<String> = server
+        .payloads()
+        .into_iter()
+        .filter_map(|payload| match payload {
+            Payload::LoopWaiting(waiting) => Some(waiting.on),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(waits, ["send-code", "confirm", "confirm:2", "confirm:2"]);
 }
 
 /// The worker uses only the login its run gave it: a spent launch token is

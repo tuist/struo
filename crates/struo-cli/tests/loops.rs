@@ -77,23 +77,9 @@ fn struo(dir: &Path, home: &Path, args: &[&str]) -> Output {
 
 #[test]
 fn a_failed_check_sends_the_run_back_until_the_edit_passes() {
-    let workspace = tempfile::tempdir().unwrap();
+    let workspace = loop_workspace("", LOOP);
     let home = tempfile::tempdir().unwrap();
     let dir = workspace.path();
-    git(dir, &["init", "-q", "-b", "main"]);
-    fs::write(dir.join(".gitignore"), ".struo/\n").unwrap();
-    fs::write(dir.join("kinds.star"), KINDS).unwrap();
-    fs::write(
-        dir.join("struo.toml"),
-        "[modules]\npaths = [\"kinds.star\"]\n\n[[target]]\nname = \"check\"\nkind = \"line_check\"\n",
-    )
-    .unwrap();
-    fs::write(dir.join("app.txt"), "").unwrap();
-    fs::create_dir_all(dir.join("loops")).unwrap();
-    fs::write(dir.join("loops/struo.star"), LOOP).unwrap();
-    fs::write(dir.join("loops/issue.json"), r#"{"type": "object"}"#).unwrap();
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "-m", "init"]);
     let start = git(dir, &["rev-parse", "HEAD"]);
 
     let output = struo(
@@ -103,20 +89,7 @@ fn a_failed_check_sends_the_run_back_until_the_edit_passes() {
     );
     let report: Value = serde_json::from_slice(&output.stdout)
         .unwrap_or_else(|_| panic!("no report: {}", String::from_utf8_lossy(&output.stderr)));
-    // Only a sandbox this host cannot enforce skips the test; any other
-    // refusal, such as the step proxy failing to listen, is a failure.
-    if report["reason"].as_str().is_some_and(|reason| {
-        reason.contains("agent sandbox") || reason.contains("sandbox setup failed")
-    }) {
-        assert!(
-            std::env::var_os("STRUO_REQUIRE_AGENT_SANDBOX").is_none(),
-            "STRUO_REQUIRE_AGENT_SANDBOX is set, but the sandbox is unavailable: {}",
-            report["reason"]
-        );
-        eprintln!(
-            "skipping: the agent sandbox is unavailable here: {}",
-            report["reason"]
-        );
+    if sandbox_unavailable(&report) {
         return;
     }
     assert_eq!(report["status"], "passed", "{report:#}");
@@ -176,6 +149,238 @@ fn a_failed_check_sends_the_run_back_until_the_edit_passes() {
     assert_eq!(runs["runs"][0]["key"], "7");
 }
 
+/// A repository whose `check` target passes once `app.txt` has two lines, with
+/// `source` as its loops.
+fn loop_workspace(lines: &str, source: &str) -> tempfile::TempDir {
+    let workspace = tempfile::tempdir().unwrap();
+    let dir = workspace.path();
+    git(dir, &["init", "-q", "-b", "main"]);
+    fs::write(dir.join(".gitignore"), ".struo/\n").unwrap();
+    fs::write(dir.join("kinds.star"), KINDS).unwrap();
+    fs::write(
+        dir.join("struo.toml"),
+        "[modules]\npaths = [\"kinds.star\"]\n\n[[target]]\nname = \"check\"\nkind = \"line_check\"\n",
+    )
+    .unwrap();
+    fs::write(dir.join("app.txt"), lines).unwrap();
+    fs::create_dir_all(dir.join("loops")).unwrap();
+    fs::write(dir.join("loops/struo.star"), source).unwrap();
+    fs::write(dir.join("loops/issue.json"), r#"{"type": "object"}"#).unwrap();
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "init"]);
+    workspace
+}
+
+/// Runs `struo run <loop>` for issue 7 and reads its report.
+fn run_loop(dir: &Path, home: &Path, id: &str) -> Value {
+    let args = ["run", id, "--input", r#"issue={"number": 7}"#];
+    let output = struo(dir, home, &args);
+    serde_json::from_slice(&output.stdout)
+        .unwrap_or_else(|_| panic!("no report: {}", String::from_utf8_lossy(&output.stderr)))
+}
+
+fn sandbox_unavailable(report: &Value) -> bool {
+    let unavailable = report["reason"].as_str().is_some_and(|reason| {
+        reason.contains("agent sandbox") || reason.contains("sandbox setup failed")
+    });
+    // Only a sandbox this host cannot enforce skips a test; any other
+    // refusal, such as the step proxy failing to listen, is a failure.
+    if unavailable {
+        assert!(
+            std::env::var_os("STRUO_REQUIRE_AGENT_SANDBOX").is_none(),
+            "STRUO_REQUIRE_AGENT_SANDBOX is set, but the sandbox is unavailable: {}",
+            report["reason"]
+        );
+        eprintln!("skipping: the agent sandbox is unavailable here");
+    }
+    unavailable
+}
+
+const GROW_FUNCTION: &str = r#"
+def grow(inputs):
+    feedback = None
+    for attempt in range(4):
+        edit(
+            "write",
+            command = ["/bin/sh", "-c", "echo line >> app.txt"],
+            feedback = feedback,
+        )
+        checked = test(["check"])
+        if checked.ok:
+            # An edit that changes nothing is for the function to judge.
+            if edit("format", command = ["true"]).ok:
+                fail("an edit that changed nothing is not ok")
+            return
+        feedback = checked
+    fail("no attempt passed")
+
+def touch_rules(inputs):
+    edit("cheat", command = ["/bin/sh", "-c", "echo '# x' >> shared.star"])
+
+loop(name = "grow", inputs = {"issue": "issue.json"}, key = "issue.number", base_branch = "main", run = grow)
+loop(name = "cheat", inputs = {"issue": "issue.json"}, key = "issue.number", base_branch = "main", run = touch_rules)
+"#;
+
+#[test]
+fn a_loop_function_edits_until_its_check_passes() {
+    let source = format!("load(\"shared.star\", \"unused\")\n{GROW_FUNCTION}");
+    let workspace = loop_workspace("", GROW_FUNCTION);
+    let home = tempfile::tempdir().unwrap();
+    let dir = workspace.path();
+    fs::write(dir.join("shared.star"), "unused = 1\n").unwrap();
+    fs::write(dir.join("loops/struo.star"), source).unwrap();
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "share"]);
+
+    let report = run_loop(dir, home.path(), "loops/grow");
+    if sandbox_unavailable(&report) {
+        return;
+    }
+    assert_eq!(report["status"], "passed", "{report:#}");
+    assert_eq!(report["retries"], 1, "{report:#}");
+    assert_eq!(
+        git(dir, &["show", "struo/loops/grow/7:app.txt"]),
+        "line\nline"
+    );
+
+    // The files a loop loads are its rules too.
+    let report = run_loop(dir, home.path(), "loops/cheat");
+    assert_eq!(report["status"], "failed", "{report:#}");
+    assert!(
+        report["reason"].as_str().unwrap().contains("shared.star"),
+        "{report:#}"
+    );
+}
+
+const CONFIRM: &str = r#"
+def announce(text):
+    return action(
+        "announce",
+        effect = effect(
+            observe = command(["/bin/sh", "-c", "if [ -f DIR/log ]; then echo '{\"done\": true}'; else echo '{\"done\": false}'; fi"]),
+            apply = command(["/bin/sh", "-c", "printf '%s\\n' \"$1\" >> DIR/log", "sh", "{literal:text}"], literals = {"text": text}),
+        ),
+        without_approval = True,
+    )
+
+def confirm(inputs):
+    note = "Close {branch} now"
+    for attempt in range(3):
+        checked = test(["check"])
+        answer = ask_person("confirm", question = "Announce it?", sees = [checked])
+        if answer.ok:
+            announce(note)
+            return
+        note = answer.note
+    fail("nobody agreed")
+
+def ship(inputs):
+    if not test(["check"]).ok:
+        fail("the check failed")
+    decision = wait_for(
+        "forge",
+        observe = command(["/bin/sh", "-c", "printf '{\"state\": \"%s\", \"revision\": \"%s\"}' \"$(cat DIR/state)\" \"$1\"", "sh", "{revision}"]),
+        approval = True,
+    )
+    if not decision.ok:
+        fail("a person said no")
+    action(
+        "merge",
+        effect = effect(
+            observe = command(["/bin/sh", "-c", "if [ -f DIR/merged ]; then echo '{\"done\": true}'; else echo '{\"done\": false}'; fi"]),
+            apply = command(["touch", "DIR/merged"]),
+            merges = True,
+        ),
+    )
+
+def rush(inputs):
+    action(
+        "merge",
+        effect = effect(observe = command(["false"]), apply = command(["touch", "DIR/rushed"]), merges = True),
+    )
+
+loop(name = "confirm", inputs = {"issue": "issue.json"}, key = "issue.number", run = confirm)
+loop(name = "ship", inputs = {"issue": "issue.json"}, key = "issue.number", run = ship)
+loop(name = "rush", inputs = {"issue": "issue.json"}, key = "issue.number", run = rush)
+"#;
+
+#[test]
+fn a_loop_function_asks_a_new_question_each_time_it_calls_for_one() {
+    let home = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let source = CONFIRM.replace("DIR", outside.path().to_str().unwrap());
+    let workspace = loop_workspace("one\ntwo\n", &source);
+    let dir = workspace.path();
+    let answer = |arguments: &[&str]| {
+        let mut args = vec!["loop", "answer", "loops/confirm"];
+        args.extend(arguments);
+        args.extend(["--input", r#"issue={"number": 7}"#]);
+        struo(dir, home.path(), &args)
+    };
+
+    let report = run_loop(dir, home.path(), "loops/confirm");
+    assert_eq!(report["status"], "waiting", "{report:#}");
+    assert_eq!(report["question"]["step"], "confirm", "{report:#}");
+    assert_eq!(report["question"]["question"], "Announce it?");
+    assert_eq!(report["question"]["sees"]["test"]["ok"], true);
+
+    // Only a clear yes or no counts.
+    let vague = answer(&["confirm", "not yet"]);
+    assert!(!vague.status.success());
+    assert!(String::from_utf8_lossy(&vague.stderr).contains("`yes` or `no`"));
+    assert!(answer(&["confirm", "no", "--note", "Keep {branch} open"])
+        .status
+        .success());
+
+    // The next question does not take the earlier answer, in this process or
+    // in another one.
+    for _ in 0..2 {
+        let report = run_loop(dir, home.path(), "loops/confirm");
+        assert_eq!(report["status"], "waiting", "{report:#}");
+        assert_eq!(report["question"]["step"], "confirm:2", "{report:#}");
+    }
+    let stale = answer(&["confirm", "yes"]);
+    assert!(!stale.status.success());
+    assert!(String::from_utf8_lossy(&stale.stderr).contains("`confirm:2`"));
+    assert!(!outside.path().join("log").exists());
+
+    assert!(answer(&["confirm:2", "yes"]).status.success());
+    let report = run_loop(dir, home.path(), "loops/confirm");
+    assert_eq!(report["status"], "passed", "{report:#}");
+    // The person's words arrive as written, once.
+    assert_eq!(
+        fs::read_to_string(outside.path().join("log")).unwrap(),
+        "Keep {branch} open\n"
+    );
+}
+
+#[test]
+fn a_loop_function_merges_only_after_an_approval_of_the_commit() {
+    let home = tempfile::tempdir().unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let source = CONFIRM.replace("DIR", outside.path().to_str().unwrap());
+    let workspace = loop_workspace("one\ntwo\n", &source);
+    let dir = workspace.path();
+    let state = outside.path().join("state");
+
+    fs::write(&state, "pending").unwrap();
+    let report = run_loop(dir, home.path(), "loops/ship");
+    assert_eq!(report["status"], "waiting", "{report:#}");
+    assert!(!outside.path().join("merged").exists());
+    fs::write(&state, "holds").unwrap();
+    let report = run_loop(dir, home.path(), "loops/ship");
+    assert_eq!(report["status"], "passed", "{report:#}");
+    assert!(outside.path().join("merged").exists());
+
+    let report = run_loop(dir, home.path(), "loops/rush");
+    assert_eq!(report["status"], "failed", "{report:#}");
+    assert!(
+        report["reason"].as_str().unwrap().contains("approval"),
+        "{report:#}"
+    );
+    assert!(!outside.path().join("rushed").exists());
+}
+
 const SHIP: &str = r#"
 loop(
     name = "ship",
@@ -201,27 +406,7 @@ loop(
 "#;
 
 fn ship_workspace(lines: &str, log: &Path) -> tempfile::TempDir {
-    let workspace = tempfile::tempdir().unwrap();
-    let dir = workspace.path();
-    git(dir, &["init", "-q", "-b", "main"]);
-    fs::write(dir.join(".gitignore"), ".struo/\n").unwrap();
-    fs::write(dir.join("kinds.star"), KINDS).unwrap();
-    fs::write(
-        dir.join("struo.toml"),
-        "[modules]\npaths = [\"kinds.star\"]\n\n[[target]]\nname = \"check\"\nkind = \"line_check\"\n",
-    )
-    .unwrap();
-    fs::write(dir.join("app.txt"), lines).unwrap();
-    fs::create_dir_all(dir.join("loops")).unwrap();
-    fs::write(
-        dir.join("loops/struo.star"),
-        SHIP.replace("LOG", log.to_str().unwrap()),
-    )
-    .unwrap();
-    fs::write(dir.join("loops/issue.json"), r#"{"type": "object"}"#).unwrap();
-    git(dir, &["add", "-A"]);
-    git(dir, &["commit", "-q", "-m", "init"]);
-    workspace
+    loop_workspace(lines, &SHIP.replace("LOG", log.to_str().unwrap()))
 }
 
 fn ship(dir: &Path, home: &Path) -> (Output, Value) {

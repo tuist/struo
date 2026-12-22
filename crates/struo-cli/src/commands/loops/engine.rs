@@ -2,7 +2,7 @@
 //! boundaries together, decides at each `require`, goes back with reasons,
 //! and stops at a finished, failed, or waiting state.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -30,6 +30,8 @@ pub(super) struct Run {
     pub(super) spec: LoopSpec,
     /// The loop target's package, workspace-relative.
     pub(super) package: String,
+    /// For a loop function, every `.star` file it comes from.
+    pub(super) function_files: BTreeSet<String>,
     /// A checkout of the definition revision; the loop's files are read
     /// from here for the run's whole life.
     pub(super) definition: PathBuf,
@@ -103,7 +105,7 @@ impl Run {
     }
 
     /// Placeholder values for module commands.
-    pub(super) fn values(&self) -> Result<Values<'_>> {
+    pub(super) fn values(&self, step: &str) -> Result<Values<'_>> {
         let summary = self.scratch.join("summary.md");
         std::fs::write(&summary, self.summary())?;
         let mut values = Values::default();
@@ -111,6 +113,17 @@ impl Run {
         values.fixed.insert("branch", self.record.branch.clone());
         values.fixed.insert("base", self.record.base_branch.clone());
         values.fixed.insert("run_id", self.record.id.clone());
+        // Every round of a `steps` loop repeats the same action; each call
+        // in a function is its own.
+        let call = if self.spec.run.is_some() {
+            self.record.attempt(step)
+        } else {
+            0
+        };
+        let id = blake3::hash(format!("{}\0{step}\0{call}", self.record.id).as_bytes());
+        values
+            .fixed
+            .insert("call_id", id.to_hex()[..16].to_string());
         values
             .fixed
             .insert("summary", summary.display().to_string());
@@ -141,16 +154,21 @@ impl Run {
             self.record.id,
             &self.record.latest[..12.min(self.record.latest.len())]
         );
-        for step in &self.spec.steps {
+        let names: Vec<&str> = if self.spec.run.is_some() {
+            self.record.step_order.iter().map(String::as_str).collect()
+        } else {
+            self.spec.steps.iter().map(Step::name).collect()
+        };
+        for name in names {
             let status = self
                 .record
                 .results
-                .get(step.name())
+                .get(name)
                 .filter(|result| result.revision == self.record.latest)
                 .map_or("not run at this commit".to_string(), |result| {
                     format!("{:?}", result.status).to_lowercase()
                 });
-            let _ = writeln!(text, "| `{}` | {status} |", step.name());
+            let _ = writeln!(text, "| `{name}` | {status} |");
         }
         text
     }
@@ -166,6 +184,9 @@ impl Run {
             revision: self.record.latest.clone(),
             lease_epoch: self.lease_epoch,
         });
+        if let Some(function) = self.spec.run.clone() {
+            self.drive_function(&function).await?;
+        }
         while self.record.status == RunStatus::Running {
             if self.record.position >= self.spec.steps.len() {
                 self.finish();
@@ -262,9 +283,15 @@ impl Run {
             for step in &runnable {
                 self.started(step);
             }
+            let inputs = runnable
+                .iter()
+                .map(|step| (step, self.step_input(step)))
+                .collect::<Vec<_>>();
             let this = &*self;
-            let outcomes =
-                futures::future::join_all(runnable.iter().map(|step| this.execute(step))).await;
+            let outcomes = futures::future::join_all(
+                inputs.iter().map(|(step, input)| this.execute(step, input)),
+            )
+            .await;
             for (step, outcome) in runnable.iter().zip(outcomes) {
                 let executed = outcome
                     .unwrap_or_else(|error| Executed::errored(self, step, &format!("{error:#}")));
@@ -328,7 +355,7 @@ impl Run {
             }
             Step::Edit { .. } => {
                 self.started(step);
-                let executed = match self.execute(step).await {
+                let executed = match self.execute(step, &self.step_input(step)).await {
                     Ok(executed) => executed,
                     Err(error) => Executed::errored(self, step, &format!("{error:#}")),
                 };
@@ -352,7 +379,7 @@ impl Run {
         });
     }
 
-    fn started(&self, step: &Step) {
+    pub(super) fn started(&self, step: &Step) {
         self.emit(LoopEventKind::StepStarted {
             subject: self.attribution(step.name()),
             revision: self.record.latest.clone(),
@@ -570,16 +597,7 @@ impl Run {
             Condition::Clear { step, blocking } => match self.result_at_latest(step) {
                 Some(result) if result.status == StepStatus::Skipped => Verdict::Holds,
                 Some(result) => {
-                    let open = super::steps::findings(result.output.as_ref())
-                        .into_iter()
-                        .filter(|finding| {
-                            let severity = serde_json::to_value(finding.severity)
-                                .ok()
-                                .and_then(|value| value.as_str().map(str::to_string))
-                                .unwrap_or_default();
-                            blocking.contains(&severity)
-                        })
-                        .collect::<Vec<_>>();
+                    let open = super::steps::open_findings(result.output.as_ref(), blocking);
                     if result.status == StepStatus::Errored {
                         Verdict::Fails(json!({"status": "errored", "detail": result.detail}))
                     } else if open.is_empty() {
@@ -640,7 +658,7 @@ impl Run {
                 approval,
             } => {
                 let attribution = self.attribution(name);
-                let values = self.values()?;
+                let values = self.values(name)?;
                 let package_dir = self.package_dir();
                 let outcome = super::command::run(
                     observe,
@@ -737,7 +755,7 @@ fn waves(group: &[Step]) -> Vec<Vec<Step>> {
 }
 
 /// A reason as a server sees it: names, finding keys, and severities.
-fn wire_reason(reason: &Reason) -> LoopReason {
+pub(super) fn wire_reason(reason: &Reason) -> LoopReason {
     let findings = reason.detail["findings"]
         .as_array()
         .map_or_default(|findings| {
@@ -783,15 +801,10 @@ fn condition_name(condition: &Condition) -> String {
 /// Paths a commit Struo authored for an agent may not touch.
 pub(super) fn protected_paths_touched(run: &Run, from: &str, to: &str) -> Result<Vec<String>> {
     let changed = git::changed_paths(&run.workspace, from, to)?;
-    let effects = run
-        .spec
-        .steps
-        .iter()
-        .chain(&run.spec.on_failure)
-        .filter_map(|step| match step {
-            Step::Action { effect, .. } => Some(effect),
-            _ => None,
-        });
+    let effects = known_steps(run).filter_map(|step| match step {
+        Step::Action { effect, .. } => Some(effect),
+        _ => None,
+    });
     let patterns = run
         .spec
         .protected_paths
@@ -801,7 +814,7 @@ pub(super) fn protected_paths_touched(run: &Run, from: &str, to: &str) -> Result
         .collect::<std::result::Result<Vec<_>, _>>()
         .context("a `protected_paths` entry is not a valid glob")?;
     let package = (!run.package.is_empty()).then(|| format!("{}/", run.package));
-    let referenced = referenced_files(&run.spec);
+    let referenced = referenced_files(run);
     Ok(changed
         .into_iter()
         .filter(|path| {
@@ -810,21 +823,28 @@ pub(super) fn protected_paths_touched(run: &Run, from: &str, to: &str) -> Result
                 || package
                     .as_ref()
                     .is_some_and(|prefix| path.starts_with(prefix))
+                || run.function_files.contains(path)
                 || (run.package.is_empty() && referenced.contains(path))
                 || patterns.iter().any(|pattern| pattern.matches(path))
         })
         .collect())
 }
 
+/// The steps the loop's definition lists, or that its function called so far.
+fn known_steps(run: &Run) -> impl Iterator<Item = &Step> {
+    let called = run.record.calls.iter().filter_map(|call| call.call.step());
+    run.spec
+        .steps
+        .iter()
+        .chain(&run.spec.on_failure)
+        .chain(called)
+}
+
 /// The package-relative files a loop's definition reads: prompts and
 /// schemas.
-fn referenced_files(spec: &LoopSpec) -> std::collections::BTreeSet<String> {
-    let mut files = spec
-        .inputs
-        .values()
-        .cloned()
-        .collect::<std::collections::BTreeSet<_>>();
-    for step in spec.steps.iter().chain(&spec.on_failure) {
+fn referenced_files(run: &Run) -> BTreeSet<String> {
+    let mut files = run.spec.inputs.values().cloned().collect::<BTreeSet<_>>();
+    for step in known_steps(run) {
         match step {
             Step::Edit {
                 agent: Some(agent), ..

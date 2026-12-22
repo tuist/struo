@@ -1,6 +1,7 @@
-# Built-in constructors for `loop` targets, available in every struo.star.
-# Each returns the plain dict a `loop` target's attributes hold, without
-# `None` fields, since manifest values have no null.
+# Built-in steps for `loop` targets, available in every struo.star. Inside the
+# function `loop(run = ...)` names, a step runs and returns its result. In a
+# `steps` list, it returns the plain dict a `loop` target's attributes hold,
+# without `None` fields, since manifest values have no null.
 
 def _loop_list(value, what):
     if value == None:
@@ -48,75 +49,116 @@ def _loop_targets(value, what):
 def _loop_compact(fields):
     return {key: value for key, value in fields.items() if value != None}
 
+# Runs `step` inside a loop function, and returns its dict in a `steps` list.
+def _loop_step(step, when = None, sees = None, feedback = None, advisory = False):
+    step = _loop_compact(step)
+    if _struo_loop_running():
+        if when != None:
+            fail("`when` belongs to a `steps` list; inside a function, call " + step["name"] + " under an `if`")
+        return _struo_loop_step(step, sees, feedback, advisory)
+    if feedback != None or advisory:
+        fail("`feedback` and `advisory` work only inside the function that loop(run = ...) names; in a `steps` list, require(...) sends reasons back")
+    step["when"] = _loop_conditions(when, "when")
+    if sees != None:
+        step["sees"] = _loop_strings(sees, "sees")
+    return step
+
+# Fails inside a loop function, where a condition would be a value that is
+# always true.
+def _loop_steps_only(what, instead):
+    if _struo_loop_running():
+        fail(what + " belongs to a `steps` list; inside a function, " + instead)
+
 def input(name):
+    _loop_steps_only("input(\"" + str(name) + "\")", "read inputs[\"" + str(name) + "\"]")
     return {"input": name}
 
-def edit(name, agent = None, command = None, candidates = 1, when = None, sees = []):
-    return _loop_compact({
+def edit(name, agent = None, command = None, candidates = 1, when = None, sees = [], feedback = None):
+    if _struo_loop_running() and (agent == None) == (command == None):
+        fail("edit(\"" + name + "\") needs exactly one of `agent` or `command`")
+    return _loop_step({
         "step": "edit",
         "name": name,
         "agent": agent,
         "command": _loop_argv(command, "edit(command = ...)") if command != None else None,
         "candidates": candidates,
-        "when": _loop_conditions(when, "when"),
-        "sees": _loop_strings(sees, "sees"),
-    })
+    }, when = when, sees = sees, feedback = feedback)
 
-def review(name, agent, target = None, reuse = "run", when = None, sees = []):
-    return _loop_compact({
+def review(name, agent, target = None, reuse = "run", when = None, sees = [], advisory = False):
+    return _loop_step({
         "step": "review",
         "name": name,
         "agent": agent,
         "target": target,
         "reuse": reuse,
-        "when": _loop_conditions(when, "when"),
-        "sees": _loop_strings(sees, "sees"),
-    })
+    }, when = when, sees = sees, advisory = advisory)
 
-def ask_agent(name, agent, output, reuse = "run", when = None, sees = []):
-    return {
+def ask_agent(name, agent, output, reuse = "run", when = None, sees = [], feedback = None):
+    return _loop_step({
         "step": "ask_agent",
         "name": name,
         "agent": agent,
         "output": output,
         "reuse": reuse,
-        "when": _loop_conditions(when, "when"),
-        "sees": _loop_strings(sees, "sees"),
-    }
+    }, when = when, sees = sees, feedback = feedback)
 
 def ask_person(name, question, output = None, when = None, sees = []):
-    return _loop_compact({
+    if output != None:
+        _loop_steps_only("ask_person(output = ...)", "a person answers yes or no with a note, which `.ok` and `.note` hold")
+    return _loop_step({
         "step": "ask_person",
         "name": name,
         "question": question,
         "output": output,
-        "when": _loop_conditions(when, "when"),
-        "sees": _loop_strings(sees, "sees"),
-    })
+    }, when = when, sees = sees)
 
-def verb(verb, targets = [], name = None, affected = False, rerun = False, when = None):
-    return {
+def verb(verb, targets = [], name = None, affected = False, rerun = False, when = None, advisory = False):
+    return _loop_step({
         "step": "verb",
         "name": name or verb,
         "verb": verb,
         "targets": _loop_targets(targets, verb + "(targets = ...)"),
         "affected": affected,
         "rerun": rerun,
-        "when": _loop_conditions(when, "when"),
-    }
+    }, when = when, advisory = advisory)
 
-def build(targets = [], affected = False, rerun = False, name = "build", when = None):
-    return verb("build", targets, name = name, affected = affected, rerun = rerun, when = when)
+def build(targets = [], affected = False, rerun = False, name = "build", when = None, advisory = False):
+    return verb("build", targets, name = name, affected = affected, rerun = rerun, when = when, advisory = advisory)
 
-def test(targets = [], affected = False, rerun = False, name = "test", when = None):
-    return verb("test", targets, name = name, affected = affected, rerun = rerun, when = when)
+def test(targets = [], affected = False, rerun = False, name = "test", when = None, advisory = False):
+    return verb("test", targets, name = name, affected = affected, rerun = rerun, when = when, advisory = advisory)
 
-def lint(targets = [], affected = False, rerun = False, name = "lint", when = None):
-    return verb("lint", targets, name = name, affected = affected, rerun = rerun, when = when)
+def lint(targets = [], affected = False, rerun = False, name = "lint", when = None, advisory = False):
+    return verb("lint", targets, name = name, affected = affected, rerun = rerun, when = when, advisory = advisory)
+
+# Whether the change since the run's base touches paths matching `globs`.
+def changed(*globs):
+    return _struo_loop_changed(_loop_strings(list(globs), "changed(...)"))
+
+# Waits until `observe` prints that the state holds or fails, as
+# `observed(...)` does in a `steps` list.
+def wait_for(name, observe, approval = False):
+    return _struo_loop_step({
+        "step": "require",
+        "name": name,
+        "conditions": [{"condition": "observed", "name": name, "observe": observe, "approval": approval}],
+    }, None, None, False)
+
+# Waits until a person with the role `by` lets the run use `agents`.
+def permission(name, by, agents):
+    agents = _loop_list([agents] if type(agents) == "dict" else agents, "permission(agents = ...)")
+    if not agents:
+        fail("permission(\"" + name + "\") needs the agents it covers, such as agents = [writer]")
+    return _struo_loop_permission({
+        "step": "require",
+        "name": name,
+        "conditions": [{"condition": "granted", "name": name, "by": by, "for_run": False}],
+    }, agents)
 
 # Without `name`, `loop(...)` names each require `require`, `require_2`, ...
 # in order, skipping names another step already uses.
 def require(*conditions, else_back_to = None, name = None):
+    _loop_steps_only("require(...)", "read a result with `if tests.ok:`, send work back with `continue`, and stop with fail(\"why\")")
     return _loop_compact({
         "step": "require",
         "name": name,
@@ -125,14 +167,12 @@ def require(*conditions, else_back_to = None, name = None):
     })
 
 def action(name, effect, without_approval = False, when = None, sees = []):
-    return {
+    return _loop_step({
         "step": "action",
         "name": name,
         "effect": effect,
         "without_approval": without_approval,
-        "when": _loop_conditions(when, "when"),
-        "sees": _loop_strings(sees, "sees"),
-    }
+    }, when = when, sees = sees)
 
 def effect(observe, apply, merges = False, push = False, protected_paths = []):
     return {
@@ -143,35 +183,46 @@ def effect(observe, apply, merges = False, push = False, protected_paths = []):
         "protected_paths": _loop_strings(protected_paths, "effect(protected_paths = ...)"),
     }
 
-def command(argv, secrets = {}, timeout_seconds = 120):
-    return {
+def command(argv, secrets = {}, timeout_seconds = 120, literals = {}):
+    fields = {
         "argv": _loop_argv(argv, "command(argv = ...)"),
         "secrets": dict(secrets),
         "timeout_seconds": timeout_seconds,
     }
+    if literals:
+        fields["literals"] = dict(literals)
+    return fields
 
 def passed(step):
+    _loop_steps_only("passed(\"" + str(step) + "\")", "keep the step's result and read its `.ok`")
     return {"condition": "passed", "step": step}
 
 def failed(step):
+    _loop_steps_only("failed(\"" + str(step) + "\")", "keep the step's result and read `not result.ok`")
     return {"condition": "failed", "step": step}
 
 def clear(step, blocking = ["error", "warning"]):
+    _loop_steps_only("clear(\"" + str(step) + "\")", "keep the review's result and read its `.ok`")
     return {"condition": "clear", "step": step, "blocking": _loop_strings(blocking, "clear(blocking = ...)")}
 
 def touches(*globs):
+    _loop_steps_only("touches(...)", "use changed(...)")
     return {"condition": "touches", "globs": _loop_strings(list(globs), "touches(...)")}
 
 def answered(step):
+    _loop_steps_only("answered(\"" + str(step) + "\")", "read the `.ok` of what ask_person returned")
     return {"condition": "answered", "step": step}
 
 def any_of(*conditions):
+    _loop_steps_only("any_of(...)", "use `or`")
     return {"condition": "any_of", "conditions": _loop_conditions(list(conditions), "any_of(...)")}
 
 def observed(name, observe, approval = False):
+    _loop_steps_only("observed(\"" + str(name) + "\")", "use wait_for(...) with the same arguments")
     return {"condition": "observed", "name": name, "observe": observe, "approval": approval}
 
 def granted(name, by, for_run = False):
+    _loop_steps_only("granted(\"" + str(name) + "\")", "use permission(name, by = ..., agents = [...])")
     if type(name) != "string" or not name:
         fail("granted(name = ...) must be a non-empty string")
     if type(by) != "string" or not by:
@@ -252,6 +303,18 @@ def _loop_require_names(steps):
 
 def loop(**fields):
     fields = dict(fields)
+    if fields.get("run") != None:
+        for field, instead in {
+            "steps": "keep one of them",
+            "max_retries": "bound the retries with `for attempt in range(4):`",
+            "on_failure": "call the actions in the function before fail(...)",
+        }.items():
+            if fields.get(field) != None:
+                fail("loop(run = ...) does not take `" + field + "`; " + instead)
+        fields["run"] = _struo_loop_function(str(fields.get("name")), fields["run"])
+        # The steps are unknown until the function runs, so every edit stays
+        # off the paths a built-in forge protects.
+        fields["protected_paths"] = _loop_strings(fields.get("protected_paths"), "loop(protected_paths = ...)") + _GITHUB_PROTECTED
     if type(fields.get("steps")) == "list":
         fields["steps"] = _loop_require_names(fields["steps"])
     _struo_target("loop", fields)
