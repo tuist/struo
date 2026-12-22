@@ -87,7 +87,9 @@ url = "grpcs://remote.example.com"
 Configure authentication under `[infrastructures.<name>.auth]` (or inline as
 `auth = { ... }`). Credential fields name environment variables, never their
 values, so tokens stay out of configuration files. A named variable that is
-unset or empty fails the command instead of sending an anonymous request.
+unset or empty means the machine has no credential: Struo never sends an
+anonymous request, warns once, and uses only the local cache. Remote execution
+fails with the same message.
 
 For a bearer token:
 

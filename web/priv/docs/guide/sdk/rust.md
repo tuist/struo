@@ -48,7 +48,7 @@ owns provider selection:
 | --- | --- |
 | `Cache::new()` | Opens the [default local cache](/guide/sdk/#choose-a-cache). |
 | `Cache::local(root)` | Opens an isolated local cache at a caller-owned root. |
-| `Cache::from_workspace(root)` | Resolves the same effective provider as the command line for this workspace, including Tuist, object storage, and HTTP cache providers. Returns a `Result`. |
+| `Cache::from_workspace(root)` | Resolves the same effective provider as the command line for this workspace, including Tuist, object storage, and HTTP cache providers. Returns a `Result`. When the machine has no credential for the provider, it returns a cache that uses only the local tier, as the command line does; `cache.provider().missing_credential()` returns the reason. |
 | `Cache::with_provider(cache)` | Wraps an existing `CacheProvider`. |
 
 To display diagnostics or pass the provider into code that already works with

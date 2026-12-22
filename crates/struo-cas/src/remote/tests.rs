@@ -280,6 +280,74 @@ async fn refused_reads_are_errors_not_misses() {
 }
 
 #[tokio::test]
+async fn a_store_without_a_credential_leaves_the_cache_on_its_local_tier() {
+    let bucket = Bucket::new();
+    let root = TempDir::new().unwrap();
+    let provider = client(&root, &bucket, RemoteAccess::ReadWrite);
+    bucket.state.lock().unwrap().fail_reads = Some(ErrorKind::Unauthenticated);
+    let action = Digest::of_bytes(b"action");
+
+    assert!(provider
+        .lookup_action_result(&action)
+        .await
+        .unwrap()
+        .is_none());
+    assert!(!provider.has_blob(&Digest::of_bytes(b"blob")).await.unwrap());
+    let stdout = provider.put_blob(b"stdout").await.unwrap();
+    let output = provider.put_stream(&b"output"[..]).await.unwrap();
+    let result = result_with(stdout, output);
+    provider.put_action_result(&action, &result).await.unwrap();
+
+    assert!(bucket.puts().is_empty(), "{:?}", bucket.puts());
+    assert_eq!(
+        provider.get_action_result(&action).await.unwrap(),
+        Some(result)
+    );
+}
+
+#[tokio::test]
+async fn a_cache_built_without_a_credential_uses_its_local_tier() {
+    let root = TempDir::new().unwrap();
+    let missing = Error::remote(
+        "http",
+        "read credential",
+        ErrorKind::Unauthenticated,
+        "environment variable `CACHE_TOKEN` is not set",
+    );
+    let provider = CacheProvider::without_credential(root.path(), &missing);
+    let action = Digest::of_bytes(b"action");
+    let recorder = Arc::new(crate::transfer::Recorder::default());
+
+    let result = crate::transfer::observe(recorder.clone(), async {
+        assert!(provider
+            .lookup_action_result(&action)
+            .await
+            .unwrap()
+            .is_none());
+        let stdout = provider.put_blob(b"stdout").await.unwrap();
+        let output = provider.put_stream(&b"output"[..]).await.unwrap();
+        let result = result_with(stdout, output);
+        provider.put_action_result(&action, &result).await.unwrap();
+        provider.publish_blobs(&[stdout, output]).await.unwrap();
+        result
+    })
+    .await;
+
+    assert!(
+        recorder.transfers().is_empty(),
+        "{:?}",
+        recorder.transfers()
+    );
+    assert!(!provider.has_remote());
+    assert_eq!(
+        provider.get_action_result(&action).await.unwrap(),
+        Some(result)
+    );
+    let error = provider.missing_credential().unwrap();
+    assert!(error.to_string().contains("CACHE_TOKEN"), "{error}");
+}
+
+#[tokio::test]
 async fn read_only_clients_never_publish() {
     let bucket = Bucket::new();
     let root = TempDir::new().unwrap();

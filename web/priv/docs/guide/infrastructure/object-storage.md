@@ -163,11 +163,14 @@ deleted is treated as a miss, and Struo runs the action again.
 - **Unreachable or throttled service:** each request retries up to three times
   within 30 seconds. After that, the action runs locally and the result is kept
   in the local cache.
-- **Missing or rejected credentials, or denied access:** the command fails
-  rather than silently running without the shared cache. This includes an S3
-  profile that does not exist or no credentials anywhere in the AWS chain. Fix
-  the credentials, or set `STRUO_CACHE_PROVIDER=local` to bypass the bucket for
-  one invocation. An explicit STS authentication or role-permission refusal
+- **No credentials anywhere in the AWS chain, with no profile named:** Struo
+  warns once and uses only the local cache, so a machine nobody has signed in
+  on still builds.
+- **Rejected or misconfigured credentials, a named profile that does not
+  exist, or denied access:** the command
+  fails rather than silently running without the shared cache. Fix the
+  credentials, or set `STRUO_CACHE_PROVIDER=local` to bypass the bucket for one
+  invocation. An explicit STS authentication or role-permission refusal
   also fails the command rather than falling back to local execution, as do
   rejected Azure OAuth token exchanges.
 - **Unreachable credential source:** when the source exists but cannot answer,

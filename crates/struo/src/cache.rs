@@ -132,7 +132,22 @@ impl Cache {
             provider: "workspace",
             message: error.to_string(),
         })?;
-        let provider = match config {
+        let root = xdg.struo_cas();
+        let provider = match Self::build_provider(&xdg, config) {
+            // A machine without the provider's credential still caches locally.
+            Err(error) if error.kind() == struo_cas::ErrorKind::Unauthenticated => {
+                CacheProvider::without_credential(root, &error)
+            }
+            provider => provider?,
+        };
+        Ok(Self::with_provider(provider))
+    }
+
+    fn build_provider(
+        xdg: &struo_core::Xdg,
+        config: struo_frontend::ResolvedCacheProviderConfig,
+    ) -> struo_cas::Result<CacheProvider> {
+        Ok(match config {
             struo_frontend::ResolvedCacheProviderConfig::Local => {
                 CacheProvider::open_local(xdg.struo_cas())
             }
@@ -203,8 +218,7 @@ impl Cache {
                     struo_cas::RemoteAccess::from_config(cache.read_only)?,
                 )
             }
-        };
-        Ok(Self::with_provider(provider))
+        })
     }
 
     /// Create a client with an explicit cache provider.

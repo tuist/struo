@@ -54,6 +54,18 @@ impl HttpService for CredentialService {
     }
 }
 
+/// Whether a credential chain anywhere in `error`'s sources found nothing.
+pub(super) fn no_credential(error: &(dyn std::error::Error + 'static)) -> bool {
+    let mut source = Some(error);
+    while let Some(error) = source {
+        if error.is::<super::NoCredential>() {
+            return true;
+        }
+        source = error.source();
+    }
+    false
+}
+
 pub(super) fn refused(error: &(dyn std::error::Error + 'static)) -> bool {
     let mut source = Some(error);
     while let Some(error) = source {

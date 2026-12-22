@@ -30,6 +30,7 @@ use crate::{
 mod aws_credentials;
 mod bundle;
 mod http;
+pub(crate) mod local_only;
 mod object_storage;
 pub(crate) mod oidc;
 mod sprites;
@@ -261,21 +262,61 @@ pub struct RemoteCache {
     transfers: Arc<Semaphore>,
     downloads: Arc<Flights>,
     bundles: Arc<bundle::BundleState>,
+    local_only: Arc<local_only::LocalOnly>,
 }
 
 impl RemoteCache {
     /// Front `store` with `local`.
     pub fn new(local: Cas, store: Arc<dyn RemoteStore>, access: RemoteAccess) -> Self {
+        Self::with_state(local, store, access, Arc::default())
+    }
+
+    /// A cache built without a credential, on its local tier from the start.
+    pub(crate) fn without_credential(local: Cas, error: &Error) -> Self {
+        let provider = match error {
+            Error::RemoteFailure { provider, .. } | Error::InvalidConfig { provider, .. } => {
+                provider
+            }
+            _ => "remote",
+        };
+        Self::with_state(
+            local,
+            Arc::new(local_only::NoCredentialStore { provider }),
+            RemoteAccess::ReadWrite,
+            Arc::new(local_only::LocalOnly::because(provider, error)),
+        )
+    }
+
+    fn with_state(
+        local: Cas,
+        store: Arc<dyn RemoteStore>,
+        access: RemoteAccess,
+        state: Arc<local_only::LocalOnly>,
+    ) -> Self {
         let transfers = Arc::new(Semaphore::new(store.max_concurrent_transfers().max(1)));
         Self {
             local,
-            store,
+            store: Arc::new(local_only::LocalOnlyStore {
+                inner: store,
+                state: Arc::clone(&state),
+            }),
             access,
             budget: TransferBudget::default(),
             transfers,
             downloads: Arc::default(),
             bundles: Arc::default(),
+            local_only: state,
         }
+    }
+
+    /// Why the cache has no remote tier, when it found no credential.
+    pub(crate) fn missing_credential(&self) -> Option<Error> {
+        self.local_only.error()
+    }
+
+    /// Whether local results go to the remote tier.
+    fn publishes(&self) -> bool {
+        self.access == RemoteAccess::ReadWrite && !self.local_only.active()
     }
 
     /// The local tier.
@@ -303,7 +344,7 @@ impl RemoteCache {
 
     pub(crate) async fn put_blob(&self, bytes: &[u8]) -> Result<Digest> {
         let digest = self.local.put_blob(bytes).await?;
-        if self.access == RemoteAccess::ReadWrite {
+        if self.publishes() {
             if let Err(error) = self.upload_bytes(&digest, bytes).await {
                 tracing::warn!(
                     provider = self.store.provider(),
@@ -318,7 +359,7 @@ impl RemoteCache {
 
     /// Publish a blob the local tier holds. Best effort.
     pub(crate) async fn publish_local_blob(&self, digest: &Digest) {
-        if self.access == RemoteAccess::ReadOnly {
+        if !self.publishes() {
             return;
         }
         if let Err(error) = self.upload_local_blob(digest).await {
@@ -332,7 +373,7 @@ impl RemoteCache {
     }
 
     pub(crate) async fn publish_local_blobs(&self, digests: &[Digest]) {
-        if self.access == RemoteAccess::ReadOnly {
+        if !self.publishes() {
             return;
         }
         if let Err(error) = self.upload_local_blobs(digests).await {
@@ -463,7 +504,7 @@ impl RemoteCache {
         key: &Digest,
         prefetch_blobs: &[Digest],
     ) -> Result<()> {
-        if self.access == RemoteAccess::ReadOnly {
+        if !self.publishes() {
             return Ok(());
         }
         let Some(encoded) = self.bundles.encode(&self.local, prefetch_blobs).await? else {
@@ -874,7 +915,7 @@ impl RemoteCache {
         self.local.put_action_result(action, result).await?;
         self.bundles.record_observed(*action, result);
         self.bundles.update_prefetched_action(*action, result);
-        if self.access == RemoteAccess::ReadOnly {
+        if !self.publishes() {
             return Ok(());
         }
         if let Err(error) = self.put_action_result_remote(action, result).await {
@@ -892,8 +933,15 @@ impl RemoteCache {
         &self,
         action: &Digest,
     ) -> Result<Option<ActionResult>> {
+        if self.local_only.active() {
+            return self.local.get_action_result(action).await;
+        }
         self.require_conditional_create()?;
-        self.get_action_result_remote(action).await
+        let found = self.get_action_result_remote(action).await?;
+        if self.local_only.active() {
+            return self.local.get_action_result(action).await;
+        }
+        Ok(found)
     }
 
     pub(crate) async fn establish_action_result(
@@ -901,9 +949,15 @@ impl RemoteCache {
         action: &Digest,
         result: &ActionResult,
     ) -> Result<ActionResult> {
+        if self.local_only.active() {
+            return self.local.establish_action_result(action, result).await;
+        }
         self.require_conditional_create()?;
         if let Some(winner) = self.get_action_result_remote(action).await? {
             return Ok(winner);
+        }
+        if self.local_only.active() {
+            return self.local.establish_action_result(action, result).await;
         }
         if self.access == RemoteAccess::ReadOnly {
             return Err(self.error(
@@ -912,8 +966,13 @@ impl RemoteCache {
                 "cannot establish an immutable result in a read-only remote cache".into(),
             ));
         }
-        self.publish_action_result_remote(action, result, true)
-            .await?;
+        let published = self
+            .publish_action_result_remote(action, result, true)
+            .await;
+        if self.local_only.active() {
+            return self.local.establish_action_result(action, result).await;
+        }
+        published?;
         let winner = self
             .get_action_result_remote(action)
             .await?

@@ -210,7 +210,10 @@ fn ended_without_outcome() -> Error {
 }
 
 fn is_permanent(kind: ErrorKind) -> bool {
-    matches!(kind, ErrorKind::Refused | ErrorKind::Misconfigured)
+    matches!(
+        kind,
+        ErrorKind::Refused | ErrorKind::Unauthenticated | ErrorKind::Misconfigured
+    )
 }
 
 fn cooldown(failures: u32) -> Duration {

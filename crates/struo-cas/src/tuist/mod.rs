@@ -85,8 +85,14 @@ impl ReapiConfig {
                     "credential environment variable name must not be empty".into(),
                 ));
             }
-            lookup(trimmed)
-                .ok_or_else(|| invalid(format!("environment variable `{trimmed}` is not set")))
+            lookup(trimmed).ok_or_else(|| {
+                Error::remote(
+                    "reapi",
+                    "read credential",
+                    crate::ErrorKind::Unauthenticated,
+                    format!("environment variable `{trimmed}` is not set"),
+                )
+            })
         };
         let mut headers = Vec::new();
         let mut bearer = None;
@@ -293,5 +299,7 @@ mod reapi_header_tests {
                 "{auth:?} {extra:?}"
             );
         }
+        let unset = credentials(Some(RemoteAuth::Bearer { token_env: "UNSET" }), &[]).unwrap_err();
+        assert_eq!(unset.kind(), crate::ErrorKind::Unauthenticated, "{unset}");
     }
 }

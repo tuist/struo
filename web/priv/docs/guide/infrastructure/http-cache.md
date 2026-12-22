@@ -77,8 +77,9 @@ Configure authentication under `[infrastructures.<name>.auth]` (or inline as
   [REAPI workload identity section](/guide/infrastructure/reapi#workload-identity).
 
 The credential fields name environment variables, never their values, so tokens
-stay out of configuration files. A named variable that is unset or empty fails
-the command instead of sending an anonymous request.
+stay out of configuration files. A named variable that is unset or empty means
+the machine has no credential: Struo never sends an anonymous request, warns
+once, and uses only the local cache.
 
 Struo sends credentials only over HTTPS. Plain `http://` is accepted only
 without credentials, or to a loopback address such as `localhost` for local
@@ -175,6 +176,10 @@ whose referenced content has been evicted is treated as a miss.
 
 - **Unreachable server, timeouts, `408`, `429`, and `5xx`:** the action runs
   locally and the result is kept in the local cache.
+- **No credential on this machine:** when a variable that `auth` names is
+  unset or empty, or no workload identity is available for `kind = "oidc"`,
+  Struo warns once and uses only the local cache. Nothing is sent to the
+  server, anonymously or otherwise.
 - **`401` or `403`:** the command fails rather than silently running without
   the shared cache. Fix the credentials, or set `STRUO_CACHE_PROVIDER=local`
   to bypass the server for one invocation.

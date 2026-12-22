@@ -186,6 +186,10 @@ async fn connect(remote: &RemoteExecution, cache: &CacheProvider) -> Result<Tuis
         message,
     };
     let generic = Executor::from_binding(remote)? == Executor::Reapi;
+    // A cache without a credential cannot run anything remotely; say why.
+    if let Some(error) = cache.missing_credential() {
+        return Err(Error::Cas(error));
+    }
     let CacheProvider::Tuist(tuist) = cache else {
         return Err(config_error(if generic {
             "REAPI remote execution needs a grpc:// or grpcs:// service, and reads inputs from its CAS; set infrastructure.cache to the same reapi infrastructure".into()

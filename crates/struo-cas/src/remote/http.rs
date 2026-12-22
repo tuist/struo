@@ -53,8 +53,9 @@ pub enum HttpCacheAuth {
 
 impl HttpCacheAuth {
     /// Resolve static credentials from `auth`, returning any `OpenID Connect`
-    /// credential separately. Naming an environment variable that is unset or
-    /// empty is a configuration error rather than an anonymous request.
+    /// credential separately. A named environment variable that is unset or
+    /// empty means this machine has no credential, never an anonymous
+    /// request.
     fn resolve(
         url: &str,
         auth: Option<RemoteAuth<'_>>,
@@ -71,7 +72,12 @@ impl HttpCacheAuth {
                 .map(|value| value.trim().to_string())
                 .filter(|value| !value.is_empty())
                 .ok_or_else(|| {
-                    misconfigured(format!("environment variable `{trimmed}` is not set"))
+                    Error::remote(
+                        PROVIDER,
+                        "read credential",
+                        ErrorKind::Unauthenticated,
+                        format!("environment variable `{trimmed}` is not set"),
+                    )
                 })
         };
         match auth {
@@ -1102,7 +1108,15 @@ mod tests {
             },
         ] {
             let error = HttpCacheAuth::resolve(url, Some(auth.clone()), lookup).unwrap_err();
-            assert_eq!(error.kind(), ErrorKind::Misconfigured, "{auth:?}");
+            // Naming no variable is a mistake in the manifest; a named one
+            // without a value is a machine without the credential.
+            let expected = match auth {
+                RemoteAuth::Bearer { token_env } if token_env.trim().is_empty() => {
+                    ErrorKind::Misconfigured
+                }
+                _ => ErrorKind::Unauthenticated,
+            };
+            assert_eq!(error.kind(), expected, "{auth:?}");
         }
     }
 

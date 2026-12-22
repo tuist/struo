@@ -118,7 +118,7 @@ fn class(error: &Error) -> &'static str {
         Error::Cas(error) => match error.kind() {
             ErrorKind::NotFound => "absent",
             ErrorKind::Unavailable => "unavailable",
-            ErrorKind::Refused => "refused",
+            ErrorKind::Refused | ErrorKind::Unauthenticated => "refused",
             ErrorKind::Corrupt => "integrity",
             ErrorKind::Exhausted => "capacity",
             ErrorKind::Protocol => "protocol",

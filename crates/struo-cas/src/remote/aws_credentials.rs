@@ -36,6 +36,12 @@ impl std::fmt::Debug for AwsChainCredentials {
 }
 
 impl AwsChainCredentials {
+    /// Whether the configuration or `AWS_PROFILE` names a profile.
+    fn names_profile(&self) -> bool {
+        self.profile.is_some()
+            || std::env::var("AWS_PROFILE").is_ok_and(|profile| !profile.trim().is_empty())
+    }
+
     /// Use `profile`, or `AWS_PROFILE` and then `default` when it is `None`.
     /// `region` is where the chain's own service calls, such as STS, go;
     /// without one the chain resolves it, ending at EC2 instance metadata.
@@ -95,7 +101,7 @@ impl CredentialProvider for AwsChainCredentials {
         let loaded = async { self.chain().await.provide_credentials().await }
             .with_subscriber(tracing::subscriber::NoSubscriber::default())
             .await
-            .map_err(|error| credentials_error(&error))?;
+            .map_err(|error| credentials_error(&error, self.names_profile()))?;
         let credential = Arc::new(AwsCredential {
             key_id: loaded.access_key_id().to_string(),
             secret_key: loaded.secret_access_key().to_string(),
@@ -106,13 +112,22 @@ impl CredentialProvider for AwsChainCredentials {
     }
 }
 
-/// Missing or invalid configuration is a refusal: the command should fail
-/// rather than quietly run without the shared cache. A provider that could
-/// not be reached, such as the SSO portal or STS while offline, is an outage.
-/// An expired SSO session also reports as a provider error, so it falls back
-/// to local work with a warning that says to sign in again.
-fn credentials_error(error: &CredentialsError) -> object_store::Error {
+/// No credentials anywhere in the chain means this machine has none, so the
+/// cache uses its local tier alone, unless a profile was named: a profile
+/// that yields nothing is a mistake. Invalid configuration is a refusal: the
+/// command should fail rather than quietly run without the shared cache. A
+/// provider that could not be reached, such as the SSO portal or STS while
+/// offline, is an outage. An expired SSO session also reports as a provider
+/// error, so it falls back to local work with a warning that says to sign in
+/// again.
+fn credentials_error(error: &CredentialsError, names_profile: bool) -> object_store::Error {
     match error {
+        CredentialsError::CredentialsNotLoaded(_) if !names_profile => {
+            object_store::Error::Unauthenticated {
+            path: String::new(),
+                source: Box::new(super::object_storage::NoCredential),
+            }
+        }
         CredentialsError::CredentialsNotLoaded(_) | CredentialsError::InvalidConfiguration(_) => {
             object_store::Error::Unauthenticated {
                 path: String::new(),
@@ -265,16 +280,30 @@ mod tests {
     }
 
     #[test]
-    fn missing_credentials_are_refused_and_provider_failures_are_outages() {
-        assert!(matches!(
-            credentials_error(&CredentialsError::not_loaded("no profile")),
-            object_store::Error::Unauthenticated { .. }
-        ));
-        assert!(matches!(
-            credentials_error(&CredentialsError::invalid_configuration("bad profile")),
-            object_store::Error::Unauthenticated { .. }
-        ));
-        let outage = credentials_error(&CredentialsError::provider_error("portal unreachable"));
+    fn missing_credentials_are_unauthenticated_and_provider_failures_are_outages() {
+        use super::super::object_storage::error_kind;
+        let not_loaded = || CredentialsError::not_loaded("nothing in the chain");
+        assert_eq!(
+            error_kind(&credentials_error(&not_loaded(), false)),
+            crate::ErrorKind::Unauthenticated
+        );
+        // A named profile that yields nothing is a mistake, not a machine
+        // nobody signed in on.
+        assert_eq!(
+            error_kind(&credentials_error(&not_loaded(), true)),
+            crate::ErrorKind::Refused
+        );
+        assert_eq!(
+            error_kind(&credentials_error(
+                &CredentialsError::invalid_configuration("bad profile"),
+                false
+            )),
+            crate::ErrorKind::Refused
+        );
+        let outage = credentials_error(
+            &CredentialsError::provider_error("portal unreachable"),
+            false,
+        );
         assert!(matches!(outage, object_store::Error::Generic { .. }));
         assert!(outage.to_string().contains("aws sso login"), "{outage}");
         assert!(!outage.to_string().contains("portal unreachable"));
@@ -299,7 +328,7 @@ mod tests {
             let wrapped = CredentialsError::provider_error(
                 aws_sdk_sts::error::SdkError::service_error(service, ()),
             );
-            let error = credentials_error(&wrapped);
+            let error = credentials_error(&wrapped, false);
             assert_eq!(
                 matches!(error, object_store::Error::Unauthenticated { .. }),
                 refused,
@@ -314,7 +343,7 @@ mod tests {
             aws_sdk_sts::error::SdkError::service_error(service, ()),
         );
         assert!(matches!(
-            credentials_error(&wrapped),
+            credentials_error(&wrapped, false),
             object_store::Error::Unauthenticated { .. }
         ));
     }

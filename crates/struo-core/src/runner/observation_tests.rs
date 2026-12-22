@@ -99,9 +99,10 @@ async fn simultaneous_observations_restore_the_shared_store_winner() {
     let right = tempfile::tempdir().unwrap();
     let a = Runner::new(Cas::open(storage.path()), left.path(), RunOpts::default());
     let b = Runner::new(Cas::open(storage.path()), right.path(), RunOpts::default());
-    let (a, b) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        tokio::join!(a.run(&action), b.run(&action))
-    })
+    let (a, b) = Box::pin(tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        async { tokio::join!(a.run(&action), b.run(&action)) },
+    ))
     .await
     .unwrap();
     server.await.unwrap();
@@ -310,9 +311,10 @@ async fn shared_workspace_observations_do_not_publish_speculative_losers() {
         workspace.path(),
         RunOpts::default(),
     );
-    let (left, right) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
-        tokio::join!(left.run(&action), right.run(&action))
-    })
+    let (left, right) = Box::pin(tokio::time::timeout(
+        std::time::Duration::from_secs(10),
+        async { tokio::join!(left.run(&action), right.run(&action)) },
+    ))
     .await
     .unwrap();
     assert_eq!(

@@ -31,7 +31,18 @@ pub(crate) fn configure_transfer_budget(budget: struo_cas::TransferBudget) {
 }
 
 pub fn resolve(workspace: &Path, xdg: &Xdg) -> Result<CacheProvider> {
-    let provider = build_provider(xdg, resolve_config(workspace, xdg)?)?;
+    let provider = match build_provider(xdg, resolve_config(workspace, xdg)?) {
+        // A machine without the provider's credential still caches locally.
+        Err(error)
+            if error
+                .downcast_ref::<struo_cas::Error>()
+                .is_some_and(|error| error.kind() == struo_cas::ErrorKind::Unauthenticated) =>
+        {
+            let error = error.downcast::<struo_cas::Error>().expect("checked above");
+            CacheProvider::without_credential(xdg.struo_cas(), &error)
+        }
+        provider => provider?,
+    };
     Ok(match TRANSFER_BUDGET.get() {
         Some(budget) => provider.with_transfer_budget(budget.clone()),
         None => provider,

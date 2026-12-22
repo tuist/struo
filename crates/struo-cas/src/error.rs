@@ -72,6 +72,12 @@ pub enum ErrorKind {
     /// The cache refused the request, for example because credentials were
     /// rejected or lack access.
     Refused,
+    /// No credential is available for the remote tier: none is configured or
+    /// found on this machine, or its only sign-in session has expired or been
+    /// revoked. A cache then uses its local tier alone; work that needs the
+    /// remote, such as remote execution, fails. A credential the cache
+    /// service itself rejects is [`Refused`](Self::Refused).
+    Unauthenticated,
     /// Content or a stored record failed its integrity check.
     Corrupt,
     /// The remote answered with something this client cannot interpret.
@@ -145,6 +151,7 @@ impl fmt::Display for ErrorKind {
             Self::NotFound => "not found",
             Self::Unavailable => "unavailable",
             Self::Refused => "refused",
+            Self::Unauthenticated => "unauthenticated",
             Self::Corrupt => "corrupt",
             Self::Protocol => "protocol",
             Self::Misconfigured => "misconfigured",

@@ -215,6 +215,9 @@ fn connect(
     limits: crate::RemoteIoLimits,
 ) -> Result<(Spec, Client)> {
     let spec = Spec::from_binding(remote)?;
+    if let Some(error) = cache.missing_credential() {
+        return Err(Error::Cas(error));
+    }
     let CacheProvider::Tuist(tuist) = cache else {
         return Err(Error::RemoteProviderConfig {
             provider: remote.provider.clone(),

@@ -111,11 +111,16 @@ impl IdentitySource {
         if get("AMP_ORB").is_some_and(|value| matches!(value.as_str(), "1" | "true")) {
             return Ok(Self::Amp);
         }
-        Err(misconfigured(format!(
-            "no OpenID Connect token is available here; run on GitHub Actions with \
+        Err(Error::remote(
+            PROVIDER,
+            "detect workload identity",
+            ErrorKind::Unauthenticated,
+            format!(
+                "no OpenID Connect token is available here; run on GitHub Actions with \
              `permissions: id-token: write`, in an Amp orb, or set `{OIDC_TOKEN_ENV}` to a \
              token issued for this service"
-        )))
+            ),
+        ))
     }
 
     async fn fetch(&self, client: &reqwest::Client, audience: &str) -> Result<String> {

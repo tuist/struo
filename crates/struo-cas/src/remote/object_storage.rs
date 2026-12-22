@@ -32,6 +32,30 @@ use crate::{Error, ErrorKind, Result};
 
 mod client;
 
+/// A credential chain that found nothing, as opposed to one that was refused.
+#[derive(Debug, thiserror::Error)]
+#[error("no credentials were found")]
+pub(super) struct NoCredential;
+
+/// How a cache treats an object store error.
+pub(super) fn error_kind(error: &object_store::Error) -> ErrorKind {
+    match error {
+        object_store::Error::Unauthenticated { source, .. } if source.is::<NoCredential>() => {
+            ErrorKind::Unauthenticated
+        }
+        object_store::Error::Unauthenticated { .. }
+        | object_store::Error::PermissionDenied { .. } => ErrorKind::Refused,
+        object_store::Error::InvalidPath { .. }
+        | object_store::Error::NotSupported { .. }
+        | object_store::Error::NotImplemented { .. }
+        | object_store::Error::UnknownConfigurationKey { .. } => ErrorKind::Misconfigured,
+        object_store::Error::NotFound { .. } => ErrorKind::NotFound,
+        _ if client::no_credential(error) => ErrorKind::Unauthenticated,
+        _ if client::refused(error) => ErrorKind::Refused,
+        _ => ErrorKind::Unavailable,
+    }
+}
+
 #[cfg(test)]
 mod credential_tests;
 
@@ -167,18 +191,9 @@ impl ObjectStoreRemote {
     }
 
     fn error(&self, operation: &'static str, error: &object_store::Error) -> Error {
-        let kind = match &error {
-            object_store::Error::Unauthenticated { .. }
-            | object_store::Error::PermissionDenied { .. } => ErrorKind::Refused,
-            object_store::Error::InvalidPath { .. }
-            | object_store::Error::NotSupported { .. }
-            | object_store::Error::NotImplemented { .. }
-            | object_store::Error::UnknownConfigurationKey { .. } => ErrorKind::Misconfigured,
-            object_store::Error::NotFound { .. } => ErrorKind::NotFound,
-            _ if client::refused(error) => ErrorKind::Refused,
-            _ => ErrorKind::Unavailable,
-        };
+        let kind = error_kind(error);
         let message = match kind {
+            ErrorKind::Unauthenticated => "no credentials were found; sign in or configure credentials for the object store",
             ErrorKind::Refused => "credentials or permissions refused; check the selected identity and access policy",
             ErrorKind::Misconfigured => "invalid object store configuration; check the provider settings",
             ErrorKind::NotFound => "object not found",

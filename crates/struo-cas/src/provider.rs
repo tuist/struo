@@ -120,6 +120,27 @@ impl CacheProvider {
         Self::Remote(RemoteCache::new(Cas::open(local_root), store, access))
     }
 
+    /// A cache whose remote tier could not be built because `error` says no
+    /// credential is available. It uses its local tier alone, and
+    /// [`missing_credential`](Self::missing_credential) reports `error` to
+    /// work that needs the remote.
+    pub fn without_credential(local_root: impl Into<PathBuf>, error: &Error) -> Self {
+        Self::Remote(RemoteCache::without_credential(
+            Cas::open(local_root),
+            error,
+        ))
+    }
+
+    /// Why this cache uses its local tier alone, when its remote tier has no
+    /// credential.
+    pub fn missing_credential(&self) -> Option<Error> {
+        match self {
+            Self::Local(_) => None,
+            Self::Tuist(cache) => cache.missing_credential(),
+            Self::Remote(cache) => cache.missing_credential(),
+        }
+    }
+
     /// Draw this provider's remote transfers, and those of every clone made
     /// from it afterwards, from `budget`.
     ///
@@ -158,7 +179,7 @@ impl CacheProvider {
 
     /// Whether this provider has a remote tier behind the local store.
     pub fn has_remote(&self) -> bool {
-        !matches!(self, Self::Local(_))
+        !matches!(self, Self::Local(_)) && self.missing_credential().is_none()
     }
 
     /// Store a blob already held in memory and return its digest.

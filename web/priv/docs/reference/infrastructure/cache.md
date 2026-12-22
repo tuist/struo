@@ -358,6 +358,12 @@ These are client responsibilities, not extra server APIs:
 - Preserve failure categories. Struo may execute locally when the cache is
   unavailable, but does not treat refused access, bad configuration, invalid
   responses, or corruption as ordinary misses.
+- Tell a machine with no credential apart from a rejected one. When no
+  credential is configured or found on the machine, or its sign-in session has
+  expired, Struo warns once and uses only the local cache; work that needs the
+  service, such as remote execution, still fails. A credential the service
+  rejects remains a failure. An adapter reports the missing credential, and
+  Struo applies the same fallback to every provider that does.
 
 Remote writes are currently best-effort after local storage succeeds.
 Standalone streams larger than 8 MiB are kept local until needed by action

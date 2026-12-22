@@ -138,6 +138,9 @@ pub struct TuistCache {
     /// Whether local results are published. Execution inputs are uploaded
     /// either way, since the service cannot run an action without them.
     access: crate::RemoteAccess,
+    /// Set when no credential can reach Tuist, so the cache uses its local
+    /// tier alone.
+    local_only: Arc<crate::remote::local_only::LocalOnly>,
 }
 
 pub use execution::{Executed, TuistExecution, DEFAULT_EXECUTION_TIMEOUT};
@@ -201,6 +204,7 @@ impl TuistCache {
             refreshed_token: Arc::default(),
             generic: None,
             access: crate::RemoteAccess::from_config(false)?,
+            local_only: Arc::default(),
         })
     }
 
@@ -262,6 +266,7 @@ impl TuistCache {
             refreshed_token: Arc::default(),
             generic: Some(Arc::new(config)),
             access,
+            local_only: Arc::default(),
         })
     }
 
@@ -360,10 +365,13 @@ impl TuistCache {
     /// Mirror a blob the local tier already holds, streaming it. Best effort,
     /// like every remote write.
     pub(crate) async fn publish_local_blob(&self, digest: &Digest) {
-        if self.access == crate::RemoteAccess::ReadOnly {
+        if !self.publishes() {
             return;
         }
         if let Err(error) = self.upload_local_blob(Some(digest), "put blob").await {
+            if self.local_only.record(self.provider_label(), &error) {
+                return;
+            }
             tracing::warn!(
                 blob_digest = %digest,
                 error = %error,
@@ -376,7 +384,7 @@ impl TuistCache {
     /// asks the remote which it lacks, instead of one per blob, and the
     /// mappings and uploads that follow run concurrently. Best effort.
     pub(crate) async fn publish_local_blobs(&self, digests: &[Digest]) {
-        if self.access == crate::RemoteAccess::ReadOnly {
+        if !self.publishes() {
             return;
         }
         let mut seen = std::collections::HashSet::new();
@@ -387,6 +395,9 @@ impl TuistCache {
             .collect::<Vec<_>>();
         for batch in unique.chunks(PUBLISH_BATCH) {
             if let Err(error) = self.upload_local_blobs(batch).await {
+                if self.local_only.record(self.provider_label(), &error) {
+                    return;
+                }
                 tracing::warn!(
                     blobs = batch.len(),
                     error = %error,
@@ -519,10 +530,13 @@ impl TuistCache {
 
     pub async fn put_blob(&self, bytes: &[u8]) -> Result<Digest> {
         let digest = self.local.put_blob(bytes).await?;
-        if self.access == crate::RemoteAccess::ReadOnly {
+        if !self.publishes() {
             return Ok(digest);
         }
         if let Err(error) = self.put_blob_remote(&digest, bytes).await {
+            if self.local_only.record(self.provider_label(), &error) {
+                return Ok(digest);
+            }
             tracing::warn!(
                 blob_digest = %digest,
                 bytes = bytes.len(),
@@ -595,10 +609,13 @@ impl TuistCache {
 
     pub async fn put_action_result(&self, action: &Digest, result: &ActionResult) -> Result<()> {
         self.local.put_action_result(action, result).await?;
-        if self.access == crate::RemoteAccess::ReadOnly {
+        if !self.publishes() {
             return Ok(());
         }
         if let Err(error) = self.put_action_result_remote(action, result).await {
+            if self.local_only.record(self.provider_label(), &error) {
+                return Ok(());
+            }
             tracing::warn!(
                 action_digest = %action,
                 error = %error,
@@ -664,12 +681,45 @@ impl TuistCache {
         Ok(sha256)
     }
 
+    /// Whether local results go to the remote tier.
+    fn publishes(&self) -> bool {
+        self.access == crate::RemoteAccess::ReadWrite && !self.signed_out()
+    }
+
+    /// A cache without a credential uses the local tier alone, as if no
+    /// remote were configured, so a build carries on instead of failing.
+    /// Remote execution still fails with the reason.
+    fn signed_out(&self) -> bool {
+        self.local_only.active()
+    }
+
+    /// The provider named in errors and notices.
+    fn provider_label(&self) -> &'static str {
+        if self.generic.is_some() {
+            "reapi"
+        } else {
+            PROVIDER_NAME
+        }
+    }
+
+    /// Why the cache uses its local tier alone, when it has no credential.
+    pub(crate) fn missing_credential(&self) -> Option<Error> {
+        self.local_only.error()
+    }
+
     async fn get_action_result_remote(&self, action: &Digest) -> Result<Option<ActionResult>> {
+        if self.signed_out() {
+            return Ok(None);
+        }
         let mapping_digest = action_mapping_digest(action)?;
-        let Some(result) = self
+        let found = self
             .get_reapi_action_result(&mapping_digest, "get action result")
-            .await?
-        else {
+            .await;
+        // Signing in may only turn out impossible once a session is refused.
+        let Some(result) = (match found {
+            Err(error) if self.local_only.record(self.provider_label(), &error) => return Ok(None),
+            found => found?,
+        }) else {
             tracing::debug!(action_digest = %action, "action cache miss");
             return Ok(None);
         };
@@ -857,7 +907,15 @@ impl TuistCache {
         if let Some(remote_digest) = self.known_remote_blobs.lock().await.get(digest).cloned() {
             return Ok(remote_digest);
         }
-        let remote_digest = self.get_blob_mapping(digest).await?;
+        if self.signed_out() {
+            return Err(Error::BlobNotFound(*digest));
+        }
+        let remote_digest = match self.get_blob_mapping(digest).await {
+            Err(error) if self.local_only.record(self.provider_label(), &error) => {
+                return Err(Error::BlobNotFound(*digest))
+            }
+            found => found?,
+        };
         self.known_remote_blobs
             .lock()
             .await
@@ -963,14 +1021,20 @@ impl TuistCache {
                 remote_unchecked: false,
             }));
         }
-        let Some(remote) = self
+        if self.signed_out() {
+            return Ok(None);
+        }
+        let found = self
             .get_reapi_action_result_with(
                 &action_mapping_digest(action)?,
                 "get action result",
                 true,
             )
-            .await?
-        else {
+            .await;
+        let Some(remote) = (match found {
+            Err(error) if self.local_only.record(self.provider_label(), &error) => return Ok(None),
+            found => found?,
+        }) else {
             tracing::debug!(action_digest = %action, "action cache miss");
             return Ok(None);
         };
