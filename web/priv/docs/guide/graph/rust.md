@@ -185,7 +185,8 @@ Bots that update `Cargo.lock` do not update `struo.lock`, so
 `struo lock --check` fails on their changes until someone runs `struo lock`.
 
 Keep using `Cargo.lock` if your workspace sets `metadata_file` or `vendor_dir`,
-or takes one crate version from two sources. `struo lock` can't pin those.
+or takes one crate version from two sources. `struo lock` can't pin those. A
+`cargo_dependencies` target that sets either keeps the versions of its snapshot.
 
 ## Build with the release profile
 
@@ -493,13 +494,39 @@ link_deps = ["./native_support"]
 targets. `link_deps` takes C libraries, such as a
 [`c_library`](/guide/graph/c).
 
+### Use crates from targets you declare
+
+Targets you declare can also use crates from crates.io. List the crates in
+`Cargo.toml` as usual, and add a `cargo_dependencies` target:
+
+```toml
+[[target]]
+name = "dependencies"
+kind = "cargo_dependencies"
+srcs = ["Cargo.toml"]
+
+[[target]]
+name = "hello"
+kind = "rust_binary"
+srcs = ["src/main.rs"]
+deps = ["./dependencies"]
+
+[target.attrs]
+crate_name = "hello"
+cargo_package = "hello"
+edition = "2021"
+```
+
+`cargo_package` names the package in `Cargo.toml` whose dependencies the target
+uses. In a workspace, list every member's `Cargo.toml` in `srcs` too. Run
+`struo lock` to [pin the crates](#pin-crate-versions).
+
 ### Import a checked dependency snapshot
 
-Targets you declare can also use crates from crates.io, if you keep the crates'
-source and a description of them in the repository.
-[`cargo_dependencies`](/reference/prelude/cargo_dependencies) explains the files
-and has a complete example. You have to refresh the description every time
-`Cargo.toml` or `Cargo.lock` changes, so prefer a Cargo project when you can.
+To build from crate sources kept in the repository, set `metadata_file` on
+[`cargo_dependencies`](/reference/prelude/cargo_dependencies#import-a-checked-snapshot).
+You have to refresh that file every time `Cargo.toml` or `Cargo.lock` changes, so
+prefer `struo lock` when you can.
 
 ## Produce native mobile libraries
 

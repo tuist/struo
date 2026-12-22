@@ -11689,7 +11689,7 @@ result = repr(_cargo_snapshot_selection(ctx, False, "x86_64-unknown-linux-gnu"))
 }
 
 #[test]
-fn prelude_cargo_snapshot_selection_must_match_the_compiler_host() {
+fn prelude_cargo_snapshot_must_match_the_compiler_host_and_manifests() {
     let prelude = all_prelude_source();
     let snapshot = serde_json::json!({
         "struo_snapshot": {
@@ -11705,24 +11705,28 @@ fn prelude_cargo_snapshot_selection_must_match_the_compiler_host() {
         },
     })
     .to_string();
-    let source = format!(
-        r#"{prelude}
+    let validate = |manifest: &str, host: &str| {
+        eval_prelude_source_to_repr(format!(
+            r#"{prelude}
 ctx = {{
     "label": {{"package": "", "name": "deps", "id": "deps"}},
     "attr": {{"metadata_file": "metadata.json"}},
     "files": {{
-        "Cargo.toml": "[workspace]\n",
+        "Cargo.toml": {manifest:?},
         "metadata.json": {snapshot:?},
     }},
 }}
 metadata = json_decode(ctx["files"]["metadata.json"])
-_cargo_validate_metadata_snapshot(ctx, metadata, "metadata.json", False, "aarch64-apple-darwin")
+_cargo_validate_metadata_snapshot(ctx, metadata, "metadata.json", False, {host:?})
 result = repr(metadata)
 "#
-    );
-    let error = eval_prelude_source_to_repr(source).unwrap_err();
-
+        ))
+    };
+    validate("[workspace]\n", "x86_64-unknown-linux-gnu").unwrap();
+    let error = validate("[workspace]\n", "aarch64-apple-darwin").unwrap_err();
     assert!(error.contains("selection `host_triple`"), "{error}");
+    let error = validate("[workspace]\nmembers = []\n", "x86_64-unknown-linux-gnu").unwrap_err();
+    assert!(error.contains("stale relative to `Cargo.toml`"), "{error}");
 }
 
 #[test]

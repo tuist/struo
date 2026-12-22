@@ -249,8 +249,9 @@ you already have.
 
 - [`cargo_workspace`](/reference/prelude/cargo_workspace): native integration seed
   that derives first-party and locked external targets from `Cargo.toml`
-- [`cargo_dependencies`](/reference/prelude/cargo_dependencies): cacheable
-  Cargo dependency set consumed by Rust targets
+- [`cargo_dependencies`](/reference/prelude/cargo_dependencies): the crates
+  of a Cargo workspace, for Rust targets you declare yourself, resolved into one
+  [dependency set](/reference/prelude/cargo_dependency_set)
 - [`rust_library`](/reference/prelude/rust_library): Rust library artifact consumed
   by downstream Rust targets, or native static or shared libraries consumed
   by Apple and Android targets

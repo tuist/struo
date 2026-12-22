@@ -137,7 +137,7 @@ def _cargo_source_impl(ctx):
     if ctx["attr"].get("directory") != None:
         return _cargo_directory_source_impl(ctx, output)
     if ctx["attr"].get("revision"):
-        git_acquire(url = ctx["attr"]["url"], revision = ctx["attr"]["revision"], destination = output, submodules = ctx["attr"].get("submodules", "recursive"))
+        git_acquire(url = ctx["attr"]["url"], revision = ctx["attr"]["revision"], destination = output, submodules = ctx["attr"].get("submodules", "recursive"), omit_absolute_links = True)
     else:
         download(urls = ctx["attr"].get("cache_urls", []) + [ctx["attr"]["url"]], destination = output, integrity = {"sha256": ctx["attr"]["checksum"]}, extract = "tar.gz", strip_components = 1, memory_bytes = _CARGO_ARCHIVE_DOWNLOAD_MEMORY)
     if ctx["attr"].get("_materialize_before_dependent_analysis", False):
@@ -325,7 +325,7 @@ def _cargo_graph_round(args):
         seen[key] = True
     next_args = dict(args, pending = pending, round = args["round"] + 1)
     deferred = []
-    if args["round"] == 0 and args.get("pinned") != None and args.get("publication") == None and args.get("locking") == None:
+    if args["round"] == 0 and args["consumers"] and args.get("pinned") != None and args.get("publication") == None and args.get("locking") == None:
         next_args["source_sets"] = {consumer["name"]: {"build": _cargo_graph_name(original, ["sources", consumer["name"], "build"]), "test": _cargo_graph_name(original, ["sources", consumer["name"]])} for consumer in args["consumers"]}
         deferred.append(_cargo_locked_sources_request(next_args, read))
     deferred.append(_cargo_graph_metadata_defer(original, next_args, pending, sorted(read), args["round"]))
@@ -502,6 +502,20 @@ def _cargo_graph_scoped_promises(consumer, package, host_units, variants, split_
                 test[name] = kind
     return {"build": build, "test": test}
 
+def _cargo_graph_manifest_paths(acquisition, package):
+    subdirectory = acquisition.get("git_subdir")
+    return [subdirectory + "/Cargo.toml" if subdirectory else "Cargo.toml"] + ([".cargo-checksum.json"] if package.get("_graph_directory") else [])
+
+# A dependency set defines every selected external package at once, because
+# each of its consumers depends on the whole set.
+def _cargo_graph_set_lowering(args):
+    packages = {_cargo_solver_identity(package): package for package in args["packages"]}
+    read = {}
+    for item in args["acquisitions"]:
+        read.setdefault("./" + item["producer"], []).extend(_cargo_graph_manifest_paths(item, packages[tuple(item["identity"])]))
+    fields = ["ctx", "local", "packages", "selection", "roots", "resolver", "host", "target", "split_host", "acquisitions", "dependency_set"]
+    return defer_graph(key = _cargo_graph_name(args["ctx"], ["set"]), after = sorted(read), read = {producer: sorted(_unique(paths)) for producer, paths in read.items()}, implementation = "cargo_graph_lower", promises = args["promises"], args = _cargo_pack_args(dict({field: args[field] for field in fields}, dev_variants = [])))
+
 def _cargo_graph_consumer_lowering(args, answer, plan_targets = None):
     selection = answer["selection"]["packages"]
     selection_by_id = {_cargo_solver_identity(package): freeze(package) for package in selection}
@@ -528,7 +542,7 @@ def _cargo_graph_consumer_lowering(args, answer, plan_targets = None):
         boundaries[(identity, context, "build")] = "./" + ready
     scoped_units = {"test": selected_units, "build": built_units}
     all_sources = _rust_attr(args["ctx"], "build_script_sources", {})
-    read_paths_by_id = {tuple(item["identity"]): [((item["git_subdir"] + "/Cargo.toml") if item.get("git_subdir") else "Cargo.toml")] + ([".cargo-checksum.json"] if prepared[tuple(item["identity"])].get("_graph_directory") else []) for item in args["acquisitions"]}
+    read_paths_by_id = {tuple(item["identity"]): _cargo_graph_manifest_paths(item, prepared[tuple(item["identity"])]) for item in args["acquisitions"]}
 
     def unit_demands(identity, context, scope, allow_build, allow_dev, self_ready = None):
         unit = scoped_units[scope].get((identity, context))
@@ -1687,6 +1701,8 @@ def _cargo_graph_acquire(args, answer):
         targets.append(_cargo_graph_source_target(args["ctx"], args["registries"][package["source"]], package))
         acquisitions.append({"producer": name, "identity": list(_cargo_solver_identity(package))})
     args = dict(args, packages = packages, selection = answer["selection"], acquisitions = acquisitions, pinned = None, observed = [], pending = [])
+    if args.get("dependency_set"):
+        return {"targets": targets, "deferred": [_cargo_graph_set_lowering(args)]}
     deferred = _cargo_graph_consumer_lowering(args, answer, plan_targets = targets)
     return {"targets": targets, "deferred": deferred}
 
@@ -1805,6 +1821,23 @@ def cargo_graph_lower(ctx):
     # as which registry packages are procedural macros, so it can disagree.
     dev_variants = _cargo_dev_variant_keys(metadata["packages"], {ids[tuple(identity)]: True for identity in args["dev_variants"] if tuple(identity) in ids}, _rust_target(args["ctx"]), duplicate_counts) if needs_test else {}
     original = args["ctx"]
+
+    # Cargo requires a build script of every package that declares `links`.
+    linked = {(_cargo_workspace_name(package["name"]) if package["id"] in members else _cargo_target_name(package, duplicate_counts, _rust_target(original))): True for package in metadata["packages"] if package.get("links")}
+    by_name = {_cargo_target_name(package, duplicate_counts, _rust_target(original)): producers.get(_cargo_solver_identity(package)) for package in metadata["packages"] if package.get("source") != None}
+
+    def attach_sources(targets):
+        for target in targets:
+            producer = by_name.get(target["name"].removesuffix("-dev").removesuffix("-host"))
+            if producer:
+                target.setdefault("dependencies", {})["source_deps"] = ["./" + producer]
+
+    if args.get("dependency_set"):
+        resolution = _cargo_metadata_resolution(dict(original, attrs = dict(original["attrs"], split_host_variants = split_host)), metadata, host_metadata)
+        targets = _cargo_resolver_target_specs(original, resolution["specs"])
+        attach_sources(targets)
+        dependency_set = {"name": args["dependency_set"], "kind": "cargo_dependency_set", "deps": ["./" + target["name"] for target in targets], "attrs": _cargo_dependency_set_attrs(resolution)}
+        return {"targets": _cargo_split_build_scripts(targets, linked) + [dependency_set]}
     emit_package_ids = None
     if lowerings != None:
         emit_package_ids = {}
@@ -1830,13 +1863,7 @@ def cargo_graph_lower(ctx):
     build_names = {target["name"]: True for target in targets}
     if needs_test:
         targets.extend([target for target in _cargo_dev_variant_targets([], emit(metadata, host_metadata, split_host, emit_package_ids), dev_variants, examples) if target["name"] not in build_names])
-    # Cargo requires a build script of every package that declares `links`.
-    linked = {(_cargo_workspace_name(package["name"]) if package["id"] in members else _cargo_target_name(package, duplicate_counts, _rust_target(original))): True for package in metadata["packages"] if package.get("links")}
-    by_name = {_cargo_target_name(package, duplicate_counts, _rust_target(original)): producers.get(_cargo_solver_identity(package)) for package in metadata["packages"] if package.get("source") != None}
-    for target in targets:
-        producer = by_name.get(target["name"].removesuffix("-dev").removesuffix("-host"))
-        if producer:
-            target.setdefault("dependencies", {})["source_deps"] = ["./" + producer]
+    attach_sources(targets)
     if lowerings == None:
         return {"targets": _cargo_split_build_scripts(targets, linked)}
     committed = args["committed"] if "committed" in args else _cargo_graph_committed(args)
@@ -1889,11 +1916,15 @@ def cargo_graph_lower(ctx):
             targets.append(unit_target)
     return {"targets": _cargo_split_build_scripts(targets, linked)}
 
-def _cargo_graph_resolver(ctx, publish = False):
+# With `dependency_set`, resolves the external packages of the workspace for
+# first-party targets that a manifest declares itself.
+def _cargo_graph_resolver(ctx, publish = False, dependency_set = False):
     if not _rust_attr(ctx, "metadata_refresh", "retained-v1").strip():
         _diagnostic_fail("cargo.metadata_refresh", "metadata_refresh", "Cargo metadata_refresh must not be blank", "Set a nonblank observation identity, such as retained-v1 or refresh-v2.")
     locking = struo_lock_request(ctx)
     if _rust_attr(ctx, "metadata_file", "") or _rust_attr(ctx, "vendor_dir", ""):
+        if locking != None and dependency_set:
+            return {"targets": [_cargo_struo_lock_target(ctx, {}, ["`" + ctx["label"]["id"] + "` takes its versions from metadata_file or vendor_dir, so it has no pins. Remove both to pin it here."])]}
         if locking != None:
             _diagnostic_fail("lock.unsupported", "metadata_file", "`struo lock` cannot pin a Cargo workspace that imports metadata_file or vendor_dir", "Remove metadata_file and vendor_dir so Struo resolves the workspace.")
         return None
@@ -1922,7 +1953,11 @@ def _cargo_graph_resolver(ctx, publish = False):
     if not proposing:
         ctx = dict(ctx, _cargo_rustc = [rustc, host_triple])
         ctx = dict(ctx, _cargo_shared_attrs = _cargo_shared_attrs(ctx))
-    seed = {"targets": [{"name": ctx["label"]["name"] + "_proposal", "kind": proposal, "attrs": {}}], "roots": ["./" + ctx["label"]["name"] + "_proposal"], "attrs": {}} if proposing else _cargo_workspace_emit(ctx, {"metadata": metadata, "specs": [], "split_host": False})
+    if proposing or dependency_set:
+        name = ctx["label"]["name"] + ("_proposal" if proposing else "_set")
+        seed = {"targets": [{"name": name, "kind": proposal if proposing else "cargo_dependency_set", "attrs": {}}], "roots": ["./" + name], "attrs": {} if proposing else {"_cargo_resolved": True}}
+    else:
+        seed = _cargo_workspace_emit(ctx, {"metadata": metadata, "specs": [], "split_host": False})
     host = _cargo_local_platform(rustc, host_triple)
     document = local["document"]
     resolver = (document.get("workspace") or {}).get("resolver", document.get("package", {}).get("resolver"))
@@ -1947,12 +1982,14 @@ def _cargo_graph_resolver(ctx, publish = False):
     args = {"ctx": resolver_ctx, "local": resolver_local, "packages": packages, "git_patches": local.get("git_patches", []), "roots": roots, "resolver": resolver, "host": host, "target": host if not _rust_target(ctx) or _rust_target(ctx) == host_triple else _cargo_local_platform(rustc, _rust_target(ctx)), "split_host": _cargo_requires_host_variants(ctx, _rust_target(ctx), host_triple), "rustc_version": version.split(" ")[1], "rust_policy": (_cargo_config_document(ctx).get("resolver") or {}).get("incompatible-rust-versions"), "locked": locked, "seen": {}, "registries": {}, "round": 0, "promises": {target["name"]: target["kind"] for target in seed["targets"]}}
     args["registry_packages"] = []
     args["consumers"] = []
-    for package in packages:
+    for package in packages if not dependency_set else []:
         if package["workspace_member"]:
             promises = {target["name"]: target["kind"] for target in seed["targets"] if target["attrs"].get("cargo_package") == package["name"]}
             examples = _cargo_example_names([package])
             args["consumers"].append({"identity": list(_cargo_solver_identity(package)), "name": package["name"], "promises": promises, "tests": sorted([name for name, kind in promises.items() if kind == "rust_test" or name in examples])})
     args["definitions"] = _cargo_graph_name(ctx, ["definitions"])
+    if dependency_set:
+        args["dependency_set"] = seed["targets"][0]["name"]
     if publish:
         policy = _rust_attr(ctx, "update", "retained")
         if policy not in ["retained", "all"]:
@@ -1979,4 +2016,7 @@ def _cargo_graph_resolver(ctx, publish = False):
         result = _cargo_graph_round(args)
     result["roots"] = seed["roots"]
     result["attrs"] = seed["attrs"]
+    if dependency_set:
+        depth = len([part for part in ctx["label"]["package"].split("/") if part])
+        result["owner_srcs"] = ["../" * depth + struo_lock_path(ctx, _CARGO_STRUO_LOCK) + "/" + name + ".toml" for name in sorted(pins or {})]
     return result

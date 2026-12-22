@@ -91,12 +91,7 @@ fn reject_native_selection(kind: &str, overrides: &str) {
             "[package]\nname='dep'\nversion='1.0.0'\nedition='2021'\n",
         );
         write_file(root.path(), "replacement/src/lib.rs", "");
-        let vendor = if kind == "cargo_workspace" {
-            "[target.attrs]\nvendor_dir='vendor'\n"
-        } else {
-            ""
-        };
-        write_file(root.path(), "struo.toml", &format!("[[target]]\nname='seed'\nkind='{kind}'\nsrcs=['Cargo.toml','Cargo.lock']\n{vendor}"));
+        write_file(root.path(), "struo.toml", &format!("[[target]]\nname='seed'\nkind='{kind}'\nsrcs=['Cargo.toml','Cargo.lock']\n[target.attrs]\nvendor_dir='vendor'\n"));
         let lock = b"# Retained native bytes\r\nversion = 4\r\n\r\n[[package]]\r\nname = 'app'\r\nversion = '1.0.0'\r\n";
         if locked {
             std::fs::write(root.path().join("Cargo.lock"), lock).unwrap();
@@ -134,7 +129,7 @@ fn reject_native_selection(kind: &str, overrides: &str) {
         );
         assert!(
             diagnostic.contains("native Cargo dependency selection is disabled")
-                && diagnostic.contains("cargo_workspace without vendor_dir")
+                && diagnostic.contains("remove vendor_dir")
                 && diagnostic.contains("metadata_file")
                 && diagnostic.contains("resolver_inputs"),
             "{kind}: {diagnostic}"

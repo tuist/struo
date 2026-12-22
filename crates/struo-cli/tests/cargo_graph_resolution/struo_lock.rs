@@ -463,3 +463,94 @@ fn struo_lock_keeps_projects_apart_from_folders_of_the_same_name() {
     assert_eq!(pinned(), all[1..]);
     fixture.lock(&["--check"]);
 }
+
+/// Targets a manifest declares itself, over one `cargo_dependencies` set.
+#[test]
+fn struo_lock_pins_a_dependency_set_and_its_consumers_compile_those_versions() {
+    let mut files = BTreeMap::new();
+    publish(&mut files, "leaf", "1.0.0", &[]);
+    publish(&mut files, "wide", "1.0.0", &[("leaf", "1")]);
+    publish(&mut files, "checks", "1.0.0", &[]);
+    let fixture = Fixture::new(files);
+    fixture.manifest("wide='1'\nrenamed={package='leaf',version='1'}\n[dev-dependencies]\nchecks='1'\n[build-dependencies]\nleaf='1'\n");
+    fixture.write(
+        "src/main.rs",
+        "fn main() { println!(\"{} {} {}\", wide::VERSION, renamed::VERSION, env!(\"LEAF\")); }\n#[test]\nfn checks() { assert_eq!(checks::VERSION, \"1.0.0\"); }\n",
+    );
+    fixture.write(
+        "build.rs",
+        "fn main() { println!(\"cargo:rustc-env=LEAF={}\", leaf::VERSION); }\n",
+    );
+    let consumer = |name: &str, kind: &str| {
+        format!("[[target]]\nname='{name}'\nkind='{kind}'\ndeps=['dependencies']\nsrcs=['src/main.rs','build.rs']\n[target.attrs]\ncrate_name='app'\ncrate_root='src/main.rs'\nedition='2021'\ncargo_package='app'\nbuild_script='build.rs'\n")
+    };
+    let manifest = |attrs: &str| {
+        fixture.write(
+            "struo.toml",
+            &format!(
+                "[[target]]\nname='dependencies'\nkind='cargo_dependencies'\nsrcs=['Cargo.toml','.cargo/config.toml']\n{attrs}{}{}",
+                consumer("app", "rust_binary"),
+                consumer("tests", "rust_test"),
+            ),
+        );
+    };
+    manifest("");
+
+    // The target does not declare `Cargo.lock`, and its versions still count.
+    fixture.publish("leaf", "1.1.0", &[]);
+    fixture.write(
+        "Cargo.lock",
+        &format!(
+            "version=4\n[[package]]\nname='leaf'\nversion='1.0.0'\nsource='registry+https://github.com/rust-lang/crates.io-index'\nchecksum='{}'\n",
+            fixture.checksum("leaf", "1.0.0")
+        ),
+    );
+    let report = fixture.lock(&[]);
+    assert!(report["projects"][0]["notes"][0]
+        .as_str()
+        .unwrap()
+        .contains("Cargo.lock"));
+    assert_eq!(
+        fixture.versions(),
+        ["checks@1.0.0", "leaf@1.0.0", "wide@1.0.0"]
+    );
+
+    let run = || {
+        success(&fixture.invoke(&["build", "app"]));
+        let app = fixture.root.path().join(".struo/out/app/app");
+        String::from_utf8(Command::new(app).output().unwrap().stdout).unwrap()
+    };
+    assert_eq!(run(), "1.0.0 1.0.0 1.0.0\n");
+    success(&fixture.invoke(&["test", "tests"]));
+
+    fixture.lock(&["--update", "leaf"]);
+    assert_eq!(run(), "1.0.0 1.1.0 1.1.0\n");
+    let affected = fixture.invoke(&[
+        "query",
+        "affected-tests",
+        "--changed-path",
+        "struo.lock/crates/leaf.toml",
+    ]);
+    success(&affected);
+    let affected = String::from_utf8(affected.stdout).unwrap();
+    assert!(affected.contains("\"tests\""), "{affected}");
+
+    fixture.publish("extra", "1.0.0", &[]);
+    fixture.manifest("wide='1'\nextra='1'\n");
+    let stale = fixture.invoke(&["build", "app"]);
+    assert!(!stale.status.success());
+    let message = String::from_utf8_lossy(&stale.stderr).into_owned();
+    assert!(
+        message.contains("`extra`") && message.contains("struo lock"),
+        "{message}"
+    );
+
+    // A set that keeps its own snapshot has nothing to pin.
+    manifest("[target.attrs]\nvendor_dir='vendor'\n");
+    let report = fixture.lock(&[]);
+    assert_eq!(report["projects"][0]["packages"], 0);
+    assert!(report["projects"][0]["notes"][0]
+        .as_str()
+        .unwrap()
+        .contains("vendor_dir"));
+}

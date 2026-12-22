@@ -3609,22 +3609,31 @@ def _cargo_dependencies_impl(ctx):
     # providers, so only building and testing can resolve them.
     if ctx.get("verb") == "metadata":
         return {"dependency_set": True, "packages": _rust_attr(ctx, "packages", [])}
-    deps = ctx["deps"]
-    workspace_deps = _cargo_resolved_workspace_deps(
-        deps,
-        _rust_attr(ctx, "_cargo_workspace_deps", {}),
-        _rust_attr(ctx, "_cargo_workspace_dep_aliases", {}),
-    )
-    workspace_dev_deps = _cargo_resolved_workspace_deps(
-        deps,
-        _rust_attr(ctx, "_cargo_workspace_dev_deps", {}),
-        _rust_attr(ctx, "_cargo_workspace_dev_dep_aliases", {}),
-    )
-    workspace_build_deps = _cargo_resolved_workspace_deps(
-        deps,
-        _rust_attr(ctx, "_cargo_workspace_build_deps", {}),
-        _rust_attr(ctx, "_cargo_workspace_build_dep_aliases", {}),
-    )
+    resolved = ([dep for dep in ctx["deps"] if dep.get("dependency_set")] or [None])[0]
+    if resolved != None:
+        deps = resolved["deps"]
+        workspace_deps = resolved["workspace_deps"]
+        workspace_dev_deps = resolved["workspace_dev_deps"]
+        workspace_build_deps = resolved["workspace_build_deps"]
+        package_env = resolved["workspace_package_env"]
+    else:
+        deps = ctx["deps"]
+        workspace_deps = _cargo_resolved_workspace_deps(
+            deps,
+            _rust_attr(ctx, "_cargo_workspace_deps", {}),
+            _rust_attr(ctx, "_cargo_workspace_dep_aliases", {}),
+        )
+        workspace_dev_deps = _cargo_resolved_workspace_deps(
+            deps,
+            _rust_attr(ctx, "_cargo_workspace_dev_deps", {}),
+            _rust_attr(ctx, "_cargo_workspace_dev_dep_aliases", {}),
+        )
+        workspace_build_deps = _cargo_resolved_workspace_deps(
+            deps,
+            _rust_attr(ctx, "_cargo_workspace_build_deps", {}),
+            _rust_attr(ctx, "_cargo_workspace_build_dep_aliases", {}),
+        )
+        package_env = _rust_attr(ctx, "_cargo_workspace_package_env", {})
     packages = _rust_attr(ctx, "packages", [])
     if packages:
         deps = _rust_select_dependency_set([{"deps": deps}], packages, ctx["label"]["id"])
@@ -3638,7 +3647,7 @@ def _cargo_dependencies_impl(ctx):
         "workspace_deps": workspace_deps,
         "workspace_dev_deps": workspace_dev_deps,
         "workspace_build_deps": workspace_build_deps,
-        "workspace_package_env": _rust_attr(ctx, "_cargo_workspace_package_env", {}),
+        "workspace_package_env": package_env,
     }
 
 def _cargo_resolved_metadata(ctx, default_vendor_dir = "third_party/rust/vendor", materialize_sources = False):
@@ -3669,7 +3678,7 @@ def _cargo_resolved_metadata(ctx, default_vendor_dir = "third_party/rust/vendor"
             metadata = local["metadata"]
             host_metadata = local["host_metadata"]
         else:
-            fail(ctx["label"]["id"] + ": native Cargo dependency selection is disabled; use cargo_workspace without vendor_dir for supported registry/Git dependencies, or set metadata_file to a provenance-bound snapshot included in resolver_inputs; patch/replace requires a bound metadata_file snapshot until graph resolution supports it")
+            fail(ctx["label"]["id"] + ": native Cargo dependency selection is disabled; remove vendor_dir so Struo resolves and downloads the dependencies, or set metadata_file to a provenance-bound snapshot included in resolver_inputs")
     lock = local["lock"] if local != None else _cargo_lock_document(ctx, metadata)
     _cargo_attach_locked_checksums(metadata, lock)
     if host_metadata != None:
@@ -4236,8 +4245,23 @@ def _cargo_attach_locked_checksums(metadata, lock):
         if checksum != None:
             package["checksum"] = checksum
 
+def _cargo_dependency_set_attrs(resolved):
+    return {
+        "_cargo_resolved": True,
+        "_cargo_workspace_deps": resolved["workspace_deps"],
+        "_cargo_workspace_dev_deps": resolved["workspace_dev_deps"],
+        "_cargo_workspace_build_deps": resolved["workspace_build_deps"],
+        "_cargo_workspace_dep_aliases": resolved["workspace_dep_aliases"],
+        "_cargo_workspace_dev_dep_aliases": resolved["workspace_dev_dep_aliases"],
+        "_cargo_workspace_build_dep_aliases": resolved["workspace_build_dep_aliases"],
+        "_cargo_workspace_package_env": resolved["workspace_package_env"],
+    }
+
 def _cargo_dependencies_resolver(ctx):
     _cargo_require_resolver_file(ctx, "manifest", "Cargo.toml")
+    graph = _cargo_graph_resolver(ctx, dependency_set = True)
+    if graph != None:
+        return graph
     metadata_file = _rust_attr(ctx, "metadata_file", "")
     host_metadata_file = _rust_attr(ctx, "host_metadata_file", "")
     if metadata_file:
@@ -4249,16 +4273,7 @@ def _cargo_dependencies_resolver(ctx):
     return {
         "targets": _cargo_split_build_scripts(targets),
         "roots": [target["name"] for target in targets],
-        "attrs": {
-            "_cargo_resolved": True,
-            "_cargo_workspace_deps": resolved["workspace_deps"],
-            "_cargo_workspace_dev_deps": resolved["workspace_dev_deps"],
-            "_cargo_workspace_build_deps": resolved["workspace_build_deps"],
-            "_cargo_workspace_dep_aliases": resolved["workspace_dep_aliases"],
-            "_cargo_workspace_dev_dep_aliases": resolved["workspace_dev_dep_aliases"],
-            "_cargo_workspace_build_dep_aliases": resolved["workspace_build_dep_aliases"],
-            "_cargo_workspace_package_env": resolved["workspace_package_env"],
-        },
+        "attrs": _cargo_dependency_set_attrs(resolved),
     }
 
 def _cargo_ref_name(ref):
@@ -6030,8 +6045,19 @@ cargo = native_project(
     owned_descendant_dirs = ["tests"],
 )
 
+_CARGO_DEPENDENCY_SET_ATTRS = [
+    attr("_cargo_resolved", "bool", default = "false", docs = "Resolver-owned marker indicating that Cargo packages were expanded into graph targets.", configurable = False),
+    attr("_cargo_workspace_deps", "map<string, list<string>>", default = "{}", docs = "Resolver-owned target names for each workspace package's direct external dependencies.", configurable = False),
+    attr("_cargo_workspace_dev_deps", "map<string, list<string>>", default = "{}", docs = "Resolver-owned target names for each workspace package's direct external dev-dependencies that are not also normal dependencies. Only test crates link them.", configurable = False),
+    attr("_cargo_workspace_build_deps", "map<string, list<string>>", default = "{}", docs = "Resolver-owned execution-host target names for each workspace package's direct external build-dependencies. Only crates that declare a build_script link them into it.", configurable = False),
+    attr("_cargo_workspace_dep_aliases", "map<string, map<string, string>>", default = "{}", docs = "Resolver-owned Cargo rename mappings for workspace package dependencies.", configurable = False),
+    attr("_cargo_workspace_dev_dep_aliases", "map<string, map<string, string>>", default = "{}", docs = "Resolver-owned Cargo rename mappings for workspace package dev-dependencies.", configurable = False),
+    attr("_cargo_workspace_build_dep_aliases", "map<string, map<string, string>>", default = "{}", docs = "Resolver-owned Cargo rename mappings for workspace package build-dependencies.", configurable = False),
+    attr("_cargo_workspace_package_env", "map<string, map<string, string>>", default = "{}", docs = "Resolver-owned package-level Cargo compile environment, such as CARGO_PKG_NAME, CARGO_PKG_VERSION, and a workspace-relative CARGO_MANIFEST_DIR, for each workspace package. Crates that set cargo_package inherit it below their own rustc_env.", configurable = False),
+]
+
 cargo_dependencies = target_kind(
-    docs = "Cargo dependency graph consumed by Rust targets. Local path dependencies resolve in Starlark; external packages require an explicitly bound metadata_file snapshot. Native Cargo selection is never invoked.",
+    docs = "Cargo dependency graph consumed by Rust targets. Local path dependencies resolve in Starlark; external packages resolve through graph actions, from the pins `struo lock` writes when there are any. Native Cargo selection is never invoked.",
     attrs = [
         _RUST_CODEGEN_ATTR,
         _CARGO_CODEGEN_OVERRIDES_ATTR,
@@ -6040,7 +6066,7 @@ cargo_dependencies = target_kind(
         attr("resolver_inputs", "list<string>", default = "[]", docs = "Package-relative text globs supplied to the resolver. Defaults to srcs when empty or omitted; set this when build sources include binary or large files.", configurable = False),
         attr("metadata_file", "string", docs = "Optional checked-in JavaScript Object Notation output from cargo metadata with struo_snapshot input, selection, and compiler host provenance.", configurable = False),
         attr("host_metadata_file", "string", docs = "Checked-in Cargo metadata snapshot with host selection provenance for the execution host. Required when metadata_file is combined with an explicit target.", configurable = False),
-        attr("vendor_dir", "string", default = "third_party/rust/vendor", docs = "Package-relative directory containing vendored crate sources.", configurable = False),
+        attr("vendor_dir", "string", docs = "Package-relative directory containing vendored crate sources, third_party/rust/vendor when only metadata_file is set. External dependencies then require metadata_file; omit both so Struo resolves and downloads them.", configurable = False),
         attr("build_script_sources", "map<string, map<string, string>>", default = "{}", docs = "External build-script consumer package selector to sibling destination (../sibling/path) to locked source (package@version/path). Package names must resolve uniquely. Files are content-addressed inputs in a per-target layout, not Rust link dependencies.", configurable = False),
         attr("packages", "list<string>", default = "[]", docs = "Optional package names to expose from this dependency set. Defaults to all resolved external packages.", configurable = True),
         attr("features", "list<string>", default = "[]", docs = "Cargo workspace features enabled during dependency resolution or bound by the metadata import.", configurable = True),
@@ -6050,17 +6076,10 @@ cargo_dependencies = target_kind(
         attr("dep_rustc_flags", "list<string>", default = "[]", docs = "Additional rustc flags applied to each resolved crate build. The panic strategy is stripped for proc-macro and host-tool crates so they keep the compiler's unwind strategy.", configurable = False),
         attr("build_script_jobs", "int", default = "4", docs = "Job count passed as `NUM_JOBS` to package build scripts that depend on `cc`, `cmake`, or `autotools`, and reserved as CPU slots for their runs. Lower it when execution hosts have fewer CPUs.", configurable = False),
         attr("build_script_tools", "list<string>", default = str(_CARGO_BUILD_SCRIPT_TOOLS), docs = "Host tool names that package build scripts may invoke. Each name is resolved on PATH during graph loading, a version-manager shim such as one from mise to the binary it would run, and its directory joins the build script's search path; names that resolve to nothing are ignored. Set an empty list to give build scripts nothing beyond the Rust and C toolchains.", configurable = False),
-        attr("_cargo_resolved", "bool", default = "false", docs = "Resolver-owned marker indicating that Cargo packages were expanded into graph targets.", configurable = False),
-        attr("_cargo_workspace_deps", "map<string, list<string>>", default = "{}", docs = "Resolver-owned target names for each workspace package's direct external dependencies.", configurable = False),
-        attr("_cargo_workspace_dev_deps", "map<string, list<string>>", default = "{}", docs = "Resolver-owned target names for each workspace package's direct external dev-dependencies that are not also normal dependencies. Only test crates link them.", configurable = False),
-        attr("_cargo_workspace_build_deps", "map<string, list<string>>", default = "{}", docs = "Resolver-owned execution-host target names for each workspace package's direct external build-dependencies. Only crates that declare a build_script link them into it.", configurable = False),
-        attr("_cargo_workspace_dep_aliases", "map<string, map<string, string>>", default = "{}", docs = "Resolver-owned Cargo rename mappings for workspace package dependencies.", configurable = False),
-        attr("_cargo_workspace_dev_dep_aliases", "map<string, map<string, string>>", default = "{}", docs = "Resolver-owned Cargo rename mappings for workspace package dev-dependencies.", configurable = False),
-        attr("_cargo_workspace_build_dep_aliases", "map<string, map<string, string>>", default = "{}", docs = "Resolver-owned Cargo rename mappings for workspace package build-dependencies.", configurable = False),
-        attr("_cargo_workspace_package_env", "map<string, map<string, string>>", default = "{}", docs = "Resolver-owned package-level Cargo compile environment, such as CARGO_PKG_NAME, CARGO_PKG_VERSION, and a workspace-relative CARGO_MANIFEST_DIR, for each workspace package. Crates that set cargo_package inherit it below their own rustc_env.", configurable = False),
-    ],
+    ] + _CARGO_DEPENDENCY_SET_ATTRS,
     resolver = _cargo_dependencies_resolver,
-    deps = [dep("deps", ["rust_crate", "rust_proc_macro"], "Resolver-generated locked packages aggregated into the Rust dependency set.")],
+    lock = _CARGO_STRUO_LOCK,
+    deps = [dep("deps", ["rust_crate", "rust_proc_macro", "rust_dependency_set"], "Resolver-generated locked packages aggregated into the Rust dependency set.")],
     providers = ["rust_dependency_set"],
     verbs = [verb("build", [])],
     tools = [_RUST_TOOL],
@@ -6068,7 +6087,29 @@ cargo_dependencies = target_kind(
         example(
             "cargo-path-dependencies",
             name = "Cargo local path dependency set",
-            use_when = "Expose local path dependencies to an authored Rust target. Use cargo_workspace for graph-owned external registry or Git resolution.",
+            use_when = "Expose local path dependencies to an authored Rust target.",
+        ),
+        example(
+            "cargo-dependencies-with-crate",
+            name = "Registry crates for declared Rust targets",
+            use_when = "Declare Rust targets yourself and take their crates from Cargo.toml.",
+        ),
+    ],
+    impl = _cargo_dependencies_impl,
+)
+
+cargo_dependency_set = target_kind(
+    docs = "The external packages a `cargo_dependencies` target resolved to. Its resolver emits one, and consumers depend on the `cargo_dependencies` target instead.",
+    attrs = _CARGO_DEPENDENCY_SET_ATTRS,
+    deps = [dep("deps", ["rust_crate", "rust_proc_macro"], "Every selected external package.")],
+    providers = ["rust_dependency_set"],
+    verbs = [verb("build", [])],
+    examples = [
+        example(
+            "cargo-dependencies-with-crate",
+            name = "Registry crates for declared Rust targets",
+            use_when = "Declare Rust targets yourself and take their crates from Cargo.toml.",
+            entrypoint = "cargo_dependencies",
         ),
     ],
     impl = _cargo_dependencies_impl,

@@ -311,6 +311,7 @@ PRELUDE_TARGET_KINDS = {
     "rust.star": [
         "cargo_workspace",
         "cargo_dependencies",
+        "cargo_dependency_set",
         "rust_library",
         "rust_mobile_library",
         "rust_binary",
