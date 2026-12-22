@@ -109,6 +109,56 @@ Describe 'struo exec'
     The stderr should include 'cache miss'
   End
 
+  It 'shares an annotated script result across home directories but not across PATHs'
+    copy_exec_fixture annotated_script
+    printf 'shared across homes\n' > "$WORKSPACE/input.txt"
+    mkdir -p "$SPEC_ROOT/other-home"
+    struo exec --script -- bash scripts/build.sh >/dev/null 2>&1
+    env HOME="$SPEC_ROOT/other-home" "$STRUO_BIN" -C "$WORKSPACE" exec --script -- bash scripts/build.sh \
+      >/dev/null 2>"$WORKSPACE/other-home.stderr"
+    other_path() {
+      env PATH="$SPEC_ROOT/bin:$PATH" "$STRUO_BIN" -C "$WORKSPACE" exec --script -- bash scripts/build.sh
+    }
+
+    When call other_path
+    The status should be success
+    The stdout should equal 'shared across homes'
+    The stderr should include 'cache miss'
+    The contents of file "$WORKSPACE/other-home.stderr" should include 'cache hit'
+  End
+
+  It 'runs an annotated script that does not declare HOME with the executing HOME'
+    mkdir -p "$WORKSPACE/scripts"
+    cat > "$WORKSPACE/scripts/home.sh" <<'EOF'
+#!/usr/bin/env bash
+# struo cwd ".."
+printf '%s\n' "${HOME:-unset}"
+EOF
+
+    When call struo exec --script -- bash scripts/home.sh
+    The status should be success
+    The stdout should equal "$HOME"
+    The stderr should include 'cache miss'
+  End
+
+  It 'keys an annotated script on HOME when the script declares it'
+    mkdir -p "$WORKSPACE/scripts" "$SPEC_ROOT/other-home"
+    cat > "$WORKSPACE/scripts/home.sh" <<'EOF'
+#!/usr/bin/env bash
+# struo env "HOME"
+printf '%s\n' "$HOME"
+EOF
+    struo exec --script -- bash scripts/home.sh >/dev/null 2>&1
+    other_home() {
+      env HOME="$SPEC_ROOT/other-home" "$STRUO_BIN" -C "$WORKSPACE" exec --script -- bash scripts/home.sh
+    }
+
+    When call other_home
+    The status should be success
+    The stdout should equal "$SPEC_ROOT/other-home"
+    The stderr should include 'cache miss'
+  End
+
   It 'refreshes glob membership before looking up an annotated script result'
     mkdir -p "$WORKSPACE/src"
     printf 'one' > "$WORKSPACE/src/1.txt"
@@ -203,6 +253,20 @@ SH
     The stdout should equal 'hello'
     The stderr should include 'cache miss'
     The contents of file "$WORKSPACE/second.stderr" should include 'cache hit'
+  End
+
+  It 'runs fingerprint commands with the executing HOME'
+    mkdir -p "$WORKSPACE/scripts"
+    cat > "$WORKSPACE/scripts/build.sh" <<EOF
+#!/usr/bin/env bash
+# struo fingerprint "test \${HOME:-unset} = $HOME"
+printf ok
+EOF
+
+    When call struo exec --script -- bash scripts/build.sh
+    The status should be success
+    The stdout should equal 'ok'
+    The stderr should include 'cache miss'
   End
 
   It 'fails before running a script when a fingerprint command fails'

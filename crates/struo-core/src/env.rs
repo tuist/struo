@@ -10,6 +10,8 @@
 use std::collections::BTreeMap;
 use std::env;
 
+use crate::execution_path::HOME_MARKER;
+
 mod mise;
 mod mise_runtime;
 mod path;
@@ -39,6 +41,10 @@ const BASE_KEYS: &[&str] = &["PATH", "HOME"];
 /// plugin-specific keys (e.g. `RUSTUP_TOOLCHAIN`, `DEVELOPER_DIR`)
 /// through `extra_keys`. Duplicates between `BASE_KEYS` and
 /// `extra_keys` are harmless.
+///
+/// Unless `extra_keys` names it, `HOME` is spelled as a marker the
+/// runner resolves to the executing user's home, matching actions that
+/// run through mise, so users with different homes share results.
 pub fn tool_env(extra_keys: &[&str]) -> BTreeMap<String, String> {
     select_tool_env(env::vars(), extra_keys)
 }
@@ -52,8 +58,16 @@ where
 {
     let mut allowed: Vec<&str> = BASE_KEYS.to_vec();
     allowed.extend(extra_keys.iter().copied());
+    let portable_home = !cfg!(windows) && !extra_keys.contains(&"HOME");
     vars.into_iter()
         .filter(|(k, _)| allowed.contains(&k.as_str()))
+        .map(|(k, v)| {
+            if portable_home && k == "HOME" {
+                (k, HOME_MARKER.to_string())
+            } else {
+                (k, v)
+            }
+        })
         .collect()
 }
 
@@ -85,8 +99,15 @@ mod tests {
             &[],
         );
         assert_eq!(env.get("PATH").map(String::as_str), Some("/usr/bin"));
-        assert_eq!(env.get("HOME").map(String::as_str), Some("/h"));
+        let home = if cfg!(windows) { "/h" } else { HOME_MARKER };
+        assert_eq!(env.get("HOME").map(String::as_str), Some(home));
         assert!(!env.contains_key("UNRELATED"));
+    }
+
+    #[test]
+    fn declared_home_keeps_its_value() {
+        let env = select_tool_env([("HOME".into(), "/h".into())], &["HOME"]);
+        assert_eq!(env.get("HOME").map(String::as_str), Some("/h"));
     }
 
     #[test]

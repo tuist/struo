@@ -1006,9 +1006,10 @@ async fn run_fingerprint_command(
         .env_clear()
         .current_dir(&cwd)
         .kill_on_drop(true);
-    for (key, value) in &invocation.env {
-        child.env(key, value);
-    }
+    child.envs(struo_core::resolve_execution_env(
+        &invocation.env,
+        &invocation.workspace,
+    ));
 
     let output = fingerprint_command_output(child, invocation.timeout_ms, command).await?;
     if output.stdout_truncated || output.stderr_truncated {

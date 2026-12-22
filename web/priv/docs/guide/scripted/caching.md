@@ -27,8 +27,25 @@ npm run build
 Here the source files, lockfile, `NODE_ENV` value, Node.js version, and script
 file all contribute to the cache key. The script uses the
 [npm package manager](https://www.npmjs.com/) to run the build. Struo forwards
-only declared environment variables. A fingerprint command runs before the
-action; if it fails, Struo stops before running the script.
+only declared environment variables, plus `PATH` and `HOME`. A fingerprint
+command runs before the action; if it fails, Struo stops before running the
+script.
+
+`PATH` is part of the cache key because it decides which programs the script
+runs. In a workspace without a mise toolchain, the script gets your `PATH`, so
+machines with different `PATH` values don't share results. To share results
+between machines, such as CI and laptops, pass the same `PATH` with
+`struo exec -e PATH=/usr/bin:/bin`. Add a `fingerprint` for each tool whose
+version matters, because the same `PATH` can still find different versions.
+
+On Linux and macOS, `HOME` is not part of the cache key, so users with
+different home directories share results. On Windows it still is. A script that
+runs on your machine still sees your home directory. If the script's output
+contains the home path, declare `# struo env "HOME"` so each home directory
+gets its own result. If the script reads files from your home directory, such
+as tool configuration, declare `# struo env "HOME"` or add a `fingerprint` for
+what it reads, because users with different files would otherwise share one
+result.
 
 ::: tip Keep the contract precise
 Declare facts that can change the result, not every file or host value the
