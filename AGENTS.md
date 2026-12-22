@@ -7,6 +7,11 @@ Conventions for humans and AI agents contributing to this repo.
 - Use Conventional Commit style for pull request titles, such as
   `fix(docs): update deployment route`.
 - Do not prefix pull request titles with `[codex]`.
+- Releases take their version from commit messages, and a breaking marker
+  (`!` after the type, such as `refactor!:`, or a `BREAKING CHANGE:`
+  footer) ships a new major version. Never add one unless a maintainer
+  explicitly asks for a major release in that change. Describe an
+  incompatibility in plain prose in the commit body instead.
 
 ## Module Layout
 
