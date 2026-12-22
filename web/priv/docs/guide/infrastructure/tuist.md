@@ -106,7 +106,10 @@ Choose the authentication method supported by the environment.
 #### Account token
 
 Set `TUIST_TOKEN` to a Tuist account token authorized for the project's operations
-when the runner can store a long-lived secret:
+when the runner can store a long-lived secret. The `ci` scope group covers the cache
+and [live run reporting](#follow-runs-live). A token limited to
+`project:cache:read` and `project:cache:write` can use the cache, but Tuist
+refuses its live reports until it also has `project:runs:write`.
 
 ```sh
 TUIST_TOKEN=tuist_... ./scripts/package-site.sh
@@ -302,7 +305,9 @@ progresses.
 
 Live reporting is best-effort: a missing endpoint or an expired session is
 logged and never fails the run. Re-authenticate with `struo auth login
---provider tuist` when the session expires.
+--provider tuist` when the session expires. A credential that can use the cache
+but not create runs in the project, such as an account token without
+`project:runs:write`, gets its reports refused.
 
 ### Publish application previews
 

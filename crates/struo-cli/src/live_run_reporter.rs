@@ -73,15 +73,37 @@ impl LiveRunReporter {
             }
             Ok(Err(error)) => {
                 tracing::warn!(%error, "live run reporter finished with error");
-                crate::terminal::output().line(&format!(
-                    "Struo insights could not be fully delivered: {error}\n"
-                ));
+                crate::terminal::output().line(&delivery_failure(&error));
             }
             Err(error) => {
                 tracing::warn!(%error, "live run reporter task ended abnormally");
                 crate::terminal::output().line("Struo insights reporter stopped unexpectedly\n");
             }
         }
+    }
+}
+
+/// The event service refuses an expired credential, an unknown project, and a
+/// credential that may use the cache but not create runs alike, so a refusal
+/// names every fix instead of the status's standard description.
+fn delivery_failure(error: &TransportError) -> String {
+    match error {
+        TransportError::Grpc(status)
+            if matches!(
+                status.code(),
+                tonic::Code::Unauthenticated | tonic::Code::PermissionDenied
+            ) =>
+        {
+            format!(
+                "Struo insights could not be fully delivered: the server refused this \
+                 credential ({}). The run is unaffected. If the session expired, sign in \
+                 again with `struo auth login`; otherwise check the configured project and \
+                 that the credential can create runs in it (account tokens need \
+                 `project:runs:write`).\n",
+                status.message()
+            )
+        }
+        _ => format!("Struo insights could not be fully delivered: {error}\n"),
     }
 }
 
@@ -507,7 +529,36 @@ mod tests {
 
     use tokio::io::AsyncReadExt;
 
-    use super::{build_channel, error_chain, tuist_project_id, workspace_disclosure_enabled};
+    use super::{
+        build_channel, delivery_failure, error_chain, tuist_project_id,
+        workspace_disclosure_enabled,
+    };
+    use struo_events_client::TransportError;
+
+    #[test]
+    fn a_refused_report_names_each_fix() {
+        for (code, reason) in [
+            (
+                tonic::Code::Unauthenticated,
+                "no access to the requested project",
+            ),
+            (tonic::Code::Unauthenticated, "missing or invalid bearer"),
+            (tonic::Code::PermissionDenied, "forbidden"),
+        ] {
+            let message = delivery_failure(&TransportError::Grpc(tonic::Status::new(code, reason)));
+            assert!(message.contains("project:runs:write"), "{message}");
+            assert!(message.contains("struo auth login"), "{message}");
+            assert!(message.contains(reason), "{message}");
+            assert!(
+                !message.contains("does not have valid authentication credentials"),
+                "{message}"
+            );
+        }
+
+        let outage = delivery_failure(&TransportError::Grpc(tonic::Status::unavailable("down")));
+        assert!(!outage.contains("project:runs:write"), "{outage}");
+        assert!(!outage.contains("struo auth login"), "{outage}");
+    }
 
     #[test]
     fn the_project_id_needs_both_halves() {
