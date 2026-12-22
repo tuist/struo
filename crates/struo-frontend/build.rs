@@ -54,9 +54,6 @@ fn write_prelude_index(root: &Path) -> io::Result<()> {
     let Stmt::Statements(statements) = &ast.statement().node else {
         return empty();
     };
-    if statements.len() != 3 {
-        return empty();
-    }
     let mut sources = None;
     let mut dependencies = None;
     let mut kinds = None;
