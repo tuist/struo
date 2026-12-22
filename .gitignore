@@ -6,6 +6,7 @@
 /vendor
 /third_party/rust/src/
 /third_party/rust/vendor/
+/third_party/rust/.prepared
 /packages/js/node_modules
 /packages/js/prebuilds
 /packages/js/lib/wasm

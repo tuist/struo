@@ -224,7 +224,9 @@ jobs:
           # pipx tools link to interpreters that Tuist runners lack.
           cache_key_prefix: mise-v1-tuist-${{ env.MISE_CACHE_PYTHON }}
       - if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev libasound2-dev bubblewrap
+        run: sudo apt-get update && sudo apt-get install -y libcap-ng-dev libasound2-dev bubblewrap strace
+      # llvm-cov and llvm-profdata measure the targets with coverage_per_test.
+      - run: mise exec -- rustup component add llvm-tools
       - uses: Swatinem/rust-cache@v2
         with:
           shared-key: tests-${{ matrix.os }}
@@ -260,15 +262,19 @@ jobs:
         if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
         continue-on-error: true
         run: '"${{ steps.bootstrap.outputs.bin }}" auth login --provider tuist --no-browser'
-      # Selecting by the `crates` path schedules every Rust test target in
-      # one run and leaves the website tests to the web workflow.
+      # `--all` leaves out the website tests, which the web workflow runs. Pull
+      # requests skip the tests that coverage shows their changes cannot
+      # affect; other events run every test and record the commit's coverage
+      # for later selections. Without Tuist, every test runs unreported.
+      # Struo reports coverage only from a clean checkout, so the results are
+      # written outside it.
       - name: Test with Struo
         id: graph-tests
         # Cancelling a job signals only this shell, so forward it to Struo,
         # which then reports the run as cancelled before the runner kills it.
         # SIGTERM because background jobs start with SIGINT ignored.
         run: |
-          "${{ steps.bootstrap.outputs.bin }}" test --changed-path crates --format json > struo-tests.json &
+          "${{ steps.bootstrap.outputs.bin }}" test --all $COVERAGE_FLAG --format json > "$RUNNER_TEMP/struo-tests.json" &
           struo_pid=$!
           trap 'kill -s TERM "$struo_pid" 2>/dev/null || true' INT TERM
           status=0
@@ -278,10 +284,11 @@ jobs:
             wait "$struo_pid" || status=$?
           done
           if [ "$status" -ne 0 ]; then
-            jq '.runs[] | select(.success != true)' struo-tests.json || cat struo-tests.json
+            jq '.. | .runs? // empty | .[] | select(.success != true)' "$RUNNER_TEMP/struo-tests.json" || cat "$RUNNER_TEMP/struo-tests.json"
             exit 1
           fi
         env:
+          COVERAGE_FLAG: ${{ steps.struo-cache-auth.outcome == 'success' && (github.event_name == 'pull_request' && '--coverage-selection' || '--coverage-report') || '' }}
           STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
       - name: Inspect failed graph tests
         if: failure() && steps.graph-tests.outcome == 'failure'
@@ -296,7 +303,7 @@ jobs:
         with:
           name: struo-test-diagnostics-${{ matrix.os }}
           path: |
-            struo-tests.json
+            ${{ runner.temp }}/struo-tests.json
             struo-test-evidence.json
             struo-output-sizes.txt
             ~/.local/state/struo/logs/**

@@ -226,6 +226,7 @@ name = "tests"
 kind = "elixir_test"
 srcs = ["test/**/*.exs"]
 deps = ["./application_test"]
+target_compatible_with = ["website=true"]
 
 [target.attrs]
 cacheable = false

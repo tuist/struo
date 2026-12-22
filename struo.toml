@@ -22,6 +22,12 @@ kind = "tuist"
 account = "tuist"
 project = "struo-web"
 
+# Off so `struo test --all` skips the website's tests, which need its Elixir
+# dependencies. The web workflow turns it on.
+[flags.website]
+type = "bool"
+default = false
+
 [[target]]
 name = "cargo_dependencies"
 kind = "cargo_dependencies"

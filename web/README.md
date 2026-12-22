@@ -33,9 +33,9 @@ by Phoenix when the server starts. Set `PORT` when a specific port is needed.
 ## Checks
 
 ```sh
-mise exec -- target/debug/struo build web/application_test
-mise exec -- target/debug/struo run web/application_test
-mise exec -- target/debug/struo test web/tests
+mise exec -- target/debug/struo build web/application_test --config website=true
+mise exec -- target/debug/struo run web/application_test --config website=true
+mise exec -- target/debug/struo test web/tests --config website=true
 mise exec -- target/debug/struo build web/application_prod
 mise exec -- mix --cd web esbuild.install
 mise exec -- target/debug/struo build web/release

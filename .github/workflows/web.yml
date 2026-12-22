@@ -83,25 +83,25 @@ jobs:
         run: target/debug/struo auth login --provider tuist --no-browser
 
       - name: Build with Struo
-        run: target/debug/struo build web/application_test
+        run: target/debug/struo build web/application_test --config website=true
         env:
           STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
 
       - name: Lint with Struo
-        run: target/debug/struo run web/application_test
+        run: target/debug/struo run web/application_test --config website=true
         env:
           STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
 
       - name: Test with Struo
         id: graph-tests
-        run: target/debug/struo test web/tests
+        run: target/debug/struo test web/tests --config website=true
         env:
           STRUO_CACHE_PROVIDER: ${{ steps.struo-cache-auth.outcome == 'success' && 'tuist' || 'local' }}
 
       - name: Surface native test logs on failure
         if: failure() && steps.graph-tests.outcome == 'failure'
         run: |
-          find .struo/out/web/tests/test -type f -name '*.log' -print0 |
+          find .struo/out/web/tests -type f -name '*.log' -print0 |
             while IFS= read -r -d '' log; do
               echo "::group::$log"
               cat "$log"
@@ -115,7 +115,7 @@ jobs:
           name: web-test-diagnostics
           include-hidden-files: true
           path: |
-            .struo/out/web/tests/test/
+            .struo/out/web/tests/**/test/
             ~/.local/state/struo/logs/
 
   release:
