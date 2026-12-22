@@ -2092,42 +2092,18 @@ def _go_native_resolve(relative, literal):
 
 # Files outside a test's package directory that its Go files reach with a
 # relative path such as `"../fixtures"` or `path.Join(dir, "/../testdata")`.
-def _go_native_relative_reads(files, sources, relative):
+def _go_native_relative_reads(literals, relative):
     out = []
-    for source in sources:
-        text = files.get(source) or ""
-        if "../" not in text:
-            continue
-        chunks = text.split("\"")
-        for index in range(1, len(chunks), 2):
-            literal = chunks[index].lstrip("/")
-            if not literal.startswith("../") or "\n" in literal:
-                continue
-            resolved = _go_native_resolve(relative, literal)
-            if resolved and not (relative != "." and (resolved == relative or resolved.startswith(relative + "/"))):
-                out.extend([resolved, resolved + "/**/*"])
+    for literal in literals:
+        resolved = _go_native_resolve(relative, literal)
+        if resolved and not (relative != "." and (resolved == relative or resolved.startswith(relative + "/"))):
+            out.extend([resolved, resolved + "/**/*"])
     return _unique(out)
 
 # Headers a cgo preamble includes by a relative path above its package
 # directory, such as `#include "../shared/offset.h"`.
-def _go_native_cgo_includes(files, sources, relative):
-    out = []
-    for source in sources:
-        text = files.get(source) or ""
-        if "../" not in text:
-            continue
-        for line in text.split("\n"):
-            line = line.strip()
-            if line.startswith("//"):
-                line = line[2:].strip()
-            if not line.startswith("#") or "include" not in line or line.count("\"") < 2:
-                continue
-            literal = line.split("\"")[1]
-            if literal.startswith("../"):
-                resolved = _go_native_resolve(relative, literal)
-                if resolved:
-                    out.append(resolved)
-    return _unique(out)
+def _go_native_cgo_includes(literals, relative):
+    return _unique([path for path in [_go_native_resolve(relative, literal) for literal in literals] if path])
 
 def _go_native_load_errors(listed):
     out = []
@@ -2546,7 +2522,7 @@ go = native_project(
     docs = "Recognizes a native Go module from go.mod.",
     markers = ["go.mod"],
     target_name = "go",
-    inputs = ["go.sum", "go.work", "go.work.sum", "vendor/modules.txt", "**/*.go"],
+    inputs = ["go.sum", "go.work", "go.work.sum", "vendor/modules.txt"],
     exclude = ["vendor", "testdata", "node_modules"],
     input_exclude = [".git"],
     manifests = ["go.mod", "go.sum", "go.work", "go.work.sum", "vendor/modules.txt", "**/*.go"],

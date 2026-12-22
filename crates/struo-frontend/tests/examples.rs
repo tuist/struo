@@ -586,7 +586,7 @@ fn go_native_project_loads_through_a_symlinked_workspace_path() {
     assert_eq!(expansion.request.after, ["go-ready-packages"]);
     assert_eq!(
         expansion.request.read["go-ready-packages"],
-        ["packages.json"]
+        ["packages.json", "references.json"]
     );
     assert_eq!(expansion.request.selectors["go_"], "go-ready");
     let args = expansion.request.args.to_value();

@@ -6,16 +6,23 @@ graph-owned module selection. Do not declare them instead of a workspace seed
 or ordinary Go package targets.
 
 The target assembles an isolated native-layout module cache from authenticated
-graph outputs, then runs native `go list` with `-mod=readonly`, or `-mod=vendor`
-for vendored sources. Network acquisition is disabled. The JSON records in
+graph outputs, then evaluates packages with Go's own build-constraint and import
+rules. Network acquisition is disabled. The JSON records in
 `packages.json` describe files, imports and tests for the selected build
 configuration. Native package evaluation is not allowed to choose different
 module versions; mismatches and unresolved package errors stop expansion.
 
 The package scanner is compiled by its own action, keyed on the selected Go
-toolchain, into the target's `scan` output (`scan.exe` on Windows). Evaluation
-runs that binary inside its isolated workspace view, so a source edit re-runs
-evaluation without recompiling the scanner or the standard library.
+toolchain, into the target's `scan` output (`scan.exe` on Windows).
+
+The initial probe first runs the scanner once per directory, or once per group of
+directories in a module with more than 64. Each run reads the Go files of its
+directories and keeps the part package evaluation needs: everything up
+to the end of the imports, or the whole file when it embeds files or does not
+parse. Evaluation then sees those headers in place of the Go sources. An edit
+below the imports reruns one scan and leaves every evaluation
+cached. An edit that changes a package clause, a build constraint or an import
+evaluates packages again.
 
 The initial probe discovers local packages without waiting for every source
 archive. Follow-up consumer probes request only selected modules needed by
@@ -38,8 +45,9 @@ If Go actually needs it for package lookup, offline evaluation still fails.
 | `_go_toolchain` | map&lt;string,string&gt; | `{}` | Resolver-owned selected SDK identity |
 | `_affected_srcs` | list&lt;string&gt; | `[]` | Resolver-owned manifest inputs for conservative graph-wide test selection |
 
-The `deps` role accepts authenticated `go_module` providers. The target emits
-`go_metadata` and exposes `build` with the `default` output group. Generated
+The `deps` role accepts authenticated `go_module` providers and the initial
+probe, whose headers the consumer probes reuse. The target emits `go_metadata`
+and `go_headers`, and exposes `build` with the `default` output group. Generated
 package/test targets own precise source, embed and runtime-data selection.
 
 In `all_tags` mode, `state` instead contains module records with logical `Path`,

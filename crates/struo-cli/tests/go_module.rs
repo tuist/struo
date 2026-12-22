@@ -364,6 +364,149 @@ fn go_module_tracks_cgo_headers_outside_the_module() {
 }
 
 #[test]
+fn go_module_evaluates_packages_again_only_when_import_headers_change() {
+    let root = workspace();
+    let packages = root
+        .path()
+        .join(".struo/out/go-ready-packages/packages.json");
+    // Evaluation records the private directory it ran in, so its output says
+    // whether it ran again.
+    let evaluated = || std::fs::read(&packages).unwrap();
+    success(&struo(root.path(), &["build", "go"]));
+    let first = evaluated();
+
+    let greeting = root.path().join("greeting/greeting.go");
+    let body = "package greeting\n\nfunc Message() string { return \"goodbye\" }\n";
+    std::fs::write(&greeting, body).unwrap();
+    success(&struo(root.path(), &["build", "go"]));
+    assert!(!struo(root.path(), &["test", "go_greeting_test"])
+        .status
+        .success());
+    assert_eq!(evaluated(), first);
+    assert_eq!(std::fs::read_to_string(&greeting).unwrap(), body);
+
+    let import = "package greeting\n\nimport \"example.com/native/other\"\n\nfunc Message() string { return map[bool]string{true: \"hello\"}[other.Value() == 1] }\n";
+    std::fs::write(&greeting, import).unwrap();
+    success(&struo(root.path(), &["test"]));
+    assert_ne!(evaluated(), first);
+    assert_eq!(
+        affected(root.path(), "other/other.go"),
+        ["go_greeting_test", "go_other_test", "nested/go_nested_test"]
+    );
+
+    // An embed directive follows the imports, and a constraint precedes them.
+    std::fs::write(
+        root.path().join("other/other.go"),
+        "package other\n\nimport _ \"embed\"\n\n//go:embed renamed.txt\nvar value string\n\nfunc Value() int { return len(value) }\n",
+    )
+    .unwrap();
+    std::fs::rename(
+        root.path().join("other/value.txt"),
+        root.path().join("other/renamed.txt"),
+    )
+    .unwrap();
+    std::fs::write(
+        &greeting,
+        "//go:build ignore\n\npackage greeting\n\nfunc Message() string { return \"ignored\" }\n",
+    )
+    .unwrap();
+    std::fs::write(
+        root.path().join("greeting/other.go"),
+        "package greeting; import /* cut\nhere */ \"strings\"; func Message() string { return strings.ToLower(\"HELLO\") }\n",
+    )
+    .unwrap();
+    success(&struo(root.path(), &["test"]));
+}
+
+#[cfg(unix)]
+#[test]
+fn go_module_scans_linked_sources_and_read_only_directories() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let root = tempfile::tempdir().unwrap();
+    let path = |name: &str| root.path().join(name);
+    for (name, contents) in [
+        ("go.mod", "module example.com/links\n\ngo 1.26.0\n"),
+        ("shared/value.go", "package shared\n\nfunc Value() string { return \"one\" }\n"),
+        ("shared/reads_test.go", "package shared\n\nimport (\n\t\"os\"\n\t\"testing\"\n)\n\nfunc TestReads(t *testing.T) {\n\tif _, err := os.ReadFile(\"../fixtures/data.txt\"); err != nil || Value() == \"\" {\n\t\tt.Fatal(err)\n\t}\n}\n"),
+        ("fixtures/data.txt", "data\n"),
+        ("locked/locked.go", "package locked\n"),
+        ("locked/note.txt", "note\n"),
+        ("locked/nested/nested.go", "package nested\n"),
+    ] {
+        std::fs::create_dir_all(path(name).parent().unwrap()).unwrap();
+        std::fs::write(path(name), contents).unwrap();
+    }
+    std::fs::create_dir(path("linked")).unwrap();
+    for name in ["value.go", "reads_test.go"] {
+        std::os::unix::fs::symlink(Path::new("../shared").join(name), path("linked").join(name))
+            .unwrap();
+    }
+    let lock = |mode| {
+        for name in ["locked/nested", "locked"] {
+            std::fs::set_permissions(path(name), std::fs::Permissions::from_mode(mode)).unwrap();
+        }
+    };
+    lock(0o555);
+    let output = struo(root.path(), &["test"]);
+    lock(0o755);
+    success(&output);
+    assert_eq!(
+        affected(root.path(), "fixtures/data.txt"),
+        ["go_linked_test", "go_shared_test"]
+    );
+
+    // An import added to the shared file reaches the package that links to it.
+    std::fs::write(
+        path("shared/value.go"),
+        "package shared\n\nimport \"strings\"\n\nfunc Value() string { return strings.ToUpper(\"one\") }\n",
+    )
+    .unwrap();
+    success(&struo(root.path(), &["build", "go-ready-packages"]));
+    let packages = std::fs::read(path(".struo/out/go-ready-packages/packages.json")).unwrap();
+    let linked = serde_json::Deserializer::from_slice(&packages)
+        .into_iter::<serde_json::Value>()
+        .map(Result::unwrap)
+        .find(|package| package["ImportPath"] == "example.com/links/linked")
+        .unwrap();
+    assert_eq!(linked["Imports"], serde_json::json!(["strings"]));
+}
+
+#[test]
+fn go_module_with_many_directories_bounds_its_scans() {
+    let root = tempfile::tempdir().unwrap();
+    std::fs::write(
+        root.path().join("go.mod"),
+        "module example.com/many\n\ngo 1.26.0\n",
+    )
+    .unwrap();
+    let source = |index: usize| root.path().join(format!("p{index}/p.go"));
+    for index in 0..150 {
+        std::fs::create_dir(source(index).parent().unwrap()).unwrap();
+        std::fs::write(source(index), format!("package p{index}\n")).unwrap();
+    }
+    let build = || success(&struo(root.path(), &["build", "go-ready-packages"]));
+    build();
+    let output = root.path().join(".struo/out/go-ready-packages");
+    assert!(std::fs::read_dir(output.join("sources")).unwrap().count() <= 64);
+    let packages = || std::fs::read_to_string(output.join("packages.json")).unwrap();
+    let first = packages();
+    assert_eq!(
+        first
+            .matches("\"ImportPath\": \"example.com/many/p")
+            .count(),
+        150
+    );
+
+    std::fs::write(source(149), "package p149\n\nconst Added = 1\n").unwrap();
+    build();
+    assert_eq!(packages(), first);
+    std::fs::write(source(149), "package p149\n\nimport _ \"strings\"\n").unwrap();
+    build();
+    assert_ne!(packages(), first);
+}
+
+#[test]
 fn go_module_ignores_binary_go_fixtures_but_rejects_selected_invalid_sources() {
     let root = tempfile::tempdir().unwrap();
     std::fs::write(

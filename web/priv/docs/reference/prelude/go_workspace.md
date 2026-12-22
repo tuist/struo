@@ -192,7 +192,7 @@ kind = "go_workspace"
 srcs = ["go.mod"]
 
 [target.attrs]
-resolver_inputs = ["go.mod", "go.sum", "go.work", "go.work.sum", "vendor/modules.txt", "**/*.go"]
+resolver_inputs = ["go.mod", "go.sum", "go.work", "go.work.sum", "vendor/modules.txt"]
 ```
 
 ## Sources

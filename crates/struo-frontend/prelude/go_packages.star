@@ -1,18 +1,26 @@
 _GO_PACKAGE_SCAN = r'''package main
 
 import (
+    "bytes"
     "encoding/json"
+    "errors"
     "fmt"
     "go/build"
+    "go/parser"
+    "go/token"
     "io"
     "io/fs"
     "os"
     "path"
     "path/filepath"
     "sort"
+    "strconv"
     "strings"
     "unicode"
+    "unicode/utf8"
 )
+
+const sourceLimit = 8 << 20
 
 type module struct { Path, Version, Dir string; Main bool }
 type config struct {
@@ -20,7 +28,15 @@ type config struct {
     Module, Pattern, GOOS, GOARCH, GOROOT string
     Tests, Cgo bool
     Tags []string
+    // Extraction reads Sources, which map each source path to the file that
+    // holds its content, and writes Headers and References.
+    Sources map[string]string
+    Headers, References string
+    // Loading restores RestoreHeaders and merges MergeReferences into References.
+    RestoreHeaders, MergeReferences []string
 }
+// The relative literals in one file that can name files outside its directory.
+type references struct { Reads, Includes []string }
 type record struct {
     *build.Package
     Module *module `json:",omitempty"`
@@ -209,6 +225,99 @@ func (s *scanner) checkInternal(imported, dependency string) error {
     return nil
 }
 
+// The part of a source file go/build reads. Anything the cut could change, such
+// as a syntax error or an embed directive after the imports, keeps the file whole.
+func header(content []byte) []byte {
+    if len(content) > sourceLimit { return content[:sourceLimit + 1] }
+    if bytes.IndexByte(content, 0) >= 0 { return content }
+    set := token.NewFileSet()
+    file, err := parser.ParseFile(set, "", content, parser.ImportsOnly|parser.ParseComments)
+    if err != nil { return content }
+    for _, spec := range file.Imports { if imported, err := strconv.Unquote(spec.Path.Value); err != nil || imported == "embed" { return content } }
+    end := file.Name.End()
+    for _, declaration := range file.Decls { end = declaration.End() }
+    offset := set.File(file.Package).Offset(end)
+    line := bytes.IndexByte(content[offset:], '\n')
+    if line < 0 { return content }
+    cut := content[:offset + line + 1]
+    if _, err := parser.ParseFile(token.NewFileSet(), "", cut, parser.ImportsOnly|parser.ParseComments); err != nil { return content }
+    return cut
+}
+
+func relativeReferences(content []byte) references {
+    found := references{}
+    if !utf8.Valid(content) || !bytes.Contains(content, []byte("../")) { return found }
+    text := string(content)
+    for i, chunk := range strings.Split(text, `"`) {
+        literal := strings.TrimLeft(chunk, "/")
+        if i % 2 == 1 && strings.HasPrefix(literal, "../") && !strings.Contains(literal, "\n") { found.Reads = append(found.Reads, literal) }
+    }
+    for _, line := range strings.Split(text, "\n") {
+        line = strings.TrimSpace(strings.TrimPrefix(strings.TrimSpace(line), "//"))
+        parts := strings.Split(line, `"`)
+        if strings.HasPrefix(line, "#") && strings.Contains(line, "include") && len(parts) > 2 && strings.HasPrefix(parts[1], "../") { found.Includes = append(found.Includes, parts[1]) }
+    }
+    return found
+}
+
+func writeJSON(name string, value any) error {
+    data, err := json.Marshal(value)
+    if err != nil { return err }
+    return os.WriteFile(name, data, 0o644)
+}
+
+func readJSON(name string, value any) error {
+    data, err := os.ReadFile(name)
+    if err != nil { return err }
+    return json.Unmarshal(data, value)
+}
+
+func extract(cfg config) error {
+    headers := map[string][]byte{}
+    found := map[string]references{}
+    for name, stored := range cfg.Sources {
+        content, err := os.ReadFile(stored)
+        if err != nil { return err }
+        headers[name] = header(content)
+        if r := relativeReferences(content); len(r.Reads) + len(r.Includes) > 0 { found[name] = r }
+    }
+    if err := writeJSON(cfg.Headers, headers); err != nil { return err }
+    return writeJSON(cfg.References, found)
+}
+
+// Put each header where its source would be in this private directory. A file
+// that is already there is the source itself and is never replaced.
+func place(source string, content []byte) error {
+    if _, err := os.Lstat(source); err == nil { return nil }
+    // The private directory copies the modes of the workspace, where the
+    // nearest existing directory can be read-only.
+    directory := filepath.Dir(source)
+    for existing := directory; ; existing = filepath.Dir(existing) {
+        info, err := os.Stat(existing)
+        if errors.Is(err, fs.ErrNotExist) && existing != filepath.Dir(existing) { continue }
+        if err != nil { return err }
+        if mode := info.Mode().Perm(); mode & 0o300 != 0o300 { if err := os.Chmod(existing, mode | 0o700); err != nil { return err } }
+        break
+    }
+    if err := os.MkdirAll(directory, 0o755); err != nil { return err }
+    file, err := os.OpenFile(source, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+    if err != nil { return err }
+    _, err = file.Write(content)
+    return errors.Join(err, file.Close())
+}
+
+func restore(cfg config) error {
+    for _, name := range cfg.RestoreHeaders {
+        headers := map[string][]byte{}
+        if err := readJSON(name, &headers); err != nil { return err }
+        for source, content := range headers { if err := place(source, content); err != nil { return err } }
+    }
+    if cfg.References == "" { return nil }
+    merged := map[string]references{}
+    for _, name := range cfg.MergeReferences { if err := readJSON(name, &merged); err != nil { return err } }
+    return writeJSON(cfg.References, merged)
+}
+
 func run() error {
     args := os.Args[1:]
     if len(args) > 0 && args[0] == "--" { args = args[1:] }
@@ -216,6 +325,8 @@ func run() error {
     file, err := os.Open(args[0]); if err != nil { return err }; defer file.Close()
     var cfg config
     if err := json.NewDecoder(io.LimitReader(file, 16<<20)).Decode(&cfg); err != nil { return err }
+    if cfg.Headers != "" { return extract(cfg) }
+    if err := restore(cfg); err != nil { return err }
     if len(cfg.Modules) > 10000 { return fmt.Errorf("go_module_budget: too many selected modules") }
     for i := range cfg.Modules {
         cfg.Modules[i].Dir, err = filepath.Abs(cfg.Modules[i].Dir)
@@ -239,7 +350,7 @@ func run() error {
     s.context.OpenFile = func(name string) (io.ReadCloser, error) {
         info, err := os.Stat(name); if err != nil { return nil, err }
         s.files++; s.bytes += int(info.Size())
-        if info.Size() > 8<<20 { return nil, fmt.Errorf("go_source_budget: %s exceeds 8 MiB", name) }
+        if info.Size() > sourceLimit { return nil, fmt.Errorf("go_source_budget: %s exceeds 8 MiB", name) }
         if err := s.budget(); err != nil { return nil, err }
         return os.Open(name)
     }
@@ -440,20 +551,70 @@ def _go_package_state(args, resolved):
         "resolution": _json_encode(resolved),
         "result": args["result"],
         "inventory": args["packages"]["inventory"],
-        "runtime_reads": args["packages"]["runtime_reads"],
-        "cgo_includes": args["packages"]["cgo_includes"],
+        "unscanned": args["packages"].get("unscanned") or [],
+        "links": args["packages"].get("links") or {},
+        "runtime_reads": {},
+        "cgo_includes": {},
         "cgo": args["packages"]["cgo"],
         "goos": args["packages"].get("goos") or args["toolchain"]["host_os"],
         "goarch": args["packages"].get("goarch") or args["toolchain"]["host_arch"],
         "tags": args["packages"].get("tags") or [],
     }
 
+# At most this many scans run per module. Struo compares every action of a
+# target with the earlier ones, so one scan per directory would make a build of
+# a module with thousands of directories slow even when nothing changed.
+_GO_SCAN_GROUPS = 64
+
+# Go files that are symbolic links, with the workspace file each resolves to,
+# and Go paths that hold no file the scan can read.
+def _go_package_links(root, inventory):
+    links = {}
+    unscanned = []
+    base = ""
+    for path in inventory:
+        if not path.endswith(".go"):
+            continue
+        if not host_file_exists(root + "/" + path):
+            unscanned.append(path)
+        elif host_symlink_target(root + "/" + path):
+            base = base or host_path_canonicalize(root)
+            resolved = host_path_canonicalize(root + "/" + path)
+            if resolved.startswith(base + "/"):
+                links[path] = resolved[len(base) + 1:]
+            else:
+                unscanned.append(path)
+    return {"links": links, "unscanned": unscanned}
+
+def _go_package_scan_groups(paths):
+    directories = {}
+    for path in paths:
+        directories.setdefault(_parent_dir(path), []).append(path)
+    if len(directories) <= _GO_SCAN_GROUPS:
+        return {content_sha256(directory)[:16]: files for directory, files in directories.items()}
+    groups = {}
+    for directory, files in directories.items():
+        group = int(content_sha256(directory)[:4], 16) % _GO_SCAN_GROUPS
+        groups.setdefault("group-" + str(group), []).extend(files)
+    return groups
+
+# Go files whose import headers stand in for them when packages are loaded.
+def _go_package_scanned(state):
+    unscanned = {path: True for path in state.get("unscanned") or []}
+    return [path for path in state["inventory"] if path.endswith(".go") and path not in unscanned]
+
+def _go_package_unscanned(state):
+    scanned = {path: True for path in _go_package_scanned(state)}
+    return [path for path in state["inventory"] if path not in scanned]
+
+# The `./...` probe extracts import headers. Every other probe depends on it.
 def _go_package_probe(name, state, pattern, modules, tests = False):
+    sources = state["inventory"] if pattern == "./..." else _go_package_unscanned(state)
     return {
         "name": name,
         "kind": "go_package_probe",
-        "srcs": [_go_native_from_package(state["package"], path) for path in state["inventory"] if path != state["vendor"]],
-        "deps": ["./" + module for module in modules],
+        "srcs": [_go_native_from_package(state["package"], path) for path in sources if path != state["vendor"]],
+        "deps": ["./" + module for module in modules] + ([] if pattern == "./..." else ["./" + state["result"] + "-packages"]),
         "attrs": {"state": _json_encode(state), "pattern": pattern, "tests": tests, "go": state["go"], "cgo": state["cgo"], "_go_toolchain": state["toolchain"], "_affected_srcs": [_go_native_from_package(state["package"], path) for path in _unique(state["graph_files"] + state["sum_files"] + ([state["work"]] if state["work"] else []))]},
     }
 
@@ -490,7 +651,7 @@ def _go_package_seed(args, resolved):
             promises = _go_graph_promises(args),
             selectors = {prefix: "./" + args["result"] for prefix in ["go_", "go-module-"]},
             args = state,
-            read = {"./" + name: ["packages.json"]},
+            read = {"./" + name: ["packages.json", "references.json"]},
         )],
     }
 
@@ -534,7 +695,23 @@ def _go_package_probe_impl(ctx):
     program = scratch + "/main.go"
     config = scratch + "/config.json"
     write_path(program, _GO_PACKAGE_SCAN)
-    write_path(config, _json_encode({"Modules": modules, "Module": state["module"], "Pattern": ctx["attr"]["pattern"], "Tests": ctx["attr"]["tests"], "Cgo": state["cgo"], "GOOS": state.get("goos") or _go_host_os(), "GOARCH": state.get("goarch") or _go_host_arch(), "Tags": state["tags"], "GOROOT": go["goroot"]}))
+    inherited = [dep["go_headers"] for dep in ctx["deps"] if "go_headers" in dep]
+    references = "" if inherited else declare_output("references.json")
+    extracted = []
+    if not inherited:
+        links = state.get("links") or {}
+        groups = _go_package_scan_groups(_go_package_scanned(state))
+        for group in sorted(groups):
+            prefix = "sources/" + group
+            extracted.append({
+                "sources": {path: links.get(path, path) for path in groups[group]},
+                "config": scratch + "/" + prefix + ".json",
+                "headers": declare_output(prefix + "/headers.json"),
+                "references": declare_output(prefix + "/references.json"),
+            })
+    headers = inherited[0] if inherited else [entry["headers"] for entry in extracted]
+    merged = [entry["references"] for entry in extracted]
+    write_path(config, _json_encode({"RestoreHeaders": headers, "References": references, "MergeReferences": merged, "Modules": modules, "Module": state["module"], "Pattern": ctx["attr"]["pattern"], "Tests": ctx["attr"]["tests"], "Cgo": state["cgo"], "GOOS": state.get("goos") or _go_host_os(), "GOARCH": state.get("goarch") or _go_host_arch(), "Tags": state["tags"], "GOROOT": go["goroot"]}))
     env.update({"GO111MODULE": "off", "GOWORK": "off", "GOFLAGS": "", "CGO_ENABLED": "0", "GOOS": _go_host_os(), "GOARCH": _go_host_arch()})
     # The scanner depends on the toolchain alone, so it is compiled by its own
     # action and stays cached across source edits. Compiling it inside the
@@ -553,19 +730,49 @@ def _go_package_probe_impl(ctx):
         resources = {"memory_bytes": 250 * 1024 * 1024},
         toolchain_identity = go["identity"],
     )
+    for entry in extracted:
+        write_path(entry["config"], _json_encode({"Sources": entry["sources"], "Headers": entry["headers"], "References": entry["references"]}))
+
+    # Nothing may come between the scans: consecutive independent actions run
+    # at the same time.
+    for entry in extracted:
+        run_action(
+            argv = [execution_path(scanner), "--", entry["config"]],
+            cwd = ".",
+            inputs = _unique(entry["sources"].values()) + [scanner, entry["config"]],
+            outputs = [entry["headers"], entry["references"]],
+            sandbox = "copied-inputs",
+            depends_on_prior_actions = False,
+        )
+
+    # Loading sees import headers in place of Go sources, so an edit below the
+    # imports of a file leaves this action cached.
     run_action(
         argv = [execution_path(scanner), "--", config],
         cwd = ".",
         env = env,
-        inputs = _unique(state["inventory"] + metadata + [scanner, config]),
-        outputs = [out],
+        inputs = _unique(_go_package_unscanned(state) + headers + merged + metadata + [scanner, config]),
+        outputs = [out] + ([references] if references else []),
         stdout = out,
         sandbox = "copied-inputs",
+        depends_on_prior_actions = False,
         create_dirs = ([cache] if cache else []) + [_GO_SHARED_BUILD_CACHE, scratch + "/tmp", scratch + "/home"],
         resources = {"memory_bytes": 250 * 1024 * 1024},
         toolchain_identity = go["identity"],
     )
-    return {"go_metadata": True}
+    return {"go_metadata": True, "go_headers": headers}
+
+def _go_package_references(ctx, state):
+    for outputs in ctx["inputs"].values():
+        for tree in outputs:
+            for path, found in json_decode(tree["files"].get("references.json") or "{}").items():
+                directory = _parent_dir(path) or "."
+                reads = _go_native_relative_reads(found["Reads"] or [], directory)
+                if reads:
+                    state["runtime_reads"][path] = reads
+                includes = _go_native_cgo_includes(found["Includes"] or [], directory)
+                if includes:
+                    state["cgo_includes"][path] = includes
 
 def _go_package_records(ctx):
     records = []
@@ -596,7 +803,8 @@ def _go_package_names(state, listed):
     return names
 
 def go_discover_packages(ctx):
-    state = dict(ctx["args"])
+    state = dict(ctx["args"], runtime_reads = {}, cgo_includes = {})
+    _go_package_references(ctx, state)
     records = _go_package_records(ctx)
     errors = _go_native_load_errors(records)
     if errors:
@@ -811,8 +1019,8 @@ def _go_package_lower(state, records):
 go_package_probe = target_kind(
     docs = "Resolver-owned offline package evaluation against a settled Go module selection.",
     attrs = [attr("state", "string", required = True), attr("pattern", "string", required = True), attr("tests", "bool", default = "false"), attr("all_tags", "bool", default = "false", docs = "Resolver-owned import inventory mode for update proposals. Scans main roots and explicitly requested package directories under native AnyTags rules, without native version selection."), attr("go", "string"), attr("cgo", "bool", default = "false"), attr("_go_toolchain", "map<string,string>", default = "{}"), attr("_affected_srcs", "list<string>", default = "[]", docs = "Resolver-owned manifest inputs for conservative graph-wide test selection. Generated package targets own precise source, embed and runtime-data selection.")],
-    deps = [dep("deps", ["go_module"])],
-    providers = ["go_metadata"],
+    deps = [dep("deps", ["go_module", "go_metadata"])],
+    providers = ["go_metadata", "go_headers"],
     verbs = [verb("build", ["default"])],
     tools = [_GO_TOOL],
     examples = _GO_GRAPH_EXAMPLES,

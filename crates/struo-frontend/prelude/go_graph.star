@@ -554,24 +554,7 @@ def _go_graph_seed(ctx, packages = None):
         if work_path:
             inventory.extend([path for path in [work_path, work_path + ".sum"] if host_file_exists(root + "/" + path)])
         packages["inventory"] = sorted(_unique(inventory))
-        runtime_reads = {}
-        cgo_includes = {}
-        for path in packages["inventory"]:
-            if not path.endswith(".go") or not host_file_exists(root + "/" + path):
-                continue
-            text = host_file_read(root + "/" + path, capture_errors = True)["value"]
-            if text == None:
-                continue
-            source = {path: text}
-            directory = _parent_dir(path) or "."
-            reads = _go_native_relative_reads(source, [path], directory)
-            if reads:
-                runtime_reads[path] = reads
-            includes = _go_native_cgo_includes(source, [path], directory)
-            if includes:
-                cgo_includes[path] = includes
-        packages["runtime_reads"] = runtime_reads
-        packages["cgo_includes"] = cgo_includes
+        packages.update(_go_package_links(root, packages["inventory"]))
     args = {
         "roots": roots,
         "workspace": work,

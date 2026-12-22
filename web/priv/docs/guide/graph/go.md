@@ -127,16 +127,16 @@ kind = "go_workspace"
 srcs = ["go.mod"]
 
 [target.attrs]
-resolver_inputs = ["go.mod", "go.sum", "go.work", "go.work.sum", "vendor/modules.txt", "**/*.go"]
+resolver_inputs = ["go.mod", "go.sum", "go.work", "go.work.sum", "vendor/modules.txt"]
 goos = "linux"
 goarch = "arm64"
 cgo = false
 tags = ["netgo"]
 ```
 
-`resolver_inputs` lists the files Struo reads to find your packages. Leave out the
-settings you don't need. For example, keep only `tags` to turn on a build tag for
-your own platform.
+`resolver_inputs` lists the module files Struo reads. It finds your Go files
+itself. Leave out the settings you don't need. For example, keep only `tags` to
+turn on a build tag for your own platform.
 
 Build the program and copy it to the other machine. Don't use `struo run` or
 `struo test` on it, because they need the platform you are on.
