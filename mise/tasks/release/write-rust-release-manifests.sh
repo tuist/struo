@@ -346,12 +346,13 @@ deps = [
   "crates/struo-core/struo_core_${suffix}",
   "${dependency_target}",
 ]
-srcs = ["src/**/*.rs", "prelude/**/*.star", "prelude/examples/**"]
+srcs = ["src/**/*.rs", "prelude/**/*.star", "prelude/examples/**", "build.rs"]
 
 [target.attrs]
 crate_name = "struo_frontend"
 crate_root = "src/lib.rs"
 edition = "2021"
+build_script = "build.rs"
 target = "${target}"
 rustc_flags = ${crate_flags}
 cargo_package = "struo-frontend"

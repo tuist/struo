@@ -7,12 +7,13 @@ deps = [
   "crates/struo-core/struo_core",
   "cargo_dependencies",
 ]
-srcs = ["src/**/*.rs", "prelude/**/*.star", "prelude/examples/**"]
+srcs = ["src/**/*.rs", "prelude/**/*.star", "prelude/examples/**", "build.rs"]
 
 [target.attrs]
 crate_name = "struo_frontend"
 crate_root = "src/lib.rs"
 edition = "2021"
+build_script = "build.rs"
 
 [target.attrs.rustc_env]
 CARGO_MANIFEST_DIR = "crates/struo-frontend"
@@ -34,6 +35,7 @@ srcs = [
   "src/**/*.rs",
   "prelude/**/*.star",
   "prelude/examples/**",
+  "build.rs",
 ]
 
 [target.attrs]
@@ -41,6 +43,7 @@ crate_name = "struo_frontend"
 crate_root = "src/lib.rs"
 edition = "2021"
 cargo_package = "struo-frontend"
+build_script = "build.rs"
 
 [target.attrs.rustc_env]
 CARGO_MANIFEST_DIR = "crates/struo-frontend"
