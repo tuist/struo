@@ -279,10 +279,15 @@ defmodule StruoSiteWeb.Docs.Sidebar do
                 "change between releases. No CI service reads triggers natively yet.",
             items: [
               %Item{
-                label: "GitHub Actions Example",
-                slug: "/docs/guide/infrastructure/github-actions"
+                label: "GitHub Actions",
+                slug: "/docs/guide/infrastructure/github-actions",
+                icon: "github"
               },
-              %Item{label: "Buildkite Example", slug: "/docs/guide/infrastructure/buildkite"}
+              %Item{
+                label: "Buildkite",
+                slug: "/docs/guide/infrastructure/buildkite",
+                icon: "buildkite"
+              }
             ]
           },
           %Item{label: "Bazel Remote APIs", slug: "/docs/guide/infrastructure/reapi"}

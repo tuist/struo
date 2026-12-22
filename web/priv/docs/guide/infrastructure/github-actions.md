@@ -264,5 +264,5 @@ To stop using the workflow, delete `.github/workflows/struo.yml` and remove
 - [Use Struo in CI](/guide/ci): run Struo in a normal workflow with a shared cache.
 - [Triggers](/guide/infrastructure/triggers): choose events, branches, and
   affected tests.
-- [Buildkite Dynamic Pipelines](/guide/infrastructure/buildkite): see the same idea
+- [Buildkite](/guide/infrastructure/buildkite): see the same idea
   on another service.

@@ -1,4 +1,4 @@
-# Buildkite Dynamic Pipelines
+# Buildkite
 
 Run Struo [triggers](/guide/infrastructure/triggers) on Buildkite, with one job for
 each trigger that matches a push and no pipeline file in the repository.
