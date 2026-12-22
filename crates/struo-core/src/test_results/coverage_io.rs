@@ -6,6 +6,10 @@ use serde_json::Value;
 
 use crate::WorkspacePath;
 
+/// Observations are read and folded one at a time, so this bounds each file
+/// rather than their total, which grows with the number of tests.
+const MAX_OBSERVATION_BYTES: u64 = 16 * 1024 * 1024;
+
 pub(crate) fn merge_files(
     root: &Path,
     target: &str,
@@ -15,9 +19,8 @@ pub(crate) fn merge_files(
     partial: bool,
 ) -> Result<bool> {
     let root = root.canonicalize()?;
-    let mut remaining = 16 * 1024 * 1024;
-    let inventory = read(&root, inventory, &mut remaining)?;
-    let observations = results.iter().map(|path| read(&root, path, &mut remaining));
+    let inventory = read(&root, inventory)?;
+    let observations = results.iter().map(|path| read(&root, path));
     let result = super::merge_test_coverage(target, &inventory, observations, partial)?;
     let output = output.resolve(&root);
     let parent = output.parent().context("coverage output has no parent")?;
@@ -37,7 +40,7 @@ pub(crate) fn merge_files(
     Ok(result["status"] == "passed")
 }
 
-fn read(root: &Path, path: &WorkspacePath, remaining: &mut usize) -> Result<Value> {
+fn read(root: &Path, path: &WorkspacePath) -> Result<Value> {
     let path = path.resolve(root).canonicalize()?;
     ensure!(
         path.starts_with(root),
@@ -45,13 +48,12 @@ fn read(root: &Path, path: &WorkspacePath, remaining: &mut usize) -> Result<Valu
     );
     let file = std::fs::File::open(path)?;
     let mut bytes = Vec::new();
-    file.take(u64::try_from(*remaining)? + 1)
+    file.take(MAX_OBSERVATION_BYTES + 1)
         .read_to_end(&mut bytes)?;
     ensure!(
-        bytes.len() <= *remaining,
-        "coverage observations exceed 16 MiB limit"
+        bytes.len() as u64 <= MAX_OBSERVATION_BYTES,
+        "coverage observation exceeds 16 MiB limit"
     );
-    *remaining -= bytes.len();
     Ok(serde_json::from_slice(&bytes)?)
 }
 
@@ -110,5 +112,42 @@ mod tests {
                 if failed { "failed" } else { "collected" }
             );
         }
+    }
+
+    #[test]
+    fn observation_limit_applies_to_each_test_rather_than_the_whole_target() {
+        let root = tempfile::tempdir().unwrap();
+        let write = |name: &str, value: &Value, padding: usize| {
+            let mut text = value.to_string();
+            text.push_str(&" ".repeat(padding));
+            std::fs::write(root.path().join(name), text).unwrap();
+            WorkspacePath::try_from(name).unwrap()
+        };
+        let units = ["a", "b", "c"];
+        let inventory = write(
+            "inventory.json",
+            &json!({"schema":"struo.test_inventory.v1","target":"tests","units":units}),
+            0,
+        );
+        let observation = |unit: &str, padding| {
+            write(
+                unit,
+                &json!({"schema":"struo.test_results.v1","target":"tests","runner":{"type":"native","metadata":{}},
+                    "status":"passed","summary":{"total":1,"passed":1,"failed":0,"skipped":0,"flaky":0},
+                    "cases":[{"id":unit,"name":unit,"suite":"suite","status":"passed","attempts":[{"status":"passed"}],"runner_metadata":{}}],
+                    "artifacts":{"logs":[],"native_results":[]},"coverage":{"tool":"collector","tool_version":"1","platform":"host","partial":false,
+                    "files":[{"path":"source.txt","line_numbers":[2],"execution_counts":[1]}]}}),
+                padding,
+            )
+        };
+        let output = WorkspacePath::try_from("results.json").unwrap();
+        let merge = |results: &[WorkspacePath]| {
+            merge_files(root.path(), "tests", &inventory, results, &output, false)
+        };
+        // 24 MiB together, 8 MiB each.
+        let results = units.map(|unit| observation(unit, 8 * 1024 * 1024));
+        assert!(merge(&results).unwrap());
+        observation("c", 16 * 1024 * 1024);
+        assert!(merge(&results).unwrap_err().to_string().contains("16 MiB"));
     }
 }
