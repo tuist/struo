@@ -14,6 +14,7 @@ pub(super) async fn materialize(
     output: &Path,
     publication: &Path,
     policy: &str,
+    omit_absolute_links: bool,
     limits: RemoteIoLimits,
 ) -> Result<Vec<String>> {
     let mut pending = vec![(url.to_owned(), revision.to_owned(), PathBuf::new())];
@@ -70,6 +71,7 @@ pub(super) async fn materialize(
             &destination,
             limits,
             policy,
+            omit_absolute_links,
             &mut budget,
         )
         .await?;

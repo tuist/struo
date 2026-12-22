@@ -39,6 +39,7 @@ fn action(root: &Path, revision: &str) -> Action {
         revision: revision.to_string(),
         destination: WorkspacePath::try_from("out/source").unwrap(),
         submodules: "reject".to_string(),
+        omit_absolute_links: false,
         cache_only: false,
         input_digest: None,
     }

@@ -293,3 +293,51 @@ async fn recursive_replay_bounds_provenance_before_reading_under_an_inherited_gr
     );
     assert!(!workspace.path().join("out/source").exists());
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn absolute_links_of_a_submodule_are_left_out_only_on_request() {
+    let origins = tempfile::tempdir().unwrap();
+    let parent = origins.path().join("parent");
+    let child = origins.path().join("child");
+    for root in [&parent, &child] {
+        std::fs::create_dir_all(root).unwrap();
+        repository(root);
+    }
+    std::fs::create_dir(child.join("bin")).unwrap();
+    std::os::unix::fs::symlink("/bin/busybox", child.join("bin/sh")).unwrap();
+    std::os::unix::fs::symlink("data", child.join("alias")).unwrap();
+    git(&child, &["add", "."]);
+    git(&child, &["commit", "--quiet", "-m", "root filesystem"]);
+    let child_pin = git(&child, &["rev-parse", "HEAD"]);
+    let parent_pin = add_link(&parent, "rootfs", "../child", &child_pin);
+    let workspace = tempfile::tempdir().unwrap();
+    let storage = tempfile::tempdir().unwrap();
+    let runner = Runner::new(
+        Cas::open(storage.path()),
+        workspace.path(),
+        RunOpts::default(),
+    );
+    let mut requested = action(&parent, &parent_pin);
+    if let Action::GitAcquire { submodules, .. } = &mut requested {
+        *submodules = "recursive".into();
+    }
+    let rejecting = requested.digest();
+    assert!(runner.run(&requested).await.is_err());
+
+    if let Action::GitAcquire {
+        omit_absolute_links,
+        ..
+    } = &mut requested
+    {
+        *omit_absolute_links = true;
+    }
+    assert_ne!(requested.digest(), rejecting);
+    runner.run(&requested).await.unwrap();
+    let rootfs = workspace.path().join("out/source/rootfs");
+    assert_eq!(
+        std::fs::read_link(rootfs.join("alias")).unwrap(),
+        Path::new("data")
+    );
+    assert!(!rootfs.join("bin").exists());
+}

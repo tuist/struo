@@ -93,6 +93,8 @@ pub enum DeclaredActionOperation {
         revision: String,
         destination: String,
         submodules: String,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        omit_absolute_links: bool,
         #[serde(default)]
         cache_only: bool,
     },

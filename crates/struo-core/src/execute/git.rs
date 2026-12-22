@@ -189,6 +189,7 @@ pub(super) async fn acquire(
     revision: &str,
     destination: &WorkspacePath,
     submodules: &str,
+    omit_absolute_links: bool,
     workspace: &Path,
     lease: Option<&ExecutionPermit>,
 ) -> Result<Vec<String>> {
@@ -254,6 +255,7 @@ pub(super) async fn acquire(
             &output,
             &destination_path,
             &submodules,
+            omit_absolute_links,
             limits,
         )
         .await?;

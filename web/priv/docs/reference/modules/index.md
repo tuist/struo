@@ -956,7 +956,7 @@ disks, extra leading or trailing data or inconsistent records are refused.
 
 ### Get source from Git
 
-`git_acquire(*, url, revision, destination, submodules, cache_only = False, identifier = None)`
+`git_acquire(*, url, revision, destination, submodules, omit_absolute_links = False, cache_only = False, identifier = None)`
 writes the files of one commit, without Git metadata:
 
 | Option | Meaning |
@@ -964,6 +964,7 @@ writes the files of one commit, without Git metadata:
 | `url` | Anonymous HTTPS, or an absolute `file://` address in canonical form. No credentials, query or fragment |
 | `revision` | Full commit ID of 40 or 64 hexadecimal characters. Branches and tags are not accepted |
 | `submodules` | Required: `"reject"`, `"omit"` or `"recursive"` |
+| `omit_absolute_links` | `True` leaves out links to absolute paths, such as those of a root filesystem kept in a submodule, and directories that hold nothing else |
 | `cache_only` | `True` fails instead of contacting the origin when the result is not cached. Not part of the cache key |
 
 With `"recursive"`, each submodule is fetched at the commit its parent records, and
@@ -971,7 +972,7 @@ relative addresses resolve against the parent. An HTTPS repository cannot refer 
 local files. A missing or ambiguous submodule entry fails.
 
 Your Git configuration and credential helpers are not used. Executable bits and
-links that stay inside the tree are kept, and links that leave it fail. Local
+links that stay inside the tree are kept, and other links that leave it fail. Local
 repositories that store their objects elsewhere are not supported. The destination
 cannot overlap the source or pass through a symbolic link.
 

@@ -532,6 +532,7 @@ async fn execute_portable_action(
             revision,
             destination,
             submodules,
+            omit_absolute_links,
             ..
         } => {
             action.validate_execution_policy()?;
@@ -540,6 +541,7 @@ async fn execute_portable_action(
                 revision,
                 destination,
                 submodules,
+                *omit_absolute_links,
                 workspace_root,
                 lease,
             )

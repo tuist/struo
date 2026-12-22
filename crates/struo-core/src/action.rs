@@ -336,6 +336,8 @@ pub enum Action {
         destination: WorkspacePath,
         submodules: String,
         #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        omit_absolute_links: bool,
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
         cache_only: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         input_digest: Option<Digest>,

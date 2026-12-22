@@ -40,6 +40,7 @@ pub(super) async fn materialize(
     output: &Path,
     limits: RemoteIoLimits,
     policy: &str,
+    omit_absolute_links: bool,
     budget: &mut Budget,
 ) -> Result<Vec<(String, String)>> {
     let metadata = git
@@ -71,22 +72,6 @@ pub(super) async fn materialize(
             continue;
         }
         let path = output.join(entry.path);
-        let parent = path
-            .parent()
-            .ok_or_else(|| invalid("invalid source parent"))?;
-        if !normalized_dirs.contains(parent) {
-            tokio::fs::create_dir_all(parent)
-                .await
-                .map_err(|_| invalid("cannot create source directory"))?;
-            for directory in parent
-                .ancestors()
-                .take_while(|directory| directory.starts_with(output))
-            {
-                if normalized_dirs.insert(directory.to_path_buf()) {
-                    normalize_directory(directory).await?;
-                }
-            }
-        }
         if entry.mode == "120000" {
             batch_items.push(BatchItem {
                 oid: entry.oid,
@@ -96,6 +81,7 @@ pub(super) async fn materialize(
             });
             batch_paths.push((entry.path, path));
         } else {
+            create_parent(&path, output, &mut normalized_dirs).await?;
             batch_items.push(BatchItem {
                 oid: entry.oid,
                 output: Some(path.clone()),
@@ -108,9 +94,39 @@ pub(super) async fn materialize(
     let symlinks = git.cat_file_batch(repository, &batch_items).await?;
     for (index, target) in symlinks {
         let (logical_path, path) = &batch_paths[index];
+        if omit_absolute_links && target.starts_with(b"/") {
+            tracing::debug!(path = logical_path, "left out an absolute symbolic link");
+            continue;
+        }
+        create_parent(path, output, &mut normalized_dirs).await?;
         create_link(&target, logical_path, path, &symlink_paths).await?;
     }
     Ok(links)
+}
+
+async fn create_parent(
+    path: &Path,
+    output: &Path,
+    normalized: &mut HashSet<PathBuf>,
+) -> Result<()> {
+    let parent = path
+        .parent()
+        .ok_or_else(|| invalid("invalid source parent"))?;
+    if normalized.contains(parent) {
+        return Ok(());
+    }
+    tokio::fs::create_dir_all(parent)
+        .await
+        .map_err(|_| invalid("cannot create source directory"))?;
+    for directory in parent
+        .ancestors()
+        .take_while(|directory| directory.starts_with(output))
+    {
+        if normalized.insert(directory.to_path_buf()) {
+            normalize_directory(directory).await?;
+        }
+    }
+    Ok(())
 }
 
 pub(super) async fn normalize_directory(path: &Path) -> Result<()> {
