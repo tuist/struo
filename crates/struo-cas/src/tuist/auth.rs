@@ -372,6 +372,7 @@ mod tests {
         "XDG_CONFIG_HOME",
         "TUIST_XDG_STATE_HOME",
         "XDG_STATE_HOME",
+        "LOCALAPPDATA",
     ];
 
     pub(super) fn static_config(url: String) -> TuistCacheConfig {

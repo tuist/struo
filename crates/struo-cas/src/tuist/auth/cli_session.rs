@@ -865,9 +865,13 @@ mod tests {
         let dotted = directory.join("tuist.dev..json");
         let other = directory.join("Tuist.Dev.json");
         std::fs::write(&canonical, session(Some("https://tuist.dev:443"))).unwrap();
-        std::fs::write(&uppercase, session(None)).unwrap();
+        // Windows and macOS file names ignore case, so only one casing exists.
+        let case_sensitive = !uppercase.exists();
+        if case_sensitive {
+            std::fs::write(&uppercase, session(None)).unwrap();
+            std::fs::write(&other, session(Some("https://tuist.dev:8443"))).unwrap();
+        }
         std::fs::write(&dotted, "not json").unwrap();
-        std::fs::write(&other, session(Some("https://tuist.dev:8443"))).unwrap();
         let auth = TuistAuth::new(
             credentials.path(),
             &dynamic_config("https://tuist.dev".to_string()),
@@ -877,9 +881,11 @@ mod tests {
 
         assert!(removed);
         assert!(!canonical.exists());
-        assert!(!uppercase.exists());
         assert!(!dotted.exists());
-        assert!(other.exists());
+        if case_sensitive {
+            assert!(!uppercase.exists());
+            assert!(other.exists());
+        }
         let error = with_ci_env(&home_env(home.path()), || auth.token().unwrap_err());
         assert!(error.to_string().contains("struo auth login"), "{error}");
     }
