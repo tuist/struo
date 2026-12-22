@@ -1767,7 +1767,6 @@ def _rust_build_script_run(ctx, rustc, identity, target, host_triple, runner, me
         artifact_inputs = _artifact_tool_inputs(ctx, bindings, run_env, _unique(helpers))
         if search:
             run_env["PATH"] = ":".join(_unique(search))
-    status = out_dir + "/.struo-build-script-status"
     run_depfile = stdout + ".d"
     run_script = _rust_build_script_run_shell(runner, stdout, run_env, metadata_exports, _rust_build_script_depfile(stdout, run_env["CARGO_MANIFEST_DIR"], run_depfile))
     if bindings and host_os() == "linux":
@@ -1786,7 +1785,9 @@ def _rust_build_script_run(ctx, rustc, identity, target, host_triple, runner, me
         source_files = _action_source_files(_unique([runner] + metadata_inputs + source_inputs + build_script_inputs + _rust_extra_inputs(ctx))),
         argv = [_rust_which("sh"), "-c", run_script],
         inputs = _unique([runner] + metadata_inputs + source_inputs + build_script_inputs + _rust_extra_inputs(ctx) + artifact_inputs),
-        outputs = [out_dir, stdout, status],
+        # The status file is already part of `out_dir`. Declaring it as well
+        # would make every unchanged build restore the whole directory.
+        outputs = [out_dir, stdout],
         input_discovery = _rust_input_discovery(run_depfile, stdout + ".struo-inputs", source_inputs + build_script_inputs + _rust_extra_inputs(ctx)),
         # Emptying the output directory belongs to the script's own setup, not
         # to a step before it. Declared as separate actions, the wipe ran even

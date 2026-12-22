@@ -187,6 +187,16 @@ result = repr("ok")
 
 fn run_declared_actions(root: &Path, store: &AnalysisStore, context: &str) {
     for action in &store.actions {
+        // An output inside another one is restored on every unchanged build.
+        for output in &action.outputs {
+            assert!(
+                !action
+                    .outputs
+                    .iter()
+                    .any(|other| output.starts_with(&format!("{other}/"))),
+                "{context}: {output} is inside another output: {action:?}"
+            );
+        }
         if let Some(output) = run_declared_action(root, action) {
             assert!(output.status.success(), "{context}: {action:?}: {output:?}");
         }
