@@ -44,7 +44,7 @@ if options.get('hook'):
 else:
     env.update({'STRUO_PROCESS_TRACE': options['trace'], 'STRUO_PROCESS_TRACE_OUTPUT': directory + '/processes'})
 log = str(output.parent.resolve() / 'runner.log')
-execution = subprocess.run([options['reporter'], binary, str(output.resolve()), log, native, options['target'], cwd, 'no-report-time', *options['args'], unit, '--exact'], env=env)
+execution = subprocess.run([options['reporter'], binary, str(output.resolve()), log, native, options['target'], cwd, options['report_time'], *options['args'], unit, '--exact'], env=env)
 report = json.loads(output.read_text())
 if [case['id'] for case in report.get('cases', [])] != [args.struo_test_unit]:
     report.pop('coverage', None)
@@ -138,7 +138,7 @@ def _rust_coverage_actions(ctx, provider, tools, sources, binary, reporter, inpu
     functions = directory + "/functions.json"
     hook = directory + "/process_hook.dylib" if tools["cc"] else ""
     write_path(adapter, _rust_coverage_adapter())
-    write_path(config, _json_encode({"binary": binary, "reporter": reporter, "target": ctx["label"]["id"], "args": _rust_attr(ctx, "args", []), "cwd": _rust_test_cwd(ctx), "sources": sources, "test_sources": tools["test_sources"], "functions": functions, "cov": tools["cov"], "profdata": tools["profdata"], "trace": tools["trace"], "hook": hook, "version": tools["version"]}))
+    write_path(config, _json_encode({"binary": binary, "reporter": reporter, "target": ctx["label"]["id"], "args": _rust_attr(ctx, "args", []), "cwd": _rust_test_cwd(ctx), "report_time": _rust_report_time(ctx), "sources": sources, "test_sources": tools["test_sources"], "functions": functions, "cov": tools["cov"], "profdata": tools["profdata"], "trace": tools["trace"], "hook": hook, "version": tools["version"]}))
     base = [tools["python"], adapter, "--struo-config", config]
     inputs = _unique(inputs + sources + [adapter, config])
     run_action(

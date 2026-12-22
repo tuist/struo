@@ -3460,6 +3460,9 @@ def _rust_doctest_impl(ctx):
     )
     return provider
 
+def _rust_report_time(ctx):
+    return "report-time" if _rust_attr(ctx, "report_time", True) else "no-report-time"
+
 def _rust_test_impl(ctx):
     if _rust_attr(ctx, "doctest", False):
         return _rust_doctest_impl(ctx)
@@ -3562,7 +3565,7 @@ def _rust_test_impl(ctx):
             execution_path(native_results),
             ctx["label"]["id"],
             ".",
-            "report-time" if _rust_attr(ctx, "report_time", True) else "no-report-time",
+            _rust_report_time(ctx),
         ] + _rust_attr(ctx, "args", []) + _rust_test_filter_args(ctx),
         inputs = _unique(
             [runner, staged_test_binary] +

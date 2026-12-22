@@ -273,7 +273,7 @@ mod first; mod second; mod unused;
     std::fs::write(
         dir.path().join("config.json"),
         serde_json::to_vec(&json!({
-            "binary":binary,"reporter":runner,"target":"tests","cwd":null,"args":[],
+            "binary":binary,"reporter":runner,"target":"tests","cwd":null,"args":[],"report_time":"report-time",
             "sources":["first.rs","second.rs","unused.rs"], "functions":"out/functions.json", "version":"fixture",
             "cov":tools.join("llvm-cov"),"profdata":tools.join("llvm-profdata"),
             "trace":if macos { "" } else { "strace" },"hook":hook
@@ -335,6 +335,11 @@ mod first; mod second; mod unused;
         assert_eq!(
             measured["coverage"]["partial"], false,
             "{measured} {output:?}"
+        );
+        // Tuist estimates the time a selection saves from these.
+        assert!(
+            measured["cases"][0]["attempts"][0]["duration_ms"].is_u64(),
+            "{measured}"
         );
         observations.push(Ok(measured));
         command.env("CHILD_WORK", "1");
