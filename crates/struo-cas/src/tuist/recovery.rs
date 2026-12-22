@@ -63,6 +63,11 @@ impl<T> Default for Recovering<T> {
 }
 
 impl<T: Send + Sync + 'static> Recovering<T> {
+    /// Whether a value is already initialized.
+    pub(super) fn is_ready(&self) -> bool {
+        self.ready.get().is_some()
+    }
+
     /// The initialized value, initializing it with `init` when no probe is
     /// running and no cooldown applies.
     ///

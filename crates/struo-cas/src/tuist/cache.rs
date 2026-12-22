@@ -141,6 +141,8 @@ pub struct TuistCache {
     /// Set when no credential can reach Tuist, so the cache uses its local
     /// tier alone.
     local_only: Arc<crate::remote::local_only::LocalOnly>,
+    /// Whether the credentials present were checked for a sign-in.
+    sign_in_checked: Arc<std::sync::OnceLock<()>>,
 }
 
 pub use execution::{Executed, TuistExecution, DEFAULT_EXECUTION_TIMEOUT};
@@ -205,6 +207,7 @@ impl TuistCache {
             generic: None,
             access: crate::RemoteAccess::from_config(false)?,
             local_only: Arc::default(),
+            sign_in_checked: Arc::default(),
         })
     }
 
@@ -267,6 +270,7 @@ impl TuistCache {
             generic: Some(Arc::new(config)),
             access,
             local_only: Arc::default(),
+            sign_in_checked: Arc::default(),
         })
     }
 
@@ -686,10 +690,22 @@ impl TuistCache {
         self.access == crate::RemoteAccess::ReadWrite && !self.signed_out()
     }
 
-    /// A cache without a credential uses the local tier alone, as if no
+    /// A machine nobody signed in to uses the local tier alone, as if no
     /// remote were configured, so a build carries on instead of failing.
-    /// Remote execution still fails with the reason.
+    /// Remote execution still fails, asking the person to sign in.
     fn signed_out(&self) -> bool {
+        if self.local_only.active() {
+            return true;
+        }
+        if self.generic.is_some() || self.auth_token_cache.is_ready() {
+            return false;
+        }
+        self.sign_in_checked.get_or_init(|| {
+            if self.auth.signed_out() {
+                self.local_only
+                    .record(self.provider_label(), &self.auth.signed_out_error());
+            }
+        });
         self.local_only.active()
     }
 
@@ -704,6 +720,7 @@ impl TuistCache {
 
     /// Why the cache uses its local tier alone, when it has no credential.
     pub(crate) fn missing_credential(&self) -> Option<Error> {
+        self.signed_out();
         self.local_only.error()
     }
 

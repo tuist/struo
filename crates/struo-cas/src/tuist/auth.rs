@@ -97,7 +97,25 @@ impl TuistAuth {
                     .load(&self.storage_key())
                     .map_err(|source| Self::remote_auth_error("load auth token", &source))
             })
-            .is_ok_and(|token| token.is_some())
+            .is_ok_and(|token| {
+                token.is_some_and(|token| !token.is_expired() || token.refresh_token.is_some())
+            })
+    }
+
+    /// Whether this machine has no way to reach Tuist: no token in the
+    /// environment, no usable session, and no workload identity to sign in
+    /// with.
+    pub(crate) fn signed_out(&self) -> bool {
+        !self.has_stored_session() && !oidc::has_workload_identity()
+    }
+
+    /// The error for a machine that is [`signed_out`](Self::signed_out).
+    pub(crate) fn signed_out_error(&self) -> Error {
+        auth_error(
+            "authenticate",
+            ErrorKind::Unauthenticated,
+            format!("not signed in to Tuist; {}", self.login_hint()),
+        )
     }
 
     fn token_with_env(&self, env_token: Option<String>) -> Result<String> {
@@ -905,6 +923,63 @@ mod tests {
         );
 
         assert!(error.to_string().contains("permissions: id-token: write"));
+    }
+
+    #[test]
+    fn a_signed_out_cache_uses_the_local_tier_alone() {
+        let home = TempDir::new().unwrap();
+        let root = TempDir::new().unwrap();
+        let action = crate::Digest::of_bytes(b"action");
+        let cache = || {
+            crate::tuist::TuistCache::new(
+                crate::Cas::open(root.path().join("cas")),
+                root.path().join("auth"),
+                dynamic_config("http://127.0.0.1:9".into()),
+            )
+            .unwrap()
+        };
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+        let home_var = ("HOME", home.path().display().to_string());
+
+        with_ci_env(std::slice::from_ref(&home_var), || {
+            let cache = cache();
+            assert!(runtime
+                .block_on(cache.get_action_result(&action))
+                .unwrap()
+                .is_none());
+            let result = crate::ActionResult {
+                exit_code: 0,
+                stdout: None,
+                stderr: None,
+                outputs: std::collections::BTreeMap::new(),
+            };
+            runtime
+                .block_on(cache.put_action_result(&action, &result))
+                .unwrap();
+            assert!(runtime
+                .block_on(cache.get_action_result(&action))
+                .unwrap()
+                .is_some());
+            let missing = crate::Digest::of_bytes(b"missing");
+            let error = runtime.block_on(cache.get_blob(&missing)).unwrap_err();
+            assert!(error.is_not_found(), "{error}");
+            // Remote work, such as execution, still asks the person to sign in.
+            let error = runtime
+                .block_on(cache.account_request(reqwest::Method::GET, "projects"))
+                .unwrap_err();
+            assert_eq!(error.kind(), ErrorKind::Unauthenticated, "{error}");
+            assert!(error.to_string().contains("struo auth login"), "{error}");
+            let error = cache.missing_credential().unwrap();
+            assert!(error.to_string().contains("struo auth login"), "{error}");
+        });
+
+        // With a credential, a miss asks the remote tier, here unreachable.
+        let error = with_ci_env(&[home_var, ("TUIST_TOKEN", "token".into())], || {
+            runtime
+                .block_on(cache().get_action_result(&crate::Digest::of_bytes(b"other")))
+                .unwrap_err()
+        });
+        assert!(!error.to_string().contains("struo auth login"), "{error}");
     }
 
     pub(super) fn with_ci_env<T>(vars: &[(&'static str, String)], test: impl FnOnce() -> T) -> T {

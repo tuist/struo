@@ -111,6 +111,12 @@ struo auth logout --provider tuist
 Signing out of Struo also signs the Tuist CLI out of the same server, because
 both use one session.
 
+Without any credential, such as on a laptop nobody has signed in on or in a
+pull request from a fork that receives no secrets, Struo warns once and uses
+only the local cache: builds run and reuse local results, but nothing is
+shared through Tuist. Remote execution still needs a credential and asks you
+to sign in.
+
 ### Authenticate automation
 
 Choose the authentication method supported by the environment.

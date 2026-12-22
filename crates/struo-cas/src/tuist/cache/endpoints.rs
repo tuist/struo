@@ -291,7 +291,21 @@ impl TuistCache {
         let auth = self.auth.clone();
         self.auth_token_cache
             .get_or_try_init(move || async move {
-                match tokio::task::spawn_blocking(move || auth.token()).await {
+                let token = move || {
+                    if auth.signed_out() {
+                        return Err(auth.signed_out_error());
+                    }
+                    match auth.token() {
+                        // The only session was refused while resolving it.
+                        Err(error)
+                            if error.kind() == ErrorKind::Misconfigured && auth.signed_out() =>
+                        {
+                            Err(auth.signed_out_error())
+                        }
+                        result => result,
+                    }
+                };
+                match tokio::task::spawn_blocking(token).await {
                     Ok(result) => result,
                     Err(source) => Err(status::remote(
                         "load auth token",

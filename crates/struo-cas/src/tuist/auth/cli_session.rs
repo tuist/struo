@@ -904,6 +904,57 @@ mod tests {
     }
 
     #[test]
+    fn a_session_whose_refresh_is_rejected_leaves_the_build_on_the_local_cache() {
+        let server = OneShotHttpServer::new(401, r#"{"error":"invalid_grant"}"#);
+        let home = TempDir::new().unwrap();
+        let root = TempDir::new().unwrap();
+        write_session(
+            home.path(),
+            &server.base_url(),
+            &serde_json::json!({
+                "accessToken": token_expiring_in(-10, "user"),
+                "refreshToken": token_expiring_in(86_400, "user")
+            }),
+        );
+        let mut config = dynamic_config(server.base_url());
+        config.account = Some("tuist".into());
+        let cache = crate::tuist::TuistCache::new(
+            crate::Cas::open(root.path().join("cas")),
+            root.path().join("auth"),
+            config,
+        )
+        .unwrap();
+        let runtime = tokio::runtime::Runtime::new().unwrap();
+
+        let result = with_ci_env(&home_env(home.path()), || {
+            runtime.block_on(cache.get_action_result(&crate::Digest::of_bytes(b"action")))
+        });
+
+        assert!(matches!(result, Ok(None)), "{result:?}");
+        assert!(server
+            .request()
+            .starts_with("POST /api/auth/refresh_token "));
+    }
+
+    #[test]
+    fn an_expired_struo_session_without_a_refresh_token_is_not_a_session() {
+        let home = TempDir::new().unwrap();
+        let credentials = TempDir::new().unwrap();
+        let auth = TuistAuth::new(
+            credentials.path(),
+            &dynamic_config("https://tuist.dev".into()),
+        );
+        let mut expired = Token::new("struo-session", "Bearer");
+        expired.expires_at = Some(1);
+        auth.storage()
+            .unwrap()
+            .save(&auth.storage_key(), &expired)
+            .unwrap();
+
+        assert!(!with_ci_env(&home_env(home.path()), || auth.has_stored_session()));
+    }
+
+    #[test]
     fn logout_keeps_a_session_without_an_origin_that_a_cleartext_server_never_gets() {
         let home = TempDir::new().unwrap();
         let credentials = TempDir::new().unwrap();
