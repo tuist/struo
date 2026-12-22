@@ -1505,10 +1505,15 @@ async fn run_loop_command(
             loop_target,
             step,
             answer,
+            note,
             input,
             run,
         }) => {
-            let answer = serde_json::from_str(&answer).unwrap_or(serde_json::Value::String(answer));
+            let mut answer =
+                serde_json::from_str(&answer).unwrap_or(serde_json::Value::String(answer));
+            if let Some(note) = note {
+                answer = serde_json::json!({"ok": answer, "note": note});
+            }
             if let Some(run) = run {
                 commands::loops::answer_on_server(workspace, xdg, &run, &step, &answer).await?
             } else {

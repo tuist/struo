@@ -1,7 +1,9 @@
 use super::*;
 
 use struo_frontend::analysis::{AnalysisEngine, AnalysisFailure, AnalysisOptions};
-use struo_frontend::loops::{Condition, LoopSpec, Reuse, Step, TargetRef};
+use struo_frontend::loops::{
+    CallOutcome, Condition, LoopFunction, LoopSpec, Progress, RecordedCall, Reuse, Step, TargetRef,
+};
 use struo_frontend::GraphTarget;
 
 fn load_loop(root: &Path, steps: &str) -> GraphTarget {
@@ -418,4 +420,300 @@ fn loop_helper_names_stay_free_for_files_that_define_their_own() {
     .unwrap();
     let graph = struo_frontend::load_graph_workspace(root).unwrap();
     assert!(graph.iter().any(|target| target.label.id == "pkg/lib"));
+}
+
+/// Writes `source` as `loops/struo.star` and loads the function of its loop.
+fn load_function(root: &Path, source: &str) -> LoopFunction {
+    std::fs::create_dir_all(root.join("loops")).unwrap();
+    std::fs::write(root.join("loops/struo.star"), source).unwrap();
+    LoopFunction::load(root, "loops", "fix").unwrap()
+}
+
+fn function(root: &Path, body: &str) -> LoopFunction {
+    load_function(
+        root,
+        &format!("def run_it(inputs):\n{body}\nloop(name = \"fix\", run = run_it)\n"),
+    )
+}
+
+/// Runs `function` to its end. `outcome` decides every call by its key, as
+/// whether it is ok and what it returns. Yields the calls that ran, with
+/// those that ran together in one entry.
+fn drive(
+    function: &LoopFunction,
+    inputs: &serde_json::Value,
+    outcome: impl Fn(&str) -> (bool, serde_json::Value),
+) -> (Vec<String>, Vec<RecordedCall>, Progress) {
+    let mut calls = Vec::new();
+    let mut ran = Vec::new();
+    let mut commits = 0;
+    loop {
+        // Every round reads the record back, as a new process would.
+        let stored = serde_json::to_string(&calls).unwrap();
+        calls = serde_json::from_str(&stored).unwrap();
+        let changed = ["app/main.rs".to_owned()];
+        let progress = function.advance(inputs, &mut calls, &changed, &commits.to_string());
+        if progress != Progress::Pending {
+            return (ran, calls, progress);
+        }
+        let mut together = Vec::new();
+        for recorded in calls.iter_mut().filter(|call| call.outcome.is_none()) {
+            let key = recorded.call.key();
+            let (ok, output) = outcome(&key);
+            if matches!(recorded.call.step(), Some(Step::Edit { .. })) {
+                commits += 1;
+            }
+            recorded.outcome = Some(CallOutcome {
+                ok,
+                revision: commits.to_string(),
+                output: Some(output),
+                note: None,
+                reason: (!ok).then(|| serde_json::json!(key.clone())),
+            });
+            together.push(key);
+        }
+        assert!(!together.is_empty(), "waits for nothing after {ran:?}");
+        ran.push(together.join("+"));
+    }
+}
+
+#[test]
+fn a_loop_function_runs_checks_together_and_sends_reasons_back() {
+    let source = std::fs::read_to_string(
+        Path::new(env!("CARGO_MANIFEST_DIR"))
+            .join("prelude/examples/loop-fix-issue/loops/struo.star"),
+    )
+    .unwrap()
+    .replace("name = \"fix-issue\"", "name = \"fix\"");
+    let workspace = TempDir::new().unwrap();
+    let function = load_function(workspace.path(), &source);
+    let inputs = serde_json::json!({"issue": {"number": 7}});
+    // The first review has findings, and the first person requests changes.
+    let (ran, calls, progress) = drive(&function, &inputs, |key| {
+        (
+            !matches!(key, "review" | "approval"),
+            serde_json::Value::Null,
+        )
+    });
+    assert_eq!(progress, Progress::Finished);
+    assert_eq!(
+        ran,
+        [
+            "write",
+            "test+review",
+            "write:2",
+            "test:2+review:2",
+            "open_pull_request",
+            "approval",
+            "write:3",
+            "test:3+review:3",
+            "open_pull_request:2",
+            "approval:2",
+            "merge",
+        ]
+    );
+    let feedback = |key: &str| {
+        let call = calls.iter().find(|call| call.call.key() == key).unwrap();
+        call.call
+            .feedback
+            .iter()
+            .map(|index| calls[*index].call.key())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(feedback("write"), [""; 0]);
+    assert_eq!(feedback("write:2"), ["test", "review"]);
+    assert_eq!(feedback("write:3"), ["approval"]);
+
+    let (ran, _, progress) = drive(&function, &inputs, |key| {
+        (!key.starts_with("test"), serde_json::Value::Null)
+    });
+    assert_eq!(
+        progress,
+        Progress::Failed("no attempt was accepted".to_owned())
+    );
+    assert_eq!(ran.len(), 8, "{ran:?}");
+}
+
+#[test]
+fn a_loop_function_follows_what_an_agent_answered() {
+    let workspace = TempDir::new().unwrap();
+    let root = workspace.path();
+    std::fs::create_dir_all(root.join("shared")).unwrap();
+    std::fs::write(
+        root.join("shared/tasks.star"),
+        r#"
+def do_task(task, plan, writer):
+    edit("write-" + task["id"], agent = writer, sees = [plan])
+    if not test(["app"], name = "test-" + task["id"]).ok:
+        fail("task %s failed" % task["id"])
+"#,
+    )
+    .unwrap();
+    let function = load_function(
+        root,
+        r#"
+load("shared/tasks.star", "do_task")
+
+writer = amp(prompt = "write.md")
+
+def build(inputs):
+    plan = ask_agent("plan", agent = writer, output = "plan.json")
+    if plan.output["kind"] == "question":
+        comment_on_issue(plan.output["answer"])
+        return
+    for task in plan.output["tasks"]:
+        do_task(task, plan, writer)
+    if changed("docs/**"):
+        fail("unexpected docs change")
+    if changed("app/**"):
+        open_pull_request(title = plan.output["title"])
+
+loop(name = "fix", run = build)
+"#,
+    );
+    let plan = serde_json::json!({
+        "kind": "work", "title": "Use {branch}", "tasks": [{"id": "a"}, {"id": "b"}],
+    });
+    let (ran, calls, progress) = drive(&function, &serde_json::json!({}), |_| (true, plan.clone()));
+    assert_eq!(progress, Progress::Finished);
+    assert_eq!(
+        ran,
+        [
+            "plan",
+            "write-a",
+            "test-a",
+            "write-b",
+            "test-b",
+            "open_pull_request"
+        ]
+    );
+    // What an agent wrote reaches the command as text, not as a placeholder.
+    let Some(Step::Action { effect, .. }) = calls.last().unwrap().call.step() else {
+        panic!("{:?}", calls.last());
+    };
+    assert_eq!(effect.apply.literals["title"], "Use {branch}");
+    assert!(!effect.apply.argv.contains(&"Use {branch}".to_owned()));
+
+    let answer = serde_json::json!({"kind": "question", "answer": "It is 4."});
+    let (ran, _, progress) = drive(&function, &serde_json::json!({}), |_| {
+        (true, answer.clone())
+    });
+    assert_eq!(progress, Progress::Finished);
+    assert_eq!(ran, ["plan", "comment_on_issue"]);
+
+    assert_eq!(
+        LoopFunction::files(root, "loops").unwrap(),
+        [
+            "loops/struo.star".to_owned(),
+            "shared/tasks.star".to_owned()
+        ]
+        .into()
+    );
+}
+
+#[test]
+fn a_loop_function_that_misuses_a_step_fails_with_the_fix() {
+    let workspace = TempDir::new().unwrap();
+    let root = workspace.path();
+    for (body, expected) in [
+        (
+            "    test([\"app\"])\n    open_pull_request(title = \"x\")",
+            "before the function read the result of `test`",
+        ),
+        ("    test([\"app\"])", "returned without reading `test`"),
+        (
+            "    if passed(\"test\"):\n        merge()",
+            "read its `.ok`",
+        ),
+        ("    require(approved())", "`steps` list"),
+        ("    test([input(\"target\")])", "read inputs[\"target\"]"),
+        ("    test([\"app\"], when = [])", "call test under an `if`"),
+        ("    edit(\"write\")", "exactly one of `agent` or `command`"),
+        (
+            "    edit(\"write\", command = [\"true\"], feedback = \"tests\")",
+            "`feedback` takes what a step returned",
+        ),
+        (
+            "    edit(\"write\", command = [\"true\"], sees = [\"plan\"])",
+            "`sees` takes what a step returned",
+        ),
+        (
+            "    edit(\"write:2\", command = [\"true\"])",
+            "use `-` instead",
+        ),
+        (
+            "    if test([\"app\"]).passed:\n        merge()",
+            "has no attribute `passed`",
+        ),
+        (
+            "    for i in range(2000):\n        changed(\"app/**\")",
+            "bound its loops",
+        ),
+    ] {
+        let function = function(root, body);
+        let (_, _, progress) = drive(&function, &serde_json::json!({}), |key| {
+            (key != "test", serde_json::Value::Null)
+        });
+        let Progress::Failed(reason) = progress else {
+            panic!("{body}: {progress:?}");
+        };
+        assert!(reason.contains(expected), "{body}: {reason}");
+        // It names the project's line, not the built-in step's.
+        assert!(
+            reason.starts_with("loops/struo.star:") || expected.starts_with("returned"),
+            "{body}: {reason}"
+        );
+    }
+
+    let advisory = function(
+        root,
+        "    test([\"app\"], advisory = True)\n    open_pull_request(title = \"x\")",
+    );
+    let (ran, _, progress) = drive(&advisory, &serde_json::json!({}), |_| {
+        (false, serde_json::Value::Null)
+    });
+    assert_eq!(progress, Progress::Finished);
+    assert_eq!(ran, ["test", "open_pull_request"]);
+}
+
+#[test]
+fn a_loop_takes_a_function_or_steps_and_says_which_fields_belong_to_steps() {
+    let workspace = TempDir::new().unwrap();
+    let root = workspace.path();
+    std::fs::create_dir_all(root.join("loops")).unwrap();
+    let load = |arguments: &str| {
+        std::fs::write(
+            root.join("loops/struo.star"),
+            format!("def go(inputs):\n    pass\nloop(name = \"fix\", {arguments})\n"),
+        )
+        .unwrap();
+        struo_frontend::load_graph_workspace(root)
+    };
+    for (arguments, expected) in [
+        ("run = go, steps = [test()]", "does not take `steps`"),
+        ("run = go, max_retries = 2", "for attempt in range(4)"),
+        ("run = go, on_failure = [merge()]", "before fail(...)"),
+        ("run = \"go\"", "takes a function"),
+        (
+            "steps = [edit(\"w\", command = [\"true\"], feedback = \"x\")]",
+            "work only inside the function",
+        ),
+        (
+            "steps = [changed(\"app/**\")]",
+            "call it inside the function",
+        ),
+    ] {
+        let error = load(arguments).unwrap_err().to_string();
+        assert!(error.contains(expected), "{arguments}: {error}");
+    }
+    let target = load("run = go, protected_paths = [\"ci/**\"]")
+        .unwrap()
+        .into_iter()
+        .find(|target| target.label.id == "loops/fix")
+        .unwrap();
+    assert!(target.diagnostics.is_empty(), "{:?}", target.diagnostics);
+    let spec = LoopSpec::from_attrs(&target.attrs).unwrap();
+    assert_eq!(spec.run.as_deref(), Some("go"));
+    assert_eq!(spec.protected_paths, ["ci/**", ".github/**"]);
+    assert_eq!(analyze(root, &target).unwrap()["run"], "go");
 }

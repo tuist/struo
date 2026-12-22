@@ -24,6 +24,16 @@ pub(super) struct Values<'a> {
 
 impl Values<'_> {
     pub(super) fn substitute(&self, text: &str) -> Result<String> {
+        self.substitute_with(text, &BTreeMap::new())
+    }
+
+    /// [`Self::substitute`], also replacing `{literal:<name>}` with text from
+    /// `literals`, in which nothing is a placeholder.
+    pub(super) fn substitute_with(
+        &self,
+        text: &str,
+        literals: &BTreeMap<String, String>,
+    ) -> Result<String> {
         let mut out = String::with_capacity(text.len());
         let mut rest = text;
         while let Some(start) = rest.find('{') {
@@ -34,7 +44,14 @@ impl Values<'_> {
                 return Ok(out);
             };
             let name = &after[..end];
-            if let Some(value) = self.resolve(name)? {
+            let literal = name
+                .strip_prefix("literal:")
+                .and_then(|name| literals.get(name));
+            let value = match literal {
+                Some(text) => Some(text.clone()),
+                None => self.resolve(name)?,
+            };
+            if let Some(value) = value {
                 out.push_str(&value);
                 rest = &after[end + 1..];
             } else {
@@ -96,6 +113,22 @@ mod tests {
         assert_eq!(
             values.substitute(text).unwrap(),
             r#"gh pr list --head struo/fix-7 --jq '{"done": (length > 0)}' #7 {unknown} Crash"#
+        );
+    }
+
+    #[test]
+    fn nothing_inside_a_literal_is_replaced() {
+        let mut values = Values::default();
+        values.fixed.insert("branch", "struo/fix-7".to_string());
+        let literals = BTreeMap::from([(
+            "title".to_string(),
+            "Keep {branch} and {literal:title}".to_string(),
+        )]);
+        assert_eq!(
+            values
+                .substitute_with("{literal:title} on {branch}", &literals)
+                .unwrap(),
+            "Keep {branch} and {literal:title} on struo/fix-7"
         );
     }
 

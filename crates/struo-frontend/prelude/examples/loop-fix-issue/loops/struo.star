@@ -1,15 +1,26 @@
+writer = amp(prompt = "prompts/write.md")
+reviewer = claude(prompt = "prompts/review.md")
+
+def fix_issue(inputs):
+    feedback = None
+    for attempt in range(4):
+        edit("write", agent = writer, feedback = feedback)
+        tests = test(["app/tests"])
+        findings = review("review", agent = reviewer, target = "app/tests")
+        if not (tests.ok and findings.ok):
+            feedback = [tests, findings]
+            continue
+
+        open_pull_request(title = "Fix #%s" % inputs["issue"]["number"])
+        decision = wait_for_approval()
+        if decision.ok:
+            return merge()
+        feedback = decision
+    fail("no attempt was accepted")
+
 loop(
     name = "fix-issue",
     inputs = {"issue": "schemas/issue.json"},
     key = "issue.number",
-    max_retries = 3,
-    steps = [
-        edit("write", agent = amp(prompt = "prompts/write.md")),
-        test(["app/tests"]),
-        review("review", agent = claude(prompt = "prompts/review.md"), target = "app/tests"),
-        require(passed("test"), clear("review"), else_back_to = "write"),
-        open_pull_request(title = "Fix #{input:issue.number}"),
-        require(approved(), no_requested_changes(), else_back_to = "write"),
-        merge(),
-    ],
+    run = fix_issue,
 )

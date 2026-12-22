@@ -54,7 +54,7 @@ pub(super) async fn run(
     let argv = command
         .argv
         .iter()
-        .map(|arg| values.substitute(arg))
+        .map(|arg| values.substitute_with(arg, &command.literals))
         .collect::<Result<Vec<_>>>()?;
     let Some((program, rest)) = argv.split_first() else {
         bail!("a module command has an empty argv");

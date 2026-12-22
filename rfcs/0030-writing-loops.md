@@ -4,6 +4,21 @@ Status: draft
 
 A loop file should read as a list of steps a developer would describe out loud: an agent writes the change, Struo tests it, another agent reviews it, and the loop goes back to the writer until everything passes. This RFC replaces the authoring surface of [RFC 0028](0028-agent-loops.md), which exposed its machinery (stages, gates, revisions, freshness) in the file, and says where each step runs and what is cached, including on remote workers. Every rule of RFC 0028 not restated here holds unchanged; "Rules that carry over" lists the ones authors should know about. Security beyond those rules, such as credential vaults and sandbox policy, is designed in RFC 0031, which shares this RFC's trust boundary for remote execution.
 
+## Loops are functions
+
+This section replaces the `steps` list below as the way to write a loop. The list, its conditions, and `else_back_to` stay supported because 4.1.0 released them. Where each step runs and what is cached are the same for both.
+
+A list of steps could not branch on what an agent answered or run a step per task in a plan, and every new need asked for another special word. A loop is now a Starlark function, `loop(run = fix_issue)`, and a step is a call:
+
+- **Control flow is Starlark's.** `for`, `if`, `continue`, `return`, and `fail(reason)` replace `else_back_to`, `max_retries`, `when`, and `on_failure`. Starlark has no `while` and no recursion, and a run makes at most 1,000 calls.
+- **A run replays its function.** The run records every call and its outcome. To continue, Struo evaluates the function from the top, answers recorded calls from the record, and stops at the first one without an outcome. The definition is pinned and Starlark is deterministic, so the function makes the same calls. `changed(...)` depends on the commit, so its answer is recorded too.
+- **Checks run together.** `build`, `test`, `lint`, and `review` return before they finish. Reading a result, or calling any other step, waits for them.
+- **A forgotten `if` is refused.** An action fails while a check of the latest commit has a result the function never read, unless the check is `advisory`. A person who sees the result in `ask_person` counts as reading it.
+- **Every question is new.** Each `ask_person` call has its own identity, the step's name and the number of the call, such as `confirm:2`. `LoopWaiting.on` and `AnswerLoopStep.step` carry it, so a server that stores answers under that name needs no change. Answers are yes or no with a note; anything else leaves the question open.
+- **The function judges an edit without progress.** Such an edit is not `ok`, and the function's own `for` bounds the attempts, so a loop can hand the work to a person instead of failing.
+- **Permissions name agents.** The steps after a permission are unknown, so `permission(name, by, agents)` lists what each agent reaches. Struo reads the grant again before every agent it covers.
+- **The definition covers what the function loads.** The digest includes every `.star` file it loads and the built-in helpers, and edits may not touch those files or `.github/**`.
+
 ## A loop file
 
 ```python

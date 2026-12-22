@@ -10,12 +10,19 @@ pub enum LoopCmd {
         /// Loop target id, such as `loops/fix-issue`.
         #[usage(value_name = "LOOP")]
         loop_target: String,
-        /// Name of the `ask_person` step.
+        /// Name of the `ask_person` step. A loop function that asks again
+        /// numbers its questions, such as `confirm:2`; the waiting run says
+        /// which one it asks.
         #[usage(value_name = "STEP")]
         step: String,
-        /// The answer: JSON, or else a string.
+        /// The answer: `yes` or `no` for a loop function. For a `steps`
+        /// loop, JSON, or else a string.
         #[usage(value_name = "ANSWER")]
         answer: String,
+        /// What to tell the loop function with a `yes` or `no`, such as why
+        /// a plan is not good enough.
+        #[usage(long, value_name = "TEXT")]
+        note: Option<String>,
         /// Loop input as `name=value`, where the value is JSON, `@path` to a
         /// JSON file, or a string. Selects the run when the loop has a `key`.
         #[usage(long, value_name = "NAME=VALUE")]

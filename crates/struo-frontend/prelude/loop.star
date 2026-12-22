@@ -215,12 +215,18 @@ def _loop_impl(ctx):
     attrs = ctx["attr"]
     steps = attrs.get("steps") or []
     on_failure = attrs.get("on_failure") or []
+    if attrs.get("run") and not steps:
+        return {
+            "label_id": ctx["label"]["id"],
+            "target_kind": "loop",
+            "run": attrs["run"],
+        }
     if not steps:
         _diagnostic_fail(
             "loop_steps_empty",
             "steps",
-            "A loop needs at least one step",
-            "steps = [edit(\"write\", agent = amp(prompt = \"prompts/write.md\")), test(affected = True)]",
+            "A loop needs a function, or at least one step",
+            "run = fix_issue, with def fix_issue(inputs): in the same struo.star",
         )
     _loop_check_shape(steps, "steps")
     _loop_check_shape(on_failure, "on_failure")
@@ -237,14 +243,15 @@ def _loop_impl(ctx):
     }
 
 loop = target_kind(
-    docs = "An agent loop: steps that change code with agents or commands, check it with verbs and reviews, and decide with `require` whether the run continues, goes back, or reaches actions such as opening a pull request. `struo run` starts or continues a run. Write steps with the built-in helpers, such as `edit`, `test`, `review`, `require`, and a forge's actions.",
+    docs = "An agent loop: a Starlark function that changes code with agents or commands, checks it with verbs and reviews, and decides with `if`, `for`, and `fail` whether to try again or go on to actions such as opening a pull request. `struo run` starts or continues a run. Call the built-in steps inside the function, such as `edit`, `test`, `review`, `ask_person`, and a forge's actions.",
     attrs = [
         attr("inputs", "map<string, string>", default = "{}", docs = "Input name to a package-relative JSON Schema file, such as `{\"issue\": \"schemas/issue.json\"}`.", configurable = False),
         attr("key", "string", docs = "A dot path into the inputs that names the run, such as `issue.number`. Without it, a run is keyed by the current branch.", configurable = False),
-        attr("max_retries", "int", default = "3", docs = "How many times `require` steps may send the run back, in total.", configurable = False),
+        attr("run", "string", docs = "The function that runs the loop, written without parentheses, such as `run = fix_issue`. It takes one argument, the dict of the run's inputs. Only a `struo.star` can declare it.", configurable = False),
+        attr("max_retries", "int", default = "3", docs = "For a `steps` loop, how many times `require` steps may send the run back, in total.", configurable = False),
         attr("base_branch", "string", docs = "The branch whose merge base with the run is the run's base. Defaults to the remote's default branch.", configurable = False),
-        attr("steps", "list<any>", required = True, docs = "The steps in order, built with `edit`, `review`, `ask_agent`, `ask_person`, `build`, `test`, `lint`, `verb`, `require`, and actions.", configurable = False),
-        attr("on_failure", "list<any>", default = "[]", docs = "Actions that run once when the run fails.", configurable = False),
+        attr("steps", "list<any>", default = "[]", docs = "The earlier form of a loop, used instead of `run`: the steps in order, built with `edit`, `review`, `ask_agent`, `ask_person`, `build`, `test`, `lint`, `verb`, `require`, and actions.", configurable = False),
+        attr("on_failure", "list<any>", default = "[]", docs = "For a `steps` loop, actions that run once when the run fails.", configurable = False),
         attr("protected_paths", "list<string>", default = "[]", docs = "Paths a commit made for an agent may not touch, beyond the loop's own files, the root manifest, and `.struo/`.", configurable = False),
     ],
     deps = [],

@@ -6,6 +6,7 @@ mod actions;
 mod agent;
 mod command;
 mod engine;
+mod function;
 mod git;
 mod grants;
 mod remote;
@@ -15,14 +16,14 @@ mod state;
 mod steps;
 mod template;
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use serde_json::{json, Value};
 use struo_core::{ResourceLimits, Xdg};
-use struo_frontend::loops::LoopSpec;
+use struo_frontend::loops::{LoopFunction, LoopSpec};
 use struo_frontend::GraphTarget;
 
 pub(crate) use remote::{activation, answer as answer_on_server, continue_run, start, work};
@@ -116,7 +117,8 @@ fn check_inputs(spec: &LoopSpec, inputs: &Value, id: &str) -> Result<()> {
 }
 
 /// The digest of a loop's definition at `revision`: the spec, the loop's
-/// package files, and the root manifest.
+/// package files, and the root manifest. A loop function also depends on the
+/// files it loads and on the step helpers it calls.
 fn definition_digest(
     workspace: &Path,
     revision: &str,
@@ -127,12 +129,28 @@ fn definition_digest(
     if !package.is_empty() {
         args.push(package);
     }
+    let files = function_files(workspace, package, spec)?;
+    args.extend(files.iter().map(String::as_str));
     let listing = git::git(workspace, &args)?;
     let mut hasher = blake3::Hasher::new();
     hasher.update(serde_json::to_string(spec)?.as_bytes());
     hasher.update(b"\0");
     hasher.update(listing.as_bytes());
+    if spec.run.is_some() {
+        for source in LoopSpec::helper_sources() {
+            hasher.update(b"\0");
+            hasher.update(source.as_bytes());
+        }
+    }
     Ok(format!("blake3:{}", hasher.finalize().to_hex()))
+}
+
+/// Every `.star` file a loop function comes from; none for a `steps` loop.
+fn function_files(root: &Path, package: &str, spec: &LoopSpec) -> Result<BTreeSet<String>> {
+    if spec.run.is_none() {
+        return Ok(BTreeSet::new());
+    }
+    Ok(LoopFunction::files(root, package)?)
 }
 
 /// Commits, protected paths, and the steps' copies of the code are all paths
@@ -192,6 +210,12 @@ pub(crate) async fn advance(
                     record.latest.clone_from(&head);
                     record.position = 0;
                     record.reasons.clear();
+                    if spec.run.is_some() {
+                        // The function starts over, and so do its questions.
+                        record.calls.clear();
+                        record.answers.clear();
+                        record.attempts.clear();
+                    }
                     record.note("adopted", json!({"revision": head}));
                 }
                 record
@@ -262,7 +286,9 @@ fn open_run(
         Some((server, epoch)) => (Some(server), epoch),
         None => (None, 0),
     };
+    let function_files = function_files(&definition, &target.label.package, &spec)?;
     Ok(Run {
+        function_files,
         workspace: workspace.to_path_buf(),
         xdg: xdg.clone(),
         // Agents reserve from the command's own budget, beside the verb
@@ -417,6 +443,7 @@ fn new_record(
         // progress either.
         produced_trees: vec![git::tree(workspace, head)?],
         reasons: Vec::new(),
+        calls: Vec::new(),
         answers: BTreeMap::new(),
         answer_seen: BTreeMap::new(),
         approvals: Vec::new(),
@@ -479,6 +506,7 @@ fn report(record: &RunRecord) -> Value {
         "branch": record.branch,
         "retries": record.retries,
         "steps": steps,
+        "question": function::question(record),
     })
 }
 
@@ -511,6 +539,10 @@ pub(crate) fn render_report(value: &Value) -> String {
             step["status"].as_str().unwrap_or_default()
         );
     }
+    // A person decides on what the question sees, so they read it here.
+    for (name, seen) in value["question"]["sees"].as_object().into_iter().flatten() {
+        let _ = writeln!(text, "\n{name}:\n{:#}", seen["output"]);
+    }
     text
 }
 
@@ -525,10 +557,13 @@ pub(crate) fn answer(
     let (target, spec) =
         find_loop(workspace, id)?.with_context(|| format!("`{id}` is not a loop target"))?;
     let (key, _) = run_key(workspace, &spec, inputs)?;
-    if !matches!(
-        spec.step(step),
-        Some((_, struo_frontend::loops::Step::AskPerson { .. }))
-    ) {
+    let is_function = spec.run.is_some();
+    if !is_function
+        && !matches!(
+            spec.step(step),
+            Some((_, struo_frontend::loops::Step::AskPerson { .. }))
+        )
+    {
         bail!(
             "loop `{}` has no `ask_person` step named `{step}`",
             target.label.id
@@ -545,6 +580,9 @@ pub(crate) fn answer(
             target.label.id, target.label.id
         )
     })?;
+    if is_function {
+        function::check_answer(&record, step, &answer)?;
+    }
     record.answers.insert(step.to_string(), answer);
     record.answer_seen.remove(step);
     record.note("answered", json!({"step": step, "by": whoami()}));

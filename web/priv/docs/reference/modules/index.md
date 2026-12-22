@@ -4927,47 +4927,94 @@ The rules:
 ## Loops
 
 Every `struo.star`, and every file it loads, can call these helpers to write a
-[`loop`](/reference/prelude/loop) target. Each returns a plain value that the
-loop's attributes hold, so a typo in a helper's arguments fails when the file
-loads, and a wrong step reference fails when the loop is analyzed. A file may
-define its own function with one of these names; its definition wins in that
-file.
+[`loop`](/reference/prelude/loop) target. Inside the function that
+`loop(run = ...)` names, a step runs and returns its result. In a `steps` list,
+it returns a plain value the loop's attributes hold, so a typo in a helper's
+arguments fails when the file loads, and a wrong step reference fails when the
+loop is analyzed. A file may define its own function with one of these names; its
+definition wins in that file.
+
+### Results
+
+What a step returns inside a loop function has three fields:
+
+- `.ok`: a verb step passed, a review has no findings of severity `error` or
+  `warning`, a person said yes or approved, or an `edit` changed the code to
+  something the run did not have yet.
+- `.output`: the data of an `ask_agent`, the findings of a `review`, or the
+  targets and failures of a verb step.
+- `.note`: what a person wrote with an answer to `ask_person`.
+
+`build`, `test`, `lint`, `verb`, and `review` start at once, and the function
+goes on; reading a field waits for them, so checks in a row run together. Every
+other step waits for the checks before it. A step that cannot run, for example
+because a credential is missing, stops the run for a person to look at and never
+reaches the function.
+
+`feedback` takes a result or a list of results and hands the step the reasons of
+those that are not ok. `sees` takes a list of results and hands the step what they
+returned. `advisory = True` lets the function act without reading a check's
+result.
 
 ### Steps
 
-- `edit(name, agent = None, command = None, candidates = 1, when = None, sees = [])`:
+- `edit(name, agent = None, command = None, candidates = 1, when = None, sees = [], feedback = None)`:
   an agent, or a fixed command such as `["cargo", "update"]`, changes the code,
   and Struo commits the result. Set exactly one of `agent` and `command`.
   `candidates` starts that many attempts in parallel.
-- `review(name, agent, target = None, reuse = "run", when = None, sees = [])`:
+- `review(name, agent, target = None, reuse = "run", when = None, sees = [], advisory = False)`:
   an agent returns findings about the latest commit, for `target` or the whole
   workspace. `reuse = "across_runs"` lets a later run reuse the result.
-- `ask_agent(name, agent, output, reuse = "run", when = None, sees = [])`: an
-  agent returns data matching the package-relative JSON Schema `output`. It
+- `ask_agent(name, agent, output, reuse = "run", when = None, sees = [], feedback = None)`:
+  an agent returns data matching the package-relative JSON Schema `output`. It
   cannot change code.
 - `ask_person(name, question, output = None, when = None, sees = [])`: asks a
-  person and waits for the answer, structured when `output` names a schema.
-- `build(targets = [], affected = False, rerun = False, name = "build", when = None)`,
+  person and waits for the answer. In a function the answer is yes or no with an
+  optional note, and each call is a new question. In a `steps` list the answer is
+  any JSON, structured when `output` names a schema.
+- `build(targets = [], affected = False, rerun = False, name = "build", when = None, advisory = False)`,
   `test(...)`, and `lint(...)` take the same arguments, with `name` defaulting
   to `test` and `lint`. They apply the verb to the targets at the latest
   commit. `affected = True` selects the targets the change can reach, and
   `rerun = True` ignores earlier results. A target is a workspace path such as
-  `"services/payments"`, or `input("name")` to take it from the loop's inputs.
-- `verb(verb, targets = [], name = None, affected = False, rerun = False, when = None)`
+  `"services/payments"`; in a `steps` list, `input("name")` takes it from the
+  loop's inputs.
+- `verb(verb, targets = [], name = None, affected = False, rerun = False, when = None, advisory = False)`
   applies any other verb; `name` defaults to the verb.
-- `require(*conditions, else_back_to = None, name = None)`: the run continues
-  when every condition holds. When one fails, the run goes back to the earlier
-  `edit` or `ask_agent` that `else_back_to` names, or fails without it. An
-  unnamed `require` is named `require`, then `require_2`, and so on.
 - `action(name, effect, without_approval = False, when = None, sees = [])`:
   changes something outside the repository. Forge modules such as
   `open_pull_request` build actions.
 
+These work only inside a loop function:
+
+- `changed(*globs)`: whether the change since the run's base touches matching
+  paths.
+- `permission(name, by, agents)`: waits until a person with the role `by` lets
+  the run use `agents`. Each call asks once. On a server, only a person on the
+  server can grant; on this machine, `struo loop grant` does at an interactive
+  terminal.
+- `wait_for(name, observe, approval = False)`: waits until the command `observe`
+  reports that a state holds, which is ok, or fails, which is not. It prints
+  `{"state": "holds"}`, `"fails"`, or `"pending"`, with the commit it describes as
+  `"revision"`; the other fields it prints reach the step that gets the result as
+  `feedback`. `approval = True` counts it as an approval, which an action that
+  merges needs.
+
+A name that ends in `:` and a number is refused, because Struo names a step's
+later calls that way, such as `confirm:2`.
+
+### Conditions in a `steps` list
+
+- `require(*conditions, else_back_to = None, name = None)`: the run continues
+  when every condition holds. When one fails, the run goes back to the earlier
+  `edit` or `ask_agent` that `else_back_to` names, or fails without it. An
+  unnamed `require` is named `require`, then `require_2`, and so on.
+
 `when` takes a condition, a list of conditions that must all hold, or
 `any_of(...)`; the step runs only when it holds. `sees` names earlier steps
-whose outputs reach the step as data.
+whose outputs reach the step as data. Inside a function, these helpers fail and
+name what to write instead.
 
-### Conditions
 
 - `passed(step)` and `failed(step)`: a verb step succeeded, or failed, at the
   latest commit.
@@ -4997,11 +5044,14 @@ whose outputs reach the step as data.
   observed approval. `protected_paths` lists globs the destination treats as
   configuration, such as CI workflows; a loop holding the effect fails any
   agent's commit that touches them.
-- `command(argv, secrets = {}, timeout_seconds = 120)`: a command that runs on
+- `command(argv, secrets = {}, timeout_seconds = 120, literals = {})`: a command that runs on
   the machine running the loop, outside any sandbox. `secrets` maps an
   environment variable to a `secret(...)`. Arguments may use `{revision}`,
-  `{branch}`, `{base}`, `{run_id}`, `{summary}` (a Markdown file),
-  `{input:<dot path>}`, and `{output:<step>}` (a JSON file).
+  `{branch}`, `{base}`, `{run_id}`, `{call_id}` (an id that stays the same when a
+  run repeats a call), `{summary}` (a Markdown file), `{input:<dot path>}`,
+  `{output:<step>}` (a JSON file), and `{literal:<name>}`, the text `literals`
+  holds under that name. Pass text an agent or a person wrote through `literals`,
+  so nothing inside it is replaced.
 
 ### Agents
 
@@ -5035,17 +5085,25 @@ taken from the user configuration, then `GH_TOKEN`, then `gh auth token`.
 
 - `open_pull_request(title, name = "open_pull_request", when = None, sees = [])`
   pushes the run's branch and opens a pull request into the base branch with
-  the run's summary as its body, unless one is already open. `title` may use
-  the command placeholders, such as `"Fix #{input:issue.number}"`.
+  the run's summary as its body, unless one is already open. In a `steps`
+  list, `title` may use the command placeholders, such as
+  `"Fix #{input:issue.number}"`.
+- `comment_on_issue(body, issue = None, name = "comment_on_issue", when = None)`
+  comments on an issue, by default the one whose number is the input
+  `issue.number`. Continuing a run never posts the same comment twice.
+- `wait_for_approval(name = "approval")`, inside a function, waits until a
+  person approves the pull request's current head commit, which is ok, or
+  requests changes on it, which is not. As `feedback` it hands over the text of
+  those reviews, but not comments on single lines.
 - `merge(name = "merge", when = None)` squash-merges the pull request only when
   its head is still the verified commit.
-- `approved()` holds when the pull request's review decision is approved and
+- `approved()`, in a `steps` list, holds when the pull request's review decision is approved and
   a reviewer approved its current head commit, fails when a reviewer's latest
   review requests changes on that commit, and is pending otherwise, including
   when the only approval is of an earlier commit. It counts as an approval.
-- `no_requested_changes()` fails when a reviewer's latest review requests
+- `no_requested_changes()`, in a `steps` list, fails when a reviewer's latest review requests
   changes on the current head commit and holds otherwise.
-- Both actions protect `.github/**`, so a commit made for an agent can never
+- Opening and merging a pull request protect `.github/**`, so a commit made for an agent can never
   change the workflows that run when the branch is pushed.
 
 ### Secrets

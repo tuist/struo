@@ -8,7 +8,7 @@ use anyhow::Result;
 use serde_json::{json, Value};
 use struo_core::{LoopEventKind, LoopWait};
 use struo_events_client::proto::CheckLoopGrantRequest;
-use struo_frontend::loops::{Condition, LoopSpec, Step};
+use struo_frontend::loops::{Agent, Condition, LoopSpec, Step};
 
 use super::engine::{Run, Verdict};
 use super::state::{now_ms, Grant, GrantRequest};
@@ -75,15 +75,8 @@ fn guarded_steps(spec: &LoopSpec, require: usize) -> Vec<Value> {
                 _ => None,
             };
             if let Some(agent) = agent {
-                entry["agent"] = json!({
-                    "harness": agent.harness,
-                    "model": agent.model,
-                    "sends_to": agent.upstreams.iter().map(|upstream| &upstream.url).collect::<Vec<_>>(),
-                    "allow": agent.allow,
-                    "secrets": agent.upstreams.iter().map(|upstream| secret_entry(&upstream.secret)).collect::<Vec<_>>(),
-                    "sees_inputs": inputs,
-                    "sees_steps": step.sees(),
-                });
+                entry["agent"] = agent_entry(agent, &inputs);
+                entry["agent"]["sees_steps"] = json!(step.sees());
             }
             if let Step::Edit {
                 command: Some(argv),
@@ -114,6 +107,18 @@ fn guarded_steps(spec: &LoopSpec, require: usize) -> Vec<Value> {
         .collect()
 }
 
+/// What an agent reaches, by name only.
+fn agent_entry(agent: &Agent, inputs: &[&String]) -> Value {
+    json!({
+        "harness": agent.harness,
+        "model": agent.model,
+        "sends_to": agent.upstreams.iter().map(|upstream| &upstream.url).collect::<Vec<_>>(),
+        "allow": agent.allow,
+        "secrets": agent.upstreams.iter().map(|upstream| secret_entry(&upstream.secret)).collect::<Vec<_>>(),
+        "sees_inputs": inputs,
+    })
+}
+
 /// A secret by name, with the kinds of source it may come from, never a
 /// reference into them.
 fn secret_entry(secret: &struo_core::SecretSpec) -> Value {
@@ -129,7 +134,7 @@ fn secret_entry(secret: &struo_core::SecretSpec) -> Value {
 
 /// The request for `wanted` and its digest. A grant holds only for a
 /// request with the same digest.
-pub(super) fn request(run: &Run, require: usize, wanted: &Wanted) -> (Value, String) {
+fn request(run: &Run, require: usize, wanted: &Wanted) -> (Value, String) {
     let commit = (!wanted.for_run).then(|| {
         run.record
             .guard_commits
@@ -146,6 +151,35 @@ pub(super) fn request(run: &Run, require: usize, wanted: &Wanted) -> (Value, Str
         "commit": commit,
         "steps": guarded_steps(&run.spec, require),
     });
+    with_digest(request)
+}
+
+/// The request of a function's `permission(...)`: the agents it covers, for
+/// this one call. A run that starts again from a commit a person made asks
+/// again.
+pub(super) fn permission_request(
+    run: &Run,
+    wanted: &Wanted,
+    agents: &[Agent],
+    call: u32,
+) -> (Value, String) {
+    let inputs: Vec<&String> = run.spec.inputs.keys().collect();
+    with_digest(json!({
+        "run": run.record.id,
+        "loop": run.record.loop_target,
+        "grant": wanted.name,
+        "role": wanted.by,
+        "definition_revision": run.record.definition_revision,
+        "commit": run.record.start,
+        "call": call,
+        "steps": agents
+            .iter()
+            .map(|agent| json!({"kind": "agent", "prompt": agent.prompt, "agent": agent_entry(agent, &inputs)}))
+            .collect::<Vec<_>>(),
+    }))
+}
+
+fn with_digest(request: Value) -> (Value, String) {
     let digest = format!(
         "blake3:{}",
         blake3::hash(request.to_string().as_bytes()).to_hex()
@@ -156,7 +190,16 @@ pub(super) fn request(run: &Run, require: usize, wanted: &Wanted) -> (Value, Str
 impl Run {
     /// Whether `wanted` holds for the steps after the `require` at `require`.
     pub(super) async fn check_grant(&mut self, require: usize, wanted: &Wanted) -> Result<Verdict> {
-        let (request, digest) = request(self, require, wanted);
+        let request = request(self, require, wanted);
+        self.check_request(wanted, request).await
+    }
+
+    /// Whether a person granted `wanted` for exactly this request.
+    pub(super) async fn check_request(
+        &mut self,
+        wanted: &Wanted,
+        (request, digest): (Value, String),
+    ) -> Result<Verdict> {
         let granted_by = if let Some(server) = self.server.clone() {
             let state = server
                 .check_grant(CheckLoopGrantRequest {

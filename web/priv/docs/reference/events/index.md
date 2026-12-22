@@ -1075,7 +1075,7 @@ Events on one invocation's stream belong to the lease epoch its LoopRunAdvanced 
 | --- | --- | ---: | --- |
 | `loop_run_id` | `string` | 1 |  |
 | `kind` | `LoopWaitKind` | 2 |  |
-| `on` | `string` | 3 | The step or grant the run waits on. |
+| `on` | `string` | 3 | The step or grant the run waits on. A loop function that asks the same question step again numbers its calls, such as confirm:2. |
 
 ## message `LoopGrantRequested`
 
@@ -1118,7 +1118,7 @@ Events on one invocation's stream belong to the lease epoch its LoopRunAdvanced 
 | Name | Type | Number | Description |
 | --- | --- | ---: | --- |
 | `loop_run_id` | `string` | 1 |  |
-| `step` | `string` | 2 |  |
+| `step` | `string` | 2 | What LoopWaiting.on named. Answers are kept under it as written. |
 | `answer_json` | `string` | 3 |  |
 
 ## message `LoopRunHandle`

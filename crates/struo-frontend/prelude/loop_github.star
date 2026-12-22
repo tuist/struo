@@ -15,8 +15,8 @@ def _github_forge_write():
         secret_from_command(["gh", "auth", "token"]),
     ])
 
-def _github(argv):
-    return command(["gh"] + argv, secrets = {"GH_TOKEN": _github_forge_write()})
+def _github(argv, literals = {}):
+    return command(["gh"] + argv, secrets = {"GH_TOKEN": _github_forge_write()}, literals = literals)
 
 # Each reviewer's latest submitted review, and the pull request head. A review
 # counts only for the commit it was given on. GitHub's decision may still
@@ -29,11 +29,14 @@ def _github_review_state(jq):
     return _github(["pr", "view", "{branch}", "--json", "reviewDecision,reviews,headRefOid", "--jq", _GITHUB_LATEST_REVIEWS + jq])
 
 def open_pull_request(title, name = "open_pull_request", when = None, sees = []):
+    # A function builds its title in Starlark, often from an agent's words, so
+    # nothing in it is a placeholder.
+    literals = {"title": title} if _struo_loop_running() else {}
     return action(
         name = name,
         effect = effect(
             observe = _github(["pr", "list", "--head", "{branch}", "--state", "open", "--json", "number", "--jq", "{\"done\": (length > 0)}"]),
-            apply = _github(["pr", "create", "--head", "{branch}", "--base", "{base}", "--title", title, "--body-file", "{summary}"]),
+            apply = _github(["pr", "create", "--head", "{branch}", "--base", "{base}", "--title", "{literal:title}" if literals else title, "--body-file", "{summary}"], literals = literals),
             push = True,
             protected_paths = _GITHUB_PROTECTED,
         ),
@@ -53,6 +56,30 @@ def merge(name = "merge", when = None):
             protected_paths = _GITHUB_PROTECTED,
         ),
         when = when,
+    )
+
+# Comments on an issue, by default the one the input `issue` describes. A
+# marker in the comment names the call, so continuing a run never posts twice.
+def comment_on_issue(body, issue = None, name = "comment_on_issue", when = None):
+    number = str(issue) if issue != None else "{input:issue.number}"
+    marker = "<!-- struo-loop {run_id} {call_id} -->"
+    return action(
+        name = name,
+        effect = effect(
+            observe = _github(["issue", "view", number, "--json", "comments", "--jq", "{\"done\": (.comments | any(.body | contains(\"" + marker + "\")))}"]),
+            apply = _github(["issue", "comment", number, "--body", "{literal:body}\n\n" + marker], literals = {"body": body}),
+        ),
+        without_approval = True,
+        when = when,
+    )
+
+# Waits until a person approves the pull request's current head, which is ok,
+# or requests changes on it, which is not and hands over what they wrote.
+def wait_for_approval(name = "approval"):
+    return wait_for(
+        name = name,
+        observe = _github_review_state('{"state": (if $changes then "fails" elif .reviewDecision == "APPROVED" and $approved and ($stale_changes | not) then "holds" else "pending" end), "revision": $head, "requested_changes": [$latest[] | select(.state == "CHANGES_REQUESTED" and .commit.oid == $head) | {"author": .author.login, "body": .body}]}'),
+        approval = True,
     )
 
 def approved():

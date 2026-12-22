@@ -1005,7 +1005,8 @@ enum LoopWaitKind {
 message LoopWaiting {
   string loop_run_id = 1;
   LoopWaitKind kind = 2;
-  // The step or grant the run waits on.
+  // The step or grant the run waits on. A loop function that asks the same
+  // question step again numbers its calls, such as confirm:2.
   string on = 3;
 }
 
@@ -1041,6 +1042,7 @@ message ContinueLoopRunRequest { string loop_run_id = 1; }
 
 message AnswerLoopStepRequest {
   string loop_run_id = 1;
+  // What LoopWaiting.on named. Answers are kept under it as written.
   string step = 2;
   string answer_json = 3;
 }

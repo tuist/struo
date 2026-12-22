@@ -10,6 +10,7 @@ use anyhow::{bail, Context, Result};
 use fd_lock::RwLock;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use struo_frontend::loops::{RecordedCall, Step};
 
 pub(super) const RUN_SCHEMA: &str = "struo.loop_run.v1";
 /// Access records kept per run. Older ones are dropped first and counted.
@@ -193,6 +194,12 @@ pub(crate) struct RunRecord {
     /// Reasons for the step the last send-back returned to.
     #[serde(default)]
     pub(crate) reasons: Vec<Reason>,
+    /// Every call a loop function made, in order. The function is evaluated
+    /// against them to find what runs next.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) calls: Vec<RecordedCall>,
+    /// Answers by step name, and in a loop function by call, such as
+    /// `confirm:2` for the second question `confirm` asks.
     #[serde(default)]
     pub(crate) answers: BTreeMap<String, Value>,
     /// For each answer the run used, a digest of what its step saw then. A
@@ -252,6 +259,15 @@ impl RunRecord {
 
     pub(crate) fn attempt(&self, step: &str) -> u32 {
         self.attempts.get(step).copied().unwrap_or(0)
+    }
+
+    /// The question a loop function waits for a person to answer.
+    pub(crate) fn question(&self) -> Option<&RecordedCall> {
+        self.calls.last().filter(|call| {
+            self.status == RunStatus::Waiting
+                && call.outcome.is_none()
+                && matches!(call.call.step(), Some(Step::AskPerson { .. }))
+        })
     }
 
     /// Whether the latest commit is one an agent or command produced, or

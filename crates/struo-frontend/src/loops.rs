@@ -11,6 +11,10 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 use struo_core::SecretSpec;
 
+pub use crate::starlark_manifest::{
+    Call, CallKind, CallOutcome, LoopFunction, Progress, RecordedCall,
+};
+
 /// A `loop` target's attributes.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -29,6 +33,11 @@ pub struct LoopSpec {
     /// remote's default branch.
     #[serde(default)]
     pub base_branch: Option<String>,
+    /// The name of the function that runs the loop, for a loop written as
+    /// one. Such a loop has no `steps`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub run: Option<String>,
+    #[serde(default)]
     pub steps: Vec<Step>,
     /// Actions that run once when the run fails.
     #[serde(default)]
@@ -367,13 +376,18 @@ pub struct Effect {
 
 /// A command a module runs on the loop machine, outside any sandbox.
 /// Arguments may use `{revision}`, `{branch}`, `{base}` (the base branch
-/// name), `{run_id}`, `{summary}` (a Markdown file), `{input:<dot path>}`,
-/// and `{output:<step>}` (a JSON file). Struo replaces only these names;
+/// name), `{run_id}`, `{call_id}` (one id per call of the step), `{summary}`
+/// (a Markdown file), `{input:<dot path>}`, `{literal:<name>}`, and
+/// `{output:<step>}` (a JSON file). Struo replaces only these names;
 /// any other text in braces, such as a jq object, is left as written.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Command {
     pub argv: Vec<String>,
+    /// Text by name for `{literal:<name>}` in `argv`. Struo passes it as
+    /// written, without replacing anything inside it.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub literals: BTreeMap<String, String>,
     /// Environment variable to the secret it holds.
     #[serde(default)]
     pub secrets: BTreeMap<String, SecretSpec>,
@@ -393,8 +407,17 @@ impl LoopSpec {
             .iter()
             .filter(|(name, _)| !name.starts_with('_'))
             .collect::<BTreeMap<_, _>>();
+        if declared.contains_key(&"run".to_owned()) == declared.contains_key(&"steps".to_owned()) {
+            return Err("a loop takes either `run` or `steps`".to_owned());
+        }
         let value = serde_json::to_value(declared).map_err(|error| error.to_string())?;
         serde_json::from_value(value).map_err(|error| error.to_string())
+    }
+
+    /// The prelude source behind the step helpers. A function's steps are not
+    /// in its spec, so its definition also depends on the helpers' code.
+    pub fn helper_sources() -> impl Iterator<Item = &'static str> {
+        crate::modules::MANIFEST_HELPER_SOURCES.iter().copied()
     }
 
     pub fn step(&self, name: &str) -> Option<(usize, &Step)> {

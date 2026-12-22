@@ -1,9 +1,10 @@
 # Let Agents Change Code Under Your Rules
 
 A loop lets an agent change your code while Struo decides what happens next.
-You list the steps in a `struo.star` file: an agent writes the change, Struo
-builds and tests it, another agent reviews it, and the loop sends the work back
-with reasons until every check passes. Only then does it open a pull request.
+You write the loop as a function in a `struo.star` file: an agent writes the
+change, Struo builds and tests it, another agent reviews it, and the loop tries
+again with the reasons until every check passes. Only then does it open a pull
+request.
 
 ## Why a loop
 
@@ -28,24 +29,35 @@ A loop writes that routine down once:
 
 ## Write a loop
 
-A loop is a target, so it lives in a `struo.star` file like any other:
+A loop is a Starlark function and a `loop` target that names it:
 
 ```python
 # loops/struo.star
+writer = amp(prompt = "prompts/write.md")
+reviewer = claude(prompt = "prompts/review.md")
+
+def fix_issue(inputs):
+    feedback = None
+    for attempt in range(4):
+        edit("write", agent = writer, feedback = feedback)
+        tests = test(["app/tests"])
+        findings = review("review", agent = reviewer, target = "app/tests")
+        if not (tests.ok and findings.ok):
+            feedback = [tests, findings]
+            continue
+
+        open_pull_request(title = "Fix #%s" % inputs["issue"]["number"])
+        decision = wait_for_approval()
+        if decision.ok:
+            return merge()
+        feedback = decision
+    fail("no attempt was accepted")
+
 loop(
     name = "fix-issue",
     inputs = {"issue": "schemas/issue.json"},
     key = "issue.number",
-    max_retries = 3,
-    steps = [
-        edit("write", agent = amp(prompt = "prompts/write.md")),
-        test(["app/tests"]),
-        review("review", agent = claude(prompt = "prompts/review.md"), target = "app/tests"),
-        require(passed("test"), clear("review"), else_back_to = "write"),
-        open_pull_request(title = "Fix #{input:issue.number}"),
-        require(approved(), no_requested_changes(), else_back_to = "write"),
-        merge(),
-    ],
+    run = fix_issue,
 )
 ```
 
@@ -53,15 +65,18 @@ Read it top to bottom:
 
 1. `edit` asks an agent to change the code. Struo turns what it changed into a
    commit.
-2. `test` and `review` check that commit. Nothing separates them, so they run
-   at the same time.
-3. `require` decides. When the tests fail or the review has findings, the run
-   goes back to `write` and hands the agent the reasons. `max_retries` caps how
-   many times that can happen.
+2. `test` and `review` check that commit. A check starts at once, and the
+   function waits only when it reads a result, so both run at the same time.
+3. Every result has `.ok`. When the tests fail or the review has findings,
+   `continue` starts the next attempt, and `feedback` hands the agent the
+   reasons. `range(4)` caps the attempts.
 4. `open_pull_request` pushes the run's branch and opens a pull request.
-5. The second `require` waits until a person approves the pull request. If they
-   request changes, the run goes back to `write` once more.
+5. `wait_for_approval` waits until a person approves the pull request or
+   requests changes. Requested changes become the feedback of the next attempt.
 6. `merge` merges, but only the commit the person approved.
+
+`for`, `if`, `continue`, `return`, and `fail` are ordinary Starlark, so the file
+shows everything a retry repeats. Starlark has no `while`, so every loop ends.
 
 `amp(...)` and `claude(...)` describe how to start each agent: the program, its
 prompt, and the model service it talks to. The prompt is a file next to the
@@ -69,7 +84,53 @@ loop. `inputs` names a JSON Schema for each input, and `key` picks the input
 that names the run, so one issue is one run.
 
 The [loop reference](/reference/prelude/loop) lists every attribute, and the
-[loop helpers](/reference/modules/#loops) list every step and condition.
+[loop helpers](/reference/modules/#loops) list every step.
+
+### Follow what an agent answers
+
+`ask_agent` returns data that matches a JSON Schema, as `.output`. The function
+can branch on it and run steps for each item:
+
+```python
+def do_task(task, plan):
+    feedback = None
+    for attempt in range(3):
+        edit("write-" + task["id"], agent = writer, sees = [plan], feedback = feedback)
+        feedback = test(["app/tests"], name = "test-" + task["id"])
+        if feedback.ok:
+            return
+    fail("task %s never passed its tests" % task["id"])
+
+def build_feature(inputs):
+    plan = ask_agent("plan", agent = planner, output = "schemas/plan.json")
+    if plan.output["kind"] == "question":
+        comment_on_issue(plan.output["answer"])
+        return
+
+    for task in plan.output["tasks"]:
+        do_task(task, plan)
+
+    open_pull_request(title = plan.output["title"])
+    if not wait_for_approval().ok:
+        fail("changes were requested")
+    merge()
+```
+
+`do_task` is a plain function. Put it in its own `.star` file and several loops
+can `load` it.
+
+### Mistakes Struo catches
+
+Struo refuses to open a pull request, comment, or merge while a check of the
+latest commit has a result the function never read, because that is usually a
+forgotten `if`. Pass `advisory = True` to a check that is for information only.
+A merge always needs a person's approval of the exact commit.
+
+### Keep files where they fit
+
+A loop can live in any directory of the workspace, and one `struo.star` can
+declare several. You call it by its directory and name, so the loop above is
+`loops/fix-issue`. Prompts and schemas are paths from the loop's own directory.
 
 ## Run it
 
@@ -80,12 +141,11 @@ struo run loops/fix-issue --input issue=@issue.json
 ```
 
 ```text
-loop loops/fix-issue (412) waiting: `approved` is pending
+loop loops/fix-issue (412) waiting: `approval` is pending
   latest 4be1c09d2a71e5f3c0b8d9a6e2f417c3b5d8a901  retries 1
   write                    changed
   test                     passed  41/43 from cache
   review                   passed
-  require                  passed
   open_pull_request        done
 ```
 
@@ -94,50 +154,59 @@ second round restored 41 of the 43 test actions from the cache. Run the same
 command again after the person approves, and the loop merges.
 
 A run stops whenever it has to wait, so you can close your terminal. It keeps
-its state in the workspace, and the next `struo run` picks up where it left
-off. When a run waits on a person's answer, such as an `ask_person` step
-named `plan`, give the answer and continue:
+its state in the workspace. The next `struo run` evaluates the function again,
+answers the steps that already ran from what the run recorded, and picks up
+where it left off.
+
+`ask_person` asks a yes or no question. The run shows the question and what it
+`sees`, and you answer it, with a note when the answer needs a reason:
+
+```python
+feedback = None
+for attempt in range(4):
+    plan = ask_agent("plan", agent = planner, output = "schemas/plan.json", feedback = feedback)
+    answer = ask_person("confirm", question = "Go ahead with this plan?", sees = [plan])
+    if answer.ok:
+        break
+    feedback = answer
+if not answer.ok:
+    fail("no plan was confirmed")
+```
 
 ```sh
-struo loop answer loops/fix-issue plan '"Go ahead"' --input issue=@issue.json
+struo loop answer loops/fix-issue confirm no --note "Keep the old API" --input issue=@issue.json
 struo run loops/fix-issue --input issue=@issue.json
 ```
 
-An answer holds for what the step showed the person. When the run comes back
-to an `ask_person` step and something it `sees` has changed, such as a new
-plan after a send-back, the run asks again.
+Each call to `ask_person` is a new question, so a new plan always asks again.
+The second question of the step is `confirm:2`, and the waiting run says which
+one it asks. An answer counts only for the question it names. To ask once, call
+`ask_person` before the `for`.
 
 `struo query loop-runs` lists runs and why each one stopped.
 
 ## Ask a person before agents start
 
-Some steps should not run until someone agrees to them, such as sending your
-code to a model service or reading a production secret. Put a `require` with
-`granted` in front of those steps:
+Some agents should not start until someone agrees, such as one that sends your
+code to a model service. Call `permission` before them:
 
 ```python
-steps = [
-    require(granted("send-code-to-claude", by = "maintainers")),
-    edit("write", agent = claude(prompt = "prompts/write.md")),
-    test(["app/tests"]),
-    require(passed("test"), else_back_to = "write"),
-]
+def fix_issue(inputs):
+    permission("send-code-to-claude", by = "maintainers", agents = [writer])
+    edit("write", agent = writer)
 ```
 
-The run stops before `write` and shows what the steps up to the next
-`require` can do: which services each agent talks to, which secrets they
-read, and whether anything pushes or merges. The list comes from your file,
-never from what an agent wrote. On your machine, a person grants it at a
-terminal:
+The run stops there and shows what the agents can reach: which services each one
+talks to and which secrets it reads. The list comes from your file, never from
+what an agent wrote. On your machine, a person grants it at a terminal:
 
 ```sh
 struo loop grant loops/fix-issue send-code-to-claude --input issue=@issue.json
 ```
 
-A grant covers the commit those steps start from and the commits they make.
-When a check sends the run back to `write`, the agent starts from a new
-commit, so the run asks again. Write `granted(..., for_run = True)` to ask
-once for the whole run.
+Each call asks once. Call `permission` before the `for` to ask for the whole run,
+or inside it to ask before every attempt. Struo reads the grant again before each
+agent it covers, so a person can take it back on a server.
 
 ## Run loops on a server
 
@@ -159,12 +228,12 @@ came from the cache, why a check sent the run back, and every secret a step
 read. The server keeps what the run needs to continue, such as what agents
 reported, but never receives prompts, diffs, or secret values.
 
-On a server, only a person on the server can grant a `granted` step, and
+On a server, only a person on the server can grant a `permission`, and
 only people with the role the file names. When a run waits for an answer,
 answer it there or from your terminal:
 
 ```sh
-struo loop answer loops/fix-issue plan '"Go ahead"' --run <run>
+struo loop answer loops/fix-issue confirm yes --run <run>
 struo loop continue <run>
 ```
 
@@ -190,13 +259,13 @@ the fix, these rules decide where each part goes:
 - **Check the agent's work with builds and tests.** `build`, `test`, and `lint`
   run the same cached actions as the commands of the same name, so the
   repeatable part of the workflow stays fast.
-- **Let `require` decide.** An agent reports what it found; the loop's file
-  says what that means and where the run goes next.
+- **Let the function decide.** An agent reports what it found; the loop's file
+  says what that means and what runs next.
 - **Tie every judgment to a commit.** A review or an approval counts only for
   the commit it saw, so a new commit asks for a fresh one.
 - **Ask before anything leaves the repository.** Pushing, opening a pull
   request, and merging are actions, and an action that changes something
-  outside the repository needs a person's approval. Put `granted` in front of
+  outside the repository needs a person's approval. Call `permission` before
   agents that send your code to a model service.
 
 ## What the cache keeps
@@ -274,10 +343,35 @@ it send?" after the run has ended.
 - **Agent steps run where the run does.** Builds and tests at an agent's
   commits run on that machine too, because no remote cache keeps their
   results apart yet.
-- **One edit at a time.** An `edit` makes one attempt per round.
+- **One edit at a time.** Edits run one after another, never side by side.
+- **Waits have no deadline.** A run waits for a person until someone answers.
 - **A first round at an agent's commit starts cold.** It does not read your
   shared cache yet, only what the run built before.
 - **A run does not follow your main branch.** It works from the commit it
   started at; start a new run to pick up later changes.
 - **The loop cannot stop a merge elsewhere.** Someone can still merge the pull
   request on the forge directly; branch protection stays the forge's job.
+
+## Loops written as a list of steps
+
+Struo 4.1.0 introduced loops as a `steps` list with `require(...,
+else_back_to = ...)`. Those loops keep working, and a run that is under way
+continues after you upgrade. Write new loops as functions. To move one over:
+
+| In a `steps` list | In a function |
+| --- | --- |
+| `require(passed("test"), clear("review"))` | `if tests.ok and findings.ok:` |
+| `else_back_to = "write"` | `continue` in a `for` around the steps |
+| Reasons sent back on their own | `feedback = [tests, findings]` |
+| `max_retries = 3` | `for attempt in range(4):` |
+| `require(approved(), no_requested_changes())` | `decision = wait_for_approval()` |
+| `require(granted("send", by = "leads"))` | `permission("send", by = "leads", agents = [writer])` |
+| `when = touches("auth/**")` | `if changed("auth/**"):` |
+| `sees = ["plan"]` | `sees = [plan]` |
+| `"Fix #{input:issue.number}"` | `"Fix #%s" % inputs["issue"]["number"]` |
+| `on_failure = [...]` | Call the actions before `fail(...)` |
+
+In a `steps` list, an answer to `ask_person` holds until something the step
+`sees` changes; then the run asks again.
+
+Changing the file starts a new run for each key, as any change to a loop does.

@@ -290,9 +290,13 @@ pub(super) static GLOBALS: LazyLock<Globals> = LazyLock::new(|| {
     .with(manifest_globals)
     .with(super::glob::globals)
     .with(super::depset::globals)
+    .with(super::loop_function::globals)
     .with(super::native::globals)
     .build()
 });
+
+/// The file name of [`BUILT_INS`] in errors.
+pub(super) const BUILT_INS_FILE: &str = "struo//star/builtins.star";
 
 /// Functions every `struo.star` and every file it loads can call: one per
 /// built-in target kind, the root settings, and the helpers.
@@ -317,7 +321,7 @@ pub(super) static BUILT_INS: LazyLock<Result<FrozenModule, String>> = LazyLock::
         source.push_str(helper_source);
     }
     source.push_str(&super::native::source(kinds()));
-    freeze("struo//star/builtins.star", source)
+    freeze(BUILT_INS_FILE, source)
 });
 
 /// Every public function the manifest helper sources define.
