@@ -64,7 +64,7 @@ loop(
 Read it top to bottom:
 
 1. `edit` asks an agent to change the code. Struo turns what it changed into a
-   commit.
+   commit. Edits run one after another, so each starts from the last commit.
 2. `test` and `review` check that commit. A check starts at once, and the
    function waits only when it reads a result, so both run at the same time.
 3. Every result has `.ok`. When the tests fail or the review has findings,
@@ -73,7 +73,8 @@ Read it top to bottom:
 4. `open_pull_request` pushes the run's branch and opens a pull request.
 5. `wait_for_approval` waits until a person approves the pull request or
    requests changes. Requested changes become the feedback of the next attempt.
-6. `merge` merges, but only the commit the person approved.
+6. `merge` merges, but only the commit the person approved. Someone can still
+   merge the pull request on the forge, so keep your branch protection there.
 
 `for`, `if`, `continue`, `return`, and `fail` are ordinary Starlark, so the file
 shows everything a retry repeats. Starlark has no `while`, so every loop ends.
@@ -134,7 +135,9 @@ declare several. You call it by its directory and name, so the loop above is
 
 ## Run it
 
-Start a run, or continue it, with `struo run` and the loop's inputs:
+Start a run, or continue it, with `struo run` and the loop's inputs. A person, a
+script, or a CI job runs this command; a new issue does not start a run by
+itself:
 
 ```sh
 struo run loops/fix-issue --input issue=@issue.json
@@ -156,7 +159,11 @@ command again after the person approves, and the loop merges.
 A run stops whenever it has to wait, so you can close your terminal. It keeps
 its state in the workspace. The next `struo run` evaluates the function again,
 answers the steps that already ran from what the run recorded, and picks up
-where it left off.
+where it left off. A run waits for a person until someone answers, however long
+that takes.
+
+A run works from the commit it started at. To pick up later changes to your main
+branch, start a new run.
 
 `ask_person` asks a yes or no question. The run shows the question and what it
 `sees`, and you answer it, with a note when the answer needs a reason:
@@ -222,7 +229,10 @@ struo loop start loops/fix-issue --at main --input issue=@issue.json
 
 The server reads the loop's rules from what you published, never from the
 commit it checks, so a change to a loop takes effect only once you publish it
-again. It starts a worker that advances the run as `struo run` would, and the
+again. It starts runs only at commits on the branch you published from, not at
+a pull request from someone else.
+
+The server starts a worker that advances the run as `struo run` would, and the
 run's page shows each step as it happens: what an agent changed, which tests
 came from the cache, why a check sent the run back, and every secret a step
 read. The server keeps what the run needs to continue, such as what agents
@@ -246,6 +256,9 @@ it holds the run. It keeps that login to itself, so builds and tests it runs
 cannot read it, and the server refuses any other login for the run's state.
 A build script that finds your own credentials on the worker still cannot
 change a run, skip a grant, or take a run over.
+
+Builds and tests on a worker are not sandboxed. They can use anything the
+worker machine can reach, so give workers only what their builds need.
 
 ## Shape a workflow around what can be trusted
 
@@ -277,9 +290,11 @@ usual.
 Commits an agent made are code no person has accepted yet, so their builds and
 tests use a cache of the run's own. Nothing from it reaches your shared or
 remote cache, and it is deleted when the run ends. The first round at an
-agent's commit builds what it needs from scratch. Later rounds reuse it: when
-the agent's second fix leaves a test's inputs unchanged, the test is restored,
-not rerun.
+agent's commit builds what it needs from scratch, without reading your shared
+cache. Later rounds reuse it: when the agent's second fix leaves a test's inputs
+unchanged, the test is restored, not rerun. These builds and tests run on the
+machine that runs the loop, never on remote workers, because their results stay
+in the run's own cache.
 
 A review is reused within a run only while the commit, the prompt, the model,
 and everything the review read are the same. Each review is recorded as a
@@ -300,7 +315,7 @@ instead, point it at a command in `~/.config/struo/config.toml`:
 
 ```toml
 [secrets.anthropic]
-command = ["op", "read", "op://Engineering/Anthropic/api-key"]
+source = { command = ["op", "read", "op://Engineering/Anthropic/api-key"] }
 ```
 
 A team can name a shared secrets service once in the root `struo.toml`, and
@@ -309,7 +324,7 @@ loops ask it for secrets by reference:
 ```toml
 [secret_providers.team-vault]
 kind = "vault"
-address = "https://vault.example.com"
+settings = { address = "https://vault.example.com" }
 ```
 
 ```python
@@ -329,28 +344,6 @@ struo query loop-audit 019b3c5e-7d2a-7c41-9e0b-2f6a8d1c4e77 --step open_pull_req
 
 That answers questions such as "which step read the forge token, and what did
 it send?" after the run has ended.
-
-## What loops do not do yet
-
-- **Nothing starts a run for you.** A new issue does not start a run on its
-  own yet; a person, a script, or a CI job runs `struo run` or
-  `struo loop start`.
-- **A server runs only what you published.** It starts runs at commits on the
-  branch you published from, not at a pull request from someone else.
-- **Builds on a worker are not sandboxed.** Builds and tests at a person's
-  commit cannot touch the run, but they can use anything else the worker
-  machine can reach, so give workers only what their builds need.
-- **Agent steps run where the run does.** Builds and tests at an agent's
-  commits run on that machine too, because no remote cache keeps their
-  results apart yet.
-- **One edit at a time.** Edits run one after another, never side by side.
-- **Waits have no deadline.** A run waits for a person until someone answers.
-- **A first round at an agent's commit starts cold.** It does not read your
-  shared cache yet, only what the run built before.
-- **A run does not follow your main branch.** It works from the commit it
-  started at; start a new run to pick up later changes.
-- **The loop cannot stop a merge elsewhere.** Someone can still merge the pull
-  request on the forge directly; branch protection stays the forge's job.
 
 ## Loops written as a list of steps
 
