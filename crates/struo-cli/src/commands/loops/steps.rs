@@ -131,10 +131,9 @@ impl Run {
         Ok(path)
     }
 
-    /// The task data an agent receives.
-    fn request(&self, step: &Step, extra: Value) -> Value {
-        let sees = step
-            .sees()
+    /// The results of the steps `step` sees, by name.
+    pub(super) fn seen(&self, step: &Step) -> Value {
+        step.sees()
             .iter()
             .filter_map(|name| {
                 self.record.results.get(name).map(|result| {
@@ -144,7 +143,13 @@ impl Run {
                     )
                 })
             })
-            .collect::<serde_json::Map<_, _>>();
+            .collect::<serde_json::Map<_, _>>()
+            .into()
+    }
+
+    /// The task data an agent receives.
+    fn request(&self, step: &Step, extra: Value) -> Value {
+        let sees = self.seen(step);
         let mut request = json!({
             "step": step.name(),
             "kind": step.kind(),

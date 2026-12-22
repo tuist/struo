@@ -298,7 +298,21 @@ impl Run {
                     .await?;
             }
             Step::AskPerson { name, .. } => {
+                let seen = blake3::hash(self.seen(step).to_string().as_bytes())
+                    .to_hex()
+                    .to_string();
+                if self
+                    .record
+                    .answer_seen
+                    .get(name)
+                    .is_some_and(|answered| *answered != seen)
+                {
+                    self.record.answers.remove(name);
+                    self.record.answer_seen.remove(name);
+                    self.record.note("answer_outdated", json!({"step": name}));
+                }
                 if let Some(answer) = self.record.answers.get(name).cloned() {
+                    self.record.answer_seen.insert(name.clone(), seen);
                     let result = self.result(step, StepStatus::Answered, Some(answer), None);
                     self.record.results.insert(name.clone(), result);
                     self.record.position += 1;

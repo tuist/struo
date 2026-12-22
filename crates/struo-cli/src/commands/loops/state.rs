@@ -195,6 +195,10 @@ pub(crate) struct RunRecord {
     pub(crate) reasons: Vec<Reason>,
     #[serde(default)]
     pub(crate) answers: BTreeMap<String, Value>,
+    /// For each answer the run used, a digest of what its step saw then. A
+    /// change asks the person again.
+    #[serde(default)]
+    pub(crate) answer_seen: BTreeMap<String, String>,
     #[serde(default)]
     pub(crate) approvals: Vec<Approval>,
     /// Grants given at this machine, by grant name. A run a server started

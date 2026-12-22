@@ -1068,7 +1068,9 @@ message LoopRunLease {
   string inputs_json = 7;
   // The run's state from the last SaveLoopRun, or empty for a new run.
   string state_json = 8;
-  // Answers people gave through AnswerLoopStep, a JSON object by step.
+  // Answers people gave through AnswerLoopStep, a JSON object by step. When
+  // the run reports LoopWaiting for an answer to a step, the server drops
+  // that step's earlier answer, because the run asks again.
   string answers_json = 9;
   // An activation changed the loop's definition; the run must not advance.
   bool fenced = 10;

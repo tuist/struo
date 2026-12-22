@@ -103,6 +103,10 @@ struo loop answer loops/fix-issue plan '"Go ahead"' --input issue=@issue.json
 struo run loops/fix-issue --input issue=@issue.json
 ```
 
+An answer holds for what the step showed the person. When the run comes back
+to an `ask_person` step and something it `sees` has changed, such as a new
+plan after a send-back, the run asks again.
+
 `struo query loop-runs` lists runs and why each one stopped.
 
 ## Ask a person before agents start

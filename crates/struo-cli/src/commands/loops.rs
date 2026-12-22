@@ -418,6 +418,7 @@ fn new_record(
         produced_trees: vec![git::tree(workspace, head)?],
         reasons: Vec::new(),
         answers: BTreeMap::new(),
+        answer_seen: BTreeMap::new(),
         approvals: Vec::new(),
         grants: BTreeMap::new(),
         guard_commits: BTreeMap::new(),
@@ -545,6 +546,7 @@ pub(crate) fn answer(
         )
     })?;
     record.answers.insert(step.to_string(), answer);
+    record.answer_seen.remove(step);
     record.note("answered", json!({"step": step, "by": whoami()}));
     store.save(&mut record)?;
     Ok(

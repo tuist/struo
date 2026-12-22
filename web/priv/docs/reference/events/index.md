@@ -1149,7 +1149,7 @@ Events on one invocation's stream belong to the lease epoch its LoopRunAdvanced 
 | `definition_revision` | `string` | 6 | The activated revision the run reads its rules from. |
 | `inputs_json` | `string` | 7 |  |
 | `state_json` | `string` | 8 | The run's state from the last SaveLoopRun, or empty for a new run. |
-| `answers_json` | `string` | 9 | Answers people gave through AnswerLoopStep, a JSON object by step. |
+| `answers_json` | `string` | 9 | Answers people gave through AnswerLoopStep, a JSON object by step. When the run reports LoopWaiting for an answer to a step, the server drops that step's earlier answer, because the run asks again. |
 | `fenced` | `bool` | 10 | An activation changed the loop's definition; the run must not advance. |
 | `definition_digest` | `string` | 11 | The activated record's digest for the loop. A worker whose own evaluation of the definition revision differs refuses to advance. |
 | `worker_token` | `string` | 12 | A bearer token for this run and this epoch only. The worker keeps it in memory and uses it for SaveLoopRun, CheckLoopGrant, and the run's event stream. It stops working when the epoch loses the lease. |

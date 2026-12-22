@@ -217,7 +217,12 @@ fn lease_record(
     if !lease.answers_json.is_empty() {
         let answers: std::collections::BTreeMap<String, Value> =
             serde_json::from_str(&lease.answers_json).context("the run's answers are not JSON")?;
-        record.answers.extend(answers);
+        for (step, answer) in answers {
+            if record.answers.get(&step) != Some(&answer) {
+                record.answer_seen.remove(&step);
+            }
+            record.answers.insert(step, answer);
+        }
     }
     Ok(record)
 }

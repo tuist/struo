@@ -52,7 +52,7 @@ StartLoopRun(project, loop = "loops/fix-issue", commit = "4be1c09d...", inputs =
 - The server mints the loop run id. A worker cannot choose it, so state copied from another workspace cannot claim another run's grants.
 - A worker checks out the run's definition revision and runs `struo loop work <run>`, which advances the run with the same engine `struo run` uses, checks the run's commit, and keeps the run's state in the server's run store instead of the workspace's.
 
-Two more calls act on a run that exists: `ContinueLoopRun(loop_run_id)` asks the server to advance a waiting run now, and `AnswerLoopStep(loop_run_id, step, answer)` records a person's answer to an `ask_person` step and continues the run. Both need the same permission as starting one.
+Two more calls act on a run that exists: `ContinueLoopRun(loop_run_id)` asks the server to advance a waiting run now, and `AnswerLoopStep(loop_run_id, step, answer)` records a person's answer to an `ask_person` step and continues the run. An answer holds until the run waits on that step again, which it does when what the step sees has changed; the server then drops the earlier answer, so the next lease carries only the new one. Both need the same permission as starting one.
 
 The CLI twins are `struo loop start loops/fix-issue --at <commit> --input ...`, `struo loop continue <run>`, and `struo loop answer` with `--run <id>`, which call the configured server. There are no MCP tools for them: running a loop spends model and compute budget, and an agent that wants one can ask a person.
 

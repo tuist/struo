@@ -176,6 +176,103 @@ fn a_failed_check_sends_the_run_back_until_the_edit_passes() {
     assert_eq!(runs["runs"][0]["key"], "7");
 }
 
+const ASK: &str = r#"
+loop(
+    name = "grow",
+    inputs = {"issue": "issue.json"},
+    key = "issue.number",
+    base_branch = "main",
+    max_retries = 2,
+    steps = [
+        edit("write", command = ["/bin/sh", "-c", "echo line >> app.txt"]),
+        test(["check"]),
+        ask_person("plan", question = "Ship this?", sees = ["test"]),
+        require(passed("test"), else_back_to = "write"),
+    ],
+)
+"#;
+
+#[test]
+fn an_answer_is_asked_again_once_what_its_step_sees_changes() {
+    let workspace = tempfile::tempdir().unwrap();
+    let home = tempfile::tempdir().unwrap();
+    let dir = workspace.path();
+    git(dir, &["init", "-q", "-b", "main"]);
+    fs::write(dir.join(".gitignore"), ".struo/\n").unwrap();
+    fs::write(dir.join("kinds.star"), KINDS).unwrap();
+    fs::write(
+        dir.join("struo.toml"),
+        "[modules]\npaths = [\"kinds.star\"]\n\n[[target]]\nname = \"check\"\nkind = \"line_check\"\n",
+    )
+    .unwrap();
+    fs::write(dir.join("app.txt"), "").unwrap();
+    fs::create_dir_all(dir.join("loops")).unwrap();
+    fs::write(dir.join("loops/struo.star"), ASK).unwrap();
+    fs::write(dir.join("loops/issue.json"), r#"{"type": "object"}"#).unwrap();
+    git(dir, &["add", "-A"]);
+    git(dir, &["commit", "-q", "-m", "init"]);
+    let input = r#"issue={"number": 7}"#;
+    let run = || -> Value {
+        let output = struo(dir, home.path(), &["run", "loops/grow", "--input", input]);
+        serde_json::from_slice(&output.stdout)
+            .unwrap_or_else(|_| panic!("no report: {}", String::from_utf8_lossy(&output.stderr)))
+    };
+    let answer = |text: &str| {
+        let output = struo(
+            dir,
+            home.path(),
+            &[
+                "loop",
+                "answer",
+                "loops/grow",
+                "plan",
+                text,
+                "--input",
+                input,
+            ],
+        );
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+    };
+
+    let report = run();
+    if report["reason"].as_str().is_some_and(|reason| {
+        reason.contains("agent sandbox") || reason.contains("sandbox setup failed")
+    }) {
+        assert!(
+            std::env::var_os("STRUO_REQUIRE_AGENT_SANDBOX").is_none(),
+            "STRUO_REQUIRE_AGENT_SANDBOX is set, but the sandbox is unavailable: {}",
+            report["reason"]
+        );
+        eprintln!(
+            "skipping: the agent sandbox is unavailable here: {}",
+            report["reason"]
+        );
+        return;
+    }
+    assert_eq!(report["status"], "waiting", "{report:#}");
+
+    // The person rejects what a failed test shows. The run goes back to
+    // `write`, the test passes, and the person sees a different result, so
+    // the earlier "no" no longer answers the question.
+    answer(r#""no""#);
+    let report = run();
+    assert_eq!(report["status"], "waiting", "{report:#}");
+    assert_eq!(report["retries"], 1, "{report:#}");
+    assert!(
+        report["reason"].as_str().unwrap().contains("`plan`"),
+        "{report:#}"
+    );
+
+    answer(r#""yes""#);
+    let report = run();
+    assert_eq!(report["status"], "passed", "{report:#}");
+    assert_eq!(report["retries"], 1, "{report:#}");
+}
+
 const SHIP: &str = r#"
 loop(
     name = "ship",
