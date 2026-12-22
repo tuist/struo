@@ -21,6 +21,7 @@ to continue graph-owned selection.
 | `local` | string | `""` | Workspace-relative local replacement directory |
 | `checksums` | list&lt;string&gt; | `[]` | Native checksum records for the requested version and its manifest |
 | `source_checksum` | bool | `false` | Acquire the source as well as its manifest to obtain authenticated source/checksum metadata for a proposal |
+| `metadata_refresh` | string | `declared-pins-v1` | Identity of the saved metadata answer. A new value looks the metadata up again |
 | `go` | string | discovered Go command | Command used for exact-version acquisition |
 | `_go_toolchain` | map&lt;string,string&gt; | `{}` | Resolver-owned selected SDK identity |
 | `_go_download_policy` | map&lt;string,string&gt; | `{}` | Resolver-owned nonsecret acquisition and verification policy |

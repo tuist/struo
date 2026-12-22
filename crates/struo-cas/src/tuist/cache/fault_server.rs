@@ -29,6 +29,10 @@ pub(super) struct State {
     pub(super) read_replacement: Option<Vec<u8>>,
     /// Byte stream reads send their first chunk and then never finish.
     pub(super) read_stalls: bool,
+    /// Stored instead of the next result written under `overwrite_key`, as a
+    /// competing writer would leave it.
+    pub(super) overwrite_key: String,
+    pub(super) next_overwrite: Option<reapi::ActionResult>,
     pub(super) batch_requests: Vec<Vec<reapi::Digest>>,
     pub(super) batch_overrides: HashMap<String, reapi::batch_read_blobs_response::Response>,
     pub(super) batch_stalls: bool,
@@ -164,11 +168,16 @@ impl ActionCache for FaultServer {
         self.enter("update_action").await?;
         let request = request.into_inner();
         let result = request.action_result.unwrap();
-        self.0
-            .lock()
-            .await
+        let key = request.action_digest.unwrap().hash;
+        let mut state = self.0.lock().await;
+        let stored = if key == state.overwrite_key {
+            state.next_overwrite.take()
+        } else {
+            None
+        };
+        state
             .actions
-            .insert(request.action_digest.unwrap().hash, result.clone());
+            .insert(key, stored.unwrap_or_else(|| result.clone()));
         Ok(Response::new(result))
     }
 }

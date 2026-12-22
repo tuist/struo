@@ -149,7 +149,7 @@ def _go_graph_metadata_impl(ctx):
                 url = route["proxy"] + "/" + _go_escape_module(path) + "/@v/" + _go_escape_module(version) + ".mod",
                 destination = response,
                 trust_identity = "struo.go.module-metadata.v1:" + path + "@" + version + ":" + _json_encode(ctx["attr"]["checksums"]),
-                refresh_identity = "declared-pins-v1",
+                refresh_identity = ctx["attr"].get("metadata_refresh") or "declared-pins-v1",
                 max_bytes = 8 * 1024 * 1024,
                 allow_not_found = True,
                 capture_errors = True,
@@ -331,6 +331,7 @@ def _go_graph_round(args):
             "checksums": [line.strip() for line in [_go_graph_checksum(args["checksums"], source["path"], source["version"] + suffix, required = not args.get("propose_updates") and suffix == "/go.mod") for suffix in ["", "/go.mod"]] if line] if source["version"] else [],
             "source_checksum": bool(source_requests),
             "proxy_attempt": attempt,
+            "metadata_refresh": args.get("metadata_refresh") or "declared-pins-v1",
             "go": args["go"],
             "_go_toolchain": args["toolchain"],
             "_go_download_policy": args["download_policy"],
@@ -448,6 +449,9 @@ def _go_graph_native_read(ctx, path, guards, optional = False):
 
 def _go_graph_seed(ctx, packages = None):
     attrs = ctx.get("attrs") or {}
+    refresh = attrs.get("metadata_refresh", "declared-pins-v1")
+    if not refresh.strip():
+        _diagnostic_fail("go_metadata_refresh", "metadata_refresh", "Go metadata_refresh must not be blank", "Set a nonblank value, such as refresh-v2, or remove the attribute.")
     package = ctx["label"]["package"]
     root = workspace_root()
     manifest = _go_resolution_local(package, attrs.get("manifest") or "go.mod")
@@ -580,6 +584,7 @@ def _go_graph_seed(ctx, packages = None):
         "packages": packages,
         "operation": operation,
         "propose_updates": attrs.get("propose_updates") or False,
+        "metadata_refresh": refresh,
         "upgrades": upgrades,
         "upgrade_original_graph": bool(upgrades) and not _go_prunes_graph(roots[0]),
         "native_files": native_files,
@@ -620,6 +625,7 @@ go_module_metadata = target_kind(
         attr("checksums", "list<string>", default = "[]"),
         attr("source_checksum", "bool", default = "false"),
         attr("proxy_attempt", "int", default = "0"),
+        attr("metadata_refresh", "string", default = "\"declared-pins-v1\"", docs = "Nonblank metadata observation identity. Change it to request module metadata again instead of reusing saved answers."),
         attr("go", "string"),
         attr("_go_toolchain", "map<string,string>", default = "{}"),
         attr("_go_download_policy", "map<string,string>", default = "{}"),
@@ -647,6 +653,7 @@ go_module_resolution = target_kind(
         attr("manifest", "string", default = "\"go.mod\""),
         attr("workspace_file", "string"),
         attr("go", "string"),
+        attr("metadata_refresh", "string", default = "\"declared-pins-v1\"", docs = "Nonblank metadata observation identity. Change it to request module metadata again instead of reusing saved answers."),
         attr("propose_updates", "bool", default = "false", docs = "Emit native module/workspace requirement and checksum proposals, plus an explicitly applicable source transaction. Native requests acquire and verify exact versions; Starlark owns selection. Builds never apply source changes."),
         attr("operation", "string", default = "\"reconcile\"", docs = "Reconcile declared requirements, or tidy known import providers for a standalone Go 1.18+ module. Tidy requires propose_updates and does not support tool/ignore directives, version discovery or workspace sync yet."),
         attr("upgrade_versions", "map<string,string>", default = "{}", docs = "Canonical exact upgrades of already declared standalone module requirements. Requires propose_updates; rejects downgrades, version queries, workspace operations and graphs that select a different requested version."),

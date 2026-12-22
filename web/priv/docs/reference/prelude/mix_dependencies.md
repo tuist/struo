@@ -119,11 +119,12 @@ Retained response authority is independent of its output destination. Changing
 `target_prefix` or the owner does not refresh the candidate set when the URL,
 trust key, generation and response policy remain unchanged.
 
-Retained metadata requires a cache provider with conditional first-writer
-establishment: local/shared filesystems or a supporting object store. Tuist's
-ordinary action-cache service lacks that contract and rejects metadata
-acquisition; pinned Hex source restoration does not require it. Struo does not
-substitute an uncoordinated local observation for an unsupported provider.
+Local caches, object stores with conditional writes, Tuist and Remote Execution
+API caches can hold retained metadata. HTTP caches reject metadata acquisition;
+pinned Hex source restoration does not require it. Caches differ in what happens
+when several machines ask first at the same moment; see
+[retained answers](/reference/infrastructure/cache#retained-answers). Struo does
+not substitute an uncoordinated local observation for an unsupported provider.
 A bad-signature response stays retained for its generation. Correct the origin
 or trust configuration and change `metadata_refresh` to request new bytes.
 

@@ -704,6 +704,89 @@ impl TuistCache {
         }
     }
 
+    /// Read the service's answer without filtering missing blobs, so an
+    /// incomplete answer fails when restored instead of being replaced. The
+    /// local tier answers only when there is no credential for the service.
+    pub(crate) async fn retained_action_result(
+        &self,
+        action: &Digest,
+    ) -> Result<Option<ActionResult>> {
+        if self.signed_out() {
+            return self.local.get_action_result(action).await;
+        }
+        let found = self
+            .get_reapi_action_result(&action_mapping_digest(action)?, "get retained result")
+            .await;
+        let Some(remote) = (match found {
+            Err(error) if self.local_only.record(self.provider_label(), &error) => {
+                return self.local.get_action_result(action).await;
+            }
+            found => found?,
+        }) else {
+            return Ok(None);
+        };
+        let Some(result) = decode_action_result_metadata(&remote)? else {
+            return self.reapi_to_struo_action_result(remote).await.map(Some);
+        };
+        let mappings = remote_blob_mappings(&remote, &result)?;
+        self.known_remote_blobs.lock().await.extend(mappings);
+        Ok(Some(result))
+    }
+
+    /// Keep the service's existing answer, or publish `result` and return what
+    /// the service holds afterwards. `UpdateActionResult` overwrites, so writers
+    /// that all find no answer can each read back their own; later lookups all
+    /// see the last one written.
+    pub(crate) async fn establish_action_result(
+        &self,
+        action: &Digest,
+        result: &ActionResult,
+    ) -> Result<ActionResult> {
+        const OPERATION: &str = "establish action result";
+        let _flight = self.publication_flights.acquire(*action).await;
+        if !self.signed_out() {
+            if let Some(winner) = self.retained_action_result(action).await? {
+                return Ok(winner);
+            }
+        }
+        if self.signed_out() {
+            return self.local.establish_action_result(action, result).await;
+        }
+        if self.access == crate::RemoteAccess::ReadOnly {
+            return Err(status::remote(
+                OPERATION,
+                ErrorKind::Refused,
+                "cannot establish a retained result in a read-only remote cache",
+            ));
+        }
+        // An earlier answer may have named these blobs after the service evicted
+        // them. A retained answer is never repaired, so check each one again.
+        {
+            let mut known = self.known_remote_blobs.lock().await;
+            for digest in result
+                .outputs
+                .values()
+                .chain(&result.stdout)
+                .chain(&result.stderr)
+            {
+                known.remove(digest);
+            }
+        }
+        match self.put_action_result_remote(action, result).await {
+            Err(error) if self.local_only.record(self.provider_label(), &error) => {
+                return self.local.establish_action_result(action, result).await;
+            }
+            published => published?,
+        }
+        self.retained_action_result(action).await?.ok_or_else(|| {
+            status::remote(
+                OPERATION,
+                ErrorKind::Protocol,
+                "the service accepted the result but does not return it",
+            )
+        })
+    }
+
     pub async fn forget_action(&self, action: &Digest) -> Result<bool> {
         self.local.forget_action(action).await
     }
@@ -2177,6 +2260,9 @@ mod fault_server;
 
 #[cfg(test)]
 mod fault_tests;
+
+#[cfg(test)]
+mod establishment_tests;
 
 #[cfg(test)]
 mod budget_tests;

@@ -18,6 +18,6 @@ struo edit sources --file .struo/out/js.lockfile/source-proposal.json --outputs 
 ```
 
 Reuse `metadata_generation` for offline replay with the same cache. Change it
-when you authorize a new registry observation. Use a local cache or a shared
-filesystem object store; HTTP and Tuist metadata caches currently lack atomic
-conditional creation.
+when you authorize a new registry observation. Use a local cache, a shared
+filesystem object store, Tuist or a Remote Execution API cache; HTTP caches
+cannot hold registry metadata.

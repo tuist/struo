@@ -241,6 +241,37 @@ fn combined(output: &Output) -> String {
 }
 
 #[test]
+fn go_metadata_refresh_recovers_answers_whose_content_was_evicted() {
+    let Some(go) = go() else { return };
+    let fixture = fixture(&go);
+    let workspace = &fixture.workspace;
+    let manifest = |extra: &str| {
+        write(
+            &workspace.join("struo.toml"),
+            &format!("[[target]]\nname = 'go'\nkind = 'go_workspace'\nsrcs = ['go.mod']\n[target.attrs]\nresolver_inputs = ['go.mod', 'go.sum']\n{extra}"),
+        );
+    };
+    manifest("");
+    success(&struo(workspace, &["build", "go_greet"]));
+    std::fs::remove_dir_all(workspace.join(".xdg-cache/struo/cas/cas")).unwrap();
+    std::fs::remove_dir_all(workspace.join(".struo")).unwrap();
+    let evicted = struo(workspace, &["build", "go_greet"]);
+    assert!(!evicted.status.success());
+    assert!(
+        combined(&evicted).contains("refresh_identity"),
+        "{}",
+        combined(&evicted)
+    );
+    manifest("metadata_refresh = 'second'\n");
+    success(&struo(workspace, &["build", "go_greet"]));
+    manifest("metadata_refresh = ' '\n");
+    assert!(
+        combined(&struo(workspace, &["build", "go_greet"])).contains("must not be blank"),
+        "a blank identity must be refused"
+    );
+}
+
+#[test]
 fn go_modules_fetch_in_the_graph_and_builds_wait_only_on_their_modules() {
     let Some(go) = go() else {
         eprintln!("skipping: Go toolchain unavailable");

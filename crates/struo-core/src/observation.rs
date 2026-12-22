@@ -64,6 +64,24 @@ fn invalid() -> Error {
     }
 }
 
+/// A retained answer whose content the cache no longer holds.
+pub(crate) fn missing_content(action: &Action) -> Error {
+    if matches!(
+        action,
+        Action::FetchResponse {
+            cache_only: true,
+            ..
+        }
+    ) {
+        return Error::FetchResponseCacheOnlyMiss {
+            action: action.digest(),
+        };
+    }
+    Error::FetchResponse {
+        reason: "retained observation is missing output content; recover the original cache blobs or change refresh_identity to acquire a new observation".into(),
+    }
+}
+
 fn remap(result: &ActionResult, from: &str, to: &str) -> Result<ActionResult> {
     if result.exit_code != 0
         || result.stdout.is_some()
@@ -93,7 +111,14 @@ pub async fn lookup_retained_observation(
 ) -> Result<Option<ActionResult>> {
     cache
         .retained_action_result(&key(action)?)
-        .await?
+        .await
+        .map_err(|error| {
+            if error.is_not_found() {
+                missing_content(action)
+            } else {
+                error.into()
+            }
+        })?
         .map(|result| remap(&result, OUTPUT, destination(action)?))
         .transpose()
 }

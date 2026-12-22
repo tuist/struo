@@ -346,6 +346,31 @@ support is negotiated separately from ByteStream compression support.
   server. Struo's local cleanup and forget operations do not delete remote
   entries. Keep credentials out of logs.
 
+## Retained Answers
+
+A registry lookup can give a different answer tomorrow, so Struo keeps the first
+answer in the cache and reuses it until you change the refresh setting of the
+target that owns the dependencies. That setting is `metadata_refresh` for Cargo,
+Go, Mix and Gradle, and `dependency_refresh_identity` for Swift packages. Native
+Cargo and Go builds depend on retained answers.
+
+| Cache | When several machines store the first answer at the same moment |
+| --- | --- |
+| Local, or object storage with conditional writes | One answer wins and every machine uses it |
+| Tuist and other REAPI services | Each machine can finish that build with its own answer. Later lookups all use the last one stored |
+| HTTP | Struo refuses the lookup |
+
+`UpdateActionResult` can only overwrite, so Struo looks for an answer first,
+stores one only when there is none, and then reads back what the service holds.
+A read-only cache reuses stored answers and refuses to store new ones. When the
+service is unreachable the lookup fails, because a local answer could differ
+from the shared one.
+
+If the service evicts the whole answer, the next lookup asks the registry again
+and can get a newer one. If it evicts only the content, Struo fails and names
+`refresh_identity`; change the refresh setting above to look it up again. A
+lockfile keeps selected versions fixed in both cases.
+
 ## Struo Adapter Responsibilities
 
 These are client responsibilities, not extra server APIs:

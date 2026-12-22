@@ -149,6 +149,7 @@ case.
 | `goarch` | string | no | Go setting | Target architecture |
 | `tags` | list&lt;string&gt; | no | `[]` | Build tags used to select packages and compile them |
 | `cgo` | bool | no | Go setting | Whether to select and compile cgo sources |
+| `metadata_refresh` | string | no | `declared-pins-v1` | Change this value to look up module metadata again instead of reusing saved answers |
 | `resolver_inputs` | list&lt;string&gt; | no | `srcs` | Text inputs available while deriving the graph |
 
 Files behind build tags are part of the graph only when you list the tags in

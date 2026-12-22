@@ -195,7 +195,7 @@ async fn failed_blob_publication_never_establishes_a_record_or_falls_back_locall
 }
 
 #[tokio::test]
-async fn http_and_tuist_without_conditional_services_fail_closed() {
+async fn http_without_conditional_services_fails_closed() {
     let local = tempfile::tempdir().unwrap();
     let http =
         Arc::new(HttpCacheRemote::new("http://127.0.0.1:1", None, HttpCacheAuth::None).unwrap());
@@ -207,43 +207,20 @@ async fn http_and_tuist_without_conditional_services_fail_closed() {
             .kind(),
         ErrorKind::Misconfigured
     );
-    let providers = [
-        CacheProvider::remote(local.path(), http, RemoteAccess::ReadWrite),
-        CacheProvider::tuist(
-            local.path(),
-            local.path(),
-            crate::tuist::TuistCacheConfig {
-                url: "http://127.0.0.1:1".into(),
-                account: Some("test".into()),
-                project: Some("test".into()),
-                oauth_client_id: None,
-                provider_name: "tuist".into(),
-            },
-        )
-        .unwrap(),
-    ];
+    let provider = CacheProvider::remote(local.path(), http, RemoteAccess::ReadWrite);
     let key = Digest::of_bytes(b"observation");
-    for provider in providers {
+    provider
+        .local_tier()
+        .put_action_result(&key, &result(key))
+        .await
+        .unwrap();
+    for error in [
+        provider.retained_action_result(&key).await.unwrap_err(),
         provider
-            .local_tier()
-            .put_action_result(&key, &result(key))
+            .establish_action_result(&key, &result(key))
             .await
-            .unwrap();
-        assert_eq!(
-            provider
-                .retained_action_result(&key)
-                .await
-                .unwrap_err()
-                .kind(),
-            ErrorKind::Misconfigured
-        );
-        assert_eq!(
-            provider
-                .establish_action_result(&key, &result(key))
-                .await
-                .unwrap_err()
-                .kind(),
-            ErrorKind::Misconfigured
-        );
+            .unwrap_err(),
+    ] {
+        assert_eq!(error.kind(), ErrorKind::Misconfigured);
     }
 }

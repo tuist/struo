@@ -561,18 +561,20 @@ impl CacheProvider {
     }
 
     /// Read the configured authoritative tier without filtering missing blobs.
-    /// Remote stores must support conditional creation. Tuist's action cache
-    /// lacks that service contract and is rejected rather than using local state.
+    /// Object and HTTP stores must support conditional creation.
     pub async fn retained_action_result(&self, action: &Digest) -> Result<Option<ActionResult>> {
         match self {
             Self::Local(cas) => cas.get_action_result(action).await,
             Self::Remote(cache) => cache.retained_action_result(action).await,
-            Self::Tuist(_) => Err(Self::unsupported_immutable_tuist()),
+            Self::Tuist(cache) => cache.retained_action_result(action).await,
         }
     }
 
-    /// Atomically establish a first result and return the authoritative winner.
-    /// Callers must restore the winner before exposing speculative outputs.
+    /// Establish a first result and return the authoritative winner. Callers
+    /// must restore the winner before exposing speculative outputs. Local and
+    /// conditional-create stores do this atomically. A Remote Execution API
+    /// cache can only overwrite, so simultaneous first writers may return
+    /// different winners before every later lookup agrees on the last one.
     pub async fn establish_action_result(
         &self,
         action: &Digest,
@@ -581,14 +583,7 @@ impl CacheProvider {
         match self {
             Self::Local(cas) => cas.establish_action_result(action, result).await,
             Self::Remote(cache) => cache.establish_action_result(action, result).await,
-            Self::Tuist(_) => Err(Self::unsupported_immutable_tuist()),
-        }
-    }
-
-    fn unsupported_immutable_tuist() -> Error {
-        Error::InvalidConfig {
-            provider: "tuist",
-            message: "immutable action results require a service-side conditional-create API; REAPI UpdateActionResult cannot establish the first writer".into(),
+            Self::Tuist(cache) => cache.establish_action_result(action, result).await,
         }
     }
 

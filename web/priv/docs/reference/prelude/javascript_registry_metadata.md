@@ -12,9 +12,9 @@ fresh observations.
 
 The action uses the generic `fetch_response` primitive, with a 16 MiB response
 limit, an explicit refresh identity and a public-registry trust identity.
-Retained observations require atomic conditional creation in the cache
-provider. Local caches and filesystem object stores support this contract;
-HTTP and Tuist caches currently fail with an unsupported-provider diagnostic.
+The cache must support
+[retained answers](/reference/infrastructure/cache#retained-answers). HTTP
+caches currently fail with an unsupported-provider diagnostic.
 Read-only graph queries replay settled observations without acquiring them.
 
 Private registry credentials, automatic TTL refresh and conditional HTTP

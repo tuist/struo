@@ -2521,6 +2521,7 @@ go_workspace = target_kind(
         attr("goarch", "string", docs = "Target architecture. Defaults to the effective Go setting.", configurable = False),
         attr("tags", "list<string>", default = "[]", docs = "Build tags used consistently for package selection and compilation.", configurable = False),
         attr("cgo", "bool", docs = "Enable cgo source selection and compilation. Defaults to the effective Go setting.", configurable = False),
+        attr("metadata_refresh", "string", default = "\"declared-pins-v1\"", docs = "Nonblank metadata observation identity. Change it to request module metadata again instead of reusing saved answers.", configurable = False),
         attr("resolver_inputs", "list<string>", default = "[]", docs = "Package-relative text globs supplied to native integration resolution. Defaults to srcs when empty.", configurable = False),
         attr("_default_test_roots", "list<string>", default = "[]", docs = "Resolver-owned first-party test target names used by targetless test selection.", configurable = False),
     ],

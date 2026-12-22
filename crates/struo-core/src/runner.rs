@@ -609,12 +609,7 @@ async fn restore_observation(
         .await
         .map_err(|error| {
             if is_incomplete_cache_entry(&error) {
-                if matches!(action, Action::FetchResponse { cache_only: true, .. }) {
-                    return crate::Error::FetchResponseCacheOnlyMiss { action: action.digest() };
-                }
-                crate::Error::FetchResponse {
-                    reason: "retained observation is missing output content; recover the original cache blobs or change refresh_identity to acquire a new observation".into(),
-                }
+                crate::observation::missing_content(action)
             } else {
                 error
             }

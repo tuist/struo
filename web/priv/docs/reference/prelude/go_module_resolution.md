@@ -40,6 +40,7 @@ to apply the changes.
 | `manifest` | string | `go.mod` | Package-relative module manifest |
 | `workspace_file` | string | unset | Package-relative `go.work`; member manifests and checksums participate in resolution |
 | `go` | string | discovered Go command | Command used for authenticated exact-version acquisition |
+| `metadata_refresh` | string | `declared-pins-v1` | Change this value to look up module metadata again instead of reusing saved answers |
 | `propose_updates` | bool | `false` | Emit native manifest/checksum proposals and an explicitly applicable guarded transaction |
 | `operation` | string | `reconcile` | Reconcile declared requirements, or use `tidy` to derive standalone Go 1.18+ requirements from known package providers |
 | `upgrade_versions` | map&lt;string,string&gt; | `{}` | Canonical exact upgrades of already declared standalone requirements; requires `propose_updates = true` |
