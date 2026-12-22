@@ -1930,12 +1930,19 @@ def _cargo_graph_resolver(ctx, publish = False):
         root_package = [package for package in packages if _parent_dir(package["manifest_path"]) == local["root"]]
         edition = root_package[0]["edition"] if root_package else "2015"
         resolver = "3" if edition == "2024" else ("2" if edition == "2021" else "1")
-    lock = (ctx.get("files") or {}).get(_rust_attr(ctx, "lockfile", "Cargo.lock"))
+    lock_path = _rust_attr(ctx, "lockfile", "Cargo.lock")
+    lock = (ctx.get("files") or {}).get(lock_path)
     raw_files = ctx.get("files") or {}
     config_files = {path: raw_files[path] for path in _CARGO_CONFIG_PATHS if path in raw_files}
     resolver_ctx = dict(ctx, files = config_files, _cargo_manifest_profile = document.get("profile") or {})
     resolver_local = {"root": local["root"], "manifest_inputs": local["manifest_inputs"], "default_members": local["default_members"]}
     pins = struo_lock_read(ctx, _CARGO_STRUO_LOCK) if not publish else None
+
+    # Skipping a lockfile that the target does not declare would silently
+    # upgrade every crate on the first `struo lock`.
+    if locking != None and pins == None and lock == None:
+        undeclared = workspace_root().rstrip("/") + "/" + _package_relative(ctx, lock_path)
+        lock = host_file_read(undeclared) if host_file_exists(undeclared) else None
     locked = _cargo_struo_lock_packages(ctx, pins) if pins != None else (_cargo_lock_packages(toml_decode(lock), retain_replacements = True) if lock != None else [])
     args = {"ctx": resolver_ctx, "local": resolver_local, "packages": packages, "git_patches": local.get("git_patches", []), "roots": roots, "resolver": resolver, "host": host, "target": host if not _rust_target(ctx) or _rust_target(ctx) == host_triple else _cargo_local_platform(rustc, _rust_target(ctx)), "split_host": _cargo_requires_host_variants(ctx, _rust_target(ctx), host_triple), "rustc_version": version.split(" ")[1], "rust_policy": (_cargo_config_document(ctx).get("resolver") or {}).get("incompatible-rust-versions"), "locked": locked, "seen": {}, "registries": {}, "round": 0, "promises": {target["name"]: target["kind"] for target in seed["targets"]}}
     args["registry_packages"] = []
@@ -1959,7 +1966,7 @@ def _cargo_graph_resolver(ctx, publish = False):
             args["locking"] = locking
             args["publication_locked"] = locked
             args["lock_mode"] = "check"
-            args["imported"] = _rust_attr(ctx, "lockfile", "Cargo.lock") if pins == None and lock != None else None
+            args["imported"] = lock_path if pins == None and lock != None else None
         elif pins != None:
             args["lock_mode"] = "build"
         args["pinned"] = _cargo_graph_pinned(args["locked"])

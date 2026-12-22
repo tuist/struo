@@ -185,6 +185,29 @@ fn struo_lock_imports_native_pins_and_builds_exactly_those() {
 }
 
 #[test]
+fn struo_lock_imports_a_native_lockfile_the_target_does_not_declare() {
+    let mut files = BTreeMap::new();
+    publish(&mut files, "leaf", "1.0.0", &[]);
+    publish(&mut files, "leaf", "1.1.0", &[]);
+    let fixture = Fixture::new(files);
+    fixture.manifest("leaf='1'\n");
+    fixture.write("src/lib.rs", "");
+    fixture.write(
+        "struo.toml",
+        "[[target]]\nname='workspace'\nkind='cargo_workspace'\nsrcs=['Cargo.toml','.cargo/config.toml','src/**/*.rs']\n",
+    );
+    fixture.write(
+        "Cargo.lock",
+        &format!(
+            "version=4\n[[package]]\nname='leaf'\nversion='1.0.0'\nsource='registry+https://github.com/rust-lang/crates.io-index'\nchecksum='{}'\n",
+            fixture.checksum("leaf", "1.0.0")
+        ),
+    );
+    let report = fixture.lock(&[]);
+    assert_eq!(fixture.versions(), ["leaf@1.0.0"], "{report}");
+}
+
+#[test]
 fn struo_lock_moves_only_the_pins_a_change_needs() {
     let mut files = BTreeMap::new();
     publish(&mut files, "leaf", "1.0.0", &[]);
