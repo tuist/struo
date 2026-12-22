@@ -588,7 +588,6 @@ async fn fetch(
             integrity,
             extract,
             strip_components,
-            link_root: None,
             destination: &WorkspacePath::try_from("vendor/out").unwrap(),
             authorization_env: None,
         },
@@ -1206,7 +1205,7 @@ fn nar_with_link(target: &str) -> Vec<u8> {
 }
 
 #[cfg(unix)]
-async fn fetch_member(
+async fn fetch_nar(
     workspace: &std::path::Path,
     mirrors: &[Vec<u8>],
     integrity: &Integrity,
@@ -1227,8 +1226,7 @@ async fn fetch_member(
             integrity,
             extract: Some(ExtractFormat::Nar),
             strip_components: 0,
-            link_root: Some("/store"),
-            destination: &WorkspacePath::try_from("members/one").unwrap(),
+            destination: &WorkspacePath::try_from("unpacked").unwrap(),
             authorization_env: None,
         },
         workspace,
@@ -1242,8 +1240,8 @@ async fn fetch_member(
 async fn a_content_pin_accepts_any_compression_and_only_the_pinned_content() {
     use std::io::Write as _;
 
-    let nar = nar_with_link("/store/two/file");
-    let other = nar_with_link("/store/two/other");
+    let nar = nar_with_link("other/file");
+    let other = nar_with_link("other/else");
     let integrity = sha256_integrity(&nar);
     let mut xz = liblzma::write::XzEncoder::new(Vec::new(), 1);
     xz.write_all(&nar).unwrap();
@@ -1258,12 +1256,12 @@ async fn a_content_pin_accepts_any_compression_and_only_the_pinned_content() {
         vec![zstd(&other), zstd(&nar)],
     ] {
         let workspace = tempfile::tempdir().unwrap();
-        fetch_member(workspace.path(), &served, &integrity)
+        fetch_nar(workspace.path(), &served, &integrity)
             .await
             .unwrap();
         assert_eq!(
-            std::fs::read_link(workspace.path().join("members/one/link")).unwrap(),
-            std::path::Path::new("../two/file")
+            std::fs::read_link(workspace.path().join("unpacked/link")).unwrap(),
+            std::path::Path::new("other/file")
         );
     }
     for (served, message) in [
@@ -1272,17 +1270,17 @@ async fn a_content_pin_accepts_any_compression_and_only_the_pinned_content() {
         (vec![zstd(&nar)[..40].to_vec()], "reading NAR"),
     ] {
         let workspace = tempfile::tempdir().unwrap();
-        let error = fetch_member(workspace.path(), &served, &integrity)
+        let error = fetch_nar(workspace.path(), &served, &integrity)
             .await
             .unwrap_err()
             .to_string();
         assert!(error.contains(message), "{error}");
-        assert!(!workspace.path().join("members/one").exists());
+        assert!(!workspace.path().join("unpacked").exists());
     }
-    // The pin does not make a link that leaves the store acceptable.
+    // The pin does not make a link that leaves the output acceptable.
     let outside = nar_with_link("/elsewhere/file");
     let workspace = tempfile::tempdir().unwrap();
-    let error = fetch_member(
+    let error = fetch_nar(
         workspace.path(),
         std::slice::from_ref(&outside),
         &sha256_integrity(&outside),
@@ -1290,5 +1288,5 @@ async fn a_content_pin_accepts_any_compression_and_only_the_pinned_content() {
     .await
     .unwrap_err()
     .to_string();
-    assert!(error.contains("outside archive forest"), "{error}");
+    assert!(error.contains("outside the destination"), "{error}");
 }

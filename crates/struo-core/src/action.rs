@@ -398,10 +398,6 @@ pub enum Action {
         /// this are skipped.
         #[serde(default, skip_serializing_if = "is_zero")]
         strip_components: u32,
-        /// Absolute directory the destination's parent stands for, so links
-        /// between archives unpacked side by side stay links.
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        link_root: Option<String>,
         destination: WorkspacePath,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         authorization_env: Option<String>,
@@ -1019,7 +1015,6 @@ mod tests {
             integrity: Integrity::new("sha256", &"ab".repeat(32)).unwrap(),
             extract: Some(ExtractFormat::TarGz),
             strip_components,
-            link_root: None,
             destination: WorkspacePath::try_from("out").unwrap(),
             authorization_env: authorization_env.map(ToString::to_string),
             input_digest: None,

@@ -69,45 +69,6 @@ async fn guard_reads_private_facts_before_the_isolated_child_runs() {
     assert_eq!(result.exit_code, 0);
 }
 
-#[cfg(target_os = "linux")]
-#[tokio::test]
-async fn a_mounted_input_is_read_only_and_cannot_cover_the_workspace() {
-    let (workspace, cache) = setup();
-    let input = workspace.path().join("input");
-    std::fs::create_dir(&input).unwrap();
-    std::fs::write(input.join("file"), "mounted").unwrap();
-    let digest = crate::file_sha256_hex(std::path::Path::new("/bin/sh")).unwrap();
-    let run = |target: String, script: &'static str| {
-        let argv = shell(script);
-        let env = BTreeMap::from([(
-            super::tools::POLICY.into(),
-            serde_json::json!({"/bin/sh": digest, target: {"input": "input"}}).to_string(),
-        )]);
-        let (root, cache) = (workspace.path(), &cache);
-        async move {
-            execute_command(
-                invocation(&argv, &env, None, NetworkPolicy::Unrestricted),
-                root,
-                cache,
-            )
-            .await
-        }
-    };
-    let script = "read -r text < /opt/tool/file; test \"$text\" = mounted || exit 41; if ( : > /opt/tool/file ) 2>/dev/null; then exit 42; fi";
-    let result = run("/opt/tool".into(), script).await.unwrap();
-    assert_eq!(result.exit_code, 0);
-    let root = workspace.path().display().to_string();
-    for target in [
-        "/".into(),
-        root.clone(),
-        format!("{root}/x"),
-        "/opt/../etc".into(),
-        "opt".into(),
-    ] {
-        assert!(run(target, "exit 0").await.is_err());
-    }
-}
-
 #[cfg(unix)]
 mod processes {
     use std::path::Path;

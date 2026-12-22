@@ -486,7 +486,6 @@ mod tests {
             integrity: crate::Integrity::new("sha256", &"0".repeat(64)).unwrap(),
             extract: None,
             strip_components: 0,
-            link_root: None,
             destination: crate::WorkspacePath::try_from("archive").unwrap(),
             authorization_env: None,
             input_digest: None,

@@ -602,8 +602,8 @@ pub fn module_authoring_contract() -> ModuleAuthoringContract {
                 "Declare a deterministic archive from explicit file, directory, tree, and symlink entries with fixed metadata. Format tar.gz compresses with a fixed gzip header; sha256_output then digests the compressed bytes and uncompressed_sha256_output the tar.",
             ),
             entry(
-                "download(*, urls, destination, integrity, extract = None, strip_components = 0, link_root = None, authorization_env = None, identifier = None, display_name = None, source_files = [], presentation = None)",
-                "Fetch content pinned by integrity from the first of an ordered list of http(s) or file:// mirrors, keeping it as a file or expanding a zip, tar, tar.gz, nar.xz, or nar archive into a directory output. With nar, integrity pins the uncompressed archive, so mirrors can serve it as xz, zstd, or uncompressed. link_root is the absolute directory that the destination's parent stands for: links into it become relative links to neighboring outputs. NAR requires a directory root unless link_root is set, and does not support stripping components. The cache key is the pin, extraction, link_root, and destination, never the URLs or credentials.",
+                "download(*, urls, destination, integrity, extract = None, strip_components = 0, authorization_env = None, identifier = None, display_name = None, source_files = [], presentation = None)",
+                "Fetch content pinned by integrity from the first of an ordered list of http(s) or file:// mirrors, keeping it as a file or expanding a zip, tar, tar.gz, nar.xz, or nar archive into a directory output. With nar, integrity pins the uncompressed archive, so mirrors can serve it as xz, zstd, or uncompressed. NAR requires a directory root and does not support stripping components. The cache key is the pin, extraction, and destination, never the URLs or credentials.",
             ),
             entry(
                 "extract_archive(*, source, destination, format, strip_components = 0, identifier = None, display_name = None, source_files = [], presentation = None)",

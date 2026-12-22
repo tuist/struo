@@ -565,7 +565,6 @@ pub(super) fn operation_to_action(
             integrity,
             extract,
             strip_components,
-            link_root,
             destination,
             authorization_env,
         } => Action::Download {
@@ -573,7 +572,6 @@ pub(super) fn operation_to_action(
             integrity,
             extract,
             strip_components,
-            link_root,
             destination: workspace_path(&destination, "download destination")?,
             authorization_env,
             input_digest: Some(input_digest),

@@ -11,17 +11,9 @@ pub(super) fn extract(
     destination: &Path,
     limits: RemoteIoLimits,
     expansion: u64,
-    link_root: Option<&Path>,
     integrity: Option<&Integrity>,
 ) -> Result<()> {
-    unpack(
-        archive,
-        destination,
-        limits,
-        expansion,
-        link_root,
-        integrity,
-    )
+    unpack(archive, destination, limits, expansion, None, integrity)
 }
 
 /// Unpack one member of a private archive forest. Absolute links must name
@@ -210,15 +202,10 @@ impl<R: io::Read> NarReader<R> {
         self.expect("(")?;
         self.expect("type")?;
         let kind = self.field()?;
-        // Only a member of an archive forest can be a single file.
-        if depth == 0 && kind != "directory" && !(mount.is_some() && kind == "regular") {
+        if depth == 0 && kind != "directory" {
             return Err(invalid("NAR root must be a directory"));
         }
-        let output = if depth == 0 {
-            root.to_owned()
-        } else {
-            root.join(relative)
-        };
+        let output = root.join(relative);
         match kind.as_str() {
             "directory" => {
                 fs::create_dir(&output).map_err(|error| file_error(&output, error))?;

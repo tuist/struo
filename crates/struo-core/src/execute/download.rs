@@ -41,7 +41,6 @@ pub(super) async fn download_file(
             integrity: &integrity,
             extract: None,
             strip_components: 0,
-            link_root: None,
             destination,
             authorization_env,
         },
@@ -66,7 +65,6 @@ pub(super) struct DownloadRequest<'a> {
     pub integrity: &'a Integrity,
     pub extract: Option<ExtractFormat>,
     pub strip_components: u32,
-    pub link_root: Option<&'a str>,
     pub destination: &'a WorkspacePath,
     pub authorization_env: Option<&'a str>,
 }
@@ -96,14 +94,6 @@ pub(super) async fn download(
     }
     if request.extract.is_none() && request.strip_components > 0 {
         return Err(invalid("strip_components needs an archive to extract"));
-    }
-    if request
-        .link_root
-        .is_some_and(|root| !request.pins_content() || !Path::new(root).is_absolute())
-    {
-        return Err(invalid(
-            "link_root must be an absolute path and needs a content-pinned archive",
-        ));
     }
     let absolute_destination = request.destination.resolve(workspace_root);
     let destination_parent = absolute_destination
@@ -154,7 +144,6 @@ async fn publish(
 ) -> Result<()> {
     let absolute_destination = destination.to_path_buf();
     let destination_parent = destination.parent().unwrap_or(destination).to_path_buf();
-    let link_root = request.link_root.map(PathBuf::from);
     let content_pin = request.pins_content().then(|| request.integrity.clone());
     let limits = lease.map_or_else(RemoteIoLimits::default, ExecutionPermit::io_limits);
     let extract = request.extract;
@@ -179,7 +168,6 @@ async fn publish(
                 &staged_output,
                 limits,
                 expansion_bound(declared, limits),
-                link_root.as_deref(),
                 content_pin.as_ref(),
             )?,
             Some(format) => extract_archive_contents(
@@ -922,7 +910,7 @@ pub(super) fn extract_archive_contents(
             Err(invalid("NAR cannot strip components"))
         }
         ExtractFormat::NarXz | ExtractFormat::Nar => {
-            nar::extract(archive, destination, limits, expansion, None, None)
+            nar::extract(archive, destination, limits, expansion, None)
         }
         ExtractFormat::Zip => {
             extract_zip_archive(archive, destination, strip_components, limits, expansion)

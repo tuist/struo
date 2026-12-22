@@ -892,28 +892,19 @@ def _dependency_inventory_license(record, declaration, provenance):
 def _artifact_tool_inputs(ctx, bindings, env, helpers = []):
     if not bindings:
         return []
-    policy = {path: "" for path in helpers}
+    env["STRUO_TOOL_SANDBOX_V3"] = json_encode({path: "" for path in helpers})
     env["PATH"] = "/nonexistent"
-    by_label = {dep["label_id"]: dep for dep in ctx["deps_by_role"].get("artifact_tools", [])}
+    by_label = {dep["label_id"]: dep.get("artifact_root") for dep in ctx["deps_by_role"].get("artifact_tools", [])}
     roots = []
     alphabet = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
     for key, label in bindings.items():
-        if not key or key[0] not in alphabet or any([ch not in alphabet + "0123456789" for ch in key.elems()]) or key in ["PATH", "STRUO_TOOL_SANDBOX_V3"] or key in env:
+        if not key or key[0] not in alphabet or any([ch not in alphabet + "0123456789" for ch in key.elems()]) or key == "PATH" or key in env:
             fail(ctx["label"]["id"] + ": artifact tool binding cannot set `" + key + "`; use a new environment variable name")
-        provider = by_label.get(label) or {}
-        root = provider.get("artifact_root")
+        root = by_label.get(label)
         if not root:
             fail(ctx["label"]["id"] + ": tool `" + label + "` did not provide an artifact_root; use a workspace-relative target ID")
         env[key] = execution_path(root)
         roots.append(root)
-        # A package that names its dependencies by absolute path runs only
-        # with each of them mounted there, so consumers use those paths too.
-        for target, path in (provider.get("tool_mounts") or {}).items():
-            policy[target] = {"input": path}
-            roots.append(path)
-            if path == root:
-                env[key] = target
-    env["STRUO_TOOL_SANDBOX_V3"] = json_encode(policy)
     return _unique(roots)
 
 def _json_encode(value):

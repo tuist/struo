@@ -131,8 +131,6 @@ pub enum DeclaredActionOperation {
         extract: Option<struo_core::ExtractFormat>,
         #[serde(default)]
         strip_components: u32,
-        #[serde(default, skip_serializing_if = "Option::is_none")]
-        link_root: Option<String>,
         destination: String,
         authorization_env: Option<String>,
     },
