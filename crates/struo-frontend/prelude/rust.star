@@ -3601,6 +3601,10 @@ def _rust_proc_macro_impl(ctx):
 def _cargo_dependencies_impl(ctx):
     if not _rust_attr(ctx, "_cargo_resolved", False):
         fail(ctx["label"]["id"] + ": cargo_dependencies must be expanded by its graph resolver before analysis")
+    # The metadata verb analyzes the target without its dependencies'
+    # providers, so only building and testing can resolve them.
+    if ctx.get("verb") == "metadata":
+        return {"dependency_set": True, "packages": _rust_attr(ctx, "packages", [])}
     deps = ctx["deps"]
     workspace_deps = _cargo_resolved_workspace_deps(
         deps,

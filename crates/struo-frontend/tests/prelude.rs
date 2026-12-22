@@ -12930,6 +12930,37 @@ result = repr(_cargo_dependencies_impl(ctx))
     assert!(out.contains("cargo_dependencies/transitive-1.0.0"), "{out}");
 }
 
+// Coverage and portable plans fingerprint every target a test depends on with
+// the metadata verb, which passes no dependency providers.
+#[test]
+fn prelude_cargo_dependencies_answers_metadata_without_dependency_providers() {
+    let prelude = all_prelude_source();
+    let source = format!(
+        r#"{prelude}
+ctx = {{
+    "label": {{
+        "package": "",
+        "name": "cargo_dependencies",
+        "id": "cargo_dependencies",
+    }},
+    "attr": {{
+        "_cargo_resolved": True,
+        "_cargo_workspace_deps": {{
+            "hello": ["itoa-1.0.14"],
+        }},
+    }},
+    "deps": [],
+    "srcs": [],
+    "verb": "metadata",
+}}
+result = repr(_cargo_dependencies_impl(ctx))
+"#
+    );
+    let out = eval_prelude_source_to_repr(source).unwrap();
+
+    assert!(out.contains("\"dependency_set\": True"), "{out}");
+}
+
 #[test]
 fn prelude_cargo_workspace_dependency_names_keep_roles_and_renames_apart() {
     let prelude = all_prelude_source();
