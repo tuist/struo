@@ -1,7 +1,7 @@
 use std::collections::VecDeque;
 
 use futures::StreamExt;
-use tokio::sync::{oneshot, OwnedMutexGuard, OwnedSemaphorePermit};
+use tokio::sync::{oneshot, OwnedMutexGuard};
 
 use super::*;
 
@@ -17,6 +17,8 @@ pub(super) struct BatchDownloads {
     pending: Mutex<VecDeque<PendingDownload>>,
     slots: Arc<Semaphore>,
     unsupported: std::sync::atomic::AtomicBool,
+    /// The service compresses answers to requests that did not offer it.
+    compresses_unasked: std::sync::atomic::AtomicBool,
 }
 
 impl Default for BatchDownloads {
@@ -25,6 +27,7 @@ impl Default for BatchDownloads {
             pending: Mutex::default(),
             slots: Arc::new(Semaphore::new(MAX_PENDING)),
             unsupported: std::sync::atomic::AtomicBool::new(false),
+            compresses_unasked: std::sync::atomic::AtomicBool::new(false),
         }
     }
 }
@@ -65,6 +68,34 @@ impl PendingDownload {
 }
 
 impl TuistCache {
+    /// Whether a read of `bytes` asks for plain bytes. A decoder's memory is
+    /// hundreds of times what a small read moves, so reserving it would admit
+    /// only a few of the reads a wide build makes at once.
+    pub(super) fn reads_plain(&self, bytes: u64) -> bool {
+        bytes <= SLOTLESS_TRANSFER_BYTES
+            && !self
+                .batch_downloads
+                .compresses_unasked
+                .load(Ordering::Relaxed)
+    }
+
+    /// Whether a plain read was answered compressed anyway. Its caller reads
+    /// again with a decoder reserved, as do later reads.
+    pub(super) fn compressed_unasked(
+        &self,
+        blobs: &[reapi::batch_read_blobs_response::Response],
+    ) -> bool {
+        let compressed = blobs
+            .iter()
+            .any(|blob| blob.compressor != reapi::compressor::Value::Identity as i32);
+        if compressed {
+            self.batch_downloads
+                .compresses_unasked
+                .store(true, Ordering::Relaxed);
+        }
+        compressed
+    }
+
     pub(super) async fn batch_download_limit(&self) -> Option<u64> {
         if self.batch_downloads.unsupported.load(Ordering::Relaxed) {
             return None;

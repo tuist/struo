@@ -1938,6 +1938,10 @@ impl BuildSession {
     ) -> Result<HashMap<String, BuildOutcome>> {
         let targets = self.graph_targets();
         let mut context = self.build_context();
+        // Nothing in this build reads a result back from the remote tier, so
+        // dependents must not wait for it to get there.
+        let cache = self.cache.deferring_publication();
+        context.cache = cache.clone();
         context.retained_targets = Some(Arc::new(retained.clone()));
         let scheduler = BuildScheduler::new(
             root_id,
@@ -1953,7 +1957,15 @@ impl BuildSession {
                 .lock()
                 .expect("discovery outcomes lock"),
         );
-        scheduler.run().await
+        let outcomes = scheduler.run().await;
+        // A failed build still publishes what succeeded before it failed.
+        let flush_started = std::time::Instant::now();
+        cache.flush_publications().await;
+        tracing::debug!(
+            duration_ms = flush_started.elapsed().as_millis(),
+            "flushed queued cache publications"
+        );
+        outcomes
     }
 
     /// Snapshot the per-build values every spawned task needs.

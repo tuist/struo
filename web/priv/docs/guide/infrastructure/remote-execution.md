@@ -114,7 +114,8 @@ does all the work again.
 
 For every remote action that isn't cached, Struo:
 
-1. Uploads the declared input files that the shared cache doesn't have yet.
+1. Uploads the declared input files. On Tuist Linux workers and Remote Execution
+   API servers, Struo skips larger files that the shared cache already has.
 2. Runs the command on a worker with the declared working directory, environment
    variables, and timeout. Your provider credentials are not passed to it.
 3. Downloads the declared outputs after the command succeeds.
@@ -125,6 +126,23 @@ that makes no progress for 30 seconds fails.
 Remote actions use little memory on your computer.
 [Memory limits](/guide/local-execution/memory-limits) cover the actions that run
 locally.
+
+## Latency
+
+Struo schedules every action from the computer that runs it, so an action that
+reads another action's output waits for the network between Struo and the
+service. On Tuist Linux workers and Remote Execution API services, a small
+uncached action in such a chain takes about three round trips: one to upload
+its inputs while Struo looks for a cached result, one to run it, and one to
+read its outputs. Actions that do not depend on each other share that wait.
+
+Outputs also travel through the computer that runs Struo, once to download and
+once to publish. The worker keeps them, so an action that reads them uploads
+nothing again.
+
+Run Struo in the same region or network as the service when builds have long
+chains of short actions or large intermediate outputs. The distance matters
+little when each action runs for much longer than a few round trips.
 
 ## Next steps
 

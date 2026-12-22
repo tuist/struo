@@ -175,22 +175,45 @@ impl TuistCache {
                 ),
             ));
         }
-        // Reserve wire and decoded bytes plus bounded codec and message metadata.
         let declared = declared_size(digest, operation)?;
+        if self.reads_plain(declared) {
+            let response = self
+                .request_reapi_blob(digest, declared, true, operation)
+                .await?;
+            if let Some(blob) = response {
+                return Ok(blob);
+            }
+        }
+        let response = self
+            .request_reapi_blob(digest, declared, false, operation)
+            .await?;
+        Ok(response.flatten())
+    }
+
+    /// `None` when a `plain` read was answered compressed.
+    async fn request_reapi_blob(
+        &self,
+        digest: &reapi::Digest,
+        declared: u64,
+        plain: bool,
+        operation: &'static str,
+    ) -> Result<Option<Option<Vec<u8>>>> {
+        // Reserve wire and decoded bytes plus bounded codec and message metadata.
+        let codec = if plain {
+            0
+        } else {
+            stream_limits::CODEC_MEMORY
+        };
         let response_limit = batch_response_limit(declared);
         let _memory = self
             .budget
-            .reserve_memory(response_limit as u64 + declared + stream_limits::CODEC_MEMORY)
+            .reserve_memory(response_limit as u64 + declared + codec)
             .await?;
-        let _permit = self
-            .transfer_limit
-            .acquire()
-            .await
-            .expect("transfer semaphore remains open");
+        let _permit = self.transfer_slot(declared).await;
         let capabilities = self.remote_capabilities().await;
         let channel = self.grpc_channel().await?;
         let mut acceptable_compressors = vec![reapi::compressor::Value::Identity as i32];
-        if capabilities.zstd_batches {
+        if capabilities.zstd_batches && !plain {
             acceptable_compressors.push(reapi::compressor::Value::Zstd as i32);
         }
         let request = reapi::BatchReadBlobsRequest {
@@ -211,7 +234,10 @@ impl TuistCache {
                 )
                 .await?
                 .into_inner();
-                batch_read_outcome(response, digest, operation)
+                if plain && self.compressed_unasked(&response.responses) {
+                    return Ok(None);
+                }
+                batch_read_outcome(response, digest, operation).map(Some)
             }
         })
         .await

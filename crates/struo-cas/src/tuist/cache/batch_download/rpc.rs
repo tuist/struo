@@ -4,7 +4,7 @@ pub(super) struct BatchResponse {
     pub(super) blobs: Vec<reapi::batch_read_blobs_response::Response>,
     pub(super) memory: crate::budget::Reservation,
     pub(super) staging: crate::budget::Reservation,
-    pub(super) permit: OwnedSemaphorePermit,
+    pub(super) permit: Option<OwnedSemaphorePermit>,
 }
 
 impl TuistCache {
@@ -12,6 +12,26 @@ impl TuistCache {
         &self,
         digests: Vec<reapi::Digest>,
         bytes: u64,
+    ) -> Result<Option<BatchResponse>> {
+        if self.reads_plain(bytes) {
+            let batch = self
+                .request_download_batch(digests.clone(), bytes, true)
+                .await?;
+            if !batch
+                .as_ref()
+                .is_some_and(|batch| self.compressed_unasked(&batch.blobs))
+            {
+                return Ok(batch);
+            }
+        }
+        self.request_download_batch(digests, bytes, false).await
+    }
+
+    async fn request_download_batch(
+        &self,
+        digests: Vec<reapi::Digest>,
+        bytes: u64,
+        plain: bool,
     ) -> Result<Option<BatchResponse>> {
         let admitted = Instant::now();
         let largest = digests
@@ -25,20 +45,20 @@ impl TuistCache {
             .reserve_staging(stream_limits::encoded_bytes(largest))
             .await?;
         let response_limit = download::batch_response_limit(bytes);
+        let codec = if plain {
+            0
+        } else {
+            stream_limits::CODEC_MEMORY
+        };
         let memory = self
             .budget
-            .reserve_memory(
-                response_limit as u64 + 2 * bytes + stream_limits::CODEC_MEMORY + FRAMING_BYTES,
-            )
+            .reserve_memory(response_limit as u64 + 2 * bytes + codec + FRAMING_BYTES)
             .await?;
-        let permit = Arc::clone(&self.transfer_limit)
-            .acquire_owned()
-            .await
-            .expect("transfer semaphore remains open");
+        let permit = self.transfer_slot(bytes).await;
         let capabilities = self.remote_capabilities().await;
         let channel = self.grpc_channel().await?;
         let mut acceptable_compressors = vec![reapi::compressor::Value::Identity as i32];
-        if capabilities.zstd_batches {
+        if capabilities.zstd_batches && !plain {
             acceptable_compressors.push(reapi::compressor::Value::Zstd as i32);
         }
         let request = reapi::BatchReadBlobsRequest {

@@ -690,6 +690,31 @@ impl CacheProvider {
         }
     }
 
+    /// This provider with writes to a Remote Execution API tier queued behind
+    /// the caller instead of awaited, so work that depends on a result does
+    /// not wait for it to be published. Local writes still complete first.
+    ///
+    /// Clones share the queue. Call
+    /// [`flush_publications`](Self::flush_publications) before the process
+    /// ends, or queued results never reach the remote tier. Other providers
+    /// are returned unchanged.
+    #[must_use]
+    pub fn deferring_publication(&self) -> Self {
+        match self {
+            Self::Tuist(cache) => Self::Tuist(cache.deferring_publication()),
+            Self::Local(_) | Self::Remote(_) => self.clone(),
+        }
+    }
+
+    /// Wait until the remote writes a
+    /// [`deferring_publication`](Self::deferring_publication) provider queued
+    /// have finished or failed.
+    pub async fn flush_publications(&self) {
+        if let Self::Tuist(cache) = self {
+            cache.flush_publications().await;
+        }
+    }
+
     /// Flush any remote action-result hits queued for background local mirroring.
     pub async fn flush_pending_mirrors(&self) {
         if let Self::Remote(cache) = self {

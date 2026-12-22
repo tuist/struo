@@ -39,6 +39,7 @@ mod preparation;
 mod provider;
 mod readiness;
 mod recovery;
+mod remote_lookup;
 mod runner;
 
 use self::legacy_outputs::capture_step;
@@ -1364,8 +1365,10 @@ async fn run_cacheable_declared_action(
     action: Action,
     declared: &DeclaredAction,
 ) -> Result<DeclaredActionOutcome> {
-    let (outcome, restored_outputs) =
-        resolve_cacheable_declared_action(&context, &action, declared).await?;
+    let (outcome, restored_outputs) = Box::pin(resolve_cacheable_declared_action(
+        &context, &action, declared,
+    ))
+    .await?;
     let exit_code = outcome.result.exit_code;
     if exit_code != 0 {
         record_declared_action_evidence(
@@ -1581,6 +1584,7 @@ fn resolve_fetch_response_action<'a>(
     })
 }
 
+#[allow(clippy::too_many_lines)]
 async fn resolve_cacheable_declared_action(
     context: &DeclaredActionContext<'_>,
     action: &Action,
@@ -1601,8 +1605,19 @@ async fn resolve_cacheable_declared_action(
         tracing::debug!(target = %context.target_id, action_index = context.index, %action_digest,
             "fingerprint-only input prevents action-cache reuse");
     }
+    // Set for an action a Remote Execution API service runs, whose repeated
+    // lookups only need this machine's tier.
+    let local_tier = context.cache.local_tier();
+    let local = remote_lookup::is_remote_execution_api(struo_core::Executor::resolve(action)?)
+        .then(|| DeclaredActionContext {
+            cache: &local_tier,
+            ..context.clone()
+        });
+    let local = local.as_ref();
+    let overlaps = reusable && local.is_some() && remote_lookup::overlaps(context, declared);
     if reusable {
-        if let Some(outcome) = probe_cached_action(context, action).await? {
+        let probed = local.filter(|_| overlaps).unwrap_or(context);
+        if let Some(outcome) = probe_cached_action(probed, action).await? {
             context.claim_worker().await;
             return Ok((outcome, pending_outputs::Restoration::default()));
         }
@@ -1671,14 +1686,36 @@ async fn resolve_cacheable_declared_action(
             // probe above, and may have released the lock before this one
             // tried it while this one waited for capacity.
             action.validate_workspace_paths(context.workspace)?;
+            // Work on this machine leaves its result in the local tier. A
+            // Remote Execution API service checks its own action cache before
+            // it runs anything, so asking the remote tier again only adds a
+            // round trip.
             if reusable {
-                if let Some(outcome) = probe_cached_action(context, action).await? {
+                if let Some(outcome) = probe_cached_action(local.unwrap_or(context), action).await?
+                {
                     context.claim_worker().await;
                     return Ok(outcome);
                 }
             }
             context.claim_worker().await;
-            execute_declared_cache_miss(context, action, declared, lease).await
+            let (running, stopped) = tokio::sync::oneshot::channel::<()>();
+            let executed = Box::pin(execute_declared_cache_miss(
+                context,
+                action,
+                declared,
+                lease.with_lifetime_owner(running),
+            ));
+            if !overlaps {
+                return executed.await;
+            }
+            let first =
+                remote_lookup::first_result(probe_cached_action(context, action), executed).await?;
+            if first.cache == struo_core::CacheState::Hit {
+                // The abandoned execution may still be installing outputs on
+                // a blocking thread, which must not race the hit's own.
+                let _ = stopped.await;
+            }
+            Ok(first)
         },
     )
     .await

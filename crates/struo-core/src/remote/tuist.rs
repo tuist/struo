@@ -34,6 +34,9 @@ const PARALLEL_TRANSFERS: usize = 8;
 const SMALL_INPUT_BYTES: u64 = 512 * 1024;
 /// Bytes of small inputs one upload request carries, the cache's batch size.
 const BATCH_INPUT_BYTES: u64 = 2 * 1024 * 1024;
+/// Inputs not yet known to be in the CAS are sent without asking first when
+/// they total at most this much: sending them costs less than the question.
+const EAGER_INPUT_BYTES: u64 = 64 * 1024;
 /// Tuist workers refuse actions that declare a longer timeout.
 const MAX_TIMEOUT: Duration = Duration::from_millis(super::limits::tuist_limits::MAX_TIMEOUT_MS);
 /// Largest output tree a Tuist worker returns.
@@ -102,7 +105,7 @@ pub(super) async fn execute_command(
     let slot = execution.admit().await;
     let admission_ms = elapsed_ms(admission_started);
     let upload_started = Instant::now();
-    upload_missing(&execution, &input_tree, workspace, lease).await?;
+    upload_missing(&execution, &input_tree, workspace, lease, false).await?;
     let input_upload_ms = elapsed_ms(upload_started);
     tracing::debug!(executor, action_digest = %action_digest.hash, "executing remote action");
 
@@ -116,7 +119,8 @@ pub(super) async fn execute_command(
                 executor,
                 "inputs left the execution CAS before the action ran; uploading them again"
             );
-            upload_missing(&execution, &input_tree, workspace, lease).await?;
+            execution.forget_present();
+            upload_missing(&execution, &input_tree, workspace, lease, true).await?;
             execution
                 .execute(&action_digest, timeout, bypass_cache)
                 .await?
@@ -128,22 +132,16 @@ pub(super) async fn execute_command(
     drop(slot);
     let download_started = Instant::now();
     let result = executed.result;
-    let stdout = mirror_log(
-        &execution,
-        cache,
-        result.stdout_digest.as_ref(),
-        &result.stdout_raw,
-        limits,
-    )
-    .await?;
-    let stderr = mirror_log(
-        &execution,
-        cache,
-        result.stderr_digest.as_ref(),
-        &result.stderr_raw,
-        limits,
-    )
-    .await?;
+    let outputs = async {
+        if command.outputs.is_empty() || executed.timed_out {
+            return Ok(std::collections::BTreeMap::new());
+        }
+        install_outputs(&execution, cache, workspace, &command, &result, limits)
+            .instrument(tracing::debug_span!("remote_outputs", action_digest = %action_digest.hash))
+            .await
+    };
+    let (logs, outputs) = tokio::join!(mirror_logs(&execution, cache, &result, limits), outputs);
+    let (stdout, stderr) = logs?;
     if parent || executed.timed_out {
         for (digest, stream) in [(&stdout, Stream::Stdout), (&stderr, Stream::Stderr)] {
             if let Some(digest) = digest {
@@ -154,13 +152,7 @@ pub(super) async fn execute_command(
     if executed.timed_out {
         return Err(Error::Timeout(timeout.unwrap_or(DEFAULT_EXECUTION_TIMEOUT)));
     }
-    let outputs = if command.outputs.is_empty() {
-        std::collections::BTreeMap::new()
-    } else {
-        install_outputs(&execution, cache, workspace, &command, &result, limits)
-            .instrument(tracing::debug_span!("remote_outputs", action_digest = %action_digest.hash))
-            .await?
-    };
+    let outputs = outputs?;
     tracing::debug!(
         executor,
         action_digest = %action_digest.hash,
@@ -407,29 +399,77 @@ fn configured_platform(remote: &RemoteExecution) -> Result<Vec<(String, String)>
     Ok(properties)
 }
 
+/// Upload the inputs the execution CAS lacks. With `recheck`, ignores what is
+/// remembered about it, since the service just reported an input missing.
 async fn upload_missing(
     execution: &TuistExecution,
     tree: &tree::InputTree,
     workspace: &Path,
     lease: Option<&crate::ExecutionPermit>,
+    recheck: bool,
 ) -> Result<()> {
-    let digests = tree
+    let unknown = tree
         .blobs
         .values()
-        .map(|(digest, _)| digest.clone())
-        .collect();
-    let missing = execution.find_missing(digests).await?;
-    let pending = missing
-        .iter()
-        .filter_map(|digest| tree.blobs.get(&tree::key(digest)))
-        // Directory and command blobs are small; files are only paths.
-        .map(|(digest, blob)| (digest.clone(), blob.clone()))
+        .filter(|(digest, _)| recheck || !execution.holds(digest))
         .collect::<Vec<_>>();
+    let bytes = |blobs: &[&(reapi::Digest, tree::Blob)]| {
+        blobs
+            .iter()
+            .map(|(digest, _)| u64::try_from(digest.size_bytes).unwrap_or(u64::MAX))
+            .fold(0_u64, u64::saturating_add)
+    };
+    // The action itself is always new here, and its command and directories
+    // usually are, so they never wait for an answer about the files.
+    let (eager, asked) = if bytes(&unknown) <= EAGER_INPUT_BYTES {
+        (unknown, Vec::new())
+    } else {
+        let (generated, files) = unknown
+            .into_iter()
+            .partition::<Vec<_>, _>(|(_, blob)| matches!(blob, tree::Blob::Bytes(_)));
+        if bytes(&generated) <= EAGER_INPUT_BYTES {
+            (generated, files)
+        } else {
+            (Vec::new(), generated.into_iter().chain(files).collect())
+        }
+    };
+    let asked = async {
+        if asked.is_empty() {
+            return Ok(());
+        }
+        let digests = asked.iter().map(|(digest, _)| digest.clone()).collect();
+        let missing = execution
+            .find_missing(digests)
+            .await?
+            .iter()
+            .filter_map(|digest| tree.blobs.get(&tree::key(digest)))
+            .collect();
+        upload_blobs(execution, workspace, lease, missing).await?;
+        execution.remember(asked.iter().map(|(digest, _)| digest));
+        Ok(())
+    };
+    let eager = async {
+        let sent = eager.iter().map(|(digest, _)| digest).collect::<Vec<_>>();
+        upload_blobs(execution, workspace, lease, eager.clone()).await?;
+        execution.remember(sent);
+        Ok(())
+    };
+    tokio::try_join!(asked, eager).map(|_| ())
+}
+
+async fn upload_blobs(
+    execution: &TuistExecution,
+    workspace: &Path,
+    lease: Option<&crate::ExecutionPermit>,
+    pending: Vec<&(reapi::Digest, tree::Blob)>,
+) -> Result<()> {
     tracing::debug!(
         executor = PROVIDER,
-        missing = pending.len(),
-        "uploading missing remote inputs"
+        blobs = pending.len(),
+        "uploading remote inputs"
     );
+    // Directory and command blobs are small; files are only paths.
+    let pending = pending.into_iter().cloned().collect::<Vec<_>>();
     // Small blobs travel together, one request per group, so an action's
     // dozen small inputs cost one round trip and one transfer slot rather
     // than one each. Larger files keep streaming on their own.
@@ -575,6 +615,31 @@ impl<R: std::io::Read, W: std::io::Write> std::io::Read for Tee<'_, R, W> {
         self.1.write_all(&buffer[..read])?;
         Ok(read)
     }
+}
+
+/// Store what the command wrote to stdout and stderr.
+async fn mirror_logs(
+    execution: &TuistExecution,
+    cache: &CacheProvider,
+    result: &reapi::ActionResult,
+    limits: RemoteIoLimits,
+) -> Result<(Option<struo_cas::Digest>, Option<struo_cas::Digest>)> {
+    tokio::try_join!(
+        mirror_log(
+            execution,
+            cache,
+            result.stdout_digest.as_ref(),
+            &result.stdout_raw,
+            limits,
+        ),
+        mirror_log(
+            execution,
+            cache,
+            result.stderr_digest.as_ref(),
+            &result.stderr_raw,
+            limits,
+        ),
+    )
 }
 
 async fn mirror_log(
@@ -765,6 +830,8 @@ async fn install_outputs(
         })
         .collect::<Vec<_>>();
     let mut mirrored = execution.mirror_blobs(&digests).await?.into_iter();
+    // The worker stored them, so an action that reads them sends nothing.
+    execution.remember(&digests);
     let entries = entries
         .into_iter()
         .map(|entry| {

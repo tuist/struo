@@ -272,6 +272,10 @@ service that reports a miss once it has deleted part of a result, as bazel-remot
 and BuildBuddy do. If content disappears later, Struo runs the action again when a
 build needs it.
 
+A build publishes results while later actions run and waits for the rest before
+it exits. If you kill a build, its last results may not reach the server, and
+another computer then runs those actions again.
+
 ## Next steps
 
 - [Remote Execution](/guide/infrastructure/remote-execution): prepare actions to

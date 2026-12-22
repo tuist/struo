@@ -727,6 +727,19 @@ async fn an_upload_is_reported_struo_and_a_blob_the_remote_already_holds_not_at_
     );
 }
 
+/// The body of every blob sent, in one batch request or its own stream.
+fn uploaded(state: &Observations) -> Vec<Vec<u8>> {
+    let batched = state
+        .blobs
+        .iter()
+        .flat_map(|batch| batch.requests.iter().map(|blob| blob.data.clone()));
+    let streamed = state
+        .writes
+        .iter()
+        .map(|chunks| chunks.iter().flat_map(|chunk| chunk.data.clone()).collect());
+    batched.chain(streamed).collect()
+}
+
 #[tokio::test]
 async fn batch_miss_survives_a_concurrent_mapping_publication() {
     let temp = tempfile::TempDir::new().unwrap();
@@ -754,9 +767,7 @@ async fn batch_miss_survives_a_concurrent_mapping_publication() {
     .await
     .unwrap()
     .unwrap();
-    let state = service.0.lock().await;
-    assert_eq!(state.writes.len(), 1);
-    assert_eq!(state.writes[0][0].data, bytes);
+    assert_eq!(uploaded(&*service.0.lock().await), [bytes]);
     server.abort();
 }
 
@@ -787,22 +798,23 @@ async fn single_miss_reuploads_evicted_execution_output_before_mapping() {
 
 #[tokio::test]
 async fn batch_miss_reuploads_evicted_execution_output_before_mapping() {
-    let temp = tempfile::TempDir::new().unwrap();
-    let (cache, service, server) = fixture(&temp).await;
-    let bytes = b"evicted output";
-    let digest = Digest::of_bytes(bytes);
-    cache.local.mirror_blob(&digest, bytes).await.unwrap();
-    cache
-        .mirrored_blobs
-        .lock()
-        .await
-        .insert(digest, sha256_digest(bytes).unwrap());
-    cache.upload_local_blobs(&[digest]).await.unwrap();
-    let state = service.0.lock().await;
-    assert_eq!(state.writes.len(), 1);
-    assert_eq!(state.writes[0][0].data, bytes);
-    assert_eq!(state.actions.len(), 1);
-    server.abort();
+    // One blob small enough to share a request, one that streams.
+    for bytes in [b"evicted output".to_vec(), vec![7; 64 * 1024]] {
+        let temp = tempfile::TempDir::new().unwrap();
+        let (cache, service, server) = fixture(&temp).await;
+        let digest = Digest::of_bytes(&bytes);
+        cache.local.mirror_blob(&digest, &bytes).await.unwrap();
+        cache
+            .mirrored_blobs
+            .lock()
+            .await
+            .insert(digest, sha256_digest(&bytes).unwrap());
+        cache.upload_local_blobs(&[digest]).await.unwrap();
+        let state = service.0.lock().await;
+        assert_eq!(uploaded(&state), [bytes]);
+        assert_eq!(state.actions.len(), 1);
+        server.abort();
+    }
 }
 
 #[tokio::test]

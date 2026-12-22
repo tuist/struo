@@ -174,6 +174,10 @@ async fn per_blob_failures_do_not_discard_successes_or_retransfer_them() {
         let (_temp, server, cache, bodies) = fixture(2, 0).await;
         let mut response = reply(&bodies[1], code);
         if code == Code::Ok {
+            cache
+                .batch_downloads
+                .compresses_unasked
+                .store(true, Ordering::Relaxed);
             response.data = zstd::encode_all(bodies[1].as_slice(), 1).unwrap();
             response.compressor = reapi::compressor::Value::Zstd as i32;
         }
@@ -233,6 +237,39 @@ async fn per_blob_failures_do_not_discard_successes_or_retransfer_them() {
         );
         released(&cache).await;
     }
+}
+
+#[tokio::test]
+async fn a_small_read_answered_compressed_unasked_is_read_again_with_a_decoder_reserved() {
+    let (_temp, server, cache, bodies) = fixture(3, 0).await;
+    for body in &bodies {
+        let mut response = reply(body, Code::Ok);
+        response.data = zstd::encode_all(body.as_slice(), 1).unwrap();
+        response.compressor = reapi::compressor::Value::Zstd as i32;
+        server
+            .0
+            .lock()
+            .await
+            .batch_overrides
+            .insert(sha256_digest(body).unwrap().hash, response);
+    }
+    // Only the first read is repeated, on either path small blobs take.
+    for (body, requests) in bodies[..2].iter().zip([2, 3]) {
+        cache
+            .ensure_blob_local(&Digest::of_bytes(body))
+            .await
+            .unwrap();
+        assert_eq!(server.calls("batch_read").await, requests);
+    }
+    cache
+        .batch_downloads
+        .compresses_unasked
+        .store(false, Ordering::Relaxed);
+    let remote = sha256_digest(&bodies[2]).unwrap();
+    let read = cache.read_reapi_blob(&remote, "get blob").await.unwrap();
+    assert_eq!(read.as_ref(), Some(&bodies[2]));
+    assert_eq!(server.calls("batch_read").await, 5);
+    released(&cache).await;
 }
 
 #[tokio::test]

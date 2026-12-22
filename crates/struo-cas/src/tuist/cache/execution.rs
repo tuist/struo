@@ -7,13 +7,13 @@
 //! REAPI allows an action to run more than once, and Tuist re-executes when it
 //! loses an operation, so only duplicate-safe actions may use this path.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use bazel_remote_apis::build::bazel::remote::execution::v2::execution_client::ExecutionClient;
 use bazel_remote_apis::google::longrunning::{operation, Operation};
 use futures::StreamExt;
 use prost::Message as _;
-use tokio::sync::OwnedSemaphorePermit;
 use tonic::Status;
 
 use super::*;
@@ -48,6 +48,10 @@ pub struct TuistExecution {
     /// Actions in flight, bounded by the account's advertised concurrency so
     /// a wide build waits here instead of overflowing the service's queue.
     slots: Arc<Semaphore>,
+    /// Blobs this process saw in the execution CAS, so the next action that
+    /// reads them does not ask again. A service that evicts one answers
+    /// `Execute` with missing inputs, which clears the set.
+    present: Arc<std::sync::Mutex<HashSet<(String, i64)>>>,
 }
 
 /// The result of an action the service ran to completion or to its timeout.
@@ -197,6 +201,7 @@ impl TuistCache {
             root: Some(root),
             max_concurrency,
             slots: Arc::new(Semaphore::new(max_concurrency)),
+            present: Arc::default(),
         })
     }
 
@@ -220,6 +225,7 @@ impl TuistCache {
             root: generic.execution_root.clone(),
             max_concurrency,
             slots: Arc::new(Semaphore::new(max_concurrency)),
+            present: Arc::default(),
         })
     }
 
@@ -273,6 +279,29 @@ impl TuistExecution {
             .acquire_owned()
             .await
             .expect("execution slots are never closed")
+    }
+
+    /// Whether this process already saw the blob in the execution CAS.
+    pub fn holds(&self, digest: &reapi::Digest) -> bool {
+        self.present
+            .lock()
+            .expect("present inputs")
+            .contains(&(digest.hash.clone(), digest.size_bytes))
+    }
+
+    /// Remember blobs the execution CAS holds: ones it was sent, reported
+    /// present, or returned as an action's outputs.
+    pub fn remember<'a>(&self, digests: impl IntoIterator<Item = &'a reapi::Digest>) {
+        self.present.lock().expect("present inputs").extend(
+            digests
+                .into_iter()
+                .map(|digest| (digest.hash.clone(), digest.size_bytes)),
+        );
+    }
+
+    /// Forget every remembered blob, after the service reported one missing.
+    pub fn forget_present(&self) {
+        self.present.lock().expect("present inputs").clear();
     }
 
     /// The subset of `digests` the execution CAS does not hold. A rejected
@@ -774,6 +803,7 @@ mod tests {
                 root: None,
                 max_concurrency: 1,
                 slots: Arc::new(Semaphore::new(1)),
+                present: Arc::default(),
             };
             let requested = [
                 digests[1].clone(),

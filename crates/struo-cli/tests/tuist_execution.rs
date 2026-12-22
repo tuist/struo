@@ -709,6 +709,56 @@ async fn a_broken_stream_reattaches_and_an_evicted_input_is_uploaded_again() {
     );
 }
 
+#[tokio::test(flavor = "multi_thread")]
+async fn an_output_evicted_before_its_consumer_runs_is_uploaded_from_this_machine() {
+    // The first action's operation completes through a reattached stream, so
+    // the eviction meets the second one, whose input only the worker uploaded.
+    let (server, root) =
+        faulted([tuist_execution::Fault::Break, tuist_execution::Fault::Evict]).await;
+    let home = tempfile::tempdir().unwrap();
+
+    let output = build(root.path(), home.path()).await;
+    assert!(output.status.success(), "{}", stderr(&output));
+    let record: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let result = record["outputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .find(|path| path.ends_with("/result"))
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.path().join(result).join("nested/upper.txt")).unwrap(),
+        "ASYMMETRIC INPUT"
+    );
+    assert_eq!(server.service.state.lock().await.executed.len(), 2);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn a_failed_build_publishes_the_actions_that_succeeded() {
+    let server = tuist_execution::start().await;
+    let failing = MODULE.replace("&& echo remote-log", "&& exit 3");
+    let root = workspace(&server.url, &failing, "");
+    std::fs::write(root.path().join("input.txt"), b"asymmetric Input").unwrap();
+    std::fs::create_dir(root.path().join("prune")).unwrap();
+    let home = tempfile::tempdir().unwrap();
+    assert!(!build(root.path(), home.path()).await.status.success());
+
+    // Another machine with nothing local reuses the action that succeeded.
+    std::fs::remove_dir_all(root.path().join(".struo")).unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    assert!(!build(root.path(), elsewhere.path()).await.status.success());
+    let state = server.service.state.lock().await;
+    let ran = |needle: &str| {
+        state
+            .executed
+            .iter()
+            .filter(|argv| argv.iter().any(|argument| argument.contains(needle)))
+            .count()
+    };
+    assert_eq!((ran("scratch"), ran("exit 3")), (1, 2));
+}
+
 /// A workspace for `MODULE` whose first action hits `faults` in order.
 async fn faulted(
     faults: impl IntoIterator<Item = tuist_execution::Fault>,

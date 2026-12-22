@@ -200,7 +200,9 @@ publishing their own, such as pull requests.
 ### Run actions on Tuist workers
 
 Tuist can run build and test actions on Linux workers, each used for one action.
-Use the same Tuist project for the cache and for execution:
+[Latency](/guide/infrastructure/remote-execution#latency) explains how the
+distance to the workers affects a build. Use the same Tuist project for the cache
+and for execution:
 
 ```toml
 [infrastructures.tuist]

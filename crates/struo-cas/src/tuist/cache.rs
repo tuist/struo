@@ -16,7 +16,7 @@ use bazel_remote_apis::{
 use futures::{future::try_join_all, stream};
 use reqwest::{Method, Url};
 use sha2::{Digest as _, Sha256};
-use tokio::sync::{Mutex, Semaphore};
+use tokio::sync::{Mutex, OwnedSemaphorePermit, Semaphore};
 use tokio::time::Instant;
 use tonic::metadata::MetadataValue;
 use tonic::transport::{Channel, ClientTlsConfig, Endpoint};
@@ -45,6 +45,7 @@ mod batch_rpc;
 mod download;
 mod endpoints;
 mod execution;
+mod publication;
 mod stream_limits;
 
 #[path = "cache_download.rs"]
@@ -76,10 +77,19 @@ const GRPC_REQUEST_TIMEOUT: Duration = Duration::from_secs(30);
 const STREAM_STALL_TIMEOUT: Duration = Duration::from_secs(30);
 const BATCH_BLOB_LIMIT: usize = 2 * 1024 * 1024;
 const BATCH_BLOB_LIMIT_I64: i64 = 2 * 1024 * 1024;
+/// Blobs at most this large share upload requests when many are published.
+const SMALL_BLOB_BYTES: i64 = 32 * 1024;
 const BYTE_STREAM_CHUNK_SIZE: usize = 2 * 1024 * 1024;
 #[allow(clippy::cast_possible_truncation)]
 const BYTE_STREAM_MESSAGE_LIMIT: usize = crate::budget::MAX_STREAM_MESSAGE_BYTES as usize;
 const MAX_PARALLEL_TRANSFERS: usize = 8;
+/// Batch requests of at most this many blob bytes run without a transfer slot.
+const SLOTLESS_TRANSFER_BYTES: u64 = 64 * 1024;
+/// Action-cache entries written at once when publishing many. Each reserves
+/// its own memory, so a small budget admits fewer.
+const MAX_CONCURRENT_MAPPINGS: usize = 128;
+/// What a service may add to the entry it echoes after storing it.
+const ENTRY_ECHO_SLACK: usize = 64 * 1024;
 /// Blobs one existence check covers when publishing many at once.
 const PUBLISH_BATCH: usize = 256;
 /// Largest response a metadata RPC (action cache, existence checks) may
@@ -120,6 +130,8 @@ pub struct TuistCache {
     // Execution output exists in REAPI before it has a Struo digest mapping.
     mirrored_blobs: Arc<Mutex<HashMap<Digest, reapi::Digest>>>,
     publication_flights: Arc<Flights>,
+    /// Remote writes queued behind the build, when this cache defers them.
+    publications: Option<Arc<publication::Publications>>,
     download_flights: Arc<Flights>,
     batch_downloads: Arc<batch_download::BatchDownloads>,
     transfer_limit: Arc<Semaphore>,
@@ -194,6 +206,7 @@ impl TuistCache {
             known_remote_blobs: Arc::new(Mutex::new(HashMap::new())),
             mirrored_blobs: Arc::default(),
             publication_flights: Arc::new(Flights::default()),
+            publications: None,
             download_flights: Arc::new(Flights::default()),
             batch_downloads: Arc::default(),
             transfer_limit: Arc::new(Semaphore::new(MAX_PARALLEL_TRANSFERS)),
@@ -257,6 +270,7 @@ impl TuistCache {
             known_remote_blobs: Arc::new(Mutex::new(HashMap::new())),
             mirrored_blobs: Arc::default(),
             publication_flights: Arc::new(Flights::default()),
+            publications: None,
             download_flights: Arc::new(Flights::default()),
             batch_downloads: Arc::default(),
             transfer_limit: Arc::new(Semaphore::new(MAX_PARALLEL_TRANSFERS)),
@@ -291,6 +305,21 @@ impl TuistCache {
 
     pub fn transfer_budget(&self) -> &TransferBudget {
         &self.budget
+    }
+
+    /// A slot for a request that moves `bytes` of blobs. Small ones take none:
+    /// like a metadata call they spend their time on the round trip rather
+    /// than on the link, and their memory is reserved either way.
+    async fn transfer_slot(&self, bytes: u64) -> Option<OwnedSemaphorePermit> {
+        if bytes <= SLOTLESS_TRANSFER_BYTES {
+            return None;
+        }
+        Some(
+            Arc::clone(&self.transfer_limit)
+                .acquire_owned()
+                .await
+                .expect("transfer semaphore remains open"),
+        )
     }
 
     /// Memory for one metadata RPC attempt.
@@ -369,7 +398,7 @@ impl TuistCache {
     /// Mirror a blob the local tier already holds, streaming it. Best effort,
     /// like every remote write.
     pub(crate) async fn publish_local_blob(&self, digest: &Digest) {
-        if !self.publishes() {
+        if !self.publishes() || self.defer_blobs(&[*digest]) {
             return;
         }
         if let Err(error) = self.upload_local_blob(Some(digest), "put blob").await {
@@ -388,7 +417,7 @@ impl TuistCache {
     /// asks the remote which it lacks, instead of one per blob, and the
     /// mappings and uploads that follow run concurrently. Best effort.
     pub(crate) async fn publish_local_blobs(&self, digests: &[Digest]) {
-        if !self.publishes() {
+        if !self.publishes() || self.defer_blobs(digests) {
             return;
         }
         let mut seen = std::collections::HashSet::new();
@@ -439,29 +468,68 @@ impl TuistCache {
             .iter()
             .map(digest_key)
             .collect::<std::collections::HashSet<_>>();
-        stream::iter(hashed)
-            .map(|(digest, remote)| {
-                let missing = missing.contains(&digest_key(&remote));
-                async move {
-                    let _flight = self.publication_flights.acquire(digest).await;
-                    if missing {
-                        // A concurrent publisher may have mapped a mirror while the probe
-                        // was in flight. Recheck the bytes under the publication lock.
-                        self.known_remote_blobs.lock().await.remove(&digest);
-                        self.mirrored_blobs.lock().await.remove(&digest);
-                        self.publish_verified_blob(&digest, "put blob").await?;
-                    } else if !self.known_remote_blobs.lock().await.contains_key(&digest) {
-                        tracing::debug!(blob_digest = %digest, bytes = remote.size_bytes, "remote blob already present");
-                        self.put_blob_mapping(&digest, &remote).await?;
-                        self.known_remote_blobs.lock().await.insert(digest, remote);
-                        self.mirrored_blobs.lock().await.remove(&digest);
-                    }
-                    Ok::<_, Error>(())
-                }
+        let (small, large): (Vec<_>, Vec<_>) = hashed
+            .iter()
+            .filter(|(_, remote)| missing.contains(&digest_key(remote)))
+            .partition(|(_, remote)| remote.size_bytes <= SMALL_BLOB_BYTES);
+        self.upload_small_local_blobs(&small).await?;
+        let missing = large
+            .into_iter()
+            .map(|(digest, _)| *digest)
+            .collect::<std::collections::HashSet<_>>();
+        let (large, uploaded): (Vec<_>, Vec<_>) = hashed
+            .into_iter()
+            .partition(|(digest, _)| missing.contains(digest));
+        let large = stream::iter(large)
+            .map(|(digest, _)| async move {
+                let _flight = self.publication_flights.acquire(digest).await;
+                // A concurrent publisher may have mapped a mirror while the probe
+                // was in flight. Recheck the bytes under the publication lock.
+                self.known_remote_blobs.lock().await.remove(&digest);
+                self.mirrored_blobs.lock().await.remove(&digest);
+                self.publish_verified_blob(&digest, "put blob").await?;
+                Ok::<_, Error>(())
             })
             .buffer_unordered(MAX_PARALLEL_TRANSFERS)
-            .try_collect::<()>()
-            .await
+            .try_collect::<()>();
+        let mapped = stream::iter(uploaded)
+            .map(|(digest, remote)| async move {
+                let _flight = self.publication_flights.acquire(digest).await;
+                if !self.known_remote_blobs.lock().await.contains_key(&digest) {
+                    tracing::debug!(blob_digest = %digest, bytes = remote.size_bytes, "remote blob already present");
+                    self.put_blob_mapping(&digest, &remote).await?;
+                    self.known_remote_blobs.lock().await.insert(digest, remote);
+                    self.mirrored_blobs.lock().await.remove(&digest);
+                }
+                Ok::<_, Error>(())
+            })
+            .buffer_unordered(MAX_CONCURRENT_MAPPINGS)
+            .try_collect::<()>();
+        tokio::try_join!(large, mapped).map(|_| ())
+    }
+
+    /// Upload small local blobs the remote lacks, packed into batch requests.
+    async fn upload_small_local_blobs(&self, blobs: &[&(Digest, reapi::Digest)]) -> Result<()> {
+        // Sizes are at most `SMALL_BLOB_BYTES`, so a group reads at most one
+        // request's worth of bytes into memory.
+        let per_request = BATCH_BLOB_LIMIT / usize::try_from(SMALL_BLOB_BYTES).unwrap_or(1);
+        for group in blobs.chunks(per_request) {
+            let started = Instant::now();
+            let mut bodies = Vec::with_capacity(group.len());
+            for (digest, remote) in group {
+                bodies.push((remote.clone(), self.local.get_blob(digest).await?));
+            }
+            self.upload_reapi_blobs(&bodies, "put blob").await?;
+            for (digest, remote) in group {
+                transfer::record(
+                    TransferDirection::Upload,
+                    *digest,
+                    u64::try_from(remote.size_bytes).unwrap_or_default(),
+                    started.elapsed(),
+                );
+            }
+        }
+        Ok(())
     }
 
     /// The remote digest of a locally stored blob, read through a verified
@@ -534,7 +602,7 @@ impl TuistCache {
 
     pub async fn put_blob(&self, bytes: &[u8]) -> Result<Digest> {
         let digest = self.local.put_blob(bytes).await?;
-        if !self.publishes() {
+        if !self.publishes() || self.defer_blobs(&[digest]) {
             return Ok(digest);
         }
         if let Err(error) = self.put_blob_remote(&digest, bytes).await {
@@ -613,12 +681,18 @@ impl TuistCache {
 
     pub async fn put_action_result(&self, action: &Digest, result: &ActionResult) -> Result<()> {
         self.local.put_action_result(action, result).await?;
-        if !self.publishes() {
-            return Ok(());
+        if self.publishes() && !self.defer_result(action, result) {
+            self.publish_action_result(action, result).await;
         }
+        Ok(())
+    }
+
+    /// Mirror an action result the local tier already holds. Best effort,
+    /// like every remote write.
+    async fn publish_action_result(&self, action: &Digest, result: &ActionResult) {
         if let Err(error) = self.put_action_result_remote(action, result).await {
             if self.local_only.record(self.provider_label(), &error) {
-                return Ok(());
+                return;
             }
             tracing::warn!(
                 action_digest = %action,
@@ -626,7 +700,6 @@ impl TuistCache {
                 "failed to upload action result to remote cache"
             );
         }
-        Ok(())
     }
 
     pub async fn forget_action(&self, action: &Digest) -> Result<bool> {
@@ -1194,11 +1267,7 @@ impl TuistCache {
                     .saturating_add(len.min(BYTE_STREAM_CHUNK_SIZE as u64)),
             )
             .await?;
-        let _permit = self
-            .transfer_limit
-            .acquire()
-            .await
-            .expect("transfer semaphore remains open");
+        let _permit = self.transfer_slot(len).await;
         if bytes.len() > BATCH_BLOB_LIMIT {
             return self.write_reapi_blob_stream(digest, bytes, operation).await;
         }
@@ -1255,11 +1324,7 @@ impl TuistCache {
             // Each blob encoded, the copy each attempt sends, and the raw bytes.
             let len = request_bytes as u64;
             let _memory = self.budget.reserve_memory(len.saturating_mul(3)).await?;
-            let _permit = self
-                .transfer_limit
-                .acquire()
-                .await
-                .expect("transfer semaphore remains open");
+            let _permit = self.transfer_slot(len).await;
             let capabilities = self.remote_capabilities().await;
             let requests = request
                 .iter()
@@ -1702,8 +1767,6 @@ impl TuistCache {
         operation: &'static str,
     ) -> Result<()> {
         let channel = self.grpc_channel().await?;
-        let client =
-            ActionCacheClient::new(channel).max_decoding_message_size(METADATA_RESPONSE_LIMIT);
         let request = reapi::UpdateActionResultRequest {
             instance_name: self.instance_name(),
             action_digest: Some(action_digest.clone()),
@@ -1711,11 +1774,15 @@ impl TuistCache {
             results_cache_policy: None,
             digest_function: SHA256_DIGEST_FUNCTION,
         };
+        // The answer repeats the entry, so its size is known up front.
+        let entry = prost::Message::encoded_len(&request);
+        let response_limit = (entry + ENTRY_ECHO_SLACK).min(METADATA_RESPONSE_LIMIT);
+        let client = ActionCacheClient::new(channel).max_decoding_message_size(response_limit);
         retry::grpc(operation, || {
             let mut client = client.clone();
             let request = request.clone();
             async move {
-                let _memory = self.reserve_metadata().await?;
+                let _memory = self.budget.reserve_memory(response_limit as u64).await?;
                 Ok(client
                     .update_action_result(self.authorized_grpc_request(request, operation).await?)
                     .await?)
