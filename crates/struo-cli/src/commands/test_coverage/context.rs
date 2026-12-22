@@ -186,7 +186,10 @@ pub(super) fn observation_scope(
         .context("missing cases")?
         .iter()
         .map(|case| {
-            ensure!(case["status"] == "passed", "test did not pass");
+            ensure!(
+                matches!(case["status"].as_str(), Some("passed" | "skipped")),
+                "test did not pass"
+            );
             required(case, "id")
         })
         .collect::<Result<BTreeSet<_>>>()?;
@@ -234,10 +237,16 @@ pub(super) fn observation_scope(
             );
         }
     }
-    ensure!(
-        units == attributed,
-        "not every test has attributed coverage"
-    );
+    // Tuist runs a test without evidence, so one that was skipped or could
+    // not be measured is named here rather than withholding the others.
+    ensure!(!attributed.is_empty(), "no test has attributed coverage");
+    if attributed.len() < units.len() {
+        eprintln!(
+            "Struo: {target}: {} of {} tests have no coverage evidence (ignored, or not isolated to one process) and always run",
+            units.len() - attributed.len(),
+            units.len()
+        );
+    }
     let files = coverage["files"]
         .as_array()
         .context("missing instrumented file universe")?

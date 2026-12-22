@@ -252,6 +252,11 @@ Struo prints a summary on standard error:
 Struo: coverage-based test selection: 2 of 4 tests selected, 2 skipped
 ```
 
+A test that is ignored, or whose coverage Struo can't isolate, such as one that
+starts processes, has no evidence, so a selective run always includes it. The
+lines such a test runs don't count as covered. Struo prints how many of a
+target's tests that applies to when it reports coverage.
+
 To run the selection elsewhere, export a plan instead. A portable plan only
 removes whole targets, since its scopes must cover each target's complete
 discovery:

@@ -58,7 +58,8 @@ pub fn merge_test_coverage(
         );
         passed &= observation["status"] == "passed"
             && matches!(case["status"].as_str(), Some("passed" | "skipped"));
-        complete &= observation["status"] == "passed" && case["status"] == "passed";
+        let skipped = case["status"] == "skipped";
+        complete &= observation["status"] == "passed" && (skipped || case["status"] == "passed");
         if cases.len() == 1 {
             runner = observation["runner"].clone();
         }
@@ -72,12 +73,21 @@ pub fn merge_test_coverage(
                 }
             }
         }
-        complete &= counters.observe(
-            target,
-            unit,
-            observation["runner"]["metadata"]["suite_separator"].as_str(),
-            &observation["coverage"],
-        )?;
+        // A test that did not run, or that its collector could not follow, such
+        // as one that starts processes, gets no evidence: Tuist runs a test it
+        // has no evidence for, so the others stay selectable.
+        if observation["coverage"]["partial"] == false {
+            if skipped {
+                counters.unmeasured(&observation["coverage"]);
+            } else {
+                complete &= counters.observe(
+                    target,
+                    unit,
+                    observation["runner"]["metadata"]["suite_separator"].as_str(),
+                    &observation["coverage"],
+                )?;
+            }
+        }
     }
     complete &= units.iter().all(|unit| cases.contains_key(*unit));
     passed &= units.iter().all(|unit| cases.contains_key(*unit));
@@ -96,6 +106,7 @@ pub fn merge_test_coverage(
         "cases":cases.into_values().collect::<Vec<_>>(),
         "artifacts":{"logs":artifacts.remove("logs").unwrap_or_default(),"native_results":artifacts.remove("native_results").unwrap_or_default(),"coverage":artifacts.remove("coverage").unwrap_or_default()},
     });
+    complete &= counters.attributed();
     counters.finish(target, complete, &mut result);
     validate_test_results(&result, target)?;
     Ok(result)
@@ -174,6 +185,45 @@ mod tests {
         assert_eq!(files[2]["executable_lines"], 2);
         assert_eq!(files[2]["line_numbers"], json!([]));
         assert!(files[..2].iter().all(|file| file.get("is_test").is_none()));
+    }
+
+    #[test]
+    fn unmeasured_tests_get_no_evidence_without_losing_the_others() {
+        let inventory =
+            json!({"schema":"struo.test_inventory.v1","target":"suite","units":["a","b","c"]});
+        let mut partial = observation("b", [9, 9]);
+        partial["coverage"]["partial"] = json!(true);
+        let mut skipped = observation("c", [0, 0]);
+        skipped["cases"][0]["status"] = json!("skipped");
+        skipped["cases"][0]["attempts"][0]["status"] = json!("skipped");
+        skipped["summary"] = json!({"total":1,"passed":0,"failed":0,"skipped":1,"flaky":0});
+        let result = merge_test_coverage(
+            "suite",
+            &inventory,
+            [
+                Ok(observation("a", [0, 3])),
+                Ok(partial.clone()),
+                Ok(skipped),
+            ],
+            false,
+        )
+        .unwrap();
+        assert_eq!(result["status"], "passed");
+        assert_eq!(result["coverage"]["partial"], false);
+        assert_eq!(result["coverage_evidence"]["status"], "collected");
+        let scopes = result["coverage_evidence"]["scopes"].as_array().unwrap();
+        assert_eq!(scopes.len(), 1);
+        assert_eq!(scopes[0]["name"], "a");
+        assert_eq!(
+            result["coverage"]["files"][0]["execution_counts"],
+            json!([0, 3])
+        );
+
+        // A collector that could follow no test has nothing to select from.
+        let inventory = json!({"schema":"struo.test_inventory.v1","target":"suite","units":["b"]});
+        let result = merge_test_coverage("suite", &inventory, [Ok(partial)], false).unwrap();
+        assert_eq!(result["status"], "passed");
+        assert_eq!(result["coverage_evidence"]["status"], "failed");
     }
 
     #[test]

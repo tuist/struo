@@ -50,6 +50,15 @@ impl Counters {
         Ok(())
     }
 
+    /// Names the collector of a skipped test, so a target that skipped every
+    /// test still reports its coverage, as partial.
+    pub fn unmeasured(&mut self, coverage: &Value) {
+        let identity = ["tool", "tool_version", "platform"].map(|field| coverage[field].clone());
+        if self.collector.is_none() && identity.iter().all(Value::is_string) {
+            self.collector = Some(identity);
+        }
+    }
+
     pub fn observe(
         &mut self,
         target: &str,
@@ -57,9 +66,6 @@ impl Counters {
         suite_separator: Option<&str>,
         coverage: &Value,
     ) -> Result<bool> {
-        if coverage["partial"] != false {
-            return Ok(false);
-        }
         let identity = ["tool", "tool_version", "platform"].map(|field| coverage[field].clone());
         ensure!(
             identity
@@ -154,6 +160,11 @@ impl Counters {
             json!({"kind":"test", "module":target, "suite":suite, "name":name, "files":covered}),
         );
         Ok(complete)
+    }
+
+    /// Whether any test has evidence.
+    pub fn attributed(&self) -> bool {
+        !self.scopes.is_empty()
     }
 
     pub fn finish(self, target: &str, complete: bool, result: &mut Value) {
