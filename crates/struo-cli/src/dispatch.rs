@@ -878,6 +878,7 @@ async fn dispatch_test(
             args.resource_limits,
             args.resolved,
             None,
+            args.configuration.units_discovered,
             None,
         ))
         .await;

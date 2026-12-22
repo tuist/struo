@@ -7,6 +7,13 @@ use struo_frontend::GraphTarget;
 
 use crate::commands::query;
 
+/// Coverage selection takes its units from a test discovery run against the
+/// current inputs and leaves out the units it skipped, so neither the stored
+/// manifest's freshness nor its completeness applies.
+pub(super) fn units_discovered(plan: &TestPlan) -> bool {
+    plan.selection.policy.evidence == "declared_graph_and_opt_in_coverage"
+}
+
 pub(super) fn validate_plan_targets(
     workspace: &Path,
     graph: &[GraphTarget],
@@ -38,13 +45,9 @@ pub(super) fn validate_plan_targets(
         plan.selection.policy.evidence.as_str(),
         "requested_test_unit" | "requested_test_batch"
     );
-    // Coverage selection takes its units from a test discovery run against the
-    // current inputs and leaves out the units it skipped, so neither the stored
-    // manifest's freshness nor its completeness applies.
-    let coverage_narrowed = plan.selection.policy.evidence == "declared_graph_and_opt_in_coverage";
     for (target, units) in scopes {
         let manifest = query::test_manifest_record_with_graph(workspace, target, graph)?;
-        if coverage_narrowed {
+        if units_discovered(plan) {
             ensure!(
                 manifest.case_filtering == "runner_args",
                 "target `{target}` does not support explicit test-unit filtering"

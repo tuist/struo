@@ -42,6 +42,11 @@ pub(crate) struct Configuration {
     pub path_suffix: String,
     #[serde(default)]
     pub discovery: DiscoveryHandoff,
+    /// The plan's test units come from a discovery run against the current
+    /// inputs, so workers don't look them up in the stored manifest, which a
+    /// clean checkout lacks and an added test is missing from.
+    #[serde(default)]
+    pub units_discovered: bool,
 }
 
 impl Configuration {

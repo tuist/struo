@@ -49,7 +49,7 @@ pub(crate) async fn execute(
     requested_workers: Option<usize>,
     sandbox: SandboxMode,
     resource_limits: ResourceLimits,
-    configuration: Configuration,
+    mut configuration: Configuration,
 ) -> Result<TestExecutionReport> {
     validate_workers(requested_workers)?;
     if plan.batches.is_empty() {
@@ -60,6 +60,7 @@ pub(crate) async fn execute(
         None => struo_frontend::load_graph_workspace(workspace).context("loading graph")?,
     };
     validation::validate_plan_targets(workspace, &graph, &plan)?;
+    configuration.units_discovered = validation::units_discovered(&plan);
     execute_validated(
         workspace,
         graph,

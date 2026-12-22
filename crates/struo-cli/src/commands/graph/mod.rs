@@ -772,6 +772,7 @@ pub async fn test(
         resource_limits,
         resolved,
         None,
+        false,
         None,
     )
     .await
@@ -802,6 +803,7 @@ pub async fn test_with_filters(
     resource_limits: ResourceLimits,
     mut resolved: configuration::ResolvedConfiguration,
     portable_manifest: Option<&struo_core::TestManifest>,
+    units_discovered: bool,
     test_context: Option<struo_events_client::proto::TestRunContext>,
 ) -> Result<ExitCode> {
     if let Some(batch_id) = test_batch_id {
@@ -835,7 +837,7 @@ pub async fn test_with_filters(
             .context("loading graph")?;
         resolved.loading = loading;
         resolved.resolution_observations = observations;
-        if !test_filters.is_empty() {
+        if !test_filters.is_empty() && !units_discovered {
             let local_manifest;
             let manifest = if let Some(manifest) = portable_manifest {
                 manifest

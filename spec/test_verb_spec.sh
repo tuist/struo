@@ -942,6 +942,27 @@ PYTHON
     The contents of file "$WORKSPACE/.struo/out/tests/test/test_results.json" should include '"partial":false'
   End
 
+  # Coverage selection hands its workers units it just discovered, in a
+  # checkout that may never have run the whole target.
+  It 'runs freshly discovered units without a stored manifest'
+    create_pytest_workspace
+    printf '{"overrides":[],"execution":null,"path_suffix":""}' > "$SPEC_ROOT/listed.json"
+    printf '{"overrides":[],"execution":null,"path_suffix":"","units_discovered":true}' > "$SPEC_ROOT/discovered.json"
+
+    When call /bin/sh -c '
+      run() {
+        "$1" -C "$2" --format json test tests --batch-test-unit "tests::tests/test_string.py::test_uppercase" \
+          --test-batch-id "$(printf "%064d" 1)" --internal-test-configuration "$3"
+      }
+      test ! -e "$2/.struo/test-manifests"
+      ! run "$1" "$2" "$3/listed.json" 2> "$3/listed.err" >/dev/null
+      grep -c "run the whole target to refresh discovery" "$3/listed.err"
+      run "$1" "$2" "$3/discovered.json" | jq -r .status
+    ' sh "$STRUO_BIN" "$WORKSPACE" "$SPEC_ROOT"
+    The status should be success
+    The output should include 'completed'
+  End
+
   It 'replays one file batch without losing its fixture scope or complete manifest'
     create_pytest_workspace
     struo --format json test --jobs 2 tests > "$WORKSPACE/discovery.json"
