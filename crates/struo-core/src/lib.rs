@@ -67,6 +67,7 @@ mod plan;
 pub use attribution::{AccessSubject, Attribution};
 mod proxy;
 mod remote;
+pub use remote::ahead::{execute_ahead, with_remote_outputs, ExecutedAhead, RemoteOutputs};
 pub use remote::toolchain::{
     exclude_toolchain_placement, start_invocation, toolchain_placements, GuardSession,
 };

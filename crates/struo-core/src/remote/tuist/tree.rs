@@ -7,6 +7,7 @@ use std::path::{Path, PathBuf};
 use sha2::{Digest as _, Sha256};
 use struo_cas::{reapi, ReapiMessage as _};
 
+use crate::remote::ahead::RemoteOutputs;
 use crate::remote::archive::input::plan::InputPlan;
 use crate::remote::path::input_link_stays_within;
 use crate::{Error, RemoteIoLimits, Result, WorkspacePath};
@@ -42,6 +43,8 @@ pub(super) struct Layout<'a> {
     pub restored_inputs: &'a [WorkspacePath],
     /// Empty directories that exist before the command runs.
     pub directories: Vec<&'a str>,
+    /// Inputs the CAS holds whose files may not be in the workspace yet.
+    pub known: &'a RemoteOutputs,
 }
 
 pub(super) fn build(
@@ -59,13 +62,32 @@ pub(super) fn build(
             .any(|clean| path.starts_with(clean.as_str()))
     };
     for (inputs, keep_cleaned) in [(layout.inputs, false), (layout.restored_inputs, true)] {
-        let plan = InputPlan::collect(workspace, inputs, PROVIDER, limits)?;
+        let present = inputs
+            .iter()
+            .filter(|input| !layout.known.contains(Path::new(input.as_str())))
+            .cloned()
+            .collect::<Vec<_>>();
+        let plan = InputPlan::collect(workspace, &present, PROVIDER, limits)?;
         for relative in plan.entries.keys() {
             if relative.as_os_str().is_empty() || (!keep_cleaned && cleaned(relative)) {
                 continue;
             }
             add_entry(&plan, relative, &mut nodes, &mut blobs)?;
         }
+        super::ahead::add_known(inputs, layout.known, |path, file| {
+            if !keep_cleaned && cleaned(path) {
+                return Ok(());
+            }
+            let Some((digest, executable)) = file else {
+                return ensure_directory(&mut nodes, path);
+            };
+            let parent = path.parent().unwrap_or(Path::new(""));
+            ensure_directory(&mut nodes, parent)?;
+            node(&mut nodes, parent)
+                .files
+                .insert(file_name(path)?, (digest.clone(), *executable));
+            Ok(())
+        })?;
     }
     for directory in &layout.directories {
         ensure_directory(&mut nodes, Path::new(directory))?;
@@ -304,6 +326,7 @@ mod tests {
                 clean_paths: &[path("out")],
                 restored_inputs: &[path("out/keep/args.rsp")],
                 directories: vec!["out", "build/tmp"],
+                known: &RemoteOutputs::default(),
             },
             RemoteIoLimits::default(),
         )
@@ -344,6 +367,7 @@ mod tests {
                     clean_paths: &[],
                     restored_inputs: &[],
                     directories: Vec::new(),
+                    known: &RemoteOutputs::default(),
                 },
                 RemoteIoLimits::default(),
             )

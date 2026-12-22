@@ -157,7 +157,9 @@ pub struct TuistCache {
     sign_in_checked: Arc<std::sync::OnceLock<()>>,
 }
 
-pub use execution::{Executed, TuistExecution, DEFAULT_EXECUTION_TIMEOUT};
+pub use execution::{
+    AheadDownload, AheadExecution, Executed, TuistExecution, DEFAULT_EXECUTION_TIMEOUT,
+};
 
 /// Both channels reach the same endpoint. `ByteStream` writes get their own
 /// because tonic's request timeout lasts until response headers arrive, which

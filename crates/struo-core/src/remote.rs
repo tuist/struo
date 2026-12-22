@@ -6,6 +6,7 @@ use struo_cas::{ActionResult, CacheProvider};
 
 use crate::{ExecutionPermit, Executor, RemoteExecution, ResourceRequest, Result, WorkspacePath};
 
+pub(crate) mod ahead;
 mod archive;
 mod blaxel;
 mod boat;

@@ -13,7 +13,7 @@ use struo_frontend::analysis::{
 use struo_frontend::GraphTarget;
 
 use super::{
-    expose_target_tools, pending_outputs, run_declared_action, scheduling, AvailableInput,
+    ahead, expose_target_tools, pending_outputs, run_declared_action, scheduling, AvailableInput,
     BuildOutcome, DeclaredActionRun, DeclaredActionsState, Producers, Repair, SourceDigestCache,
     WorkerLease, EVIDENCE_FLUSH_BATCH_SIZE,
 };
@@ -233,6 +233,7 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
         let mut producer_artifacts = BTreeMap::<String, Digest>::new();
         let mut planner = analyzer.cloned();
         let mut index = 0;
+        let mut ahead = ahead::Ahead::default();
         while let Some(declared) = pending.pop_front() {
             if let Some(DeclaredActionOperation::ExpandActions { read_artifacts, .. }) =
                 &declared.operation
@@ -366,7 +367,23 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
             } else {
                 super::PendingResults::default()
             };
-            let outcomes =
+            let (announce, announced) = tokio::sync::mpsc::unbounded_channel();
+            ahead.follow(
+                &ahead::Upcoming {
+                    workspace,
+                    cache,
+                    producers,
+                    sandbox,
+                    target_id: &target.label.id,
+                    verb,
+                    available_inputs: &state.available_inputs,
+                },
+                &batch,
+                &pending,
+                announced,
+            )?;
+            let outcomes = struo_core::with_remote_outputs(
+                announce,
                 futures::future::join_all(batch.into_iter().zip(&input_digests).enumerate().map(
                     |(offset, (declared, input_action_digests))| {
                         let available_inputs = &state.available_inputs;
@@ -399,28 +416,29 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                                     );
                                 }
                             });
-                            let outcome = Box::pin(run_declared_action(DeclaredActionRun {
-                                workspace,
-                                cache,
-                                module_source_digest,
-                                target_id: &target.label.id,
-                                verb,
-                                index: index + offset,
-                                declared,
-                                input_action_digests,
-                                available_inputs,
-                                source_digest_cache,
-                                prior_cached_results,
-                                record_success_evidence,
-                                artifact_paths,
-                                sandbox,
-                                resources,
-                                output_observer,
-                                producers,
-                                worker: Some(&worker),
-                                pipeline,
-                            }))
-                            .await;
+                            let run: futures::future::BoxFuture<'_, _> =
+                                Box::pin(run_declared_action(DeclaredActionRun {
+                                    workspace,
+                                    cache,
+                                    module_source_digest,
+                                    target_id: &target.label.id,
+                                    verb,
+                                    index: index + offset,
+                                    declared,
+                                    input_action_digests,
+                                    available_inputs,
+                                    source_digest_cache,
+                                    prior_cached_results,
+                                    record_success_evidence,
+                                    artifact_paths,
+                                    sandbox,
+                                    resources,
+                                    output_observer,
+                                    producers,
+                                    worker: Some(&worker),
+                                    pipeline,
+                                }));
+                            let outcome = run.await;
                             if let (Some(pipeline), Ok(outcome)) = (pipeline, &outcome) {
                                 pipeline
                                     .action_complete(
@@ -514,8 +532,9 @@ pub(in crate::commands::graph::analysis) fn run_declared_actions_with<'a>(
                             })
                         })
                     },
-                ))
-                .await;
+                )),
+            )
+            .await;
             let mut failure = None;
             for outcome in outcomes {
                 match outcome {

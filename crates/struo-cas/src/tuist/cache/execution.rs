@@ -18,6 +18,9 @@ use tonic::Status;
 
 use super::*;
 
+mod ahead;
+pub use ahead::{AheadDownload, AheadExecution};
+
 const FIND_MISSING_CHUNK: usize = 4096;
 /// Submissions of one action, counting resubmissions after a lost operation.
 const EXECUTE_SUBMISSIONS: u32 = 3;
@@ -52,10 +55,11 @@ pub struct TuistExecution {
     /// reads them does not ask again. A service that evicts one answers
     /// `Execute` with missing inputs, which clears the set.
     present: Arc<std::sync::Mutex<HashSet<(String, i64)>>>,
+    ahead: Arc<ahead::Ahead>,
 }
 
 /// The result of an action the service ran to completion or to its timeout.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Executed {
     /// What the worker reported for the command.
     pub result: reapi::ActionResult,
@@ -104,6 +108,7 @@ impl TuistCache {
             .cloned()
     }
 
+    #[allow(clippy::too_many_lines)]
     async fn connect_execution(&self) -> Result<TuistExecution> {
         let operation = "discover remote execution";
         let Some(project) = self.config.project.as_deref() else {
@@ -202,6 +207,7 @@ impl TuistCache {
             max_concurrency,
             slots: Arc::new(Semaphore::new(max_concurrency)),
             present: Arc::default(),
+            ahead: Arc::default(),
         })
     }
 
@@ -226,6 +232,7 @@ impl TuistCache {
             max_concurrency,
             slots: Arc::new(Semaphore::new(max_concurrency)),
             present: Arc::default(),
+            ahead: Arc::default(),
         })
     }
 
@@ -400,18 +407,18 @@ impl TuistExecution {
     /// Copy a verified output blob into the local store and return its local
     /// digest.
     pub async fn mirror_blob(&self, digest: &reapi::Digest) -> Result<Digest> {
-        self.refreshing(|| self.cas.mirror_reapi_blob(digest, "read execution output"))
-            .await
+        let local = self.mirror_joining(std::slice::from_ref(digest)).await?;
+        Ok(local[&digest_key(digest)])
     }
 
     /// Copy verified output blobs using bounded batches for small files.
     /// Returns local digests in the requested order, including duplicates.
     pub async fn mirror_blobs(&self, digests: &[reapi::Digest]) -> Result<Vec<Digest>> {
-        self.refreshing(|| {
-            self.cas
-                .mirror_reapi_blobs(digests, "read execution output")
-        })
-        .await
+        let local = self.mirror_joining(digests).await?;
+        Ok(digests
+            .iter()
+            .map(|digest| local[&digest_key(digest)])
+            .collect())
     }
 
     /// Run `action`, which must already be in the execution CAS with every
@@ -804,6 +811,7 @@ mod tests {
                 max_concurrency: 1,
                 slots: Arc::new(Semaphore::new(1)),
                 present: Arc::default(),
+                ahead: Arc::default(),
             };
             let requested = [
                 digests[1].clone(),

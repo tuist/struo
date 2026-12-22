@@ -25,8 +25,11 @@ use crate::{
     resolve_execution_env, Error, Executor, RemoteExecution, RemoteIoLimits, Result, WorkspacePath,
 };
 
+mod ahead;
 mod command;
 mod tree;
+
+pub(super) use ahead::execute_ahead;
 
 pub(super) const PROVIDER: &str = "tuist";
 const PARALLEL_TRANSFERS: usize = 8;
@@ -93,52 +96,54 @@ pub(super) async fn execute_command(
         workspace,
         limits,
         bypass_cache,
+        &super::ahead::RemoteOutputs::default(),
     )
     .await?;
     let prepare_ms = elapsed_ms(prepare_started);
-    let admission_started = Instant::now();
     let lease = command.lease.as_ref();
-    // No capture reservation: results arrive as digests, and their files are
-    // staged under a transfer permit sized to the real bytes. Reserving the
-    // per-action capture allowance here capped remote work at a handful of
-    // actions regardless of the account's concurrency.
-    let slot = execution.admit().await;
-    let admission_ms = elapsed_ms(admission_started);
-    let upload_started = Instant::now();
-    upload_missing(&execution, &input_tree, workspace, lease, false).await?;
-    let input_upload_ms = elapsed_ms(upload_started);
-    tracing::debug!(executor, action_digest = %action_digest.hash, "executing remote action");
-
-    let execute_started = Instant::now();
-    let executed = match execution
-        .execute(&action_digest, timeout, bypass_cache)
-        .await
-    {
-        Err(error) if error.is_not_found() => {
-            tracing::debug!(
-                executor,
-                "inputs left the execution CAS before the action ran; uploading them again"
-            );
-            execution.forget_present();
-            upload_missing(&execution, &input_tree, workspace, lease, true).await?;
-            execution
-                .execute(&action_digest, timeout, bypass_cache)
-                .await?
-        }
-        executed => executed?,
+    // The build may have started this action while its inputs downloaded.
+    let started = (!bypass_cache)
+        .then(|| execution.reach(&action_digest))
+        .flatten();
+    let joined = match started {
+        Some(started) => started.await,
+        None => None,
     };
-    let execute_rpc_ms = elapsed_ms(execute_started);
-    // Downloading results does not occupy the account's execution capacity.
-    drop(slot);
+    let ran_ahead = joined.is_some();
+    let execute_started = Instant::now();
+    let executed = match joined {
+        Some(executed) => executed,
+        None => {
+            submit(
+                &execution,
+                &action_digest,
+                &input_tree,
+                workspace,
+                lease,
+                timeout,
+                bypass_cache,
+            )
+            .await?
+        }
+    };
+    let execute_ms = elapsed_ms(execute_started);
     let download_started = Instant::now();
     let result = executed.result;
     let outputs = async {
         if command.outputs.is_empty() || executed.timed_out {
             return Ok(std::collections::BTreeMap::new());
         }
-        install_outputs(&execution, cache, workspace, &command, &result, limits)
-            .instrument(tracing::debug_span!("remote_outputs", action_digest = %action_digest.hash))
-            .await
+        install_outputs(
+            &execution,
+            cache,
+            workspace,
+            &command,
+            &result,
+            limits,
+            !bypass_cache,
+        )
+        .instrument(tracing::debug_span!("remote_outputs", action_digest = %action_digest.hash))
+        .await
     };
     let (logs, outputs) = tokio::join!(mirror_logs(&execution, cache, &result, limits), outputs);
     let (stdout, stderr) = logs?;
@@ -158,9 +163,8 @@ pub(super) async fn execute_command(
         action_digest = %action_digest.hash,
         exit_code = result.exit_code,
         prepare_ms,
-        admission_ms,
-        input_upload_ms,
-        execute_rpc_ms,
+        execute_ms,
+        ran_ahead,
         output_download_ms = elapsed_ms(download_started),
         "remote action completed"
     );
@@ -170,6 +174,53 @@ pub(super) async fn execute_command(
         stderr,
         outputs,
     })
+}
+
+/// Upload the inputs the service lacks and run the action, holding one of the
+/// account's execution slots.
+async fn submit(
+    execution: &TuistExecution,
+    action_digest: &reapi::Digest,
+    input_tree: &tree::InputTree,
+    workspace: &Path,
+    lease: Option<&crate::ExecutionPermit>,
+    timeout: Option<Duration>,
+    bypass_cache: bool,
+) -> Result<struo_cas::Executed> {
+    let admission_started = Instant::now();
+    // No capture reservation: results arrive as digests, and their files are
+    // staged under a transfer permit sized to the real bytes. Reserving the
+    // per-action capture allowance here capped remote work at a handful of
+    // actions regardless of the account's concurrency. The slot is released
+    // before the results download, which occupies no execution capacity.
+    let _slot = execution.admit().await;
+    let admission_ms = elapsed_ms(admission_started);
+    let upload_started = Instant::now();
+    upload_missing(execution, input_tree, workspace, lease, false).await?;
+    tracing::debug!(
+        executor = PROVIDER,
+        action_digest = %action_digest.hash,
+        admission_ms,
+        input_upload_ms = elapsed_ms(upload_started),
+        "executing remote action"
+    );
+    match execution
+        .execute(action_digest, timeout, bypass_cache)
+        .await
+    {
+        Err(error) if error.is_not_found() => {
+            tracing::debug!(
+                executor = PROVIDER,
+                "inputs left the execution CAS before the action ran; uploading them again"
+            );
+            execution.forget_present();
+            upload_missing(execution, input_tree, workspace, lease, true).await?;
+            Ok(execution
+                .execute(action_digest, timeout, bypass_cache)
+                .await?)
+        }
+        executed => Ok(executed?),
+    }
 }
 
 async fn connect(remote: &RemoteExecution, cache: &CacheProvider) -> Result<TuistExecution> {
@@ -238,7 +289,7 @@ async fn connect(remote: &RemoteExecution, cache: &CacheProvider) -> Result<Tuis
 
 /// Encode the action and its input tree; returns the action digest, every
 /// blob the action references, and its timeout.
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 async fn prepare(
     execution: &TuistExecution,
     remote: &RemoteExecution,
@@ -247,6 +298,7 @@ async fn prepare(
     workspace: &Path,
     limits: RemoteIoLimits,
     bypass_cache: bool,
+    known: &super::ahead::RemoteOutputs,
 ) -> Result<(reapi::Digest, tree::InputTree, Option<Duration>)> {
     let generic = Executor::from_binding(remote)? == Executor::Reapi;
     let image = remote.environment.as_deref().unwrap_or_default();
@@ -308,6 +360,7 @@ async fn prepare(
         setup.post_setup_inputs.to_vec(),
     );
     let tree_workspace = workspace.to_path_buf();
+    let known = known.clone();
     let mut input_tree = tokio::task::spawn_blocking(move || {
         tree::build(
             &tree_workspace,
@@ -316,6 +369,7 @@ async fn prepare(
                 clean_paths: &clean_paths,
                 restored_inputs: &restored,
                 directories: directories.iter().map(String::as_str).collect(),
+                known: &known,
             },
             limits,
         )
@@ -788,9 +842,26 @@ async fn install_outputs(
     command: &PreparedCommand<'_>,
     result: &reapi::ActionResult,
     limits: RemoteIoLimits,
+    announced: bool,
 ) -> Result<std::collections::BTreeMap<String, struo_cas::Digest>> {
     let metadata_started = Instant::now();
     let entries = output_entries(execution, cache, command, result, limits).await?;
+    let digests = entries
+        .iter()
+        .filter_map(|entry| match entry {
+            Entry::File(_, digest, _) => Some(digest.clone()),
+            Entry::Directory(_) | Entry::Link(..) => None,
+        })
+        .collect::<Vec<_>>();
+    // The worker stored them, so an action that reads them sends nothing.
+    // Recorded before the next action can start: if that one finds an output
+    // evicted, it clears the record, and a later write would restore it.
+    execution.remember(&digests);
+    if announced && result.exit_code == 0 {
+        super::ahead::announce(|| {
+            ahead::outputs(&command::output_roots(command.outputs), &entries)
+        });
+    }
     let metadata_ms = elapsed_ms(metadata_started);
     let outputs = command::output_roots(command.outputs)
         .into_iter()
@@ -822,16 +893,7 @@ async fn install_outputs(
     // Download every file into the local store before reserving staging, so
     // the reservation is not held across the network.
     let download_started = Instant::now();
-    let digests = entries
-        .iter()
-        .filter_map(|entry| match entry {
-            Entry::File(_, digest, _) => Some(digest.clone()),
-            Entry::Directory(_) | Entry::Link(..) => None,
-        })
-        .collect::<Vec<_>>();
     let mut mirrored = execution.mirror_blobs(&digests).await?.into_iter();
-    // The worker stored them, so an action that reads them sends nothing.
-    execution.remember(&digests);
     let entries = entries
         .into_iter()
         .map(|entry| {

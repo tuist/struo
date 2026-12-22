@@ -27,6 +27,7 @@ use super::output_state;
 use super::source_digest_cache::SourceDigestCache;
 use super::{AvailableInput, BuildOutcome, PerActionOutcome};
 
+mod ahead;
 mod completed_outputs;
 mod discovered_inputs;
 mod input_sets;

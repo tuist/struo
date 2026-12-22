@@ -72,6 +72,8 @@ pub struct State {
     /// Hashes of every uploaded blob, in order, including repeats.
     pub uploads: Vec<String>,
     pub batch_reads: Vec<Vec<reapi::Digest>>,
+    /// Blob reads wait until this many actions have executed.
+    pub reads_wait_for: usize,
     /// Actions submitted and not yet answered, and the most seen at once.
     in_flight: usize,
     pub max_in_flight: usize,
@@ -566,6 +568,21 @@ fn worker_program(command: &reapi::Command, working: &Path) -> Result<PathBuf, S
 }
 
 impl Service {
+    async fn readable(&self) -> Result<(), Status> {
+        for _ in 0..400 {
+            {
+                let state = self.state.lock().await;
+                if state.executed.len() >= state.reads_wait_for {
+                    return Ok(());
+                }
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(25)).await;
+        }
+        Err(Status::invalid_argument(
+            "outputs were read before the expected actions executed",
+        ))
+    }
+
     async fn answer(
         &self,
         digest: &reapi::Digest,
@@ -697,6 +714,7 @@ impl ContentAddressableStorage for Service {
         &self,
         request: Request<reapi::BatchReadBlobsRequest>,
     ) -> Rpc<reapi::BatchReadBlobsResponse> {
+        self.readable().await?;
         let mut state = self.state.lock().await;
         let digests = request.into_inner().digests;
         state.batch_reads.push(digests.clone());
@@ -814,6 +832,7 @@ impl ByteStream for Service {
     type ReadStream = Stream<bytestream::ReadResponse>;
 
     async fn read(&self, request: Request<bytestream::ReadRequest>) -> Rpc<Self::ReadStream> {
+        self.readable().await?;
         let hash = resource_hash(&request.into_inner().resource_name);
         let data = self
             .state

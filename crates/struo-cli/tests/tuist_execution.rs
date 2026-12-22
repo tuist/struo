@@ -217,6 +217,64 @@ distributed = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
     );
 }
 
+/// Three actions that each read the previous one's output, the second of which
+/// writes a directory and ends with `last`.
+fn chain(last: &str) -> String {
+    r#"
+def _impl(ctx):
+    first = declare_output("first.txt")
+    tree = declare_output("tree")
+    result = declare_output("result.txt")
+    run_action(argv = ["/bin/sh", "-c", "cat input.txt > \"$1\"; echo first >> \"$1\"", "sh", first], inputs = ["input.txt"], outputs = [first], identifier = "first")
+    run_action(argv = ["/bin/sh", "-c", "mkdir -p \"$2/nested\"; cat \"$1\" > \"$2/nested/file\"; echo second >> \"$2/nested/file\"; LAST", "sh", first, tree], inputs = [first], outputs = [tree], identifier = "second")
+    run_action(argv = ["/bin/sh", "-c", "cat \"$1/nested/file\" > \"$2\"", "sh", tree, result], inputs = [tree], outputs = [result], identifier = "third", depends_on_prior_actions = False)
+    return {}
+distributed = target_kind(verbs = [verb("build", ["default"])], impl = _impl)
+"#
+    .replace("LAST", last)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn the_next_action_runs_while_the_outputs_it_reads_are_downloading() {
+    let server = tuist_execution::start().await;
+    let root = workspace(&server.url, &chain("true"), "");
+    std::fs::write(root.path().join("input.txt"), b"input\n").unwrap();
+    let home = tempfile::tempdir().unwrap();
+    server.service.state.lock().await.reads_wait_for = 2;
+
+    let output = build(root.path(), home.path()).await;
+    assert!(output.status.success(), "{}", stderr(&output));
+    let record: serde_json::Value = serde_json::from_slice(&output.stdout).unwrap();
+    let result = record["outputs"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(serde_json::Value::as_str)
+        .find(|path| path.ends_with("/result.txt"))
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(root.path().join(result)).unwrap(),
+        "input\nfirst\nsecond\n"
+    );
+    let state = server.service.state.lock().await;
+    assert_eq!(state.executed.len(), 3, "each action runs once");
+    assert_eq!(state.over_limit, 0);
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn an_action_that_fails_ahead_of_the_build_runs_once_and_stops_it() {
+    let server = tuist_execution::start().await;
+    let root = workspace(&server.url, &chain("echo broken >&2; exit 3"), "");
+    std::fs::write(root.path().join("input.txt"), b"input\n").unwrap();
+    let home = tempfile::tempdir().unwrap();
+    server.service.state.lock().await.reads_wait_for = 2;
+
+    let output = build(root.path(), home.path()).await;
+    assert!(!output.status.success());
+    assert!(stderr(&output).contains("broken"), "{}", stderr(&output));
+    assert_eq!(server.service.state.lock().await.executed.len(), 2);
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn graph_actions_run_on_the_tuist_execution_service_and_restore_from_its_cache() {
     let server = tuist_execution::start_with(None, 4, true, true).await;

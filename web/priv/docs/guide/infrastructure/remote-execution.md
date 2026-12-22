@@ -140,6 +140,13 @@ Outputs also travel through the computer that runs Struo, once to download and
 once to publish. The worker keeps them, so an action that reads them uploads
 nothing again.
 
+Within one target, Struo starts the next actions while the outputs they read
+are still downloading, because the service names those outputs as soon as an
+action finishes. This applies to cacheable commands that need no local
+toolchain, secrets, or inherited environment, and only while the service has a
+free execution slot. If the files that arrive lead to a different action, Struo
+runs that one instead, and the early run costs an extra execution.
+
 Run Struo in the same region or network as the service when builds have long
 chains of short actions or large intermediate outputs. The distance matters
 little when each action runs for much longer than a few round trips.
