@@ -1,11 +1,14 @@
-# Choose Which Tests Run
+# Test Selection
 
-On a large project, run only the tests a change can affect, and split them across
-several CI jobs. Start here once running every test takes too long.
+Run the tests a change can affect and leave out the rest. Start here once running
+every test takes too long.
 
 You may not need this. Struo already skips a test whose files haven't changed, as
 long as it can find the earlier result. Selection helps with tests that can't be
 cached, and avoids checking each target.
+
+There are two ways to select tests. Following the build graph needs no setup.
+Adding coverage leaves out more tests, and needs an infrastructure provider.
 
 ## Plan affected tests before running
 
@@ -36,62 +39,115 @@ them. You may see more tests than you expected, but not fewer. That depends on
 your targets listing the files they read, so keep a full `struo test --all` on a
 schedule or on your main branch.
 
-## Rerun one batch
-
-A plan divides the work into batches, each with an ID. To repeat exactly the
-tests one job ran, copy the ID:
-
-```sh
-struo query test-plan --target tests --format json
-struo test tests --test-batch '<batch-id>'
-```
-
-The ID stays the same until the target's tests change.
-
-## Replay saved plans on CI workers
-
-To split tests across jobs, make one plan and give each job a part of it.
-
-1. Run the target once, so Struo knows its tests. Then save the plan:
-
-   ```sh
-   struo test tests
-   struo query test-plan --target tests --format json > plan.json
-   ```
-
-2. Pass `plan.json` to each job unchanged. Give every job different batch IDs
-   from the plan's `batches` list:
-
-   ```sh
-   struo test --plan plan.json \
-     --batch '<first-batch-id>' --batch '<second-batch-id>' \
-     --format json
-   ```
-
-3. Accept a job only if it exited successfully and its output has both
-   `"complete": true` and `"success": true`. `complete` means that every batch
-   ran. An interrupted job may print nothing, which counts as a failure.
-
-Every job must use the same commit, tools, and settings as the job that made the
-plan. Struo refuses a plan that no longer matches, so make a new one after any
-change. Plans say which tests to run, so accept them only from your own CI.
-
-Write `plan.json` to a directory Git ignores, or the file itself will count as a
-change.
-
-An [infrastructure provider](/guide/infrastructure/#available-providers) can keep
-the plan and hand out the parts for you, if it supports sharding.
-
 ## Coverage-assisted selection
 
-Following the build graph can select more tests than needed, because one changed
-file selects every test in the targets that use it. Some infrastructure providers
-record which tests ran which code, and use that to leave more of them out. The
-result is an estimate, so it needs regular full runs. See
-[Test Selection with Tuist](/guide/infrastructure/tuist-tests).
+Following the build graph can run more tests than needed, because one changed file
+selects every test in the targets that use it. Coverage records which code each
+test ran. With it, Struo can run only the tests that ran the code you changed.
+
+The result is an estimate based on earlier runs. Keep running all your tests on
+the default branch, both to catch what it misses and to record fresh coverage.
+
+::: info Needs a provider
+An [infrastructure provider](/guide/infrastructure/#available-providers) keeps the
+coverage from earlier runs. [Tuist](/guide/infrastructure/tuist#create-and-connect-a-project)
+is the only one that supports this today.
+:::
+
+### Record what each test covers
+
+Turn it on for a test target:
+
+```toml
+[[target]]
+name = "tests"
+kind = "vitest_test"
+srcs = ["src/**/*.js", "test/**/*.test.js"]
+
+[target.attrs]
+coverage_per_test = true
+coverage_sources = ["src/**/*.js"]
+```
+
+This works for Go, pytest, RSpec, Minitest, Jest, Vitest, Rust, JVM and Android
+host tests, ExUnit, CTest, Zig, Bazel, ShellSpec, and Apple tests that run on
+macOS. The page of each [target kind](/reference/prelude/) says what else it
+needs. Tests on Android devices and Apple simulators always run in full.
+
+Then run every test on your default branch and send the coverage to your provider:
+
+```sh
+struo test --all --coverage-report
+```
+
+These runs don't reuse cached test results, because the tests must run to be
+measured. Expect them to take longer.
+
+### Run the tests a change needs
+
+On other branches, ask for a selection:
+
+```sh
+struo test --all --coverage-selection
+```
+
+Struo prints what it decided:
+
+```text
+Struo: coverage-based test selection: 2 of 4 tests selected, 2 skipped
+```
+
+Some tests always run, because Struo can't record what they cover: ignored tests,
+and tests it can't isolate, such as ones that start processes. The lines they run
+don't count as covered. When Struo reports coverage, it prints how many of a
+target's tests this applies to.
+
+If the provider has no coverage for the project yet or can't be reached, or your
+checkout has uncommitted changes, Struo falls back to the build graph's selection
+and says why.
+
+Commit your work first, and run from the directory with the root `struo.toml`.
+The provider compares your commit with the last fully tested one, so a shallow clone in
+CI works. If you use `--changed-path` instead of `--all`, list every file that
+changed since that commit.
+
+Your provider can also have its own test selection rules for a branch, and those
+win. A rule can ask Struo to run everything, or to record coverage during the run.
+
+### Choose the files that count
+
+A change to a file outside `coverage_sources` that the tests depend on, such as a
+lockfile or `struo.toml`, runs the whole target. Adjust which files do that in the
+root `struo.toml`:
+
+```toml
+[coverage]
+paths = ["crates/**", "Cargo.toml", "Cargo.lock"]
+
+[test_selection]
+tracked_files = ["crates/core/migrations/**", "!docs/**"]
+```
+
+`[coverage]` limits both features to these files, which helps when a repository
+holds several products. `tracked_files` adds files whose change runs whole
+targets, and `!` removes some. Each list can hold up to 1,000 patterns.
+
+### Save the selection for later
+
+To choose tests in one job and run them in another, save a plan:
+
+```sh
+struo query test-plan --changed-path lib/source.go --coverage-selection --format json > plan.json
+struo test --plan plan.json
+```
+
+A saved plan leaves out only whole targets, so it can run more tests than the
+direct command. To run its parts in several jobs, see
+[Test Sharding](/guide/graph/test-sharding).
 
 ## Next steps
 
-- [Run Tests](/guide/graph/testing): results, single tests, and batching.
+- [Test Sharding](/guide/graph/test-sharding): divide the selected
+  tests between jobs.
 - [Use Struo in CI](/guide/ci): the workflow these commands go in.
 - [`struo test`](/reference/cli/test): every selection option.

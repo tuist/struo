@@ -56,7 +56,7 @@ These tables are read only from the root manifest:
 | `[toolchains.<name>]` | Selects one installation of a toolchain family and names its committed facts file. See below. |
 | `[secret_providers.<name>]` | Names the secrets manager a `secret_from_provider` source reads from. See below. |
 | `[secret_fingerprints]` | Names the variable holding the key that makes secret fingerprints match across machines. See below. |
-| `[coverage]` | Limits Tuist coverage and coverage-based test selection to the files matching `paths`. |
+| `[coverage]` | Limits reported coverage and coverage-based test selection to the files matching `paths`. |
 | `[test_selection]` | Adds or excludes (`!`) files whose change runs every test, with `tracked_files`. |
 
 Package manifests that declare `[modules]`, `[reporting]`, `[local_cache]`, `[local_execution_state]`,
@@ -365,7 +365,7 @@ auth = { kind = "bearer", token_env = "REMOTE_TOKEN" }
 platform = { OSFamily = "linux" }
 ```
 
-See [Bazel Remote Execution API](/guide/infrastructure/reapi) for every field.
+See [Bazel Remote APIs](/guide/infrastructure/reapi) for every field.
 
 The provider name is a workspace policy label. Script headers and command-line
 options select it by name without coupling the script to a provider. See

@@ -478,7 +478,7 @@ pub enum Cmd {
         #[usage(short = 'j', long, value_name = "COUNT")]
         jobs: Option<usize>,
 
-        /// Publish complete attributed observations to the configured Tuist project.
+        /// Publish complete attributed observations to the configured infrastructure provider.
         #[usage(
             long,
             conflicts(
@@ -564,8 +564,8 @@ pub enum Cmd {
         #[usage(long = "changed-path", value_name = "PATH", conflicts = "target")]
         changed_paths: Vec<String>,
 
-        /// Skip the selected tests that Tuist coverage history shows the
-        /// baseline diff cannot affect. With `--all`, the diff is the whole
+        /// Skip the selected tests that the infrastructure provider's coverage
+        /// history shows the baseline diff cannot affect. With `--all`, the diff is the whole
         /// change since the nearest baseline. Approximate and opt-in.
         #[usage(long, conflicts("target", "coverage_report", "plan", "shard_plan"))]
         coverage_selection: bool,

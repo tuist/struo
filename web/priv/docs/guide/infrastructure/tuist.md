@@ -16,7 +16,7 @@ testing, and the local cache on your computer work without one.
 | Remote execution | [Linux AMD64 workers](#run-actions-on-tuist-workers), when enabled for the account; [macOS sandboxes](#run-actions-on-macos-sandboxes), by invitation |
 | Artifact publication | Yes, with [application previews](#publish-application-previews) |
 | Live run reporting | [Yes](#follow-runs-live) |
-| Test selection and sharding | [Yes](/guide/infrastructure/tuist-tests) |
+| Test selection and sharding | Yes, for [selecting](/guide/graph/test-selection#coverage-assisted-selection) and [splitting](/guide/graph/test-sharding#let-a-provider-hand-out-the-parts) tests |
 | Project setup | [`struo connect`](#create-and-connect-a-project) |
 | Authentication | [`struo auth login` or `TUIST_TOKEN`](#authentication) |
 
@@ -335,9 +335,10 @@ but not create runs in the project, such as an account token without
 
 ### Select and split tests
 
-Tuist can use coverage from earlier runs to leave out tests a change doesn't touch,
-and split the rest across CI jobs. See
-[Test Selection and Sharding with Tuist](/guide/infrastructure/tuist-tests).
+Once your project is connected, Struo can keep test coverage in Tuist to
+[run only affected tests](/guide/graph/test-selection#coverage-assisted-selection),
+and let Tuist hand out the parts when you
+[split tests across CI jobs](/guide/graph/test-sharding#let-a-provider-hand-out-the-parts).
 
 ### Publish application previews
 
@@ -414,9 +415,9 @@ To stop using Tuist, remove its tables from `struo.toml` and
 ## Next steps
 
 - [Use Struo in CI](/guide/ci): share the cache between CI and your team.
-- [Test Selection and Sharding](/guide/infrastructure/tuist-tests): run fewer tests per
-  change and split the rest across machines.
+- [Test Selection](/guide/graph/test-selection): select tests by the code
+  they ran before.
 - [Remote Execution](/guide/infrastructure/remote-execution): declare the
   inputs and outputs remote actions need.
-- [Build Artifacts](/guide/infrastructure/artifacts): package and publish what
+- [Artifacts](/guide/infrastructure/artifacts): package and publish what
   you build.

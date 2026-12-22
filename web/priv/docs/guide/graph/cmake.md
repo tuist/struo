@@ -239,7 +239,7 @@ struo exec -- python3 scripts/refresh-cmake-snapshot.py
 
 - [C and C++](/guide/graph/c): cache a small library without CMake.
 - [Run Tests](/guide/graph/testing): read failures and repeat a test.
-- [Choose Which Tests Run](/guide/graph/test-selection): select tests in a pull
+- [Test Selection](/guide/graph/test-selection): select tests in a pull
   request.
 - [Build Graph](/guide/graph/#start-from-a-native-project): connect CMake targets
   with the rest of a repository.

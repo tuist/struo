@@ -2731,7 +2731,7 @@ and the resolved environment, including inherited values. Every other attribute 
 the source patterns are added. Do not leave out an attribute that changes behavior,
 and declare test programs from the workspace as inputs. Without this field, a plan is
 valid only for the exact same target and settings. See
-[Replay saved plans](/guide/graph/test-selection#replay-saved-plans-on-ci-workers).
+[Replay saved plans](/guide/graph/test-sharding#replay-saved-plans-on-ci-workers).
 
 ## Lint Target Kinds
 

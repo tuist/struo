@@ -116,7 +116,7 @@ Coverage selection is opt-in and approximate. Keep product dependency sources
 separate from test-registration inputs. A generated test's own crate sources
 remain compatibility inputs, including product code declared beside its tests.
 Changing those files retains work rather than assuming that coverage can prove
-test registration unchanged. See [coverage selection](/guide/infrastructure/tuist-tests#coverage-assisted-selection).
+test registration unchanged. See [coverage selection](/guide/graph/test-selection#coverage-assisted-selection).
 
 ## Providers
 

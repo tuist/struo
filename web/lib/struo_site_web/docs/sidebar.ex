@@ -155,8 +155,7 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         items: [
           %Item{label: "Why Struo", slug: "/docs/guide/why"},
           %Item{label: "Getting Started", slug: "/docs/guide/getting-started"},
-          %Item{label: "Key Concepts", slug: "/docs/guide/concepts"},
-          %Item{label: "Use Struo in CI", slug: "/docs/guide/ci"}
+          %Item{label: "Key Concepts", slug: "/docs/guide/concepts"}
         ]
       },
       %Group{
@@ -260,16 +259,15 @@ defmodule StruoSiteWeb.Docs.Sidebar do
         label: "Testing and Linting",
         items: [
           %Item{label: "Run Tests", slug: "/docs/guide/graph/testing"},
-          %Item{label: "Choose Which Tests Run", slug: "/docs/guide/graph/test-selection"},
+          %Item{label: "Test Selection", slug: "/docs/guide/graph/test-selection"},
+          %Item{label: "Test Sharding", slug: "/docs/guide/graph/test-sharding"},
           %Item{label: "Linting", slug: "/docs/guide/graph/linting"}
         ]
       },
       %Group{
-        label: "Infrastructure",
-        slug: "/docs/guide/infrastructure",
+        label: "Continuous Integration",
         items: [
-          %Item{label: "Remote Execution", slug: "/docs/guide/infrastructure/remote-execution"},
-          %Item{label: "Artifacts", slug: "/docs/guide/infrastructure/artifacts"},
+          %Item{label: "Use Struo in CI", slug: "/docs/guide/ci"},
           %Item{
             label: "Triggers",
             slug: "/docs/guide/infrastructure/triggers",
@@ -289,24 +287,22 @@ defmodule StruoSiteWeb.Docs.Sidebar do
                 icon: "buildkite"
               }
             ]
-          },
+          }
+        ]
+      },
+      %Group{
+        label: "Infrastructure",
+        slug: "/docs/guide/infrastructure",
+        items: [
+          %Item{label: "Remote Execution", slug: "/docs/guide/infrastructure/remote-execution"},
+          %Item{label: "Artifacts", slug: "/docs/guide/infrastructure/artifacts"},
           %Item{label: "Bazel Remote APIs", slug: "/docs/guide/infrastructure/reapi"}
         ]
       },
       %Group{
         label: "Infrastructure Providers",
         items: [
-          %Item{
-            label: "Tuist",
-            slug: "/docs/guide/infrastructure/tuist",
-            icon: "tuist",
-            items: [
-              %Item{
-                label: "Test Selection and Sharding",
-                slug: "/docs/guide/infrastructure/tuist-tests"
-              }
-            ]
-          },
+          %Item{label: "Tuist", slug: "/docs/guide/infrastructure/tuist", icon: "tuist"},
           %Item{
             label: "HTTP Cache",
             slug: "/docs/guide/infrastructure/http-cache",

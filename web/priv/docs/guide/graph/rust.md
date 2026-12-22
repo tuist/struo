@@ -337,7 +337,7 @@ struo test --changed-path src/lib.rs
 ```
 
 Struo runs the tests of that package and of every package that depends on it.
-[Choose Which Tests Run](/guide/graph/test-selection) covers pull requests and CI.
+[Test Selection](/guide/graph/test-selection) covers pull requests and CI.
 
 ### Which files select a package's tests
 

@@ -219,8 +219,9 @@ agent it covers, so a person can take it back on a server.
 
 A server can run a loop for you, so a run keeps going after you close your
 laptop and the team can follow it. With a server configured for your
-workspace, publish the loops it may run from your main branch, then ask it for
-a run:
+workspace, which today means a project connected to
+[Tuist](/guide/infrastructure/tuist#create-and-connect-a-project), publish the
+loops it may run from your main branch, then ask it for a run:
 
 ```sh
 struo loop activation --publish

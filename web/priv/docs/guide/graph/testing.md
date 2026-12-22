@@ -161,7 +161,7 @@ The [Modules reference](/reference/modules/) describes the whole contract.
 
 ## Next steps
 
-- [Choose Which Tests Run](/guide/graph/test-selection): run only the tests a
+- [Test Selection](/guide/graph/test-selection): run only the tests a
   change affects, and split them across CI jobs.
 - [Linting](/guide/graph/linting): check code next to your tests.
 - [`struo test`](/reference/cli/test): every option.

@@ -85,6 +85,14 @@ defmodule StruoSiteWeb.Docs.SidebarTest do
            )
   end
 
+  test "test selection and sharding are guides of their own, not a provider's" do
+    testing = Enum.find(Sidebar.guide_tree(), &(&1.label == "Testing and Linting"))
+    slugs = Enum.map(testing.items, & &1.slug)
+
+    assert "/docs/guide/graph/test-selection" in slugs
+    assert "/docs/guide/graph/test-sharding" in slugs
+  end
+
   test "statuses are badges, not part of a page's label" do
     items = Enum.flat_map(Sidebar.guide_tree(), &flatten_items(&1.items))
 

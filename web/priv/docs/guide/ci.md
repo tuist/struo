@@ -119,14 +119,14 @@ files to `struo test`:
 struo test --changed-path src/library.rs
 ```
 
-See [Choose Which Tests Run](/guide/graph/test-selection) for this and for
-splitting tests across several CI jobs.
+See [Test Selection](/guide/graph/test-selection) for more, and
+[Test Sharding](/guide/graph/test-sharding) to divide the rest.
 
 ## Next steps
 
 - [Infrastructure](/guide/infrastructure/): compare the places to keep a shared
   cache.
-- [Choose Which Tests Run](/guide/graph/test-selection): run affected tests and
-  split them across jobs.
+- [Test Sharding](/guide/graph/test-sharding): run one set of tests
+  in several jobs.
 - [Remote Execution](/guide/infrastructure/remote-execution): move slow work off
   the CI machine.

@@ -107,6 +107,11 @@ defmodule StruoSiteWeb.PageControllerTest do
     assert redirected_to(conn, 301) == "/docs/reference/infrastructure/providers"
   end
 
+  test "the Tuist test selection guide moved to the neutral one", %{conn: conn} do
+    conn = get(conn, "/docs/guide/infrastructure/tuist-tests")
+    assert redirected_to(conn, 301) == "/docs/guide/graph/test-selection"
+  end
+
   test "removed execution provider guides redirect to Tuist workers", %{conn: conn} do
     conn = get(conn, "/docs/guide/infrastructure/e2b")
 

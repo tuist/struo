@@ -263,6 +263,6 @@ If your Go code uses C libraries through cgo, list them under
 
 - [Linting](/guide/graph/linting): run golangci-lint and reuse its results.
 - [Run Tests](/guide/graph/testing): read failures and run a single test.
-- [Choose Which Tests Run](/guide/graph/test-selection): run only the tests a
+- [Test Selection](/guide/graph/test-selection): run only the tests a
   change can affect.
 - [Use Struo in CI](/guide/ci): share results between CI and your team.

@@ -16,7 +16,7 @@ and these test-specific attributes:
 | `labels` | list&lt;string&gt; | `[]` | Labels exposed through generic test discovery |
 | `timeout_ms` | int | empty | Optional test timeout in milliseconds |
 | `cover_packages` | list&lt;string&gt; | `[]` | Import path patterns included in coverage instrumentation |
-| `coverage_per_test` | bool | `false` | Collect isolated top-level test coverage for opt-in Tuist selection; defaults instrumentation to `./...` when `cover_packages` is empty |
+| `coverage_per_test` | bool | `false` | Collect isolated top-level test coverage for opt-in [coverage-assisted selection](/guide/graph/test-selection#coverage-assisted-selection); defaults instrumentation to `./...` when `cover_packages` is empty |
 | `fail_fast` | bool | `false` | Stop after the first failing test |
 | `short` | bool | `false` | Request Go short test mode |
 | `count` | int | `0` | Run selected tests this many times when greater than zero |
@@ -68,5 +68,5 @@ benchmark execution and failures without publishing complete per-test evidence.
 Compilation can use the cache; Struo measures coverage again on each run.
 
 Use `struo test --all --coverage-report` to publish complete target observations
-to a configured Tuist project. See [coverage-assisted selection](/guide/infrastructure/tuist-tests#coverage-assisted-selection)
+to your infrastructure provider. See [coverage-assisted selection](/guide/graph/test-selection#coverage-assisted-selection)
 for the opt-in planner and its safety limits.
