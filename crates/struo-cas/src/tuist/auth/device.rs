@@ -306,8 +306,20 @@ mod tests {
         serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap()
     }
 
+    /// A home whose Tuist directories are where every platform looks:
+    /// Linux always reads `~/.config`, and macOS and Windows honor XDG.
     fn home_env(home: &Path) -> Vec<(&'static str, String)> {
-        vec![("HOME", home.display().to_string())]
+        vec![
+            ("HOME", home.display().to_string()),
+            (
+                "XDG_CONFIG_HOME",
+                home.join(".config").display().to_string(),
+            ),
+            (
+                "XDG_STATE_HOME",
+                home.join(".local/state").display().to_string(),
+            ),
+        ]
     }
 
     /// A server whose sign-in page lives at `page` on `page_origin` and that
