@@ -53,6 +53,31 @@ result = repr((answer["status"], [(p["name"], p["version"]) for p in answer["pac
     );
 }
 
+/// `gate` needs `leaf` only because the newest `user` turns on its feature, so
+/// the conflict over `leaf` is settled by an older `user`.
+#[test]
+fn cargo_solver_reconsiders_the_crate_that_enabled_a_conflicting_feature() {
+    let result = solve(
+        r#"
+source = "registry+https://example.com/index"
+packages = [
+    {"name": "gate", "version": "1.0.0", "source": source, "features": {"extra": ["dep:leaf"]}, "dependencies": [{"name": "leaf", "req": "=1.0.0", "source": source, "optional": True}]},
+    {"name": "leaf", "version": "1.0.0", "source": source},
+    {"name": "leaf", "version": "1.1.0", "source": source},
+    {"name": "user", "version": "1.0.0", "source": source, "dependencies": [{"name": "gate", "req": "1", "source": source}]},
+    {"name": "user", "version": "1.1.0", "source": source, "dependencies": [{"name": "gate", "req": "1", "source": source, "features": ["extra"]}]},
+]
+roots = [{"name": name, "req": req, "source": source} for name, req in [("user", "1"), ("gate", "1"), ("leaf", "=1.1.0")]]
+answer = _cargo_resolve_versions(roots, packages, activate_features = True)
+result = repr((answer["status"], [(p["name"], p["version"]) for p in answer.get("packages", [])]))
+"#,
+    );
+    assert_eq!(
+        result,
+        r#"("resolved", [("gate", "1.0.0"), ("leaf", "1.1.0"), ("user", "1.0.0")])"#
+    );
+}
+
 #[test]
 fn cargo_solver_applies_matching_patches_and_versionless_requirements_like_native_cargo() {
     let result = solve(

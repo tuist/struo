@@ -35,7 +35,7 @@ def _cargo_solver_version_matches(request, package, budget):
         return False
     return _cargo_version_matches(request["comparators"], package["parsed"])
 
-def _cargo_solver_candidates(request, parent, packages, state, locks, budget):
+def _cargo_solver_candidates(request, parent, packages, state, locks, budget, blockers):
     retained = _cargo_retained_dependency(request, parent, locks, budget)
     if budget[0] < 0:
         return None
@@ -50,20 +50,23 @@ def _cargo_solver_candidates(request, parent, packages, state, locks, budget):
             continue
         compatible = state["compatible"].get(package["activation"])
         if compatible != None and compatible != identity:
+            blockers.append(compatible)
             continue
         linked = state["links"].get(package.get("links"))
         if package.get("links") and linked != None and linked != identity:
+            blockers.append(linked)
             continue
         candidates.append(package)
     return None if budget[0] < 0 else sorted(candidates, key = lambda p: p["order"], reverse = True)
 
-def _cargo_solver_activate(state, request, package, budget, activate_features, definitions):
+def _cargo_solver_activate(state, request, package, budget, activate_features, definitions, blockers):
     if not _cargo_solver_spend(budget, 1 + (len(package["dependencies"]) if package["identity"] not in state["selected"] else 0)):
         return "limit"
     state["edges"].append((request[0], request[1], package["identity"], request[2].get("cargo_kind")))
     first = package["identity"] not in state["selected"]
     if first:
         state["selected"][package["identity"]] = package
+        state["chosen"][package["identity"]] = [((request[0], request[1]), blockers)]
         state["compatible"][package["activation"]] = package["identity"]
         if package.get("links"):
             state["links"][package["links"]] = package["identity"]
@@ -88,14 +91,62 @@ def _cargo_solver_activate(state, request, package, budget, activate_features, d
         closure = _cargo_feature_closure(package, requested, default_features = defaults, budget = budget, definitions = definitions)
         if closure["status"] != "resolved":
             return closure["status"]
+        if not first:
+            state["chosen"][package["identity"]].append(((request[0], request[1]), []))
         state["features"][package["identity"]] = {"requested": requested, "defaults": defaults, "enabled": closure["features"]}
         state["pending"].extend([(package["identity"], dep["slot"], dep) for dep in closure["dependencies"]])
     elif first:
         state["pending"].extend([(package["identity"], i, dep) for i, dep in enumerate(package["dependencies"])])
     return "activated"
 
+# The choices that rule out a request of `parent`: those that selected its
+# `blockers`, those that selected `parent` and turned on its features, and
+# whatever led to each of them. Any other choice can change without letting
+# the request succeed.
+def _cargo_solver_causes(state, parent, blockers, budget):
+    causes = {}
+    waiting = [(parent, True)] + [(blocker, False) for blocker in blockers]
+    seen = {}
+    for _ in range(2 * len(state["chosen"]) + 1):
+        following = []
+        for node in waiting:
+            identity, features = node
+            if identity == None or node in seen:
+                continue
+            seen[node] = True
+            chosen = state["chosen"][identity]
+            for key, others in chosen if features else chosen[:1]:
+                if not _cargo_solver_spend(budget, 1):
+                    return causes
+                causes[key] = True
+                following.append((key[0], True))
+                following.extend([(other, False) for other in others])
+        if not following:
+            break
+        waiting = following
+    return causes
+
+# Returns to the latest choice among `causes` that has a version left to try.
+# Without causes, that is the latest choice.
+def _cargo_solver_backjump(frames, bindings, causes):
+    for _ in range(len(frames)):
+        frame = frames.pop()
+        bindings.pop(frame["key"])
+        if causes != None:
+            if frame["key"] not in causes:
+                continue
+            frame["causes"].update(causes)
+        else:
+            frame["unexplained"] = True
+        if frame["remaining"]:
+            bindings[frame["key"]] = frame["remaining"].pop()
+            frames.append(frame)
+            return True
+        causes = None if frame["unexplained"] else {key: True for key in frame["causes"] if key != frame["key"]}
+    return False
+
 def _cargo_solver_state(initial):
-    return {"selected": {}, "pending": list(initial), "edges": [], "compatible": {}, "links": {}, "features": {}, "metadata": {}}
+    return {"selected": {}, "chosen": {}, "pending": list(initial), "edges": [], "compatible": {}, "links": {}, "features": {}, "metadata": {}}
 
 def _cargo_git_canonical_url(url):
     cleaned = url.removeprefix("git+").partition("#")[0].partition("?")[0]
@@ -238,17 +289,13 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
     bindings = {}
     last_request = {}
     backtracked = False
+    causes = None
     for _ in range(max_steps):
         if state == None:
             backtracked = True
-            if not frames:
+            if not _cargo_solver_backjump(frames, bindings, causes):
                 return _cargo_solver_failure("conflict", last_request, "no compatible Cargo package graph in supplied metadata for `" + last_request.get("name", "") + "`")
-            frame = frames.pop()
-            bindings.pop(frame["key"])
-            if not frame["remaining"]:
-                continue
-            bindings[frame["key"]] = frame["remaining"].pop()
-            frames.append(frame)
+            causes = None
             if not _cargo_solver_spend(budget, len(initial)):
                 return _cargo_solver_failure("limit", last_request, "Cargo version selection exhausted max_work=" + str(max_work))
             # Replay decisions rather than retaining a graph snapshot per branch.
@@ -283,8 +330,9 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
         if missing_patch:
             continue
         candidates = []
+        blockers = []
         for source in _cargo_patch_lookup(patched, last_request["name"], last_request["source"]):
-            found = _cargo_solver_candidates(dict(last_request, source = source), request[0], indexed, state, locks, budget)
+            found = _cargo_solver_candidates(dict(last_request, source = source), request[0], indexed, state, locks, budget, blockers)
             if found == None:
                 return _cargo_solver_failure("limit", last_request, "Cargo version selection exhausted max_work=" + str(max_work))
             candidates.extend(found)
@@ -298,7 +346,7 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
                 meta_key = (None, missing["source"]) if missing["source"].startswith("git+") else (missing["name"], missing["source"])
                 state["metadata"].setdefault(meta_key, missing)
                 continue
-            candidates = _cargo_solver_candidates(last_request, request[0], indexed, state, locks, budget)
+            candidates = _cargo_solver_candidates(last_request, request[0], indexed, state, locks, budget, blockers)
             if candidates == None:
                 return _cargo_solver_failure("limit", last_request, "Cargo version selection exhausted max_work=" + str(max_work))
         key = (request[0], request[1])
@@ -307,11 +355,12 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
         if not candidates:
             if state["metadata"]:
                 return _cargo_solver_metadata_request(state)
+            causes = _cargo_solver_causes(state, request[0], blockers, budget)
             state = None
             continue
         package = candidates.pop(0)
         if candidates and key not in bindings:
-            frames.append({"key": key, "remaining": [p["identity"] for p in reversed(candidates)]})
+            frames.append({"key": key, "remaining": [p["identity"] for p in reversed(candidates)], "causes": _cargo_solver_causes(state, request[0], blockers, budget), "unexplained": False})
             bindings[key] = package["identity"]
         if package["dependencies"] == None:
             identity = package["identity"]
@@ -326,7 +375,7 @@ def _cargo_resolve_versions(roots, packages, locked = [], max_steps = 10000, max
             if budget[0] < 0:
                 return dependencies
             package["dependencies"] = dependencies
-        activation = _cargo_solver_activate(state, request, package, budget, activate_features, definitions)
+        activation = _cargo_solver_activate(state, request, package, budget, activate_features, definitions, blockers)
         if activation == "limit":
             return _cargo_solver_failure("limit", last_request, "Cargo version selection exhausted max_work=" + str(max_work))
         if activation == "conflict":

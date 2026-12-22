@@ -381,8 +381,7 @@ def cargo_graph_metadata(ctx):
             args["registries"][request["source"]] = json_decode(files[body_key])
     args["observed"] = args.get("observed", []) + args["pending"]
     if args.get("pending_rest"):
-        next_round = args["round"] + 1
-        return {"targets": [], "deferred": [_cargo_graph_metadata_defer(args["ctx"], dict(args, round = next_round), args["pending_rest"], None, next_round)]}
+        return {"targets": [], "deferred": [_cargo_graph_metadata_defer(args["ctx"], dict(args, round = args["round"] + 1), args["pending_rest"], None, args["round"])]}
     return _cargo_graph_round(args)
 
 def _cargo_graph_solve(args, packages, metadata_available = None):
