@@ -85,7 +85,7 @@ You want to keep running `cargo` for everything, or your workspace relies on Car
 
 ## Choose Struo when
 
-Several builds often run at once on one machine, such as agents working in parallel worktrees, or you want remote execution, a cache that also covers other languages and scripts in the repository, or a standard Remote Execution API cache your team already runs. Struo needs no `struo.toml` for a supported Cargo workspace; run `struo build` next to the root `Cargo.toml` ([getting started](/docs/guide/getting-started)).
+Several builds often run at once on one machine, such as agents working in parallel worktrees, or you want remote execution, a cache that also covers other languages and scripts in the repository, or a standard Remote Execution API cache your team already runs. Struo needs no `struo.star` for a supported Cargo workspace; run `struo build` next to the root `Cargo.toml` ([getting started](/docs/guide/getting-started)).
 
 ## First experiment
 

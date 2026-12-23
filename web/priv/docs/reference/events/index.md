@@ -576,7 +576,7 @@ One request for a secret by a part of the run. Holds names and sources, never a 
 | `secret` | `string` | 1 |  |
 | `outcome` | `SecretAccessOutcome` | 2 |  |
 | `source_kind` | `string` | 3 | The kind of source that produced the value, such as env or command. |
-| `provider` | `string` | 4 | The [secret_providers.<name>] entry the value came through, if any. |
+| `provider` | `string` | 4 | The `secret_provider` entry the value came through, if any. |
 | `from_user_config` | `bool` | 5 |  |
 | `reason` | `string` | 6 | Why the request was refused. Names sources, never values. |
 | `fingerprint` | `string` | 7 | When granted, `hmac-sha256:` and the hex HMAC-SHA256 of the value. The same value has the same fingerprint on every machine that shares the fingerprint key, so a server holding that key can match a leaked value to the runs that used it. |

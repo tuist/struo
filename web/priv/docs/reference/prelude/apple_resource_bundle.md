@@ -60,13 +60,11 @@ of bundle paths and files that downstream applications embed and sign.
 
 ## Example
 
-```toml
-[[target]]
-name = "AppResources"
-kind = "apple_resource_bundle"
-
-[target.attrs]
-platform = "ios"
-resources = ["Resources/**"]
-structured_resources = ["Resources/Fixtures"]
+```starlark
+apple_resource_bundle(
+    name = "AppResources",
+    platform = "ios",
+    resources = ["Resources/**"],
+    structured_resources = ["Resources/Fixtures"],
+)
 ```

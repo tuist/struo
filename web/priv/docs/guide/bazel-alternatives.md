@@ -3,9 +3,8 @@
 Struo is an open-source, MIT-licensed Bazel alternative with remote caching and
 remote execution. Unlike Bazel, it can derive build targets from the project
 definitions and scripts you already have instead of requiring `BUILD` files.
-When you want to define the graph yourself, declare targets in `struo.toml` or
-in Starlark [`struo.star` build files](/guide/graph/starlark), and write your own
-target kinds in Starlark.
+When you want to define the graph yourself, declare targets in one
+[`struo.star`](/guide/graph/starlark), and write your own target kinds in Starlark.
 
 This page explains where Struo fits, then lists other build systems teams
 evaluate in Bazel's place, A to Z, with what each one's own documentation says.
@@ -40,7 +39,7 @@ Struo starts from what a repository already contains:
   of build files. See [Find Your Project Type](/guide/graph/ecosystems).
 - **Existing scripts.** Comment lines declare a script's inputs and outputs, and
   Struo reuses its result. See [Scripts](/guide/scripted/).
-- **Declared targets.** You can describe the rest in `struo.toml` or Starlark. See
+- **Declared targets.** You can describe the rest in Starlark. See
   [Graph](/guide/graph/).
 
 A [shared cache](/guide/infrastructure/#share-results-across-machines) can be an
@@ -95,7 +94,7 @@ adopt each of them one part at a time. These are the differences:
 | --- | --- | --- |
 | Your project files | Reads supported ones directly | You write or generate build files |
 | Existing scripts | Comment lines in the script | A rule that runs the script |
-| Custom steps | Targets in `struo.toml`, or your own kinds in Starlark | Rules in Starlark |
+| Custom steps | Targets and your own kinds in Starlark | Rules in Starlark |
 | Language support | Common features of each project type, some experimental | Depends on the rules you choose; Bazel's are the most established |
 
 Choose Struo when you want to reuse work from the projects and scripts you have,
@@ -128,7 +127,7 @@ include configuration maintenance in the comparison.
 Yes. Like Bazel, Struo caches actions by their declared inputs and can run
 them remotely. Unlike Bazel, it can derive targets from supported project
 definitions and scripts, so it does not require `BUILD` files. Teams that
-want an explicit graph can declare targets in `struo.toml` and define their
+want an explicit graph can declare targets in `struo.star` and define their
 own target kinds in Starlark.
 
 ### Can Struo build an existing Bazel workspace?

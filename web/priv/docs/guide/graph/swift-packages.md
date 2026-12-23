@@ -2,7 +2,7 @@
 
 Build and test a Swift package with Struo, and skip the modules and tests that
 haven't changed. Struo reads your `Package.swift`, so you don't need a
-`struo.toml`. Support for Swift packages is experimental.
+`struo.star`. Support for Swift packages is experimental.
 
 ## Prerequisites
 
@@ -110,27 +110,25 @@ Struo doesn't run command plugins. Keep running those with `swift package`.
 
 ## Choose a platform
 
-Add a `struo.toml` next to `Package.swift` to build for another Apple platform:
+Add a `struo.star` next to `Package.swift` to build for another Apple platform:
 
-```toml
-[[target]]
-name = "swift_package"
-kind = "swift_package_workspace"
-srcs = ["Package.swift"]
-
-[target.attrs]
-platform = "ios"
-minimum_os = "17.0"
-resolver_inputs = [
-  "Package.swift",
-  "Package.resolved",
-  "Sources/**/*",
-  "Tests/**/*",
-  "Plugins/**/*",
-  "Macros/**/*",
-  "**/Package.swift",
-  "**/Package.resolved",
-]
+```starlark
+swift_package_workspace(
+    name = "swift_package",
+    srcs = ["Package.swift"],
+    platform = "ios",
+    minimum_os = "17.0",
+    resolver_inputs = [
+        "Package.swift",
+        "Package.resolved",
+        "Sources/**/*",
+        "Tests/**/*",
+        "Plugins/**/*",
+        "Macros/**/*",
+        "**/Package.swift",
+        "**/Package.resolved",
+    ],
+)
 ```
 
 `resolver_inputs` lists the files Struo reads to find your targets. Add any other
@@ -155,9 +153,9 @@ Xcode still provides the linker and the SDK.
 To fail the build when a file imports a module its target doesn't depend on, add
 these settings to the `swift_package_workspace` target:
 
-```toml
-explicit_modules = true
-dependency_check = "error"
+```starlark
+explicit_modules = True,
+dependency_check = "error",
 ```
 
 See [Explicit modules and dependency checks](/guide/graph/apple#explicit-modules-and-dependency-checks).
@@ -187,7 +185,7 @@ struo swift -- test
 
 ## Migrate legacy dependency targets
 
-If an older `struo.toml` contains a `swift_package_dependencies` target, builds
+If your `struo.star` contains a `swift_package_dependencies` target, builds
 fail with `swift_package_native_solver_removed`. To fix it:
 
 1. Change its kind to `swift_package_workspace`.

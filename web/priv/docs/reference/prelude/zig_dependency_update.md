@@ -16,20 +16,18 @@ Without explicit edits or selections, the target refreshes all eager URL depende
 
 A lazy-only field patch keeps the existing pin without acquiring the source. Use `packages` to request a refresh. URL fields must use a URI scheme; use `file:relative/archive.tar.gz` or `file:///absolute/archive.tar.gz` for a local archive, or `path` for a directory dependency. Raw drive paths such as `C:/archive.tar.gz` are not manifest URLs; use an explicit slash-separated `file:` URI. File URI paths are percent-decoded, so `%20` names a space. For Git URLs, Zig resolves the chosen reference for this one source and Struo records its immutable commit URL with the verified native tree hash.
 
-```toml
-[[target]]
-name = "update_dependencies"
-kind = "zig_dependency_update"
-srcs = ["build.zig.zon"]
-
-[target.attrs.updates.math]
-url = "https://example.com/math-1.2.0.tar.gz"
-
-[target.attrs.updates.local]
-path = "../local"
+```starlark
+zig_dependency_update(
+    name = "update_dependencies",
+    srcs = ["build.zig.zon"],
+    updates = {
+        "math": {"url": "https://example.com/math-1.2.0.tar.gz"},
+        "local": {"path": "../local"},
+    },
+)
 ```
 
-Run `struo build update_dependencies` and inspect the proposal outputs. Struo preserves unrelated manifest text, comments and line endings. The transaction records the exact original bytes' SHA-256 and the proposed bytes' BLAKE3. Its semantic read set also records the native manifest and workspace, ancestor and package `struo.toml` contents or absences. A separate source-publication operation must recheck these inputs before applying a proposal. Builds and cache restoration do not apply proposals; transaction read-set integration remains under verification.
+Run `struo build update_dependencies` and inspect the proposal outputs. Struo preserves unrelated manifest text, comments and line endings. The transaction records the exact original bytes' SHA-256 and the proposed bytes' BLAKE3. Its semantic read set also records the native manifest and the contents or absence of the root `struo.star`. A separate source-publication operation must recheck these inputs before applying a proposal. Builds and cache restoration do not apply proposals; transaction read-set integration remains under verification.
 
 Workspace-local archives are copied to declared outputs before acquisition. The transaction binds each original archive path to the exact snapshot consumed by Zig, so a source change during acquisition cannot be mistaken for the bytes that produced the proposed hash. Remote and outside-workspace sources have no workspace read precondition: the native pin authenticates the selected bytes, not the origin's future contents or availability.
 

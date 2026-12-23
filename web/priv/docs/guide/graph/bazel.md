@@ -110,16 +110,14 @@ configurations. It ignores the `.bazelrc` files in your home and system
 directories.
 
 To use a named configuration or add a flag, declare the workspace in a
-`struo.toml` next to `MODULE.bazel`:
+`struo.star` next to `MODULE.bazel`:
 
-```toml
-[[target]]
-name = "bazel"
-kind = "bazel_workspace"
-srcs = ["MODULE.bazel"]
-
-[target.attrs]
-native_flags = ["--config=ci", "--compilation_mode=opt"]
+```starlark
+bazel_workspace(
+    name = "bazel",
+    srcs = ["MODULE.bazel"],
+    native_flags = ["--config=ci", "--compilation_mode=opt"],
+)
 ```
 
 Flags apply to the whole workspace, so you can't pass one to a single

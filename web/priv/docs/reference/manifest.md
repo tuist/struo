@@ -1,94 +1,98 @@
-# `struo.toml` Manifest
+# `struo.star` Manifest
 
-Struo uses `struo.toml` files for workspace configuration and build
-targets. The file at the workspace root owns settings shared by the whole
-repository. Additional manifests declare targets for the package directory
-that contains them.
+A workspace has one `struo.star`, at its root. It holds the settings of the whole
+repository and declares its targets. It's written in [Starlark](/guide/graph/starlark).
+[Syntax](/guide/syntax) introduces it.
 
-Script execution metadata does not belong in a manifest. Annotated scripts
+Script execution metadata does not belong in the manifest. Annotated scripts
 keep their contract in `# struo` headers described by
 [Scripted Automation](/guide/scripted/).
 
-## Discovery
+## Directories
 
-A package can declare the same content in Starlark as `struo.star` instead,
-including the root. See [Starlark](/guide/graph/starlark). A
-directory with both files fails to load.
+`directory(path, declare, *args, **kwargs)` calls the function `declare` with the
+remaining arguments. The targets it declares belong to the directory `path`: their
+identifiers start with it, and their files and `./` references are relative to it.
 
-By default, Struo discovers every `struo.toml` below the workspace root while
-skipping hidden directories. The root manifest can limit that scan:
+```starlark
+def greeting():
+    rust_library(name = "greeting", srcs = ["src/lib.rs"], edition = "2024")
 
-```toml
-[workspace]
-include = ["apps/*/struo.toml", "apps/*/struo.star", "packages/*/struo.toml"]
-exclude = ["packages/experimental/struo.toml"]
+directory("crates/greeting", greeting)
 ```
 
-`include` and `exclude` contain workspace-relative glob patterns. They match
-`struo.toml` and `struo.star` manifests and native project markers such as
-`Cargo.toml` and `mix.exs`. A pattern that ends in `struo.toml` does not match a
-`struo.star`, so list both when packages use both. An excluded path is always
-omitted. When `include` is empty, every discovered manifest and native project
-is included unless `exclude` removes it.
+`path` is relative to the workspace root and cannot leave it. Calls to `directory` with
+the same path add to the same directory. [Settings](#settings) cannot be declared inside
+one.
 
-Keep [loops](/guide/loops) in `workflows/struo.star`, or in the root manifest.
-Struo loads the manifest directly in `workflows/` even when `include` does not
-name it. To leave it out, add `workflows` to `exclude`.
+Struo reads `struo.star` and the files it [loads](/guide/graph/starlark#reuse-declarations-with-macros),
+and nothing else. It ignores a `struo.star` in a subdirectory.
 
-A directory exclusion also excludes its descendants: `exclude = ["Demos"]`
-prunes the entire `Demos` subtree, without excluding a sibling named
-`DemosOther`.
+## Native projects
 
-## Root-only Tables
+Struo reads projects such as a `Cargo.toml` or a `mix.exs` without configuration when they
+are in the workspace root. `projects` names other directories to look in:
 
-These tables are read only from the root manifest:
+```starlark
+workspace(
+    projects = [".", "ios", "services/*"],
+    exclude = ["go.mod"],
+)
+```
 
-| Table | Purpose |
+| Field | Meaning |
 | --- | --- |
-| `[workspace]` | Limits manifest discovery with `include` and `exclude`. |
-| `[workspace.configuration]` | Selects the target operating system, architecture, and additional configuration tokens. |
-| `[flags.<name>]` | Declares a typed flag that `--config <name>=<value>` sets and that adds the token `<name>=<value>`. See below. |
-| `[config_settings.<name>]` | Names a set of tokens that must all be active; the name becomes a token when they are. See below. |
-| `[platforms.<name>]` | Names an operating system, architecture, flag values, and tokens that `--config platform=<name>` applies. See below. |
-| `[reporting]` | Controls whether workspace names may appear in live run argument telemetry. |
-| `[modules]` | Loads project target-kind modules from `paths`. |
-| `[infrastructures.<name>]` | Declares a named infrastructure provider. |
-| `[infrastructure.cache]` | Chooses the shared cache provider. |
-| `[infrastructure.execution]` | Chooses the remote execution provider. |
-| `[infrastructure.artifacts]` | Chooses the artifact publication provider. |
-| `[local_cache]` | Caps the local cache on this machine with `max_size`. See below. |
-| `[local_execution_state]` | Opts into managed workspace-local compiler state with an explicit disk budget. |
-| `[toolchains.<name>]` | Selects one installation of a toolchain family and names its committed facts file. See below. |
-| `[secret_providers.<name>]` | Names the secrets manager a `secret_from_provider` source reads from. See below. |
-| `[secret_fingerprints]` | Names the variable holding the key that makes secret fingerprints match across machines. See below. |
-| `[coverage]` | Limits reported coverage and coverage-based test selection to the files matching `paths`. |
-| `[[trigger]]` | Says which targets to build, test, or run when an event happens. See [Triggers](/guide/infrastructure/triggers). |
-| `[test_selection]` | Adds or excludes (`!`) files whose change runs every test, with `tracked_files`. |
+| `projects` | Directories relative to the workspace root, or patterns that match them. `.` is the root itself. Defaults to `["."]`. |
+| `exclude` | Files or directories to ignore, relative to the workspace root. `exclude = ["go.mod"]` ignores the Go module in the root, and `exclude = ["ios/Demos"]` ignores that directory and everything below it. |
 
-Package manifests that declare `[modules]`, `[reporting]`, `[local_cache]`, `[local_execution_state]`,
-`[coverage]`, `[test_selection]`, `[[trigger]]`, `[toolchains.<name>]`, `[secret_providers.<name>]`, `[secret_fingerprints]`, `[flags.<name>]`,
-`[config_settings.<name>]` or `[platforms.<name>]` are rejected. Keep shared module
-and infrastructure configuration at the workspace root so every package sees
-the same definitions.
+A pattern such as `services/*` is the only setting that makes Struo list directories.
+
+## Settings
+
+These functions configure the workspace. Call them outside `directory(...)`:
+
+| Function | Purpose |
+| --- | --- |
+| `workspace(projects, exclude)` | Names the [native projects](#native-projects) to read. |
+| `workspace(configuration)` | Selects the target operating system, architecture, and additional configuration tokens. |
+| `bool_flag`, `string_flag`, `int_flag` | Declare a typed flag that `--config <name>=<value>` sets and that adds the token `<name>=<value>`. See [flags](#flags-config-settings-and-platforms). |
+| `config_setting` | Names a set of tokens that must all be active; the name becomes a token when they are. |
+| `platform` | Names an operating system, architecture, flag values, and tokens that `--config platform=<name>` applies. |
+| `reporting` | Controls whether workspace names may appear in live run argument telemetry. |
+| `modules` | Loads target-kind modules from `paths`. A kind you `load` doesn't need it. |
+| `infrastructure` | Declares a named infrastructure provider. |
+| `use_infrastructure` | Chooses the provider for the shared `cache`, for remote `execution`, and for publishing `artifacts`. |
+| `local_cache` | Caps the local cache on this machine with `max_size`. |
+| `local_execution_state` | Opts into managed workspace-local compiler state with an explicit disk budget. |
+| `toolchain` | Selects one installation of a toolchain family and names its committed facts file. |
+| `secret_provider` | Names the secrets manager a `secret_from_provider` source reads from. |
+| `secret_fingerprints` | Names the variable holding the key that makes secret fingerprints match across machines. |
+| `coverage` | Limits reported coverage and coverage-based test selection to the files matching `paths`. |
+| `trigger` | Says which targets to build, test, or run when an event happens. See [Triggers](/guide/infrastructure/triggers). |
+| `test_selection` | Adds or excludes (`!`) files whose change runs every test, with `tracked_files`. |
+
+Call each of them at most once, except the ones that take a `name` and `trigger`.
 
 See [Modules](/reference/modules/) and [Infrastructure](/guide/infrastructure/)
-for the contracts owned by those tables.
+for the contracts these settings refer to.
 
 ### Toolchain instances
 
-A `[toolchains.<name>]` entry selects one installation of a toolchain family,
+A `toolchain` call selects one installation of a toolchain family,
 such as one release of a compiler, and names the committed file that describes it. Target
 kinds read that file while loading the graph instead of running the toolchain,
 so a machine without the toolchain loads the same graph.
 
-```toml
-[toolchains.compiler-12]
-family = "example-compiler"
-select = { version = "12.4" }
-platforms = ["linux-x86_64", "macos-arm64"]
-components = ["runtime", "cross-arm64"]
-facts = "toolchains/compiler-12.facts.json"
-default = true
+```starlark
+toolchain(
+    name = "compiler-12",
+    family = "example-compiler",
+    select = {"version": "12.4"},
+    platforms = ["linux-x86_64", "macos-arm64"],
+    components = ["runtime", "cross-arm64"],
+    facts = "toolchains/compiler-12.facts.json",
+    default = True,
+)
 ```
 
 | Field | Meaning |
@@ -148,12 +152,18 @@ include its location. An executor declares where its workers install each
 instance with `toolchain_roots` in its execution properties. Each entry is a
 group that maps an instance to its root paths:
 
-```toml
-[infrastructure.execution.properties]
-toolchain_roots = [
-  { "compiler-12" = { home = "/opt/compiler-12.4" } },
-  { "compiler-12" = { home = "/usr/local/compiler-12.4" } },
-]
+```starlark
+use_infrastructure(
+    execution = {
+        "provider": "workers",
+        "properties": {
+            "toolchain_roots": [
+                {"compiler-12": {"home": "/opt/compiler-12.4"}},
+                {"compiler-12": {"home": "/usr/local/compiler-12.4"}},
+            ],
+        },
+    },
+)
 ```
 
 Struo uses the first group that names every root an action uses, and its paths
@@ -167,16 +177,15 @@ group's worker had. An action that no group covers fails before it is placed. Th
 inside another root, such as a directory inside an application bundle, follow
 the root they are in.
 
-`[local_cache] max_size` sets the size the local cache is kept under. It takes
+`local_cache(max_size = ...)` sets the size the local cache is kept under. It takes
 a byte count or a size such as `"50GB"` or `"8GiB"` (KB, MB, GB, and TB are
 powers of 1000; KiB, MiB, GiB, and TiB are powers of 1024), and `0` turns
 automatic cleanup off. A value that is not a size is rejected when the
 manifest loads. It defaults to 20 GB, and the `STRUO_CACHE_MAX_SIZE`
 environment variable overrides it:
 
-```toml
-[local_cache]
-max_size = "50GB"
+```starlark
+local_cache(max_size = "50GB")
 ```
 
 The local cache is shared by every workspace on the machine. When workspaces
@@ -187,20 +196,22 @@ on several workspaces with different needs. See
 
 ### Secret providers
 
-A `[secret_providers.<name>]` entry names the secrets manager your team
+A `secret_provider` call names the secrets manager your team
 already uses, so a secret can name an item in it instead of a command:
 
-```toml
-[secret_providers.team]
-kind = "onepassword"
-settings = { vault = "ci", account = "acme.1password.com" }
+```starlark
+secret_provider(
+    name = "team",
+    kind = "onepassword",
+    settings = {"vault": "ci", "account": "acme.1password.com"},
+)
 ```
 
 A secret then reads `secret_from_provider("team", "struo-bot/token")`. Struo
 turns the reference into the manager's own command-line call and runs it on
 the machine that needs the value, with the same rules as any command source:
 the manager's CLI must be installed outside the workspace. Switching managers
-means editing this entry, not every secret.
+means editing this call, not every secret.
 
 | `kind` | Reference | Settings |
 | --- | --- | --- |
@@ -221,14 +232,13 @@ Access records and `secret_caching = "identity"` name a secret value by its
 fingerprint, an HMAC-SHA256 of the value. Machines produce the same
 fingerprint for the same value only when they share the key:
 
-```toml
-[secret_fingerprints]
-key_env = "STRUO_SECRET_FINGERPRINT_KEY"
+```starlark
+secret_fingerprints(key_env = "STRUO_SECRET_FINGERPRINT_KEY")
 ```
 
 `key_env` names an environment variable holding at least 32 bytes. Where it
 is set, fingerprints are shared, and identity-keyed results can reach the
-shared cache. Where it isn't, or without this table, Struo creates a key for
+shared cache. Where it isn't, or without this call, Struo creates a key for
 the machine under its state directory, and fingerprints and identity-keyed
 results stay on that machine. Treat the key as a secret: anyone holding it
 and the records can test a guessed value. See
@@ -236,17 +246,15 @@ and the records can test a guessed value. See
 
 ## Local execution state
 
-Opt in from the root `struo.toml`:
+Opt in with `local_execution_state`:
 
-```toml
-[local_execution_state]
-enabled = true
-max_size = "2GiB"
+```starlark
+local_execution_state(enabled = True, max_size = "2GiB")
 ```
 
-`enabled` defaults to `false`. Enabling local execution state requires an
+`enabled` defaults to `False`. Enabling local execution state requires an
 explicit positive `max_size`, either a byte count or a size using the same
-units as `[local_cache]`. Missing budgets, zero, invalid sizes and unknown
+units as `local_cache`. Missing budgets, zero, invalid sizes and unknown
 fields fail manifest loading. A budget alone does not enable the feature.
 
 Struo retains mutable compiler state within the workspace under `.struo/`.
@@ -276,9 +284,8 @@ for the target-kind declaration contract.
 Argument values are hashed by default. To allow names declared in the workspace
 graph to appear as readable values in live run telemetry, opt in explicitly:
 
-```toml
-[reporting]
-argv_privacy = "workspace"
+```starlark
+reporting(argv_privacy = "workspace")
 ```
 
 Use `argv_privacy = "strict"` to keep the default. This setting does not make
@@ -287,11 +294,10 @@ arbitrary command arguments readable.
 The target configuration defaults to the host. Set it explicitly when
 analysis and dependency selection should describe another platform:
 
-```toml
-[workspace.configuration]
-os = "linux"
-arch = "arm64"
-tokens = ["release"]
+```starlark
+workspace(
+    configuration = {"os": "linux", "arch": "arm64", "tokens": ["release"]},
+)
 ```
 
 Struo normalizes common operating system and architecture names. For example,
@@ -306,69 +312,73 @@ overrides that layer on top of these workspace defaults for a single
 invocation. See the [configurations guide](/guide/graph/configuration) for
 the override model, precedence, and how outputs stay separated.
 
+### Flags, config settings, and platforms
+
 Flags, config settings, and platforms extend the configuration with more
 tokens:
 
-```toml
-[flags.mode]
-type = "string"            # "bool", "string", or "int"
-default = "fastbuild"
-values = ["fastbuild", "dbg", "opt"]   # strings only, optional
+```starlark
+string_flag(
+    name = "mode",
+    values = ["fastbuild", "dbg", "opt"],
+    build_setting_default = "fastbuild",
+)
 
-[config_settings.linux_opt]
-match_all = ["linux", "mode=opt"]
+config_setting(name = "linux_opt", match_all = ["linux", "mode=opt"])
 
-[platforms.linux_arm]
-os = "linux"
-arch = "aarch64"
-tokens = ["musl"]
-flags = { mode = "opt" }
+platform(
+    name = "linux_arm",
+    os = "linux",
+    arch = "aarch64",
+    tokens = ["musl"],
+    flags = {"mode": "opt"},
+)
 ```
 
-| Table | Field | Meaning |
+| Function | Field | Meaning |
 | --- | --- | --- |
-| `[flags.<name>]` | `type` | `bool`, `string`, or `int`. |
-| `[flags.<name>]` | `default` | The value when no `--config <name>=...` is given, of the flag's type. |
-| `[flags.<name>]` | `values` | For string flags, the allowed values. Omit it to allow any string. |
-| `[config_settings.<name>]` | `match_all` | Tokens that must all be active. Entries shaped like `<flag>=<value>` must name a declared flag and an allowed value. |
-| `[platforms.<name>]` | `os`, `arch` | Operating system and architecture, normalized as above. Either may be omitted. |
-| `[platforms.<name>]` | `tokens` | Extra tokens the platform adds. |
-| `[platforms.<name>]` | `flags` | Flag values the platform sets, checked against each flag. |
+| `bool_flag`, `string_flag`, `int_flag` | `build_setting_default` | The value when no `--config <name>=...` is given, of the flag's type. |
+| `string_flag` | `values` | The allowed values. Omit it to allow any string. |
+| `config_setting` | `match_all` | Tokens that must all be active. Entries shaped like `<flag>=<value>` must name a declared flag and an allowed value. |
+| `platform` | `os`, `arch` | Operating system and architecture, normalized as above. Either may be omitted. |
+| `platform` | `tokens` | Extra tokens the platform adds. |
+| `platform` | `flags` | Flag values the platform sets, checked against each flag. |
 
 Each flag adds the token `<name>=<value>` after the platform tokens and before
 the additional `tokens`. A matching config setting adds its name ahead of every
 other token, so it wins in a `select`. Flag, config setting, and platform names
 use letters, digits, `_`, `-`, and `.`; a flag cannot be named `os`, `arch`,
-`token`, or `platform`. In `struo.star`, `string_flag`, `bool_flag`, and
-`int_flag` (with `name`, `build_setting_default`, and for strings `values`),
-`config_setting`, and `platform` write these tables.
+`token`, or `platform`.
 
 Tuist provides both execution and shared caching. Bind each capability
 independently, naming the same infrastructure for both:
 
-```toml
-[infrastructures.tuist]
-kind = "tuist"
-account = "acme"
-project = "app"
+```starlark
+infrastructure(
+    name = "tuist",
+    kind = "tuist",
+    account = "acme",
+    project = "app",
+)
 
-[infrastructure.cache]
-provider = "tuist"
-
-[infrastructure.execution]
-provider = "tuist"
+use_infrastructure(
+    cache = {"provider": "tuist"},
+    execution = {"provider": "tuist"},
+)
 ```
 
 Any Bazel Remote Execution API service provides the same two capabilities with
 `kind = "reapi"`:
 
-```toml
-[infrastructures.bazel]
-kind = "reapi"
-url = "grpcs://remote.example.com"
-instance_name = "main"
-auth = { kind = "bearer", token_env = "REMOTE_TOKEN" }
-platform = { OSFamily = "linux" }
+```starlark
+infrastructure(
+    name = "bazel",
+    kind = "reapi",
+    url = "grpcs://remote.example.com",
+    instance_name = "main",
+    auth = {"kind": "bearer", "token_env": "REMOTE_TOKEN"},
+    platform = {"OSFamily": "linux"},
+)
 ```
 
 See [Bazel Remote APIs](/guide/infrastructure/reapi) for every field.
@@ -388,8 +398,8 @@ Fields of an infrastructure with `kind = "tuist"`:
 | `project` | The Tuist project. Use the same one for the cache and for execution. |
 | `execution_image` | The Linux worker image to require, such as `"sha-..."`. Without it, Struo uses the image Tuist currently runs, and actions run again after Tuist updates it. With it, builds fail instead. |
 
-Fields of `[infrastructure.execution.properties.sandbox]`, which selects macOS
-sandboxes instead of Linux workers:
+Fields of `use_infrastructure(execution = {"properties": {"sandbox": {...}}})`, which
+selects macOS sandboxes instead of Linux workers:
 
 | Field | Meaning |
 | --- | --- |
@@ -428,49 +438,44 @@ A published artifact and its dependencies can be up to 20 GiB.
 
 ## Targets
 
-The root manifest and package manifests can declare one or more targets:
+A target is a call to its kind:
 
-```toml
-[[target]]
-name = "hello"
-kind = "rust_binary"
-srcs = ["src/**/*.rs"]
-deps = ["../greeting/greeting"]
-
-[target.attrs]
-crate_root = "src/main.rs"
-edition = "2024"
+```starlark
+rust_binary(
+    name = "hello",
+    srcs = ["src/**/*.rs"],
+    deps = ["../greeting/greeting"],
+    crate_root = "src/main.rs",
+    edition = "2024",
+)
 ```
 
 Every target accepts these common fields:
 
 | Field | Required | Meaning |
 | --- | --- | --- |
-| `name` | yes | Name unique within the package. |
-| `kind` | yes | Target kind that defines attributes, dependencies, providers, and verbs. |
-| `srcs` | no | Package-relative source paths or glob patterns, or a [`select`](/guide/graph/configuration#choose-values-with-select) or `concat` of them, picked when the graph loads. Paths starting with `.struo/` refer to runtime state at the workspace root. |
+| `name` | yes | Name unique within the directory. |
+| `srcs` | no | Package-relative source paths or glob patterns, or a [`select`](/guide/graph/configuration#choose-values-with-select) of them, picked when the graph loads. Paths starting with `.struo/` refer to runtime state at the workspace root. |
 | `deps` | no | Target identifiers consumed by this target. |
 | `dependencies` | no | Named dependency roles declared by the target kind. Each role contains target identifiers and validates its own provider contract. |
 | `visibility` | no | Consumers allowed to depend on this target. An empty list is public. |
 | `target_compatible_with` | no | Configuration tokens that must all be active for the target to build, or a `select` of such lists. The token `incompatible` is never active. A target that is incompatible, or depends on one that is, is skipped when Struo picks targets and fails when named directly. See [Limit where targets build](/guide/graph/configuration#limit-where-targets-build). |
-| `attrs` | no | Target-kind-specific values validated against the selected schema. |
 
-Unknown manifest fields are rejected. Use
+Every other argument is a setting of the target kind, validated against its schema. When a
+setting has the name of one of these fields, pass it as `attrs = {"name": ...}`. Unknown
+settings are rejected. Use
 [`struo query schema <kind>`](/reference/cli/query/schema) to inspect the
 attributes and dependency contracts accepted by a target kind.
 
 Use `deps` for the target kind's default dependency role. Use
-`[target.dependencies]` when the schema exposes more precise roles:
+`dependencies` when the schema exposes more precise roles:
 
-```toml
-[[target]]
-name = "app"
-kind = "rust_binary"
-deps = ["./library"]
-
-[target.dependencies]
-proc_macro_deps = ["./derive"]
-link_deps = ["./native"]
+```starlark
+rust_binary(
+    name = "app",
+    deps = ["./library"],
+    dependencies = {"proc_macro_deps": ["./derive"], "link_deps": ["./native"]},
+)
 ```
 
 Validation checks each role against its matching schema entry. Analysis keeps
@@ -483,14 +488,11 @@ many dependencies.
 
 ### System dependencies
 
-Use `name` for the local target and `attrs.package` for the versioned package
+Use `name` for the local target and `package` for the versioned package
 from `struo query schema system_dependency`:
 
-```toml
-[[target]]
-name = "musl"
-kind = "system_dependency"
-attrs.package = "musl-1.2.5-x86_64-linux"
+```starlark
+system_dependency(name = "musl", package = "musl-1.2.5-x86_64-linux")
 ```
 
 Only [targets that use the dependency](/guide/graph/system-dependencies)
@@ -499,19 +501,19 @@ need to refer to `musl`.
 ## Target Identifiers
 
 A target identifier combines its package path and target name. A target named
-`hello` in `apps/hello/struo.toml` has the identifier `apps/hello/hello`. A
-target in the root manifest uses its name directly.
+`hello` in `directory("apps/hello", ...)` has the identifier `apps/hello/hello`. A
+target declared outside a directory uses its name directly.
 
 Dependency references resolve as follows:
 
 - `packages/logging/logging` is relative to the workspace root.
-- `./support` is relative to the package containing the current manifest.
+- `./support` is relative to the directory that declares the target.
 - `../shared/shared` moves from the current package to a sibling package.
 
 Use one of these identifiers with `struo query target`, `struo build`, `struo
 run`, and `struo test`.
 
-Target-valued entries under `[target.attrs]` use the same normalization rules.
+Settings that name targets use the same normalization rules.
 `struo query validate-workspace` checks that these references resolve to a
 declared target, and `struo build`, `struo run`, and `struo test` stop with
 the same `missing_dependency` diagnostic before building a target whose
@@ -522,11 +524,11 @@ missing name, the diagnostic suggests its `./` reference.
 
 Targets are public unless `visibility` restricts them:
 
-```toml
-[[target]]
-name = "Core"
-kind = "rust_library"
-visibility = ["package:apps/client", "subtree:tools", "tests/CoreTests"]
+```starlark
+rust_library(
+    name = "Core",
+    visibility = ["package:apps/client", "subtree:tools", "tests/CoreTests"],
+)
 ```
 
 Each entry grants access to one class of consumer:
@@ -537,11 +539,11 @@ Each entry grants access to one class of consumer:
 - `subtree:tools` grants access to targets in `tools` and its child packages.
 - `tests/CoreTests` grants access to one exact target.
 
-A package can set the visibility of every target that does not set its own:
+A directory can set the visibility of every target that does not set its own. Call
+`package` before its first target:
 
-```toml
-[package]
-default_visibility = ["private"]
+```starlark
+package(default_visibility = ["private"])
 ```
 
 Exact targets use the same workspace-relative and package-relative
@@ -554,16 +556,17 @@ dependency edge crosses the declared boundary.
 Target kinds can accept `select` values for configurable attributes. A target
 can also select dependencies for the workspace target configuration:
 
-```toml
-[target.deps.select]
-macos = ["./apple_support"]
-linux = ["./linux_support"]
-default = ["./portable_support"]
+```starlark
+deps = select({
+    "macos": ["./apple_support"],
+    "linux": ["./linux_support"],
+    "default": ["./portable_support"],
+}),
 ```
 
 The target-kind schema reports both `configurable` and `implemented` for every
 attribute. Validation rejects `select` on a non-configurable attribute and
-rejects an unavailable compatibility attribute marked `implemented = false`.
+rejects an unavailable compatibility attribute marked `"implemented": false`.
 Schemas can also report `allowed_values` for string attributes. Validation
 rejects other values with the target, attribute, and accepted replacements.
 Schemas can report `disallowed_values` when only a small reserved set should

@@ -80,13 +80,11 @@ The target emits `zig_binary`.
 
 ## Example
 
-```toml
-[[target]]
-name = "hello"
-kind = "zig_binary"
-srcs = ["src/**/*.zig"]
-deps = ["./math"]
-
-[target.attrs]
-main = "src/main.zig"
+```starlark
+zig_binary(
+    name = "hello",
+    srcs = ["src/**/*.zig"],
+    deps = ["./math"],
+    main = "src/main.zig",
+)
 ```

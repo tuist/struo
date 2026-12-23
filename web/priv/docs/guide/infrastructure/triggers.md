@@ -1,6 +1,6 @@
 # Triggers
 
-Keep the rules for what CI runs in `struo.toml` instead of in your CI service's
+Keep the rules for what CI runs in `struo.star` instead of in your CI service's
 workflow file. A trigger says "when this branch changes, test these
 [targets](/guide/concepts#target)", and one fixed CI job asks Struo what to do.
 
@@ -23,17 +23,20 @@ maintain, such as the [GitHub Actions](/guide/infrastructure/github-actions) or
 
 ## Declare a trigger
 
-Add a trigger to the `struo.toml` at the root of your repository:
+Add a trigger to the `struo.star` at the root of your repository:
 
-```toml
-[[trigger]]
-id = "verify-main"
-on = { event = "vcs.ref_changed", refs = ["refs/heads/main"] }
-
-[[trigger.invoke]]
-target = "checks/core"
-verb = "test"
-configuration = { os = "linux", arch = "x86_64", tokens = [] }
+```starlark
+trigger(
+    id = "verify-main",
+    on = {"event": "vcs.ref_changed", "refs": ["refs/heads/main"]},
+    invoke = [
+        {
+            "target": "checks/core",
+            "verb": "test",
+            "configuration": {"os": "linux", "arch": "x86_64", "tokens": []},
+        },
+    ],
+)
 ```
 
 This tests the target `checks/core` when `main` changes.
@@ -46,8 +49,7 @@ This tests the target `checks/core` when `main` changes.
   ask it to.
 - `configuration` is the system to build for. The CI machine must match it.
 
-Add more `[[trigger.invoke]]` tables to run more targets. In a `struo.star`, write
-the same fields as `trigger(id = ..., on = ..., invoke = [...])`.
+Add more entries to `invoke` to run more targets.
 
 ## Try it on your computer
 
@@ -103,23 +105,26 @@ matches `refs/heads/release/2.0` but not `refs/heads/release/2/0`, and
 
 ## Run the tests a change affects
 
-Set `affected = true` instead of naming a target:
+Set `"affected": True` instead of naming a target:
 
-```toml
-[[trigger]]
-id = "verify-changes"
-on = { event = "vcs.change_proposed", refs = ["refs/heads/main"] }
-
-[[trigger.invoke]]
-affected = true
-verb = "test"
-configuration = { os = "linux", arch = "x86_64", tokens = [] }
+```starlark
+trigger(
+    id = "verify-changes",
+    on = {"event": "vcs.change_proposed", "refs": ["refs/heads/main"]},
+    invoke = [
+        {
+            "affected": True,
+            "verb": "test",
+            "configuration": {"os": "linux", "arch": "x86_64", "tokens": []},
+        },
+    ],
+)
 ```
 
 Add the commit the change started from to the event file, as `base`. Struo
 compares it with `revision` and runs the tests that use a changed file, directly
 or through a dependency. A changed file that no target lists counts for the tests
-of the nearest package, and a change to the root `struo.toml` runs every test.
+of the nearest package, and a change to `struo.star` runs every test.
 Without `base`, every test runs. When nothing is affected, the run passes.
 
 If a change deletes a test, `affected` stops running it. Name a test that must
@@ -128,10 +133,16 @@ always run as its own `target`: when a change removes it, the run fails.
 ## Build for another platform
 
 `configuration` can also name a [platform and flags](/guide/graph/configuration)
-from your root `struo.toml`:
+from your `struo.star`:
 
-```toml
-configuration = { os = "linux", arch = "x86_64", tokens = [], platform = "linux_musl", flags = { mode = "opt" } }
+```starlark
+"configuration": {
+    "os": "linux",
+    "arch": "x86_64",
+    "tokens": [],
+    "platform": "linux_musl",
+    "flags": {"mode": "opt"},
+},
 ```
 
 This matches `--config platform=linux_musl --config mode=opt` on the command line.
@@ -164,13 +175,11 @@ struo query workflows --at main
 
 ```text
 verify-main          trigger  vcs.ref_changed refs/heads/main
-workflows/fix-issue  loop     inputs: issue
+fix-issue            loop     inputs: issue
 ```
 
-Struo reads the root manifest, the manifest in `workflows/`, and the files they
-load. It doesn't search other folders or run your build tools, and with `--at` it
-doesn't need a checkout, so a bare repository works. Loops in other folders still
-run, but they aren't listed. Add `--format json` for each workflow's inputs and
+Struo reads `struo.star` and the files it loads. It doesn't run your build tools, and
+with `--at` it doesn't need a checkout, so a bare repository works. Add `--format json` for each workflow's inputs and
 the command that starts it.
 
 Pass an event file to see which workflows it starts, and why the others don't:
@@ -182,7 +191,7 @@ struo query workflows --at main --event /tmp/event.json
 `--at` names the commit the rules come from, and `revision` in the event is the
 commit to test. Use an approved commit for `--at`, so a pull request can't remove
 its own tests. The command fails if it can't read a definition, after it lists the
-others. If the root manifest is broken, it lists nothing.
+others. If `struo.star` itself is broken, it lists nothing.
 
 ## Connect a CI service
 

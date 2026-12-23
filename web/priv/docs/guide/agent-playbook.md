@@ -27,16 +27,15 @@ target's details aren't known until it is built, build it once and ask again.
 2. `struo_list_target_kinds` with a short `query`, such as `rust`, finds the right
    kind. Always pass a query: the full list is long.
 3. `struo_query_schema` describes the kind's settings and examples.
-4. `struo_materialize_example` copies an example into the project. It writes
-   nothing if a file is in the way. Pass `starlark: true` if the project uses
-   `struo.star`.
+4. `struo_materialize_example` copies an example into the project. It adds
+   the targets to `struo.star`, and writes nothing if a file is in the way.
 5. `struo_validate_workspace` checks the whole project. Each problem comes with a
    way to fix it. Repeat until `valid` is `true`.
 6. `struo_build_target` and `struo_run_target` try the result. A run returns what
    the program printed.
 
 To change targets later, use `struo_apply_edit` and then validate again. It
-refuses to edit targets that a function or loop in a `struo.star` creates, so
+refuses to edit targets that a function called with arguments or a `for` creates, so
 edit that file directly.
 
 ## Adopt existing test runners

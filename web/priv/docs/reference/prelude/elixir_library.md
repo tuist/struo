@@ -123,14 +123,12 @@ The target emits `elixir_app`.
 
 ## Example
 
-```toml
-[[target]]
-name = "greeting"
-kind = "elixir_library"
-srcs = ["lib/**/*.ex"]
-
-[target.attrs]
-app_name = "greeting"
+```starlark
+elixir_library(
+    name = "greeting",
+    srcs = ["lib/**/*.ex"],
+    app_name = "greeting",
+)
 ```
 
 Use [`elixir_test`](/reference/prelude/elixir_test) with a separate

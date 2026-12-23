@@ -60,25 +60,19 @@ The target emits `rust_build_script`.
 
 ## Example
 
-```toml
-[[target]]
-name = "hello"
-kind = "rust_library"
-srcs = ["src/**/*.rs", "build.rs"]
+```starlark
+rust_library(
+    name = "hello",
+    srcs = ["src/**/*.rs", "build.rs"],
+    dependencies = {"build_script_deps": ["./hello-build-script"]},
+    crate_name = "hello",
+    build_script = "build.rs",
+)
 
-[target.attrs]
-crate_name = "hello"
-build_script = "build.rs"
-
-[target.dependencies]
-build_script_deps = ["./hello-build-script"]
-
-[[target]]
-name = "hello-build-script"
-kind = "rust_build_script"
-srcs = ["src/**/*.rs", "build.rs"]
-
-[target.attrs]
-crate_name = "hello"
-build_script = "build.rs"
+rust_build_script(
+    name = "hello-build-script",
+    srcs = ["src/**/*.rs", "build.rs"],
+    crate_name = "hello",
+    build_script = "build.rs",
+)
 ```

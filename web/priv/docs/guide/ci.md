@@ -57,19 +57,20 @@ This works, but every job starts with an empty cache and does all the work.
 
 ## Share a cache
 
-Name a place for shared results in the `struo.toml` at the root of your
+Name a place for shared results in the `struo.star` at the root of your
 repository. This example uses a storage bucket:
 
-```toml
-[infrastructures.team_cache]
-kind = "object_store"
-url = "s3://acme-build-cache/struo"
+```starlark
+infrastructure(
+    name = "team_cache",
+    kind = "object_store",
+    url = "s3://acme-build-cache/struo",
+)
 
-[infrastructure.cache]
-provider = "team_cache"
+use_infrastructure(cache = {"provider": "team_cache"})
 ```
 
-The first table describes the bucket and gives it a name you choose. The second
+The first call describes the bucket and gives it a name you choose. The second
 one selects it. You can also use a cache server or a hosted service. See
 [the providers](/guide/infrastructure/#available-providers) and what each needs
 to sign in.

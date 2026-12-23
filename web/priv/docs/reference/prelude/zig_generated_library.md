@@ -28,17 +28,13 @@ The module attributes `import_name`, `import_names`, `extra_srcs`, `data`, and
 
 ## Example
 
-```toml
-[[target]]
-name = "types"
-kind = "zig_generated_library"
-srcs = ["schema.json"]
-deps = ["parser"]
-
-[target.dependencies]
-generator = ["codegen"]
-
-[target.attrs]
-args = ["--schema", "schema.json", "--output", "{output}"]
-import_name = "types"
+```starlark
+zig_generated_library(
+    name = "types",
+    srcs = ["schema.json"],
+    deps = ["parser"],
+    dependencies = {"generator": ["codegen"]},
+    args = ["--schema", "schema.json", "--output", "{output}"],
+    import_name = "types",
+)
 ```

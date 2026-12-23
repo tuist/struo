@@ -9,10 +9,8 @@ The separate [`react_native_dependencies`](/reference/prelude/react_native_depen
 kind uses the same graph-owned packages and adds selected React Native and
 Hermes identities. Neither kind falls back to a native installation.
 
-```toml
-[[target]]
-name = "dependencies"
-kind = "javascript_dependencies"
+```starlark
+javascript_dependencies(name = "dependencies")
 ```
 
 Declare this target beside the workspace's `package.json`. Set the `lockfile`
@@ -170,14 +168,13 @@ larger expansions explicitly.
 The experimental deferred-graph integration also supports pnpm, npm, Bun, Yarn Classic and Berry
 registry resolution without a preexisting lock:
 
-```toml
-[[target]]
-name = "dependencies"
-kind = "javascript_dependencies"
-[target.attrs]
-lockfile = "pnpm-lock.yaml"
-resolution = "update"
-metadata_generation = "refresh-1"
+```starlark
+javascript_dependencies(
+    name = "dependencies",
+    lockfile = "pnpm-lock.yaml",
+    resolution = "update",
+    metadata_generation = "refresh-1",
+)
 ```
 
 For Yarn Classic, set `lockfile = "yarn.lock"`. Classic workspaces use native

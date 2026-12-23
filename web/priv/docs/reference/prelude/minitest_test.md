@@ -21,7 +21,7 @@ tests:
 struo query example minitest_test minitest-test-minimal --format json
 ```
 
-Copy the declaration below into `struo.toml`, adjust `srcs` and `ruby` for the
+Copy the declaration below into `struo.star`, adjust `srcs` and `ruby` for the
 project, then establish discovery and run the file batches:
 
 ```sh
@@ -81,11 +81,8 @@ invocations cannot establish complete replacement checkpoints.
 
 ## Example
 
-```toml
-[[target]]
-name = "tests"
-kind = "minitest_test"
-srcs = ["test/**/*_test.rb"]
+```starlark
+minitest_test(name = "tests", srcs = ["test/**/*_test.rb"])
 ```
 
 Shared helpers and runtime files must be included in `srcs` or `data`.

@@ -1,7 +1,7 @@
 # Kotlin JVM Builds and Tests
 
 Build, run, and test Kotlin and Java code on the JVM with Struo, and skip what
-hasn't changed. You describe the code in a `struo.toml`.
+hasn't changed. You describe the code in `struo.star`.
 
 For Android code, use the [Android guide](/guide/graph/android). Struo can't read a
 Gradle build that uses the Kotlin plugin. See
@@ -45,29 +45,25 @@ targets:
 ```
 
 The words in brackets are the commands each target accepts. The targets come from
-`struo.toml`:
+`struo.star`:
 
-```toml
-[[target]]
-name = "Greeting"
-kind = "kotlin_jvm_library"
-srcs = ["src/main/kotlin/dev/struo/greeting/**/*.kt"]
+```starlark
+kotlin_jvm_library(
+    name = "Greeting",
+    srcs = ["src/main/kotlin/dev/struo/greeting/**/*.kt"],
+    module_name = "greeting",
+)
 
-[target.attrs]
-module_name = "greeting"
-
-[[target]]
-name = "Hello"
-kind = "kotlin_jvm_binary"
-srcs = ["src/main/kotlin/dev/struo/hello/**/*.kt"]
-deps = ["./Greeting"]
-
-[target.attrs]
-main_class = "dev.struo.hello.MainKt"
-args = ["Struo"]
+kotlin_jvm_binary(
+    name = "Hello",
+    srcs = ["src/main/kotlin/dev/struo/hello/**/*.kt"],
+    deps = ["./Greeting"],
+    main_class = "dev.struo.hello.MainKt",
+    args = ["Struo"],
+)
 ```
 
-`./Greeting` means the target `Greeting` in the same `struo.toml`. `args` are the
+`./Greeting` means the target `Greeting` in the same directory. `args` are the
 arguments the program receives.
 
 ### Build and run
@@ -101,12 +97,12 @@ class GreetingTest {
 
 Add a target for the tests:
 
-```toml
-[[target]]
-name = "GreetingTests"
-kind = "kotlin_jvm_test"
-srcs = ["src/test/kotlin/**/*.kt"]
-deps = ["./Greeting"]
+```starlark
+kotlin_jvm_test(
+    name = "GreetingTests",
+    srcs = ["src/test/kotlin/**/*.kt"],
+    deps = ["./Greeting"],
+)
 ```
 
 Run one test target by name, or every test in the workspace:
@@ -125,9 +121,8 @@ Without a test framework, Struo runs methods whose names start with `test`. To u
 JUnit, add its libraries as [prebuilt archives](#import-prebuilt-java-archives) and
 set `test_framework`:
 
-```toml
-[target.attrs]
-test_framework = "junit5"
+```starlark
+test_framework = "junit5",
 ```
 
 Use `"junit4"` for JUnit 4. Set one of them if your tests use setup and teardown
@@ -141,13 +136,11 @@ libraries each one needs.
 
 Use `java_import` for JAR files in your repository:
 
-```toml
-[[target]]
-name = "TestLibraries"
-kind = "java_import"
-
-[target.attrs]
-jars = ["third_party/junit-4.13.2.jar", "third_party/hamcrest-core-1.3.jar"]
+```starlark
+java_import(
+    name = "TestLibraries",
+    jars = ["third_party/junit-4.13.2.jar", "third_party/hamcrest-core-1.3.jar"],
+)
 ```
 
 Then add `"./TestLibraries"` to the `deps` of any Kotlin or Android target.
@@ -158,14 +151,15 @@ To download Maven libraries listed in a `gradle.lockfile`, use
 ### Model classpath roles
 
 `deps` makes a library available when compiling and when running. Use
-`[target.dependencies]` when you need something more specific:
+`dependencies` when you need something more specific:
 
-```toml
-[target.dependencies]
-associates = ["./FriendModule"]
-exported_deps = ["./PublicTypes"]
-provided_deps = ["./CompileApi"]
-runtime_deps = ["./RuntimeSupport"]
+```starlark
+dependencies = {
+    "associates": ["./FriendModule"],
+    "exported_deps": ["./PublicTypes"],
+    "provided_deps": ["./CompileApi"],
+    "runtime_deps": ["./RuntimeSupport"],
+},
 ```
 
 - `associates` lets this target use the `internal` declarations of another one.
@@ -179,14 +173,12 @@ runtime_deps = ["./RuntimeSupport"]
 List `.java` files in `srcs`, alone or together with Kotlin. Each language can use
 the other:
 
-```toml
-[[target]]
-name = "Greeting"
-kind = "kotlin_jvm_library"
-srcs = ["src/main/kotlin/**/*.kt", "src/main/java/**/*.java"]
-
-[target.attrs]
-jvm_target = "17"
+```starlark
+kotlin_jvm_library(
+    name = "Greeting",
+    srcs = ["src/main/kotlin/**/*.kt", "src/main/java/**/*.java"],
+    jvm_target = "17",
+)
 ```
 
 `jvm_target` is the oldest Java version that can run the result. The default is
@@ -196,9 +188,8 @@ jvm_target = "17"
 
 `resource_dirs` copies the contents of a directory into a library's JAR:
 
-```toml
-[target.attrs]
-resource_dirs = ["src/main/resources"]
+```starlark
+resource_dirs = ["src/main/resources"],
 ```
 
 The directory can't contain symbolic links. Set `manifest` to a file to use your
@@ -208,12 +199,9 @@ own JAR manifest.
 
 Put the plug-in's JAR in your repository and pass its options:
 
-```toml
-[target.attrs]
-compiler_plugin_jars = ["tools/serialization-plugin.jar"]
-compiler_plugin_options = [
-  "plugin:org.example.serialization:enabled=true",
-]
+```starlark
+compiler_plugin_jars = ["tools/serialization-plugin.jar"],
+compiler_plugin_options = ["plugin:org.example.serialization:enabled=true"],
 ```
 
 Struo doesn't run annotation processors or Kotlin Symbol Processing. Generate that
@@ -224,15 +212,16 @@ code in a [script](/guide/scripted/) and list the result in `srcs`.
 To build the JVM side of a Kotlin Multiplatform module, keep the JVM sources in
 `srcs` and list the shared ones in `source_sets`:
 
-```toml
-[[target]]
-name = "Result"
-kind = "kotlin_jvm_library"
-srcs = ["src/jvmMain/kotlin/**/*.kt"]
-
-[target.attrs]
-source_sets = { commonMain = ["src/commonMain/kotlin/**/*.kt"], nonJsMain = ["src/nonJsMain/kotlin/**/*.kt"] }
-source_set_depends_on = { nonJsMain = ["commonMain"] }
+```starlark
+kotlin_jvm_library(
+    name = "Result",
+    srcs = ["src/jvmMain/kotlin/**/*.kt"],
+    source_sets = {
+        "commonMain": ["src/commonMain/kotlin/**/*.kt"],
+        "nonJsMain": ["src/nonJsMain/kotlin/**/*.kt"],
+    },
+    source_set_depends_on = {"nonJsMain": ["commonMain"]},
+)
 ```
 
 `expect` and `actual` declarations match as they do in Gradle.
@@ -247,30 +236,30 @@ To use Kotlin code in an Apple app, build it with
 A multi-release JAR holds newer versions of some classes. Put the base classes in
 `srcs` and the newer ones in `versioned_java_sources`:
 
-```toml
-[target.attrs]
-jvm_target = "1.8"
-versioned_java_sources = { "14" = ["src/main/java14/**/*.java"], "16" = ["src/main/java16/**/*.java"] }
+```starlark
+jvm_target = "1.8",
+versioned_java_sources = {
+    "14": ["src/main/java14/**/*.java"],
+    "16": ["src/main/java16/**/*.java"],
+},
 ```
 
 Your JDK must support every release you list.
 
 To add a Java module descriptor, put `module-info.java` in a group for Java 9 or
 later and set `java_module_name` to the name it declares. List the modules it
-requires, other than the JDK's, as `java_module_deps` under
-`[target.dependencies]`. If the program also needs them when it runs, add them to
+requires, other than the JDK's, as `java_module_deps` in
+`dependencies`. If the program also needs them when it runs, add them to
 `runtime_deps`.
 
 ## Local incremental compilation
 
 On Linux, with Kotlin 2.4.21 and JDK 17, Struo can recompile only the files an edit
-affects instead of the whole target. This is off by default. Turn it on in the
-root `struo.toml`:
+affects instead of the whole target. This is off by default. Turn it on in
+`struo.star`:
 
-```toml
-[local_execution_state]
-enabled = true
-max_size = "2GiB"
+```starlark
+local_execution_state(enabled = True, max_size = "2GiB")
 ```
 
 The first build downloads the Kotlin tools it needs. It applies to libraries and
@@ -285,11 +274,10 @@ These results stay on your computer and aren't shared with your team. See
 
 When Struo finds a Gradle build that uses the Kotlin plugin, commands such as
 `struo query targets` stop with an error about unsupported plugins. Tell Struo to
-ignore the Gradle files in the `struo.toml` at the root of the repository:
+ignore the Gradle files in `struo.star`:
 
-```toml
-[workspace]
-exclude = ["**/build.gradle", "**/build.gradle.kts"]
+```starlark
+workspace(exclude = ["build.gradle", "build.gradle.kts"])
 ```
 
 Then describe one module at a time, starting with one that has few dependencies.

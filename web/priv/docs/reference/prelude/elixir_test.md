@@ -125,11 +125,11 @@ For generated native test targets, configure
 Each setup task is an exact argument vector. Do not include the `mix`
 executable:
 
-```toml
+```starlark
 setup_tasks = [
-  ["ecto.create", "--quiet", "--no-compile", "--no-deps-check"],
-  ["ecto.migrate", "--quiet", "--no-compile", "--no-deps-check"],
-]
+    ["ecto.create", "--quiet", "--no-compile", "--no-deps-check"],
+    ["ecto.migrate", "--quiet", "--no-compile", "--no-deps-check"],
+],
 ```
 
 ## Dependency Edges
@@ -150,22 +150,18 @@ The target emits `struo_test_info`.
 
 ## Example
 
-```toml
-[[target]]
-name = "greeting"
-kind = "elixir_library"
-srcs = ["lib/**/*.ex"]
+```starlark
+elixir_library(
+    name = "greeting",
+    srcs = ["lib/**/*.ex"],
+    app_name = "greeting",
+    mix_env = "test",
+)
 
-[target.attrs]
-app_name = "greeting"
-mix_env = "test"
-
-[[target]]
-name = "greeting_test"
-kind = "elixir_test"
-srcs = ["test/**/*_test.exs"]
-deps = ["./greeting"]
-
-[target.attrs]
-labels = ["unit"]
+elixir_test(
+    name = "greeting_test",
+    srcs = ["test/**/*_test.exs"],
+    deps = ["./greeting"],
+    labels = ["unit"],
+)
 ```

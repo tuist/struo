@@ -71,7 +71,7 @@ Requires `struo mcp --allow-run`. Matches `struo artifact export <target>`. Pack
 
 Explicitly publish exported artifacts through named infrastructure.
 
-Requires `struo mcp --allow-run` and authorization to publish to the selected infrastructure. Matches `struo artifact publish <target>`. Defaults to [infrastructure.artifacts]; provider overrides its name. local retains arbitrary artifact types. Check the selected provider's supported formats and retry guarantees before publishing or retrying. A cache hit never skips publication. Publishing does not run the published content. config accepts KEY=VALUE overrides; track is publication context, not content identity.
+Requires `struo mcp --allow-run` and authorization to publish to the selected infrastructure. Matches `struo artifact publish <target>`. Defaults to `use_infrastructure(artifacts = ...)`; provider overrides its name. local retains arbitrary artifact types. Check the selected provider's supported formats and retry guarantees before publishing or retrying. A cache hit never skips publication. Publishing does not run the published content. config accepts KEY=VALUE overrides; track is publication context, not content identity.
 
 **Input schema**
 
@@ -132,7 +132,7 @@ Call this first when filesystem tools and the Struo server may have different wo
     "arch": "aarch64",
     "tokens": ["linux-arm64", "linux-aarch64", "linux", "arm64", "aarch64", "default"]
   },
-  "root_manifest": { "path": "/work/project/struo.toml", "exists": false },
+  "root_manifest": { "path": "/work/project/struo.star", "exists": false },
   "target_count": 0,
   "packages": [],
   "empty": true,
@@ -146,7 +146,7 @@ Call this first when filesystem tools and the Struo server may have different wo
 
 List the workflows a repository offers: its triggers and loops.
 
-Reads only the root manifest, the manifest in `workflows/`, and the files they load, without walking the repository, loading the graph, or running build tools. Each record has an `id`, its `source` (`trigger` or `loop`), the `path` that declares it, the events it starts `on`, the JSON Schema of each input, and the `run` command that starts it. `source` and `id` together identify a record. Pass `at` to read the definitions from a commit. Pass `event` with `at` to add `started`, and a `reason` when it is false; the event's `revision` is the commit under test, and `at` is where the rules come from. A definition that cannot be read appears in `diagnostics`, so the list is complete only when `diagnostics` is empty. Loops in other folders still run, but are not listed. Matches `struo query workflows --at <rev> --event <path> --format json`.
+Reads only the root `struo.star` and the files it loads, without walking the repository, loading the graph, or running build tools. Each record has an `id`, its `source` (`trigger` or `loop`), the `path` that declares it, the events it starts `on`, the JSON Schema of each input, and the `run` command that starts it. `source` and `id` together identify a record. Pass `at` to read the definitions from a commit. Pass `event` with `at` to add `started`, and a `reason` when it is false; the event's `revision` is the commit under test, and `at` is where the rules come from. A definition that cannot be read appears in `diagnostics`, so the list is complete only when `diagnostics` is empty. Matches `struo query workflows --at <rev> --event <path> --format json`.
 
 **Input schema**
 
@@ -211,7 +211,7 @@ Reads only the root manifest, the manifest in `workflows/`, and the files they l
   "workflows": [{
     "id": "workflows/fix-issue",
     "source": "loop",
-    "path": "workflows/struo.star",
+    "path": "struo.star",
     "on": [],
     "inputs": { "issue": { "type": "object" } },
     "run": ["struo", "run", "workflows/fix-issue"]
@@ -388,7 +388,7 @@ Validates `{ trigger: { id, on: { event, refs }, invoke: [{ target | affected, v
 
 Atomically create, replace, or delete root trigger declarations without activating them.
 
-Requires `struo mcp --allow-run`. Applies an ordered operation batch to the triggers in the root struo.toml or struo.star. An update replaces the complete declaration identified by id. A rejected batch leaves the manifest unchanged; no edit changes the activated snapshot. Matches `struo edit triggers --file <path>`; the CLI also accepts stdin.
+Requires `struo mcp --allow-run`. Applies an ordered operation batch to the triggers in the root struo.star. An update replaces the complete declaration identified by id. A rejected batch leaves the manifest unchanged; no edit changes the activated snapshot. Matches `struo edit triggers --file <path>`; the CLI also accepts stdin.
 
 **Input schema**
 
@@ -698,7 +698,7 @@ Requires `struo mcp --allow-run`. Applies an ordered operation batch to the trig
 **Example return**
 
 ```json
-{"applied":true,"changed":true,"path":"/work/project/struo.toml"}
+{"applied":true,"changed":true,"path":"/work/project/struo.star"}
 ```
 
 ## `struo_activate_triggers`
@@ -982,7 +982,7 @@ Returns the target kind schema (the typed contract a target of that kind must ma
 
 Return the complete file bundle for one target kind starter example.
 
-Returns the same record as `struo query example <kind> <slug> [--starlark] --format json`: the selected example's slug, name, selection hint, and every file a caller can inspect or adapt. Text files use `contents`; binary files use `contents_base64`. Example descriptors are discovered through `struo_list_target_kinds` or `struo_query_schema`. For direct setup, prefer `struo_materialize_example`, which writes the bundle without sending large dependency payloads through model context.
+Returns the same record as `struo query example <kind> <slug> --format json`: the selected example's slug, name, selection hint, and every file a caller can inspect or adapt. Text files use `contents`; binary files use `contents_base64`. Example descriptors are discovered through `struo_list_target_kinds` or `struo_query_schema`. For direct setup, prefer `struo_materialize_example`, which writes the bundle without sending large dependency payloads through model context.
 
 **Input schema**
 
@@ -997,11 +997,6 @@ Returns the same record as `struo query example <kind> <slug> [--starlark] --for
     "slug": {
       "type": "string",
       "description": "Example slug from the target kind schema."
-    },
-    "starlark": {
-      "type": "boolean",
-      "default": false,
-      "description": "Return manifests as `struo.star` instead of `struo.toml`. Use it when the workspace declares its packages in `struo.star`."
     }
   },
   "required": [
@@ -1019,7 +1014,7 @@ Returns the same record as `struo query example <kind> <slug> [--starlark] --for
   "name": "Minimal library",
   "use_when": "...",
   "files": [
-    { "path": "packages/core/struo.toml", "contents": "[[target]]\nname = \"Core\"\nkind = \"library\"\n..." }
+    { "path": "struo.star", "contents": "library(\n    name = \"Core\",\n..." }
   ]
 }
 ```
@@ -1028,7 +1023,7 @@ Returns the same record as `struo query example <kind> <slug> [--starlark] --for
 
 Materialize a complete target kind starter directly inside the configured workspace.
 
-This collision-safe setup tool is available only when the server starts with `struo mcp --allow-run`. It copies the selected example without returning its file contents through model context. Existing files with identical contents are kept, making retries idempotent. If any path conflicts, Struo reports every conflict and writes nothing. A successful result includes created and unchanged paths, canonical targets, complete-workspace validation, and exact suggested tool calls for targets of the requested kind. With `starlark`, each `struo.toml` in the starter is written as the `struo.star` that declares the same targets. The matching command-line operation is `struo edit materialize-example <kind> <slug> --destination <dir> [--starlark]`.
+This collision-safe setup tool is available only when the server starts with `struo mcp --allow-run`. It copies the selected example without returning its file contents through model context. Existing files with identical contents are kept, making retries idempotent. If any path conflicts, Struo reports every conflict and writes nothing. A successful result includes created and unchanged paths, canonical targets, complete-workspace validation, and exact suggested tool calls for targets of the requested kind. The starter's targets are added to the workspace's `struo.star`. The matching command-line operation is `struo edit materialize-example <kind> <slug> --destination <dir>`.
 
 **Input schema**
 
@@ -1048,11 +1043,6 @@ This collision-safe setup tool is available only when the server starts with `st
       "type": "string",
       "default": "",
       "description": "Workspace-relative destination directory. Use an empty string for the workspace root."
-    },
-    "starlark": {
-      "type": "boolean",
-      "default": false,
-      "description": "Write manifests as `struo.star` instead of `struo.toml`. Use it when the workspace declares its packages in `struo.star`."
     }
   },
   "required": [
@@ -1070,7 +1060,7 @@ This collision-safe setup tool is available only when the server starts with `st
   "kind": "library",
   "slug": "library-minimal",
   "destination": "",
-  "created_files": ["packages/core/struo.toml", "packages/core/src/core.txt"],
+  "created_files": ["struo.star", "packages/core/src/core.txt"],
   "unchanged_files": [],
   "conflicts": [],
   "targets": [
@@ -1143,7 +1133,7 @@ Use this when no discovered target kind covers an external rule or plugin. The r
 ```json
 {
   "language": "Starlark",
-  "registration": "[modules]\npaths = [\"modules/*.star\"]\n",
+  "registration": "modules(paths = [\"modules/*.star\"])\n",
   "schema_invariants": ["attr.default is optional schema documentation and must be a string..."],
   "context_fields": [
     { "signature": "ctx[\"attr\"]", "purpose": "Typed target attributes." }
@@ -1155,7 +1145,7 @@ Use this when no discovered target kind covers an external rule or plugin. The r
   ],
   "starter": "def _generated_text_impl(ctx): ...",
   "lint_starter": "def _scripted_lint_impl(ctx): ...",
-  "lint_target_starter": "[[target]]\nname = \"lint\"\nkind = \"scripted_lint\"\n...",
+  "lint_target_starter": "load(\"modules/lint.star\", \"scripted_lint\")\n...",
   "lint_adapter_starter": "import argparse\nimport json\n...",
   "normalized_lint_result_example": {
     "schema": "struo.lint_results.v1",
@@ -1861,7 +1851,7 @@ Returns the same record as `struo query graph-fingerprint --format json`: a sing
     "include_manifest": {
       "type": "boolean",
       "default": true,
-      "description": "Fold the root `struo.toml` manifest into the digest."
+      "description": "Fold the root `struo.star` manifest into the digest."
     }
   }
 }
@@ -1922,7 +1912,7 @@ Requires `struo mcp --allow-run`. Matches `struo query graph-repro --format json
 
 Report whether each toolchain instance's committed facts are valid.
 
-Matches `struo query toolchain-facts [instance]`. Reads the root `[toolchains.<name>]` instances and their committed facts files without running any toolchain. Each instance is `valid`, `missing`, `stale` or `unsupported`; invalid ones carry a diagnostic `code`, `message` and `repairs`, such as the refresh command to run on a machine with the toolchain. `ok` is false when any instance is not valid. The family's record schema is not checked here; only the target kind that reads a record knows which schemas it accepts.
+Matches `struo query toolchain-facts [instance]`. Reads the root `toolchain(...)` instances and their committed facts files without running any toolchain. Each instance is `valid`, `missing`, `stale` or `unsupported`; invalid ones carry a diagnostic `code`, `message` and `repairs`, such as the refresh command to run on a machine with the toolchain. `ok` is false when any instance is not valid. The family's record schema is not checked here; only the target kind that reads a record knows which schemas it accepts.
 
 **Input schema**
 
@@ -1985,7 +1975,7 @@ Matches `struo query check-toolchain-facts [instance] [--executor NAME]...`. Mea
 
 Regenerate and commit the facts files of toolchain instances.
 
-Requires `struo mcp --allow-run`. Matches `struo edit refresh-toolchain-facts [instance...]`. Measures each installation, evaluates its family's producer, and commits each instance's record and sidecars atomically and independently, reporting `committed`, `unchanged` or `failed` per instance. Rerunning after a lost response is safe. A concurrent edit of the facts file or of the instance in `struo.toml` fails with `toolchain_facts_conflict` and leaves the files untouched. `executors` names an infrastructure whose executor measures the installation on one of its workers, so a machine without the toolchain can refresh it; it defaults to the host Struo runs on. An executor whose commands Struo does not supervise fails with `toolchain_guard_unavailable`. `verify` measures and produces on two sources with different image identities, bypassing caches, and commits only when both records agree: the named executor and this host, or two named executors. It reports both sources under `sources`, and fails with `toolchain_facts_unverifiable` or `toolchain_facts_disagree` without writing.
+Requires `struo mcp --allow-run`. Matches `struo edit refresh-toolchain-facts [instance...]`. Measures each installation, evaluates its family's producer, and commits each instance's record and sidecars atomically and independently, reporting `committed`, `unchanged` or `failed` per instance. Rerunning after a lost response is safe. A concurrent edit of the facts file or of the instance in `struo.star` fails with `toolchain_facts_conflict` and leaves the files untouched. `executors` names an infrastructure whose executor measures the installation on one of its workers, so a machine without the toolchain can refresh it; it defaults to the host Struo runs on. An executor whose commands Struo does not supervise fails with `toolchain_guard_unavailable`. `verify` measures and produces on two sources with different image identities, bypassing caches, and commits only when both records agree: the named executor and this host, or two named executors. It reports both sources under `sources`, and fails with `toolchain_facts_unverifiable` or `toolchain_facts_disagree` without writing.
 
 **Input schema**
 
@@ -2070,7 +2060,7 @@ Requires `struo mcp --allow-run`. Matches `struo lock [--check] [--update [NAME[
 
 ## `struo_edit_toolchain`
 
-Add, change or remove one toolchain instance in the root struo.toml or struo.star.
+Add, change or remove one toolchain instance in the root struo.star.
 
 Requires `struo mcp --allow-run`. Matches `struo edit toolchain <instance>`. Fields left out keep their value; `select`, `platforms` and `components` replace the whole value. `clear_components` removes `components` so the family's defaults apply, and `remove` deletes the instance. The result is validated with the rules that load the manifest; on failure the file is untouched and `diagnostics` explain the repair.
 
@@ -2123,7 +2113,7 @@ Requires `struo mcp --allow-run`. Matches `struo edit toolchain <instance>`. Fie
 **Example return**
 
 ```json
-{"ok": true, "applied": true, "changed": true, "path": "/work/project/struo.toml"}
+{"ok": true, "applied": true, "changed": true, "path": "/work/project/struo.star"}
 ```
 
 ## `struo_validate_script`
@@ -2592,7 +2582,7 @@ Loads every manifest and target kind schema, then checks target attributes, targ
 
 ## `struo_validate_target`
 
-Validate a proposed `[[target]]` table against its target kind schema. Returns structured diagnostics instead of prose.
+Validate a proposed target against its target kind schema. Returns structured diagnostics instead of prose.
 
 Schema-only validation: checks that the target declares a known target kind, every named dependency role is declared by that kind, every required attribute is present, every declared attribute is known and has the declared type, and the target name is well-formed. The check is local; it does not resolve dependency references or read other manifests. Returns `{ valid: true }` on success or `{ valid: false, diagnostics: [...] }` where each diagnostic carries a stable `code`, the offending `target` id, the offending `attribute` when applicable, and `repairs` an agent can apply.
 
@@ -2604,7 +2594,7 @@ Schema-only validation: checks that the target declares a known target kind, eve
   "properties": {
     "target": {
       "type": "object",
-      "description": "Raw `[[target]]` table shape with `name`, `kind`, optional `deps`, `dependencies`, `srcs`, and `attrs`."
+      "description": "The target as an object with `name`, `kind`, optional `deps`, `dependencies`, `srcs`, and `attrs`."
     }
   },
   "required": [
@@ -2631,9 +2621,9 @@ Schema-only validation: checks that the target declares a known target kind, eve
 
 ## `struo_apply_edit`
 
-Apply a batch of `create` / `update` / `delete` operations to one package manifest atomically.
+Apply a batch of `create` / `update` / `delete` operations to the targets of one directory atomically.
 
-Edits the package's `struo.toml` or `struo.star` and applies the operations only if every operation succeeds. A package without a manifest gets a `struo.star` when the workspace root has one, otherwise a `struo.toml`. In `struo.star`, only the arguments that change are rewritten, so `glob()`, `select()`, and other expressions in untouched arguments stay; a target declared by a macro or loop is refused with `declared_indirectly`, and the caller edits the file directly. Returns `{ applied: true, changed: <bool>, path: <manifest path> }` on success. `changed` is false when the requested state already exists, in which case no manifest is written. Returns `{ applied: false, diagnostics: [...] }` with the structured diagnostic shape used by `struo_validate_target` when the edit is invalid. A failed batch leaves the original file unchanged.
+Edits what the root `struo.star` declares in `package` and applies the operations only if every operation succeeds. A directory without targets gets a function and the `directory(...)` call that names it. Only the arguments that change are rewritten, so `glob()`, `select()`, and other expressions in untouched arguments stay; a target declared by a macro or loop is refused with `declared_indirectly`, and the caller edits the file directly. Returns `{ applied: true, changed: <bool>, path: <manifest path> }` on success. `changed` is false when the requested state already exists, in which case no manifest is written. Returns `{ applied: false, diagnostics: [...] }` with the structured diagnostic shape used by `struo_validate_target` when the edit is invalid. A failed batch leaves the original file unchanged.
 
 **Input schema**
 
@@ -2666,6 +2656,6 @@ Edits the package's `struo.toml` or `struo.star` and applies the operations only
 {
   "applied": true,
   "changed": true,
-  "path": "packages/core/struo.toml"
+  "path": "struo.star"
 }
 ```

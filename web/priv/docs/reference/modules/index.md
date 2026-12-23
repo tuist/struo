@@ -38,9 +38,8 @@ struo query module-contract --format json
 
 List module files in the root manifest:
 
-```toml
-[modules]
-paths = ["modules/*.star"]
+```starlark
+modules(paths = ["modules/*.star"])
 ```
 
 When the workspace root is a `struo.star`, you don't need this entry for a file
@@ -118,7 +117,7 @@ kind. `rule(...)` is another name for it and takes the same options.
 
 | Option | Type | Default | Meaning |
 | --- | --- | --- | --- |
-| `kind` | string | exported symbol name | Name used in `struo.toml` |
+| `kind` | string | exported symbol name | Name in results and queries |
 | `docs` | string | `""` | Short description |
 | `attrs` | list | `[]` | [`attr(...)`](#attributes) declarations |
 | `deps` | list | `[]` | [`dep(...)`](#dependency-roles) declarations. A role with an empty provider list accepts any target; an undeclared role accepts none |
@@ -194,7 +193,7 @@ genrule_like = target_kind(
 
 `dep(name, expected_providers, docs = "", ...)` declares a role. A target fills
 the `deps` role with `deps = [...]` and other roles under
-`[target.dependencies]`.
+`dependencies`.
 
 | Option | Default | Meaning |
 | --- | --- | --- |
@@ -472,7 +471,7 @@ callbacks and planners can read both.
 | --- | --- |
 | `provider` | Always |
 | `executor`, `environment`, `account`, `project` | When configured |
-| `properties` | When not empty. Data from `[infrastructure.execution.properties]` that your kind reads and checks |
+| `properties` | When not empty. Data from the `properties` of `use_infrastructure(execution = ...)` that your kind reads and checks |
 
 If you select a provider for one command, it receives the properties only when it
 is the configured execution provider. The values are part of each action's cache
@@ -1867,7 +1866,7 @@ digits, `-` and `_`. Pass the secret itself to whatever uses it, never its name.
 | `secret_from_command(argv, *, timeout_seconds = 30, json_path = None, version_json_path = None)` | A command's standard output, up to 64 KiB, without the last line ending | The program is found |
 | `secret_from_file(path, *, json_path = None, version_json_path = None)` | A file at an absolute path outside the workspace | The file exists |
 | `secret_from_user_config()` | The source that this computer's user configuration names | The configuration has an entry for the secret |
-| `secret_from_provider(provider, reference)` | A secrets manager that the root manifest declares as `[secret_providers.<provider>]`; see [Secret providers](/reference/manifest/#secret-providers) | The source that the provider returns is available |
+| `secret_from_provider(provider, reference)` | A secrets manager that `struo.star` declares with `secret_provider(name = ...)`; see [Secret providers](/reference/manifest/#secret-providers) | The source that the provider returns is available |
 
 Struo uses the first available source. If that source fails, or returns fewer than 8
 bytes, the secret fails. Struo never tries the next one, so a broken session is not
@@ -1975,11 +1974,16 @@ It receives a smaller `ctx`:
 | `ctx["files"]` | Text of the input files, keyed by path relative to the package |
 | `ctx["configuration"]` | `os`, `arch` and `tokens` |
 | `ctx["execution"]` | See [Selected execution context](#selected-execution-context) |
-| `ctx["configuration_preimages"]` | `struo.toml` paths mapped to the SHA-256 of the bytes Struo read, or `None` for a file that was absent. A missing key means unknown. The whole value is `None` when nothing was recorded |
+| `ctx["configuration_preimages"]` | Paths of `struo.star` and the files it loads, mapped to the SHA-256 of the bytes Struo read, or `None` for a file that was absent. A missing key means unknown. The whole value is `None` when nothing was recorded |
 
 `ctx["files"]` holds the files that match the target's `resolver_inputs`, or `srcs`
 when that is empty. Declare `resolver_inputs` as a `list<string>` attribute to keep
 binary or large sources out. A file may have 16 MiB and all files together 64 MiB.
+
+`declared_targets(package)` returns the targets that `struo.star` declares in a
+directory, before any resolver runs. Each one is a dictionary with its `name`, `kind`,
+`attrs` and other fields. Pass `ctx["label"]["package"]` to read the targets declared
+beside the owner.
 
 A resolver cannot declare actions or outputs. It can run a discovery command with
 the [host globals](#host-globals). The result must depend only on its inputs. For
@@ -2162,7 +2166,8 @@ call `struo_lock_stale` when they don't satisfy the manifests.
 ## Native Project Discovery Contract
 
 `native_project(...)` recognizes a project by its own files, so people do not need a
-`struo.toml`. Each match creates one target, the seed, whose resolver adds the
+`struo.star`. Struo looks in the workspace root, and in the directories that
+[`workspace(projects = [...])`](/reference/manifest#native-projects) names. Each match creates one target, the seed, whose resolver adds the
 rest:
 
 ```starlark
@@ -2217,15 +2222,16 @@ Which project owns which files:
 | `owns_descendants` | `False` | Other native projects beside or below a match get no seed |
 | `owned_descendant_dirs` | `[]` | The same, for these package-relative directories only |
 | `workspace_markers` | `[]` | Paths such as `.git` that mark the enclosing workspace; see below |
+| `members` | `[]` | Globs of directories below a match that hold more projects of this kind, such as `["apps/*"]`. Struo looks in them without `workspace(projects = [...])` |
 | `enclosing_on_demand` | `False` | A command in a nested project can use targets of the enclosing projects of the same family. They load only when a dependency needs them and add no default tests |
 
 A target in a manifest whose kind has a resolver also prevents seeds for markers it
 covers, without being listed. Seeds that claim each other in a circle are rejected.
 
 `workspace_markers` lets `struo build`, `struo test`, `struo run` and `struo lint`
-work inside a project without a `struo.toml`. Struo uses the nearest directory above
+work inside a project without a `struo.star`. Struo uses the nearest directory above
 that contains one of the paths as the workspace, and only this kind of project below
-the current directory gets seeds. A `struo.toml` takes priority.
+the current directory gets seeds. A `struo.star` takes priority.
 
 What `struo query graph-repro` exports when someone reports a problem:
 
@@ -2248,7 +2254,7 @@ relative links.
 Discovery reads file names and runs no tools. It fails when the matches need more
 than 16 MiB; exclude directories in the workspace settings, or use
 `on_match = "stop"`. Targets in a manifest replace seeds only in their own package.
-Struo never writes a `struo.toml`. See the result with:
+Struo never writes seeds to `struo.star`. See the result with:
 
 ```sh
 struo query workspace
@@ -2281,7 +2287,7 @@ match only at the top of the package. The function returns the workspace-relativ
 path of the top-level file or directory that the first matching item found, or `None`.
 
 If an item finds several, the seed reports `native_entry_point_ambiguous` for
-`attribute`, with the exact `struo.toml` target for each choice. Other seeds still
+`attribute`, with the exact target to declare for each choice. Other seeds still
 load.
 
 ## Deferred graph discovery (experimental)
@@ -2499,16 +2505,12 @@ kinds that use these functions,
 scripts of a pnpm workspace. Name the files each build writes, and the builds that a
 test reads:
 
-```toml
-[[target]]
-name = "pnpm"
-kind = "pnpm_workspace"
-
-[target.attrs.build_outputs]
-library = ["packages/library/dist"]
-
-[target.attrs.test_builds]
-app = ["library__build"]
+```starlark
+pnpm_workspace(
+    name = "pnpm",
+    build_outputs = {"library": ["packages/library/dist"]},
+    test_builds = {"app": ["library__build"]},
+)
 ```
 
 Paths are relative to the workspace root, and keys are package names.
@@ -2535,14 +2537,12 @@ builds. It returns its outputs as `products`.
 [`go_module_resolution`](/reference/prelude/go_module_resolution) shows what an
 update of `go.mod` and `go.sum` would change:
 
-```toml
-[[target]]
-name = "resolve"
-kind = "go_module_resolution"
-srcs = ["go.mod", "go.sum"]
-
-[target.attrs]
-propose_updates = true
+```starlark
+go_module_resolution(
+    name = "resolve",
+    srcs = ["go.mod", "go.sum"],
+    propose_updates = True,
+)
 ```
 
 Building it writes the new files to a `proposed` directory in the target's output,
@@ -2764,11 +2764,8 @@ Use `system_dependency` with `attrs.package` to select a built-in pin. Run
 the checksum with each versioned name. No local Nix installation, metadata
 file, or registry lookup is required. For example:
 
-```toml
-[[target]]
-name = "suffixes"
-kind = "system_dependency"
-attrs.package = "publicsuffix-list-2024-10-25"
+```starlark
+system_dependency(name = "suffixes", package = "publicsuffix-list-2024-10-25")
 ```
 
 The `rust` and `rust-1.82.0` packages provide a workspace toolchain instead
@@ -2858,16 +2855,14 @@ build.
 When a package has no usable binary substitute, declare its exact derivation
 and output instead of a `.narinfo`:
 
-```toml
-[[target]]
-name = "generator"
-kind = "system_dependency"
-srcs = ["generator-inputs.export"]
-
-[target.attrs]
-derivation = "/nix/store/<derivation-hash>-generator.drv"
-store_output = "/nix/store/<output-hash>-generator"
-system = "x86_64-linux"
+```starlark
+system_dependency(
+    name = "generator",
+    srcs = ["generator-inputs.export"],
+    derivation = "/nix/store/<derivation-hash>-generator.drv",
+    store_output = "/nix/store/<output-hash>-generator",
+    system = "x86_64-linux",
+)
 ```
 
 Prepare the export on a trusted Nix machine: evaluate the package at a pinned
@@ -2883,12 +2878,20 @@ as a worker executable and put `nix-store`, `bwrap`, and `xz` on its system
 identifier as the execution provider's image, and `realizer` to its installed
 path:
 
-```toml
-[infrastructure.execution.properties.nix]
-schema_version = 1
-environment = "<pinned worker environment>"
-system = "x86_64-linux"
-realizer = "/usr/local/bin/struo-nix-realize"
+```starlark
+use_infrastructure(
+    execution = {
+        "provider": "workers",
+        "properties": {
+            "nix": {
+                "schema_version": 1,
+                "environment": "<pinned worker environment>",
+                "system": "x86_64-linux",
+                "realizer": "/usr/local/bin/struo-nix-realize",
+            },
+        },
+    },
+)
 ```
 
 Run `struo build --remote generator`, or select a target that depends on
@@ -2924,17 +2927,15 @@ review them as build inputs. The `nix-closure-frozen-graph` starter shows this
 layout; replace its placeholder `graph.json` and `seed.export` with the
 helper's output before building.
 
-```toml
-[[target]]
-name = "generator"
-kind = "nix_closure"
-srcs = ["frozen/graph.json"]
-
-[target.attrs]
-seed_export = "frozen/seed.export"
-derivation = "/nix/store/<derivation-hash>-generator.drv"
-store_output = "/nix/store/<output-hash>-generator"
-system = "x86_64-linux"
+```starlark
+nix_closure(
+    name = "generator",
+    srcs = ["frozen/graph.json"],
+    seed_export = "frozen/seed.export",
+    derivation = "/nix/store/<derivation-hash>-generator.drv",
+    store_output = "/nix/store/<output-hash>-generator",
+    system = "x86_64-linux",
+)
 ```
 
 Use the current worker realizer and set `schema_version = 2` in the worker
@@ -2955,13 +2956,14 @@ invalidates actions that consume it. Struo does not run Nix on the client.
 ### Bind tools to native consumers
 
 Keep Cargo dependencies in `Cargo.toml` and `Cargo.lock`. On the
-`cargo_workspace` target in `struo.toml`, bind a package to the crate whose
+`cargo_workspace` target in `struo.star`, bind a package to the crate whose
 `build.rs` needs it:
 
-```toml
-[target.attrs]
-bind.proto_codegen = { PROTOC_ROOT = "tools/protoc" }
-bind.openssl-sys = { OPENSSL_DIR = "openssl" }
+```starlark
+bind = {
+    "proto_codegen": {"PROTOC_ROOT": "tools/protoc"},
+    "openssl-sys": {"OPENSSL_DIR": "openssl"},
+},
 ```
 
 `proto_codegen` is a Cargo workspace package. `openssl-sys` comes from the
@@ -2981,10 +2983,11 @@ entire host SDK is available.
 
 On an `xcode_workspace` target, name the native target and its shell phase:
 
-```toml
-[target.attrs]
-bind.App."Generate API" = { PROTOC_ROOT = "tools/protoc" }
-bind."*".SwiftLint = { SWIFTLINT_ROOT = "tools/swiftlint" }
+```starlark
+bind = {
+    "App": {"Generate API": {"PROTOC_ROOT": "tools/protoc"}},
+    "*": {"SwiftLint": {"SWIFTLINT_ROOT": "tools/swiftlint"}},
+},
 ```
 
 That phase can invoke `"$PROTOC_ROOT/bin/protoc"`. The `*` entry binds the

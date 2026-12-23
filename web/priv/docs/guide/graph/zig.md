@@ -5,7 +5,7 @@ with C, Apple, or Android code.
 
 Struo doesn't run `build.zig`, because it is a program and not a description.
 Keep it for `zig build`, and describe the parts you want to build with Struo in a
-`struo.toml` beside it. Struo does read the packages in your `build.zig.zon`.
+`struo.star` beside it. Struo does read the packages in your `build.zig.zon`.
 
 ## Prerequisites
 
@@ -55,35 +55,29 @@ test "adds two numbers" {
 }
 ```
 
-Save this as `struo.toml` in the directory that contains `src/`:
+Save this as `struo.star` in the directory that contains `src/`:
 
-```toml
-[[target]]
-name = "math"
-kind = "zig_library"
-srcs = ["src/**/*.zig"]
+```starlark
+zig_library(
+    name = "math",
+    srcs = ["src/**/*.zig"],
+    main = "src/math.zig",
+    import_name = "math",
+)
 
-[target.attrs]
-main = "src/math.zig"
-import_name = "math"
+zig_binary(
+    name = "hello",
+    srcs = ["src/**/*.zig"],
+    deps = ["./math"],
+    main = "src/main.zig",
+)
 
-[[target]]
-name = "hello"
-kind = "zig_binary"
-srcs = ["src/**/*.zig"]
-deps = ["./math"]
-
-[target.attrs]
-main = "src/main.zig"
-
-[[target]]
-name = "math_tests"
-kind = "zig_test"
-srcs = ["src/**/*.zig"]
-deps = ["./math"]
-
-[target.attrs]
-main = "src/math_test.zig"
+zig_test(
+    name = "math_tests",
+    srcs = ["src/**/*.zig"],
+    deps = ["./math"],
+    main = "src/math_test.zig",
+)
 ```
 
 `main` is the file Zig starts from. `import_name` is the name other code passes to
@@ -115,8 +109,9 @@ program fails, Struo quotes its output and gives the path of the log. The progra
 starts again on every run.
 
 Name the target when you build. A plain `struo build` doesn't pick up targets like
-these, and `struo build --all` builds every one of them. In a subdirectory, the
-name starts with the directory, as in `tools/hello/hello`.
+these, and `struo build --all` builds every one of them. A target you
+[declare for a subdirectory](/guide/syntax#give-each-directory-its-targets) has a
+name that starts with it, as in `tools/hello/hello`.
 
 ### Run the test
 
@@ -138,10 +133,9 @@ By default, Struo compiles Zig programs and tests every time, because Zig's debu
 information can differ between identical builds. Set `strip = true` to leave it
 out and reuse the result:
 
-```toml
-[target.attrs]
-main = "src/main.zig"
-strip = true
+```starlark
+main = "src/main.zig",
+strip = True,
 ```
 
 Build twice, and the second build says `cached`. You lose debug information, so
@@ -161,20 +155,15 @@ zig fetch --save https://example.com/math-1.0.0.tar.gz
 
 Then declare a `zig_dependencies` target and use it from your program:
 
-```toml
-[[target]]
-name = "zig_dependencies"
-kind = "zig_dependencies"
-srcs = ["build.zig.zon"]
+```starlark
+zig_dependencies(name = "zig_dependencies", srcs = ["build.zig.zon"])
 
-[[target]]
-name = "hello"
-kind = "zig_binary"
-srcs = ["src/**/*.zig"]
-deps = ["zig_dependencies"]
-
-[target.attrs]
-main = "src/main.zig"
+zig_binary(
+    name = "hello",
+    srcs = ["src/**/*.zig"],
+    deps = ["zig_dependencies"],
+    main = "src/main.zig",
+)
 ```
 
 ```sh
@@ -193,17 +182,15 @@ before you run `struo query targets`, so Struo knows the packages.
 By default you get every package except lazy ones. To include a lazy package, or
 only some packages, name them:
 
-```toml
-[target.attrs]
-packages = ["math"]
+```starlark
+packages = ["math"],
 ```
 
 Struo uses the module that a package's `build.zig` adds under the package's name,
 or `src/root.zig`. If a package needs another file, name it:
 
-```toml
-[target.attrs.module_paths]
-special_package = "third_party/zig/special/source/main.zig"
+```starlark
+module_paths = {"special_package": "third_party/zig/special/source/main.zig"},
 ```
 
 If a package imports options that its `build.zig` creates with `b.addOptions()`,
@@ -219,15 +206,13 @@ changes to `build.zig.zon` for you to review.
 
 List a [`c_library`](/guide/graph/c) in `deps`, then import its functions as `c`:
 
-```toml
-[[target]]
-name = "answer"
-kind = "zig_binary"
-srcs = ["zig/main.zig"]
-deps = ["./native_math"]
-
-[target.attrs]
-main = "zig/main.zig"
+```starlark
+zig_binary(
+    name = "answer",
+    srcs = ["zig/main.zig"],
+    deps = ["./native_math"],
+    main = "zig/main.zig",
+)
 ```
 
 ```zig
@@ -246,12 +231,11 @@ targets, use [`zig_c_library`](/reference/prelude/zig_c_library).
 
 Set the mode and the platform on the target:
 
-```toml
-[target.attrs]
-main = "src/main.zig"
-mode = "release_fast"
-target = "aarch64-linux"
-strip = true
+```starlark
+main = "src/main.zig",
+mode = "release_fast",
+target = "aarch64-linux",
+strip = True,
 ```
 
 `mode` is `debug`, `release_safe`, `release_small`, or `release_fast`. Leave out
@@ -276,9 +260,8 @@ For Zig code that a tool writes during the build, use
 When many small targets compile at once, each Zig process also starts its own
 workers. Limiting them to one can help:
 
-```toml
-[target.attrs]
-zigopt = ["-j1"]
+```starlark
+zigopt = ["-j1"],
 ```
 
 Time your build before and after, because this can slow down a large target.

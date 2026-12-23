@@ -22,8 +22,8 @@ struo edit materialize-example ruff_lint ruff-lint-minimal \
   --destination quality/python
 ```
 
-It creates `quality/python/struo.toml` with a target named `lint`, whose full name
-is `quality/python/lint`. Run it:
+It adds a target named `lint` to your `struo.star`, whose full name is
+`quality/python/lint`. Run it:
 
 ```sh
 struo lint quality/python/lint
@@ -40,22 +40,22 @@ Ruff.
 
 ## Add linting to existing sources
 
-A lint target belongs in the package-level `struo.toml` beside the sources it
-analyzes. For example, `python/struo.toml` can declare:
+Declare a lint target for the directory that holds the sources it analyzes. For
+example, for sources in `python/`, add this to `struo.star`:
 
-```toml
-[[target]]
-name = "lint"
-kind = "ruff_lint"
-srcs = ["src/**/*.py", "tests/**/*.py"]
+```starlark
+def python():
+    ruff_lint(
+        name = "lint",
+        srcs = ["src/**/*.py", "tests/**/*.py"],
+        config = ["pyproject.toml"],
+        args = ["--select", "E,F,I"],
+    )
 
-[target.attrs]
-config = ["pyproject.toml"]
-args = ["--select", "E,F,I"]
+directory("python", python)
 ```
 
-Run it with the identifier formed from the manifest directory and target
-name:
+Its full name is the directory followed by its `name`:
 
 ```sh
 struo lint python/lint

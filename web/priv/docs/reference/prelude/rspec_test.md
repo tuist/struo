@@ -19,7 +19,7 @@ specifications:
 struo query example rspec_test rspec-test-minimal --format json
 ```
 
-Copy the declaration below into `struo.toml`, adjust `srcs` and the Ruby
+Copy the declaration below into `struo.star`, adjust `srcs` and the Ruby
 environment for the project, then establish discovery and run the file
 batches:
 
@@ -104,14 +104,12 @@ skipped examples and failed runs cannot establish complete checkpoints.
 
 ## Example
 
-```toml
-[[target]]
-name = "tests"
-kind = "rspec_test"
-srcs = ["spec/**/*_spec.rb"]
-
-[target.attrs]
-env_inherit = ["GEM_HOME", "GEM_PATH"]
+```starlark
+rspec_test(
+    name = "tests",
+    srcs = ["spec/**/*_spec.rb"],
+    env_inherit = ["GEM_HOME", "GEM_PATH"],
+)
 ```
 
 List helper files and other runtime inputs in `data` when they are outside the

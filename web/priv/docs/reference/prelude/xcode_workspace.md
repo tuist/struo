@@ -8,7 +8,7 @@ Reads an existing Xcode project or workspace and lowers every native target it
 finds into the Apple target kinds, so Struo compiles and tests the project
 directly. The `.xcodeproj` remains the source of truth: targets, build
 settings, and file membership are read from it rather than restated in
-`struo.toml`.
+`struo.star`.
 
 `PROJECT_NAME` expands to the owning project's name, including when a workspace
 contains several projects. Products using it retain their native module names.
@@ -143,8 +143,9 @@ A target without compilable sources, such as an app extension that contains only
 JavaScript, is skipped, and so are dependencies on it. Resource bundles are kept.
 Build a skipped target with Xcode if you need its product.
 
-Xcode projects, including projects in nested packages, are recognized
-automatically, so their seeds are supplied without any `struo.toml`. When
+An Xcode project at the workspace root is recognized without a `struo.star`, and
+one in a subdirectory when
+[`workspace(projects = [...])`](/reference/manifest#native-projects) names it. When
 `project` is omitted, a single `.xcworkspace` at the top of the package is
 resolved, so nested demo or tool projects it does not reference stay out of the
 graph. Without one, the single top-level `.xcodeproj` is resolved. A directory
@@ -267,12 +268,10 @@ bundle. Explicit Frameworks copies still select what the bundle embeds.
 
 ## Example
 
-```toml
-[[target]]
-name = "App"
-kind = "xcode_workspace"
-srcs = ["App.xcodeproj/project.pbxproj"]
-
-[target.attrs]
-project = "App.xcodeproj"
+```starlark
+xcode_workspace(
+    name = "App",
+    srcs = ["App.xcodeproj/project.pbxproj"],
+    project = "App.xcodeproj",
+)
 ```

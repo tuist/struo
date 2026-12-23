@@ -22,7 +22,7 @@ Gradle, and Android libraries.
 
 Struo reads a library that uses
 [Bob](https://callstack.github.io/react-native-builder-bob/build) without a
-`struo.toml`. For an app, continue with [Declare targets](#declare-targets).
+`struo.star`. For an app, continue with [Declare targets](#declare-targets).
 
 ### Build a Bob library without a Struo manifest
 
@@ -77,7 +77,7 @@ directory:
 struo edit materialize-example react_native_apple_application react-native-application-minimal
 ```
 
-Its `struo.toml` declares these targets, among others:
+Its `struo.star` declares these targets, among others:
 
 | Target | What it is |
 | --- | --- |
@@ -87,36 +87,29 @@ Its `struo.toml` declares these targets, among others:
 | `AppleBundle`, `AndroidBundle` | Release JavaScript bundles |
 | `Metro` | The development server |
 
-To use Struo with your own app, copy this `struo.toml` next to your
+To use Struo with your own app, copy this `struo.star` next to your
 `package.json` and change the names and identifiers. The iOS app looks like this:
 
-```toml
-[[target]]
-name = "StruoBaseline"
-kind = "react_native_apple_application"
-srcs = [
-  "Gemfile",
-  "Gemfile.lock",
-  "package.json",
-  "package-lock.json",
-  "app.json",
-  "ios/**/*",
-]
-deps = [
-  "./Dependencies",
-  "./Autolinking",
-  "./CodegenApple",
-  "./AppleBundle",
-]
-
-[target.attrs]
-bundle_id = "org.reactjs.native.example.StruoBaseline"
-product_name = "StruoBaseline"
-native_root = "ios"
-workspace = "StruoBaseline.xcworkspace"
-scheme = "StruoBaseline"
-configuration = "Debug"
-allow_network = true
+```starlark
+react_native_apple_application(
+    name = "StruoBaseline",
+    srcs = [
+        "Gemfile",
+        "Gemfile.lock",
+        "package.json",
+        "package-lock.json",
+        "app.json",
+        "ios/**/*",
+    ],
+    deps = ["./Dependencies", "./Autolinking", "./CodegenApple", "./AppleBundle"],
+    bundle_id = "org.reactjs.native.example.StruoBaseline",
+    product_name = "StruoBaseline",
+    native_root = "ios",
+    workspace = "StruoBaseline.xcworkspace",
+    scheme = "StruoBaseline",
+    configuration = "Debug",
+    allow_network = True,
+)
 ```
 
 Your project must contain its `ios` or `android` directory. If you use Expo without
@@ -202,23 +195,21 @@ packages/theme/package.json
 packages/theme/theme.js
 ```
 
-Put this in the root `struo.toml`:
+Put this in `struo.star`:
 
-```toml
-[[target]]
-name = "Dependencies"
-kind = "react_native_dependencies"
-srcs = [
-  "package.json",
-  "package-lock.json",
-  "apps/mobile/package.json",
-  "packages/theme/package.json",
-  "packages/theme/theme.js",
-]
-
-[target.attrs]
-member = "apps/mobile"
-resolver_inputs = ["package.json", "package-lock.json"]
+```starlark
+react_native_dependencies(
+    name = "Dependencies",
+    srcs = [
+        "package.json",
+        "package-lock.json",
+        "apps/mobile/package.json",
+        "packages/theme/package.json",
+        "packages/theme/theme.js",
+    ],
+    member = "apps/mobile",
+    resolver_inputs = ["package.json", "package-lock.json"],
+)
 ```
 
 List the source files the app uses from the other packages in `srcs`. With pnpm,
@@ -228,8 +219,8 @@ commit `pnpm-workspace.yaml` too.
 
 | Error | Fix |
 | --- | --- |
-| `Workspace dependency "@acme/theme" not found` | Declare the target in the `struo.toml` next to the lockfile. |
-| `resolves outside its owner package` | Move the target from the app's `struo.toml` to the root one. |
+| `Workspace dependency "@acme/theme" not found` | Declare the target for the directory that holds the lockfile. |
+| `resolves outside its owner package` | Move the target out of the app's `directory(...)` to the top level of `struo.star`. |
 | Unknown React Native workspace member | Set `member` to the directory of a workspace package. |
 
 ## Build libraries and Expo exports
@@ -237,16 +228,14 @@ commit `pnpm-workspace.yaml` too.
 To run any other build script from your `package.json`, declare a
 `javascript_build`:
 
-```toml
-[[target]]
-name = "Library"
-kind = "javascript_build"
-srcs = ["src/**/*", "scripts/**/*", "tsconfig*.json", "babel.config.js"]
-deps = ["./Dependencies"]
-
-[target.attrs]
-script = "prepack"
-outputs = ["lib"]
+```starlark
+javascript_build(
+    name = "Library",
+    srcs = ["src/**/*", "scripts/**/*", "tsconfig*.json", "babel.config.js"],
+    deps = ["./Dependencies"],
+    script = "prepack",
+    outputs = ["lib"],
+)
 ```
 
 List every file the script reads in `srcs`, and what it writes in `outputs`. Struo
@@ -254,12 +243,11 @@ keeps only the outputs.
 
 For an Expo app in `example/`, use the `expo` command instead of a script:
 
-```toml
-[target.attrs]
-command = "expo"
-package_dir = "example"
-args = ["export", "--platform", "all", "--no-bytecode", "--output-dir", "dist"]
-outputs = ["example/dist"]
+```starlark
+command = "expo",
+package_dir = "example",
+args = ["export", "--platform", "all", "--no-bytecode", "--output-dir", "dist"],
+outputs = ["example/dist"],
 ```
 
 `outputs` are relative to the root of the workspace, not to `package_dir`. Keep

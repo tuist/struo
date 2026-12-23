@@ -5,15 +5,13 @@ targets. This is separate from
 [`cmake_project`](/reference/prelude/cmake_project), which stages declared
 products and exposes a native link provider rather than running tests.
 
-```toml
-[[target]]
-name = "Tests"
-kind = "cmake_test"
-srcs = ["CMakeLists.txt", "include/**/*.h", "src/**/*.c", "tests/**"]
-
-[target.attrs]
-configure_args = ["-DBUILD_TESTING=ON"]
-labels = ["unit"]
+```starlark
+cmake_test(
+    name = "Tests",
+    srcs = ["CMakeLists.txt", "include/**/*.h", "src/**/*.c", "tests/**"],
+    configure_args = ["-DBUILD_TESTING=ON"],
+    labels = ["unit"],
+)
 ```
 
 Run `struo build Tests` to configure and build, then `struo test Tests` to run

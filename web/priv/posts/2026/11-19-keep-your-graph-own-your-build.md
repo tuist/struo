@@ -49,7 +49,7 @@ npm ci --no-audit --no-fund
 ./node_modules/.bin/vitest run --reporter=json --outputFile=reports/vitest.json
 ```
 
-The first line runs the script through Struo. The headers tell it what to send, what to bring back, and where to run. Configure `remote_tests` in `struo.toml` with an environment supplying Node.js, npm, and Bash, and adjust the input paths for your project.
+The first line runs the script through Struo. The headers tell it what to send, what to bring back, and where to run. Configure `remote_tests` in `struo.star` with an environment supplying Node.js, npm, and Bash, and adjust the input paths for your project.
 
 After `chmod +x scripts/test.sh`, run `./scripts/test.sh`. Struo either restores a cached result or runs the script remotely and brings back the report. The [remote execution guide](/docs/guide/infrastructure/remote-execution) covers setup and caching dependency installation separately.
 
@@ -105,7 +105,7 @@ For eligible actions that still need to run, `struo build --remote --compute <pr
 
 ## Take control with Starlark when you need it
 
-For more control, you can define the build graph yourself. This can help you optimize graph loading or connect components written in different languages. Targets and dependencies go in `struo.toml`; Starlark defines how to build them.
+For more control, you can define the build graph yourself. This can help you optimize graph loading or connect components written in different languages. Targets and dependencies go in `struo.star`, written in Starlark, which also defines how to build them.
 
 Inside a custom Starlark target kind, you could declare this action:
 
@@ -142,7 +142,7 @@ For Tuist, connecting a project takes one command:
 struo connect --provider tuist --create
 ```
 
-It signs you in if needed, creates the project, and records the binding in `struo.toml` without storing credentials in the repository. Teammates and CI sign in with `struo auth login` or a token.
+It signs you in if needed, creates the project, and records the binding in `struo.star` without storing credentials in the repository. Teammates and CI sign in with `struo auth login` or a token.
 
 Struo is MIT-licensed, and the provider contract is documented.
 

@@ -217,9 +217,8 @@ Branch keys can combine tokens with `:` (e.g. `ios:simulator`); when
 several branches match the longest matching key wins. A `default`
 branch is selected when no other branch matches.
 
-```toml
-[target.attrs]
-sdk_frameworks = { select = { ios = ["UIKit"], macos = ["AppKit"] } }
+```starlark
+sdk_frameworks = select({"ios": ["UIKit"], "macos": ["AppKit"]}),
 ```
 
 See [Choose Values by Configuration](/guide/graph/apple#choose-values-by-configuration)
@@ -240,18 +239,16 @@ for the guided overview.
 
 ## Example
 
-```toml
-[[target]]
-name = "AppCore"
-kind = "apple_library"
-srcs = ["Sources/**/*.swift", "Sources/**/*.m"]
-deps = ["./StringifyMacro"]
-
-[target.attrs]
-platform = "ios"
-minimum_os = "17.0"
-archs = ["arm64", "x86_64"]
-sdk_frameworks = ["UIKit"]
-enable_modules = true
-exported_headers = ["include/AppCore.h"]
+```starlark
+apple_library(
+    name = "AppCore",
+    srcs = ["Sources/**/*.swift", "Sources/**/*.m"],
+    deps = ["./StringifyMacro"],
+    platform = "ios",
+    minimum_os = "17.0",
+    archs = ["arm64", "x86_64"],
+    sdk_frameworks = ["UIKit"],
+    enable_modules = True,
+    exported_headers = ["include/AppCore.h"],
+)
 ```

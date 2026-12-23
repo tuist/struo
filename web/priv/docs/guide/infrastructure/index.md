@@ -14,7 +14,33 @@ there until builds get slow for another reason.
 
 ## Share results across machines
 
-Describe the provider in your root `struo.toml`, then select it:
+Describe the provider in your `struo.star`, then select it:
+
+```starlark
+infrastructure(
+    name = "team_cache",
+    kind = "http_cache",
+    url = "https://cache.example.com",
+    auth = {"kind": "bearer", "token_env": "BUILD_CACHE_TOKEN"},
+)
+
+use_infrastructure(cache = {"provider": "team_cache"})
+```
+
+`infrastructure` describes one provider, under a name you choose.
+`use_infrastructure` says which one holds the shared cache. Every provider is
+set up this way; only the settings differ.
+
+`token_env` names an environment variable, so the token itself never goes in the
+file. You can commit it safely.
+
+Struo still keeps its local cache and checks it first. It asks the shared cache
+only for results your computer doesn't have.
+
+### Use one provider for all your projects
+
+You can also describe a provider for yourself, in `~/.config/struo/config.toml`. This
+file uses TOML, with the same fields:
 
 ```toml
 [infrastructures.team_cache]
@@ -26,15 +52,7 @@ auth = { kind = "bearer", token_env = "BUILD_CACHE_TOKEN" }
 provider = "team_cache"
 ```
 
-`[infrastructures.<name>]` describes one provider, under a name you choose.
-`[infrastructure.cache]` says which one holds the shared cache. Every provider is
-set up this way; only the settings differ.
-
-`token_env` names an environment variable, so the token itself never goes in the
-file. You can commit it safely.
-
-Struo still keeps its local cache and checks it first. It asks the shared cache
-only for results your computer doesn't have.
+A project's `struo.star` takes precedence.
 
 [Use Struo in CI](/guide/ci) shows a full setup, including pull requests from
 people you don't trust.
@@ -43,9 +61,8 @@ people you don't trust.
 
 Some providers also run work. Select one the same way:
 
-```toml
-[infrastructure.execution]
-provider = "team_builders"
+```starlark
+use_infrastructure(execution = {"provider": "team_builders"})
 ```
 
 Then add `--remote` to the commands that should use it:

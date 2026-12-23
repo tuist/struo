@@ -8,7 +8,7 @@ materialized as a Struo graph target.
 `bazel_target` is created by the
 [`bazel_workspace`](/reference/prelude/bazel_workspace) resolver for every
 rule whose class does not end in `_test` or `_binary`. Direct authoring of
-`bazel_target` in `struo.toml` is rejected: the resolver must materialize it
+`bazel_target` in `struo.star` is rejected: the resolver must materialize it
 so the `bazel_label` and `bazel_rule_kind` attributes stay tied to real
 Bazel state.
 

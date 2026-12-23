@@ -6,21 +6,26 @@ Load supported single-project Gradle Java declarations from Groovy or Kotlin DSL
 
 Native `build.gradle` or `build.gradle.kts` discovery exposes `compileJava` without requiring a Gradle installation. Install Java 17 and `javac` to compile, then run `struo build compileJava` from the project directory. Struo does not invoke native wrappers or user-home init scripts.
 
-When scanning from an enclosing workspace, automatic Gradle discovery does not create independent targets for build scripts under `node_modules`.
-
 An explicit `react_native_android_application` target owns the Gradle scripts matched by its `srcs` after subtracting `exclude_srcs`. Automatic discovery leaves those scripts to the application target, while excluded and unrelated Gradle projects remain discoverable.
 
 Kotlin DSL scripts configuring Java plugins are supported as described in [Supported declarations](#supported-declarations). Kotlin JVM, Multiplatform and Android plugins are rejected, including builds mixing those plugins with Java. No partial Java graph is returned for an unsupported plugin.
 
 An explicit seed can supply toolchain homes or an authorized metadata refresh:
 
-```toml
-[[target]]
-name = "gradle"
-kind = "gradle_workspace"
-[target.attrs]
-resolver_inputs = ["*.gradle", "*.gradle.kts", "gradle.properties", "gradle.lockfile", "gradle/*.toml", "gradle/verification-metadata.xml", "src/**/*.java"]
-metadata_refresh = "reviewed-update-2"
+```starlark
+gradle_workspace(
+    name = "gradle",
+    resolver_inputs = [
+        "*.gradle",
+        "*.gradle.kts",
+        "gradle.properties",
+        "gradle.lockfile",
+        "gradle/*.toml",
+        "gradle/verification-metadata.xml",
+        "src/**/*.java",
+    ],
+    metadata_refresh = "reviewed-update-2",
+)
 ```
 
 `java_home` defaults to `JAVA_HOME` or resolved `javac` during compilation. `gradle_home` remains accepted for compatibility but has no effect on declaration loading. The default metadata generation derives from lock and verification bytes; it does not implement Gradle's time-based refresh. `dependencyLocking { lockAllConfigurations() }` activates standard `gradle.lockfile` pins. `lockMode = LockMode.STRICT` requires state for `compileClasspath`; DEFAULT without that configuration's state selects without pins. Inactive locking ignores leftover lock state. Optional `lock_mode = "locked"` or `"update"` overrides that choice without writing source files.

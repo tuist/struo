@@ -9,14 +9,11 @@ people download, install, or open the result.
 
 ## Declare an artifact
 
-The `artifact` [target kind](/guide/concepts#target) packages files you select. Add this to `struo.toml`,
+The `artifact` [target kind](/guide/concepts#target) packages files you select. Add this to `struo.star`,
 next to a `public/` directory with your site:
 
-```toml
-[[target]]
-name = "site"
-kind = "artifact"
-srcs = ["public/**/*"]
+```starlark
+artifact(name = "site", srcs = ["public/**/*"])
 ```
 
 Build it:
@@ -32,7 +29,7 @@ paths:
 
 The ZIP keeps the paths from your package, such as `public/index.html`. Files are
 packaged as readable but not executable. For a command-line tool, add
-`file_mode = 493` under `[target.attrs]`, which is the decimal form of `0755`.
+`file_mode = 0o755`.
 
 App targets such as [`apple_application`](/reference/prelude/apple_application)
 and [`android_binary`](/reference/prelude/android_binary) can be published
@@ -68,14 +65,13 @@ This keeps the artifact under `.struo/artifacts` and prints its location. Deleti
 
 To publish somewhere other people can reach, select an
 [infrastructure provider](/guide/infrastructure/#available-providers) that
-supports artifact publication in the root `struo.toml`:
+supports artifact publication in `struo.star`:
 
-```toml
-[infrastructure.artifacts]
-provider = "team"
+```starlark
+use_infrastructure(artifacts = {"provider": "team"})
 ```
 
-`team` is the name of an `[infrastructures.team]` table. The provider's guide
+`team` is the name of an `infrastructure(...)` you declare. The provider's guide
 shows what goes in it, how to sign in, and how long it keeps artifacts. You choose
 this provider separately from the ones for the cache and remote execution.
 
@@ -95,12 +91,11 @@ upload, run the command again.
 
 ## Publish after successful builds
 
-Applications can be published every time you build them. List the targets in the
-root `struo.toml`:
+Applications can be published every time you build them. List the targets in
+`struo.star`:
 
-```toml
-[infrastructure]
-publish_on_build = ["application"]
+```starlark
+use_infrastructure(publish_on_build = ["application"])
 ```
 
 Then publish once with `--allow-on-build`, which lets later builds on this
@@ -130,18 +125,17 @@ By default an artifact is a download. To tell a provider how it can be used, add
 interface, a named description that the provider understands. This one says that
 `site` is a static website:
 
-```toml
-[[target]]
-name = "site"
-kind = "artifact"
-srcs = ["public/**/*"]
-
-[target.attrs.interfaces."dev.struo.static-http.v1"]
-payload = "content"
-
-[target.attrs.interfaces."dev.struo.static-http.v1".spec]
-root = "public"
-index = "index.html"
+```starlark
+artifact(
+    name = "site",
+    srcs = ["public/**/*"],
+    interfaces = {
+        "dev.struo.static-http.v1": {
+            "payload": "content",
+            "spec": {"root": "public", "index": "index.html"},
+        },
+    },
+)
 ```
 
 `payload = "content"` refers to the packaged ZIP. `root` is the only directory that

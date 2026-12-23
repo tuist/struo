@@ -29,16 +29,17 @@ you rely on it.
 
 ## Configuration
 
-Describe the bucket in the `struo.toml` at the root of your repository, then
+Describe the bucket in the `struo.star` at the root of your repository, then
 select it as the cache:
 
-```toml
-[infrastructures.team_cache]
-kind = "object_store"
-url = "s3://acme-build-cache/struo"
+```starlark
+infrastructure(
+    name = "team_cache",
+    kind = "object_store",
+    url = "s3://acme-build-cache/struo",
+)
 
-[infrastructure.cache]
-provider = "team_cache"
+use_infrastructure(cache = {"provider": "team_cache"})
 ```
 
 `team_cache` is a name you choose. The start of the URL selects the service, and
@@ -58,18 +59,24 @@ For Azure, you can name the account in the URL, as in
 `abfss://container@account.dfs.core.windows.net/prefix`. Struo rejects URLs that
 contain a password, a query, or a fragment.
 
-To use the same bucket for all your projects, put these tables in
-`~/.config/struo/config.toml` instead. A project's `struo.toml` takes precedence.
+To use the same bucket for all your projects,
+[describe it for yourself](/guide/infrastructure/#use-one-provider-for-all-your-projects)
+instead.
 
 ### Set the region or endpoint
 
 `options` passes settings to the storage service. This example uses Cloudflare R2:
 
-```toml
-[infrastructures.team_cache]
-kind = "object_store"
-url = "s3://acme-build-cache/struo"
-options = { endpoint = "https://ACCOUNT_ID.r2.cloudflarestorage.com", region = "auto" }
+```starlark
+infrastructure(
+    name = "team_cache",
+    kind = "object_store",
+    url = "s3://acme-build-cache/struo",
+    options = {
+        "endpoint": "https://ACCOUNT_ID.r2.cloudflarestorage.com",
+        "region": "auto",
+    },
+)
 ```
 
 Some services compatible with S3 also need
@@ -103,11 +110,13 @@ When the session expires, Struo runs actions locally and prints a warning.
 
 To always use one profile, name it in `options`:
 
-```toml
-[infrastructures.team_cache]
-kind = "object_store"
-url = "s3://acme-build-cache/struo"
-options = { profile = "build-cache" }
+```starlark
+infrastructure(
+    name = "team_cache",
+    kind = "object_store",
+    url = "s3://acme-build-cache/struo",
+    options = {"profile": "build-cache"},
+)
 ```
 
 Without a `region` option or `AWS_REGION`, Struo uses the profile's region. If you
@@ -141,13 +150,15 @@ Anyone who can write to the bucket decides what others restore from it. Give job
 that run untrusted code, such as pull requests from forks, read-only credentials.
 Also set `STRUO_CACHE_READ_ONLY=1` for them, so Struo doesn't publish.
 
-To make a whole project read-only, set it in `struo.toml`:
+To make a whole project read-only, set it in `struo.star`:
 
-```toml
-[infrastructures.team_cache]
-kind = "object_store"
-url = "s3://acme-build-cache/struo"
-read_only = true
+```starlark
+infrastructure(
+    name = "team_cache",
+    kind = "object_store",
+    url = "s3://acme-build-cache/struo",
+    read_only = True,
+)
 ```
 
 The environment variable can't turn publishing back on for that project.

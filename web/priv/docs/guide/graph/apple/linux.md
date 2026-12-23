@@ -40,7 +40,7 @@ of another Clang version can make SwiftUI fail to compile.
 ## Declare targets
 
 Struo can't read an `.xcodeproj` on Linux, so you describe the app in
-`struo.toml`. Copy the starter into an empty directory, list its targets, and
+`struo.star`. Copy the starter into an empty directory, list its targets, and
 build it:
 
 ```sh
@@ -60,11 +60,10 @@ reports a cache hit. `Hello` lists `run`, but that command works only on a Mac.
 
 Both targets in the starter build for a device:
 
-```toml
-[target.attrs]
-platform = "ios"
-sdk_variant = "device"
-minimum_os = "17.0"
+```starlark
+platform = "ios",
+sdk_variant = "device",
+minimum_os = "17.0",
 ```
 
 Set `sdk_variant = "device"` on the app and on every library it uses. The default
@@ -81,16 +80,15 @@ By default the app has a signature that an iPhone doesn't accept. To install it 
 a device, add an Apple Development identity and a development provisioning profile
 that includes the device:
 
-```toml
-[target.attrs]
-platform = "ios"
-sdk_variant = "device"
-minimum_os = "17.0"
-bundle_id = "dev.struo.hello"
-signing = "development"
-signing_identity = "/secure/AppleDevelopment.p12"
-signing_identity_password_file = "/secure/AppleDevelopment.password"
-provisioning_profile = "/secure/Hello_Development.mobileprovision"
+```starlark
+platform = "ios",
+sdk_variant = "device",
+minimum_os = "17.0",
+bundle_id = "dev.struo.hello",
+signing = "development",
+signing_identity = "/secure/AppleDevelopment.p12",
+signing_identity_password_file = "/secure/AppleDevelopment.password",
+provisioning_profile = "/secure/Hello_Development.mobileprovision",
 ```
 
 Keep these files outside the repository. Struo reads the identity and password
@@ -106,8 +104,8 @@ a build you can submit to the App Store. Use xtool or omarchy-apple-dev for thos
 Struo rebuilds when the SDK or a tool changes. To use one specific SDK, set
 `xcode_developer_dir` on every Apple target to its `Developer` directory:
 
-```toml
-xcode_developer_dir = "/home/me/.swiftpm/swift-sdks/darwin.artifactbundle/Developer"
+```starlark
+xcode_developer_dir = "/home/me/.swiftpm/swift-sdks/darwin.artifactbundle/Developer",
 ```
 
 After you change the Swift toolchain, install the matching SDK again, or run
@@ -119,13 +117,11 @@ executables.
 ## Local incremental Swift compilation
 
 Struo can keep the Swift compiler's own state between builds, so that a small edit
-to a large module compiles less. This is off by default. Turn it on in the root
-`struo.toml`:
+to a large module compiles less. This is off by default. Turn it on in
+`struo.star`:
 
-```toml
-[local_execution_state]
-enabled = true
-max_size = "2GiB"
+```starlark
+local_execution_state(enabled = True, max_size = "2GiB")
 ```
 
 It applies to Swift-only modules in unoptimized builds, without explicit modules,
@@ -139,25 +135,33 @@ how the size limit works.
 provider with [Remote Execution](/guide/infrastructure/remote-execution), and use a
 worker image that has the Swift toolchain, the Darwin SDK, and `rcodesign`.
 
-Then tell Struo where they are in the image. Add this to the root `struo.toml` and
+Then tell Struo where they are in the image. Add this to `struo.star` and
 replace the values with yours:
 
-```toml
-[infrastructure.execution.properties.apple]
-schema_version = 1
-environment = "<worker image>"
-os = "linux"
-arch = "x86_64"
-bin = "/opt/swift/usr/bin"
-developer_dir = "/opt/darwin/Developer"
-tools = "/opt/darwin/toolset/bin"
-
-[infrastructure.execution.properties.apple.programs]
-rcodesign = "/usr/local/bin/rcodesign"
-
-[infrastructure.execution.properties.apple.sdks.iphoneos]
-sdk_path = "/opt/darwin/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk"
-resource_dir = "/opt/darwin/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift"
+```starlark
+use_infrastructure(
+    execution = {
+        "provider": "workers",
+        "properties": {
+            "apple": {
+                "schema_version": 1,
+                "environment": "<worker image>",
+                "os": "linux",
+                "arch": "x86_64",
+                "bin": "/opt/swift/usr/bin",
+                "developer_dir": "/opt/darwin/Developer",
+                "tools": "/opt/darwin/toolset/bin",
+                "programs": {"rcodesign": "/usr/local/bin/rcodesign"},
+                "sdks": {
+                    "iphoneos": {
+                        "sdk_path": "/opt/darwin/Developer/Platforms/iPhoneOS.platform/Developer/SDKs/iPhoneOS.sdk",
+                        "resource_dir": "/opt/darwin/Developer/Toolchains/XcodeDefault.xctoolchain/usr/lib/swift",
+                    },
+                },
+            },
+        },
+    },
+)
 ```
 
 | Field | Meaning |

@@ -45,7 +45,7 @@ First-party package executables are also built and staged beside test bundles
 as runtime tools, matching SwiftPM tests that locate example commands there.
 
 Struo discovers a workspace automatically from `Package.swift`. A repository
-without `struo.toml` can therefore query and build its first-party package
+without `struo.star` can therefore query and build its first-party package
 targets directly. Discovery skips generated package-manager state such as
 `.build` and `.swiftpm`. Versioned manifests such as `Package@swift-6.2.swift`
 are included in the graph fingerprint and tracked as package manifests for
@@ -132,24 +132,22 @@ graph. Use the command above to list targets, and pass changed files to
 
 To configure the resolver explicitly, author a seed equivalent to:
 
-```toml
-[[target]]
-name = "swift_package"
-kind = "swift_package_workspace"
-srcs = ["Package.swift"]
-
-[target.attrs]
-resolver_inputs = [
-  "Package.swift",
-  "Package.resolved",
-  "Sources/**/*",
-  "Tests/**/*",
-  "Plugins/**/*",
-  "Macros/**/*",
-  "**/Package.swift",
-  "**/Package@swift-*.swift",
-  "**/Package.resolved",
-]
+```starlark
+swift_package_workspace(
+    name = "swift_package",
+    srcs = ["Package.swift"],
+    resolver_inputs = [
+        "Package.swift",
+        "Package.resolved",
+        "Sources/**/*",
+        "Tests/**/*",
+        "Plugins/**/*",
+        "Macros/**/*",
+        "**/Package.swift",
+        "**/Package@swift-*.swift",
+        "**/Package.resolved",
+    ],
+)
 ```
 
 The legacy

@@ -13,21 +13,21 @@ don't need `struo build`.
 
 ## Run your tests
 
-Install your packages as usual, then add a `struo.toml` next to `package.json`:
+Install your packages as usual, then add a `struo.star` next to `package.json`:
 
 ::: code-group
-```toml [Vitest]
-[[target]]
-name = "tests"
-kind = "vitest_test"
-srcs = ["src/**/*.js", "test/**/*.test.js"]
+```starlark [Vitest]
+vitest_test(
+    name = "tests",
+    srcs = ["src/**/*.js", "test/**/*.test.js"],
+)
 ```
 
-```toml [Jest]
-[[target]]
-name = "tests"
-kind = "jest_test"
-srcs = ["src/**/*.js", "test/**/*.test.js"]
+```starlark [Jest]
+jest_test(
+    name = "tests",
+    srcs = ["src/**/*.js", "test/**/*.test.js"],
+)
 ```
 :::
 
@@ -45,9 +45,8 @@ The first run says `cache miss` and starts Vitest or Jest. The second says
 Put anything else the tests read, such as setup files, snapshots, or a
 `tsconfig.json`, in `data`:
 
-```toml
-[target.attrs]
-data = ["test/setup.js", "tsconfig.json"]
+```starlark
+data = ["test/setup.js", "tsconfig.json"],
 ```
 
 When a test fails, Struo prints its name and message.
@@ -76,14 +75,12 @@ Failed tests aren't saved, so they run again.
 To have `struo test` list and report each test instead, declare one target per
 test file. This needs Node.js 24 or later:
 
-```toml
-[[target]]
-name = "greeting"
-kind = "node_test"
-srcs = ["src/**/*.mjs"]
-
-[target.attrs]
-entry = "test/greeting.test.mjs"
+```starlark
+node_test(
+    name = "greeting",
+    srcs = ["src/**/*.mjs"],
+    entry = "test/greeting.test.mjs",
+)
 ```
 
 These targets run every time, even when nothing has changed.
@@ -133,19 +130,17 @@ struo test
 ```
 
 Struo can't tell which files a build script writes, so `struo build` asks you to
-list them. Declare the workspace in the root `struo.toml`:
+list them. Declare the workspace in `struo.star`:
 
-```toml
-[[target]]
-name = "pnpm"
-kind = "pnpm_workspace"
-
-[target.attrs.build_outputs]
-consumer = ["packages/consumer/dist"]
-provider = ["packages/provider/dist"]
-
-[target.attrs.test_builds]
-consumer = ["provider__build"]
+```starlark
+pnpm_workspace(
+    name = "pnpm",
+    build_outputs = {
+        "consumer": ["packages/consumer/dist"],
+        "provider": ["packages/provider/dist"],
+    },
+    test_builds = {"consumer": ["provider__build"]},
+)
 ```
 
 `build_outputs` maps each package's name to what its build writes.

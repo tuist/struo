@@ -178,17 +178,10 @@ Each entry of `prebuild_actions`, `prepackage_actions`, and `postbuild_actions`
 is a string that holds one JSON object. This one generates a Swift file before
 compilation:
 
-```toml
-[target.attrs]
-prebuild_actions = ['''
-{
-  "name": "Generate version",
-  "script": "sh Scripts/version.sh .struo/out/App/Version.swift",
-  "inputs": ["Scripts/version.sh", "VERSION"],
-  "outputs": [".struo/out/App/Version.swift"],
-  "cacheable": true
-}
-''']
+```starlark
+prebuild_actions = [
+    "{\n  \"name\": \"Generate version\",\n  \"script\": \"sh Scripts/version.sh .struo/out/App/Version.swift\",\n  \"inputs\": [\"Scripts/version.sh\", \"VERSION\"],\n  \"outputs\": [\".struo/out/App/Version.swift\"],\n  \"cacheable\": true\n}\n",
+],
 ```
 
 | Key | Type | Description |
@@ -289,11 +282,10 @@ runtime. When no simulator fits, Struo creates one the way `struo test` does,
 named after its device type and runtime, such as `Struo iPhone 15 (iOS 26.5)`.
 Set `STRUO_APPLE_SIMULATOR_UDID` to run on a specific simulator instead.
 
-```toml
-[target.attrs]
-platform = "ios"
-device_type = "iPad Air 11-inch (M2)"
-os_version = "18.2"
+```starlark
+platform = "ios",
+device_type = "iPad Air 11-inch (M2)",
+os_version = "18.2",
 ```
 
 Each run writes a run record and log under the target's output directory.
@@ -305,16 +297,15 @@ action-cache hit. Physical-device launch is unsupported.
 `signing = "development"` signs a device build (`sdk_variant = "device"`, or
 macOS) so it can be installed on a registered device:
 
-```toml
-[target.attrs]
-platform = "ios"
-sdk_variant = "device"
-bundle_id = "dev.struo.Hello"
-entitlements = "Hello.entitlements"
-signing = "development"
-signing_identity = "/secure/AppleDevelopment.p12"
-signing_identity_password_file = "/secure/AppleDevelopment.password"
-provisioning_profile = "/secure/Hello_Development.mobileprovision"
+```starlark
+platform = "ios",
+sdk_variant = "device",
+bundle_id = "dev.struo.Hello",
+entitlements = "Hello.entitlements",
+signing = "development",
+signing_identity = "/secure/AppleDevelopment.p12",
+signing_identity_password_file = "/secure/AppleDevelopment.password",
+provisioning_profile = "/secure/Hello_Development.mobileprovision",
 ```
 
 Struo reads the provisioning profile during analysis and:
@@ -375,15 +366,13 @@ for a runnable starter and a release workflow that keeps credentials isolated.
 
 ## Example
 
-```toml
-[[target]]
-name = "Hello"
-kind = "apple_application"
-srcs = ["Sources/**/*.swift"]
-
-[target.attrs]
-platform = "ios"
-bundle_id = "dev.struo.Hello"
-minimum_os = "17.0"
-families = ["iphone"]
+```starlark
+apple_application(
+    name = "Hello",
+    srcs = ["Sources/**/*.swift"],
+    platform = "ios",
+    bundle_id = "dev.struo.Hello",
+    minimum_os = "17.0",
+    families = ["iphone"],
+)
 ```

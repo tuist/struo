@@ -3,11 +3,8 @@
 Runs [RuboCop](https://docs.rubocop.org/rubocop/) for declared Ruby sources
 and exposes normalized lint findings.
 
-```toml
-[[target]]
-name = "lint"
-kind = "rubocop_lint"
-srcs = ["lib/**/*.rb"]
+```starlark
+rubocop_lint(name = "lint", srcs = ["lib/**/*.rb"])
 ```
 
 Optional attributes are `rubocop`, `ruby`, `config`, `data`, and `args`. The

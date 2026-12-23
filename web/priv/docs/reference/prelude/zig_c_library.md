@@ -58,12 +58,10 @@ The target emits `zig_module`.
 
 ## Example
 
-```toml
-[[target]]
-name = "native_math_zig"
-kind = "zig_c_library"
-deps = ["./native_math"]
-
-[target.attrs]
-import_name = "native_math"
+```starlark
+zig_c_library(
+    name = "native_math_zig",
+    deps = ["./native_math"],
+    import_name = "native_math",
+)
 ```

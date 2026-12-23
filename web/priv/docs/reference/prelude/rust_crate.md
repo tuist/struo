@@ -56,8 +56,8 @@ Struo graph target. `rust_crate` compiles to an rlib and emits the same
 Accepted but unsupported attributes: `default_deps`, `doc_deps`, `doc_env`, `doc_link_style`,
 `doc_linker_flags`, `doc_named_deps`, `link_deps`, `link_style`,
 `mapped_srcs`, `proc_macro_deps`, `rpath`, `runtime_dependency_handling`,
-and `rustdoc_flags`. Non-empty values under `[target.attrs]` fail validation.
-Use the dependency roles with the same names under `[target.dependencies]`.
+and `rustdoc_flags`. Passing a non-empty value fails validation.
+Use the roles with the same names in `dependencies`.
 
 ## Dependency Edges
 
@@ -102,18 +102,16 @@ The target emits `rust_crate`.
 
 ## Example
 
-```toml
-[[target]]
-name = "itoa-1.0.14"
-kind = "rust_crate"
-srcs = ["vendor/itoa-1.0.14/src/**/*.rs"]
-
-[target.attrs]
-package_name = "itoa"
-crate_name = "itoa"
-version = "1.0.14"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "..."
-crate_root = "vendor/itoa-1.0.14/src/lib.rs"
-edition = "2021"
+```starlark
+rust_crate(
+    name = "itoa-1.0.14",
+    srcs = ["vendor/itoa-1.0.14/src/**/*.rs"],
+    package_name = "itoa",
+    crate_name = "itoa",
+    version = "1.0.14",
+    source = "registry+https://github.com/rust-lang/crates.io-index",
+    checksum = "...",
+    crate_root = "vendor/itoa-1.0.14/src/lib.rs",
+    edition = "2021",
+)
 ```

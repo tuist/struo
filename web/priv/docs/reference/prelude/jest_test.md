@@ -18,7 +18,7 @@ manifest, and sample tests:
 struo query example jest_test jest-test-minimal --format json
 ```
 
-Copy the declaration below into `struo.toml`, adjust `srcs` and any setup files
+Copy the declaration below into `struo.star`, adjust `srcs` and any setup files
 for the project, then establish discovery and run the file batches:
 
 ```sh
@@ -108,11 +108,8 @@ support this collector.
 
 ## Example
 
-```toml
-[[target]]
-name = "tests"
-kind = "jest_test"
-srcs = ["tests/**/*.test.js"]
+```starlark
+jest_test(name = "tests", srcs = ["tests/**/*.test.js"])
 ```
 
 Include setup files, transforms, snapshots, and other runtime files in `data`.

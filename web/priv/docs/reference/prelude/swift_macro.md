@@ -70,13 +70,13 @@ The target emits `apple_swift_plugin`.
 
 ## Example
 
-```toml
-[[target]]
-name = "StringifyMacro"
-kind = "swift_macro"
-srcs = ["Sources/**/*.swift"]
-deps = [
-  "//third_party/swift-syntax:SwiftSyntax",
-  "//third_party/swift-syntax:SwiftCompilerPlugin",
-]
+```starlark
+swift_macro(
+    name = "StringifyMacro",
+    srcs = ["Sources/**/*.swift"],
+    deps = [
+        "//third_party/swift-syntax:SwiftSyntax",
+        "//third_party/swift-syntax:SwiftCompilerPlugin",
+    ],
+)
 ```

@@ -58,17 +58,13 @@ the JAR and its runtime dependencies in a separate step.
 
 ## Example
 
-```toml
-[[target]]
-name = "Hello"
-kind = "kotlin_jvm_binary"
-srcs = ["src/main/kotlin/**/*.kt"]
-deps = ["./Greeting"]
-
-[target.dependencies]
-runtime_deps = ["./RuntimeSupport"]
-
-[target.attrs]
-main_class = "dev.struo.hello.MainKt"
-args = ["Struo"]
+```starlark
+kotlin_jvm_binary(
+    name = "Hello",
+    srcs = ["src/main/kotlin/**/*.kt"],
+    deps = ["./Greeting"],
+    dependencies = {"runtime_deps": ["./RuntimeSupport"]},
+    main_class = "dev.struo.hello.MainKt",
+    args = ["Struo"],
+)
 ```

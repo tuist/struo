@@ -9,7 +9,7 @@ exact operations, formats, and acceptance checks, and the
 service runs actions.
 
 **Integration requirement:** a new provider currently needs an adapter in
-Struo. Adding a service URL or a new `kind` to `struo.toml` does not register a
+Struo. Adding a service URL or a new `kind` to `struo.star` does not register a
 provider. Plan for changes in Struo alongside your service implementation.
 
 ## Define the cache service
@@ -65,8 +65,8 @@ metadata, along with authentication, endpoint discovery, and tenant scoping. See
 [wire contract](/reference/infrastructure/cache#existing-reapi-transport).
 Other transports must preserve the same provider-neutral behavior.
 
-Document how users configure a named provider in `[infrastructures.<name>]`
-and select it through `[infrastructure.cache]`. Use the existing manifest
+Document how users configure a named provider with `infrastructure(...)`
+and select it with `use_infrastructure(cache = ...)`. Use the existing manifest
 structure rather than introducing another configuration file.
 
 ## Make onboarding optional and explicit
@@ -105,7 +105,7 @@ describe the expected outcomes. Use disposable data for these tests.
 
 Before customers use the integration, publish:
 
-- The supported Struo revision, provider kind, `struo.toml` example, and
+- The supported Struo revision, provider kind, `struo.star` example, and
   developer/CI authentication instructions.
 - Storage and transfer limits, retention and eviction policies, and the
   permissions needed to read and publish entries.

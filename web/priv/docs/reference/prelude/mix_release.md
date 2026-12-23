@@ -59,29 +59,23 @@ warning log, application name, and affected inputs.
 
 ## Example
 
-```toml
-[[target]]
-name = "application_prod"
-kind = "mix_project"
-srcs = ["lib/**/*"]
-deps = ["./dependencies_prod"]
+```starlark
+mix_project(
+    name = "application_prod",
+    srcs = ["lib/**/*"],
+    deps = ["./dependencies_prod"],
+    app_name = "greeting",
+    mix_env = "prod",
+)
 
-[target.attrs]
-app_name = "greeting"
-mix_env = "prod"
-
-[[target]]
-name = "release"
-kind = "mix_release"
-srcs = ["mix.exs"]
-deps = ["./application_prod"]
-
-[target.attrs]
-manifest = "mix.exs"
-config = ["config/**/*.exs"]
-pre_tasks = [
-  ["assets.deploy"],
-]
+mix_release(
+    name = "release",
+    srcs = ["mix.exs"],
+    deps = ["./application_prod"],
+    manifest = "mix.exs",
+    config = ["config/**/*.exs"],
+    pre_tasks = [["assets.deploy"]],
+)
 ```
 
 ## Sources

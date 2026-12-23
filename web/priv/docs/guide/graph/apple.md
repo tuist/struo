@@ -1,7 +1,7 @@
 # Apple Apps and Libraries
 
 Build, run, and test an iOS or macOS app with Struo, and skip the parts that
-haven't changed. This guide describes the app in a `struo.toml`, so you don't
+haven't changed. This guide describes the app in `struo.star`, so you don't
 need an Xcode project.
 
 ## Start from an existing project
@@ -34,19 +34,20 @@ struo edit materialize-example apple_application apple-application-minimal
 ```
 
 It creates a SwiftUI app in `apps/Hello/Sources/HelloApp.swift` and describes it
-in `apps/Hello/struo.toml`:
+in `struo.star`:
 
-```toml
-[[target]]
-name = "Hello"
-kind = "apple_application"
-srcs = ["Sources/**/*.swift"]
+```starlark
+def apps_Hello():
+    apple_application(
+        name = "Hello",
+        srcs = ["Sources/**/*.swift"],
+        platform = "ios",
+        bundle_id = "dev.struo.Hello",
+        minimum_os = "17.0",
+        families = ["iphone"],
+    )
 
-[target.attrs]
-platform = "ios"
-bundle_id = "dev.struo.Hello"
-minimum_os = "17.0"
-families = ["iphone"]
+directory("apps/Hello", apps_Hello)
 ```
 
 This is one [target](/guide/concepts#target), a named part of the project that
@@ -93,27 +94,25 @@ public func greeting() -> String {
 }
 ```
 
-Add the library to `apps/Hello/struo.toml`:
+Add the library to the `apps_Hello` function in `struo.star`:
 
-```toml
-[[target]]
-name = "AppCore"
-kind = "apple_library"
-srcs = ["AppCore/**/*.swift"]
-
-[target.attrs]
-platform = "ios"
-minimum_os = "17.0"
+```starlark
+    apple_library(
+        name = "AppCore",
+        srcs = ["AppCore/**/*.swift"],
+        platform = "ios",
+        minimum_os = "17.0",
+    )
 ```
 
 Then make the app depend on it by adding `deps` below the `srcs` line of
 `Hello`:
 
-```toml
-deps = ["./AppCore"]
+```starlark
+deps = ["./AppCore"],
 ```
 
-`./AppCore` means the target `AppCore` in the same `struo.toml`. Add
+`./AppCore` means the target `AppCore` in the same directory. Add
 `import AppCore` to `HelloApp.swift`, replace `"Hello, world!"` with
 `greeting()`, and build the app. Struo builds the library first.
 
@@ -130,19 +129,17 @@ import Testing
 }
 ```
 
-Add the tests to `apps/Hello/struo.toml`:
+Add the tests to the same function:
 
-```toml
-[[target]]
-name = "AppCoreTests"
-kind = "apple_test_bundle"
-srcs = ["Tests/**/*.swift"]
-deps = ["./AppCore"]
-
-[target.attrs]
-platform = "ios"
-minimum_os = "17.0"
-swift_testing = true
+```starlark
+    apple_test_bundle(
+        name = "AppCoreTests",
+        srcs = ["Tests/**/*.swift"],
+        deps = ["./AppCore"],
+        platform = "ios",
+        minimum_os = "17.0",
+        swift_testing = True,
+    )
 ```
 
 Run one test target by name, or every test in the workspace:
@@ -152,7 +149,7 @@ struo test apps/Hello/AppCoreTests
 struo test
 ```
 
-`swift_testing = true` is for tests that use Swift Testing. Leave it out for
+`swift_testing = True` is for tests that use Swift Testing. Leave it out for
 XCTest. iOS tests run in a simulator and macOS tests run on your Mac. Tests that
 need a physical device have to run in Xcode.
 
@@ -168,11 +165,11 @@ Add these to `deps` the same way as your own library:
 - [`kotlin_apple_framework`](/reference/prelude/kotlin_apple_framework) for
   Kotlin code.
 
-Link a framework that ships with the system, such as WebKit, by naming it in the
-app's `[target.attrs]`:
+Link a framework that ships with the system, such as WebKit, by naming it in
+`apple_application`:
 
-```toml
-sdk_frameworks = ["WebKit"]
+```starlark
+sdk_frameworks = ["WebKit"],
 ```
 
 If your app needs Swift packages, start from an
@@ -185,9 +182,8 @@ dependencies from there.
 Use `select` when a setting differs between platforms. This library links UIKit
 on iOS and AppKit on macOS:
 
-```toml
-[target.attrs]
-sdk_frameworks = { select = { ios = ["UIKit"], macos = ["AppKit"] } }
+```starlark
+sdk_frameworks = select({"ios": ["UIKit"], "macos": ["AppKit"]}),
 ```
 
 You can select on a platform, an architecture, `simulator`, `device`,
@@ -285,17 +281,15 @@ cover both cases.
 Struo can report an import that works only by accident, because some other target
 happens to depend on that module. Turn on both settings:
 
-```toml
-[[target]]
-name = "Core"
-kind = "apple_library"
-srcs = ["Sources/Core/**/*.swift"]
-deps = ["./Models"]
-
-[target.attrs]
-platform = "macos"
-explicit_modules = true
-dependency_check = "error"
+```starlark
+apple_library(
+    name = "Core",
+    srcs = ["Sources/Core/**/*.swift"],
+    deps = ["./Models"],
+    platform = "macos",
+    explicit_modules = True,
+    dependency_check = "error",
+)
 ```
 
 `dependency_check = "error"` fails the build when a source file imports a
@@ -323,38 +317,32 @@ upload](https://docs.sentry.io/platforms/apple/guides/ios/size-analysis/#app-thi
 
 Add a device build of the app, and a package for the device you want to measure:
 
-```toml
-[[target]]
-name = "HelloDevice"
-kind = "apple_application"
-srcs = ["Sources/**/*.swift"]
-deps = ["./AppCoreDevice"]
+```starlark
+apple_application(
+    name = "HelloDevice",
+    srcs = ["Sources/**/*.swift"],
+    deps = ["./AppCoreDevice"],
+    platform = "ios",
+    sdk_variant = "device",
+    bundle_id = "dev.struo.Hello",
+    minimum_os = "17.0",
+    families = ["iphone"],
+)
 
-[target.attrs]
-platform = "ios"
-sdk_variant = "device"
-bundle_id = "dev.struo.Hello"
-minimum_os = "17.0"
-families = ["iphone"]
+apple_library(
+    name = "AppCoreDevice",
+    srcs = ["AppCore/**/*.swift"],
+    platform = "ios",
+    sdk_variant = "device",
+    minimum_os = "17.0",
+    module_name = "AppCore",
+)
 
-[[target]]
-name = "AppCoreDevice"
-kind = "apple_library"
-srcs = ["AppCore/**/*.swift"]
-
-[target.attrs]
-platform = "ios"
-sdk_variant = "device"
-minimum_os = "17.0"
-module_name = "AppCore"
-
-[[target]]
-name = "HelloSizeAnalysis"
-kind = "apple_thinned_package"
-deps = ["./HelloDevice"]
-
-[target.attrs]
-device_model = "iPhone17,1"
+apple_thinned_package(
+    name = "HelloSizeAnalysis",
+    deps = ["./HelloDevice"],
+    device_model = "iPhone17,1",
+)
 ```
 
 ```sh

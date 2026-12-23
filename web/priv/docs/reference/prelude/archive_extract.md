@@ -23,12 +23,10 @@ resolves package versions or publishes a native lockfile.
 
 ## Example
 
-```toml
-[[target]]
-name = "local-archive"
-kind = "archive_extract"
-srcs = ["dependency.zip"]
-
-[target.attrs]
-source = "dependency.zip"
+```starlark
+archive_extract(
+    name = "local-archive",
+    srcs = ["dependency.zip"],
+    source = "dependency.zip",
+)
 ```

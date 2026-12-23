@@ -230,23 +230,20 @@ matches the SDK the target was built with, then the newest runtime for the
 platform. A missing `os_version` runtime fails the run instead of falling back.
 Set `STRUO_APPLE_SIMULATOR_UDID` to run on a specific simulator instead.
 
-```toml
-[target.attrs]
-platform = "ios"
-device_type = "iPad Air 11-inch (M2)"
-os_version = "18.2"
+```starlark
+platform = "ios",
+device_type = "iPad Air 11-inch (M2)",
+os_version = "18.2",
 ```
 
 ## Example
 
-```toml
-[[target]]
-name = "AppTests"
-kind = "apple_test_bundle"
-srcs = ["AppTests/Sources/*.swift"]
-
-[target.attrs]
-platform = "macos"
-swift_testing = true
-labels = ["swift-testing"]
+```starlark
+apple_test_bundle(
+    name = "AppTests",
+    srcs = ["AppTests/Sources/*.swift"],
+    platform = "macos",
+    swift_testing = True,
+    labels = ["swift-testing"],
+)
 ```

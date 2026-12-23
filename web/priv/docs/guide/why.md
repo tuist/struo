@@ -27,7 +27,7 @@ You get that record in one of three ways:
 - Struo reads it from a project it understands, such as a `Cargo.toml` or an
   Xcode project.
 - You add comment lines to a script that name its inputs and outputs.
-- You describe the work in a `struo.toml` file, for the parts nothing else
+- You describe the work in a `struo.star` file, for the parts nothing else
   covers.
 
 ## Why it matters more with coding agents

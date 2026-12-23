@@ -33,16 +33,17 @@ struo connect --provider tuist --create
 ```
 
 Struo creates a project named after the directory under your personal account and
-adds it to the root `struo.toml`:
+adds it to your `struo.star`:
 
-```toml
-[infrastructures.tuist]
-kind = "tuist"
-account = "acme"
-project = "app"
+```starlark
+infrastructure(
+    name = "tuist",
+    kind = "tuist",
+    account = "acme",
+    project = "app",
+)
 
-[infrastructure.cache]
-provider = "tuist"
+use_infrastructure(cache = {"provider": "tuist"})
 ```
 
 Commit the file. It holds no credentials, and your builds now use the shared
@@ -99,9 +100,8 @@ receive the run, the build continues without the link.
 Tuist enables remote execution per account. Once yours has it, select Tuist for
 execution too:
 
-```toml
-[infrastructure.execution]
-provider = "tuist"
+```starlark
+use_infrastructure(execution = {"provider": "tuist"})
 ```
 
 ```sh
@@ -121,15 +121,18 @@ the exact limits and how to pin the worker image.
 Actions that need Xcode can run on Tuist's Macs, even when you start the build on
 Linux. Access is by invitation. Choose the Xcode version next to the execution provider:
 
-```toml
-[infrastructure.execution]
-provider = "tuist"
-
-[infrastructure.execution.properties]
-toolchain_roots = [{ "xcode-26" = { contents = "/Applications/Xcode_26.6.app/Contents" } }]
-
-[infrastructure.execution.properties.sandbox]
-xcode = "26.6"
+```starlark
+use_infrastructure(
+    execution = {
+        "provider": "tuist",
+        "properties": {
+            "toolchain_roots": [
+                {"xcode-26": {"contents": "/Applications/Xcode_26.6.app/Contents"}},
+            ],
+            "sandbox": {"xcode": "26.6"},
+        },
+    },
+)
 ```
 
 `xcode-26` is a [toolchain you declare](/reference/manifest#toolchain-instances)
@@ -150,9 +153,8 @@ run the first command again.
 Tuist turns applications you [publish](/guide/infrastructure/artifacts) into
 previews that people install from a link:
 
-```toml
-[infrastructure.artifacts]
-provider = "tuist"
+```starlark
+use_infrastructure(artifacts = {"provider": "tuist"})
 ```
 
 ```sh
@@ -170,7 +172,7 @@ Published artifacts expire after 30 days on hosted Tuist, or after the app-previ
 retention period on your own server. Publishing the same artifact again doesn't
 bring it back, so keep a copy of anything you need longer.
 
-To stop using Tuist, remove its tables from `struo.toml` and
+To stop using Tuist, remove these calls from `struo.star` and
 [sign out](#authentication). Results in your local cache stay usable.
 
 ## Next steps

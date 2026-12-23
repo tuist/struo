@@ -59,14 +59,12 @@ analysed.
 
 ## Example
 
-```toml
-[[target]]
-name = "Example"
-kind = "apple_artifact_bundle_import"
-srcs = ["Example.artifactbundle/info.json"]
-
-[target.attrs]
-bundle = "Example.artifactbundle"
-platform = "macos"
-arch = "arm64"
+```starlark
+apple_artifact_bundle_import(
+    name = "Example",
+    srcs = ["Example.artifactbundle/info.json"],
+    bundle = "Example.artifactbundle",
+    platform = "macos",
+    arch = "arm64",
+)
 ```

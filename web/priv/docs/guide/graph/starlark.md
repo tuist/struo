@@ -3,14 +3,13 @@
 [Starlark](https://starlark-lang.org/) is a small language that resembles
 Python. Bazel uses it for `BUILD` files. Struo uses it for everything you can
 express in its [language](/guide/language): targets, your own target kinds,
-workspace settings, and [loops](/guide/loops). If you haven't decided between
-Starlark and `struo.toml`, [Syntax](/guide/syntax) compares them.
+workspace settings, and [loops](/guide/loops).
 
 The code goes in two kinds of files:
 
-- A `struo.star` declares the targets of the directory it's in, called a
-  **package**. The one at the root of the workspace also holds its settings.
-- Other `.star` files hold functions that several packages share.
+- One `struo.star`, at the root of the workspace, declares its targets and holds
+  its settings.
+- Other `.star` files hold functions that `struo.star` loads.
 
 This page writes a graph step by step: a C library, a Rust library that calls
 it, a release configuration, a macro, and a custom target kind.
@@ -18,9 +17,8 @@ it, a release configuration, a macro, and a custom target kind.
 
 ## Start with one target
 
-You need a C compiler and Rust. Start in an empty directory and add an empty
-`struo.star`, which marks the root of the workspace. Then create a C library
-with one function:
+You need a C compiler and Rust. Start in an empty directory and create a C
+library with one function:
 
 ```c
 // native/answer/answer.h
@@ -35,19 +33,22 @@ int answer(void) { return 42; }
 ```
 
 Every target kind is a function with the kind's name. Call it with the target
-name and the kind's attributes as keyword arguments. This is
-`native/answer/struo.star`:
+name and the kind's attributes as keyword arguments. `directory` says where the
+targets of a function live. Save this as `struo.star`:
 
 ```starlark
-c_library(
-    name = "answer",
-    srcs = ["answer.c"],
-    hdrs = ["answer.h"],
-    includes = ["."],
-)
+def answer():
+    c_library(
+        name = "answer",
+        srcs = ["answer.c"],
+        hdrs = ["answer.h"],
+        includes = ["."],
+    )
+
+directory("native/answer", answer)
 ```
 
-The file's directory and the target name form the target id
+The directory, called a **package**, and the target name form the target id
 `native/answer/answer`. Ask Struo what it loaded, then build:
 
 ```sh
@@ -75,16 +76,19 @@ pub fn greeting() -> String {
 }
 ```
 
-Declare it in `crates/greeting/struo.star`, and name the C library in `deps`:
+Declare it at the end of `struo.star`, and name the C library in `deps`:
 
 ```starlark
-rust_library(
-    name = "greeting",
-    srcs = glob(["src/**/*.rs"]),
-    crate_name = "greeting",
-    edition = "2021",
-    deps = ["native/answer/answer"],
-)
+def greeting():
+    rust_library(
+        name = "greeting",
+        srcs = glob(["src/**/*.rs"]),
+        crate_name = "greeting",
+        edition = "2021",
+        deps = ["native/answer/answer"],
+    )
+
+directory("crates/greeting", greeting)
 ```
 
 ```sh
@@ -110,7 +114,7 @@ as `#include "native/answer/answer.h"`, as in Bazel. `include_prefix` and
 ## Choose values by configuration
 
 `select()` picks a value from the active configuration. Here a `release`
-token turns on a Rust feature:
+token turns on a Rust feature of the library:
 
 ```starlark
 rust_library(
@@ -144,9 +148,9 @@ compiler and linker flags, and the Rust kinds' `rustc_flags` and
 `linker_flags`. [Configurations](/guide/graph/configuration) covers tokens,
 platforms, and workspace defaults.
 
-The root `struo.star` can also declare flags, named conditions, and platforms.
-[Write it in Starlark](/guide/graph/configuration#write-it-in-starlark) shows
-the functions, which follow Bazel's names.
+`struo.star` can also declare [flags, named conditions, and
+platforms](/guide/graph/configuration#declare-typed-flags). The functions follow
+Bazel's names.
 
 ## Generate files
 
@@ -167,18 +171,19 @@ int configured_answer(void) { return ANSWER; }
 ```
 
 ```starlark
-# native/config/struo.star
-genrule(
-    name = "config_header",
-    srcs = ["config.h.in"],
-    outs = ["config.h"],
-    cmd = "sed 's/@ANSWER@/42/' $< > $@",
-)
+def config():
+    genrule(
+        name = "config_header",
+        srcs = ["config.h.in"],
+        outs = ["config.h"],
+        cmd = "sed 's/@ANSWER@/42/' $< > $@",
+    )
+    c_library(
+        name = "answer",
+        srcs = glob(["src/*.c"]) + ["./config_header"],
+    )
 
-c_library(
-    name = "answer",
-    srcs = glob(["src/*.c"]) + ["./config_header"],
-)
+directory("native/config", config)
 ```
 
 ```sh
@@ -247,13 +252,16 @@ fn includes_the_answer() {
 }
 ```
 
-`crates/greeting/struo.star` shrinks to one call, and the package gains a
-test target:
+In `struo.star`, add the `load` line at the top and replace the `greeting` function
+and its `directory` line with one call. `directory` passes the arguments after the
+function on to it, and the package gains a test target:
 
 ```starlark
 load("rules/macros.star", "rust_crate")
 
-rust_crate(
+directory(
+    "crates/greeting",
+    rust_crate,
     name = "greeting",
     crate_features = select({"release": ["release"], "default": []}),
     deps = ["native/answer/answer"],
@@ -333,61 +341,50 @@ those names belong to every target.
 Load it like a macro and call it like a built-in kind:
 
 ```starlark
-# apps/hello/struo.star
+# struo.star
 load("rules/stamp.star", "stamp")
 
 stamp(name = "version", text = "hello 0.1.0")
 ```
 
-With a root `struo.star`, loading the file is enough to register the kind,
-so `struo query schema stamp` and validation see it like any built-in kind. In
-a workspace whose root is still a `struo.toml`, list the file in `[modules]
-paths` there instead. Keep target kinds and
+Loading the file is enough to register the kind, so `struo query schema stamp` and
+validation see it like any built-in kind. Keep target kinds and
 macros in separate files, because only target kinds can be loaded from a file
 that defines them. The [Modules reference](/reference/modules/) covers
 attributes, actions, providers, and verbs.
 
 ## Configure the workspace
 
-The `struo.star` at the workspace root marks the workspace and holds its
-settings. Each setting is a function that takes the keys of the matching
-[root manifest table](/reference/manifest#root-only-tables):
+`struo.star` marks the root of the workspace and holds its settings. Each setting is a
+function:
 
 ```starlark
 workspace(
-    exclude = ["vendor"],
+    projects = [".", "ios"],
     configuration = {"tokens": ["release"]},
 )
 infrastructure(name = "remote", kind = "reapi", url = "grpcs://remote.example.com")
 use_infrastructure(cache = {"provider": "remote"})
 ```
 
-| Function | Sets |
-| --- | --- |
-| `workspace(...)` | Packages to include or exclude, and the default configuration |
-| `toolchain(name = "...", ...)` | One toolchain instance |
-| `secret_provider(name = "...", kind = "...", settings = {...})` | One secrets manager that `secret_from_provider` reads from |
-| `infrastructure(name = "...", ...)` | One cache, execution, or artifact provider |
-| `use_infrastructure(cache = ..., execution = ..., artifacts = ...)` | Which providers the workspace uses |
-| `reporting(...)`, `local_cache(...)`, `local_execution_state(...)`, `coverage(...)`, `test_selection(...)` | The setting of the same name |
-| `trigger(...)` | One trigger |
-
-Only the root file can call these functions, and each one except
-`toolchain`, `secret_provider`, `infrastructure`, and `trigger` at most once. An empty root
-`struo.star` is valid. Tool versions, such as the Rust compiler, come from the
-workspace `mise.toml`; see [Tool Requirements](/reference/modules/#tool-requirements).
+The [manifest reference](/reference/manifest#settings) lists every setting. Call them
+outside `directory(...)`, and each one except those with a `name` and `trigger` at
+most once. An empty `struo.star` is valid. Tool versions, such as the Rust compiler,
+come from the workspace `mise.toml`; see
+[Tool Requirements](/reference/modules/#tool-requirements).
 
 ## Edit the file from a tool
 
 `struo edit apply` and its [MCP tool](/guide/agent-playbook#create-and-run-a-typed-graph)
-add, change, and remove targets in a `struo.star`. They keep your comments and
+add, change, and remove targets in `struo.star`. They keep your comments and
 rewrite only what changes. You edit a target by hand when code creates it, such
 as a macro.
 
-To start from a working example in this format, add `--starlark`:
+Start from a working example with `materialize-example`, which copies its files and
+adds its targets to `struo.star`:
 
 ```sh
-struo edit materialize-example rust_binary rust-binary-minimal --starlark
+struo edit materialize-example rust_binary rust-binary-minimal
 ```
 
 ## Next steps
@@ -395,5 +392,4 @@ struo edit materialize-example rust_binary rust-binary-minimal --starlark
 - [Modules reference](/reference/modules/): everything a target kind can do.
 - [Loops](/guide/loops): write a workflow as a function.
 - [Configurations](/guide/graph/configuration): platforms, flags, and `select`.
-- [Bazel](/guide/graph/bazel): build a workspace that has Bazel files. A
-  `struo.star` doesn't read them.
+- [Bazel](/guide/graph/bazel): build a workspace that has Bazel files.

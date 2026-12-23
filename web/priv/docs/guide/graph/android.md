@@ -1,7 +1,7 @@
 # Android Apps and Libraries
 
 Build, run, and test an Android app with Struo, and skip the parts that haven't
-changed. You describe the app in a `struo.toml`, with Java or Kotlin sources.
+changed. You describe the app in `struo.star`, with Java or Kotlin sources.
 
 Struo can't read an Android Gradle project. If you have one, you can describe
 part of it by hand and keep Gradle for the rest. See
@@ -55,48 +55,45 @@ targets:
 
 A target's full name is its directory followed by its `name`. The words in
 brackets are the commands it accepts. The targets come from
-`apps/hello/struo.toml`:
+`struo.star`:
 
-```toml
-[[target]]
-name = "HelloResources"
-kind = "android_resource"
+```starlark
+def apps_hello():
+    android_resource(
+        name = "HelloResources",
+        package = "dev.struo.hello",
+        manifest = "ResourcesManifest.xml",
+        resource_files = ["res/**"],
+        min_sdk_version = 23,
+    )
 
-[target.attrs]
-package = "dev.struo.hello"
-manifest = "ResourcesManifest.xml"
-resource_files = ["res/**"]
-min_sdk_version = 23
+    android_library(
+        name = "Greeting",
+        srcs = ["src/**/*.java"],
+        deps = ["./HelloResources"],
+        namespace = "dev.struo.greeting",
+        manifest = "LibraryManifest.xml",
+        resource_files = [],
+        min_sdk_version = 23,
+    )
 
-[[target]]
-name = "Greeting"
-kind = "android_library"
-srcs = ["src/**/*.java"]
-deps = ["./HelloResources"]
+    android_binary(
+        name = "Hello",
+        srcs = ["src/**/*.kt"],
+        deps = ["./Greeting"],
+        application_id = "dev.struo.hello",
+        manifest = "AndroidManifest.xml",
+        resource_files = [],
+        min_sdk_version = 23,
+        version_code = 1,
+        version_name = "1.0",
+    )
 
-[target.attrs]
-namespace = "dev.struo.greeting"
-manifest = "LibraryManifest.xml"
-resource_files = []
-min_sdk_version = 23
-
-[[target]]
-name = "Hello"
-kind = "android_binary"
-srcs = ["src/**/*.kt"]
-deps = ["./Greeting"]
-
-[target.attrs]
-application_id = "dev.struo.hello"
-manifest = "AndroidManifest.xml"
-resource_files = []
-min_sdk_version = 23
-version_code = 1
-version_name = "1.0"
+directory("apps/hello", apps_hello)
 ```
 
 `deps` connects them: the app uses the library, and the library uses the
-resources. `./Greeting` means the target `Greeting` in the same `struo.toml`. Put
+resources. `./Greeting` means the target `Greeting` in the same directory. Put
 launcher activities and other app settings in `AndroidManifest.xml`.
 
 ### Build and run
@@ -137,14 +134,14 @@ class GreetingTest {
 }
 ```
 
-Add a target to `apps/hello/struo.toml`:
+Add a target to the `apps_hello` function in `struo.star`:
 
-```toml
-[[target]]
-name = "GreetingTests"
-kind = "android_local_test"
-srcs = ["tests/**/*.kt"]
-deps = ["./Greeting"]
+```starlark
+    android_local_test(
+        name = "GreetingTests",
+        srcs = ["tests/**/*.kt"],
+        deps = ["./Greeting"],
+    )
 ```
 
 Run one test target by name, or every test in the workspace:
@@ -184,10 +181,9 @@ that a problem with the native tools is easy to recognize.
 Struo uses the newest platform and build tools you have installed. To make every
 computer use the same ones, set them on each Android target:
 
-```toml
-[target.attrs]
-compile_sdk = 35
-build_tools_version = "35.0.0"
+```starlark
+compile_sdk = 35,
+build_tools_version = "35.0.0",
 ```
 
 Struo signs with your debug key by default. Set `signing = "none"` for an unsigned
@@ -198,9 +194,8 @@ APK. It can't sign for release, so build an unsigned APK and sign it with
 
 Use `select` when a setting depends on the build configuration:
 
-```toml
-[target.attrs]
-javac_opts = { select = { android = ["-Xlint:deprecation"], default = [] } }
+```starlark
+javac_opts = select({"android": ["-Xlint:deprecation"], "default": []}),
 ```
 
 You can select on `android`, `debug`, `default`, and the platform versions, such as
@@ -212,12 +207,10 @@ change the configuration from the command line.
 
 When Struo finds a Gradle build that uses an Android or Kotlin plugin, commands
 such as `struo query targets` stop with an error about unsupported plugins. Tell
-Struo to ignore the Gradle files in the `struo.toml` at the root of the
-repository:
+Struo to ignore the Gradle files in `struo.star`:
 
-```toml
-[workspace]
-exclude = ["**/build.gradle", "**/build.gradle.kts"]
+```starlark
+workspace(exclude = ["build.gradle", "build.gradle.kts"])
 ```
 
 Then describe one library or app at a time, starting with one that has few

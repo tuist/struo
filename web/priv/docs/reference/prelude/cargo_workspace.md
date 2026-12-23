@@ -152,17 +152,21 @@ struo query workspace
 struo query targets
 ```
 
-No `struo.toml` is required. To configure the resolver explicitly, author a
+No `struo.star` is required. To configure the resolver explicitly, author a
 target equivalent to:
 
-```toml
-[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = ["Cargo.toml"]
-
-[target.attrs]
-resolver_inputs = ["Cargo.toml", "Cargo.lock", "**/Cargo.toml", ".cargo/config", ".cargo/config.toml"]
+```starlark
+cargo_workspace(
+    name = "cargo",
+    srcs = ["Cargo.toml"],
+    resolver_inputs = [
+        "Cargo.toml",
+        "Cargo.lock",
+        "**/Cargo.toml",
+        ".cargo/config",
+        ".cargo/config.toml",
+    ],
+)
 ```
 
 Keep this seed as the only Struo target while the Cargo manifests describe the
@@ -176,10 +180,9 @@ express.
 Generated tests use a restricted environment by default. Tests that invoke
 Cargo or other host tools can opt into the required environment on the seed:
 
-```toml
-[target.attrs]
-test_env_inherit = ["PATH", "CARGO_HOME", "RUSTUP_HOME"]
-test_cacheable = false
+```starlark
+test_env_inherit = ["PATH", "CARGO_HOME", "RUSTUP_HOME"],
+test_cacheable = False,
 ```
 
 Use `test_env` for explicit values, which take precedence over inherited

@@ -55,8 +55,8 @@ dependency instead of a normal target dependency.
 Accepted but unsupported attributes: `default_deps`, `doc_deps`, `doc_env`, `doc_link_style`,
 `doc_linker_flags`, `doc_named_deps`, `link_deps`, `link_style`,
 `mapped_srcs`, `proc_macro_deps`, `rpath`, `runtime_dependency_handling`,
-and `rustdoc_flags`. Non-empty values under `[target.attrs]` fail validation.
-Use the dependency roles with the same names under `[target.dependencies]`.
+and `rustdoc_flags`. Passing a non-empty value fails validation.
+Use the roles with the same names in `dependencies`.
 
 ## Dependency Edges
 
@@ -98,13 +98,11 @@ The target emits `rust_proc_macro`.
 
 ## Example
 
-```toml
-[[target]]
-name = "identity"
-kind = "rust_proc_macro"
-srcs = ["src/**/*.rs"]
-
-[target.attrs]
-crate_name = "identity"
-edition = "2021"
+```starlark
+rust_proc_macro(
+    name = "identity",
+    srcs = ["src/**/*.rs"],
+    crate_name = "identity",
+    edition = "2021",
+)
 ```

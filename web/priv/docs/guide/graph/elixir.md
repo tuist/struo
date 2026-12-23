@@ -106,8 +106,9 @@ struo test apps/accounts/mix_tests
 You can also run Struo inside a child's directory to work on that child. In an
 umbrella, only the root checks for unused dependencies.
 
-`struo test` at the root also runs the tests of separate Mix projects in
-subdirectories, which `mix test` doesn't. Fetch the dependencies of each one first,
+To also run the tests of separate Mix projects in subdirectories, which `mix test`
+doesn't do, [name their directories](/guide/graph/ecosystems#name-projects-in-subdirectories).
+Fetch the dependencies of each one first,
 and start any service its tests need.
 
 A `path:` dependency has to be in the same Git repository. Without Git, it has to be
@@ -144,11 +145,11 @@ tests, or to build Elixir code that has no `mix.exs`.
 
 ### Declare a standalone library and test
 
-Create a directory with this layout:
+Create these files. `struo.star` goes at the root of your repository:
 
 ```text
+struo.star
 apps/greeting/
-├── struo.toml
 ├── lib/
 │   └── greeting.ex
 └── test/
@@ -156,23 +157,24 @@ apps/greeting/
     └── greeting_test.exs
 ```
 
-Save this as `apps/greeting/struo.toml`:
+Add this to `struo.star`:
 
-```toml
-[[target]]
-name = "greeting"
-kind = "elixir_library"
-srcs = ["lib/**/*.ex"]
+```starlark
+def greeting():
+    elixir_library(
+        name = "greeting",
+        srcs = ["lib/**/*.ex"],
+        app_name = "greeting",
+        mix_env = "test",
+    )
 
-[target.attrs]
-app_name = "greeting"
-mix_env = "test"
+    elixir_test(
+        name = "greeting_test",
+        srcs = ["test/**/*.exs"],
+        deps = ["./greeting"],
+    )
 
-[[target]]
-name = "greeting_test"
-kind = "elixir_test"
-srcs = ["test/**/*.exs"]
-deps = ["./greeting"]
+directory("apps/greeting", greeting)
 ```
 
 ```sh
@@ -192,47 +194,36 @@ these.
 Use `mix_project` for an application with a `mix.exs`. This example creates and
 migrates a database before the tests:
 
-```toml
-[[target]]
-name = "dependencies_test"
-kind = "mix_dependencies"
-srcs = ["mix.exs", "mix.lock"]
+```starlark
+mix_dependencies(
+    name = "dependencies_test",
+    srcs = ["mix.exs", "mix.lock"],
+    resolver_inputs = ["mix.exs", "mix.lock", "deps/*/mix.exs", "deps/*/rebar.config"],
+    mix_env = "test",
+    target_prefix = "mix-test",
+)
 
-[target.attrs]
-resolver_inputs = [
-  "mix.exs",
-  "mix.lock",
-  "deps/*/mix.exs",
-  "deps/*/rebar.config",
-]
-mix_env = "test"
-target_prefix = "mix-test"
+mix_project(
+    name = "application_test",
+    srcs = ["lib/**/*", "test/support/**/*"],
+    deps = ["./dependencies_test"],
+    app_name = "greeting",
+    mix_env = "test",
+    manifest = "mix.exs",
+    compile_args = ["--warnings-as-errors"],
+)
 
-[[target]]
-name = "application_test"
-kind = "mix_project"
-srcs = ["lib/**/*", "test/support/**/*"]
-deps = ["./dependencies_test"]
-
-[target.attrs]
-app_name = "greeting"
-mix_env = "test"
-manifest = "mix.exs"
-compile_args = ["--warnings-as-errors"]
-
-[[target]]
-name = "tests"
-kind = "elixir_test"
-srcs = ["test/**/*.exs"]
-deps = ["./application_test"]
-
-[target.attrs]
-cacheable = false
-setup_tasks = [
-  ["ecto.create", "--quiet", "--no-compile", "--no-deps-check"],
-  ["ecto.migrate", "--quiet", "--no-compile", "--no-deps-check"],
-]
-data = ["priv/repo/migrations/**/*"]
+elixir_test(
+    name = "tests",
+    srcs = ["test/**/*.exs"],
+    deps = ["./application_test"],
+    cacheable = False,
+    setup_tasks = [
+        ["ecto.create", "--quiet", "--no-compile", "--no-deps-check"],
+        ["ecto.migrate", "--quiet", "--no-compile", "--no-deps-check"],
+    ],
+    data = ["priv/repo/migrations/**/*"],
+)
 ```
 
 ```sh
@@ -250,18 +241,16 @@ environment you build, with its own `mix_env` and `target_prefix`.
 
 If `mix.exs` has `path:` dependencies, name the target that builds each one:
 
-```toml
-[target.attrs.path_dependencies]
-local_helper = "./local_helper"
+```starlark
+path_dependencies = {"local_helper": "./local_helper"},
 ```
 
 If a package reads your configuration while it compiles, list every configuration file
 and the one to start from:
 
-```toml
-[target.attrs]
-config = ["config/**/*.exs"]
-config_entry = "config/config.exs"
+```starlark
+config = ["config/**/*.exs"],
+config_entry = "config/config.exs",
 ```
 
 The [`mix_dependencies` reference](/reference/prelude/mix_dependencies) covers the
@@ -271,14 +260,13 @@ other settings.
 
 Add your own checks to a `mix_project` target, then start them with `struo run`:
 
-```toml
-[target.attrs]
+```starlark
 run_tasks = [
-  ["deps.unlock", "--check-unused"],
-  ["format", "--check-formatted"],
-  ["credo"],
-]
-run_cacheable = true
+    ["deps.unlock", "--check-unused"],
+    ["format", "--check-formatted"],
+    ["credo"],
+],
+run_cacheable = True,
 ```
 
 `run_cacheable = true` reuses a passing result. Leave it out for a task that contacts a
@@ -286,26 +274,22 @@ service.
 
 A release starts from an application compiled for production:
 
-```toml
-[[target]]
-name = "application_prod"
-kind = "mix_project"
-srcs = ["lib/**/*"]
-deps = ["./dependencies_prod"]
+```starlark
+mix_project(
+    name = "application_prod",
+    srcs = ["lib/**/*"],
+    deps = ["./dependencies_prod"],
+    app_name = "greeting",
+    mix_env = "prod",
+)
 
-[target.attrs]
-app_name = "greeting"
-mix_env = "prod"
-
-[[target]]
-name = "release"
-kind = "mix_release"
-srcs = ["mix.exs"]
-deps = ["./application_prod"]
-
-[target.attrs]
-manifest = "mix.exs"
-config = ["config/**/*.exs"]
+mix_release(
+    name = "release",
+    srcs = ["mix.exs"],
+    deps = ["./application_prod"],
+    manifest = "mix.exs",
+    config = ["config/**/*.exs"],
+)
 ```
 
 `dependencies_prod` is a `mix_dependencies` target with `mix_env = "prod"`. To prepare
@@ -321,15 +305,23 @@ and the fetched dependencies on your computer.
 
 Tell Struo where the tools are in the image. Replace these paths with yours:
 
-```toml
-[infrastructure.execution.properties.elixir]
-schema_version = 1
-os = "linux"
-arch = "x86_64"
-elixir_bin = "/opt/elixir/bin"
-erlang_bin = "/opt/erlang/bin"
-mix_home = "/opt/mix"
-rebar3 = "/opt/mix/rebar3"
+```starlark
+use_infrastructure(
+    execution = {
+        "provider": "workers",
+        "properties": {
+            "elixir": {
+                "schema_version": 1,
+                "os": "linux",
+                "arch": "x86_64",
+                "elixir_bin": "/opt/elixir/bin",
+                "erlang_bin": "/opt/erlang/bin",
+                "mix_home": "/opt/mix",
+                "rebar3": "/opt/mix/rebar3",
+            },
+        },
+    },
+)
 ```
 
 Add `environment` with the image name to stop the build when the image is a different

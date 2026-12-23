@@ -10,22 +10,23 @@ the computers, called workers. You keep using the same commands and add
 
 ## Select a provider for execution
 
-Describe the provider in the `struo.toml` at the root of your repository, then
+Describe the provider in the `struo.star` at the root of your repository, then
 select it for both the shared cache and execution. This example uses a server that
 speaks the [Bazel Remote Execution API](/guide/infrastructure/reapi):
 
-```toml
-[infrastructures.workers]
-kind = "reapi"
-url = "grpcs://remote.example.com"
-auth = { kind = "bearer", token_env = "REMOTE_TOKEN" }
-platform = { OSFamily = "linux" }
+```starlark
+infrastructure(
+    name = "workers",
+    kind = "reapi",
+    url = "grpcs://remote.example.com",
+    auth = {"kind": "bearer", "token_env": "REMOTE_TOKEN"},
+    platform = {"OSFamily": "linux"},
+)
 
-[infrastructure.cache]
-provider = "workers"
-
-[infrastructure.execution]
-provider = "workers"
+use_infrastructure(
+    cache = {"provider": "workers"},
+    execution = {"provider": "workers"},
+)
 ```
 
 `workers` is a name you choose. Workers read their input files from the cache, so
@@ -100,7 +101,7 @@ installation.
 ## Choose where to run per invocation
 
 Without `--remote`, `struo build`, `struo test`, and `struo exec` run on your
-computer. To use a different provider from your `struo.toml` for one command, name
+computer. To use a different provider from your `struo.star` for one command, name
 it:
 
 ```sh

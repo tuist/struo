@@ -22,7 +22,7 @@ tests:
 struo query example pytest_test pytest-test-minimal --format json
 ```
 
-Copy the declaration below into `struo.toml`, adjust `srcs` for the project,
+Copy the declaration below into `struo.star`, adjust `srcs` for the project,
 then establish discovery and run the file batches:
 
 ```sh
@@ -106,15 +106,13 @@ coverage history scope.
 
 ## Example
 
-```toml
-[[target]]
-name = "tests"
-kind = "pytest_test"
-srcs = ["tests/**/*.py"]
-
-[target.attrs]
-python = ".venv/bin/python"
-labels = ["unit"]
+```starlark
+pytest_test(
+    name = "tests",
+    srcs = ["tests/**/*.py"],
+    python = ".venv/bin/python",
+    labels = ["unit"],
+)
 ```
 
 Declare fixtures, configuration, and runtime files through `srcs`, `config`,

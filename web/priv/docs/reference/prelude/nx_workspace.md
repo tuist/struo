@@ -67,17 +67,15 @@ struo query workspace
 struo query targets --kind nx_task
 ```
 
-No `struo.toml` is required. To configure the resolver explicitly, author a
+No `struo.star` is required. To configure the resolver explicitly, author a
 target equivalent to:
 
-```toml
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-srcs = ["nx.json", "package.json"]
-
-[target.attrs]
-resolver_inputs = ["nx.json", "package.json", "**/project.json", "**/package.json"]
+```starlark
+nx_workspace(
+    name = "nx",
+    srcs = ["nx.json", "package.json"],
+    resolver_inputs = ["nx.json", "package.json", "**/project.json", "**/package.json"],
+)
 ```
 
 Keep this seed as the only Struo target while Nx's graph describes the

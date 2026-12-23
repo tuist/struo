@@ -42,18 +42,12 @@ The first line declares the secret: its name is `registry`, and its value is in 
 `CI_REGISTRY_TOKEN` variable. `secrets` passes it to the script as
 `REGISTRY_TOKEN`. `cacheable = False` makes the script run every time.
 
-Add a target that uses it to the root `struo.toml`:
+Load it in `struo.star` and add a target that uses it:
 
-```toml
-[modules]
-paths = ["release/publish.star"]
+```starlark
+load("release/publish.star", "publish_script")
 
-[[target]]
-name = "publish"
-kind = "publish_script"
-
-[target.attrs]
-script = "scripts/publish.sh"
+publish_script(name = "publish", script = "scripts/publish.sh")
 ```
 
 Run it:

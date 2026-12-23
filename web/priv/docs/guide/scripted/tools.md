@@ -5,8 +5,8 @@ version without installing it.
 
 ## Use a tool from the graph
 
-This example assumes your `tools/struo.toml` declares a target named `protoc`, a
-compiler for Protocol Buffers.
+This example assumes your `struo.star` declares a target named
+`tools/protoc`, a compiler for Protocol Buffers.
 [System Dependencies](/guide/graph/system-dependencies) shows how to declare one.
 Name it in a `tool` line:
 

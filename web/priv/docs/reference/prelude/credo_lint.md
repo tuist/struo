@@ -3,11 +3,8 @@
 Runs [Credo](https://hexdocs.pm/credo/) for declared Elixir sources and
 exposes normalized lint findings.
 
-```toml
-[[target]]
-name = "lint"
-kind = "credo_lint"
-srcs = ["lib/**/*.ex"]
+```starlark
+credo_lint(name = "lint", srcs = ["lib/**/*.ex"])
 ```
 
 Optional attributes are `mix`, `config`, `data`, `args`, and `cwd`. The target

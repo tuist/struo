@@ -47,7 +47,7 @@ project." It should answer with the names that `struo query targets` prints.
 
 ## Decide what the agent may do
 
-With `--allow-run`, the agent can edit `struo.toml` and `struo.star`, and build,
+With `--allow-run`, the agent can edit `struo.star`, and build,
 test, and run targets. Leave it out for an agent that should only look. It then
 sees the project's targets, settings, and past results, and has no tools to
 change or run anything.

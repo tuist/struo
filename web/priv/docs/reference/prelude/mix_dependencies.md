@@ -304,7 +304,7 @@ offline without a checked-in graph snapshot. Discover its files through
 | `_mix_locked_roots` | list&lt;string&gt; | resolver-owned | `[]` | Records generated root target names |
 
 The underscore-prefixed attributes are produced by the resolver and should not
-be set in `struo.toml`.
+be set in `struo.star`.
 
 ## Dependency Edges
 
@@ -329,28 +329,26 @@ consume one dependency edge.
 
 ## Example
 
-```toml
-[[target]]
-name = "mix_dependencies"
-kind = "mix_dependencies"
-srcs = ["mix.exs", "mix.lock", "mix-dependencies.json"]
+```starlark
+mix_dependencies(
+    name = "mix_dependencies",
+    srcs = ["mix.exs", "mix.lock", "mix-dependencies.json"],
+    manifest = "mix.exs",
+    lockfile = "mix.lock",
+    graph_file = "mix-dependencies.json",
+    resolver_inputs = ["mix.exs", "mix.lock", "mix-dependencies.json"],
+    vendor_dir = "deps",
+    mix_env = "test",
+    target_prefix = "mix-test",
+    config = ["config/**/*.exs"],
+    config_entry = "config/config.exs",
+)
 
-[target.attrs]
-manifest = "mix.exs"
-lockfile = "mix.lock"
-graph_file = "mix-dependencies.json"
-resolver_inputs = ["mix.exs", "mix.lock", "mix-dependencies.json"]
-vendor_dir = "deps"
-mix_env = "test"
-target_prefix = "mix-test"
-config = ["config/**/*.exs"]
-config_entry = "config/config.exs"
-
-[[target]]
-name = "greeting"
-kind = "elixir_library"
-srcs = ["lib/**/*.ex"]
-deps = ["./mix_dependencies"]
+elixir_library(
+    name = "greeting",
+    srcs = ["lib/**/*.ex"],
+    deps = ["./mix_dependencies"],
+)
 ```
 
 The snapshot contains the exact `manifest` and `lockfile` text, the selected
@@ -371,9 +369,8 @@ silently omitted. Struo stages mapped projects at their workspace-relative
 source roots, so the path expression in `mix.exs` continues to resolve inside
 the isolated build workspace:
 
-```toml
-[target.attrs.path_dependencies]
-local_helper = "./local_helper"
+```starlark
+path_dependencies = {"local_helper": "./local_helper"},
 ```
 
 ## Supported Sources and Build Managers

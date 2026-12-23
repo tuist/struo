@@ -20,7 +20,7 @@ your setup script first.
 ## Start from an existing project
 
 Go to the directory that holds your `.xcodeproj` or `.xcworkspace`. You don't
-need a `struo.toml`.
+need a `struo.star`.
 
 ### List the targets
 
@@ -80,32 +80,31 @@ struo run --visible Client
 `struo run` opens a macOS app on your Mac and an iOS app in a simulator. It
 doesn't launch apps on a physical device.
 
-If the repository contains several projects, each one has its own name, such as
-`mobile/ios/xcode`. Pass that name to `struo build`.
+If your projects are in subdirectories,
+[name them](/guide/graph/ecosystems#name-projects-in-subdirectories) and run Struo
+from the root. Each one then has its own name, such as `mobile/ios/xcode`.
 
 ## Configure the seed
 
-Add a `struo.toml` when you want to choose a different project, build
+Add a `struo.star` when you want to choose a different project, build
 configuration, or SDK.
 
 ### Declare the seed explicitly
 
 This declares the whole project as one target, which Struo calls the seed:
 
-```toml
-[[target]]
-name = "App"
-kind = "xcode_workspace"
-srcs = ["App.xcodeproj/project.pbxproj"]
-
-[target.attrs]
-project = "App.xcodeproj"
+```starlark
+xcode_workspace(
+    name = "App",
+    srcs = ["App.xcodeproj/project.pbxproj"],
+    project = "App.xcodeproj",
+)
 ```
 
 You need it when a directory holds several projects, or several workspaces. Struo
 then prints the exact lines to add for each candidate. To declare a project in a
-subdirectory, keep `struo.toml` at the root of the repository and put the nested
-path in `project`.
+subdirectory, put the nested path in `project`, as in
+`project = "ios/App.xcodeproj"`.
 
 List only text files in `srcs`, such as `project.pbxproj`, `.xcconfig`, and
 `.xcscheme`. A pattern that matches an image or another binary file stops the
@@ -115,14 +114,15 @@ project from loading.
 
 Point `project` at an `.xcworkspace` to include every project it references:
 
-```toml
-[[target]]
-name = "App"
-kind = "xcode_workspace"
-srcs = ["App.xcworkspace/contents.xcworkspacedata", "App.xcodeproj/project.pbxproj"]
-
-[target.attrs]
-project = "App.xcworkspace"
+```starlark
+xcode_workspace(
+    name = "App",
+    srcs = [
+        "App.xcworkspace/contents.xcworkspacedata",
+        "App.xcodeproj/project.pbxproj",
+    ],
+    project = "App.xcworkspace",
+)
 ```
 
 Struo skips a referenced project that isn't on disk, such as `Pods.xcodeproj`
@@ -130,11 +130,10 @@ before `pod install`. If targets are missing from the list, check that first.
 
 ### Choose settings
 
-```toml
-[target.attrs]
-project = "App.xcodeproj"
-configuration = "Release"
-sdk_variant = "device"
+```starlark
+project = "App.xcodeproj",
+configuration = "Release",
+sdk_variant = "device",
 ```
 
 - `configuration` is the Xcode build configuration. The default is `Debug`.
@@ -232,9 +231,9 @@ struo xcodebuild -- -project Client.xcodeproj -scheme Client -configuration Debu
 To fail the build when a file imports a module its target doesn't depend on, add
 these settings to the `xcode_workspace` target:
 
-```toml
-explicit_modules = true
-dependency_check = "error"
+```starlark
+explicit_modules = True,
+dependency_check = "error",
 ```
 
 See [Explicit modules and dependency checks](/guide/graph/apple#explicit-modules-and-dependency-checks).

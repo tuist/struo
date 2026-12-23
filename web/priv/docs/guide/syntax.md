@@ -1,30 +1,15 @@
 # Syntax
 
-You can write Struo's [language](/guide/language) in two ways: as plain settings in
-`struo.toml`, or as code in Starlark. Starlark can say everything `struo.toml` can, and
-more.
+You write Struo's [language](/guide/language) in [Starlark](https://starlark-lang.org/),
+a small language that resembles Python. Everything goes in one file, `struo.star`, at the
+root of your repository.
 
-## Two ways to write it
+## Declare a target
 
-This target turns a text file into upper case. In `struo.toml`:
-
-```toml
-# config/struo.toml
-[[target]]
-name = "settings"
-kind = "genrule"
-srcs = ["settings.txt"]
-
-[target.attrs]
-outs = ["settings.upper.txt"]
-cmd = "tr a-z A-Z < $< > $@"
-```
-
-In `struo.star`, which uses [Starlark](https://starlark-lang.org/), a small language
-that resembles Python:
+Every kind of target is a function. Call it with the target's name and its settings:
 
 ```starlark
-# config/struo.star
+# struo.star
 genrule(
     name = "settings",
     srcs = ["settings.txt"],
@@ -33,22 +18,64 @@ genrule(
 )
 ```
 
-Both declare the same target.
+This target turns a text file into upper case, and you build it with
+`struo build settings`. The settings of the whole project are functions too:
 
-## Which one to use
+```starlark
+local_cache(max_size = "50GB")
+```
 
-Start with `struo.toml`. It's a plain list of targets and settings, and enough for most
-projects.
+## Give each directory its targets
 
-Use [Starlark](/guide/graph/starlark) when you need functions or conditions, for example
-because many targets look alike. [Loops](/guide/loops) and
-[new kinds of target](/guide/graph/starlark#write-your-own-target-kind) are functions, so
-they always need it.
+Most repositories keep their code in directories. `directory` says which one a group of
+targets belongs to:
 
-A directory has one file or the other, and a project can mix both.
+```starlark
+def config():
+    genrule(
+        name = "settings",
+        srcs = ["settings.txt"],
+        outs = ["settings.upper.txt"],
+        cmd = "tr a-z A-Z < $< > $@",
+    )
+
+directory("config", config)
+```
+
+Paths inside the function start from `config/`, and the target's full name is
+`config/settings`. The function is only a way to group the targets, so any name works.
+
+## Split a large file
+
+When the file gets long, or a team wants to own its part, move a function next to the
+code it describes and `load` it:
+
+```starlark
+# apps/shop/targets.star
+def shop():
+    rust_library(name = "cart", srcs = glob(["src/**/*.rs"]), edition = "2021")
+```
+
+```starlark
+# struo.star
+load("apps/shop/targets.star", "shop")
+
+directory("apps/shop", shop)
+```
+
+`struo.star` still shows everything the repository declares, and Struo reads only the files
+it loads. Teams can approve changes to their own file, and two people who change
+different files don't get merge conflicts.
+
+## Repeat and decide
+
+Use a function when several targets look alike, and `if` and `for` inside it when they
+differ. [Loops](/guide/loops) and
+[new kinds of target](/guide/graph/starlark#write-your-own-target-kind) are functions as
+well.
 
 ## Next steps
 
-- [Starlark](/guide/graph/starlark): write a small project in Starlark, step by step.
-- [`struo.toml` reference](/reference/manifest): every setting.
+- [Starlark](/guide/graph/starlark): write a small project, step by step.
+- [Manifest reference](/reference/manifest): every setting.
 - [Graph](/guide/graph/): declare your first target.

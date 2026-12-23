@@ -5,10 +5,9 @@ Native Go module seed.
 ## Description
 
 `go_workspace` finds the packages a module contains and emits ordinary Go targets
-for them. Every directory with a `go.mod` gets its own
-seed, so a repository with several modules is discovered without
-configuration. Like the Go command, discovery skips modules under directories
-whose names begin with `_` or `.`, such as `_examples`. Go stays authoritative
+for them. A `go.mod` at the workspace root gets a seed
+without configuration, and so does one in every directory that
+[`workspace(projects = [...])`](/reference/manifest#native-projects) names. Go stays authoritative
 for build constraints, file selection, and imports. Struo reads native module
 requirements and runs Go's minimal version selection in its graph. Cacheable
 actions acquire and authenticate individual module manifests as selection
@@ -129,7 +128,7 @@ selects that package's tests. Any other file selects a test only when the
 test's Go files name it, such as `"expected.txt"` or
 `path.Join(dir, "/../fixtures")`. A
 changed README or documentation file selects nothing. Files under a nested
-`go.mod` or `struo.toml` belong to that package and are selected by its own
+`go.mod`, or in a directory that declares its own targets, are selected by those
 targets.
 
 `struo query affected-tests` reads the graph saved by an earlier build or test. This
@@ -182,17 +181,21 @@ struo query targets
 struo test
 ```
 
-No `struo.toml` is required. To configure the resolver explicitly, author a
+No `struo.star` is required. To configure the resolver explicitly, author a
 target equivalent to:
 
-```toml
-[[target]]
-name = "go"
-kind = "go_workspace"
-srcs = ["go.mod"]
-
-[target.attrs]
-resolver_inputs = ["go.mod", "go.sum", "go.work", "go.work.sum", "vendor/modules.txt"]
+```starlark
+go_workspace(
+    name = "go",
+    srcs = ["go.mod"],
+    resolver_inputs = [
+        "go.mod",
+        "go.sum",
+        "go.work",
+        "go.work.sum",
+        "vendor/modules.txt",
+    ],
+)
 ```
 
 ## Sources

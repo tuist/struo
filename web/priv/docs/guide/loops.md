@@ -48,14 +48,14 @@ You combine the steps, so a loop can be as small or as long as the work needs:
 Start with tests and a person, then add agents until the loop takes an issue to a
 merged pull request. Stop at whichever version does what you need.
 
-You need a Git repository with a `struo.toml` at its root and a test target,
-called `app/tests` here. `struo query targets` lists yours. Add `.struo/` to
+You need a Git repository with a [`struo.star`](/guide/syntax) at its root and a test
+target, called `app/tests` here. `struo query targets` lists yours. Add `.struo/` to
 `.gitignore`. Only the last version, which opens a pull request, needs the repository
 to be on GitHub.
 
 ### Run the tests and ask a person
 
-The smallest loop goes through its steps once. Save this as `workflows/struo.star`:
+The smallest loop goes through its steps once. Add this to `struo.star`:
 
 ```starlark
 def check(inputs):
@@ -76,11 +76,11 @@ loop(name = "check", run = check)
 Commit it and run it. It needs no account or API key:
 
 ```sh
-struo run workflows/check
+struo run check
 ```
 
 ```text
-loop workflows/check (main) waiting: waiting for an answer to `confirm`: Ready to share?
+loop check (main) waiting: waiting for an answer to `confirm`: Ready to share?
   test                     passed  0/1 from cache
 ```
 
@@ -88,15 +88,15 @@ The loop checks your latest commit and stops at the question. The full output al
 shows the command that answers it. Answer, then run the loop again to continue:
 
 ```sh
-struo loop answer workflows/check confirm yes
-struo run workflows/check
+struo loop answer check confirm yes
+struo run check
 ```
 
 ### Let an agent try until the tests pass
 
 An agent can make the change that the tests check. This version fixes an issue.
 
-Tell the agent what to do in `workflows/prompts/write.md`:
+Tell the agent what to do in `prompts/write.md`:
 
 ```md
 Fix the issue in the task data.
@@ -104,7 +104,7 @@ Add a test that fails without the fix.
 Address every reason from an earlier attempt.
 ```
 
-Describe what an issue looks like in `workflows/schemas/issue.json`:
+Describe what an issue looks like in `schemas/issue.json`:
 
 ```json
 {
@@ -121,7 +121,6 @@ Describe what an issue looks like in `workflows/schemas/issue.json`:
 Then replace the loop with one that has an agent and the tests:
 
 ```starlark
-# workflows/struo.star
 writer = amp(prompt = "prompts/write.md")
 
 def fix_issue(inputs):
@@ -157,7 +156,7 @@ its own.
 
 Tests only catch what somebody thought to test. Ask another agent to read the
 commit, and send its findings back with the test failures. Its prompt goes in
-`workflows/prompts/review.md`:
+`prompts/review.md`:
 
 ```md
 Review the latest commit against the issue in the task data.
@@ -225,7 +224,7 @@ names `amp` and `anthropic`. Opening a pull request uses the
 Commit the loop and start a run for one of your issues, such as number 12:
 
 ```sh
-struo run workflows/fix-issue \
+struo run fix-issue \
   --input issue="$(gh issue view 12 --json number,title,body)"
 ```
 
@@ -241,10 +240,40 @@ exits. Close your terminal if you like. Once the pull request has a review, run
 the same command again, and the loop continues where it stopped.
 `struo query loop-runs` shows every run and why it stopped.
 
-Keep your loops in `workflows/`, so people and agents know where to look. You call a
-loop by its directory and name, which makes this one `workflows/fix-issue`. Loops in
-other directories run too, except in hidden ones such as `.github/` and those your
-workspace excludes.
+To list your loops with what each one needs, run `struo query workflows`.
+
+## Keep loops in a file of their own
+
+A loop and its prompts can move out of `struo.star`. Put them in a directory, such as
+`workflows/`, with the loop inside a function:
+
+```starlark
+# workflows/fix_issue.star
+writer = amp(prompt = "prompts/write.md")
+
+def fix_issue(inputs):
+    ...
+
+def loops():
+    loop(
+        name = "fix-issue",
+        inputs = {"issue": "schemas/issue.json"},
+        key = "issue.number",
+        run = fix_issue,
+    )
+```
+
+Then load it and say which directory it belongs to:
+
+```starlark
+# struo.star
+load("workflows/fix_issue.star", "loops")
+
+directory("workflows", loops)
+```
+
+Paths now start from `workflows/`, so move `prompts/` and `schemas/` there. You call a
+loop by its directory and name, which makes this one `workflows/fix-issue`.
 
 ## Let an agent's answer change the path
 
@@ -302,7 +331,7 @@ if not answer.ok:
 The run waits until someone answers. The issue number is enough to find it:
 
 ```sh
-struo loop answer workflows/fix-issue confirm no \
+struo loop answer fix-issue confirm no \
   --note "Keep the old API" --input issue='{"number": 12}'
 ```
 
@@ -317,7 +346,7 @@ The run stops and lists the services those agents can reach and the secrets they
 use. A person allows it from a terminal:
 
 ```sh
-struo loop grant workflows/fix-issue send-code --input issue='{"number": 12}'
+struo loop grant fix-issue send-code --input issue='{"number": 12}'
 ```
 
 After an answer or a permission, start the loop again with the same `struo run`

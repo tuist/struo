@@ -58,15 +58,13 @@ is the only one that supports this today.
 
 Turn it on for a test target:
 
-```toml
-[[target]]
-name = "tests"
-kind = "vitest_test"
-srcs = ["src/**/*.js", "test/**/*.test.js"]
-
-[target.attrs]
-coverage_per_test = true
-coverage_sources = ["src/**/*.js"]
+```starlark
+vitest_test(
+    name = "tests",
+    srcs = ["src/**/*.js", "test/**/*.test.js"],
+    coverage_per_test = True,
+    coverage_sources = ["src/**/*.js"],
+)
 ```
 
 This works for Go, pytest, RSpec, Minitest, Jest, Vitest, Rust, JVM and Android
@@ -106,7 +104,7 @@ If the provider has no coverage for the project yet or can't be reached, or your
 checkout has uncommitted changes, Struo falls back to the graph's selection
 and says why.
 
-Commit your work first, and run from the directory with the root `struo.toml`.
+Commit your work first, and run from the directory with `struo.star`.
 The provider compares your commit with the last fully tested one, so a shallow clone in
 CI works. If you use `--changed-path` instead of `--all`, list every file that
 changed since that commit.
@@ -117,18 +115,15 @@ win. A rule can ask Struo to run everything, or to record coverage during the ru
 ### Choose the files that count
 
 A change to a file outside `coverage_sources` that the tests depend on, such as a
-lockfile or `struo.toml`, runs the whole target. Adjust which files do that in the
-root `struo.toml`:
+lockfile or `struo.star`, runs the whole target. Adjust which files do that in
+`struo.star`:
 
-```toml
-[coverage]
-paths = ["crates/**", "Cargo.toml", "Cargo.lock"]
-
-[test_selection]
-tracked_files = ["crates/core/migrations/**", "!docs/**"]
+```starlark
+coverage(paths = ["crates/**", "Cargo.toml", "Cargo.lock"])
+test_selection(tracked_files = ["crates/core/migrations/**", "!docs/**"])
 ```
 
-`[coverage]` limits both features to these files, which helps when a repository
+`coverage` limits both features to these files, which helps when a repository
 holds several products. `tracked_files` adds files whose change runs whole
 targets, and `!` removes some. Each list can hold up to 1,000 patterns.
 

@@ -3,11 +3,8 @@
 Runs [Ruff](https://docs.astral.sh/ruff/linter/) for declared Python sources
 and exposes normalized lint findings.
 
-```toml
-[[target]]
-name = "lint"
-kind = "ruff_lint"
-srcs = ["src/**/*.py"]
+```starlark
+ruff_lint(name = "lint", srcs = ["src/**/*.py"])
 ```
 
 Optional attributes are `ruff`, `config`, `data`, and `args`. The default

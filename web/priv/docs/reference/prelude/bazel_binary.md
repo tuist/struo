@@ -8,7 +8,7 @@ a Struo graph target.
 `bazel_binary` is created by the
 [`bazel_workspace`](/reference/prelude/bazel_workspace) resolver for every
 rule whose class ends in `_binary` (for example `rust_binary`, `cc_binary`,
-`py_binary`, `go_binary`). Direct authoring in `struo.toml` is rejected: the
+`py_binary`, `go_binary`). Direct authoring in `struo.star` is rejected: the
 resolver must materialize it so the `bazel_label` and `bazel_rule_kind`
 attributes stay tied to real Bazel state.
 

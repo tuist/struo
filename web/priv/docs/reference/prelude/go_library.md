@@ -24,15 +24,13 @@ extension.
 
 ## Example
 
-```toml
-[[target]]
-name = "Greeting"
-kind = "go_library"
-srcs = ["internal/greeting/*.go"]
-deps = ["GoDependencies"]
-
-[target.attrs]
-package = "./internal/greeting"
-importpath = "example.com/hello/internal/greeting"
+```starlark
+go_library(
+    name = "Greeting",
+    srcs = ["internal/greeting/*.go"],
+    deps = ["GoDependencies"],
+    package = "./internal/greeting",
+    importpath = "example.com/hello/internal/greeting",
+)
 ```
 

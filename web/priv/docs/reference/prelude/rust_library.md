@@ -59,8 +59,8 @@ tests through Struo.
 Accepted but unsupported attributes: `default_deps`, `doc_deps`, `doc_env`, `doc_link_style`,
 `doc_linker_flags`, `doc_named_deps`, `link_deps`, `link_style`,
 `mapped_srcs`, `proc_macro_deps`, `rpath`, `runtime_dependency_handling`,
-and `rustdoc_flags`. Non-empty values under `[target.attrs]` fail validation.
-Use the dependency roles with the same names under `[target.dependencies]`.
+and `rustdoc_flags`. Passing a non-empty value fails validation.
+Use the roles with the same names in `dependencies`.
 
 ## Dependency Edges
 
@@ -112,15 +112,13 @@ use.
 
 ## Example
 
-```toml
-[[target]]
-name = "hello"
-kind = "rust_library"
-srcs = ["src/**/*.rs"]
-
-[target.attrs]
-crate_name = "hello"
-edition = "2021"
+```starlark
+rust_library(
+    name = "hello",
+    srcs = ["src/**/*.rs"],
+    crate_name = "hello",
+    edition = "2021",
+)
 ```
 
 For mobile shared code that needs both Apple and Android artifacts from

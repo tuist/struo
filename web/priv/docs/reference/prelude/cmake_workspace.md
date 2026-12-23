@@ -28,7 +28,7 @@ This target does not configure or build the project. Pair it with
 | `_cmake_exports` | list&lt;string&gt; | resolver-owned | `[]` | Generated names selected as roots |
 
 The underscore-prefixed attributes are produced by the resolver and should not
-be set in `struo.toml`.
+be set in `struo.star`.
 
 ## Dependency Edges
 
@@ -47,18 +47,16 @@ This target has no executable verb.
 
 ## Example
 
-```toml
-[[target]]
-name = "CMakeGraph"
-kind = "cmake_workspace"
-srcs = ["CMakeLists.txt", "cmake-snapshot.json"]
-
-[target.attrs]
-snapshot = "cmake-snapshot.json"
-resolver_inputs = ["CMakeLists.txt", "cmake-snapshot.json"]
-generator = "Ninja"
-build_type = "Release"
-exports = ["greeting"]
+```starlark
+cmake_workspace(
+    name = "CMakeGraph",
+    srcs = ["CMakeLists.txt", "cmake-snapshot.json"],
+    snapshot = "cmake-snapshot.json",
+    resolver_inputs = ["CMakeLists.txt", "cmake-snapshot.json"],
+    generator = "Ninja",
+    build_type = "Release",
+    exports = ["greeting"],
+)
 ```
 
 Graph loading rejects the snapshot when a bound input or selection value

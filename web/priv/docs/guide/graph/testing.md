@@ -14,13 +14,10 @@ struo query tests
 struo test
 ```
 
-Otherwise, declare them. This `struo.toml` covers a project tested with pytest:
+Otherwise, declare them. This `struo.star` covers a project tested with pytest:
 
-```toml
-[[target]]
-name = "tests"
-kind = "pytest_test"
-srcs = ["src/**/*.py", "tests/**/*.py"]
+```starlark
+pytest_test(name = "tests", srcs = ["src/**/*.py", "tests/**/*.py"])
 ```
 
 `srcs` lists the tests and the code they load. The kind depends on your test
@@ -116,9 +113,8 @@ side.
 
 Change how a target is split with `batching`:
 
-```toml
-[target.attrs]
-batching = "case"
+```starlark
+batching = "case",
 ```
 
 - `file` is the default. Tests in one file stay together.
@@ -128,19 +124,6 @@ batching = "case"
 
 Smaller batches start the runner more often, so measure before you keep a change.
 RSpec, Vitest, Jest, and pytest support all three.
-
-### Skip project discovery in installed JavaScript dependencies
-
-Struo looks for projects in every directory, including `node_modules`. If yours
-holds only installed packages, tell Struo to skip it so that commands start
-faster:
-
-```toml
-[workspace]
-exclude = ["node_modules", "**/node_modules"]
-```
-
-Tests still run again when an installed package changes.
 
 ## Read results from a tool
 

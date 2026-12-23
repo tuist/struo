@@ -14,18 +14,21 @@ to adapt.
 
 ## Prerequisites
 
-Add a trigger to the `struo.toml` at the root of your repository and commit it to
+Add a trigger to the `struo.star` at the root of your repository and commit it to
 the default branch. This one tests what a pull request affects:
 
-```toml
-[[trigger]]
-id = "verify-changes"
-on = { event = "vcs.change_proposed", refs = ["refs/heads/main"] }
-
-[[trigger.invoke]]
-affected = true
-verb = "test"
-configuration = { os = "linux", arch = "x86_64", tokens = [] }
+```starlark
+trigger(
+    id = "verify-changes",
+    on = {"event": "vcs.change_proposed", "refs": ["refs/heads/main"]},
+    invoke = [
+        {
+            "affected": True,
+            "verb": "test",
+            "configuration": {"os": "linux", "arch": "x86_64", "tokens": []},
+        },
+    ],
+)
 ```
 
 Add `.struo/` to `.gitignore`, because a trigger runs only in a clean checkout.
@@ -257,7 +260,7 @@ Pull requests from forks run with read-only permissions and no secrets.
 ## Cleanup
 
 To stop using the workflow, delete `.github/workflows/struo.yml` and remove
-`struo` from the required checks. You can keep the triggers in `struo.toml`.
+`struo` from the required checks. You can keep the triggers in `struo.star`.
 
 ## Next steps
 

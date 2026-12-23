@@ -45,15 +45,13 @@ The target emits `zig_binary`.
 
 ## Example
 
-```toml
-[[target]]
-name = "hello_release"
-kind = "zig_configure_binary"
-deps = ["./math"]
-srcs = ["src/**/*.zig"]
-
-[target.attrs]
-main = "src/main.zig"
-mode = "release_safe"
-zigopt = ["-fllvm"]
+```starlark
+zig_configure_binary(
+    name = "hello_release",
+    deps = ["./math"],
+    srcs = ["src/**/*.zig"],
+    main = "src/main.zig",
+    mode = "release_safe",
+    zigopt = ["-fllvm"],
+)
 ```

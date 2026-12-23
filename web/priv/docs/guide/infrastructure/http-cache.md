@@ -32,20 +32,18 @@ you rely on it.
 
 ## Configuration
 
-Describe the server in the `struo.toml` at the root of your repository, then
+Describe the server in the `struo.star` at the root of your repository, then
 select it as the cache:
 
-```toml
-[infrastructures.build_cache]
-kind = "http_cache"
-url = "https://cache.example.com"
+```starlark
+infrastructure(
+    name = "build_cache",
+    kind = "http_cache",
+    url = "https://cache.example.com",
+    auth = {"kind": "bearer", "token_env": "BUILD_CACHE_TOKEN"},
+)
 
-[infrastructures.build_cache.auth]
-kind = "bearer"
-token_env = "BUILD_CACHE_TOKEN"
-
-[infrastructure.cache]
-provider = "build_cache"
+use_infrastructure(cache = {"provider": "build_cache"})
 ```
 
 `build_cache` is a name you choose. `token_env` names the environment variable
@@ -56,15 +54,15 @@ that holds the token.
 | `url` | The server's final address, because Struo does not follow redirects. A URL without a scheme uses `https://`. |
 | `key_prefix` | Optional path to store results under, such as `struo/`. It can't contain `.` or `..` segments. Leave it out for Struo's own server. |
 | `auth` | How to sign in. See [authentication](#authentication). |
-| `read_only` | Set to `true` to read shared results without publishing any. |
+| `read_only` | Set to `True` to read shared results without publishing any. |
 
-To use the same server for all your projects, put these tables in
-`~/.config/struo/config.toml` instead. A project's `struo.toml` takes precedence.
+To use the same server for all your projects,
+[describe it for yourself](/guide/infrastructure/#use-one-provider-for-all-your-projects)
+instead.
 
 ### Authentication
 
-Configure authentication under `[infrastructures.<name>.auth]` (or inline as
-`auth = { ... }`). Omit `auth` for a server that needs no credentials.
+Configure authentication with the `auth` argument. Omit `auth` for a server that needs no credentials.
 
 - **Bearer token:** `kind = "bearer"` with `token_env` naming an environment
   variable holding the token.
@@ -120,7 +118,7 @@ as `url` and the `bearer` settings above, without `key_prefix`.
 
 The server listens only on its own machine and does not encrypt traffic. To reach
 it from other machines, put a proxy with TLS in front of it and use the proxy's
-`https://` address in `struo.toml`.
+`https://` address in `struo.star`.
 
 Give each server process its own data directory. Stored results survive a
 restart. When the directory reaches `--max-size`, the server removes the results

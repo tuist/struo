@@ -69,14 +69,12 @@ Use them when only a resource or asset node needs to move into the Struo graph.
 
 ## Example
 
-```toml
-[[target]]
-name = "SharedResources"
-kind = "android_resource"
-
-[target.attrs]
-package = "dev.struo.shared"
-manifest = "AndroidManifest.xml"
-resource_files = ["res/**"]
-min_sdk_version = 23
+```starlark
+android_resource(
+    name = "SharedResources",
+    package = "dev.struo.shared",
+    manifest = "AndroidManifest.xml",
+    resource_files = ["res/**"],
+    min_sdk_version = 23,
+)
 ```

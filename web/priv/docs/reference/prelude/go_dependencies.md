@@ -38,14 +38,12 @@ The target emits `go_dependency_set` and exposes `build` with no output group.
 
 ## Example
 
-```toml
-[[target]]
-name = "GoDependencies"
-kind = "go_dependencies"
-srcs = ["go.mod", "go.sum", "vendor/modules.txt"]
-
-[target.attrs]
-resolver_inputs = ["go.mod", "go.sum", "vendor/modules.txt"]
+```starlark
+go_dependencies(
+    name = "GoDependencies",
+    srcs = ["go.mod", "go.sum", "vendor/modules.txt"],
+    resolver_inputs = ["go.mod", "go.sum", "vendor/modules.txt"],
+)
 ```
 
 See the [Go guide](/guide/graph/go#import-external-modules) for the update and

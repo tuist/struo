@@ -114,16 +114,14 @@ through Struo before adapting a richer interoperation boundary.
 
 ## Example
 
-```toml
-[[target]]
-name = "SharedSwift"
-kind = "swift_android_library"
-srcs = ["Sources/**/*.swift"]
-
-[target.attrs]
-android_abi = "arm64-v8a"
-module_name = "SharedSwift"
-swift_sdk = "swift-6.3.2-RELEASE_android"
-android_ndk = "/opt/android-ndk"
-swift_flags = ["-O"]
+```starlark
+swift_android_library(
+    name = "SharedSwift",
+    srcs = ["Sources/**/*.swift"],
+    android_abi = "arm64-v8a",
+    module_name = "SharedSwift",
+    swift_sdk = "swift-6.3.2-RELEASE_android",
+    android_ndk = "/opt/android-ndk",
+    swift_flags = ["-O"],
+)
 ```

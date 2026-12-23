@@ -17,11 +17,10 @@ results you haven't used for the longest time. Cleanup runs in the background
 after a command finishes. A removed result is not lost work: Struo runs the
 action again the next time you need it.
 
-Change the size in your project's root `struo.toml`:
+Change the size in your project's `struo.star`:
 
-```toml
-[local_cache]
-max_size = "50GB"
+```starlark
+local_cache(max_size = "50GB")
 ```
 
 Use a size such as `"50GB"` or `"8GiB"`, or `0` to turn off automatic cleanup. To

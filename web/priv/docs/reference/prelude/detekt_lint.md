@@ -3,11 +3,8 @@
 Runs [detekt](https://detekt.dev/) for declared Kotlin sources and exposes
 normalized lint findings.
 
-```toml
-[[target]]
-name = "lint"
-kind = "detekt_lint"
-srcs = ["src/**/*.kt"]
+```starlark
+detekt_lint(name = "lint", srcs = ["src/**/*.kt"])
 ```
 
 Optional attributes are `detekt`, `config`, `data`, and `args`. The target

@@ -44,34 +44,37 @@ keep adding dependencies the way you do today.
 
 Without a name, `struo build`, `struo test`, and `struo lint` work on your
 project's own targets and leave out those of its dependencies. Add `--all` to
-include them. A target that only your `struo.toml` declares can be left out too,
+include them. A target that only your `struo.star` declares can be left out too,
 so build it by name or with `--all`.
 
 ## Start with one target
 
 Declare a target when Struo can't find one on its own. This happens when your
 project has no native build file, or when one step sits outside it, such as
-generating a file. The examples here use `struo.toml`, and
-[Syntax](/guide/syntax) shows how to write the same in Starlark.
+generating a file. You declare every target in one file, the `struo.star` at the root of
+your repository. [Syntax](/guide/syntax) explains the language it uses.
 
-Create `config/settings.txt`, then save this as `config/struo.toml`:
+Create `config/settings.txt`, then save this as `struo.star`:
 
-```toml
-[[target]]
-name = "settings"
-kind = "genrule"
-srcs = ["settings.txt"]
+```starlark
+def config():
+    genrule(
+        name = "settings",
+        srcs = ["settings.txt"],
+        outs = ["settings.upper.txt"],
+        cmd = "tr a-z A-Z < $< > $@",
+    )
 
-[target.attrs]
-outs = ["settings.upper.txt"]
-cmd = "tr a-z A-Z < $< > $@"
+directory("config", config)
 ```
 
+- `directory` says where the targets of a function live, so paths such as
+  `settings.txt` start from `config/`. Targets for the root need no function.
+- `genrule` is the target's kind. This one runs a shell command.
 - `name` is yours to choose. Together with the directory, it makes the full
   name `config/settings`.
-- `kind` says what the target is. A `genrule` runs a shell command.
 - `srcs` lists the files it reads.
-- `attrs` holds the settings this kind accepts. In `cmd`, `$<` stands for the
+- `outs` and `cmd` are settings of this kind. In `cmd`, `$<` stands for the
   source file and `$@` for the output file.
 
 Build it and look at the result:
@@ -106,17 +109,15 @@ examples.
 ## Connect targets with dependencies
 
 To use what another target produces, name it. This target, in the same
-`config/struo.toml`, reads the file from the previous one:
+`config` function, reads the file from the previous one:
 
-```toml
-[[target]]
-name = "report"
-kind = "genrule"
-srcs = ["./settings"]
-
-[target.attrs]
-outs = ["report.txt"]
-cmd = "wc -c < $< > $@"
+```starlark
+    genrule(
+        name = "report",
+        srcs = ["./settings"],
+        outs = ["report.txt"],
+        cmd = "wc -c < $< > $@",
+    )
 ```
 
 `struo build config/report` builds `settings` first. Change `settings.txt` and
@@ -139,11 +140,11 @@ A name can be written three ways:
 By default, any target can depend on any other. `visibility` restricts that, for
 example to keep an internal library internal:
 
-```toml
-[[target]]
-name = "internal_support"
-kind = "rust_library"
-visibility = ["package:apps/ios", "subtree:tests"]
+```starlark
+rust_library(
+    name = "internal_support",
+    visibility = ["package:apps/ios", "subtree:tests"],
+)
 ```
 
 `private` allows only the same directory. `package:` allows one directory, and
@@ -193,9 +194,8 @@ part of the graph couldn't be worked out, so a list you receive is complete.
 A setting can depend on the platform or build mode, so one target covers several
 variants:
 
-```toml
-[target.attrs]
-sdk_frameworks = { select = { ios = ["UIKit"], macos = ["AppKit"] } }
+```starlark
+sdk_frameworks = select({"ios": ["UIKit"], "macos": ["AppKit"]}),
 ```
 
 [Configurations](/guide/graph/configuration) shows how to set and switch them.
@@ -204,15 +204,15 @@ sdk_frameworks = { select = { ios = ["UIKit"], macos = ["AppKit"] } }
 
 If no kind fits, you can write your own in
 [Starlark](https://starlark-lang.org/), a small language that resembles Python.
-List the files in the root `struo.toml`:
+Load it in `struo.star` and call it like a built-in kind:
 
-```toml
-[modules]
-paths = ["modules/*.star"]
+```starlark
+load("rules/stamp.star", "stamp")
+
+stamp(name = "version", text = "hello 0.1.0")
 ```
 
-Each public name in those files becomes a target kind, and works like a built-in
-one. [Write your own target kind](/guide/graph/starlark#write-your-own-target-kind)
+[Write your own target kind](/guide/graph/starlark#write-your-own-target-kind)
 has a short example.
 
 ## Next steps

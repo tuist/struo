@@ -3,14 +3,12 @@
 Runs [golangci-lint](https://golangci-lint.run/docs/) for declared Go sources
 and exposes normalized lint findings.
 
-```toml
-[[target]]
-name = "lint"
-kind = "golangci_lint"
-srcs = ["**/*.go"]
-
-[target.attrs]
-packages = ["./..."]
+```starlark
+golangci_lint(
+    name = "lint",
+    srcs = ["**/*.go"],
+    packages = ["./..."],
+)
 ```
 
 Optional attributes are `golangci_lint`, `config`, `data`, `args`, `packages`,

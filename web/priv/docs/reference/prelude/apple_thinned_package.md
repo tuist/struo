@@ -64,25 +64,21 @@ reported by Xcode without retaining Xcode's host-specific temporary paths.
 
 ## Example
 
-```toml
-[[target]]
-name = "HelloDevice"
-kind = "apple_application"
-srcs = ["Sources/**/*.swift"]
+```starlark
+apple_application(
+    name = "HelloDevice",
+    srcs = ["Sources/**/*.swift"],
+    platform = "ios",
+    sdk_variant = "device",
+    bundle_id = "dev.struo.Hello",
+    minimum_os = "17.0",
+)
 
-[target.attrs]
-platform = "ios"
-sdk_variant = "device"
-bundle_id = "dev.struo.Hello"
-minimum_os = "17.0"
-
-[[target]]
-name = "HelloSizeAnalysis"
-kind = "apple_thinned_package"
-deps = ["./HelloDevice"]
-
-[target.attrs]
-device_model = "iPhone17,1"
+apple_thinned_package(
+    name = "HelloSizeAnalysis",
+    deps = ["./HelloDevice"],
+    device_model = "iPhone17,1",
+)
 ```
 
 Build the archive with:

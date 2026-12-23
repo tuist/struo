@@ -58,15 +58,13 @@ A target's name is the label with a `bz_` prefix and `_` for each `/` and `:`.
 
 ## Direct use
 
-```toml
-[[target]]
-name = "bazel"
-kind = "bazel_workspace"
-srcs = ["MODULE.bazel"]
-
-[target.attrs]
-native_flags = ["--compilation_mode=opt"]
-exclude_packages = ["third_party"]
+```starlark
+bazel_workspace(
+    name = "bazel",
+    srcs = ["MODULE.bazel"],
+    native_flags = ["--compilation_mode=opt"],
+    exclude_packages = ["third_party"],
+)
 ```
 
 ```sh

@@ -68,15 +68,13 @@ emits `struo_executable` and exposes `run`. List exactly one file in `outs`.
 
 ## Example
 
-```toml
-[[target]]
-name = "config_header"
-kind = "genrule"
-srcs = ["config.h.in"]
-
-[target.attrs]
-outs = ["config.h"]
-cmd = "sed 's/@ANSWER@/42/' $< > $@"
+```starlark
+genrule(
+    name = "config_header",
+    srcs = ["config.h.in"],
+    outs = ["config.h"],
+    cmd = "sed 's/@ANSWER@/42/' $< > $@",
+)
 ```
 
 The same target in `struo.star`:

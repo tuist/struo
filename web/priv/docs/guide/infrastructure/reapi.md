@@ -38,33 +38,35 @@ on a small project before you rely on them.
 
 ## Configuration
 
-To share results, describe the server in the `struo.toml` at the root of your
+To share results, describe the server in the `struo.star` at the root of your
 repository and select it as the cache:
 
-```toml
-[infrastructures.bazel]
-kind = "reapi"
-url = "grpcs://remote.example.com"
+```starlark
+infrastructure(
+    name = "bazel",
+    kind = "reapi",
+    url = "grpcs://remote.example.com",
+)
 
-[infrastructure.cache]
-provider = "bazel"
+use_infrastructure(cache = {"provider": "bazel"})
 ```
 
 `bazel` is a name you choose. To also run actions on the server, select it for
 execution and describe the workers you want:
 
-```toml
-[infrastructures.bazel]
-kind = "reapi"
-url = "grpcs://remote.example.com"
-instance_name = "main"
-platform = { OSFamily = "linux", container-image = "docker://ubuntu@sha256:..." }
+```starlark
+infrastructure(
+    name = "bazel",
+    kind = "reapi",
+    url = "grpcs://remote.example.com",
+    instance_name = "main",
+    platform = {"OSFamily": "linux", "container-image": "docker://ubuntu@sha256:..."},
+)
 
-[infrastructure.cache]
-provider = "bazel"
-
-[infrastructure.execution]
-provider = "bazel"
+use_infrastructure(
+    cache = {"provider": "bazel"},
+    execution = {"provider": "bazel"},
+)
 ```
 
 Workers read their input files from the cache, so use the same server for both.
@@ -75,7 +77,7 @@ Workers read their input files from the cache, so use the same server for both.
 | `instance_name` | Name of the area on the server to use, if your service gave you one. Not used with HTTP caches. |
 | `auth` | How to sign in. See [authentication](#authentication). |
 | `headers_env` | Extra headers to send, each with the environment variable that holds its value. |
-| `read_only` | Set to `true` to read shared results without publishing any. See [untrusted jobs](#restrict-untrusted-jobs). |
+| `read_only` | Set to `True` to read shared results without publishing any. See [untrusted jobs](#restrict-untrusted-jobs). |
 | `platform` | The worker properties each action asks for, as your service documents them. Changing them runs actions again. |
 | `execution_root` | Absolute directory the server runs actions in, for services that use a fixed one. |
 | `max_concurrency` | How many actions to send at once. Defaults to 64. |
@@ -83,8 +85,9 @@ Workers read their input files from the cache, so use the same server for both.
 Set `execution_root` if Struo refuses an action because it needs an absolute path
 together with a working directory.
 
-To use the same server for all your projects, put the tables in
-`~/.config/struo/config.toml` instead. A project's `struo.toml` takes precedence.
+To use the same server for all your projects,
+[describe it for yourself](/guide/infrastructure/#use-one-provider-for-all-your-projects)
+instead.
 
 Most services accept a bearer token, a user name and password, or an API key
 header, which [Authentication](#authentication) covers. You need
@@ -93,8 +96,7 @@ stored key.
 
 ### Authentication
 
-Configure authentication under `[infrastructures.<name>.auth]` (or inline as
-`auth = { ... }`). Credential fields name environment variables, never their
+Configure authentication with the `auth` argument. Credential fields name environment variables, never their
 values, so tokens stay out of configuration files. A named variable that is
 unset or empty means the machine has no credential: Struo never sends an
 anonymous request, warns once, and uses only the local cache. Remote execution
@@ -102,14 +104,13 @@ fails with the same message.
 
 For a bearer token:
 
-```toml
-[infrastructures.bazel]
-kind = "reapi"
-url = "grpcs://remote.example.com"
-
-[infrastructures.bazel.auth]
-kind = "bearer"
-token_env = "REMOTE_TOKEN"
+```starlark
+infrastructure(
+    name = "bazel",
+    kind = "reapi",
+    url = "grpcs://remote.example.com",
+    auth = {"kind": "bearer", "token_env": "REMOTE_TOKEN"},
+)
 ```
 
 For a service that takes a user name and password, such as one behind a proxy
@@ -117,25 +118,29 @@ with basic authentication, name both variables. Struo sends them as one
 `authorization: Basic` header over gRPC and HTTP alike, as Bazel does with
 credentials in a `--remote_cache` URL:
 
-```toml
-[infrastructures.bazel]
-kind = "reapi"
-url = "grpcs://remote.example.com"
-
-[infrastructures.bazel.auth]
-kind = "basic"
-username_env = "REMOTE_CACHE_USER"
-password_env = "REMOTE_CACHE_PASSWORD"
+```starlark
+infrastructure(
+    name = "bazel",
+    kind = "reapi",
+    url = "grpcs://remote.example.com",
+    auth = {
+        "kind": "basic",
+        "username_env": "REMOTE_CACHE_USER",
+        "password_env": "REMOTE_CACHE_PASSWORD",
+    },
+)
 ```
 
 For services that expect a custom header instead of `authorization`, or an
 extra header alongside `auth`, use `headers_env`:
 
-```toml
-[infrastructures.bazel]
-kind = "reapi"
-url = "grpcs://remote.example.com"
-headers_env = { "x-api-key" = "REMOTE_API_KEY" }
+```starlark
+infrastructure(
+    name = "bazel",
+    kind = "reapi",
+    url = "grpcs://remote.example.com",
+    headers_env = {"x-api-key": "REMOTE_API_KEY"},
+)
 ```
 
 Leave `authorization` out of `headers_env` when `auth` is set. A `grpc://` URL
@@ -153,13 +158,13 @@ the environment it runs in issues. Struo asks for a token whose audience is
 the service, sends it as `authorization: Bearer <token>`, and asks for a new
 one before it expires:
 
-```toml
-[infrastructures.bazel]
-kind = "reapi"
-url = "grpcs://remote.example.com"
-
-[infrastructures.bazel.auth]
-kind = "oidc"
+```starlark
+infrastructure(
+    name = "bazel",
+    kind = "reapi",
+    url = "grpcs://remote.example.com",
+    auth = {"kind": "oidc"},
+)
 ```
 
 Struo finds the token in this order:
@@ -200,14 +205,14 @@ for an RFC 8693 server, and `resource` to name the API the access token is for.
 | `resource`, `scope` | Sent with the exchange. User configuration only. |
 | `audience` | Audience of the identity token. Defaults to the authorization server, or the service's address. User configuration only. |
 
-A workspace `struo.toml` can only set `auth = { kind = "oidc" }` with no
+A `struo.star` can only set `auth = {"kind": "oidc"}` with no
 override fields, so the identity token is always scoped to the service's own
 address. Setting `auth.audience` or token exchange (`auth.authorization_server`,
-`grant`, `resource`, `scope`) in a workspace `struo.toml` fails to load: a
+`grant`, `resource`, `scope`) in a `struo.star` fails to load: a
 cloned repository could otherwise mint or exchange a token another service
 trusts and receive it on a server it names. Define infrastructures that need a
 custom audience or token exchange in `~/.config/struo/config.toml` and bind
-them by name in `struo.toml`.
+them by name in `struo.star`.
 
 `kind = "oidc"` requires a `grpcs://` or `https://` URL (or loopback for local
 testing) and cannot be combined with an `authorization` entry in `headers_env`.
@@ -220,14 +225,15 @@ identity, such as EngFlow's `x-engflow-auth-method: oidc`; set it through
 Some Bazel cache servers, such as bazel-remote's HTTP port, use plain HTTP. Give
 an `https://` URL to use one:
 
-```toml
-[infrastructures.bazel]
-kind = "reapi"
-url = "https://bazel-cache.example.com"
-headers_env = { "x-api-key" = "REMOTE_API_KEY" }
+```starlark
+infrastructure(
+    name = "bazel",
+    kind = "reapi",
+    url = "https://bazel-cache.example.com",
+    headers_env = {"x-api-key": "REMOTE_API_KEY"},
+)
 
-[infrastructure.cache]
-provider = "bazel"
+use_infrastructure(cache = {"provider": "bazel"})
 ```
 
 An HTTP cache can't run actions. Struo sends credentials only over HTTPS, or over

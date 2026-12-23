@@ -91,39 +91,33 @@ instrumentation runner must implement the standard `class` argument contract.
 
 ## Example
 
-```toml
-[[target]]
-name = "GreetingApp"
-kind = "android_binary"
-srcs = ["src/main/**/*.kt"]
+```starlark
+android_binary(
+    name = "GreetingApp",
+    srcs = ["src/main/**/*.kt"],
+    application_id = "dev.struo.greeting",
+    namespace = "dev.struo.greeting",
+    manifest = "AndroidManifest.xml",
+    resource_files = [],
+)
 
-[target.attrs]
-application_id = "dev.struo.greeting"
-namespace = "dev.struo.greeting"
-manifest = "AndroidManifest.xml"
-resource_files = []
+android_binary(
+    name = "GreetingInstrumentationApk",
+    srcs = ["src/androidTest/**/*.kt"],
+    application_id = "dev.struo.greeting.test",
+    namespace = "dev.struo.greeting.test",
+    manifest = "AndroidTestManifest.xml",
+    resource_files = [],
+    instruments = "./GreetingApp",
+)
 
-[[target]]
-name = "GreetingInstrumentationApk"
-kind = "android_binary"
-srcs = ["src/androidTest/**/*.kt"]
-
-[target.attrs]
-application_id = "dev.struo.greeting.test"
-namespace = "dev.struo.greeting.test"
-manifest = "AndroidTestManifest.xml"
-resource_files = []
-instruments = "./GreetingApp"
-
-[[target]]
-name = "GreetingInstrumentationTests"
-kind = "android_instrumentation_test"
-deps = ["./GreetingApp", "./GreetingInstrumentationApk"]
-
-[target.attrs]
-test_app = "./GreetingInstrumentationApk"
-instrumentation_runner = "dev.struo.greeting.StruoInstrumentationRunner"
-labels = ["device"]
+android_instrumentation_test(
+    name = "GreetingInstrumentationTests",
+    deps = ["./GreetingApp", "./GreetingInstrumentationApk"],
+    test_app = "./GreetingInstrumentationApk",
+    instrumentation_runner = "dev.struo.greeting.StruoInstrumentationRunner",
+    labels = ["device"],
+)
 ```
 
 The starter manifests declare package names and installable application

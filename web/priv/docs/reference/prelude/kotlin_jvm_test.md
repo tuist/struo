@@ -138,19 +138,15 @@ The target emits `kotlin_jvm_test` and `struo_test_info`.
 
 ## Example
 
-```toml
-[[target]]
-name = "GreetingTests"
-kind = "kotlin_jvm_test"
-srcs = ["src/test/kotlin/**/*.kt"]
-deps = ["./Greeting"]
-
-[target.dependencies]
-runtime_deps = ["./TestRuntime"]
-
-[target.attrs]
-labels = ["unit"]
-test_class = "dev.struo.greeting.GreetingTest"
+```starlark
+kotlin_jvm_test(
+    name = "GreetingTests",
+    srcs = ["src/test/kotlin/**/*.kt"],
+    deps = ["./Greeting"],
+    dependencies = {"runtime_deps": ["./TestRuntime"]},
+    labels = ["unit"],
+    test_class = "dev.struo.greeting.GreetingTest",
+)
 ```
 
 Run all selected methods with `struo test GreetingTests`. Pass a

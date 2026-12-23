@@ -69,12 +69,11 @@ struo build hello
 
 If a directory above your CMake project has a `MODULE.bazel` or `WORKSPACE` file,
 Struo reads the whole repository as [Bazel](/guide/graph/bazel) and doesn't list
-the CMake targets. To use CMake instead, exclude those files in the root
-`struo.toml`:
+the CMake targets. To use CMake instead, exclude those files in
+`struo.star`:
 
-```toml
-[workspace]
-exclude = ["MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel"]
+```starlark
+workspace(exclude = ["MODULE.bazel", "WORKSPACE", "WORKSPACE.bazel"])
 ```
 
 ## Work with one target
@@ -100,18 +99,16 @@ a change to any source file. If your tests use `RUN_SERIAL`, `RESOURCE_LOCK`, or
 ## Manage dependencies
 
 Other languages can use the libraries from your CMake project. This Rust program,
-declared in a `struo.toml` next to `CMakeLists.txt`, links `greeting`:
+declared in a `struo.star` next to `CMakeLists.txt`, links `greeting`:
 
-```toml
-[[target]]
-name = "app"
-kind = "rust_binary"
-srcs = ["rust/main.rs"]
-deps = ["./greeting"]
-
-[target.attrs]
-crate_root = "rust/main.rs"
-edition = "2021"
+```starlark
+rust_binary(
+    name = "app",
+    srcs = ["rust/main.rs"],
+    deps = ["./greeting"],
+    crate_root = "rust/main.rs",
+    edition = "2021",
+)
 ```
 
 ```sh
@@ -125,31 +122,19 @@ and include directories, including headers CMake generates.
 
 Without any settings, Struo uses CMake's own default, which has no optimization
 and no debug information. To choose a build type or pass options, declare the
-project in `struo.toml` next to `CMakeLists.txt`:
+project in `struo.star` next to `CMakeLists.txt`:
 
-```toml
-[[target]]
-name = "cmake"
-kind = "cmake_native_workspace"
-srcs = ["CMakeLists.txt", "**/CMakeLists.txt", "**/*.cmake"]
-
-[target.attrs]
-build_type = "Release"
-configure_args = ["-DBUILD_TESTING=ON"]
+```starlark
+cmake_native_workspace(
+    name = "cmake",
+    srcs = ["CMakeLists.txt", "**/CMakeLists.txt", "**/*.cmake"],
+    build_type = "Release",
+    configure_args = ["-DBUILD_TESTING=ON"],
+)
 ```
 
 Struo doesn't read `CMakePresets.json`, so repeat the options you need in
 `configure_args`. An option that adds a library or a test also adds its target.
-
-### Leave a directory out
-
-A `CMakeLists.txt` in an example or a vendored directory can show up as a project
-of its own. Exclude the directory in the root `struo.toml`:
-
-```toml
-[workspace]
-exclude = ["third_party/zlib"]
-```
 
 ## Declare targets
 
@@ -174,18 +159,16 @@ The library is in `.struo/out/CMakeProject/products/`.
 A `cmake_project` target lists what the build reads and which files you want from
 it:
 
-```toml
-[[target]]
-name = "CMakeProject"
-kind = "cmake_project"
-srcs = ["CMakeLists.txt", "include/**/*.h", "src/**/*.c"]
-
-[target.attrs]
-build_type = "Release"
-build_targets = ["greeting"]
-products = ["{static_prefix}greeting{static_suffix}"]
-hdrs = ["include/greeting.h"]
-includes = ["include"]
+```starlark
+cmake_project(
+    name = "CMakeProject",
+    srcs = ["CMakeLists.txt", "include/**/*.h", "src/**/*.c"],
+    build_type = "Release",
+    build_targets = ["greeting"],
+    products = ["{static_prefix}greeting{static_suffix}"],
+    hdrs = ["include/greeting.h"],
+    includes = ["include"],
+)
 ```
 
 `products` are paths in CMake's build directory. Files you don't list aren't
@@ -203,10 +186,9 @@ kept. These placeholders give the right name on each platform:
 that links it. For a header CMake generates, list the file in `products` and its
 directory in `generated_includes`:
 
-```toml
-[target.attrs]
-products = ["{static_prefix}engine{static_suffix}", "include/engine/config.h"]
-generated_includes = ["include"]
+```starlark
+products = ["{static_prefix}engine{static_suffix}", "include/engine/config.h"],
+generated_includes = ["include"],
 ```
 
 A `cmake_project` you declare is built from the start each time. The

@@ -55,7 +55,7 @@ adapter. Use generic cache, scheduling, and action primitives for shared
 behavior. Do not add ecosystem-specific scheduling or build-system branches to
 a provider integration.
 
-See the [manifest reference](/reference/manifest#root-only-tables) for the
+See the [manifest reference](/reference/manifest#settings) for the
 configuration customers use and the
 [provider guide](/reference/infrastructure/providers#handoff-checklist) for the
 integration handoff checklist.

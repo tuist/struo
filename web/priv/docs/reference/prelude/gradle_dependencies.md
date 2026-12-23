@@ -18,27 +18,27 @@ JARs stay whole, preserving signatures, multi-release entries and service descri
 
 ## Declaration
 
-```toml
-[[target]]
-name = "deps"
-kind = "gradle_dependencies"
-srcs = ["gradle.lockfile", "gradle/verification-metadata.xml", "gradle/libs.versions.toml"]
+```starlark
+gradle_dependencies(
+    name = "deps",
+    srcs = [
+        "gradle.lockfile",
+        "gradle/verification-metadata.xml",
+        "gradle/libs.versions.toml",
+    ],
+    configurations = ["compileClasspath", "runtimeClasspath"],
+    repositories = ["https://repo.maven.apache.org/maven2"],
+    artifacts = {"com.squareup.okio:okio": ""},
+)
 
-[target.attrs]
-configurations = ["compileClasspath", "runtimeClasspath"]
-repositories = ["https://repo.maven.apache.org/maven2"]
-
-[target.attrs.artifacts]
-"com.squareup.okio:okio" = ""
-
-[[target]]
-name = "app"
-kind = "kotlin_jvm_library"
-srcs = ["src/main/kotlin/**/*.kt"]
-
-[target.dependencies]
-provided_deps = ["./deps.configuration.compileClasspath"]
-runtime_deps = ["./deps.configuration.runtimeClasspath"]
+kotlin_jvm_library(
+    name = "app",
+    srcs = ["src/main/kotlin/**/*.kt"],
+    dependencies = {
+        "provided_deps": ["./deps.configuration.compileClasspath"],
+        "runtime_deps": ["./deps.configuration.runtimeClasspath"],
+    },
+)
 ```
 
 The `gradle-dependencies-minimal` starter runs Kotlin JUnit tests against a Gradle-generated lock. Discover it with `struo query schema gradle_dependencies`.
@@ -87,18 +87,18 @@ A change to the lockfile, the verification file or a metadata file that selectio
 
 Repository acquisition uses the same declarations without explicit metadata maps:
 
-```toml
-[[target]]
-name = "deps"
-kind = "gradle_dependencies"
-srcs = ["gradle.lockfile", "gradle/verification-metadata.xml"]
-
-[target.attrs]
-metadata_mode = "repository"
-metadata_refresh = "reviewed-metadata-1"
-requirements = { runtimeClasspath = ["example:library:1.0"] }
-configuration_attributes = { runtimeClasspath = { "org.gradle.usage" = "java-runtime" } }
-repositories = ["https://repo.maven.apache.org/maven2"]
+```starlark
+gradle_dependencies(
+    name = "deps",
+    srcs = ["gradle.lockfile", "gradle/verification-metadata.xml"],
+    metadata_mode = "repository",
+    metadata_refresh = "reviewed-metadata-1",
+    requirements = {"runtimeClasspath": ["example:library:1.0"]},
+    configuration_attributes = {
+        "runtimeClasspath": {"org.gradle.usage": "java-runtime"},
+    },
+    repositories = ["https://repo.maven.apache.org/maven2"],
+)
 ```
 
 Metadata responses are bounded to 4 MiB and keyed by source, native verification trust, refresh generation and byte limit. Only HTTP 404 permits repository fallback; redirects and other errors fail. A POM redirects to `.module` only through Gradle's native publication comment. Each consumed model requires its own native verification pin. A redirect-only POM or a module used only to locate a parent/BOM's POM does not replace verification of the consumed model. If module redirection falls back to a POM, that POM must be independently pinned. Each parent or BOM selects its own component origin; a component's POM model and artifacts stay at its selected origin rather than trying other repositories as mirrors. Normalized policies support content filters and POM/module source selection; artifact-derived metadata acquisition is unsupported.
@@ -129,17 +129,17 @@ The proposal replaces only the selected configurations, preserving unrelated nat
 
 Declared metadata remains useful for offline fixtures:
 
-```toml
-[[target]]
-name = "deps"
-kind = "gradle_dependencies"
-srcs = ["metadata/*.module", "gradle/verification-metadata.xml"]
-
-[target.attrs]
-lock_mode = "update"
-requirements = { runtimeClasspath = ["example:library:1.0"] }
-module_metadata = { "example:library:1.0" = "metadata/library-1.0.module" }
-configuration_attributes = { runtimeClasspath = { "org.gradle.usage" = "java-runtime" } }
+```starlark
+gradle_dependencies(
+    name = "deps",
+    srcs = ["metadata/*.module", "gradle/verification-metadata.xml"],
+    lock_mode = "update",
+    requirements = {"runtimeClasspath": ["example:library:1.0"]},
+    module_metadata = {"example:library:1.0": "metadata/library-1.0.module"},
+    configuration_attributes = {
+        "runtimeClasspath": {"org.gradle.usage": "java-runtime"},
+    },
+)
 ```
 
 Supply metadata for the reachable selected versions and conflict candidates, including transitive components. Struo merges exact `requires`, `strictly`, `prefers` and `rejects` version requirements, retracts edges from evicted versions, and applies variant dependency constraints only to reachable modules. A constraint alone does not introduce a module. Conflict selection compares native base versions before qualified versions and component release status. Each resulting configuration must have one selected version per module. Different configurations may select different versions or artifacts.

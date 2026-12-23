@@ -49,20 +49,16 @@ so an Android consumer retains supported AAR payloads across Java imports.
 
 ## Example
 
-```toml
-[[target]]
-name = "JUnit"
-kind = "java_import"
+```starlark
+java_import(
+    name = "JUnit",
+    jars = ["third_party/junit-4.13.2.jar", "third_party/hamcrest-core-1.3.jar"],
+)
 
-[target.attrs]
-jars = ["third_party/junit-4.13.2.jar", "third_party/hamcrest-core-1.3.jar"]
-
-[[target]]
-name = "GreetingTests"
-kind = "kotlin_jvm_test"
-srcs = ["src/test/kotlin/**/*.kt"]
-deps = ["./Greeting", "./JUnit"]
-
-[target.attrs]
-test_framework = "junit4"
+kotlin_jvm_test(
+    name = "GreetingTests",
+    srcs = ["src/test/kotlin/**/*.kt"],
+    deps = ["./Greeting", "./JUnit"],
+    test_framework = "junit4",
+)
 ```

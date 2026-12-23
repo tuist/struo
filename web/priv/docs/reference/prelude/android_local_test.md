@@ -97,9 +97,9 @@ Accepted but unsupported attributes:
 `custom_package`, `densities`, `enable_data_binding`, `manifest`,
 `manifest_values`, `nocompress_extensions`, `plugins`,
 `resource_configuration_filters`, `resource_jars`, `resource_strip_prefix`,
-`runtime_deps`, and `stamp`. Non-empty values under `[target.attrs]` fail
-validation. Use the `runtime_deps` dependency role under
-`[target.dependencies]` for runtime-only libraries.
+`runtime_deps`, and `stamp`. Passing a non-empty value fails
+validation. Use the `runtime_deps` role in
+`dependencies` for runtime-only libraries.
 
 Tool override attrs are also available for `javac`, `java`, `java_home`,
 `kotlinc`, `kotlin_home`, `kotlin_stdlib`, and `aapt2`.
@@ -132,26 +132,20 @@ The target emits `android_local_test` and `struo_test_info`.
 
 ## Example
 
-```toml
-[[target]]
-name = "Greeting"
-kind = "android_library"
-srcs = ["src/main/**/*.kt"]
+```starlark
+android_library(
+    name = "Greeting",
+    srcs = ["src/main/**/*.kt"],
+    namespace = "dev.struo.greeting",
+    manifest = "AndroidManifest.xml",
+    resource_files = [],
+)
 
-[target.attrs]
-namespace = "dev.struo.greeting"
-manifest = "AndroidManifest.xml"
-resource_files = []
-
-[[target]]
-name = "GreetingTests"
-kind = "android_local_test"
-srcs = ["src/test/**/*.kt"]
-deps = ["./Greeting"]
-
-[target.dependencies]
-runtime_deps = ["./TestRuntime"]
-
-[target.attrs]
-labels = ["unit"]
+android_local_test(
+    name = "GreetingTests",
+    srcs = ["src/test/**/*.kt"],
+    deps = ["./Greeting"],
+    dependencies = {"runtime_deps": ["./TestRuntime"]},
+    labels = ["unit"],
+)
 ```

@@ -22,7 +22,7 @@ Struo never installs packages or changes your lockfile.
 ### List the targets
 
 Go to the directory that contains `turbo.json` or `turbo.jsonc`. You don't need a
-`struo.toml`:
+`struo.star`:
 
 ```sh
 struo query targets
@@ -109,18 +109,16 @@ Struo doesn't list tasks that keep running, such as `dev`. Start those with
 ## Choose which tasks to include
 
 Struo lists the `build`, `test`, and `lint` tasks, and the tasks they depend on. To
-choose others, add a `struo.toml` next to `turbo.json` and name them in `targets`.
+choose others, add a `struo.star` next to `turbo.json` and name them in `targets`.
 An empty list includes every task:
 
-```toml
-[[target]]
-name = "turbo"
-kind = "turbo_workspace"
-srcs = ["turbo.json", "package.json"]
-
-[target.attrs]
-resolver_inputs = ["turbo.json", "package.json", "**/package.json"]
-targets = ["build", "test", "lint", "typecheck"]
+```starlark
+turbo_workspace(
+    name = "turbo",
+    srcs = ["turbo.json", "package.json"],
+    resolver_inputs = ["turbo.json", "package.json", "**/package.json"],
+    targets = ["build", "test", "lint", "typecheck"],
+)
 ```
 
 A script in the root `package.json` becomes a target only when `turbo.json` has a

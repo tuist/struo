@@ -93,13 +93,11 @@ for other builds, distribute its native libraries and consumer rules separately.
 
 ## Example
 
-```toml
-[[target]]
-name = "Greeting"
-kind = "android_library"
-srcs = ["src/**/*.kt"]
-
-[target.attrs]
-namespace = "dev.struo.greeting"
-manifest = "AndroidManifest.xml"
+```starlark
+android_library(
+    name = "Greeting",
+    srcs = ["src/**/*.kt"],
+    namespace = "dev.struo.greeting",
+    manifest = "AndroidManifest.xml",
+)
 ```

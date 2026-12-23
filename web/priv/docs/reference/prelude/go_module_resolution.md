@@ -15,17 +15,13 @@ not select the graph.
 
 ## Example
 
-```toml
-[[target]]
-name = "resolve"
-kind = "go_module_resolution"
-srcs = ["go.mod", "go.sum"]
-
-[target.attrs]
-propose_updates = true
-
-[target.attrs.upgrade_versions]
-"example.com/library" = "v1.2.3"
+```starlark
+go_module_resolution(
+    name = "resolve",
+    srcs = ["go.mod", "go.sum"],
+    propose_updates = True,
+    upgrade_versions = {"example.com/library": "v1.2.3"},
+)
 ```
 
 The requirement must already exist in `go.mod`. Building `resolve` writes

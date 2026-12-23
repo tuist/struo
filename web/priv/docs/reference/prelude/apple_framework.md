@@ -196,15 +196,13 @@ result.
 
 ## Example
 
-```toml
-[[target]]
-name = "UI"
-kind = "apple_framework"
-srcs = ["UI/Sources/*.swift"]
-
-[target.attrs]
-platform = "ios"
-minimum_os = "17.0"
-sdk_variant = "simulator"
-bundle_id = "dev.struo.UI"
+```starlark
+apple_framework(
+    name = "UI",
+    srcs = ["UI/Sources/*.swift"],
+    platform = "ios",
+    minimum_os = "17.0",
+    sdk_variant = "simulator",
+    bundle_id = "dev.struo.UI",
+)
 ```

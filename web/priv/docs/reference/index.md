@@ -6,7 +6,7 @@ start with the [guide](/guide/).
 | Page | What it lists |
 | --- | --- |
 | [Commands](/reference/cli/) | Every `struo` command, with its options. |
-| [Manifest](/reference/manifest) | Every field of `struo.toml`. |
+| [Manifest](/reference/manifest) | Every setting of `struo.star`. |
 | [Target Kinds](/reference/prelude/) | Every built-in kind, with its settings, outputs, and an example. |
 | [Modules](/reference/modules/) | What you can use to write your own target kind. |
 | [Model Context Protocol](/reference/mcp/) | The tools coding agents get, and their results. |

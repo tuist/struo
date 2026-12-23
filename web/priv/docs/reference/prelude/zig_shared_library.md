@@ -79,12 +79,10 @@ The target emits `zig_shared_library`, `c_provider`, `native_linkable`, and
 
 ## Example
 
-```toml
-[[target]]
-name = "math"
-kind = "zig_shared_library"
-srcs = ["src/**/*.zig"]
-
-[target.attrs]
-main = "src/math.zig"
+```starlark
+zig_shared_library(
+    name = "math",
+    srcs = ["src/**/*.zig"],
+    main = "src/math.zig",
+)
 ```

@@ -9,12 +9,14 @@ This page assumes you have [declared a secret](/guide/security/secrets).
 ## Recommended setup
 
 Keep each credential in your team's password manager. Name the manager in the
-`struo.toml` at the root of your repository:
+`struo.star` at the root of your repository:
 
-```toml
-[secret_providers.team]
-kind = "onepassword"
-settings = { vault = "ci" }
+```starlark
+secret_provider(
+    name = "team",
+    kind = "onepassword",
+    settings = {"vault": "ci"},
+)
 ```
 
 Then point the secret at an item in it:
@@ -65,10 +67,12 @@ and signed in.
 Put a manager's options, such as an AWS region or a Vault address, inside
 `settings`:
 
-```toml
-[secret_providers.team]
-kind = "vault"
-settings = { address = "https://vault.example.com" }
+```starlark
+secret_provider(
+    name = "team",
+    kind = "vault",
+    settings = {"address": "https://vault.example.com"},
+)
 ```
 
 [Secret providers](/reference/manifest#secret-providers) lists the settings of each

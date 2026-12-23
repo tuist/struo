@@ -3,11 +3,8 @@
 Runs [ESLint](https://eslint.org/) for declared JavaScript and TypeScript
 sources and exposes normalized lint findings.
 
-```toml
-[[target]]
-name = "lint"
-kind = "eslint_lint"
-srcs = ["src/**/*.ts"]
+```starlark
+eslint_lint(name = "lint", srcs = ["src/**/*.ts"])
 ```
 
 Optional attributes are `eslint`, `node`, `config`, `data`, and `args`. Struo

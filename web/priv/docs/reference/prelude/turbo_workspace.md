@@ -77,18 +77,16 @@ npm install
 
 Struo never installs Node.js dependencies or updates lock files.
 
-No `struo.toml` is required. To configure the resolver explicitly, author a
+No `struo.star` is required. To configure the resolver explicitly, author a
 target equivalent to:
 
-```toml
-[[target]]
-name = "turbo"
-kind = "turbo_workspace"
-srcs = ["turbo.json", "package.json"]
-
-[target.attrs]
-resolver_inputs = ["turbo.json", "package.json", "**/package.json"]
-targets = ["build", "test", "lint", "typecheck"]
+```starlark
+turbo_workspace(
+    name = "turbo",
+    srcs = ["turbo.json", "package.json"],
+    resolver_inputs = ["turbo.json", "package.json", "**/package.json"],
+    targets = ["build", "test", "lint", "typecheck"],
+)
 ```
 
 ## Example

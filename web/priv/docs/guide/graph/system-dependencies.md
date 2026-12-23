@@ -1,6 +1,6 @@
 # System Dependencies
 
-If one target needs a tool or library, declare it in `struo.toml` and give
+If one target needs a tool or library, declare it in `struo.star` and give
 that target access to it. Other targets can build without waiting for the
 download. You don't need to install the dependency globally.
 
@@ -19,14 +19,11 @@ cd system-deps
 struo edit materialize-example system_dependency system-dependency-minimal
 ```
 
-The starter creates just `struo.toml`. The name `musl` is what other targets
-use. `attrs.package` selects the exact library version and platform:
+The starter creates just `struo.star`. The name `musl` is what other targets
+use. `package` selects the exact library version and platform:
 
-```toml
-[[target]]
-name = "musl"
-kind = "system_dependency"
-attrs.package = "musl-1.2.5-x86_64-linux"
+```starlark
+system_dependency(name = "musl", package = "musl-1.2.5-x86_64-linux")
 ```
 
 Build it and check that you have the static library:
@@ -84,7 +81,7 @@ time, add `# struo uncached` below the first line. See
 
 The whole workspace needs a compiler. One crate might also need a library
 in `build.rs`. Keep crate dependencies in `Cargo.toml` and declare these
-two requirements at different levels in `struo.toml`.
+two requirements at different levels in `struo.star`.
 
 ### Build without installing Rust
 
@@ -99,20 +96,17 @@ printf 'fn main() { println!("Hello from Rust"); }\n' > app/src/main.rs
 printf 'version = 3\n[[package]]\nname = "app"\nversion = "0.1.0"\n' > Cargo.lock
 ```
 
-Save this as `struo.toml` at the workspace root:
+Save this as `struo.star` at the workspace root:
 
-```toml
-[[target]]
-name = "rust"
-kind = "system_dependency"
-attrs.package = "rust-1.82.0"
+```starlark
+system_dependency(name = "rust", package = "rust-1.82.0")
 
-[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = ["Cargo.toml", "Cargo.lock"]
-attrs.resolver_inputs = ["Cargo.toml", "Cargo.lock", "**/Cargo.toml"]
-attrs.toolchain = "rust"
+cargo_workspace(
+    name = "cargo",
+    srcs = ["Cargo.toml", "Cargo.lock"],
+    resolver_inputs = ["Cargo.toml", "Cargo.lock", "**/Cargo.toml"],
+    toolchain = "rust",
+)
 ```
 
 Run the program and read its output:
@@ -127,10 +121,10 @@ Cargo and linker before loading the workspace. Use `struo run` because the
 binary needs the same private libraries at runtime. Your shell stays unchanged.
 
 If your root `rust-toolchain.toml` pins `channel = "1.82.0"`, use
-`attrs.package = "rust"` to keep the version in one place. This first
+`package = "rust"` to keep the version in one place. This first
 distribution supports the minimal profile without extra components or targets.
 It runs locally. For other versions, platforms or remote execution, omit
-`attrs.toolchain` and use an installed toolchain. The same applies on hosts
+`toolchain` and use an installed toolchain. The same applies on hosts
 that already have a Nix store, such as NixOS: Struo stops with an error
 instead of hiding the store.
 
@@ -145,17 +139,18 @@ printf '[workspace]\nmembers = ["app", "audit"]\nresolver = "2"\n' > Cargo.toml
 printf '\n[[package]]\nname = "audit"\nversion = "0.1.0"\n' >> Cargo.lock
 ```
 
-Only `audit` needs musl. Append this to `struo.toml`, right after
-`attrs.toolchain = "rust"`. The first line gives `audit` access to the
-library. The rest declares the same package you tried earlier.
+Only `audit` needs musl. Add this to the `cargo_workspace` call in
+`struo.star`, right after `toolchain = "rust"`, to give `audit` access to the
+library:
 
-```toml
-attrs.bind.audit = { MUSL_ROOT = "musl" }
+```starlark
+    bind = {"audit": {"MUSL_ROOT": "musl"}},
+```
 
-[[target]]
-name = "musl"
-kind = "system_dependency"
-attrs.package = "musl-1.2.5-x86_64-linux"
+Then declare the same package you tried earlier at the end of the file:
+
+```starlark
+system_dependency(name = "musl", package = "musl-1.2.5-x86_64-linux")
 ```
 
 Save this as `audit/build.rs` to record the library size at build time:
@@ -178,7 +173,7 @@ fn main() {
 }
 ```
 
-Build each crate through Struo. Cargo alone doesn't read `struo.toml`.
+Build each crate through Struo. Cargo alone doesn't read `struo.star`.
 
 ```sh
 struo build cargo_app_bin_app
@@ -209,17 +204,17 @@ cd apple
 struo edit materialize-example xcode_workspace xcode-generated-source-e2e
 ```
 
-Append this to `apple/struo.toml`. The first line belongs to the starter's
-existing `[target.attrs]` section. It names the target and the Run Script
-phase that needs the library.
+Add this to the starter's `xcode_workspace` call in `apple/struo.star`. It names
+the target and the Run Script phase that needs the library:
 
-```toml
-bind.Generated."Generate greeting" = { MUSL_ROOT = "musl" }
+```starlark
+    bind = {"Generated": {"Generate greeting": {"MUSL_ROOT": "musl"}}},
+```
 
-[[target]]
-name = "musl"
-kind = "system_dependency"
-attrs.package = "musl-1.2.5-x86_64-linux"
+Then declare the library at the end of the file:
+
+```starlark
+system_dependency(name = "musl", package = "musl-1.2.5-x86_64-linux")
 ```
 
 In `Generated.xcodeproj`, open **Generated → Build Phases → Generate greeting**.
@@ -268,16 +263,13 @@ bundle = target_kind(
 )
 ```
 
-Append this to the original `struo.toml`:
+Add the `load` line at the top of the original `struo.star`, and the target at the
+end:
 
-```toml
-[modules]
-paths = ["bundle.star"]
+```starlark
+load("bundle.star", "bundle")
 
-[[target]]
-name = "sdk"
-kind = "bundle"
-deps = ["./musl"]
+bundle(name = "sdk", deps = ["./musl"])
 ```
 
 Build the bundle and compare it with the original. `cmp` prints nothing

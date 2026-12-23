@@ -11,16 +11,14 @@ standalone JavaScript package or
 [`react_native_dependencies`](/reference/prelude/react_native_dependencies)
 for an application that needs React Native and Hermes.
 
-```toml
-[[target]]
-name = "Library"
-kind = "javascript_build"
-srcs = ["src/**/*", "tsconfig*.json", "scripts/**/*"]
-deps = ["./node_modules"]
-
-[target.attrs]
-script = "prepack"
-outputs = ["lib"]
+```starlark
+javascript_build(
+    name = "Library",
+    srcs = ["src/**/*", "tsconfig*.json", "scripts/**/*"],
+    deps = ["./node_modules"],
+    script = "prepack",
+    outputs = ["lib"],
+)
 ```
 
 Run `struo build Library` to build the declared products. Installing dependencies

@@ -153,7 +153,7 @@ writing when any destination conflicts.
 
 For system dependencies, call `struo_query_schema` for `system_dependency`
 and select one of the allowed `package` values. The `system-dependency-minimal`
-example creates a single `struo.toml` with a versioned library. Consumers
+example adds a versioned library to `struo.star`. Consumers
 refer to the target by its local name.
 
 Some hosts probe optional resource, resource-template, or prompt catalogs even

@@ -13,7 +13,7 @@ CMake native discovery also lists project-defined interface libraries reported
 by the File API. These nodes expose the library name and type without changing
 build inputs or test selection.
 
-The target is resolver-owned. Do not declare it directly in `struo.toml`. It
+The target is resolver-owned. Do not declare it directly in `struo.star`. It
 does not build independently; use the paired
 [`cmake_project`](/reference/prelude/cmake_project) target.
 

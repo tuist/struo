@@ -5,7 +5,7 @@ Struo then runs it only when one of those things changes.
 
 A script is a good fit when one command already does the job, such as generating
 code, packaging files, building assets, or preparing test data. It works with
-any language and needs no `struo.toml`.
+any language and needs no `struo.star`.
 
 ## Cache a script you already have
 

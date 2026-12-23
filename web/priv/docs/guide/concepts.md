@@ -58,15 +58,14 @@ A loop is a function that decides what happens next. It can run the website's
 tests, ask a person whether the result is ready, and try again or stop. The
 graph says what exists, and a [loop](/guide/loops) says what to do with it.
 
-## `struo.toml`
+## `struo.star`
 
-`struo.toml` is Struo's one configuration file. Many projects don't need it. Add
-it when you want to share a cache, or to declare a target Struo can't find on its
-own.
+`struo.star` is Struo's one configuration file, at the root of your repository. Many
+projects don't need it. Add it when you want to share a cache, or to declare a target
+Struo can't find on its own.
 
-You can write the same content as `struo.star` in Starlark, a small language
-that resembles Python. Most of this guide shows `struo.toml`, and
-[Syntax](/guide/syntax) compares the two.
+It's written in Starlark, a small language that resembles Python.
+[Syntax](/guide/syntax) shows how.
 
 ## Infrastructure provider
 

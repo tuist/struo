@@ -63,14 +63,12 @@ to return its structured migration diagnostic.
 
 ## Inspection example
 
-```toml
-[[target]]
-name = "Packages"
-kind = "swift_package_dependencies"
-srcs = ["Package.swift", "Package.resolved", "swiftpm-dependencies.json"]
-
-[target.attrs]
-graph_file = "swiftpm-dependencies.json"
+```starlark
+swift_package_dependencies(
+    name = "Packages",
+    srcs = ["Package.swift", "Package.resolved", "swiftpm-dependencies.json"],
+    graph_file = "swiftpm-dependencies.json",
+)
 ```
 
 Query the snapshot with `struo query targets`. Do not attach this legacy

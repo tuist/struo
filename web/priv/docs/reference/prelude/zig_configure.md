@@ -51,14 +51,12 @@ The target emits the same native provider fields as `zig_static_library` or
 
 ## Example
 
-```toml
-[[target]]
-name = "math_release"
-kind = "zig_configure"
-deps = ["./math"]
-
-[target.attrs]
-mode = "release_fast"
-threaded = "single"
-output = "static"
+```starlark
+zig_configure(
+    name = "math_release",
+    deps = ["./math"],
+    mode = "release_fast",
+    threaded = "single",
+    output = "static",
+)
 ```

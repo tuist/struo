@@ -6,7 +6,7 @@ Struo graph target.
 ## Description
 
 `bazel_workspace` generates `bazel_test` for rules whose class ends in `_test`.
-Direct authoring in `struo.toml` is rejected; the resolver ties `bazel_label`
+Direct authoring in `struo.star` is rejected; the resolver ties `bazel_label`
 and `bazel_rule_kind` to the selected native graph.
 
 Build can execute a supported default, hidden, and validation action closure

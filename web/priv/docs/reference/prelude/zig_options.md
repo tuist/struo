@@ -33,27 +33,20 @@ because names are written as quoted identifiers, `@"type"`.
 
 ## Example
 
-```toml
-[[target]]
-name = "build_options"
-kind = "zig_options"
+```starlark
+zig_options(
+    name = "build_options",
+    options = {"greeting": "hello", "enabled": True},
+    option_types = {"port": "?u16"},
+)
 
-[target.attrs.options]
-greeting = "hello"
-enabled = true
-
-[target.attrs.option_types]
-port = "?u16"
-
-[[target]]
-name = "options_test"
-kind = "zig_test"
-srcs = ["src/options_test.zig"]
-deps = ["build_options"]
-
-[target.attrs]
-main = "src/options_test.zig"
-strip = true
+zig_test(
+    name = "options_test",
+    srcs = ["src/options_test.zig"],
+    deps = ["build_options"],
+    main = "src/options_test.zig",
+    strip = True,
+)
 ```
 
 The test imports the module with `@import("build_options")`.

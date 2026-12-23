@@ -19,7 +19,7 @@ manifest, and sample tests:
 struo query example vitest_test vitest-test-minimal --format json
 ```
 
-Copy the declaration below into `struo.toml`, adjust `srcs` and any setup files
+Copy the declaration below into `struo.star`, adjust `srcs` and any setup files
 for the project, then establish discovery and run the file batches:
 
 ```sh
@@ -100,11 +100,8 @@ do not support this collector. Coverage observations bypass the action cache.
 
 ## Example
 
-```toml
-[[target]]
-name = "tests"
-kind = "vitest_test"
-srcs = ["tests/**/*.test.js"]
+```starlark
+vitest_test(name = "tests", srcs = ["tests/**/*.test.js"])
 ```
 
 Include setup files, transforms, snapshots, and other runtime files in `data`.

@@ -81,7 +81,7 @@ fails.
 | `runtime_deps` | `kotlin_jvm_library`, `java_library` | Libraries added only to this target's runtime classpath |
 | `java_module_deps` | `kotlin_jvm_library`, `java_library` | Compile-only libraries whose own JARs go on the module path when compiling a versioned descriptor |
 
-Declare named roles under `[target.dependencies]`. To depend on a prebuilt Java
+Declare named roles in `dependencies`. To depend on a prebuilt Java
 archive, declare it with [`java_import`](/reference/prelude/java_import).
 
 ## Providers
@@ -127,17 +127,15 @@ invent library versions.
 
 ## Example
 
-```toml
-[[target]]
-name = "Greeting"
-kind = "kotlin_jvm_library"
-srcs = ["src/main/kotlin/**/*.kt"]
-
-[target.dependencies]
-provided_deps = ["./CompileApi"]
-runtime_deps = ["./RuntimeSupport"]
-
-[target.attrs]
-module_name = "greeting"
-jvm_target = "17"
+```starlark
+kotlin_jvm_library(
+    name = "Greeting",
+    srcs = ["src/main/kotlin/**/*.kt"],
+    dependencies = {
+        "provided_deps": ["./CompileApi"],
+        "runtime_deps": ["./RuntimeSupport"],
+    },
+    module_name = "greeting",
+    jvm_target = "17",
+)
 ```

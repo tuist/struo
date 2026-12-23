@@ -4,8 +4,9 @@ Discovered CMake project that emits ordinary CMake targets.
 
 ## Description
 
-Struo creates this seed for a directory that holds `CMakeLists.txt` and is not
-inside another discovered CMake project. When the graph is derived, its
+Struo creates this seed for a workspace root that holds `CMakeLists.txt`, and for
+each directory [`workspace(projects = [...])`](/reference/manifest#native-projects)
+names that isn't inside another CMake project. When the graph is derived, its
 resolver configures the project with the Ninja generator and CMake's
 [file-based application programming interface](https://cmake.org/cmake/help/latest/manual/cmake-file-api.7.html),
 then emits:
@@ -85,13 +86,11 @@ CMake's default build and stages the discovered products it reaches.
 
 ## Example
 
-```toml
-[[target]]
-name = "cmake"
-kind = "cmake_native_workspace"
-srcs = ["CMakeLists.txt", "**/CMakeLists.txt", "**/*.cmake"]
-
-[target.attrs]
-build_type = "Release"
-configure_args = ["-DBUILD_TESTING=ON"]
+```starlark
+cmake_native_workspace(
+    name = "cmake",
+    srcs = ["CMakeLists.txt", "**/CMakeLists.txt", "**/*.cmake"],
+    build_type = "Release",
+    configure_args = ["-DBUILD_TESTING=ON"],
+)
 ```

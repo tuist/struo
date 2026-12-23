@@ -21,7 +21,7 @@ Struo never installs packages or changes your lockfile.
 
 ### List the targets
 
-Go to the directory that contains `nx.json`. You don't need a `struo.toml`:
+Go to the directory that contains `nx.json`. You don't need a `struo.star`:
 
 ```sh
 struo query targets
@@ -125,27 +125,24 @@ struo build my_app__lint
 ## Choose which tasks to include
 
 Struo lists the `build`, `test`, and `lint` tasks, and the tasks they depend on. To
-choose others, add a `struo.toml` next to `nx.json` and name them in `targets`. An
+choose others, add a `struo.star` next to `nx.json` and name them in `targets`. An
 empty list includes every task:
 
-```toml
-[[target]]
-name = "nx"
-kind = "nx_workspace"
-srcs = ["nx.json", "package.json"]
-
-[target.attrs]
-resolver_inputs = ["nx.json", "package.json", "**/project.json", "**/package.json"]
-targets = []
+```starlark
+nx_workspace(
+    name = "nx",
+    srcs = ["nx.json", "package.json"],
+    resolver_inputs = ["nx.json", "package.json", "**/project.json", "**/package.json"],
+    targets = [],
+)
 ```
 
 `struo test` runs only tasks named `test`. If yours have other names, list them in
 `test_targets`, and include `test` if some projects still use it:
 
-```toml
-[target.attrs]
-resolver_inputs = ["nx.json", "package.json", "**/project.json", "**/package.json"]
-test_targets = ["test", "test:lib"]
+```starlark
+resolver_inputs = ["nx.json", "package.json", "**/project.json", "**/package.json"],
+test_targets = ["test", "test:lib"],
 ```
 
 ## Inputs and environment

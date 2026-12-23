@@ -231,18 +231,21 @@ stop at the first step that is enough:
 
 ## Select features or a compilation target
 
-To change how Struo reads your project, create `struo.toml` next to the root
+To change how Struo reads your project, create `struo.star` next to the root
 `Cargo.toml`:
 
-```toml
-[[target]]
-name = "cargo"
-kind = "cargo_workspace"
-srcs = ["Cargo.toml"]
-
-[target.attrs]
-resolver_inputs = ["Cargo.toml", "Cargo.lock", "**/Cargo.toml", ".cargo/config.toml"]
-features = ["wordcount/extra"]
+```starlark
+cargo_workspace(
+    name = "cargo",
+    srcs = ["Cargo.toml"],
+    resolver_inputs = [
+        "Cargo.toml",
+        "Cargo.lock",
+        "**/Cargo.toml",
+        ".cargo/config.toml",
+    ],
+    features = ["wordcount/extra"],
+)
 ```
 
 `resolver_inputs` lists the files Struo reads to find your crates. Each feature
@@ -250,10 +253,10 @@ is written as `package/feature`. The packages and dependencies still come from
 `Cargo.toml`, so don't repeat them here.
 
 To compile for another platform, install its Rust target and linker, then set
-`target` in the same table:
+`target` in the same call:
 
-```toml
-target = "aarch64-unknown-linux-gnu"
+```starlark
+target = "aarch64-unknown-linux-gnu",
 ```
 
 ```sh
@@ -272,13 +275,12 @@ setting. The sections below add settings to this same target.
 Tests and `struo run` start with an almost empty environment and a private `HOME`.
 If a test needs a variable from your shell, name it:
 
-```toml
-[target.attrs]
-test_env_inherit = ["DATABASE_URL"]
-test_cacheable = false
+```starlark
+test_env_inherit = ["DATABASE_URL"],
+test_cacheable = False,
 ```
 
-`test_cacheable = false` runs the tests every time. Use it when they depend on
+`test_cacheable = False` runs the tests every time. Use it when they depend on
 something Struo can't see, such as a database or an installed tool.
 
 Read `CARGO_BIN_EXE_<name>` and `CARGO_MANIFEST_DIR` in a test with
@@ -379,9 +381,8 @@ knows about. Struo finds paths written in the script, such as `"../../proto"`. I
 the script puts a path together another way, name the package and the files,
 relative to the workspace root:
 
-```toml
-[target.attrs]
-build_script_data = { "api-types" = ["proto/**"] }
+```starlark
+build_script_data = {"api-types": ["proto/**"]},
 ```
 
 The same setting makes a change to those files select the package's tests. In a
@@ -394,10 +395,13 @@ instead.
 Some downloaded crates have a build script that reads the source of another
 crate. Name the files it needs:
 
-```toml
-[target.attrs.build_script_sources."shader-backend@0.1.0"]
-"../graphics/src/scene.rs" = "graphics@0.2.2/src/scene.rs"
-"../graphics/src/color.rs" = "graphics@0.2.2/src/color.rs"
+```starlark
+build_script_sources = {
+    "shader-backend@0.1.0": {
+        "../graphics/src/scene.rs": "graphics@0.2.2/src/scene.rs",
+        "../graphics/src/color.rs": "graphics@0.2.2/src/color.rs",
+    },
+},
 ```
 
 The table name is the crate with the build script. On each line, the left side is
@@ -412,11 +416,11 @@ Cargo project.
 
 ### Declare a library, binary, and test
 
-Create a directory with this layout:
+Create these files. `struo.star` goes at the root of your repository:
 
 ```text
+struo.star
 apps/hello/
-├── struo.toml
 ├── src/
 │   ├── lib.rs
 │   └── main.rs
@@ -424,35 +428,32 @@ apps/hello/
     └── greeting_test.rs
 ```
 
-Save this as `apps/hello/struo.toml`:
+Add this to `struo.star`:
 
-```toml
-[[target]]
-name = "greeting"
-kind = "rust_library"
-srcs = ["src/lib.rs"]
+```starlark
+def hello():
+    rust_library(
+        name = "greeting",
+        srcs = ["src/lib.rs"],
+        edition = "2021",
+    )
 
-[target.attrs]
-edition = "2021"
+    rust_binary(
+        name = "hello",
+        srcs = ["src/main.rs"],
+        deps = ["./greeting"],
+        edition = "2021",
+    )
 
-[[target]]
-name = "hello"
-kind = "rust_binary"
-srcs = ["src/main.rs"]
-deps = ["./greeting"]
+    rust_test(
+        name = "greeting_tests",
+        srcs = ["tests/greeting_test.rs"],
+        deps = ["./greeting"],
+        crate_root = "tests/greeting_test.rs",
+        edition = "2021",
+    )
 
-[target.attrs]
-edition = "2021"
-
-[[target]]
-name = "greeting_tests"
-kind = "rust_test"
-srcs = ["tests/greeting_test.rs"]
-deps = ["./greeting"]
-
-[target.attrs]
-crate_root = "tests/greeting_test.rs"
-edition = "2021"
+directory("apps/hello", hello)
 ```
 
 The program and the test use the library as `greeting` in their code. The full
@@ -478,16 +479,16 @@ flags, program arguments, environment variables, data files, and a
 A procedural macro and a C library are used differently from a Rust crate, so they
 have their own lists:
 
-```toml
-[[target]]
-name = "hello"
-kind = "rust_binary"
-srcs = ["src/main.rs"]
-deps = ["./greeting"]
-
-[target.dependencies]
-proc_macro_deps = ["./derive_greeting"]
-link_deps = ["./native_support"]
+```starlark
+rust_binary(
+    name = "hello",
+    srcs = ["src/main.rs"],
+    deps = ["./greeting"],
+    dependencies = {
+        "proc_macro_deps": ["./derive_greeting"],
+        "link_deps": ["./native_support"],
+    },
+)
 ```
 
 `proc_macro_deps` takes [`rust_proc_macro`](/reference/prelude/rust_proc_macro)
@@ -499,22 +500,17 @@ targets. `link_deps` takes C libraries, such as a
 Targets you declare can also use crates from crates.io. List the crates in
 `Cargo.toml` as usual, and add a `cargo_dependencies` target:
 
-```toml
-[[target]]
-name = "dependencies"
-kind = "cargo_dependencies"
-srcs = ["Cargo.toml"]
+```starlark
+cargo_dependencies(name = "dependencies", srcs = ["Cargo.toml"])
 
-[[target]]
-name = "hello"
-kind = "rust_binary"
-srcs = ["src/main.rs"]
-deps = ["./dependencies"]
-
-[target.attrs]
-crate_name = "hello"
-cargo_package = "hello"
-edition = "2021"
+rust_binary(
+    name = "hello",
+    srcs = ["src/main.rs"],
+    deps = ["./dependencies"],
+    crate_name = "hello",
+    cargo_package = "hello",
+    edition = "2021",
+)
 ```
 
 `cargo_package` names the package in `Cargo.toml` whose dependencies the target
@@ -533,18 +529,16 @@ prefer `struo lock` when you can.
 [`rust_mobile_library`](/reference/prelude/rust_mobile_library) builds one Rust
 library for both Apple and Android apps:
 
-```toml
-[[target]]
-name = "SharedRust"
-kind = "rust_mobile_library"
-srcs = ["src/**/*.rs"]
-
-[target.attrs]
-crate_name = "shared_rust"
-apple_target = "aarch64-apple-ios"
-android_target = "aarch64-linux-android"
-android_abi = "arm64-v8a"
-android_api = 24
+```starlark
+rust_mobile_library(
+    name = "SharedRust",
+    srcs = ["src/**/*.rs"],
+    crate_name = "shared_rust",
+    apple_target = "aarch64-apple-ios",
+    android_target = "aarch64-linux-android",
+    android_abi = "arm64-v8a",
+    android_api = 24,
+)
 ```
 
 List it in the `deps` of an [Apple](/guide/graph/apple) or
@@ -555,12 +549,10 @@ found through `ANDROID_NDK_HOME` or the `android_ndk` setting.
 ## Local incremental compilation
 
 For large crates, let the compiler keep its own state between edits. Add this to
-the root `struo.toml`:
+`struo.star`:
 
-```toml
-[local_execution_state]
-enabled = true
-max_size = "16GiB"
+```starlark
+local_execution_state(enabled = True, max_size = "16GiB")
 ```
 
 This applies to your own libraries and programs, on Linux and macOS. It doesn't
@@ -584,10 +576,9 @@ This is experimental. [Forge](https://forge.prismsdk.dev/) can replace LLVM in
 development builds. Install Forge with a backend for your exact Rust version, then
 add it to the `cargo` target:
 
-```toml
-[target.attrs]
-codegen_backend = "forge"
-codegen_backend_overrides = { unsupported_package = "llvm" }
+```starlark
+codegen_backend = "forge",
+codegen_backend_overrides = {"unsupported_package": "llvm"},
 ```
 
 `codegen_backend` also accepts the path of another backend. Use

@@ -5,7 +5,7 @@ link them into Rust, Zig, Go, Apple, or Android code.
 
 If your project has a `CMakeLists.txt`, Struo can read it, so start with
 [CMake](/guide/graph/cmake). Struo doesn't read Makefiles, so for those projects
-you list the source files in a `struo.toml`, as this page shows. Your Makefile
+you list the source files in `struo.star`, as this page shows. Your Makefile
 keeps working beside it.
 
 ## Prerequisites
@@ -31,26 +31,29 @@ Copy the example into your project:
 struo edit materialize-example c_library c-library-minimal --destination native/math
 ```
 
-You get a source file, its header, and a `struo.toml`:
+You get a source file and its header:
 
 ```text
 native/math/
-├── struo.toml
 ├── include/
 │   └── native_math.h
 └── src/
     └── native_math.c
 ```
 
-```toml
-[[target]]
-name = "native_math"
-kind = "c_library"
-srcs = ["src/*.c"]
+The command also adds a target for them to the `struo.star` at the root of your
+project, and creates that file if you don't have one:
 
-[target.attrs]
-hdrs = ["include/native_math.h"]
-includes = ["include"]
+```starlark
+def native_math():
+    c_library(
+        name = "native_math",
+        srcs = ["src/*.c"],
+        hdrs = ["include/native_math.h"],
+        includes = ["include"],
+    )
+
+directory("native/math", native_math)
 ```
 
 `hdrs` lists the headers other code can use. With `includes`, that code can write
@@ -86,15 +89,13 @@ this one, and `struo build --all` builds every one of them.
 
 List the C++ files next to the C files:
 
-```toml
-[[target]]
-name = "native_math"
-kind = "c_library"
-srcs = ["src/*.c", "src/*.cpp"]
-
-[target.attrs]
-hdrs = ["include/native_math.h", "include/native_stats.hpp"]
-includes = ["include"]
+```starlark
+c_library(
+    name = "native_math",
+    srcs = ["src/*.c", "src/*.cpp"],
+    hdrs = ["include/native_math.h", "include/native_stats.hpp"],
+    includes = ["include"],
+)
 ```
 
 Struo compiles `.c` files with `cc`, and `.cc`, `.cpp`, and `.cxx` files with
@@ -116,17 +117,15 @@ pub fn main() void {
 }
 ```
 
-Add its target to `native/math/struo.toml`:
+Add its target to the `native_math` function in `struo.star`:
 
-```toml
-[[target]]
-name = "answer"
-kind = "zig_binary"
-srcs = ["zig/main.zig"]
-deps = ["./native_math"]
-
-[target.attrs]
-main = "zig/main.zig"
+```starlark
+    zig_binary(
+        name = "answer",
+        srcs = ["zig/main.zig"],
+        deps = ["./native_math"],
+        main = "zig/main.zig",
+    )
 ```
 
 ```sh
@@ -143,12 +142,12 @@ If you already have a C program or test suite, build it with
 
 List one library in the `deps` of another:
 
-```toml
-[[target]]
-name = "stats"
-kind = "c_library"
-srcs = ["stats/*.c"]
-deps = ["./native_math"]
+```starlark
+c_library(
+    name = "stats",
+    srcs = ["stats/*.c"],
+    deps = ["./native_math"],
+)
 ```
 
 `stats` can include the headers of `native_math`, and whatever links `stats` gets
@@ -170,26 +169,23 @@ To use a library that is already compiled, list its shared libraries in
 
 Leave out `srcs`:
 
-```toml
-[[target]]
-name = "headers"
-kind = "c_library"
-
-[target.attrs]
-hdrs = ["include/native_math.h"]
-includes = ["include"]
+```starlark
+c_library(
+    name = "headers",
+    hdrs = ["include/native_math.h"],
+    includes = ["include"],
+)
 ```
 
 ## Set compiler options
 
 Add flags and definitions to the target:
 
-```toml
-[target.attrs]
-hdrs = ["include/native_math.h"]
-includes = ["include"]
-copts = ["-O2", "-Wall"]
-defines = ["NATIVE_MATH=1"]
+```starlark
+hdrs = ["include/native_math.h"],
+includes = ["include"],
+copts = ["-O2", "-Wall"],
+defines = ["NATIVE_MATH=1"],
 ```
 
 `copts` applies to this library. `defines` also applies to the code that uses it.

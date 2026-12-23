@@ -107,19 +107,17 @@ data, affected inputs, and `default_output`.
 
 ## Example
 
-```toml
-[[target]]
-name = "CMakeProject"
-kind = "cmake_project"
-srcs = ["CMakeLists.txt", "include/**/*.h", "src/**/*.c"]
-
-[target.attrs]
-generator = "Ninja"
-build_type = "Release"
-build_targets = ["greeting"]
-products = ["{static_prefix}greeting{static_suffix}"]
-hdrs = ["include/greeting.h"]
-includes = ["include"]
+```starlark
+cmake_project(
+    name = "CMakeProject",
+    srcs = ["CMakeLists.txt", "include/**/*.h", "src/**/*.c"],
+    generator = "Ninja",
+    build_type = "Release",
+    build_targets = ["greeting"],
+    products = ["{static_prefix}greeting{static_suffix}"],
+    hdrs = ["include/greeting.h"],
+    includes = ["include"],
+)
 ```
 
 See the [CMake guide](/guide/graph/cmake) for the snapshot refresh and query

@@ -19,7 +19,7 @@ Rust support comes from [rules_rust](https://github.com/bazelbuild/rules_rust). 
 
 ## What is Struo?
 
-Struo is an open-source, MIT-licensed build system from [Tuist](https://tuist.dev). In a Cargo workspace it reads `Cargo.toml` and `Cargo.lock` with no configuration, derives a target for every crate, and runs `rustc` itself, so first-party crates need no BUILD files ([Rust and Cargo guide](/docs/guide/graph/rust)). Teams that want an explicit graph can declare targets in `struo.toml` or in Starlark `struo.star` files, and write their own target kinds in Starlark ([Starlark build files](/docs/guide/graph/starlark)).
+Struo is an open-source, MIT-licensed build system from [Tuist](https://tuist.dev). In a Cargo workspace it reads `Cargo.toml` and `Cargo.lock` with no configuration, derives a target for every crate, and runs `rustc` itself, so first-party crates need no BUILD files ([Rust and Cargo guide](/docs/guide/graph/rust)). Teams that want an explicit graph can declare targets in `struo.star` or in Starlark `struo.star` files, and write their own target kinds in Starlark ([Starlark build files](/docs/guide/graph/starlark)).
 
 Struo shares results through an HTTP cache, S3 or Azure storage, Tuist, or any Remote Execution API cache, and runs actions remotely on Tuist workers or any Remote Execution API service ([infrastructure](/docs/guide/infrastructure/)). The same bazel-remote, BuildBuddy, EngFlow, or NativeLink deployment can serve both tools.
 
@@ -77,7 +77,7 @@ Point Struo at a Cargo workspace and the Remote Execution API cache you already 
 
 ### Does Struo need BUILD files for Rust?
 
-No. Struo derives targets from `Cargo.toml` and `Cargo.lock`. You can still declare Rust targets in `struo.toml` or Starlark when a crate lives outside Cargo or needs a custom boundary.
+No. Struo derives targets from `Cargo.toml` and `Cargo.lock`. You can still declare Rust targets in `struo.star` when a crate lives outside Cargo or needs a custom boundary.
 
 ### Can Struo use my Bazel remote cache?
 

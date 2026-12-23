@@ -80,16 +80,14 @@ under another path, with Bazel's semantics. Struo removes
 `include_prefix`, and copies the header to that path in a generated include
 directory that dependents search instead of the headers' own directories:
 
-```toml
-[[target]]
-name = "answer"
-kind = "c_library"
-srcs = ["src/answer.c"]
-
-[target.attrs]
-hdrs = ["public/answer.h"]
-strip_include_prefix = "public"
-include_prefix = "answer"
+```starlark
+c_library(
+    name = "answer",
+    srcs = ["src/answer.c"],
+    hdrs = ["public/answer.h"],
+    strip_include_prefix = "public",
+    include_prefix = "answer",
+)
 ```
 
 Dependents then write `#include "answer/answer.h"`. A relative
@@ -145,13 +143,11 @@ The target emits `c_provider`, `native_linkable`, `apple_linkable`, and
 
 ## Example
 
-```toml
-[[target]]
-name = "native_math"
-kind = "c_library"
-srcs = ["src/*.c"]
-
-[target.attrs]
-hdrs = ["include/native_math.h"]
-includes = ["include"]
+```starlark
+c_library(
+    name = "native_math",
+    srcs = ["src/*.c"],
+    hdrs = ["include/native_math.h"],
+    includes = ["include"],
+)
 ```

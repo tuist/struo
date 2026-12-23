@@ -107,13 +107,11 @@ The target emits `zig_test` and `struo_test_info`.
 
 ## Example
 
-```toml
-[[target]]
-name = "math_tests"
-kind = "zig_test"
-srcs = ["src/**/*.zig"]
-
-[target.attrs]
-main = "src/math_test.zig"
-labels = ["unit"]
+```starlark
+zig_test(
+    name = "math_tests",
+    srcs = ["src/**/*.zig"],
+    main = "src/math_test.zig",
+    labels = ["unit"],
+)
 ```

@@ -34,13 +34,8 @@ Set `crate` to a `rust_library` to run the unit tests inside it, the
 `#[cfg(test)]` modules next to its code, without repeating its sources and
 dependencies, as Bazel's rules_rust `crate` attribute does:
 
-```toml
-[[target]]
-name = "greeting_test"
-kind = "rust_test"
-
-[target.attrs]
-crate = "./greeting"
+```starlark
+rust_test(name = "greeting_test", crate = "./greeting")
 ```
 
 The test compiles the library's crate root, crate name, edition and sources
@@ -166,8 +161,8 @@ isolated coverage.
 Accepted but unsupported attributes: `default_deps`, `doc_deps`, `doc_env`, `doc_link_style`,
 `doc_linker_flags`, `doc_named_deps`, `link_deps`, `link_style`,
 `mapped_srcs`, `proc_macro_deps`, `rpath`, `runtime_dependency_handling`,
-and `rustdoc_flags`. Non-empty values under `[target.attrs]` fail validation.
-Use the dependency roles with the same names under `[target.dependencies]`.
+and `rustdoc_flags`. Passing a non-empty value fails validation.
+Use the roles with the same names in `dependencies`.
 
 ## Dependency Edges
 
@@ -223,25 +218,21 @@ the tool through a target the test depends on, or set `cacheable = false`.
 
 ## Example
 
-```toml
-[[target]]
-name = "hello"
-kind = "rust_library"
-srcs = ["src/**/*.rs"]
+```starlark
+rust_library(
+    name = "hello",
+    srcs = ["src/**/*.rs"],
+    crate_name = "hello",
+    edition = "2021",
+)
 
-[target.attrs]
-crate_name = "hello"
-edition = "2021"
-
-[[target]]
-name = "hello_tests"
-kind = "rust_test"
-srcs = ["tests/**/*.rs"]
-deps = ["./hello"]
-
-[target.attrs]
-crate_name = "hello_tests"
-crate_root = "tests/greeting_test.rs"
-edition = "2021"
-labels = ["unit"]
+rust_test(
+    name = "hello_tests",
+    srcs = ["tests/**/*.rs"],
+    deps = ["./hello"],
+    crate_name = "hello_tests",
+    crate_root = "tests/greeting_test.rs",
+    edition = "2021",
+    labels = ["unit"],
+)
 ```

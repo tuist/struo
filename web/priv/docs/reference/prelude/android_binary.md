@@ -175,40 +175,34 @@ For Java and Kotlin tests that do not need a device, use
 
 ## Example
 
-```toml
-[[target]]
-name = "HelloResources"
-kind = "android_resource"
+```starlark
+android_resource(
+    name = "HelloResources",
+    package = "dev.struo.hello",
+    manifest = "ResourcesManifest.xml",
+    resource_files = ["res/**"],
+    min_sdk_version = 23,
+)
 
-[target.attrs]
-package = "dev.struo.hello"
-manifest = "ResourcesManifest.xml"
-resource_files = ["res/**"]
-min_sdk_version = 23
+android_library(
+    name = "Greeting",
+    srcs = ["src/**/*.java"],
+    deps = ["./HelloResources"],
+    namespace = "dev.struo.greeting",
+    manifest = "LibraryManifest.xml",
+    resource_files = [],
+    min_sdk_version = 23,
+)
 
-[[target]]
-name = "Greeting"
-kind = "android_library"
-srcs = ["src/**/*.java"]
-deps = ["./HelloResources"]
-
-[target.attrs]
-namespace = "dev.struo.greeting"
-manifest = "LibraryManifest.xml"
-resource_files = []
-min_sdk_version = 23
-
-[[target]]
-name = "Hello"
-kind = "android_binary"
-srcs = ["src/**/*.kt"]
-deps = ["./Greeting"]
-
-[target.attrs]
-application_id = "dev.struo.hello"
-manifest = "AndroidManifest.xml"
-resource_files = []
-min_sdk_version = 23
-version_code = 1
-version_name = "1.0"
+android_binary(
+    name = "Hello",
+    srcs = ["src/**/*.kt"],
+    deps = ["./Greeting"],
+    application_id = "dev.struo.hello",
+    manifest = "AndroidManifest.xml",
+    resource_files = [],
+    min_sdk_version = 23,
+    version_code = 1,
+    version_name = "1.0",
+)
 ```

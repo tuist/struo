@@ -49,23 +49,19 @@ This target never changes the lockfile. Update it with your package manager, or 
 
 ## Example
 
-```toml
-[[target]]
-name = "Dependencies"
-kind = "react_native_dependencies"
+```starlark
+react_native_dependencies(
+    name = "Dependencies",
+    lockfile = "pnpm-lock.yaml",
+    modules_snapshot = "react-native-modules.json",
+    resolver_inputs = ["package.json", "pnpm-lock.yaml", "react-native-modules.json"],
+)
 
-[target.attrs]
-lockfile = "pnpm-lock.yaml"
-modules_snapshot = "react-native-modules.json"
-resolver_inputs = ["package.json", "pnpm-lock.yaml", "react-native-modules.json"]
-
-[[target]]
-name = "Library"
-kind = "javascript_build"
-deps = ["Dependencies"]
-srcs = ["package.json", "src/**/*"]
-
-[target.attrs]
-script = "build"
-outputs = ["lib"]
+javascript_build(
+    name = "Library",
+    deps = ["Dependencies"],
+    srcs = ["package.json", "src/**/*"],
+    script = "build",
+    outputs = ["lib"],
+)
 ```

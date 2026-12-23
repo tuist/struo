@@ -7,20 +7,17 @@ target's settings change with it.
 Results of different configurations are kept apart, so switching back and forth
 doesn't rebuild anything.
 
-The examples use `struo.toml`. Defaults, flags, config settings, and platforms
-go in the one at the root, and the rest goes with each target.
-[Write it in Starlark](#write-it-in-starlark) shows the same settings in a
-`struo.star`.
+Everything on this page goes in `struo.star`. Defaults, flags, config settings, and
+platforms are calls of their own, and the rest are arguments of a target.
 
 ## Declare workspace defaults
 
-The root `struo.toml` sets the configuration every invocation starts from:
+`workspace` sets the configuration every invocation starts from:
 
-```toml
-[workspace.configuration]
-os = "linux"
-arch = "arm64"
-tokens = ["release"]
+```starlark
+workspace(
+    configuration = {"os": "linux", "arch": "arm64", "tokens": ["release"]},
+)
 ```
 
 A **token** is a word that stands for one fact about the configuration, such as
@@ -31,7 +28,7 @@ architecture, and you add your own in `tokens`. See the full list with:
 struo query workspace
 ```
 
-The [manifest reference](/reference/manifest) describes the table and the names
+The [manifest reference](/reference/manifest) describes the fields and the names
 Struo treats as the same, such as `arm64` and `aarch64`.
 
 ## Override per invocation
@@ -65,38 +62,33 @@ struo build apps/Support --config token=release  # separate outputs
 Configurable attributes, sources, and dependencies use `select` to vary by
 token. A target can choose its dependencies for the configured platform:
 
-```toml
-[target.deps.select]
-macos = ["./apple_support"]
-linux = ["./linux_support"]
-default = ["./portable_support"]
+```starlark
+deps = select({
+    "macos": ["./apple_support"],
+    "linux": ["./linux_support"],
+    "default": ["./portable_support"],
+}),
 ```
 
-Sources and attributes can do the same inline:
+Sources can do the same:
 
-```toml
-srcs = { select = { linux = ["epoll.c"], default = ["poll.c"] } }
+```starlark
+srcs = select({"linux": ["epoll.c"], "default": ["poll.c"]}),
 ```
 
-An attribute goes under `[target.attrs]`:
+So can any other configurable attribute:
 
-```toml
-[target.attrs]
-sdk_frameworks = { select = { ios = ["UIKit"], macos = ["AppKit"] } }
+```starlark
+sdk_frameworks = select({"ios": ["UIKit"], "macos": ["AppKit"]}),
 ```
 
-To add values that depend on different tokens, list the parts under `concat`.
-Each part is a list or a select of lists, and Struo joins the parts it picks.
-Strings work the same way: when every part is a string or a select of strings,
-Struo joins the picked strings into one:
+To add values that depend on different tokens, join the parts with `+`. Each part
+is a list or a select of lists. Strings work the same way:
 
-```toml
-[target.attrs]
-copts = { concat = [
-    ["-Wall"],
-    { select = { release = ["-O2"], default = ["-O0"] } },
-    { select = { linux = ["-fPIC"], default = [] } },
-] }
+```starlark
+copts = ["-Wall"]
+    + select({"release": ["-O2"], "default": ["-O0"]})
+    + select({"linux": ["-fPIC"], "default": []}),
 ```
 
 The configuration's tokens are ordered: matching [config settings](#combine-tokens-with-config-settings)
@@ -110,41 +102,38 @@ and any extra tokens the ecosystem understands. Each ecosystem guide, such as
 
 ## Declare typed flags
 
-The root manifest declares flags. Each has a type, a default, and for strings
-an optional list of allowed values:
+`string_flag`, `bool_flag`, and `int_flag` declare flags. Each has a default, and a
+string flag can list its allowed values:
 
-```toml
-[flags.mode]
-type = "string"
-default = "fastbuild"
-values = ["fastbuild", "dbg", "opt"]
+```starlark
+string_flag(
+    name = "mode",
+    values = ["fastbuild", "dbg", "opt"],
+    build_setting_default = "fastbuild",
+)
 
-[flags.lto]
-type = "bool"
-default = false
+bool_flag(name = "lto", build_setting_default = False)
 ```
 
 Every flag contributes the token `<name>=<value>`, such as `mode=fastbuild` or
 `lto=false`, so a target's select names it directly:
 
-```toml
-[target.attrs]
-copts = { select = { "mode=opt" = ["-O2"], default = [] } }
+```starlark
+copts = select({"mode=opt": ["-O2"], "default": []}),
 ```
 
 `--config mode=opt` sets the flag for one invocation. Struo checks the value
 against the flag's type and allowed values and lists the valid choices when it
 does not fit. Booleans accept `true`, `false`, `1`, and `0`. Passing a flag's
 default reproduces the default configuration, outputs included. Flags are
-workspace settings: a package manifest that declares one fails to load.
+workspace settings, so you declare them outside `directory(...)`.
 
 ## Combine tokens with config settings
 
 A config setting names a set of tokens that must all be active:
 
-```toml
-[config_settings.linux_opt]
-match_all = ["linux", "mode=opt"]
+```starlark
+config_setting(name = "linux_opt", match_all = ["linux", "mode=opt"])
 ```
 
 When every token matches, the setting's name becomes a token ahead of all
@@ -158,12 +147,14 @@ tokens, such as `linux` or `release`, are accepted as written.
 A platform names an operating system, an architecture, flag values, and extra
 tokens:
 
-```toml
-[platforms.linux_arm]
-os = "linux"
-arch = "aarch64"
-tokens = ["musl"]
-flags = { mode = "opt" }
+```starlark
+platform(
+    name = "linux_arm",
+    os = "linux",
+    arch = "aarch64",
+    tokens = ["musl"],
+    flags = {"mode": "opt"},
+)
 ```
 
 `--config platform=linux_arm` applies all of them at once. Other `--config`
@@ -175,15 +166,19 @@ A platform can extend one parent, as Bazel's `parents` does. `constraints`
 maps a setting to the token that is active for it, so a child replaces only
 the settings it names:
 
-```toml
-[platforms.base]
-os = "linux"
-arch = "x86_64"
-constraints = { libc = "glibc", board = "dev" }
+```starlark
+platform(
+    name = "base",
+    os = "linux",
+    arch = "x86_64",
+    constraints = {"libc": "glibc", "board": "dev"},
+)
 
-[platforms.musl]
-parents = ["base"]
-constraints = { libc = "musl" }
+platform(
+    name = "musl",
+    parents = ["base"],
+    constraints = {"libc": "musl"},
+)
 ```
 
 `--config platform=musl` activates `linux`, `x86_64`, `musl`, and `dev`. The
@@ -205,19 +200,19 @@ the host, builds for the configured platform instead.
 Any target can set `target_compatible_with`, a list of tokens that must all be
 active:
 
-```toml
-[[target]]
-name = "epoll"
-kind = "c_library"
-srcs = ["epoll.c"]
-target_compatible_with = ["linux"]
+```starlark
+c_library(
+    name = "epoll",
+    srcs = ["epoll.c"],
+    target_compatible_with = ["linux"],
+)
 ```
 
 It accepts `select`, and the token `incompatible` is never active, so a target
 can also say where it does not build:
 
-```toml
-target_compatible_with = { select = { linux = [], default = ["incompatible"] } }
+```starlark
+target_compatible_with = select({"linux": [], "default": ["incompatible"]}),
 ```
 
 A target is incompatible when one of its tokens is inactive, or when it
@@ -236,55 +231,11 @@ chain `through` which it comes. Validation still checks the visibility and
 providers of incompatible targets, so the graph stays valid in every
 configuration.
 
-## Write it in Starlark
-
-A root `struo.star` declares defaults, flags, config settings, and platforms
-with functions:
-
-```starlark
-workspace(configuration = {
-    "os": "linux",
-    "arch": "arm64",
-    "tokens": ["release"],
-})
-
-string_flag(
-    name = "mode",
-    build_setting_default = "fastbuild",
-    values = ["fastbuild", "dbg", "opt"],
-)
-bool_flag(name = "lto", build_setting_default = False)
-
-config_setting(name = "linux_opt", match_all = ["linux", "mode=opt"])
-
-platform(
-    name = "linux_arm",
-    os = "linux",
-    arch = "aarch64",
-    tokens = ["musl"],
-    flags = {"mode": "opt"},
-)
-```
-
-`int_flag` declares a whole number, and `platform` also takes `parents` and
-`constraints`.
-
-A target calls `select()`, and `+` joins values as `concat` does:
-
-```starlark
-c_library(
-    name = "net",
-    srcs = select({"linux": ["epoll.c"], "default": ["poll.c"]}),
-    copts = ["-Wall"] + select({"mode=opt": ["-O2"], "default": []}),
-    target_compatible_with = ["linux"],
-)
-```
-
 ## Next steps
 
 - [Graph](/guide/graph/): declare targets and dependencies to
   configure.
 - [Manifest reference](/reference/manifest): see every
-  `[workspace.configuration]` field.
+  `workspace(configuration = ...)` field.
 - [Apple](/guide/graph/apple): choose values for iOS, macOS, simulators, and
   devices.

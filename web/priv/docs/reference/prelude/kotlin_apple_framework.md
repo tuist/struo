@@ -65,15 +65,13 @@ The target emits `kotlin_native_framework`, `apple_framework`,
 
 ## Example
 
-```toml
-[[target]]
-name = "SharedKotlin"
-kind = "kotlin_apple_framework"
-srcs = ["Sources/**/*.kt"]
-
-[target.attrs]
-platform = "ios"
-sdk_variant = "simulator"
-arch = "arm64"
-module_name = "SharedKotlin"
+```starlark
+kotlin_apple_framework(
+    name = "SharedKotlin",
+    srcs = ["Sources/**/*.kt"],
+    platform = "ios",
+    sdk_variant = "simulator",
+    arch = "arm64",
+    module_name = "SharedKotlin",
+)
 ```

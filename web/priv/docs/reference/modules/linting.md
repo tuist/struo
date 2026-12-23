@@ -155,23 +155,20 @@ Important parts of this contract:
   validates them before running the target actions and returns a structured
   repair diagnostic when the provider contract is incomplete.
 
-## Register and declare the target
+## Declare the target
 
-Register the module and target in the root `struo.toml`:
+Load the kind in `struo.star` and declare the target:
 
-```toml
-[modules]
-paths = ["modules/*.star"]
+```starlark
+load("modules/scripted_lint.star", "scripted_lint")
 
-[[target]]
-name = "lint"
-kind = "scripted_lint"
-srcs = ["src/**/*.txt"]
-
-[target.attrs]
-analyzer = "TODO checker"
-program = "tools/lint_adapter.py"
-findings_exit_code = 1
+scripted_lint(
+    name = "lint",
+    srcs = ["src/**/*.txt"],
+    analyzer = "TODO checker",
+    program = "tools/lint_adapter.py",
+    findings_exit_code = 1,
+)
 ```
 
 Pin the adapter runtime in the repository:

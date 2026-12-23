@@ -81,9 +81,9 @@ Clone your workspace twice. Time a cold `cargo build` and a cold `struo build` i
 
 Struo replaces Cargo's build planning for the builds it runs, and reads Cargo's own manifests to do it. `Cargo.toml` stays the source of truth, and Cargo still handles commands Struo does not, such as `cargo check`, `cargo clippy`, and `cargo publish`.
 
-### Does Struo need a struo.toml for a Cargo workspace?
+### Does Struo need a struo.star for a Cargo workspace?
 
-No. Run `struo build`, `struo test`, or `struo query targets` next to the root `Cargo.toml`. Add a `struo.toml` only to select features or a target platform, configure a shared cache, or declare targets Cargo does not describe.
+No. Run `struo build`, `struo test`, or `struo query targets` next to the root `Cargo.toml`. Add a `struo.star` only to select features or a target platform, configure a shared cache, or declare targets Cargo does not describe.
 
 ### Is Struo faster than Cargo?
 

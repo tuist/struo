@@ -39,11 +39,10 @@ credential and which machines still use an old one.
 
 By default each machine makes its own fingerprints, and its records say so. To compare
 them across your team, give every machine the same key of at least 32 bytes. Name the
-variable that holds it in the root `struo.toml`:
+variable that holds it in `struo.star`:
 
-```toml
-[secret_fingerprints]
-key_env = "STRUO_SECRET_FINGERPRINT_KEY"
+```starlark
+secret_fingerprints(key_env = "STRUO_SECRET_FINGERPRINT_KEY")
 ```
 
 Protect the key like any other credential. Someone who has both the key and the

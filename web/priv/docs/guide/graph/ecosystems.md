@@ -31,11 +31,26 @@ says that it found no project, look for your language in the second table.
 | `Dockerfile` | [Container Images](/guide/graph/containers) |
 | `MODULE.bazel` or `WORKSPACE` | [Bazel](/guide/graph/bazel) |
 
+### Name projects in subdirectories
+
+Struo looks for these files in the directory of your `struo.star`, or where you run
+it when there is none. To build projects that live in subdirectories too, list them in
+the `struo.star` at the root of your repository:
+
+```starlark
+workspace(projects = [".", "ios", "services/*"])
+```
+
+`.` is the root itself, and `services/*` stands for every directory in `services`.
+The targets of a project then start with its directory, as in `services/api/image`.
+You don't need this for packages that a project already lists, such as the members of
+a Cargo workspace.
+
 Struo supports the common features of each tool, not all of them. When it meets
 one it doesn't know, it stops and says so instead of building something
 different. Compare the result with your current build before you replace it.
 
-## Projects you describe in `struo.toml`
+## Projects you describe in `struo.star`
 
 | Language | Guide |
 | --- | --- |

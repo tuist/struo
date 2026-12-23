@@ -78,18 +78,16 @@ The target emits `elixir_app` and `mix_project`. Its provider includes
 
 ## Example
 
-```toml
-[[target]]
-name = "application"
-kind = "mix_project"
-srcs = ["lib/**/*"]
-deps = ["./mix_dependencies"]
-
-[target.attrs]
-app_name = "greeting"
-mix_env = "dev"
-manifest = "mix.exs"
-run_task = "phx.server"
+```starlark
+mix_project(
+    name = "application",
+    srcs = ["lib/**/*"],
+    deps = ["./mix_dependencies"],
+    app_name = "greeting",
+    mix_env = "dev",
+    manifest = "mix.exs",
+    run_task = "phx.server",
+)
 ```
 
 The same target can leave `run_task` empty and select the task at invocation
@@ -108,13 +106,13 @@ selected Mix task rejects those switches or must perform its own checks.
 
 For ordered checks, declare each task and its arguments as a nested list:
 
-```toml
+```starlark
 run_tasks = [
-  ["deps.unlock", "--check-unused"],
-  ["format", "--check-formatted"],
-  ["credo"],
-]
-run_cacheable = true
+    ["deps.unlock", "--check-unused"],
+    ["format", "--check-formatted"],
+    ["credo"],
+],
+run_cacheable = True,
 ```
 
 ## Sources

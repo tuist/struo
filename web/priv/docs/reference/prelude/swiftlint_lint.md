@@ -3,11 +3,8 @@
 Runs [SwiftLint](https://github.com/realm/SwiftLint) for declared Swift
 sources and exposes normalized lint findings.
 
-```toml
-[[target]]
-name = "lint"
-kind = "swiftlint_lint"
-srcs = ["Sources/**/*.swift"]
+```starlark
+swiftlint_lint(name = "lint", srcs = ["Sources/**/*.swift"])
 ```
 
 Optional attributes are `swiftlint`, `config`, `data`, and `args`. The target

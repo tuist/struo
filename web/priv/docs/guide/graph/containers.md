@@ -20,7 +20,7 @@ What you need depends on what you do:
 ### Build an existing Dockerfile
 
 From the directory that contains your `Dockerfile`, list what Struo found and build
-it. You don't need a `struo.toml`:
+it. You don't need a `struo.star`:
 
 ```sh
 struo query targets
@@ -32,8 +32,13 @@ targets:
   image (dockerfile_image) [build, lint]
 ```
 
-The [target](/guide/concepts#target) is always called `image`. From a parent
-directory, put the path in front:
+The [target](/guide/concepts#target) is always called `image`. If the `Dockerfile` is
+in a subdirectory, [name it](/guide/graph/ecosystems#name-projects-in-subdirectories)
+in `struo.star`, and put the path in front:
+
+```starlark
+workspace(projects = [".", "server"])
+```
 
 ```sh
 struo build server/image
@@ -73,26 +78,24 @@ file in the repository names another one, Struo uses that. When such a file uses
 variables, includes, or inheritance, Struo can't tell the context and asks you to
 declare it.
 
-Declare the image in `struo.toml` to choose the context yourself, or to set a
+Declare the image in `struo.star` to choose the context yourself, or to set a
 platform or tag:
 
-```toml
-[[target]]
-name = "server_image"
-kind = "dockerfile_image"
-
-[target.attrs]
-dockerfile = "server/Dockerfile"
-context = "."
-platform = "linux/arm64"
-tag = "service:latest"
+```starlark
+dockerfile_image(
+    name = "server_image",
+    dockerfile = "server/Dockerfile",
+    context = ".",
+    platform = "linux/arm64",
+    tag = "service:latest",
+)
 ```
 
 ```sh
 struo build server_image
 ```
 
-Both paths are relative to the `struo.toml`. Use a context path without symbolic
+Both paths are relative to the directory you declare the target for. Use a context path without symbolic
 links. Other common settings:
 
 - `target` stops at one stage of the Dockerfile.
@@ -123,23 +126,14 @@ struo build hello_image
 Three targets do the work: `hello` builds the program, `hello_layer` puts it in a
 layer, and `hello_image` makes the image. The last two look like this:
 
-```toml
-[[target]]
-name = "hello_layer"
-kind = "oci_layer"
+```starlark
+oci_layer(name = "hello_layer", dependencies = {"programs": ["hello"]})
 
-[target.dependencies]
-programs = ["hello"]
-
-[[target]]
-name = "hello_image"
-kind = "oci_image"
-
-[target.dependencies]
-layers = ["hello_layer"]
-
-[target.attrs]
-tag = "struo-hello:latest"
+oci_image(
+    name = "hello_image",
+    dependencies = {"layers": ["hello_layer"]},
+    tag = "struo-hello:latest",
+)
 ```
 
 The image is `.struo/out/hello_image/hello_image.oci.tar`. Build it again and Struo
@@ -154,16 +148,11 @@ When the image holds one program, that program is its entry point. The
 
 ### Load an image
 
-Add an `oci_load` target to the starter's `struo.toml`, and run it to load the image
+Add an `oci_load` target to the starter's `struo.star`, and run it to load the image
 into Docker:
 
-```toml
-[[target]]
-name = "hello_load"
-kind = "oci_load"
-
-[target.dependencies]
-image = ["hello_image"]
+```starlark
+oci_load(name = "hello_load", dependencies = {"image": ["hello_image"]})
 ```
 
 ```sh
@@ -171,22 +160,18 @@ struo run hello_load
 docker run --rm struo-hello:latest
 ```
 
-For Podman, set `daemon = "podman"` in its `[target.attrs]`. You can list several
+For Podman, set `daemon = "podman"` on it. You can list several
 images.
 
 ### Publish an image
 
-```toml
-[[target]]
-name = "hello_push"
-kind = "oci_push"
-
-[target.dependencies]
-image = ["hello_image"]
-
-[target.attrs]
-repository = "registry.example.com/team/hello"
-remote_tags = ["latest"]
+```starlark
+oci_push(
+    name = "hello_push",
+    dependencies = {"image": ["hello_image"]},
+    repository = "registry.example.com/team/hello",
+    remote_tags = ["latest"],
+)
 ```
 
 ```sh
@@ -206,13 +191,11 @@ a registry without TLS that you trust.
 Build one image per platform, then combine them so that each computer pulls the
 right one:
 
-```toml
-[[target]]
-name = "server_index"
-kind = "oci_index"
-
-[target.dependencies]
-images = ["server_image_amd64", "server_image_arm64"]
+```starlark
+oci_index(
+    name = "server_index",
+    dependencies = {"images": ["server_image_amd64", "server_image_arm64"]},
+)
 ```
 
 You can publish the index with `oci_push`, like an image. Each platform can appear
@@ -224,22 +207,18 @@ only once.
 
 `oci_pull` downloads an image by digest, so it can't change under you:
 
-```toml
-[[target]]
-name = "alpine"
-kind = "oci_pull"
-
-[target.attrs]
-image = "docker.io/library/alpine"
-digest = "sha256:25109184c71bdad752c8312a8623239686a9a2071e8825f20acb8f2198c3f659"
+```starlark
+oci_pull(
+    name = "alpine",
+    image = "docker.io/library/alpine",
+    digest = "sha256:25109184c71bdad752c8312a8623239686a9a2071e8825f20acb8f2198c3f659",
+)
 ```
 
 To build on top of it, add it to the image's dependencies:
 
-```toml
-[target.dependencies]
-base = ["alpine"]
-layers = ["hello_layer"]
+```starlark
+dependencies = {"base": ["alpine"], "layers": ["hello_layer"]},
 ```
 
 The new image keeps the base's layers and environment. If you set `entrypoint`, the
@@ -250,17 +229,12 @@ same platform. Set `platform = "all"` on the `oci_pull` to use one base for seve
 
 A Dockerfile can use a pinned image and copy in a program Struo built:
 
-```toml
-[[target]]
-name = "server_image"
-kind = "dockerfile_image"
-
-[target.dependencies]
-images = ["alpine"]
-programs = ["server"]
-
-[target.attrs]
-context_names = { alpine = "alpine:3.23" }
+```starlark
+dockerfile_image(
+    name = "server_image",
+    dependencies = {"images": ["alpine"], "programs": ["server"]},
+    context_names = {"alpine": "alpine:3.23"},
+)
 ```
 
 In the Dockerfile, `FROM alpine:3.23` now uses the pinned image, and
@@ -271,13 +245,8 @@ In the Dockerfile, `FROM alpine:3.23` now uses the pinned image, and
 
 `oci_import` uses an image that another tool saved:
 
-```toml
-[[target]]
-name = "base"
-kind = "oci_import"
-
-[target.attrs]
-archive = "images/base.oci.tar"
+```starlark
+oci_import(name = "base", archive = "images/base.oci.tar")
 ```
 
 It reads `.tar`, `.tar.gz`, and `.tgz` files written by `docker save` in Docker 25
@@ -291,11 +260,10 @@ Export archives from an older Docker again with one of these.
 By default Struo doesn't cache Dockerfile builds, because a Dockerfile can download
 something different each time. If yours doesn't, turn caching on:
 
-```toml
-[target.attrs]
-cacheable = true
-pull = false
-platform = "linux/amd64"
+```starlark
+cacheable = True,
+pull = False,
+platform = "linux/amd64",
 ```
 
 Pin every base image by digest too, as in `FROM alpine@sha256:...`. Otherwise the
@@ -325,13 +293,13 @@ Set `execution_mode` to choose yourself:
   image.
 
 To use a base image that exists only in your local Docker, select Docker's built-in
-builder and set `execution_mode = "buildkit"` and `pull = false`.
+builder and set `execution_mode = "buildkit"` and `pull = False`.
 
 ### Share BuildKit layer caches
 
 In whole-file mode, BuildKit can reuse layers from an earlier build. Set
-`export_cache = true` on one image, and list that image in
-`[target.dependencies] caches` of another.
+`export_cache = True` on one image, and list that image under
+`caches` in the `dependencies` of another.
 
 To share layers through a registry, set `cache_from` and `cache_to` to lists of
 image references. You need to be logged in, and `cacheable` must stay off for the

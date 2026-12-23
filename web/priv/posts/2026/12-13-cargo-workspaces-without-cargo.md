@@ -17,7 +17,7 @@ Run `struo build` next to your root `Cargo.toml` and Struo compiles each crate w
 
 A build system like Struo works in two steps. First it loads a graph: it reads the project's definition and turns it into targets, such as a library or a binary, and the dependencies between them. Then it executes the graph: each target becomes one or more actions, commands with declared inputs and outputs, and a scheduler runs them in dependency order, in parallel, reusing cached results whenever inputs match.
 
-Struo lets you write targets in [Starlark](/docs/reference/modules) for custom build logic or declare them in `struo.toml`. It also reads existing project definitions as they are. For Rust, Struo reads `Cargo.toml` and `Cargo.lock` with no generated files to commit.
+Struo lets you declare targets, and custom build logic, in [Starlark](/docs/guide/syntax). It also reads existing project definitions as they are. For Rust, Struo reads `Cargo.toml` and `Cargo.lock` with no generated files to commit.
 
 Cargo support lives in Struo's Starlark prelude, the same layer that handles [Xcode projects](/docs/guide/graph/apple/xcode), [Swift packages](/docs/guide/graph/swift-packages), [Go](/docs/guide/graph/go), and [other ecosystems](/docs/guide/graph/ecosystems). It parses manifests and turns workspace membership, features, renamed dependencies, profiles, patches, and build scripts into targets. A library or binary compiles in a `rustc` action; different feature sets or host and target contexts can require separate compilations. Each build script compiles and runs in actions of its own. The engine exposes generic primitives like TOML decoding, checksummed HTTP fetches, and command execution, then schedules and caches the actions the prelude emits.
 

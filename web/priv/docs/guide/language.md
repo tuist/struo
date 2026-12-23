@@ -31,11 +31,11 @@ targets in the graph, so it reuses their results too.
 
 ## How you write it
 
-You can write the graph in `struo.toml` or in Starlark. A loop needs Starlark, because
-it's a function. [Syntax](/guide/syntax) shows both.
+You write both in Starlark, in one `struo.star` file at the root of your repository.
+[Syntax](/guide/syntax) shows how.
 
 ## Next steps
 
-- [Syntax](/guide/syntax): choose between `struo.toml` and Starlark.
+- [Syntax](/guide/syntax): see how the file is written.
 - [Graph](/guide/graph/): declare your first target.
 - [Loops](/guide/loops): repeat work until it's accepted.

@@ -86,31 +86,27 @@ materialize `android_abi`, `dylib`, `android_native_libraries`, and
 
 ## Example
 
-```toml
-[[target]]
-name = "SharedRust"
-kind = "rust_mobile_library"
-deps = ["./SharedCore"]
-srcs = ["shared/src/**/*.rs"]
+```starlark
+rust_mobile_library(
+    name = "SharedRust",
+    deps = ["./SharedCore"],
+    srcs = ["shared/src/**/*.rs"],
+    crate_name = "shared",
+    crate_root = "shared/src/lib.rs",
+    edition = "2021",
+    apple_target = "aarch64-apple-ios-sim",
+    android_target = "aarch64-linux-android",
+    android_abi = "arm64-v8a",
+    android_api = 24,
+)
 
-[target.attrs]
-crate_name = "shared"
-crate_root = "shared/src/lib.rs"
-edition = "2021"
-apple_target = "aarch64-apple-ios-sim"
-android_target = "aarch64-linux-android"
-android_abi = "arm64-v8a"
-android_api = 24
-
-[[target]]
-name = "SharedCore"
-kind = "rust_mobile_library"
-srcs = ["core/src/**/*.rs"]
-
-[target.attrs]
-crate_name = "shared_core"
-crate_root = "core/src/lib.rs"
-apple_target = "aarch64-apple-ios-sim"
-android_target = "aarch64-linux-android"
-android_abi = "arm64-v8a"
+rust_mobile_library(
+    name = "SharedCore",
+    srcs = ["core/src/**/*.rs"],
+    crate_name = "shared_core",
+    crate_root = "core/src/lib.rs",
+    apple_target = "aarch64-apple-ios-sim",
+    android_target = "aarch64-linux-android",
+    android_abi = "arm64-v8a",
+)
 ```

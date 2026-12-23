@@ -51,14 +51,12 @@ from local ZIP contents; consumers must declare those module dependencies.
 
 ## Example
 
-```toml
-[[target]]
-name = "Example"
-kind = "apple_xcframework_import"
-srcs = ["Example.xcframework/Info.plist"]
-
-[target.attrs]
-bundle = "Example.xcframework"
-platform = "macos"
-arch = "arm64"
+```starlark
+apple_xcframework_import(
+    name = "Example",
+    srcs = ["Example.xcframework/Info.plist"],
+    bundle = "Example.xcframework",
+    platform = "macos",
+    arch = "arm64",
+)
 ```

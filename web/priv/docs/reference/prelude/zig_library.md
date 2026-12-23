@@ -46,13 +46,11 @@ The target emits `zig_module`.
 
 ## Example
 
-```toml
-[[target]]
-name = "math"
-kind = "zig_library"
-srcs = ["src/**/*.zig"]
-
-[target.attrs]
-main = "src/math.zig"
-import_name = "math"
+```starlark
+zig_library(
+    name = "math",
+    srcs = ["src/**/*.zig"],
+    main = "src/math.zig",
+    import_name = "math",
+)
 ```

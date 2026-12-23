@@ -19,7 +19,7 @@ For Rust, Buck2's prelude provides Rust rules, and [reindeer](https://github.com
 
 ## What is Struo?
 
-Struo is an open-source, MIT-licensed build system from [Tuist](https://tuist.dev). In a Cargo workspace it reads `Cargo.toml` and `Cargo.lock` with no configuration, derives a target for every crate, and runs `rustc` itself ([Rust and Cargo guide](/docs/guide/graph/rust)). Teams that want an explicit graph can declare targets in `struo.toml` or Starlark `struo.star` files and write their own target kinds in Starlark ([Starlark build files](/docs/guide/graph/starlark)).
+Struo is an open-source, MIT-licensed build system from [Tuist](https://tuist.dev). In a Cargo workspace it reads `Cargo.toml` and `Cargo.lock` with no configuration, derives a target for every crate, and runs `rustc` itself ([Rust and Cargo guide](/docs/guide/graph/rust)). Teams that want an explicit graph can declare targets in `struo.star` or Starlark `struo.star` files and write their own target kinds in Starlark ([Starlark build files](/docs/guide/graph/starlark)).
 
 Struo shares results through an HTTP cache, S3 or Azure storage, Tuist, or any Remote Execution API cache, and runs actions remotely on Tuist workers or Remote Execution API services ([infrastructure](/docs/guide/infrastructure/)).
 

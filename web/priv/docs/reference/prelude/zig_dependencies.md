@@ -27,23 +27,19 @@ Zig binary, test, library, and configured targets accept this provider through t
 
 ## Example
 
-```toml
-[[target]]
-name = "zig_dependencies"
-kind = "zig_dependencies"
-srcs = ["build.zig.zon"]
+```starlark
+zig_dependencies(
+    name = "zig_dependencies",
+    srcs = ["build.zig.zon"],
+    packages = ["math"],
+)
 
-[target.attrs]
-packages = ["math"]
-
-[[target]]
-name = "tool"
-kind = "zig_binary"
-srcs = ["src/**/*.zig"]
-deps = ["zig_dependencies"]
-
-[target.attrs]
-main = "src/main.zig"
+zig_binary(
+    name = "tool",
+    srcs = ["src/**/*.zig"],
+    deps = ["zig_dependencies"],
+    main = "src/main.zig",
+)
 ```
 
 ## Acquisition and readiness
@@ -68,9 +64,8 @@ Packages without `build.zig.zon`, whose content hash starts with `N-V-`, get sou
 
 When `build.zig` attaches a module with `addOptions` or `addImport` that is not itself a package, declare that module as a target, often [`zig_options`](/reference/prelude/zig_options), and list it in `package_deps`:
 
-```toml
-[target.attrs.package_deps]
-websocket = ["websocket_options"]
+```starlark
+package_deps = {"websocket": ["websocket_options"]},
 ```
 
 ## Inputs and limits

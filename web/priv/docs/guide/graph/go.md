@@ -118,20 +118,24 @@ For a `go.work` workspace, use `go work vendor`.
 
 ## Build for another platform
 
-Create `struo.toml` next to `go.mod` and choose the platform for the whole module:
+Create `struo.star` next to `go.mod` and choose the platform for the whole module:
 
-```toml
-[[target]]
-name = "go"
-kind = "go_workspace"
-srcs = ["go.mod"]
-
-[target.attrs]
-resolver_inputs = ["go.mod", "go.sum", "go.work", "go.work.sum", "vendor/modules.txt"]
-goos = "linux"
-goarch = "arm64"
-cgo = false
-tags = ["netgo"]
+```starlark
+go_workspace(
+    name = "go",
+    srcs = ["go.mod"],
+    resolver_inputs = [
+        "go.mod",
+        "go.sum",
+        "go.work",
+        "go.work.sum",
+        "vendor/modules.txt",
+    ],
+    goos = "linux",
+    goarch = "arm64",
+    cgo = False,
+    tags = ["netgo"],
+)
 ```
 
 `resolver_inputs` lists the module files Struo reads. It finds your Go files
@@ -161,45 +165,37 @@ flags, or to build a C library from Go.
 ### Declare a module
 
 Targets you declare read their dependencies from `vendor/`, so run
-`go mod vendor` first. Then create `struo.toml` next to `go.mod`:
+`go mod vendor` first. Then create `struo.star` next to `go.mod`:
 
-```toml
-[[target]]
-name = "GoDependencies"
-kind = "go_dependencies"
-srcs = ["go.mod", "go.sum", "vendor/modules.txt"]
+```starlark
+go_dependencies(
+    name = "GoDependencies",
+    srcs = ["go.mod", "go.sum", "vendor/modules.txt"],
+)
 
-[[target]]
-name = "Greeting"
-kind = "go_library"
-srcs = ["internal/greeting/*.go"]
-deps = ["GoDependencies"]
+go_library(
+    name = "Greeting",
+    srcs = ["internal/greeting/*.go"],
+    deps = ["GoDependencies"],
+    package = "./internal/greeting",
+    importpath = "example.com/hello/internal/greeting",
+)
 
-[target.attrs]
-package = "./internal/greeting"
-importpath = "example.com/hello/internal/greeting"
+go_binary(
+    name = "Hello",
+    srcs = ["cmd/hello/*.go"],
+    deps = ["Greeting", "GoDependencies"],
+    package = "./cmd/hello",
+)
 
-[[target]]
-name = "Hello"
-kind = "go_binary"
-srcs = ["cmd/hello/*.go"]
-deps = ["Greeting", "GoDependencies"]
-
-[target.attrs]
-package = "./cmd/hello"
-
-[[target]]
-name = "GreetingTests"
-kind = "go_test"
-srcs = ["internal/greeting/*_test.go"]
-deps = ["GoDependencies"]
-
-[target.dependencies]
-target_under_test = ["Greeting"]
-
-[target.attrs]
-package = "./internal/greeting"
-coverage = true
+go_test(
+    name = "GreetingTests",
+    srcs = ["internal/greeting/*_test.go"],
+    deps = ["GoDependencies"],
+    dependencies = {"target_under_test": ["Greeting"]},
+    package = "./internal/greeting",
+    coverage = True,
+)
 ```
 
 ```sh
@@ -238,26 +234,24 @@ the targets that use it.
 Set the platform on one target to build it next to the version for your own
 computer:
 
-```toml
-[[target]]
-name = "HelloLinux"
-kind = "go_binary"
-srcs = ["cmd/hello/*.go"]
-deps = ["Greeting", "GoDependencies"]
-
-[target.attrs]
-package = "./cmd/hello"
-goos = "linux"
-goarch = "arm64"
-strip = true
+```starlark
+go_binary(
+    name = "HelloLinux",
+    srcs = ["cmd/hello/*.go"],
+    deps = ["Greeting", "GoDependencies"],
+    package = "./cmd/hello",
+    goos = "linux",
+    goarch = "arm64",
+    strip = True,
+)
 ```
 
 To call Go from C, Apple, or Android code, set `build_mode` to `c-archive` or
 `c-shared` on a `main` package. Other native targets can then list it in `deps`
 and receive the library and its header. For Android, also set `android_abi`.
 
-If your Go code uses C libraries through cgo, list them under
-`[target.dependencies]` as `cdeps`. A [`c_library`](/guide/graph/c) works there.
+If your Go code uses C libraries through cgo, list them as
+`cdeps` in `dependencies`. A [`c_library`](/guide/graph/c) works there.
 
 ## Next steps
 

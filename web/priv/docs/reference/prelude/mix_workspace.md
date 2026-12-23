@@ -97,21 +97,19 @@ struo query workspace
 struo query targets
 ```
 
-No `struo.toml` is required. To configure the resolver explicitly, author a
+No `struo.star` is required. To configure the resolver explicitly, author a
 target equivalent to:
 
-```toml
-[[target]]
-name = "mix"
-kind = "mix_workspace"
-srcs = ["mix.exs"]
-
-[target.attrs]
-resolver_inputs = ["mix.exs", "mix.lock", ".formatter.exs", "config/**/*.exs"]
+```starlark
+mix_workspace(
+    name = "mix",
+    srcs = ["mix.exs"],
+    resolver_inputs = ["mix.exs", "mix.lock", ".formatter.exs", "config/**/*.exs"],
+)
 ```
 
 For suites that depend on cwd-relative `_build/test/lib` paths, add
-`test_staged_workspace = true` under `[target.attrs]`. The generated test target
+`test_staged_workspace = True`. The generated test target
 then runs in a freshly copied private workspace with a native build layout,
 without writing developer `_build` outputs. The default remains the original
 package cwd. The opt-in preserves native compiler metadata and compiled source

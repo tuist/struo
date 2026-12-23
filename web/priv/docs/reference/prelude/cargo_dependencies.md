@@ -72,7 +72,7 @@ package without synthetic target collisions.
 | `_cargo_workspace_package_env` | map&lt;string, map&lt;string, string&gt;&gt; | resolver-owned | `{}` | Records each workspace package's Cargo compile environment, such as `CARGO_PKG_NAME`, `CARGO_PKG_VERSION`, and a workspace-relative `CARGO_MANIFEST_DIR`. Targets that set `cargo_package` inherit it below their own `rustc_env` |
 
 The underscore-prefixed attributes are part of the typed resolver contract.
-They are produced by Struo and should not be set in `struo.toml`.
+They are produced by Struo and should not be set in `struo.star`.
 
 ## Dependency Edges
 
@@ -92,22 +92,17 @@ The target emits `rust_dependency_set`.
 
 ## Example
 
-```toml
-[[target]]
-name = "dependencies"
-kind = "cargo_dependencies"
-srcs = ["Cargo.toml"]
+```starlark
+cargo_dependencies(name = "dependencies", srcs = ["Cargo.toml"])
 
-[[target]]
-name = "hello"
-kind = "rust_binary"
-srcs = ["src/main.rs"]
-deps = ["dependencies"]
-
-[target.attrs]
-crate_name = "hello"
-cargo_package = "hello"
-edition = "2021"
+rust_binary(
+    name = "hello",
+    srcs = ["src/main.rs"],
+    deps = ["dependencies"],
+    crate_name = "hello",
+    cargo_package = "hello",
+    edition = "2021",
+)
 ```
 
 Run `struo lock` once to pin the crates, then `struo build hello`.
@@ -120,45 +115,41 @@ binds every other resolver input, the selected features and target, and the
 compiler host triple, and graph loading rejects any mismatch. Such a target has
 no pins under `struo.lock`:
 
-```toml
-[[target]]
-name = "cargo_dependencies"
-kind = "cargo_dependencies"
-srcs = [
-  "Cargo.toml",
-  "Cargo.lock",
-  ".cargo/config.toml",
-  "cargo-metadata.json",
-  "apps/*/Cargo.toml",
-]
+```starlark
+cargo_dependencies(
+    name = "cargo_dependencies",
+    srcs = [
+        "Cargo.toml",
+        "Cargo.lock",
+        ".cargo/config.toml",
+        "cargo-metadata.json",
+        "apps/*/Cargo.toml",
+    ],
+    manifest = "Cargo.toml",
+    lockfile = "Cargo.lock",
+    resolver_inputs = [
+        "Cargo.toml",
+        "Cargo.lock",
+        ".cargo/config.toml",
+        "cargo-metadata.json",
+        "apps/*/Cargo.toml",
+    ],
+    metadata_file = "cargo-metadata.json",
+    vendor_dir = "third_party/rust/vendor",
+    packages = ["itoa"],
+)
 
-[target.attrs]
-manifest = "Cargo.toml"
-lockfile = "Cargo.lock"
-resolver_inputs = [
-  "Cargo.toml",
-  "Cargo.lock",
-  ".cargo/config.toml",
-  "cargo-metadata.json",
-  "apps/*/Cargo.toml",
-]
-metadata_file = "cargo-metadata.json"
-vendor_dir = "third_party/rust/vendor"
-packages = ["itoa"]
-
-[[target]]
-name = "hello"
-kind = "rust_binary"
-deps = ["cargo_dependencies"]
-srcs = ["src/**/*.rs"]
-
-[target.attrs]
-crate_name = "hello"
-
-[target.attrs.rustc_env]
-CARGO_MANIFEST_DIR = "apps/hello"
-CARGO_PKG_NAME = "hello"
-CARGO_PKG_VERSION = "0.0.0"
+rust_binary(
+    name = "hello",
+    deps = ["cargo_dependencies"],
+    srcs = ["src/**/*.rs"],
+    crate_name = "hello",
+    rustc_env = {
+        "CARGO_MANIFEST_DIR": "apps/hello",
+        "CARGO_PKG_NAME": "hello",
+        "CARGO_PKG_VERSION": "0.0.0",
+    },
+)
 ```
 
 The optional `packages` filter limits what the aggregate provider exposes. It

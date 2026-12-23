@@ -37,12 +37,10 @@ artifact so it is materialized before their analysis runs.
 
 ## Example
 
-```toml
-[[target]]
-name = "VendorArchive"
-kind = "archive_download"
-
-[target.attrs]
-url = "https://example.com/Vendor.zip"
-sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef"
+```starlark
+archive_download(
+    name = "VendorArchive",
+    url = "https://example.com/Vendor.zip",
+    sha256 = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+)
 ```
